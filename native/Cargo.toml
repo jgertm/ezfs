@@ -1,0 +1,18 @@
+[package]
+name = "native"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+app = { path = "../app" }
+clap = { workspace = true }
+gilrs = { workspace = true }
+input = { path = "../input" }
+perf = { path = "../perf" }
+png = { workspace = true }
+render = { path = "../render" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+site = { path = "../site" }
+winit = { workspace = true }
+wgpu = { workspace = true, features = ["vulkan", "metal"] }

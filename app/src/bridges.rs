@@ -19,7 +19,7 @@ use landmark::bridges::{self, Node, Root, Tile};
 use scene::FLAT_ENOUGH;
 use landmark::mesh::paint;
 use terrain::TileId;
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 use crate::terrain_view::Eye;
@@ -50,9 +50,9 @@ pub struct Bridges {
 
 pub type Shared = Rc<RefCell<Bridges>>;
 
-pub async fn open() -> Result<Shared, JsValue> {
+pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(ROOT).await?;
-    let root = Root::from_json(&json).map_err(|e| JsValue::from_str(&format!("{ROOT}: {e}")))?;
+    let root = Root::from_json(&json).map_err(|e| Error::from(&format!("{ROOT}: {e}")))?;
     Ok(Rc::new(RefCell::new(Bridges { root, children: HashMap::new(), meshes: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
 }
 
@@ -281,12 +281,12 @@ fn mesh(tile: &Tile) -> render::bridges::Mesh {
     }
 }
 
-async fn fetch(bridges: &Shared, node: Node) -> Result<(), JsValue> {
+async fn fetch(bridges: &Shared, node: Node) -> Result<(), Error> {
     let address = {
         let b = bridges.borrow();
         format!("{}?v={}", node.path(&b.root.dir), node.digest)
     };
-    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
     let tile = Tile::decode(&bytes).map_err(|e| error(&e))?;
     if tile.id != node.id() {
@@ -308,7 +308,7 @@ pub fn request(bridges: &Shared, wanted: impl IntoIterator<Item = Node>) {
             continue;
         }
         let bridges = bridges.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let result = fetch(&bridges, node).await;
             let mut b = bridges.borrow_mut();
             b.in_flight.remove(&id);

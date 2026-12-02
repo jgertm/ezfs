@@ -6,20 +6,7 @@
 
 use web_sys::Window;
 
-/// The line for a step of the start as it begins, if it has one.
-pub fn line(step: &str, detail: &str) -> Option<String> {
-    Some(match step {
-        "webgpu" => "looking for WebGPU".into(),
-        "assets" => "loading data".into(),
-        "renderer" => "starting the renderer".into(),
-        "adapter" => "asking for the GPU".into(),
-        "device" => "opening the GPU".into(),
-        "ground" => "loading the ground".into(),
-        "complete" | "settled" => "drawing".into(),
-        _ if step.starts_with("pipeline ") => format!("compiling shaders, {detail}"),
-        _ => return None,
-    })
-}
+pub use crate::loading_lines::line;
 
 /// Shows a line under the loading bar, and the bar as busy: nothing
 /// measures how far the start has got.

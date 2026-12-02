@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "sim", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -21,6 +21,12 @@ earcutr = "0.4"
 # test's check of every program in it (deck/).
 goblin = { version = "0.10.6", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+# Runs the app's loaders in a native program (app/src/platform/native.rs).
+futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }
+# The native program's gamepads (native/), in the browser's standard
+# layout. On Linux it links libudev. Its Windows backend is one it
+# refuses to build without, whatever the target.
+gilrs = { version = "0.11.2", default-features = false, features = ["xinput"] }
 # Pins Chrome to the CPUs it may use on the GPU worker (browser/).
 libc = "0.2"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
@@ -62,3 +68,5 @@ web-sys = "0.3"
 zune-jpeg = "0.5"
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
+# The native program's window and events (native/). 0.31 is in beta.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }

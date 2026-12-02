@@ -1,10 +1,30 @@
-//! Browser entry point: wires input, the simulation, the renderer and the
-//! HUD together around one piece of state.
+//! The simulator: wires input, the simulation, the renderer and the HUD
+//! together around one piece of state. In a browser's page, its entry
+//! point (`start`); in a native program, the same simulator driven by
+//! that program (`native`, native/). What differs between the two is in
+//! `platform`.
 
 mod assets;
+#[cfg(target_arch = "wasm32")]
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/audio.rs"]
+mod audio;
+#[cfg(target_arch = "wasm32")]
 mod beacon;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/beacon.rs"]
+mod beacon;
+#[cfg(target_arch = "wasm32")]
 mod loading;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/loading.rs"]
+mod loading;
+mod loading_lines;
+#[cfg(target_arch = "wasm32")]
+mod gamepad;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/gamepad.rs"]
 mod gamepad;
 mod gate;
 mod fetch;
@@ -21,8 +41,15 @@ mod roads;
 mod measure;
 mod credits;
 mod menus;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod native;
+mod platform;
 #[cfg(feature = "hot_reload")]
 mod reload;
+#[cfg(target_arch = "wasm32")]
+mod resume;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/resume.rs"]
 mod resume;
 mod scene;
 mod start;
@@ -33,9 +60,14 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
-use web_sys::{Element, HtmlCanvasElement, HtmlInputElement, KeyboardEvent, Window};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Element, HtmlInputElement, KeyboardEvent};
+
+use platform::{Canvas, Window, clock, mark, pixel_size, set_body};
 
 use session::airport::Site;
 use session::flight::Flight;
@@ -54,7 +86,7 @@ pub(crate) const MAX_FRAME: f64 = 0.1;
 
 struct App {
     window: Window,
-    canvas: HtmlCanvasElement,
+    canvas: Canvas,
     /// The aircraft as loaded for the flight, and as its file describes
     /// it: see `set_loads`.
     aircraft: Aircraft,
@@ -294,17 +326,8 @@ const MESHES_WHILE_PAUSED: usize = 12;
 /// first tile, while the flight moves.
 const MESHING_SHARE: f64 = 0.25;
 
-fn error(e: impl ToString) -> JsValue {
-    JsValue::from_str(&e.to_string())
-}
-
-/// Canvas size in device pixels.
-fn pixel_size(window: &Window, canvas: &HtmlCanvasElement) -> (u32, u32) {
-    let ratio = window.device_pixel_ratio();
-    (
-        ((canvas.client_width() as f64 * ratio) as u32).max(1),
-        ((canvas.client_height() as f64 * ratio) as u32).max(1),
-    )
+fn error(e: impl ToString) -> platform::Error {
+    platform::error(e)
 }
 
 /// The build of this page as `perf::Build` has it, from //app:app_wasm.
@@ -318,16 +341,6 @@ const BUILD: &str = concat!(
     "}"
 );
 
-/// Sets or, with None, removes an attribute of the page's `<body>`.
-fn set_body(window: &Window, name: &str, value: Option<&str>) {
-    if let Some(body) = window.document().and_then(|d| d.body()) {
-        let _ = match value {
-            Some(value) => body.set_attribute(name, value),
-            None => body.remove_attribute(name),
-        };
-    }
-}
-
 /// How many steps a flight that moves only on request has still to
 /// take: the body's `data-steps`. A frame takes one of them, moving the
 /// flight by the step's length, and `took_step` then counts one less; a
@@ -336,32 +349,16 @@ fn set_body(window: &Window, name: &str, value: Option<&str>) {
 /// to reach 0, so that it sees every step, however fast frames are
 /// drawn and however slowly the test itself is running.
 fn steps_left(window: &Window) -> u32 {
-    let body = window.document().and_then(|d| d.body());
-    body.and_then(|body| body.get_attribute("data-steps")).and_then(|steps| steps.parse().ok()).unwrap_or(0)
+    platform::body(window, "data-steps").and_then(|steps| steps.parse().ok()).unwrap_or(0)
 }
 
 fn took_step(window: &Window, left: u32) {
     set_body(window, "data-steps", Some(&left.saturating_sub(1).to_string()));
 }
 
-/// Notes a moment of the page's start on the browser's own timeline, as
-/// `flightsim:<name>`, where its tools and the tools that time the page
-/// read it (`performance.getEntriesByType('mark')`).
-fn mark(window: &Window, name: &str) {
-    if let Some(performance) = window.performance() {
-        let _ = performance.mark(&format!("flightsim:{name}"));
-    }
-    loading::marked(window, name);
-}
-
-/// The browser's clock, ms.
-fn clock(window: &Window) -> f64 {
-    window.performance().map_or(0.0, |performance| performance.now())
-}
-
 /// The browser's clock, ms, wherever the page's code is called from.
 fn browser_now() -> f64 {
-    web_sys::window().map_or(0.0, |window| clock(&window))
+    platform::now()
 }
 
 /// The steps of a survey (`survey`): a name, which telemetry labels its
@@ -496,15 +493,14 @@ fn survey(app: &mut App, now: f64) {
     let Some(survey) = app.survey.as_mut() else { return };
     app.flight.paused = true;
     app.scaler = None;
-    let word = crate::element(&app.window, "telemetry");
+    let window = app.window.clone();
+    let word = |text: &str| platform::set_text(&window, "telemetry", text);
     if step == survey.order.len() {
         survey.done = true;
         survey.step = None;
         let _ = app.renderer.set_tuning(render::Tuning::default());
         app.renderer.set_scale(1.0);
-        if let Some(word) = word {
-            word.set_text_content(Some("telemetry · survey done"));
-        }
+        word("telemetry · survey done");
         set_body(&app.window, "data-survey", Some("done"));
         return;
     }
@@ -522,9 +518,7 @@ fn survey(app: &mut App, now: f64) {
     // Timed from when it is set, after anything it remade.
     survey.step = Some((step, clock(&app.window)));
     survey.arrived = 0;
-    if let Some(word) = word {
-        word.set_text_content(Some(&format!("telemetry · survey {} of {}: {name}", step + 1, survey.order.len())));
-    }
+    word(&format!("telemetry · survey {} of {}: {name}", step + 1, survey.order.len()));
     set_body(&app.window, "data-survey", Some(name));
 }
 
@@ -587,8 +581,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("hud");
     let size = app.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
     if size != app.renderer.size() {
-        app.canvas.set_width(size.0);
-        app.canvas.set_height(size.1);
+        platform::size_canvas(&app.canvas, size);
         app.renderer.resize(size.0, size.1);
     }
 
@@ -965,11 +958,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // instruments show only some of them.
     if app.controls_shown != Some(flight.controls) {
         app.controls_shown = Some(flight.controls);
-        if let (Some(body), Ok(controls)) = (
-            app.window.document().and_then(|d| d.body()),
-            serde_json::to_string(&flight.controls),
-        ) {
-            let _ = body.set_attribute("data-controls", &controls);
+        if let Ok(controls) = serde_json::to_string(&flight.controls) {
+            set_body(&app.window, "data-controls", Some(&controls));
         }
     }
     // What flies and how it is loaded, for tests that drive the page.
@@ -1146,13 +1136,13 @@ fn frame(app: &mut App, now: f64) -> bool {
             || "none".to_string(),
             |(at, ratio)| format!("{:.1} m at {:.1},{:.1},{:.1}, {:.2} times the faintest", at.length(), at.x, at.y, at.z, ratio),
         );
-        if app.window.document().and_then(|d| d.body()).and_then(|b| b.get_attribute("data-glare")).as_deref() != Some(glare.as_str()) {
+        if platform::body(&app.window, "data-glare").as_deref() != Some(glare.as_str()) {
             set_body(&app.window, "data-glare", Some(&glare));
         }
         // Which shaders drew it, the day's or the night's, for tests
         // (`Renderer::day`).
         let day = if app.renderer.is_day() { "true" } else { "false" };
-        if app.window.document().and_then(|d| d.body()).and_then(|b| b.get_attribute("data-day")).as_deref() != Some(day) {
+        if platform::body(&app.window, "data-day").as_deref() != Some(day) {
             set_body(&app.window, "data-day", Some(day));
             set_body(&app.window, "data-pipelines-made", Some(&app.renderer.pipelines_made().to_string()));
         }
@@ -1536,6 +1526,7 @@ fn forget_unused(app: &mut App) {
 /// A driven page is paced by whoever calls, not by the display: a tool
 /// that films it takes frames as fast as they are drawn.
 /// `flightsim-driven` on the document says the functions are there.
+#[cfg(target_arch = "wasm32")]
 fn animate(app: Shared) {
     if app.borrow().driven {
         let window = app.borrow().window.clone();
@@ -1651,6 +1642,7 @@ fn animate(app: Shared) {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn listen<E>(window: &Window, event: &str, handler: impl Fn(E) + 'static)
 where
     E: wasm_bindgen::convert::FromWasmAbi + 'static,
@@ -1660,6 +1652,7 @@ where
     closure.forget();
 }
 
+#[cfg(target_arch = "wasm32")]
 fn watch_keyboard(app: &Shared) {
     let window = app.borrow().window.clone();
     listen(&window, "keydown", {
@@ -1714,6 +1707,7 @@ fn watch_keyboard(app: &Shared) {
 /// closes the menu, Enter applies it; in a field the field has the
 /// other keys; elsewhere the keys of the menus and the help work, and
 /// no others.
+#[cfg(target_arch = "wasm32")]
 fn menu_key(app: &mut App, event: &KeyboardEvent, code: &str, key: &str) -> bool {
     if app.menu.is_none() {
         return false;
@@ -1794,8 +1788,13 @@ fn set_up_pad(app: &mut App) {
 /// Carries out a command from a key or a gamepad button.
 fn obey(app: &mut App, command: Command) {
     match command {
+        #[cfg(target_arch = "wasm32")]
         Command::ToggleHelp => return toggle_help(&app.window),
+        #[cfg(target_arch = "wasm32")]
         Command::Menu(menu) => return show_menu(app, (app.menu != Some(menu)).then_some(menu)),
+        // A native program has neither the help panel nor the menus.
+        #[cfg(not(target_arch = "wasm32"))]
+        Command::ToggleHelp | Command::Menu(_) => return,
         // Nothing else while a menu is open.
         _ if app.menu.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
@@ -1815,12 +1814,14 @@ fn obey(app: &mut App, command: Command) {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn toggle_help(window: &Window) {
     if let Some(help) = window.document().and_then(|d| d.get_element_by_id("help")) {
         let _ = help.class_list().toggle("hidden");
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 fn help_shown(window: &Window) -> bool {
     window
         .document()
@@ -1828,12 +1829,14 @@ fn help_shown(window: &Window) -> bool {
         .is_some_and(|help| !help.class_list().contains("hidden"))
 }
 
+#[cfg(target_arch = "wasm32")]
 fn element(window: &Window, id: &str) -> Option<Element> {
     window.document()?.get_element_by_id(id)
 }
 
 /// What a field of the open menu says.
 /// What a field of a form says: an input's or a select's value.
+#[cfg(target_arch = "wasm32")]
 fn field(window: &Window, id: &str) -> String {
     element(window, id)
         .and_then(|e| js_sys::Reflect::get(&e, &JsValue::from_str("value")).ok())
@@ -1841,6 +1844,7 @@ fn field(window: &Window, id: &str) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(target_arch = "wasm32")]
 fn set_field(window: &Window, id: &str, value: &str) {
     if let Some(input) = element(window, id).and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
         input.set_value(value);
@@ -1849,12 +1853,14 @@ fn set_field(window: &Window, id: &str, value: &str) {
 
 /// The loads at each station of the aircraft as built: as flying, or
 /// its reference loading.
+#[cfg(target_arch = "wasm32")]
 fn current_loads(app: &App) -> sim::loading::Loads {
     let reference = app.base.description.loading.as_ref().map(|l| sim::loading::loads(&l.reference));
     app.flight.loads.or(reference).unwrap_or([0.0; sim::loading::MAX_STATIONS])
 }
 
 /// Opens a menu in place of the one that is open, or with None closes it.
+#[cfg(target_arch = "wasm32")]
 fn show_menu(app: &mut App, menu: Option<Menu>) {
     app.menu = menu;
     // A key held as the menu opened would otherwise stay held.
@@ -1884,6 +1890,7 @@ fn show_menu(app: &mut App, menu: Option<Menu>) {
 
 /// Fetches the index of airports, unless it is here or on its way;
 /// when it arrives, the airport menu looks its code up again.
+#[cfg(target_arch = "wasm32")]
 fn fetch_index(app: &mut App) {
     if app.index.is_some() || app.index_asked {
         return;
@@ -1913,6 +1920,7 @@ fn fetch_index(app: &mut App) {
 
 /// Looks the airport menu's code up, and shows what it found: the
 /// airport and its runways' ends, or that the code is not one.
+#[cfg(target_arch = "wasm32")]
 fn airport_typed(app: &mut App) {
     let typed = field(&app.window, "airport-code");
     let note = |app: &App, text: &str| {
@@ -1950,6 +1958,7 @@ fn airport_typed(app: &mut App) {
 /// one, in the same weather, at the same time, from the same camera,
 /// with the same loading. The airport and runway go into the page's
 /// address, so that a reload starts there.
+#[cfg(target_arch = "wasm32")]
 fn fly_from(app: &mut App, code: String, airport: airport::Airport, end: String) {
     let Some(site) = airport.takeoff(&end) else { return };
     let this = app.this.clone();
@@ -1990,6 +1999,7 @@ fn fly_from(app: &mut App, code: String, airport: airport::Airport, end: String)
 }
 
 /// The loads the open weight and balance menu's fields say.
+#[cfg(target_arch = "wasm32")]
 fn loads_in_fields(app: &App) -> Option<sim::loading::Loads> {
     let l = app.base.description.loading.as_ref()?;
     let fields: Vec<String> = (0..l.stations.len()).map(|i| field(&app.window, &format!("load-{i}"))).collect();
@@ -1997,6 +2007,7 @@ fn loads_in_fields(app: &App) -> Option<sim::loading::Loads> {
 }
 
 /// The time and weather the open weather menu's fields say.
+#[cfg(target_arch = "wasm32")]
 fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
     let f = |id| field(&app.window, id);
     let utc = menus::read_time(&f("date"), &f("time")).unwrap_or(app.flight.utc);
@@ -2018,6 +2029,7 @@ fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
 }
 
 /// Writes the open menu's summary again, from its fields.
+#[cfg(target_arch = "wasm32")]
 fn menu_changed(app: &mut App) {
     let html = match app.menu {
         Some(Menu::Loading) => loads_in_fields(app).map(|loads| menus::loading_summary(&app.base, &loads)),
@@ -2034,6 +2046,7 @@ fn menu_changed(app: &mut App) {
 }
 
 /// Makes what the open menu's fields say so, and closes it.
+#[cfg(target_arch = "wasm32")]
 fn apply_menu(app: &mut App) {
     match app.menu {
         Some(Menu::Loading) => {
@@ -2087,6 +2100,7 @@ fn apply_menu(app: &mut App) {
 /// Loads the aircraft as `loads` says (None: its reference loading),
 /// where it is: the airframe stays put and its centre of gravity moves
 /// within it.
+#[cfg(target_arch = "wasm32")]
 fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
     let loaded = loads.and_then(|loads| app.base.load(&loads));
     let ac = loaded.clone().unwrap_or_else(|| app.base.clone());
@@ -2100,6 +2114,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
 }
 
 /// A click in the open menu.
+#[cfg(target_arch = "wasm32")]
 fn menu_clicked(shared: &Shared, target: Element) {
     let Ok(Some(button)) = target.closest("[data-action]") else { return };
     let app = &mut *shared.borrow_mut();
@@ -2140,6 +2155,7 @@ fn menu_clicked(shared: &Shared, target: Element) {
 /// Flies the aircraft of the list with this id instead: its model and
 /// flight model loaded, the flight started again where the page started
 /// it, in the same weather, at the same time, from the same camera.
+#[cfg(target_arch = "wasm32")]
 async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
     let entry = {
         let app = shared.borrow();
@@ -2183,6 +2199,7 @@ async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
 /// `dropped`, so that a reload keeps them: the aircraft's id, so that
 /// it is what flies, and the airport and runway, so that the flight
 /// starts there.
+#[cfg(target_arch = "wasm32")]
 fn remember(window: &Window, dropped: &[&str], settings: &[(&str, &str)]) {
     let location = window.location();
     let (Ok(path), Ok(search)) = (location.pathname(), location.search()) else { return };
@@ -2200,6 +2217,7 @@ fn remember(window: &Window, dropped: &[&str], settings: &[(&str, &str)]) {
 
 /// Writes the credits that are always on the page beside the Credits
 /// control, and has the control open the menu, or close it.
+#[cfg(target_arch = "wasm32")]
 fn watch_credits(app: &Shared) {
     let Some(control) = element(&app.borrow().window, "credits-open") else { return };
     if let Some(notices) = element(&app.borrow().window, "credits-notices") {
@@ -2222,6 +2240,7 @@ fn watch_credits(app: &Shared) {
 }
 
 /// Listens to the menu panel's buttons and fields.
+#[cfg(target_arch = "wasm32")]
 fn watch_menu(app: &Shared) {
     let Some(panel) = element(&app.borrow().window, "menu") else { return };
     let click = Closure::<dyn Fn(web_sys::Event)>::new({
@@ -2312,14 +2331,14 @@ async fn reload_shaders(app: &Shared) -> Result<(), JsValue> {
     app.borrow_mut().renderer.set_shaders(&shaders).map_err(error)
 }
 
-async fn load_model(path: &str) -> Result<model::Model, JsValue> {
+async fn load_model(path: &str) -> Result<model::Model, platform::Error> {
     let file = assets::load_bytes(path).await?;
     model::load(&file).map_err(|e| error(format!("{path}: {e}")))
 }
 
 /// The list of aircraft, which of them `start` asks for, and its flight
 /// model file and model.
-async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usize, String, model::Model), JsValue> {
+async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usize, String, model::Model), platform::Error> {
     let entries = assets::manifest(&start.manifest).await?;
     let entry = match &start.aircraft {
         Some(id) => entries
@@ -2376,12 +2395,14 @@ fn render_stars(stars: &[sky::stars::Star], utc: f64) -> Vec<render::Star> {
 }
 
 /// Swaps the loading indicator for the HUD panels.
+#[cfg(target_arch = "wasm32")]
 fn show_page(document: &web_sys::Document) {
     if let Some(body) = document.body() {
         let _ = body.class_list().remove_1("loading");
     }
 }
 
+#[cfg(target_arch = "wasm32")]
 async fn run() -> Result<(), JsValue> {
     let window = web_sys::window().ok_or("no window")?;
     let document = window.document().ok_or("no document")?;
@@ -2392,7 +2413,7 @@ async fn run() -> Result<(), JsValue> {
         None => BUILD.to_string(),
     };
     set_body(&window, "data-build", Some(&build));
-    let canvas: HtmlCanvasElement = document
+    let canvas: Canvas = document
         .get_element_by_id("view")
         .ok_or("no #view canvas")?
         .dyn_into()?;
@@ -2410,6 +2431,18 @@ async fn run() -> Result<(), JsValue> {
         return Err(error(render::NO_WEBGPU));
     }
     loading::ended("webgpu", "");
+    let app = begin(window.clone(), canvas, start, &build).await?;
+    hooks(&app);
+    Ok(())
+}
+
+/// Starts the simulator, in a page or a native program: loads what the
+/// first frame needs, starts the renderer and the flight. Nothing is
+/// drawn until the frames are asked for (`animate`, `native::Sim`).
+async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str) -> Result<Shared, platform::Error> {
+    // The build is told to telemetry, which only the page has.
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = build;
     loading::began(&window, "assets", "");
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
@@ -2441,38 +2474,56 @@ async fn run() -> Result<(), JsValue> {
     let mut audio = audio::Audio::new(&window, start.sound, start.volume);
     audio.set_aircraft(&base, &text);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
-    let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
+    let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
-    canvas.set_width(width);
-    canvas.set_height(height);
+    platform::size_canvas(&canvas, (width, height));
     let said = |step: &str, began: bool, detail: &str| match began {
         true => loading::began(&window, step, detail),
         false => loading::ended(step, detail),
     };
+    // Which of the day's and the night's shaders to make first: the
+    // sun at the start, at its place or Palo Alto's airport, where a
+    // flight starts without one (`Renderer::day`, which chooses
+    // every frame; the others are made when first drawn with).
+    let day = {
+        let (lat, lon) = start.place.unwrap_or((37.4611, -122.1150));
+        let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
+        sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
+    };
+    let (render_atmosphere_now, render_stars_now) = (render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc));
+    #[cfg(target_arch = "wasm32")]
     let renderer = Renderer::new_observed(
         wgpu::SurfaceTarget::Canvas(canvas.clone()),
         width,
         height,
         &shaders,
         &model,
-        &render_atmosphere(&atmosphere, &start::weather(&start)),
-        &render_stars(&stars, utc),
+        &render_atmosphere_now,
+        &render_stars_now,
         &said,
         start.break_shader.as_deref(),
-        // Which of the day's and the night's shaders to make first: the
-        // sun at the start, at its place or Palo Alto's airport, where a
-        // flight starts without one (`Renderer::day`, which chooses
-        // every frame; the others are made when first drawn with).
-        {
-            let (lat, lon) = start.place.unwrap_or((37.4611, -122.1150));
-            let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
-            sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
-        },
+        day,
+    )
+    .await
+    .map_err(error)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let renderer = Renderer::new_native(
+        window.target.borrow_mut().take().ok_or("the renderer was started before")?,
+        window.present.get().unwrap_or(wgpu::PresentMode::Fifo),
+        width,
+        height,
+        &shaders,
+        &model,
+        &render_atmosphere_now,
+        &render_stars_now,
+        &said,
+        day,
     )
     .await
     .map_err(error)?;
     let mut renderer = renderer;
     // With `telemetry`, what the page runs on is sent first.
+    #[cfg(target_arch = "wasm32")]
     let telemetry = match start.telemetry {
         true => {
             let mut sender = beacon::start(&window, &build, renderer.size(), renderer.times_passes()).await;
@@ -2481,10 +2532,10 @@ async fn run() -> Result<(), JsValue> {
         }
         false => None,
     };
+    #[cfg(not(target_arch = "wasm32"))]
+    let telemetry: Option<beacon::Sender> = None;
     if telemetry.is_some() {
-        if let Some(word) = document.get_element_by_id("telemetry") {
-            word.set_text_content(Some("telemetry"));
-        }
+        platform::set_text(&window, "telemetry", "telemetry");
     }
     renderer.set_clock(Box::new({
         let window = window.clone();
@@ -2512,7 +2563,7 @@ async fn run() -> Result<(), JsValue> {
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
-    show_page(&document);
+    platform::set_body_class(&window, "loading", false);
 
     let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
@@ -2547,9 +2598,7 @@ async fn run() -> Result<(), JsValue> {
     let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
     let visual = Visual::new(model, &aircraft);
     if start.bare {
-        if let Some(body) = document.body() {
-            let _ = body.class_list().add_1("bare");
-        }
+        platform::set_body_class(&window, "bare", true);
     }
     let lights = lights::open(&landmarks.borrow().index);
     // Without the buildings, the ground's light is as it was before
@@ -2558,6 +2607,7 @@ async fn run() -> Result<(), JsValue> {
         buildings.borrow_mut().root.roots.clear();
     }
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
+    let hud = Hud::new(&window);
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
@@ -2605,7 +2655,7 @@ async fn run() -> Result<(), JsValue> {
         audio,
         controls_shown: None,
         renderer,
-        hud: Hud::new(document),
+        hud,
         last_frame: None,
         counts_drawn: false,
         frames: hud::FrameCounter::default(),
@@ -2693,6 +2743,15 @@ async fn run() -> Result<(), JsValue> {
         app.this = shared;
         app.hud.set("backend", app.renderer.backend());
     }
+    Ok(app)
+}
+
+/// What the page does besides drawing: its keys, menus and credits,
+/// the flight kept across a reload, telemetry, a reload when the site
+/// is rebuilt, a scene set in the page, and the frames, from now on.
+#[cfg(target_arch = "wasm32")]
+fn hooks(app: &Shared) {
+    let app = app.clone();
     watch_keyboard(&app);
     watch_menu(&app);
     if app.borrow().keeps_flight {
@@ -2740,7 +2799,6 @@ async fn run() -> Result<(), JsValue> {
     }
     scene.forget();
     animate(app);
-    Ok(())
 }
 
 /// Starts the page again as its address with `query` would start it,
@@ -2750,7 +2808,7 @@ async fn run() -> Result<(), JsValue> {
 /// roads and bridges that are loaded stay. Another aircraft than the
 /// one flying, and frames drawn on request (`driven`), are refused, and
 /// whoever asks loads the page instead.
-async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
+async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
     let unindexed = start.airport.is_some() && shared.borrow().index.is_none();
     if unindexed {
@@ -2774,7 +2832,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     };
     tiles::load_at(&terrain, lat, lon).await?;
     let app = &mut *shared.borrow_mut();
-    let utc = start::utc(&start, js_sys::Date::now() / 1000.0);
+    let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
         start::flight(&start, &app.base, earth, &chosen.site, utc)
     });
@@ -2824,17 +2882,14 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), JsValue> {
     set_body(&app.window, "data-settled", Some("false"));
     set_body(&app.window, "data-stats", None);
     set_body(&app.window, "data-probe", None);
-    if let Some(body) = app.window.document().and_then(|d| d.body()) {
-        let _ = body.class_list().toggle_with_force("bare", start.bare);
-    }
-    if let Some(performance) = app.window.performance() {
-        performance.clear_marks();
-    }
+    platform::set_body_class(&app.window, "bare", start.bare);
+    platform::clear_marks(&app.window);
     mark(&app.window, "scene");
     app.start = start;
     Ok(())
 }
 
+#[cfg(target_arch = "wasm32")]
 #[wasm_bindgen(start)]
 pub fn start() {
     // A panic stops the page's code: an uncaptured WebGPU error and a
@@ -2856,6 +2911,7 @@ pub fn start() {
 }
 
 /// Shows why the page stopped, alone, in place of the loading screen.
+#[cfg(target_arch = "wasm32")]
 fn fatal(message: &str) {
     if let Some(document) = web_sys::window().and_then(|w| w.document()) {
         show_page(&document);

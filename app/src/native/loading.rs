@@ -1,0 +1,18 @@
+//! What a native program says while it starts: the page's loading
+//! screen's lines (`loading` in the page), on standard error.
+
+use crate::platform::Window;
+
+pub fn began(_: &Window, step: &str, detail: &str) {
+    if let Some(text) = crate::loading_lines::line(step, detail) {
+        eprintln!("flightsim: {text}");
+    }
+}
+
+pub fn ended(_: &str, _: &str) {}
+
+pub fn marked(window: &Window, mark: &str) {
+    if let Some(next) = telemetry::MARKS.contains(&mark).then(|| telemetry::next_mark(mark)).flatten() {
+        began(window, next, "");
+    }
+}

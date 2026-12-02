@@ -54,6 +54,7 @@ filegroup(
     # (gallery/renderer.bzl, _MAC_SERVERS).
     visibility = [
         "//gallery:__pkg__",
+        "//native:__pkg__",
         "//server:__pkg__",
     ],
 )

@@ -20,7 +20,7 @@ use glam::{DQuat, DVec3};
 use landmark::index::{self, Index};
 use render::{Lamp, Spot};
 use sim::geodesy;
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 
@@ -248,11 +248,11 @@ pub fn request(shared: &Shared, eye: DVec3) {
             (known.landmark, known.file.clone())
         };
         let shared = shared.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let address = format!("{}?v={}", file.path, file.digest);
             let set = assets::load_text(&address)
                 .await
-                .and_then(|json| lights::Set::from_json(&json).map_err(|e| JsValue::from_str(&format!("{address}: {e}"))));
+                .and_then(|json| lights::Set::from_json(&json).map_err(|e| Error::from(&format!("{address}: {e}"))));
             let mut lights = shared.borrow_mut();
             lights.in_flight -= 1;
             // A set that cannot be had is not drawn, and does not hold

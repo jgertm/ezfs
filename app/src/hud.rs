@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use sim::Telemetry;
+#[cfg(target_arch = "wasm32")]
 use web_sys::{Document, Element};
 
 use crate::flight::{Camera, Flight};
@@ -143,21 +144,46 @@ pub fn smooth(shown: Option<f64>, measured: f64) -> f64 {
 }
 
 /// Writes readouts to the page, touching only elements whose text changed.
+/// A native program's are kept as its page's texts (`platform`).
 pub struct Hud {
+    #[cfg(target_arch = "wasm32")]
     document: Document,
+    #[cfg(target_arch = "wasm32")]
     elements: HashMap<String, Option<Element>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    window: crate::platform::Window,
     shown: HashMap<String, String>,
 }
 
 impl Hud {
-    pub fn new(document: Document) -> Hud {
+    #[cfg(target_arch = "wasm32")]
+    pub fn new(window: &crate::platform::Window) -> Hud {
         Hud {
-            document,
+            document: window.document().expect("a page has a document"),
             elements: HashMap::new(),
             shown: HashMap::new(),
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn new(window: &crate::platform::Window) -> Hud {
+        Hud { window: window.clone(), shown: HashMap::new() }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set(&mut self, id: &str, text: &str) {
+        if self.shown.get(id).is_none_or(|shown| shown != text) {
+            crate::platform::set_text(&self.window, id, text);
+            self.shown.insert(id.into(), text.into());
+        }
+    }
+
+    /// The help's table and the like are HTML, which a native program
+    /// does not show.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn set_html(&mut self, _: &str, _: &str) {}
+
+    #[cfg(target_arch = "wasm32")]
     pub fn set(&mut self, id: &str, text: &str) {
         if self.shown.get(id).is_some_and(|shown| shown == text) {
             return;
@@ -174,6 +200,7 @@ impl Hud {
     }
 
     /// Like `set`, for an element's contents as HTML.
+    #[cfg(target_arch = "wasm32")]
     pub fn set_html(&mut self, id: &str, html: &str) {
         if self.shown.get(id).is_some_and(|shown| shown == html) {
             return;

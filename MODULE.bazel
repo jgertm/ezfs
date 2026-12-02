@@ -171,6 +171,17 @@ crate.from_cargo(
         "x86_64-unknown-linux-gnu",
     ],
 )
+# The gamepads of the native program (gilrs, native/) read udev on
+# Linux. libudev-sys finds libudev with pkg-config, which a hermetic
+# build has not: its build script is not run, and //native links
+# Debian's libudev.so.1, which Chrome's libraries have, by its soname
+# (native/BUILD.bazel). udev 252 has the hardware database, which the
+# script would have found.
+crate.annotation(
+    crate = "libudev-sys",
+    gen_build_script = "off",
+    rustc_flags = ["--cfg=hwdb"],
+)
 use_repo(crate, "crates")
 
 # Aircraft models: Python and Blender (see tools/blender/README.md).

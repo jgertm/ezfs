@@ -1,0 +1,141 @@
+//! A native program (native/): `platform`. What the page keeps in its
+//! document, the `<body>`'s attributes and classes, the text of its
+//! panels, is kept here in maps, and read by the program that drives
+//! the simulator (`crate::native`). Files come from the site on disk,
+//! as the server would serve them (`site`), with no server between.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use futures_executor::{LocalPool, LocalSpawner};
+use futures_util::task::LocalSpawnExt;
+
+/// The program's stand-in for the page's window: what the page would
+/// show and say, and what it is given.
+pub type Window = Rc<Page>;
+
+/// What the picture is drawn on: the window's size is the page's.
+pub type Canvas = ();
+
+/// What loading fails with: a message.
+pub type Error = String;
+
+pub fn error(e: impl ToString) -> Error {
+    e.to_string()
+}
+
+#[derive(Default)]
+pub struct Page {
+    /// The `<body>`'s attributes and classes.
+    pub body: RefCell<BTreeMap<String, String>>,
+    pub classes: RefCell<BTreeSet<String>>,
+    /// The text of each panel and readout, by its element's id.
+    pub texts: RefCell<BTreeMap<String, String>>,
+    /// The marks of the start, ms on the clock.
+    pub marks: RefCell<Vec<(String, f64)>>,
+    /// The size of what is drawn on, pixels.
+    pub size: Cell<(u32, u32)>,
+    /// The gamepads as last read (`crate::native::Sim::set_pads`).
+    pub pads: RefCell<Vec<input::Pad>>,
+    /// The pads' layouts set up, by id, as JSON; kept while the program
+    /// runs.
+    pub layouts: RefCell<HashMap<String, String>>,
+    /// What the renderer draws into, given once to the renderer's start,
+    /// and how it presents (`crate::native::Options`).
+    pub target: RefCell<Option<render::NativeTarget>>,
+    pub present: Cell<Option<wgpu::PresentMode>>,
+}
+
+thread_local! {
+    /// The work that waits for data: run by `run_until_stalled`, each
+    /// frame, and `block_on` for the start.
+    static POOL: RefCell<LocalPool> = RefCell::new(LocalPool::new());
+    static SPAWNER: LocalSpawner = POOL.with(|pool| pool.borrow().spawner());
+    /// The site the files come from.
+    static SITE: RefCell<Option<Rc<site::Site>>> = const { RefCell::new(None) };
+}
+
+/// Runs work that waits, on this thread, when the program next lets it.
+pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
+    SPAWNER.with(|spawner| spawner.spawn_local(work).expect("the pool runs as long as the thread"));
+}
+
+/// Runs every piece of work until none can go on.
+pub fn run_until_stalled() {
+    POOL.with(|pool| pool.borrow_mut().run_until_stalled());
+}
+
+/// Runs `work` to its end, and other work meanwhile.
+pub fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+    POOL.with(|pool| pool.borrow_mut().run_until(work))
+}
+
+/// The site the files are read from.
+pub fn set_site(site: site::Site) {
+    SITE.with(|s| *s.borrow_mut() = Some(Rc::new(site)));
+}
+
+/// A file of the site, as the page would fetch it.
+pub fn read(path: &str) -> Result<Vec<u8>, Error> {
+    let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
+    site.read(path).map_err(|e| e.to_string())
+}
+
+pub fn set_body(window: &Window, name: &str, value: Option<&str>) {
+    let mut body = window.body.borrow_mut();
+    match value {
+        Some(value) => body.insert(name.to_string(), value.to_string()),
+        None => body.remove(name),
+    };
+}
+
+pub fn body(window: &Window, name: &str) -> Option<String> {
+    window.body.borrow().get(name).cloned()
+}
+
+pub fn set_body_class(window: &Window, class: &str, on: bool) {
+    let mut classes = window.classes.borrow_mut();
+    if on {
+        classes.insert(class.to_string());
+    } else {
+        classes.remove(class);
+    }
+}
+
+pub fn set_text(window: &Window, id: &str, text: &str) {
+    window.texts.borrow_mut().insert(id.to_string(), text.to_string());
+}
+
+/// The program's clock, ms since it first looked.
+pub fn now() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+}
+
+pub fn clock(_: &Window) -> f64 {
+    now()
+}
+
+/// The time, POSIX ms, UTC.
+pub fn utc_ms() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+pub fn mark(window: &Window, name: &str) {
+    window.marks.borrow_mut().push((name.to_string(), now()));
+    crate::loading::marked(window, name);
+}
+
+pub fn clear_marks(window: &Window) {
+    window.marks.borrow_mut().clear();
+}
+
+pub fn pixel_size(window: &Window, _: &Canvas) -> (u32, u32) {
+    let (width, height) = window.size.get();
+    (width.max(1), height.max(1))
+}
+
+pub fn size_canvas(_: &Canvas, _: (u32, u32)) {}

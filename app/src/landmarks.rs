@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use landmark::index::{self, FLAT_ENOUGH, Index};
 use landmark::mesh::{PlacedLevel, paint};
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 use crate::terrain_view::Eye;
@@ -52,9 +52,9 @@ pub struct Landmarks {
 
 pub type Shared = Rc<RefCell<Landmarks>>;
 
-pub async fn open() -> Result<Shared, JsValue> {
+pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
-    let index = Index::from_json(&json).map_err(|e| JsValue::from_str(&format!("{INDEX}: {e}")))?;
+    let index = Index::from_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
@@ -555,12 +555,12 @@ fn field(far: &landmark::paving::far::FarField) -> Result<render::pavement::Fiel
 }
 
 /// Fetches an airport's far mesh and its far field (`far_level`).
-async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
+async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), Error> {
     let far = {
         let l = landmarks.borrow();
-        l.index.landmarks[level.0].levels[0].pavement.as_ref().and_then(|p| p.far.clone()).ok_or_else(|| JsValue::from_str("no far field"))?
+        l.index.landmarks[level.0].levels[0].pavement.as_ref().and_then(|p| p.far.clone()).ok_or_else(|| Error::from("no far field"))?
     };
-    let error = |at: &str, e: &dyn std::fmt::Display| JsValue::from_str(&format!("{at}: {e}"));
+    let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let (field_at, mesh_at) = (format!("{}?v={}", far.field, far.field_digest), format!("{}?v={}", far.mesh, far.mesh_digest));
     let field_bytes = assets::load_bytes(&field_at).await?;
     let field = field(&landmark::paving::far::FarField::decode(&field_bytes).map_err(|e| error(&field_at, &e))?).map_err(|e| error(&field_at, &e))?;
@@ -571,7 +571,7 @@ async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
     Ok(())
 }
 
-async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
+async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
     if landmarks.borrow().index.landmarks[level.0].levels.len() == level.1 {
         return fetch_far(landmarks, level).await;
     }
@@ -579,7 +579,7 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), JsValue> {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
         (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)))
     };
-    let error = |at: &str, e: &dyn std::fmt::Display| JsValue::from_str(&format!("{at}: {e}"));
+    let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
     let model = PlacedLevel::decode(&bytes).map_err(|e| error(&address, &e))?;
     let mesh = mesh(&model).map_err(|e| error(&address, &e))?;
@@ -602,7 +602,7 @@ pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
             continue;
         }
         let landmarks = landmarks.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let result = fetch(&landmarks, level).await;
             let mut l = landmarks.borrow_mut();
             l.in_flight.remove(&level);

@@ -4,6 +4,8 @@
 //! model and its shape among them) is always fetched.
 
 use serde::Deserialize;
+use crate::platform::Error;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 
 /// The list of aircraft, which the build writes from the aircraft it
@@ -23,6 +25,7 @@ pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
 /// Fetched only when an airport is asked for.
 pub const AIRPORTS: &str = "assets/airports/airports.json";
 
+#[cfg(target_arch = "wasm32")]
 thread_local! {
     /// What to do when the page finds itself of a build the server no
     /// longer serves: reload, with whatever the page wants kept across.
@@ -31,11 +34,13 @@ thread_local! {
 
 /// Has `reload` called, instead of a plain reload, when the page finds
 /// that its build has gone: see `fetch`.
+#[cfg(target_arch = "wasm32")]
 pub fn on_stale(reload: impl Fn() + 'static) {
     ON_STALE.with(|on| *on.borrow_mut() = Some(Box::new(reload)));
 }
 
 /// The build this page is, as stamped into it (web/stamp.py).
+#[cfg(target_arch = "wasm32")]
 pub fn page_build(window: &web_sys::Window) -> Option<String> {
     let meta = window.document()?.query_selector(r#"meta[name="flightsim-build"]"#).ok()??;
     meta.get_attribute("content").filter(|b| !b.is_empty())
@@ -45,6 +50,7 @@ pub fn page_build(window: &web_sys::Window) -> Option<String> {
 /// tile, a page of an index, a mesh. Such a file is the same bytes in
 /// every build that has it, and the browser keeps it for good with the
 /// headers it first came with (the server answers it `immutable`).
+#[cfg(target_arch = "wasm32")]
 fn versioned(path: &str) -> bool {
     path.split_once('?').is_some_and(|(_, query)| query.split('&').any(|pair| pair.starts_with("v=")))
 }
@@ -63,6 +69,7 @@ fn versioned(path: &str) -> bool {
 /// the page of a new build loaded over and over in a browser that had
 /// flown the last one. Its digest is in an index this build asked for
 /// by name, so it is this build's file whatever its header says.
+#[cfg(target_arch = "wasm32")]
 async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen::JsCast;
     use wasm_bindgen_futures::JsFuture;
@@ -90,6 +97,7 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
 /// Fetches a binary data file. These are too large to compile in, so
 /// they come over the network in every build.
 /// It waits its turn at the gate (`gate`).
+#[cfg(target_arch = "wasm32")]
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
     let slot = crate::gate::slot(path).await;
     let buffer = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.array_buffer()?).await?;
@@ -99,18 +107,35 @@ pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
 }
 
 /// Fetches a text file that is never compiled in.
+#[cfg(target_arch = "wasm32")]
 pub async fn load_text(path: &str) -> Result<String, JsValue> {
     let slot = crate::gate::slot(path).await;
     let text = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.text()?)
         .await?
         .as_string()
-        .ok_or_else(|| JsValue::from(format!("{path}: not text")))?;
+        .ok_or_else(|| Error::from(format!("{path}: not text")))?;
     slot.done(text.len());
     Ok(text)
 }
 
+/// A binary data file, read from the site on disk as the server would
+/// serve it; in its turn at the gate, as the page's fetches are.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn load_bytes(path: &str) -> Result<Vec<u8>, Error> {
+    let slot = crate::gate::slot(path).await;
+    let bytes = crate::platform::read(path)?;
+    slot.done(bytes.len());
+    Ok(bytes)
+}
+
+/// A text file, likewise.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn load_text(path: &str) -> Result<String, Error> {
+    String::from_utf8(load_bytes(path).await?).map_err(|_| format!("{path}: not text"))
+}
+
 #[cfg(feature = "hot_reload")]
-pub async fn load(path: &str) -> Result<String, JsValue> {
+pub async fn load(path: &str) -> Result<String, Error> {
     load_text(path).await
 }
 
@@ -120,7 +145,7 @@ fn shader_path(name: &str) -> String {
 }
 
 #[cfg(not(feature = "hot_reload"))]
-pub async fn load(path: &str) -> Result<String, JsValue> {
+pub async fn load(path: &str) -> Result<String, Error> {
     macro_rules! shaders {
         ($($name:literal),*) => {
             match path {
@@ -140,10 +165,10 @@ pub async fn load(path: &str) -> Result<String, JsValue> {
         "meter", "tonemap"
     )
     .map(String::from)
-    .map_err(JsValue::from)
+    .map_err(Error::from)
 }
 
-pub async fn shaders() -> Result<render::Shaders, JsValue> {
+pub async fn shaders() -> Result<render::Shaders, Error> {
     let sources = futures_util::future::try_join_all(render::SHADERS.iter().map(|name| load_shader(name))).await?;
     let mut shaders = render::Shaders::default();
     for (name, source) in render::SHADERS.iter().zip(sources) {
@@ -152,34 +177,34 @@ pub async fn shaders() -> Result<render::Shaders, JsValue> {
     // Without naga (and so without hot reload) the page is given what
     // the build worked out of the shaders it was built with.
     #[cfg(not(feature = "hot_reload"))]
-    shaders.prepare(render::shader::Prepared::from_text(include_str!(env!("PREPARED_SHADERS"))).map_err(JsValue::from)?);
+    shaders.prepare(render::shader::Prepared::from_text(include_str!(env!("PREPARED_SHADERS"))).map_err(Error::from)?);
     Ok(shaders)
 }
 
-async fn load_shader(name: &str) -> Result<String, JsValue> {
+async fn load_shader(name: &str) -> Result<String, Error> {
     load(&shader_path(name)).await
 }
 
 /// The atmosphere the build worked out: `sky::atmosphere`.
-pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, JsValue> {
+pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, Error> {
     let text = load_text(ATMOSPHERE).await?;
-    serde_json::from_str(&text).map_err(|e| JsValue::from(format!("{ATMOSPHERE}: {e}")))
+    serde_json::from_str(&text).map_err(|e| Error::from(format!("{ATMOSPHERE}: {e}")))
 }
 
 /// Whose work the simulator is made from: `crate::credits`.
-pub async fn credits() -> Result<crate::credits::Credits, JsValue> {
+pub async fn credits() -> Result<crate::credits::Credits, Error> {
     let path = crate::credits::PATH;
-    serde_json::from_str(&load_text(path).await?).map_err(|e| JsValue::from(format!("{path}: {e}")))
+    serde_json::from_str(&load_text(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
 }
 
 /// The index of airports: `session::index`.
-pub async fn airports() -> Result<session::index::Index, JsValue> {
-    session::index::Index::from_json(&load_text(AIRPORTS).await?).map_err(|e| JsValue::from(format!("{AIRPORTS}: {e}")))
+pub async fn airports() -> Result<session::index::Index, Error> {
+    session::index::Index::from_json(&load_text(AIRPORTS).await?).map_err(|e| Error::from(format!("{AIRPORTS}: {e}")))
 }
 
 /// The stars: `sky::stars`.
-pub async fn stars() -> Result<Vec<sky::stars::Star>, JsValue> {
-    sky::stars::decode(&load_bytes(STARS).await?).map_err(|e| JsValue::from(format!("{STARS}: {e}")))
+pub async fn stars() -> Result<Vec<sky::stars::Star>, Error> {
+    sky::stars::decode(&load_bytes(STARS).await?).map_err(|e| Error::from(format!("{STARS}: {e}")))
 }
 
 /// An aircraft the build provides: an entry of the list of aircraft.
@@ -217,9 +242,9 @@ pub struct Speed {
 }
 
 /// The list of aircraft at `path`. The first is the default.
-pub async fn manifest(path: &str) -> Result<Vec<Entry>, JsValue> {
+pub async fn manifest(path: &str) -> Result<Vec<Entry>, Error> {
     let text = load_text(path).await?;
-    let entries: Vec<Entry> = serde_json::from_str(&text).map_err(|e| JsValue::from(format!("{path}: {e}")))?;
+    let entries: Vec<Entry> = serde_json::from_str(&text).map_err(|e| Error::from(format!("{path}: {e}")))?;
     if entries.is_empty() {
         return Err(format!("{path}: no aircraft").into());
     }

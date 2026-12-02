@@ -1,0 +1,125 @@
+//! The site's files, as the server serves them (server/) and the native
+//! program reads them from disk (native/): a path as the page asks for
+//! it is a file under the site's root, or a file in one of the tars the
+//! site was built with (`//web:terrain_tars`, the buildings' blocks),
+//! read from its place in the tar.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+/// The page, served at `/`.
+pub const INDEX: &str = "web/index.html";
+/// The benchmark page, served at `/bench`.
+pub const BENCH: &str = "web/bench.html";
+
+/// Files served from tars: each path as the page asks for it, with the
+/// tar, the offset and the length of its content.
+pub type Tarred = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
+
+/// Where each regular file of the tars is, each tar a path relative to
+/// `root`, the tars separated by white space. Reads only the headers.
+pub fn tarred(root: &Path, tars: &str) -> io::Result<Tarred> {
+    let mut files = Tarred::new();
+    for tar in tars.split_whitespace() {
+        let path = Arc::new(root.join(tar));
+        let mut archive = tar::Archive::new(fs::File::open(path.as_ref()).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?);
+        for entry in archive.entries_with_seek()? {
+            let entry = entry?;
+            if !entry.header().entry_type().is_file() {
+                continue;
+            }
+            let name = entry.path()?.to_string_lossy().trim_start_matches("./").to_string();
+            files.insert(name, (path.clone(), entry.raw_file_position(), entry.size() as usize));
+        }
+    }
+    Ok(files)
+}
+
+/// The content of a file served from a tar, where `tarred` has it.
+pub fn untar(files: &Tarred, path: &str) -> Option<io::Result<Vec<u8>>> {
+    files.get(path).map(read_at)
+}
+
+/// The content of a file of a tar: the tar, the offset and the length.
+pub fn read_at((tar, offset, length): &(Arc<PathBuf>, u64, usize)) -> io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let mut content = vec![0; *length];
+    fs::File::open(tar.as_ref())?.read_exact_at(&mut content, *offset)?;
+    Ok(content)
+}
+
+/// Maps a request path to a file under `root`, refusing anything that
+/// would escape it.
+pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
+    let path = Path::new(match url_path.trim_start_matches('/') {
+        "" => INDEX,
+        "bench" => BENCH,
+        relative => relative,
+    });
+    path.components().all(|c| matches!(c, Component::Normal(_))).then(|| root.join(path))
+}
+
+/// A site on disk: its root and its tars.
+pub struct Site {
+    pub root: PathBuf,
+    pub tarred: Tarred,
+}
+
+impl Site {
+    pub fn open(root: &Path, tars: &str) -> io::Result<Site> {
+        Ok(Site { root: root.to_path_buf(), tarred: tarred(root, tars)? })
+    }
+
+    /// The file at `path` as the page asks for it, its query (`?v=`)
+    /// left out: from the root, or from a tar.
+    pub fn read(&self, path: &str) -> io::Result<Vec<u8>> {
+        let path = path.split_once('?').map_or(path, |(path, _)| path);
+        let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{path}: not in the site"));
+        let file = resolve(&self.root, path).ok_or_else(missing)?;
+        match fs::read(&file) {
+            Ok(bytes) => Ok(bytes),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => untar(&self.tarred, path.trim_start_matches('/')).unwrap_or_else(|| Err(missing())),
+            Err(e) => Err(io::Error::new(e.kind(), format!("{}: {e}", file.display()))),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pages_have_their_addresses_and_nothing_escapes_the_site() {
+        let root = Path::new("/site");
+        assert_eq!(resolve(root, "/"), Some(root.join(INDEX)));
+        assert_eq!(resolve(root, "/bench"), Some(root.join(BENCH)));
+        assert_eq!(resolve(root, "/app/app/app.js"), Some(root.join("app/app/app.js")));
+        assert_eq!(resolve(root, "/../etc/passwd"), None);
+        assert_eq!(resolve(root, "//etc/passwd"), Some(root.join("etc/passwd")));
+    }
+
+    /// A file is read from the directory, or from a tar beside it, its
+    /// query left out; nothing outside the site is.
+    #[test]
+    fn files_come_from_the_directory_or_a_tar() {
+        let root = std::env::temp_dir().join(format!("site-test-{}", std::process::id()));
+        fs::create_dir_all(root.join("a")).unwrap();
+        fs::write(root.join("a/plain.txt"), b"plain").unwrap();
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(6);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, "./b/tile.bin", &b"tarred"[..]).unwrap();
+        fs::write(root.join("tiles.tar"), builder.into_inner().unwrap()).unwrap();
+        let site = Site::open(&root, "tiles.tar").unwrap();
+        assert_eq!(site.read("a/plain.txt").unwrap(), b"plain");
+        assert_eq!(site.read("/b/tile.bin?v=0123").unwrap(), b"tarred");
+        assert_eq!(site.read("b/missing.bin").unwrap_err().kind(), io::ErrorKind::NotFound);
+        assert!(site.read("../etc/passwd").is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+}

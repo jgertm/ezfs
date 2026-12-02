@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# The site's files as the server serves them and the native program
+# reads them: each from the site's directory, or from its place in one
+# of the tars beside it.
+rust_library(
+    name = "site",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["@crates//:tar"],
+)
+
+rust_test(
+    name = "site_test",
+    size = "small",
+    crate = ":site",
+    edition = "2024",
+)

@@ -27,6 +27,7 @@ rust_binary(
     edition = "2024",
     deps = [
         "//perf",
+        "//site",
         "//telemetry",
         "@crates//:axum",
         "@crates//:clap",
@@ -62,6 +63,7 @@ rust_binary(
     ],
     deps = [
         "//perf",
+        "//site",
         "//telemetry",
         "@crates//:axum",
         "@crates//:clap",
@@ -96,6 +98,7 @@ rust_binary(
     ],
     deps = [
         "//perf",
+        "//site",
         "//telemetry",
         "@crates//:axum",
         "@crates//:clap",
@@ -126,6 +129,7 @@ rust_binary(
     visibility = ["//gallery:__pkg__"],
     deps = [
         "//perf",
+        "//site",
         "//telemetry",
         "@crates//:axum",
         "@crates//:clap",
@@ -152,6 +156,7 @@ rust_binary(
     ],
     deps = [
         "//perf",
+        "//site",
         "//telemetry",
         "@crates//:axum",
         "@crates//:clap",

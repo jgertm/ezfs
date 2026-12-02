@@ -4853,10 +4853,16 @@ fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
 }
 
 pub struct Renderer {
-    surface: wgpu::Surface<'static>,
+    /// What the frame is drawn into: the canvas's or a window's surface,
+    /// or a texture of the surface's format, for a native program that
+    /// draws with no window (`Output`).
+    output: Output,
     device: wgpu::Device,
     queue: wgpu::Queue,
     backend: wgpu::Backend,
+    /// The adapter as the graphics API names it: a native program's
+    /// report says what it timed.
+    adapter_info: wgpu::AdapterInfo,
     config: wgpu::SurfaceConfiguration,
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
@@ -5041,6 +5047,38 @@ pub async fn webgpu() -> bool {
     wgpu::util::is_browser_webgpu_supported().await
 }
 
+/// The texture a frame is drawn into where there is no surface.
+fn offscreen(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("offscreen frame"),
+        size: wgpu::Extent3d { width: config.width, height: config.height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: config.format,
+        usage: config.usage,
+        view_formats: &[],
+    })
+}
+
+/// Where a frame is drawn: a surface that is presented, or a texture
+/// that is not, read back on request (`Renderer::read_picture`).
+enum Output {
+    Surface(wgpu::Surface<'static>),
+    Texture(wgpu::Texture),
+}
+
+/// What a native program draws into (`Renderer::new_native`): a window,
+/// or nothing to show, a texture of `OFFSCREEN_FORMAT`.
+pub enum NativeTarget {
+    Window(wgpu::SurfaceTarget<'static>),
+    Offscreen,
+}
+
+/// The format of a frame drawn with no window: the canvas's in Chrome
+/// on Linux, macOS and Windows (`navigator.gpu.getPreferredCanvasFormat`).
+pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
+
 /// What the renderer's start tells whoever starts it, as each step
 /// begins (true) and ends (false), with what it is or found:
 /// `adapter`, `device`, `pipeline <name>` for each draw.
@@ -5082,17 +5120,68 @@ impl Renderer {
         if !webgpu().await {
             return Err(NO_WEBGPU.into());
         }
-        said("adapter", true, "high-performance");
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
+        Renderer::start(instance, Some(surface), None, width, height, shaders, model, atmosphere, stars, said, broken, day).await
+    }
+
+    /// The renderer of a native program (native/): the same as the
+    /// page's, on Vulkan, Metal or DirectX 12 through wgpu rather than a
+    /// browser's WebGPU, drawing into a window's surface presented as
+    /// `present` says, or with no window into a texture. The device is
+    /// asked for what the page asks of WebGPU, and nothing more.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn new_native(
+        target: NativeTarget,
+        present: wgpu::PresentMode,
+        width: u32,
+        height: u32,
+        shaders: &Shaders,
+        model: &model::Model,
+        atmosphere: &Atmosphere,
+        stars: &[Star],
+        said: Said<'_>,
+        day: bool,
+    ) -> Result<Renderer, String> {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::PRIMARY,
+            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        });
+        let surface = match target {
+            NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
+            NativeTarget::Offscreen => None,
+        };
+        Renderer::start(instance, surface, Some(present), width, height, shaders, model, atmosphere, stars, said, None, day).await
+    }
+
+    /// The start that the page's renderer and a native program's share:
+    /// the adapter, the device, the pipelines and everything they draw
+    /// with. With no surface, frames are drawn into a texture.
+    #[allow(clippy::too_many_arguments)]
+    async fn start(
+        instance: wgpu::Instance,
+        surface: Option<wgpu::Surface<'static>>,
+        present: Option<wgpu::PresentMode>,
+        width: u32,
+        height: u32,
+        shaders: &Shaders,
+        model: &model::Model,
+        atmosphere: &Atmosphere,
+        stars: &[Star],
+        said: Said<'_>,
+        broken: Option<&str>,
+        day: bool,
+    ) -> Result<Renderer, String> {
+        said("adapter", true, "high-performance");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
-                compatible_surface: Some(&surface),
+                compatible_surface: surface.as_ref(),
                 ..Default::default()
             })
             .await
             .map_err(|e| e.to_string())?;
+        let adapter_info = adapter.get_info();
         let backend = adapter.get_info().backend;
         said("adapter", false, &format!("{:?}", adapter.get_info()));
         // The device is given all the limits the adapter has. WebGPU
@@ -5127,15 +5216,43 @@ impl Renderer {
         device.on_uncaptured_error(std::sync::Arc::new(|error| panic!("the GPU reported: {error}")));
         said("device", false, "");
         let timing = (!required_features.is_empty()).then(|| Timing::new(&device, &queue));
-        let config = surface
-            .get_default_config(&adapter, width.max(1), height.max(1))
-            .ok_or("the surface is not supported by this adapter")?;
+        let mut config = match &surface {
+            Some(surface) => surface
+                .get_default_config(&adapter, width.max(1), height.max(1))
+                .ok_or("the surface is not supported by this adapter")?,
+            None => wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                format: OFFSCREEN_FORMAT,
+                width: width.max(1),
+                height: height.max(1),
+                present_mode: wgpu::PresentMode::Fifo,
+                desired_maximum_frame_latency: 2,
+                alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                view_formats: Vec::new(),
+                color_space: wgpu::SurfaceColorSpace::Auto,
+            },
+        };
+        // A native window's surface may offer sRGB encoding first; the
+        // page's canvas never does. The same format without it, as the
+        // canvas has.
+        if present.is_some() && config.format.is_srgb() {
+            config.format = config.format.remove_srgb_suffix();
+        }
+        if let Some(present) = present {
+            config.present_mode = present;
+        }
         // The browser's preferred canvas format, which WebGPU allows only
         // without sRGB encoding: the tone map encodes (tonemap.wgsl).
         if config.format.is_srgb() {
             return Err(format!("the canvas's format, {:?}, encodes sRGB, which the tone map does itself", config.format));
         }
-        surface.configure(&device, &config);
+        let output = match surface {
+            Some(surface) => {
+                surface.configure(&device, &config);
+                Output::Surface(surface)
+            }
+            None => Output::Texture(offscreen(&device, &config)),
+        };
 
         let group = |g: Group| {
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -5391,7 +5508,8 @@ impl Renderer {
             }),
             landmark_arena,
             caster_batches: Default::default(),
-            surface,
+            output,
+            adapter_info,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
@@ -5518,8 +5636,76 @@ impl Renderer {
     pub fn resize(&mut self, width: u32, height: u32) {
         self.config.width = width.max(1);
         self.config.height = height.max(1);
-        self.surface.configure(&self.device, &self.config);
+        self.reconfigure();
         self.size_picture();
+    }
+
+    /// Configures the surface again as `config` has it, or makes the
+    /// texture drawn into without one at its size.
+    fn reconfigure(&mut self) {
+        match &mut self.output {
+            Output::Surface(surface) => surface.configure(&self.device, &self.config),
+            Output::Texture(texture) => {
+                texture.destroy();
+                *texture = offscreen(&self.device, &self.config);
+            }
+        }
+    }
+
+    /// How a native window's frames are shown (`new_native`): with
+    /// `Immediate` or `Mailbox` nothing waits for the display.
+    pub fn set_present_mode(&mut self, mode: wgpu::PresentMode) {
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.reconfigure();
+        }
+    }
+
+    /// The present mode and the format of what the frame is drawn into.
+    pub fn output(&self) -> (wgpu::PresentMode, wgpu::TextureFormat, bool) {
+        (self.config.present_mode, self.config.format, matches!(self.output, Output::Surface(_)))
+    }
+
+    /// The adapter the device is of, as the graphics API names it.
+    pub fn adapter_info(&self) -> &wgpu::AdapterInfo {
+        &self.adapter_info
+    }
+
+    /// Lets the GPU's answers through: what was read back, the times,
+    /// work done. A browser does this by itself; a native program calls
+    /// it, each frame, or with `wait` until everything submitted is done.
+    pub fn poll(&self, wait: bool) {
+        let poll = if wait { wgpu::PollType::wait_indefinitely() } else { wgpu::PollType::Poll };
+        let _ = self.device.poll(poll);
+    }
+
+    /// The last frame drawn with no window, as rows of BGRA bytes, top
+    /// first, `width * 4` bytes each; None for a frame on a surface. It
+    /// waits for the GPU.
+    pub fn read_picture(&self) -> Option<(u32, u32, Vec<u8>)> {
+        let Output::Texture(texture) = &self.output else { return None };
+        let (width, height) = (self.config.width, self.config.height);
+        let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("picture read"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            texture.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        self.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        self.poll(true);
+        let mapped = buffer.slice(..).get_mapped_range().ok()?;
+        let pixels = mapped.chunks(row as usize).flat_map(|r| &r[..width as usize * 4]).copied().collect();
+        drop(mapped);
+        buffer.destroy();
+        Some((width, height, pixels))
     }
 
     /// The size the scene is drawn at, pixels: `picture`.
@@ -6964,22 +7150,30 @@ impl Renderer {
             cpu_laps: Vec::new(),
         };
         laps.lap("render: counts");
-        let current = self.surface.get_current_texture();
-        self.surface_said = match &current {
-            wgpu::CurrentSurfaceTexture::Success(_) => "success",
-            wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
-            wgpu::CurrentSurfaceTexture::Outdated => "outdated",
-            wgpu::CurrentSurfaceTexture::Lost => "lost",
-            _ => "other",
-        };
-        let frame = match current {
-            wgpu::CurrentSurfaceTexture::Success(frame)
-            | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config);
-                return stats;
+        let frame = match &self.output {
+            Output::Surface(surface) => {
+                let current = surface.get_current_texture();
+                self.surface_said = match &current {
+                    wgpu::CurrentSurfaceTexture::Success(_) => "success",
+                    wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
+                    wgpu::CurrentSurfaceTexture::Outdated => "outdated",
+                    wgpu::CurrentSurfaceTexture::Lost => "lost",
+                    _ => "other",
+                };
+                match current {
+                    wgpu::CurrentSurfaceTexture::Success(frame)
+                    | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => Some(frame),
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        surface.configure(&self.device, &self.config);
+                        return stats;
+                    }
+                    _ => return stats,
+                }
             }
-            _ => return stats,
+            Output::Texture(_) => {
+                self.surface_said = "offscreen";
+                None
+            }
         };
         laps.lap("render: surface");
         self.bind_roads(&view.terrain);
@@ -7167,7 +7361,11 @@ impl Renderer {
         let timed = self.timing.as_mut().and_then(|timing| timing.free.pop());
         let counted = self.counting.asked && self.counting.reading.is_none();
 
-        let surface = frame.texture.create_view(&Default::default());
+        let surface = match (&frame, &self.output) {
+            (Some(frame), _) => frame.texture.create_view(&Default::default()),
+            (None, Output::Texture(texture)) => texture.create_view(&Default::default()),
+            (None, Output::Surface(_)) => unreachable!("a surface's frame was taken above"),
+        };
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
@@ -7300,7 +7498,9 @@ impl Renderer {
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
         }
         self.queue.submit([encoder.finish()]);
-        self.queue.present(frame);
+        if let Some(frame) = frame {
+            self.queue.present(frame);
+        }
         laps.lap("render: submit");
 
         // Ask for what was measured, now that the commands are with the GPU.

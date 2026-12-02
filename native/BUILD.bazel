@@ -1,0 +1,76 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load(":defs.bzl", "pick")
+
+# flightsim as a native program: README, "Native".
+#
+#   bazelisk run -c opt //native -- --bench --scenes kpao-runway --windowed
+#
+# The site is `//server:opt`'s, read from disk: the same data, and the
+# tars' paths compiled in as the server has them.
+_DATA = [
+    "//web:bench_scenes",
+    "//web:packed_site",
+]
+
+_DEPS = [
+    "//app:app_native",
+    "//input",
+    "//perf",
+    "//render:render_lean",
+    "//site",
+    "@crates//:clap",
+    "@crates//:gilrs",
+    "@crates//:png",
+    "@crates//:serde",
+    "@crates//:serde_json",
+    "@crates//:wgpu",
+    "@crates//:winit",
+]
+
+# libudev, which the gamepads read on Linux (gilrs): linked by its
+# soname, Debian 12's, as Chrome's libraries have it; the system's is
+# loaded (SteamOS's, systemd's). Not on the program's search path: no
+# RPATH. MODULE.bazel, libudev-sys.
+pick(
+    name = "libudev",
+    srcs = ["@chrome//:libs"],
+    basename = "libudev.so.1",
+)
+
+_LINUX = "@platforms//os:linux"
+
+_COMPILE_DATA = ["//web:terrain_tars"] + select({
+    _LINUX: [":libudev"],
+    "//conditions:default": [],
+})
+
+# zig links against glibc 2.17's symbols, and libudev asks for newer
+# ones (2.33 the newest): the system's glibc has them when it loads.
+_RUSTC_FLAGS = select({
+    _LINUX: [
+        "-Clink-arg=$(execpath :libudev)",
+        "-Clink-arg=-Wl,--allow-shlib-undefined",
+    ],
+    "//conditions:default": [],
+})
+
+rust_binary(
+    name = "native",
+    srcs = glob(["src/**/*.rs"]),
+    compile_data = _COMPILE_DATA,
+    data = _DATA,
+    edition = "2024",
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
+    rustc_flags = _RUSTC_FLAGS,
+    deps = _DEPS,
+)
+
+rust_test(
+    name = "native_test",
+    size = "small",
+    compile_data = _COMPILE_DATA,
+    crate = ":native",
+    edition = "2024",
+    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
+    rustc_flags = _RUSTC_FLAGS,
+)

@@ -1,0 +1,203 @@
+//! flightsim as a native program: the page's simulator and renderer,
+//! on Vulkan, Metal or DirectX 12 through wgpu rather than a browser's
+//! WebGPU, in a window of its own or with none. For timing the same
+//! renderer outside the browser (`--bench`), and for flying it.
+//! README, "Native".
+//!
+//! The site's files are read from disk, as the server would serve them
+//! (`site`): the directory `site/_main` beside the program, as the
+//! Steam Deck bundle lays out `//server:opt`'s runfiles, or the working
+//! directory, as `bazel run` starts it.
+
+mod bench;
+mod pads;
+mod scenes;
+mod window;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, ValueEnum};
+
+/// The tars the site's files are also in, relative to its root, as
+/// `//server:opt` has them: see `site`.
+const SITE_TARS: &str = env!("SITE_TARS");
+
+#[derive(Parser, Debug)]
+#[command(about = "flightsim outside the browser: fly it, or time its renderer (--bench)")]
+pub struct Cli {
+    /// Time the gallery's scenes, as /bench does, and write the report
+    #[arg(long)]
+    bench: bool,
+
+    /// With --bench, the scenes to time, by name, separated by commas;
+    /// all of the set's by default
+    #[arg(long, value_delimiter = ',')]
+    scenes: Vec<String>,
+
+    /// With --bench, the set of scenes: the gallery's (`scenes`), or the
+    /// scoreboard's views (`scoreboard`)
+    #[arg(long, default_value = "scenes")]
+    set: String,
+
+    /// With --bench, the frames timed of each scene, after 10 not timed
+    #[arg(long, default_value_t = 300)]
+    frames: u32,
+
+    /// Fly from a scene of the gallery or the scoreboard, by name
+    #[arg(long)]
+    scene: Option<String>,
+
+    /// Fly from a page's address's query, as `?paused&lat=...`
+    #[arg(long)]
+    query: Option<String>,
+
+    /// Draw at this size, pixels, as WIDTHxHEIGHT; the window's or the
+    /// screen's by default, 1280x720 with no window
+    #[arg(long, value_parser = parse_size)]
+    size: Option<(u32, u32)>,
+
+    /// A window, rather than the whole screen
+    #[arg(long)]
+    windowed: bool,
+
+    /// No window: draw into a texture (for a machine with no display)
+    #[arg(long)]
+    headless: bool,
+
+    /// How frames are shown: `fifo` waits for the display, the others
+    /// do not. --bench uses `immediate` by default, or `mailbox` where
+    /// the surface has not it; flying uses `fifo`
+    #[arg(long, value_enum)]
+    present_mode: Option<Present>,
+
+    /// Where the site is: the directory with web/ and assets/
+    #[arg(long)]
+    site: Option<PathBuf>,
+
+    /// Where the --bench report goes; by default
+    /// ~/.local/share/flightsim/benchmarks/ (or $XDG_DATA_HOME's)
+    #[arg(long)]
+    out: Option<PathBuf>,
+
+    /// With --headless and --scene: draw the scene until its picture is
+    /// complete and settled, write it to this PNG, and stop
+    #[arg(long)]
+    picture: Option<PathBuf>,
+
+    /// How long a scene may take to be complete and settled, s
+    #[arg(long, default_value_t = 600)]
+    timeout: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum Present {
+    Fifo,
+    Mailbox,
+    Immediate,
+}
+
+impl Present {
+    pub fn mode(self) -> wgpu::PresentMode {
+        match self {
+            Present::Fifo => wgpu::PresentMode::Fifo,
+            Present::Mailbox => wgpu::PresentMode::Mailbox,
+            Present::Immediate => wgpu::PresentMode::Immediate,
+        }
+    }
+}
+
+fn parse_size(text: &str) -> Result<(u32, u32), String> {
+    let (w, h) = text.split_once('x').ok_or("WIDTHxHEIGHT, as 3024x1724")?;
+    let (w, h): (u32, u32) = (w.parse().map_err(|_| "a width in pixels")?, h.parse().map_err(|_| "a height in pixels")?);
+    if w == 0 || h == 0 || w > 16384 || h > 16384 {
+        return Err("each side from 1 to 16384 pixels".into());
+    }
+    Ok((w, h))
+}
+
+/// The site's root: `--site`, or `site/_main` beside the program, or the
+/// working directory.
+fn site_root(cli: &Cli) -> PathBuf {
+    if let Some(site) = &cli.site {
+        return site.clone();
+    }
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("site/_main")));
+    match beside {
+        Some(dir) if dir.join("web").is_dir() => dir,
+        _ => std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+    }
+}
+
+/// Where a benchmark's report is kept by default.
+fn benchmarks_dir() -> PathBuf {
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+    data.join("flightsim/benchmarks")
+}
+
+pub fn open_site(root: &Path) -> Result<site::Site, String> {
+    site::Site::open(root, SITE_TARS).map_err(|e| format!("the site at {}: {e}", root.display()))
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    let root = site_root(&cli);
+    let set = scenes::read(&root, &cli.set)?;
+    if cli.bench {
+        if cli.picture.is_some() {
+            return Err("--picture is for a scene, not --bench".into());
+        }
+        let wanted = scenes::pick(&set, &cli.scenes)?;
+        let out = cli.out.clone().unwrap_or_else(benchmarks_dir);
+        return match cli.headless {
+            true => bench::headless(&cli, &root, &wanted, &out),
+            false => window::bench(cli, root, wanted, out),
+        };
+    }
+    let query = match (&cli.scene, &cli.query) {
+        (Some(_), Some(_)) => return Err("--scene or --query, not both".into()),
+        (Some(name), None) => scenes::pick(&set, std::slice::from_ref(name))?.remove(0).query,
+        (None, Some(query)) => query.clone(),
+        (None, None) => "?".into(),
+    };
+    match (cli.headless, &cli.picture) {
+        (true, Some(out)) => bench::picture(&cli, &root, &query, out),
+        (true, None) => Err("--headless draws a --picture or runs a --bench".into()),
+        (false, Some(_)) => Err("--picture needs --headless".into()),
+        (false, None) => window::fly(cli, root, query),
+    }
+}
+
+fn main() -> ExitCode {
+    match run(Cli::parse()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("flightsim: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes_are_width_by_height() {
+        assert_eq!(parse_size("3024x1724"), Ok((3024, 1724)));
+        assert!(parse_size("3024").is_err());
+        assert!(parse_size("0x10").is_err());
+        assert!(parse_size("axb").is_err());
+    }
+
+    #[test]
+    fn every_flag_parses() {
+        let cli = Cli::try_parse_from(["flightsim", "--bench", "--scenes", "a,b", "--size", "3024x1724", "--frames", "40", "--present-mode", "immediate", "--headless"]).unwrap();
+        assert!(cli.bench && cli.headless);
+        assert_eq!(cli.scenes, ["a", "b"]);
+        assert_eq!(cli.size, Some((3024, 1724)));
+        assert_eq!(cli.present_mode, Some(Present::Immediate));
+        assert!(Cli::try_parse_from(["flightsim", "--present-mode", "vsync"]).is_err());
+    }
+}

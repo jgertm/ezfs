@@ -1,0 +1,206 @@
+//! The program with a window (winit): full screen, or a window with
+//! `--windowed` or `--size`, flying or timing. Its keys reach the
+//! simulator as the page's do, by `KeyboardEvent.code`: winit names its
+//! keys by the same codes (W3C UI Events, "code" values).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use app::native::{Options, Sim};
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::{Key, NamedKey, PhysicalKey};
+use winit::window::{Fullscreen, Window, WindowId};
+
+use crate::bench::{self, Bench, Step};
+use crate::pads::Pads;
+use crate::scenes::Scene;
+use crate::Cli;
+
+enum Mode {
+    Fly { query: String, pads: Pads },
+    Bench { scenes: Vec<Scene>, out: PathBuf, bench: Option<Bench> },
+}
+
+struct Program {
+    cli: Cli,
+    root: PathBuf,
+    mode: Mode,
+    window: Option<Arc<Window>>,
+    sim: Option<Sim>,
+    /// What stopped the program, if something did.
+    failed: Option<String>,
+    /// When the title last changed.
+    titled: Instant,
+}
+
+/// A key's code as the page's `KeyboardEvent.code` has it, and its
+/// `.key` (the character it types, or its name).
+fn codes(physical: &PhysicalKey, logical: &Key) -> Option<(String, String)> {
+    let PhysicalKey::Code(code) = physical else { return None };
+    let key = match logical {
+        Key::Character(text) => text.to_string(),
+        Key::Named(named) => format!("{named:?}"),
+        _ => String::new(),
+    };
+    Some((format!("{code:?}"), key))
+}
+
+impl Program {
+    fn present(&self) -> wgpu::PresentMode {
+        match (self.cli.present_mode, &self.mode) {
+            (Some(present), _) => present.mode(),
+            // As fast as frames come: Immediate, or Mailbox, or Fifo
+            // where neither is had.
+            (None, Mode::Bench { .. }) => wgpu::PresentMode::AutoNoVsync,
+            (None, Mode::Fly { .. }) => wgpu::PresentMode::AutoVsync,
+        }
+    }
+
+    fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
+        let mut attributes = Window::default_attributes().with_title("flightsim");
+        // A size asked for is a window of that size, in pixels; with
+        // none, the whole screen unless a window is asked for.
+        match (self.cli.size, self.cli.windowed) {
+            (Some((width, height)), _) => attributes = attributes.with_inner_size(PhysicalSize::new(width, height)).with_resizable(false),
+            (None, false) => attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None))),
+            (None, true) => {}
+        }
+        let window = Arc::new(event_loop.create_window(attributes).map_err(|e| format!("a window: {e}"))?);
+        let size = self.cli.size.unwrap_or_else(|| {
+            let size = window.inner_size();
+            (size.width.max(1), size.height.max(1))
+        });
+        let query = match &self.mode {
+            Mode::Fly { query, .. } => query.clone(),
+            Mode::Bench { scenes, .. } => Bench::first_query(scenes, size),
+        };
+        let options = Options {
+            target: render::NativeTarget::Window(wgpu::SurfaceTarget::from(window.clone())),
+            present: self.present(),
+            size,
+            site: crate::open_site(&self.root)?,
+        };
+        let sim = Sim::start(options, &query)?;
+        let backend = sim.renderer().backend();
+        eprintln!("flightsim: {} on {backend}, {}x{}, {:?}", sim.renderer().adapter_info().name, size.0, size.1, sim.renderer().output().0);
+        if let Mode::Bench { scenes, bench, .. } = &mut self.mode {
+            *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout)));
+        }
+        self.sim = Some(sim);
+        self.window = Some(window);
+        Ok(())
+    }
+
+    fn fail(&mut self, event_loop: &ActiveEventLoop, e: String) {
+        self.failed = Some(e);
+        event_loop.exit();
+    }
+}
+
+impl ApplicationHandler for Program {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none() {
+            if let Err(e) = self.start(event_loop) {
+                self.fail(event_loop, e);
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        let Some(sim) = self.sim.as_mut() else { return };
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => sim.resize(size.width.max(1), size.height.max(1)),
+            WindowEvent::Focused(false) => sim.keys_lost(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                // Escape stops the program: it has no menus to close.
+                if event.logical_key == Key::Named(NamedKey::Escape) && event.state == ElementState::Pressed {
+                    return event_loop.exit();
+                }
+                let Some((code, key)) = codes(&event.physical_key, &event.logical_key) else { return };
+                match event.state {
+                    ElementState::Pressed => sim.key_down(&code, &key, event.repeat),
+                    ElementState::Released => sim.key_up(&code),
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                if let Mode::Fly { pads, .. } = &mut self.mode {
+                    sim.set_pads(pads.read(app::native::now()));
+                    sim.fly();
+                    if let Some(window) = &self.window {
+                        if self.titled.elapsed() > Duration::from_secs(1) {
+                            self.titled = Instant::now();
+                            let fps = sim.text("fps").unwrap_or_default();
+                            let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} ms")).unwrap_or_default();
+                            window.set_title(&format!("flightsim: {fps} fps{gpu}"));
+                        }
+                        window.request_redraw();
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Mode::Bench { bench: Some(bench), out, .. } = &mut self.mode else { return };
+        let Some(sim) = self.sim.as_mut() else { return };
+        // Frames for a sixtieth of a second, then the window's events.
+        let from = Instant::now();
+        while from.elapsed() < Duration::from_millis(16) {
+            match bench.step(sim) {
+                Ok(Step::Going) => {}
+                Ok(Step::Done(runs)) => {
+                    let windowed = self.cli.windowed || self.cli.size.is_some();
+                    if let Err(e) = bench::finish(sim, runs, windowed, out) {
+                        self.failed = Some(e);
+                    }
+                    return event_loop.exit();
+                }
+                Err(e) => return self.fail(event_loop, e),
+            }
+        }
+    }
+}
+
+fn run(program: Program) -> Result<(), String> {
+    let event_loop = EventLoop::new().map_err(|e| format!("no windows here: {e}"))?;
+    event_loop.set_control_flow(ControlFlow::Poll);
+    let mut program = program;
+    event_loop.run_app(&mut program).map_err(|e| e.to_string())?;
+    program.failed.map_or(Ok(()), Err)
+}
+
+fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now() }
+}
+
+/// Flies from the page's address's `query`.
+pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
+    run(program(cli, root, Mode::Fly { query, pads: Pads::new() }))
+}
+
+/// Times `scenes` in a window, and writes the report to `out`.
+pub fn bench(cli: Cli, root: PathBuf, scenes: Vec<Scene>, out: PathBuf) -> Result<(), String> {
+    run(program(cli, root, Mode::Bench { scenes, out, bench: None }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::keyboard::KeyCode;
+
+    /// winit's names for keys are the page's: the bindings' table reads
+    /// them unchanged.
+    #[test]
+    fn keys_have_the_page_s_codes() {
+        for (code, page) in [(KeyCode::KeyW, "KeyW"), (KeyCode::ArrowUp, "ArrowUp"), (KeyCode::Space, "Space"), (KeyCode::BracketLeft, "BracketLeft"), (KeyCode::Comma, "Comma"), (KeyCode::Digit1, "Digit1")] {
+            assert_eq!(codes(&PhysicalKey::Code(code), &Key::Character("w".into())).unwrap().0, page);
+        }
+        assert_eq!(codes(&PhysicalKey::Code(KeyCode::Escape), &Key::Named(NamedKey::Escape)).unwrap().1, "Escape");
+    }
+}

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use terrain::{Fetch, Index, Item, Page, TileId, Tiles};
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 
@@ -64,9 +64,9 @@ pub type SharedTiles = Rc<RefCell<TileCache>>;
 /// Fetches the root of the terrain index. It says what sets of tiles
 /// there are; which tiles, and under what digests, is in the index's
 /// pages, fetched as they are needed like the tiles themselves.
-pub async fn open() -> Result<SharedTiles, JsValue> {
+pub async fn open() -> Result<SharedTiles, Error> {
     let json = assets::load_text(assets::TERRAIN_INDEX).await?;
-    let index = Index::from_json(&json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let index = Index::from_json(&json).map_err(|e| Error::from(&e.to_string()))?;
     Ok(Rc::new(RefCell::new(TileCache {
         tiles: Tiles::new(index),
         in_flight: HashSet::new(),
@@ -78,9 +78,9 @@ pub async fn open() -> Result<SharedTiles, JsValue> {
 /// Fetches a tile or a page of the index and takes it in. Each is asked
 /// for under a digest, so the browser can keep it for good: see
 /// `terrain/src/index.rs`.
-async fn fetch(cache: &SharedTiles, fetch: &Fetch) -> Result<(), JsValue> {
+async fn fetch(cache: &SharedTiles, fetch: &Fetch) -> Result<(), Error> {
     let address = fetch.address();
-    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
     // What arrives must be what was asked for, or it would be asked for
     // again and again.
@@ -120,7 +120,7 @@ fn towards(tiles: &Tiles, wanted: impl IntoIterator<Item = TileId>) -> Vec<Fetch
 /// them. That takes two round trips to the server: one for all the
 /// index pages on the way down to the point, asked for at once, and one
 /// for all the tiles they list.
-pub async fn load_at(cache: &SharedTiles, lat: f64, lon: f64) -> Result<(), JsValue> {
+pub async fn load_at(cache: &SharedTiles, lat: f64, lon: f64) -> Result<(), Error> {
     loop {
         let fetches = {
             let tiles = &cache.borrow().tiles;
@@ -158,7 +158,7 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
     for wanted in start {
         cache.borrow_mut().in_flight.insert(wanted.item);
         let cache = cache.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let result = fetch(&cache, &wanted).await;
             let mut c = cache.borrow_mut();
             c.in_flight.remove(&wanted.item);

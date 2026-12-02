@@ -1,0 +1,95 @@
+//! The page in a browser: `platform`.
+
+use wasm_bindgen::JsValue;
+pub use web_sys::Window;
+
+/// What the picture is drawn on.
+pub type Canvas = web_sys::HtmlCanvasElement;
+
+/// What loading fails with: a message, as the page's start shows it.
+pub type Error = JsValue;
+
+pub fn error(e: impl ToString) -> Error {
+    JsValue::from_str(&e.to_string())
+}
+
+/// Runs work that waits, on the page's thread.
+pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
+    wasm_bindgen_futures::spawn_local(work);
+}
+
+/// Sets or, with None, removes an attribute of the page's `<body>`.
+pub fn set_body(window: &Window, name: &str, value: Option<&str>) {
+    if let Some(body) = window.document().and_then(|d| d.body()) {
+        let _ = match value {
+            Some(value) => body.set_attribute(name, value),
+            None => body.remove_attribute(name),
+        };
+    }
+}
+
+/// An attribute of the page's `<body>`.
+pub fn body(window: &Window, name: &str) -> Option<String> {
+    window.document()?.body()?.get_attribute(name)
+}
+
+/// Adds or removes a class of the page's `<body>`.
+pub fn set_body_class(window: &Window, class: &str, on: bool) {
+    if let Some(body) = window.document().and_then(|d| d.body()) {
+        let _ = body.class_list().toggle_with_force(class, on);
+    }
+}
+
+/// Sets the text of the page's element of that id.
+pub fn set_text(window: &Window, id: &str, text: &str) {
+    if let Some(element) = window.document().and_then(|d| d.get_element_by_id(id)) {
+        element.set_text_content(Some(text));
+    }
+}
+
+/// The browser's clock, ms.
+pub fn clock(window: &Window) -> f64 {
+    window.performance().map_or(0.0, |performance| performance.now())
+}
+
+/// The browser's clock, ms, wherever the page's code is called from.
+pub fn now() -> f64 {
+    web_sys::window().map_or(0.0, |window| clock(&window))
+}
+
+/// The time, POSIX ms, UTC.
+pub fn utc_ms() -> f64 {
+    js_sys::Date::now()
+}
+
+/// Notes a moment of the page's start on the browser's own timeline, as
+/// `flightsim:<name>`, where its tools and the tools that time the page
+/// read it (`performance.getEntriesByType('mark')`).
+pub fn mark(window: &Window, name: &str) {
+    if let Some(performance) = window.performance() {
+        let _ = performance.mark(&format!("flightsim:{name}"));
+    }
+    crate::loading::marked(window, name);
+}
+
+/// Forgets the marks: a scene set in the page starts them again.
+pub fn clear_marks(window: &Window) {
+    if let Some(performance) = window.performance() {
+        performance.clear_marks();
+    }
+}
+
+/// The canvas's size in device pixels.
+pub fn pixel_size(window: &Window, canvas: &Canvas) -> (u32, u32) {
+    let ratio = window.device_pixel_ratio();
+    (
+        ((canvas.client_width() as f64 * ratio) as u32).max(1),
+        ((canvas.client_height() as f64 * ratio) as u32).max(1),
+    )
+}
+
+/// Gives the canvas the size the picture is drawn at.
+pub fn size_canvas(canvas: &Canvas, (width, height): (u32, u32)) {
+    canvas.set_width(width);
+    canvas.set_height(height);
+}

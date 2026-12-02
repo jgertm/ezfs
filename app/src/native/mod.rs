@@ -1,0 +1,205 @@
+//! The simulator driven by a native program (native/): what the page's
+//! `animate` and `flightsimFrame`, `flightsimBusy`, `flightsimGpuTimes`,
+//! `flightsimCpuLaps` and `flightsimScene` do in a browser, as calls. The
+//! program gives it a window or none, its keys and pads, and asks for
+//! frames; everything between is the page's own code (`frame`).
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::platform::{self, Page, Window};
+use crate::{Shared, hud};
+
+pub use crate::platform::{now, utc_ms};
+
+/// The build, as `perf::Build` has it: Bazel's compilation mode and
+/// Rust's opt-level, as //app:app_native was built.
+pub const COMPILATION_MODE: &str = env!("FLIGHTSIM_COMPILATION_MODE");
+pub const OPT_LEVEL: &str = env!("FLIGHTSIM_OPT_LEVEL");
+
+/// wgpu's major version, as the workspace's Cargo.toml asks for it.
+pub const WGPU_VERSION: &str = "30";
+
+/// How the simulator is set up by the program that drives it.
+pub struct Options {
+    /// A window's surface, or none: frames drawn into a texture.
+    pub target: render::NativeTarget,
+    /// How a window's frames are shown.
+    pub present: wgpu::PresentMode,
+    /// The size drawn at, pixels, where the address does not say
+    /// (`pixels=`).
+    pub size: (u32, u32),
+    /// The site the files are read from.
+    pub site: site::Site,
+}
+
+/// A GPU time a frame took, as `flightsimGpuTimes` gives it: its place
+/// among the frames kept, ms, and each pass's own, ms.
+pub type GpuTime = (u32, f64, Vec<(&'static str, f64)>);
+
+pub struct Sim {
+    app: Shared,
+    window: Window,
+    /// The renderer's numbers of the frames kept whose GPU times are
+    /// still to be given, each with its place among the frames kept, and
+    /// how many have been kept.
+    waiting: BTreeMap<u64, u32>,
+    kept: u32,
+    /// What `busy` watches.
+    watched: Option<Arc<AtomicBool>>,
+    /// When the frames drawn as flown were last counted (`fly`).
+    called: Option<f64>,
+}
+
+impl Sim {
+    /// Starts the simulator as the page with `query` as its address
+    /// (`start::parse`, `?` and all) would start, and waits until it is
+    /// ready to draw.
+    pub fn start(options: Options, query: &str) -> Result<Sim, String> {
+        let start = crate::start::parse(query)?;
+        platform::set_site(options.site);
+        let window: Window = Rc::new(Page::default());
+        window.size.set(options.size);
+        *window.target.borrow_mut() = Some(options.target);
+        window.present.set(Some(options.present));
+        let build = crate::BUILD.to_string();
+        platform::set_body(&window, "data-build", Some(&build));
+        let app = platform::block_on(crate::begin(window.clone(), (), start, &build))?;
+        if app.borrow().driven {
+            app.borrow_mut().renderer.keep_gpu_frame_times();
+        }
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None })
+    }
+
+    /// Lets through what the GPU and the files have sent back.
+    fn tend(&self) {
+        platform::run_until_stalled();
+        self.app.borrow().renderer.poll(false);
+    }
+
+    /// Draws one frame of a page that is `driven`, and says whether its
+    /// picture is one to keep: `flightsimFrame`.
+    pub fn frame(&mut self) -> bool {
+        self.tend();
+        let mut app = self.app.borrow_mut();
+        let number = app.renderer.frame();
+        let keep = crate::frame(&mut app, platform::now());
+        if keep && app.renderer.frame() > number {
+            self.waiting.insert(number, self.kept);
+            self.kept += 1;
+        }
+        keep
+    }
+
+    /// Whether the GPU is still drawing what it had been asked for when
+    /// this was first called, or first called after it last said no:
+    /// `flightsimBusy`.
+    pub fn busy(&mut self) -> bool {
+        self.tend();
+        let drawn = self.watched.take().unwrap_or_else(|| self.app.borrow().renderer.when_drawn());
+        let busy = !drawn.load(Ordering::Acquire);
+        self.watched = busy.then_some(drawn);
+        busy
+    }
+
+    /// The GPU times of the frames kept that have arrived since this was
+    /// last called; None where the GPU's time is not measured:
+    /// `flightsimGpuTimes`.
+    pub fn gpu_times(&mut self) -> Option<Vec<GpuTime>> {
+        self.tend();
+        let mut app = self.app.borrow_mut();
+        if !app.renderer.times_passes() {
+            return None;
+        }
+        let times = app.renderer.take_gpu_frame_times();
+        Some(times.into_iter().filter_map(|(number, ms, passes)| Some((self.waiting.remove(&number)?, ms, passes))).collect())
+    }
+
+    /// What the last frame drawn took of the simulator's own time, ms,
+    /// step by step: `flightsimCpuLaps`.
+    pub fn cpu_laps(&self) -> Vec<(&'static str, f64)> {
+        self.app.borrow().cpu_laps.clone()
+    }
+
+    /// Draws a frame of a flight, as the page does at each of the
+    /// display's frames (`animate`); says the frame rate when it is new.
+    pub fn fly(&mut self) -> Option<f64> {
+        self.tend();
+        let now = platform::now();
+        let app = &mut *self.app.borrow_mut();
+        app.counts_drawn = true;
+        crate::frame(app, now);
+        let drawn = std::mem::take(&mut app.finished);
+        let (frames, rate) = hud::count_drawn(app.frames, drawn, self.called.map_or(0.0, |last| (now - last) / 1000.0));
+        self.called = Some(now);
+        app.frames = frames;
+        app.counted += u64::from(drawn);
+        let rate = rate.filter(|rate| *rate > 0.0);
+        if let Some(rate) = rate {
+            app.hud.set("fps", &format!("{rate:.0}"));
+            app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
+        }
+        rate
+    }
+
+    /// Sets another scene in the simulator that is running, as
+    /// `flightsimScene` does: the query as an address's.
+    pub fn set_scene(&mut self, query: &str) -> Result<(), String> {
+        platform::block_on(crate::rescene(&self.app, query))
+    }
+
+    /// An attribute the page's `<body>` would have: `data-settled`,
+    /// `data-stats` and the rest.
+    pub fn body(&self, name: &str) -> Option<String> {
+        platform::body(&self.window, name)
+    }
+
+    /// The text of a panel or readout the page would show, by its id.
+    pub fn text(&self, id: &str) -> Option<String> {
+        self.window.texts.borrow().get(id).cloned()
+    }
+
+    /// A key pressed, by its `KeyboardEvent.code` and `.key`: as the
+    /// page takes it, without its menus and help.
+    pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {
+        let app = &mut *self.app.borrow_mut();
+        if crate::during_setup(app, code) {
+            return;
+        }
+        if !repeat {
+            if let Some(command) = input::key_command(code, key) {
+                crate::obey(app, command);
+            }
+        }
+        app.keys.insert(code.to_string());
+    }
+
+    pub fn key_up(&mut self, code: &str) {
+        self.app.borrow_mut().keys.remove(code);
+    }
+
+    /// The window lost the keyboard: no key is held.
+    pub fn keys_lost(&mut self) {
+        self.app.borrow_mut().keys.clear();
+    }
+
+    /// The gamepads as they are now, in the browser's standard layout.
+    pub fn set_pads(&mut self, pads: Vec<input::Pad>) {
+        *self.window.pads.borrow_mut() = pads;
+    }
+
+    /// The window's size, pixels.
+    pub fn resize(&mut self, width: u32, height: u32) {
+        self.window.size.set((width, height));
+    }
+
+    pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
+        std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
+    }
+
+    pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
+        std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)
+    }
+}

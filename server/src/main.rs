@@ -27,7 +27,7 @@ use std::convert::Infallible;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -110,53 +110,21 @@ fn tars() -> String {
     TARS.map(str::to_string).or_else(|| std::env::var("SITE_TARS").ok()).unwrap_or_default()
 }
 
-const INDEX: &str = "web/index.html";
 /// The id of the build the site is, written beside the page by
 /// web/stamp.py: README, "One build at a time".
 const BUILD: &str = "web/build.txt";
 /// The header every file is served with, naming the build it is of.
 const BUILD_HEADER: &str = "x-flightsim-build";
-/// The benchmark page, served at /bench.
-const BENCH: &str = "web/bench.html";
 const BINARY: &str = "application/octet-stream";
 
 type Hashes = BTreeMap<String, u64>;
 
-/// Files served from tars: each path as the page asks for it, with the
-/// tar, the offset and the length of its content.
-type Tarred = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
-
-/// Where each regular file of the tars is, each tar a path relative to
-/// `root`. Reads only the headers.
-fn tarred(root: &Path, tars: &str) -> io::Result<Tarred> {
-    let mut files = Tarred::new();
-    for tar in tars.split_whitespace() {
-        let path = Arc::new(root.join(tar));
-        let mut archive = tar::Archive::new(fs::File::open(path.as_ref())?);
-        for entry in archive.entries_with_seek()? {
-            let entry = entry?;
-            if !entry.header().entry_type().is_file() {
-                continue;
-            }
-            let name = entry.path()?.to_string_lossy().trim_start_matches("./").to_string();
-            files.insert(name, (path.clone(), entry.raw_file_position(), entry.size() as usize));
-        }
-    }
-    Ok(files)
-}
+use site::{Tarred, resolve, tarred};
 
 /// The content of a file served from a tar.
 async fn untar(files: &Tarred, path: &str) -> Option<Vec<u8>> {
-    let (tar, offset, length) = files.get(path)?.clone();
-    tokio::task::spawn_blocking(move || {
-        use std::os::unix::fs::FileExt;
-        let mut content = vec![0; length];
-        fs::File::open(tar.as_ref())?.read_exact_at(&mut content, offset)?;
-        io::Result::Ok(content)
-    })
-    .await
-    .ok()?
-    .ok()
+    let entry = files.get(path)?.clone();
+    tokio::task::spawn_blocking(move || site::read_at(&entry).ok()).await.ok()?
 }
 
 #[derive(Clone)]
@@ -241,19 +209,6 @@ fn changed(before: &Hashes, after: &Hashes) -> Vec<String> {
         .filter(|(name, hash)| before.get(*name) != Some(hash))
         .map(|(name, _)| name.clone())
         .collect()
-}
-
-/// Maps a request path to a file under `root`, refusing anything that
-/// would escape it.
-fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
-    let path = Path::new(match url_path.trim_start_matches('/') {
-        "" => INDEX,
-        "bench" => BENCH,
-        relative => relative,
-    });
-    path.components()
-        .all(|c| matches!(c, Component::Normal(_)))
-        .then(|| root.join(path))
 }
 
 /// Serves a file.
@@ -642,16 +597,6 @@ async fn serve() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_pages_have_their_addresses_and_nothing_escapes_the_site() {
-        let root = Path::new("/site");
-        assert_eq!(resolve(root, "/"), Some(root.join(INDEX)));
-        assert_eq!(resolve(root, "/bench"), Some(root.join(BENCH)));
-        assert_eq!(resolve(root, "/app/app/app.js"), Some(root.join("app/app/app.js")));
-        assert_eq!(resolve(root, "/../etc/passwd"), None);
-        assert_eq!(resolve(root, "//etc/passwd"), Some(root.join("etc/passwd")));
-    }
 
     fn record(session: &str, n: u64, body: telemetry::Body) -> telemetry::Record {
         telemetry::Record { format: telemetry::FORMAT, session: session.into(), started: 1_795_958_495_123.0 + n as f64, n, time: 0.0, body }

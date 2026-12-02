@@ -29,7 +29,7 @@ use scene::FLAT_ENOUGH;
 /// Center and took 0.4 to 1 ms from their frames.
 const SHARP: f64 = 1.5 * FLAT_ENOUGH;
 use terrain::TileId;
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 use crate::terrain_view::Eye;
@@ -59,9 +59,9 @@ pub struct Buildings {
 
 pub type Shared = Rc<RefCell<Buildings>>;
 
-pub async fn open() -> Result<Shared, JsValue> {
+pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(ROOT).await?;
-    let root = Root::from_json(&json).map_err(|e| JsValue::from_str(&format!("{ROOT}: {e}")))?;
+    let root = Root::from_json(&json).map_err(|e| Error::from(&format!("{ROOT}: {e}")))?;
     Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), read: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
 }
 
@@ -293,12 +293,12 @@ pub fn look(part: &building::tile::Part, window_scale: f32) -> render::bridges::
     }
 }
 
-async fn fetch(buildings: &Shared, node: Node) -> Result<(), JsValue> {
+async fn fetch(buildings: &Shared, node: Node) -> Result<(), Error> {
     let address = {
         let b = buildings.borrow();
         format!("{}?v={}", b.root.path(node.id()), node.digest)
     };
-    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
     let parent = {
         let b = buildings.borrow();
@@ -324,7 +324,7 @@ pub fn request(buildings: &Shared, wanted: impl IntoIterator<Item = Node>) {
             continue;
         }
         let buildings = buildings.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let result = fetch(&buildings, node).await;
             let mut b = buildings.borrow_mut();
             b.in_flight.remove(&id);
