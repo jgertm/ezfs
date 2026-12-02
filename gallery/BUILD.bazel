@@ -2151,6 +2151,27 @@ name = "golden-gate-marine",
             time = "19:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "dutch-windmill",
+            title = "Dutch Windmill",
+            about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
+            lat = 37.77025, lon = -122.51065, agl = 30, heading = 78, pitch = -8,
+            time = "20:00", camera = "cockpit",
+        ),
+        scene(
+            name = "murphy-windmill",
+            title = "Murphy Windmill",
+            about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
+            lat = 37.76465, lon = -122.5101, agl = 37, heading = 72, pitch = -9,
+            time = "20:00", camera = "cockpit",
+        ),
+        scene(
+            name = "windmills-offshore",
+            title = "Windmills Offshore",
+            about = "Golden Gate Park windmills: terrain placement, open sails and distinct tower profiles from Ocean Beach.",
+            lat = 37.7678, lon = -122.5185, agl = 110, heading = 88, pitch = -10,
+            time = "20:00", camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

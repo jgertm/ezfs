@@ -224,8 +224,10 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.25,.035,.42), 0, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 71 Cantina violet sign
     Finish(vec3f(.77,.009,.038), 0, .55, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 72 Red sign enamel
     Finish(vec3f(.0,.109,.402), 0, .55, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 73 Blue sign enamel
-    UNUSED, UNUSED, // 74–75
-    UNUSED, UNUSED, UNUSED, UNUSED, // 76–79
+    Finish(vec3f(.36,.32,.25), 0, .92, .23, COURSES, vec4f(.20,.55,.008,.22), METRIC, CLOSED, OFF), // 74 Weathered cedar shingles
+    Finish(vec3f(.38,.43,.37), .25, .65, .18, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 75 Patinated windmill copper cap
+    Finish(vec3f(.24,.26,.27), 0, .90, .20, COURSES, vec4f(.25,.40,.008,.25), METRIC, CLOSED, OFF), // 76 Windmill slate shingles
+    UNUSED, UNUSED, UNUSED, // 77–79
     UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
     UNUSED, UNUSED, UNUSED, UNUSED, // 84–87
     UNUSED, UNUSED, UNUSED, UNUSED, // 88–91

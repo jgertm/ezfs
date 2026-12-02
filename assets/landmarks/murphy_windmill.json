@@ -1,0 +1,19 @@
+{
+  "name": "Murphy Windmill",
+  "rotation_degrees": 176,
+  "murphy": true,
+  "osm_ways": [
+    287927026
+  ],
+  "osm_relations": [],
+  "attribution": [
+    "SF Recreation and Park: western park windmills and 2012 Murphy restoration. https://sfrecpark.org/1116/Golden-Gate-Park-Points-of-Interest",
+    "Golden Gate Park National Register nomination, section 7 pp37\u201338: 75 ft Dutch tower, 33 ft foundation; 95 ft Murphy tower and 114 ft span. https://npgallery.nps.gov/GetAsset/c1fdf718-784e-42c5-92fd-055bc965e42b",
+    "\u00a9 OpenStreetMap contributors, 2026-01-01 regional snapshot, ODbL 1.0. https://www.openstreetmap.org/copyright",
+    "Mapped footprint follows the projecting gallery, not the narrower tower foundation. Tower sections, cap rings, windows and gallery braces are scenic photographic estimates. West-facing caps and diagonal sails are static display poses, not surveyed bearings. Ground sampled from delivered terrain.",
+    "Gallery footprint and centre: https://www.openstreetmap.org/way/287927026",
+    "SF Landmark 210 designation: Murphy Windmill and Millwright cottage. https://sfplanninggis.org/docs/landmarks_and_districts/LM210.pdf",
+    "Restored exterior: octagonal slate smock, brick-faced masonry base, copper cap, white stocks and open lattice. https://upload.wikimedia.org/wikipedia/commons/0/02/Murphy_windmill.jpg",
+    "Octagonal gallery vertices align approximately 4 degrees clockwise from east in the mapped footprint; model rotated 176 degrees to align its west vertex. Cap is a scenic westward display pose."
+  ]
+}

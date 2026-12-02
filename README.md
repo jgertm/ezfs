@@ -6254,6 +6254,27 @@ ellipsoid height during the build. The mapped footprint is excluded from
 ordinary buildings. `pacifica-south` and `pacifica-north` are the coastal
 approach gallery views.
 
+**Golden Gate Park windmills** (`landmark/windmill/`,
+`assets/landmarks/{dutch,murphy}_windmill.json`). Dutch stands at
+37.770440892° N, 122.509405798° W; Murphy at 37.765001914° N,
+122.508696783° W. These are area centroids of mapped gallery footprints
+287921407 and 287927026, which alone are excluded from generic buildings.
+The [National Register nomination](https://npgallery.nps.gov/GetAsset/c1fdf718-784e-42c5-92fd-055bc965e42b)
+(section 7, pp37–38) gives Dutch's 75 ft tower and 33 ft foundation and
+Murphy's 95 ft tower and 114 ft sail span; the
+[Western Neighborhoods Project](https://www.outsidelands.org/dutch_windmill.php)
+gives Dutch's 102 ft spars. Photographs linked in each source guide the round
+cedar Dutch tower, octagonal slate Murphy smock, rounded patinated caps,
+open lattice sails, supported galleries and rear fantails. Both bases sample
+the delivered terrain at build time and embed a one-metre skirt. Intermediate
+section heights, cap curves, gallery braces and material colours are scenic
+approximations. The caps face west with diagonal stationary sails; actual
+caps yaw and sails turn. The nearby cottage, garden, paths and terrain are
+left to their existing layers. Two compact levels keep the open sail lattice;
+`dutch-windmill`, `murphy-windmill` and `windmills-offshore` show their close
+and Ocean Beach approach views. `//assets/landmarks:windmills_test` checks
+delivered placement, published tower heights, bounds and ownership.
+
 **Who owns a landmark, and which level is drawn**
 (`landmark/src/index.rs`). Not a terrain tile: the bridge lies across
 three tiles of the finest level, and tiles come and go with how sharp
