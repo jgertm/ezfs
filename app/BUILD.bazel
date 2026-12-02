@@ -143,6 +143,7 @@ rust_library(
         "//render:render_lean",
         "//site",
         "@crates//:futures-executor",
+        "@crates//:cpal",
     ],
 )
 
@@ -636,3 +637,5 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])

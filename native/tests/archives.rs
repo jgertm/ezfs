@@ -3,8 +3,8 @@
 //!
 //! - The Deck's: everything in flightsim-native/; the program, its
 //!   README and the site; every ELF file in it for SteamOS, as the
-//!   bundle's are (`steamos`), the one library it needs beyond glibc
-//!   being the system's libudev (systemd's: every SteamOS has it).
+//!   bundle's are (`steamos`), the libraries beyond glibc
+//!   being the system's libudev and libasound.
 //! - The Mac's: the same, with the program a Mach-O for Apple silicon,
 //!   for macOS, linking only the system's libraries and frameworks, with
 //!   a code signature whose every page's hash is right, as arm64 macOS
@@ -20,9 +20,8 @@ use goblin::mach::load_command::CommandVariant;
 use goblin::mach::{Mach, MachO};
 use sha2::{Digest, Sha256};
 
-/// What the Deck's program may need beyond glibc: the system's libudev,
-/// which SteamOS has from systemd, as every systemd system does.
-const SYSTEM_LIBRARIES: &[&str] = &["libudev.so.1"];
+/// System libraries supplied by SteamOS: gamepads and ALSA fallback.
+const SYSTEM_LIBRARIES: &[&str] = &["libudev.so.1", "libasound.so.2"];
 
 /// What is in an archive: every regular file's path, and the bytes of
 /// those that start with `magic`.
@@ -143,7 +142,7 @@ fn the_mac_s_archive_is_for_apple_silicon_and_signed() {
     for library in &libraries {
         assert!(library.starts_with("/usr/lib/") || library.starts_with("/System/Library/Frameworks/"), "{library}: not the system's");
     }
-    for framework in ["Metal", "QuartzCore", "AppKit"] {
+    for framework in ["Metal", "QuartzCore", "AppKit", "CoreAudio", "AudioToolbox"] {
         assert!(libraries.iter().any(|l| l.contains(&format!("/{framework}.framework/"))), "links {framework}");
     }
     println!("arm64, macOS {major}.{minor} and later, signed (flags {flags:#x}); links:\n{}", libraries.join("\n"));

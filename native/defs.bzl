@@ -148,3 +148,15 @@ with_site = rule(
         "data": attr.label_list(allow_files = True),
     },
 )
+
+def _runtime_library_impl(ctx):
+    ctx.actions.symlink(output = ctx.outputs.out, target_file = ctx.file.src)
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+runtime_library = rule(
+    implementation = _runtime_library_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = True, mandatory = True),
+        "out": attr.output(mandatory = True),
+    },
+)

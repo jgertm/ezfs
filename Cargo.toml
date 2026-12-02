@@ -13,6 +13,7 @@ bytes = "1"
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4", features = ["derive"] }
 console_error_panic_hook = "0.1"
+cpal = { version = "=0.18.2", default-features = false, features = ["pulseaudio"] }
 # The National Bridge Inventory's delimited files (surveyor/).
 csv = "1"
 # Triangulates the paved areas of airports, holes and all (landmark/).

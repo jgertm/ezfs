@@ -200,6 +200,11 @@ crate.annotation(
     crate = "objc-sys",
     gen_build_script = "off",
 )
+# ALSA uses checked-in bindings; link the system soname in //native.
+crate.annotation(
+    crate = "alsa-sys",
+    gen_build_script = "off",
+)
 use_repo(crate, "crates")
 
 # Aircraft models: Python and Blender (see tools/blender/README.md).

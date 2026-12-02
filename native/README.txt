@@ -19,8 +19,13 @@ Fly
 Keys as in the page (W S A D or the arrows, R F throttle, C camera,
 P pause, 1 restart...), a gamepad as in the page (the Steam Deck's own
 controls included); Escape quits. There are no menus, no instruments
-on screen and no sound yet: the frame rate and GPU time are in the
+on screen: the frame rate and GPU time are in the
 window's title.
+
+Engine sound follows the system default output (PipeWire/PulseAudio on
+SteamOS, CoreAudio on Mac). J mutes; P pauses and silences. A missing
+audio device leaves the simulator running silently. Restart after a lost
+device. Benchmarks and headless renders are silent.
 
 Time it
 -------

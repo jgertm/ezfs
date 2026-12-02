@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
-load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "shipped", "with_site")
+load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "runtime_library", "shipped", "with_site")
 
 # flightsim as a native program: README, "Native".
 #
@@ -51,10 +51,16 @@ pick(
     basename = "libudev.so.1",
 )
 
+pick(
+    name = "libasound",
+    srcs = ["@chrome//:libs"],
+    basename = "libasound.so.2",
+)
+
 _LINUX = "@platforms//os:linux"
 
 _COMPILE_DATA = select({
-    _LINUX: [":libudev"],
+    _LINUX: [":libudev", ":libasound"],
     "//conditions:default": [],
 })
 
@@ -63,6 +69,7 @@ _COMPILE_DATA = select({
 _RUSTC_FLAGS = select({
     _LINUX: [
         "-Clink-arg=$(execpath :libudev)",
+        "-Clink-arg=$(execpath :libasound)",
         "-Clink-arg=-Wl,--allow-shlib-undefined",
     ],
     "//conditions:default": [],
@@ -162,6 +169,7 @@ native_test(
     srcs = ["tests/drawn.rs"],
     data = [
         ":libudev",
+        ":libasound",
         ":libvulkan.so.1",
         ":native",
     ] + [":" + library for library in _X_LIBRARIES] + ["//gallery:reference/gpu/%s.png" % scene for scene in _DRAWN] + select({
@@ -174,7 +182,7 @@ native_test(
     edition = "2024",
     env = {
         # Each used only where the system has none of that name.
-        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
         "NATIVE": "$(rootpath :native)",
         "REFERENCES": "gallery/reference/gpu",
         # One program on the GPU at a time.
@@ -272,4 +280,28 @@ rust_test(
         "@crates//:sha2",
         "@crates//:tar",
     ],
+)
+
+rust_test(
+    name = "audio_test",
+    data = ["//assets/aircraft/c172sp:flight"] + select({_LINUX: [":audio_test_libs"], "//conditions:default": []}),
+    env = {"C172": "$(rootpath //assets/aircraft/c172sp:flight)"} | select({_LINUX: {"LD_LIBRARY_PATH": "native/audio-libs"}, "//conditions:default": {}}),
+    size = "small",
+    srcs = ["tests/audio.rs", "//app:src/native/audio.rs"],
+    crate_root = "tests/audio.rs",
+    compile_data = _COMPILE_DATA,
+    rustc_flags = _RUSTC_FLAGS,
+    edition = "2024",
+    deps = ["//sound", "//session", "//sim", "@crates//:cpal"] + select({
+        "@platforms//os:macos": [":macos_sdk"],
+        "//conditions:default": [],
+    }),
+)
+
+# Test-only runtime library for build hosts without ALSA (e.g. NixOS).
+# The shipped program loads SteamOS's system library without an RPATH.
+runtime_library(
+    name = "audio_test_libs",
+    src = ":libasound",
+    out = "audio-libs/libasound.so.2",
 )

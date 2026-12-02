@@ -406,12 +406,29 @@ Linux gilrs links libudev: its pkg-config build script is not run
 (`MODULE.bazel`, libudev-sys), and the program is linked by soname
 against Debian's libudev, Chrome's, and loads the system's.
 
-**Sound** is not in it: the page's runs the `sound` crate's synthesiser
-in an AudioWorklet. The program would run the same synthesiser on an
-audio thread through cpal (CoreAudio on the Mac, ALSA or PipeWire on
-Linux), fed each frame the instant's words the page sends the worklet
-(`session::sound::inputs`); on Linux cpal links ALSA, which needs the
-same treatment as libudev. About a day.
+**Sound** uses the page's `sound` synthesiser and
+`session::sound::inputs`, through CPAL 0.18.2. On SteamOS the native
+PulseAudio backend follows the default route through PipeWire's Pulse
+server; ALSA's default device is the fallback. On macOS it uses CoreAudio.
+The device supplies the sample rate, format and channel count; the mono
+engine is copied to each output channel. J mutes, P pauses and silences,
+and resuming restores the configured volume, with the shared volume ramp.
+`sound=off` opens no device; benchmarks and headless renders never start
+audio. A missing device leaves flying available silently. A lost stream
+stays silent until the program restarts. The callback never waits for the
+flight thread: voices are computed once per frame and read with try_lock,
+then synthesised in bounded stack buffers without allocation or logging.
+ALSA's pkg-config build script is disabled; the hermetic Linux link uses
+Chrome's pinned libasound.so.2 by soname, loading SteamOS's system copy.
+The archive carries no audio libraries or routing configuration.
+`//native:audio_test` checks controls, aircraft configuration, format/channel
+conversion, callback contention and volume ramps at 44.1/48/96 kHz;
+`//sound:synth_test` checks the shared synthesis. Its ignored
+`controlled_sink` probe can be run with `PULSE_SERVER` pointing at a private
+PulseAudio null sink, with its monitor recorded to check audible, silent,
+and resumed intervals. The ignored `unavailable_device` probe needs
+`FLIGHTSIM_AUDIO_NO_DEVICE=1`, an unavailable `PULSE_SERVER` and
+`ALSA_CONFIG_PATH=/dev/null`. Do not run the sink probe on speakers.
 
 **The archives**, both `manual`, laid out by `native/defs.bzl` and packed
 by the Deck bundle's packer (`deck/src/pack.rs`), 2.1 GB each, nearly
@@ -439,7 +456,7 @@ so that the site is built once, in the build's own configuration.
   without unpacking them: the Deck's program for SteamOS as the bundle's
   are (`deck/src/steamos.rs`: x86-64, the standard loader, no Nix store,
   no glibc symbol newer than 2.37; it needs 2.17), needing nothing but
-  glibc and the system's libudev; the Mac's a Mach-O for arm64 and macOS
+  glibc and the system's libudev and libasound; the Mac's a Mach-O for arm64 and macOS
   13 and later, linking only `/usr/lib` and `/System/Library/Frameworks`,
   none twice, with a code signature whose every page hash is checked.
   `//native:drawn_test` is a `native_test` (The GPU worker): on the
