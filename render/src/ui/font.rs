@@ -1,19 +1,19 @@
 //! Original stroke lettering for the printed dials and electronic display.
 //! Each pair is a pen position on a 6 by 8 design grid. Spaces lift the pen.
-use super::Color;
-use render::ui::Frame;
+use super::Frame;
 
 #[derive(Clone, Copy)]
-pub(super) enum Face {
+pub enum Font {
+    DepartureMono,
     Dial,
     Display,
 }
 
-impl Face {
+impl Font {
     fn strokes(self, c: char) -> &'static str {
         // Printed numerals have curved bowls, a footed one and an open four.
         // The LCD uses wider cells, square bowls and chamfered corners.
-        match (self, c) {
+        match (self, c.to_ascii_uppercase()) {
             (Self::Dial, '0') => "20405162665748281706021220",
             (Self::Dial, '1') => "123038 1858",
             (Self::Dial, '2') => "02112040516263540868",
@@ -49,24 +49,58 @@ impl Face {
             (_, 'V') => "003860",
             (_, '+') => "043464 3137",
             (_, '-') => "0464",
-            _ => "",
+            (_, 'B') => "0800405162534404 445566575808",
+            (_, 'C') => "61105020110107185867",
+            (_, 'E') => "60000868 0444",
+            (_, 'J') => "6067581807",
+            (_, 'Q') => "105061675818070110 4468",
+            (_, 'R') => "08005061635404 3468",
+            (_, 'U') => "000718586760",
+            (_, 'W') => "0018345860",
+            (_, 'X') => "0068 6008",
+            (_, 'Y') => "003460 3438",
+            (_, 'Z') => "00600868",
+            (_, '.') => "27373828",
+            (_, '/') => "0860",
+            (_, ' ') => "",
+            _ => "0110506162533435 3738",
         }
     }
 
-    pub(super) fn centered(
+    pub fn centered(
         self,
         frame: &mut Frame,
         x: f32,
         y: f32,
         height: f32,
         text: &str,
-        color: Color,
+        color: [f32; 4],
     ) {
-        let (width, advance, weight) = match self {
-            Self::Dial => (0.60, 0.83, 0.135),
-            Self::Display => (0.68, 0.93, 0.115),
+        self.draw(frame, x - self.width(text, height) * 0.5, y, height, text, color);
+    }
+
+    pub fn width(self, text: &str, height: f32) -> f32 {
+        let count = text.chars().count();
+        if count == 0 { return 0.; }
+        match self.stroke_metrics() {
+            Some((width, advance, _)) => height * (advance * (count - 1) as f32 + width),
+            None => height * 7. / 8. * count as f32,
+        }
+    }
+
+    fn stroke_metrics(self) -> Option<(f32, f32, f32)> {
+        match self {
+            Self::DepartureMono => None,
+            Self::Dial => Some((0.60, 0.83, 0.135)),
+            Self::Display => Some((0.68, 0.93, 0.115)),
+        }
+    }
+
+    /// Draw from the left edge and cap line, in frame coordinates.
+    pub fn draw(self, frame: &mut Frame, mut left: f32, y: f32, height: f32, text: &str, color: [f32; 4]) {
+        let Some((width, advance, weight)) = self.stroke_metrics() else {
+            return frame.bitmap_text(left, y, height, text, color);
         };
-        let mut left = x - height * (advance * (text.len() as f32 - 1.) + width) / 2.;
         for c in text.chars() {
             for path in self.strokes(c).split_ascii_whitespace() {
                 let mut points = path.as_bytes().chunks_exact(2).map(|p| {

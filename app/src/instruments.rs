@@ -11,8 +11,7 @@ const GOLD: Color = [1.0, 0.66, 0.13, 1.0];
 const SKY: Color = [0.12, 0.42, 0.7, 1.0];
 const GROUND: Color = [0.47, 0.24, 0.09, 1.0];
 
-mod lettering;
-use lettering::Face;
+use render::ui::Font as Face;
 
 fn polar(x: f32, y: f32, radius: f32, degrees: f32) -> [f32; 2] {
     let (s, c) = degrees.to_radians().sin_cos();

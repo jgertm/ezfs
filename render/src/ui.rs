@@ -1,5 +1,8 @@
 //! A platform-independent GPU overlay. Scene capture is below all UI; the
 //! pause blur is made once per opening and never reads a previous UI frame.
+mod font;
+pub use font::Font;
+
 use wgpu::util::DeviceExt;
 
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -142,6 +145,10 @@ impl Frame {
         }
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
+        Font::DepartureMono.draw(self, x, y, size, text, color);
+    }
+
+    fn bitmap_text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
         // At 11 ppem Departure Mono has an eight-pixel cap and seven-pixel advance.
         let pixel = size / 8.0;
         let mut at = x;
