@@ -160,6 +160,74 @@ with generated detail.
 | Grass and ground cover near the camera | M |
 | Seasons and snow cover | L |
 
+#### Proposed vegetation pipeline and Deck prototype
+
+Build one deterministic population of trees and derive every drawing distance
+from it. A street tree should keep its position, crown width and silhouette
+when viewed from a parked aircraft, a low pass and a distant hillside.
+
+**Source hierarchy.** Keep inventory points (trunks), measured canopy
+(cover and height), vegetation communities (species mix), and park or land-use
+boundaries as separate inputs. Pin the date, license, datum and extent of
+each source. Start with San Francisco Public Works street trees, regional
+vegetation mapping and classified lidar where coverage permits. A tree can have
+a measured position, a known species and an estimated height. Track those
+independently. The 30 m Forest Service canopy product supplies a coarse
+fallback for US regions with sparse observations. Park polygons supply context
+for interpreting cover. Preserve fields, meadows, cemeteries and lawns inside
+them. [San Francisco tree inventory](https://data.sf.gov/City-Infrastructure/San-Francisco-Street-Tree-Inventory/tkzw-k3nq)
+· [Regional vegetation data](https://bayarealands.org/reports-maps-data/)
+· [Forest Service canopy cover](https://www.mrlc.gov/data/type/nlcd-tree-canopy-cover)
+· [California protected areas](https://calands.org/)
+
+**Placement at build time.** Join inventory records to observed crowns using
+distance, crown size and source date. Fill residual canopy according to its
+measured cover fraction, height distribution and local community. Support
+groves, isolated crowns, planted avenues and repeated orchard rows. Mask
+water, building footprints, runway pavement, taxiways, courts and travel
+lanes before placing trunks. Crowns may overhang streets. Give landmark-owned
+trees explicit ownership, including cemetery plantings and rooftop gardens.
+Use world-coordinate seeds, stable instance IDs and overlapping source tiles
+with one owner per trunk. Bake root height against the same terrain datum as
+the aircraft. Emit bounds that include the full crowns for visibility culling.
+
+**Tree models.** Start with coast live oak, redwood, eucalyptus, Monterey
+cypress, a deciduous street tree and palm. Specify height, trunk taper, crown
+base, width, branching pattern, asymmetry and foliage density. Constrain those
+parameters jointly so an old spreading oak and a young street oak differ in
+more than scale. A small library of seeded variants per form shares geometry,
+materials and lighting across WebGPU and native. Bake the low-detail forms
+from the same variants. Keep seasonal tint and leaf retention separate from
+evergreen species. Limit wind animation to visible nearby crowns initially.
+
+**Drawing and streaming.** Choose detail by projected crown size. Use
+instanced trunk and crown meshes nearby, coarse crown meshes or multi-view
+impostors in the middle distance, and a parent-tile canopy surface with height
+and coverage in the distance. Preserve skyline relief, clearings, fog response
+and mean brightness across the transitions. Use hysteresis and compare short
+dithered transitions against hard switches for shimmer. Favor opaque crown
+geometry where overlapping alpha-tested cards cost more. Give detailed shadows
+a shorter range than visible trees. Account for canopy already present in
+ground colour or imagery before applying additional tint or shadow.
+
+Package packed local positions, dimensions, form and seed in existing
+spatial tile conventions. Keep parent cover visible while children stream.
+Prepare child data off the render thread, cap upload bytes per frame and
+resident memory, and prioritize terrain needed for flight. When the budget
+runs out, defer detail. Avoid allocating a CPU object or issuing a draw call
+per tree.
+
+**First flight test.** Use a reproducible route from the Presidio across
+Golden Gate Park to an urban street grid. Include a ground-level pan, a climb
+and a fast PC-21 pass across tile edges. Compare the same saved flight with
+vegetation on and off on the physical Deck at 1280×800. Record CPU and GPU
+times, p95/p99 and longest frame, upload bursts, resident bytes and alpha
+overdraw. Include silhouette checks at dusk, a top-down check for duplicate
+crowns and a placement check for trees on pavement. Set the regional density
+and memory limits from this flight before expanding coverage. Start with
+visual trees. Near-ground collision, if desired, should query the same stable
+trunk instances independently of drawing distance.
+
 ### 5. The built world (XL)
 
 | Item | Size |
