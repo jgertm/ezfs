@@ -286,6 +286,7 @@ pub fn aircraft(
     axes: DQuat,
     eye: DVec3,
     utc: f64,
+    chase: bool,
     lamps: &mut Vec<Lamp>,
     spots: &mut Vec<Spot>,
 ) {
@@ -309,7 +310,17 @@ pub fn aircraft(
             lights::Fixture::Anticollision { white: false, .. } => 0.5,
             _ => 0.0,
         };
+        let first = lamps.len();
         push(lamps, &light.fixture, position, frame, phase, eye, utc);
+        // The close chase camera exaggerates the strobe's veiling glare.
+        // Keep the lamp's intensity and meter input intact.
+        if chase && matches!(light.fixture, lights::Fixture::Anticollision { white: true, .. }) {
+            for lamp in &mut lamps[first..] {
+                for glare in &mut lamp.glare {
+                    *glare *= 0.1;
+                }
+            }
+        }
         if let lights::Fixture::Beam { peak, half } = light.fixture {
             if spots.len() < 2 {
                 spots.push(Spot {

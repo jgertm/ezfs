@@ -207,7 +207,7 @@ source = "poh:6-9"
 basis = "estimated"
 note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46); the butt line and waterline are typical of the type and in no source we hold."
 fs = 37.0
-bl = -9.5
+bl = -14.0
 wl = 13.0
 
 # ---------------------------------------------------------------------------
