@@ -175,7 +175,9 @@ fn street_lux(rank: u32, half_width: f32, across: f32, along: f32, first: f32, l
     }
     let mean = lumens / spacing / (2.0 * band)
         * material_cover(across, -band, band, footprint.y) * material_cover(along, first, last, footprint.x);
-    return vec2f(pools * (1.0 - averaged), mean * averaged);
+    // Allow for shielding, maintenance and uneven pavement response while
+    // retaining the individual heads and brighter overlapping junctions.
+    return 0.5 * vec2f(pools * (1.0 - averaged), mean * averaged);
 }
 
 fn road_float(at: u32) -> f32 {
@@ -703,7 +705,7 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
         if night {
             let low = road_far_street(q, u32(floor(level)));
             let high = road_far_street(q, min(u32(floor(level)) + 1u, 6u));
-            far_street = dot(mix(low, high, fract(level)), fades);
+            far_street = 0.5 * dot(mix(low, high, fract(level)), fades);
         }
         far_cover = min(dark + light, 1.0);
         // Asphalt, and between concrete and gravel: materials.wgsl.
@@ -805,7 +807,7 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
             road_fade(2.0, pixel, spacing),
             road_fade(3.0, pixel, spacing),
         );
-        far_street = dot(mix(low, high, fract(level)), fades);
+        far_street = 0.5 * dot(mix(low, high, fract(level)), fades);
     }
     return vec2f(near_street.x * (1.0 - far), road_land_light(q, longest, spacing, mix(near_street.y, far_street, far), distance));
 }

@@ -69,7 +69,7 @@ struct Frame {
     // origin, zw: the same wrapped to keep precision for fine detail.
     ground_camera: vec4f,
     // x: what luminance in cd/m² is multiplied by before it is stored:
-    // the camera's exposure, `render::exposure`.
+    // the camera's exposure, `render::exposure`; z: Pacific civil hour.
     exposure: vec4f,
     // The heightfield the terrain's shadows are marched over: its origin
     // relative to the camera, and its level axes there; up's w is the

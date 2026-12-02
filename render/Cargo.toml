@@ -10,5 +10,6 @@ model = { path = "../model" }
 clouds = { path = "../clouds" }
 land = { path = "../land" }
 noise = { path = "../noise" }
+sky = { path = "../sky" }
 naga = { workspace = true }
 wgpu = { workspace = true }

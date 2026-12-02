@@ -2401,6 +2401,20 @@ fn light_view_proj(sun: Vec3, centre: Vec3, radius: f32) -> Mat4 {
     .transpose()
 }
 
+// Pacific civil time, including the US daylight-saving transitions since 2007.
+fn pacific_hour(utc: f64) -> f32 {
+    let days = (utc / 86400.0).floor() as i64;
+    let (year, _, _) = sky::time::civil_from_days(days);
+    let sunday = |month| {
+        let first = sky::time::days_from_civil(year, month, 1);
+        1 + (3 - first).rem_euclid(7)
+    };
+    let start = sky::time::utc(year, 3, (sunday(3) + 7) as u32, 10, 0, 0.0);
+    let end = sky::time::utc(year, 11, sunday(11) as u32, 9, 0, 0.0);
+    let offset = if utc >= start && utc < end { 7.0 } else { 8.0 };
+    (utc / 3600.0 - offset).rem_euclid(24.0) as f32
+}
+
 fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
     let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
@@ -2468,7 +2482,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         cam_forward: (view.camera_rot * Vec3::NEG_Z).extend(0.0).to_array(),
         sun_dir: view.sun.direction.normalize().extend(view.sun.radius).to_array(),
         // And the exposure the sky-view table is made with.
-        exposure: [crate::exposure(view.ev100), crate::exposure(view.ev100), 0.0, 0.0],
+        exposure: [crate::exposure(view.ev100), crate::exposure(view.ev100), pacific_hour(view.utc), 0.0],
         field_origin: (field.origin - view.camera_pos).as_vec3().extend(field.reference).to_array(),
         field_east: field.east.extend(0.0).to_array(),
         field_north: field.north.extend(0.0).to_array(),
@@ -8724,6 +8738,17 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pacific_civil_time_changes_at_dst_boundaries() {
+        let utc = sky::time::utc;
+        assert_eq!(pacific_hour(utc(2026, 1, 1, 8, 0, 0.0)), 0.0);
+        assert_eq!(pacific_hour(utc(2026, 7, 1, 7, 0, 0.0)), 0.0);
+        assert_eq!(pacific_hour(utc(2026, 3, 8, 9, 0, 0.0)), 1.0);
+        assert_eq!(pacific_hour(utc(2026, 3, 8, 10, 0, 0.0)), 3.0);
+        assert_eq!(pacific_hour(utc(2026, 11, 1, 8, 0, 0.0)), 1.0);
+        assert_eq!(pacific_hour(utc(2026, 11, 1, 9, 0, 0.0)), 1.0);
+    }
 
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {

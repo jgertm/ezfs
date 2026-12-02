@@ -3011,6 +3011,7 @@ dependencies = [
  "model",
  "naga",
  "noise",
+ "sky",
  "wgpu",
 ]
 

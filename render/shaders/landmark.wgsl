@@ -72,7 +72,7 @@ const BUILDING_OCTAVES = 4u;
 // The light of one octave's points at a fragment, per unit of a lit
 // window's luminance. `to_pixels` takes an offset on the wall, m, into
 // pixels; `area` is the pixel's on the wall, m².
-fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f32, to_pixels: mat2x2f, area: f32) -> f32 {
+fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f32, to_pixels: mat2x2f, area: f32, share: f32) -> f32 {
     let cell = size * f32(1u << octave);
     let here = vec2i(floor(texture / cell));
     let key = select(noise_octave(NOISE_BUILDING_WINDOWS, octave), NOISE_BUILDING_WINDOWS, octave == 0u);
@@ -91,11 +91,11 @@ fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f3
             if octave == 0u {
                 // The window's pane, in the middle of its cell, lit as it
                 // is when resolved.
-                weight = select(0.0, 1.0, f32(hash >> 8u) / 16777216.0 < BUILDING_LIT);
+                weight = select(0.0, 1.0, f32(hash >> 8u) / 16777216.0 < share);
             } else {
                 let h = (vec3f(vec3u(hash & 255u, (hash >> 8u) & 255u, hash >> 16u)) + 0.5) / vec3f(256.0, 256.0, 65536.0);
                 middle = (vec2f(n) + h.xy) * cell;
-                weight = windows * BUILDING_LIT * -log(h.z);
+                weight = windows * share * -log(h.z);
             }
             if weight <= 0.0 {
                 continue;
@@ -110,8 +110,8 @@ fn building_octave(texture: vec2f, size: vec2f, octave: u32, look: u32, pane: f3
 // A wall's window light, per unit of a lit window's luminance, as panes
 // near and as points far: `resolved` is the panes' (`pane * share`),
 // `jacobian` the wall's texture's change from pixel to pixel.
-fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2f, look: u32, pane: f32) -> f32 {
-    let mean = BUILDING_LIT * pane / (size.x * size.y);
+fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2f, look: u32, pane: f32, share: f32) -> f32 {
+    let mean = share * pane / (size.x * size.y);
     let det = determinant(jacobian);
     let area = abs(det);
     if area < 1e-8 {
@@ -133,10 +133,10 @@ fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2
     let f = w - floor(w);
     var points = 0.0;
     if coarse <= BUILDING_OCTAVES {
-        points += (1.0 - f) * building_octave(texture, size, coarse, look, pane, to_pixels, area);
+        points += (1.0 - f) * building_octave(texture, size, coarse, look, pane, to_pixels, area, share);
     }
     if f > 0.0 {
-        points += f * select(mean, building_octave(texture, size, coarse + 1u, look, pane, to_pixels, area), coarse < BUILDING_OCTAVES);
+        points += f * select(mean, building_octave(texture, size, coarse + 1u, look, pane, to_pixels, area, share), coarse < BUILDING_OCTAVES);
     }
     // Between the panes and the points, both, for the octave's cells
     // from four pixels across to two.
@@ -367,7 +367,14 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     // several, their share.
     let cell = vec2u(vec2i(floor(vec2f(texture.x / b.storey, texture.y / BUILDING_BAY))) + vec2i(1 << 20));
     let seed = u32(look * 16777216.0);
-    let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < BUILDING_LIT;
+    // A household's evening activity tapers after 22:00, with a low
+    // overnight floor and a gradual rise as people wake in the morning.
+    let hour = frame.exposure.z;
+    let sleeping = smoothstep(22.0, 26.0, select(hour, hour + 24.0, hour < 12.0));
+    let waking = smoothstep(4.5, 8.0, hour);
+    let residential = mix(1.0, 0.18, sleeping * (1.0 - waking));
+    let share = BUILDING_LIT * select(1.0, residential, b.kind <= 1u);
+    let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < share;
     // At night, the wall's own glass: a shop's ground floor is lit as the
     // storeys above, as the light the tile sends out is counted.
     let night_u = material_cover_repeating(texture.y - 0.5 * (1.0 - b.across) * BUILDING_BAY, b.across * BUILDING_BAY, BUILDING_BAY, footprint.y);
@@ -375,7 +382,7 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     let night_pane = select(night_u * night_v, 0.0, texture.x < 0.0 || b.along <= 0.0);
     let resolved = night_pane * select(0.0, 1.0, lit);
     let panes = b.across * BUILDING_BAY * b.along * b.storey;
-    let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes);
+    let windows = building_windows(resolved, texture, jacobian, vec2f(b.storey, BUILDING_BAY), seed, panes, share);
     return BUILDING_WARM * part.fade.w * windows;
 }
 #endif
