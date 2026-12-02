@@ -55,7 +55,7 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     let mut tracking = Tracking::default();
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
-    assert!(f.actions.is_some());
+    assert!(f.actions.open);
     let t = f.state.time;
     // A toggles gear; the same input cannot apply the brake. Axes,
     // camera and power remain usable while the list is open.
@@ -67,8 +67,10 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     assert!(f.controls.throttle > power);
     assert!(f.look.chase.yaw > 0.0);
     assert!(f.state.time > t && !f.paused);
+    f = frame(&ac, f, &mut tracking, pad(&[13], &[]));
+    assert_eq!(f.actions.selected, 1);
     f = frame(&ac, f, &mut tracking, pad(&[0, 1, 15], &[]));
-    assert!(f.actions.is_none());
+    assert!(!f.actions.open);
     assert_eq!(f.controls.brake, 0.0);
     assert_eq!(f.controls.flaps, 0.0);
     f = frame(&ac, f, &mut tracking, pad(&[0, 15], &[]));
@@ -78,6 +80,9 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     f = frame(&ac, f, &mut tracking, pad(&[0, 15], &[]));
     assert_eq!(f.controls.brake, 1.0);
     assert_eq!(f.controls.flaps, 1.0 / 3.0);
+    f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
+    assert!(f.actions.open);
+    assert_eq!(f.actions.selected, 1);
 }
 #[test]
 fn capability_gates_and_pause_camera_boundaries() {
@@ -106,7 +111,7 @@ fn capability_gates_and_pause_camera_boundaries() {
     f = frame(&ac, f, &mut tracking, pad(&[9], &[]));
     let time = f.state.time;
     f = frame(&ac, f, &mut tracking, pad(&[2, 5], &[(2, 1.0)]));
-    assert!(f.actions.is_none());
+    assert!(!f.actions.open);
     assert_eq!(f.look.cockpit.yaw, 0.0);
     assert_eq!(f.state.time, time);
     f = frame(&ac, f, &mut tracking, pad(&[9, 5], &[]));

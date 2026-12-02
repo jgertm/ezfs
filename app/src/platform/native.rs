@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::OnceLock;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use futures_executor::{LocalPool, LocalSpawner};
 use futures_util::task::LocalSpawnExt;
@@ -66,6 +66,16 @@ pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
 /// Runs every piece of work until none can go on.
 pub fn run_until_stalled() {
     POOL.with(|pool| pool.borrow_mut().run_until_stalled());
+}
+
+/// During flight, leave ready scenery tasks for the next redraw once their
+/// share of this frame is spent. An individual decode runs to completion.
+pub fn tend_flight() {
+    let start = Instant::now();
+    POOL.with(|pool| {
+        let mut pool = pool.borrow_mut();
+        while pool.try_run_one() && start.elapsed() < Duration::from_millis(2) {}
+    });
 }
 
 /// Runs `work` to its end, and other work meanwhile.

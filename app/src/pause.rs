@@ -1416,12 +1416,10 @@ pub(crate) fn draw(app: &App) -> Frame {
         // Keep the established strip order, labels, units and optional entries.
         let strip = [
             ("ias", "IAS KT"),
-            ("gs", "GS KT"),
             ("alt", "ALT FT"),
             ("hdg", "HDG"),
             ("vs", "VS FPM"),
             ("g", "G"),
-            ("vis", "VIS M"),
             ("ceiling", "CEILING FT"),
             ("thr", "THR %"),
             ("rpm", "RPM"),

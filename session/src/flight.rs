@@ -25,7 +25,7 @@ pub struct Flight {
     #[serde(default)]
     pub look: crate::look::Look,
     #[serde(skip)]
-    pub actions: Option<crate::actions::State>,
+    pub actions: crate::actions::State,
     #[serde(skip)]
     pub captured: u32,
     #[serde(skip)]
@@ -119,7 +119,7 @@ impl Flight {
             state: State::at_rest(ac, earth, start.lat, start.lon, site.heading, &PARKED),
             controls: Controls::default(),
             camera: Camera::Chase,
-            look: Default::default(), actions: None, captured: 0,
+            look: Default::default(), actions: Default::default(), captured: 0,
             throttle_gesture: Default::default(),
             paused: false,
             chase_heading: site.heading,
@@ -138,7 +138,7 @@ impl Flight {
 
     /// Require fresh flight input after a pause or a menu transition.
     pub fn reset_menu_input(&mut self) {
-        self.actions = None;
+        self.actions.open = false;
         self.captured = crate::actions::CAPTURE;
         self.throttle_gesture = Default::default();
     }
@@ -174,9 +174,9 @@ pub fn apply(
     if matches!(command, Command::FlapsUp) && flight.captured & (1 << 14) != 0 { return *flight; }
     if matches!(command, Command::FlapsDown) && flight.captured & (1 << 15) != 0 { return *flight; }
     // D-pad flap presses belong to the live list while it captures input.
-    if flight.actions.is_some() && matches!(command, Command::FlapsDown | Command::FlapsUp) { return *flight; }
+    if flight.actions.open && matches!(command, Command::FlapsDown | Command::FlapsUp) { return *flight; }
     match command {
-        Command::ToggleActions => Flight { actions: if flight.actions.is_some() { None } else { Some(Default::default()) }, ..*flight },
+        Command::ToggleActions => Flight { actions: crate::actions::State { open: !flight.actions.open, ..flight.actions }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
         Command::LevelTrim => {
             let mut next = *flight;
@@ -265,7 +265,7 @@ fn angle_between(from: f64, to: f64) -> f64 {
 /// Advances the session by one rendered frame of `dt` seconds.
 pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     if flight.paused {
-        return Flight { actions: None, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
+        return Flight { actions: crate::actions::State { open: false, ..flight.actions }, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
     if flight.carried {
         return carry(ac, earth, flight, dt);

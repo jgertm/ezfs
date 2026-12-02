@@ -912,6 +912,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let moved = (view.camera_pos - origin).length() > heightfield::REACH;
         moved || (complete && !was_complete) || turned(was_wind)
     });
+    laps.lap("scenery: requests");
     if stale && (complete || !app.still) {
         let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid, wind);
         app.renderer.set_heightfield(&field);
@@ -925,8 +926,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The shadows change with it.
         redrawn(app);
     }
+    laps.lap("terrain: heightfield");
     marine(app);
     let (clouds, cloud_light) = clouds_at(app, &view, &flight, &telemetry);
+    laps.lap("clouds: setup");
     // The glow field on the heightfield's plane, made again when tiles
     // of roads have arrived, at most every half second of frames.
     if let Some((origin, east, north, up, radius)) = app.field_plane {
@@ -938,6 +941,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             redrawn(app);
         }
     }
+    laps.lap("roads: glow field");
     // Settled once every pixel's own ray through the clouds has been
     // marched too (cloud_resolve.wgsl), which the frames drawn while
     // complete see to.
@@ -1122,10 +1126,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
         let ui = (!app.start.bare && !app.driven).then(|| {
             let mut frame = pause::draw(app);
-            if let Some(actions) = app.flight.actions.filter(|_| app.pause.is_none()) {
+            if app.flight.actions.open && app.pause.is_none() {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.enabled)).collect();
-                frame.actions(&labels, actions.selected);
+                frame.actions(&labels, app.flight.actions.selected);
             }
             frame
         });
@@ -1328,8 +1332,8 @@ fn marine(app: &mut App) {
 
 /// The clouds as the camera sees them this frame, and how much of the
 /// sun reaches the aircraft through them; with what the page says of
-/// them at the aircraft: the visibility and ceiling on the instruments,
-/// and the same with the METAR's groups in `data-clouds` for tests.
+/// them at the aircraft: the ceiling on the instruments, and visibility,
+/// ceiling and the METAR's groups in `data-clouds` for tests.
 fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) -> (Option<clouds::field::Setup>, f32) {
     let weather = &flight.weather;
     // The haze's visibility at the aircraft's height: its extinction

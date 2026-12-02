@@ -8,6 +8,7 @@ use sim::Aircraft;
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct State {
     pub selected: usize,
+    pub open: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,7 +142,8 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
 
 /// The shared app can call this for keyboard/pointer UI events too.
 pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
-    if let Some(state) = &mut flight.actions {
+    let state = &mut flight.actions;
+    if state.open {
         state.selected = (state.selected as i32 + delta).rem_euclid(rows_count(ac) as i32) as usize;
     }
 }
@@ -159,10 +161,10 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> inpu
     let down = |p: Option<&input::Pad>, b| input::throttle::down(p, b);
     let pressed =
         |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
-    if flight.actions.is_some() {
+    if flight.actions.open {
         flight.captured |= CAPTURE;
         if pressed(1) {
-            flight.actions = None;
+            flight.actions.open = false;
         } else {
             if pressed(12) {
                 navigate(ac, flight, -1);
@@ -170,7 +172,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> inpu
             if pressed(13) {
                 navigate(ac, flight, 1);
             }
-            let selection = flight.actions.unwrap().selected;
+            let selection = flight.actions.selected;
             if let Some(row) = rows(ac, flight).get(selection) {
                 let action = row.action;
                 if pressed(14) {
@@ -188,7 +190,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> inpu
     let mask = flight.captured;
     for b in 0..17 {
         if mask & (1 << b) != 0 {
-            if !down(inputs.pad, b) && flight.actions.is_none() {
+            if !down(inputs.pad, b) && !flight.actions.open {
                 flight.captured &= !(1 << b);
             }
             for p in [&mut pad, &mut before].into_iter().flatten() {

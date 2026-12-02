@@ -42,7 +42,7 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
         visibility <= CONTRAST / sigma && visibility > 0.95 * CONTRAST / sigma,
         "{c}"
     );
-    // The instrument says the same, to ten metres.
+    // The nonvisual probe says the same, to ten metres.
     let shown: f64 = text(chrome, "vis")?.parse().unwrap();
     assert!(
         (shown - visibility).abs() <= 5.0,

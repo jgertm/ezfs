@@ -128,7 +128,12 @@ impl Sim {
     /// Draws a frame of a flight, as the page does at each of the
     /// display's frames (`animate`); says the frame rate when it is new.
     pub fn fly(&mut self) -> Option<f64> {
-        self.tend();
+        if self.app.borrow().completed {
+            platform::tend_flight();
+            self.app.borrow().renderer.poll(false);
+        } else {
+            self.tend();
+        }
         let now = platform::now();
         let app = &mut *self.app.borrow_mut();
         app.counts_drawn = true;
