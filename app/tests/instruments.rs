@@ -9,7 +9,7 @@ fn camera_round_trip() -> io::Result<()> {
     for (aircraft, pitch) in [("c172sp", 12), ("pc21", -8)] {
         chrome.open(&format!("http://localhost:{}/?paused&camera=cockpit&aircraft={aircraft}&agl=450&pitch={pitch}&scale=0.6&meter=off&{}", server.port, page::DAY))?;
         chrome.wait_for(
-            "document.body?.dataset.settled === 'true'",
+            "typeof window.flightsimBusy === 'function'",
             chrome.patience(),
         )?;
         for (n, camera) in ["cockpit", "chase", "cockpit"].into_iter().enumerate() {
