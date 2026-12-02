@@ -229,6 +229,8 @@ browser_test(
 # scoreboard.json's. Manual.
 switched(
     switches = {
+        # The default said again: what drawing the views twice differs by.
+        "control": "&samples=hybrid",
         "depthfirst": "&buildings=depthfirst",
         "spotonce": "&spot=once",
         "roadsfar2": "&roadsfar=2",

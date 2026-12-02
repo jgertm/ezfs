@@ -1459,7 +1459,7 @@ impl Draw {
             Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
             Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask => &["hybrid"],
-            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],

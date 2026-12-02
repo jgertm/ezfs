@@ -22,6 +22,12 @@ struct Cli {
     #[arg(long)]
     switch: String,
 
+    /// What to set it against: `off` unless given, or another drawing of
+    /// the views (`control`, the default said again) when the drawing
+    /// itself is not the same twice. Its files must be among `files`.
+    #[arg(long, default_value = "off")]
+    against: String,
+
     /// The directory to write the pictures into. Created if need be.
     #[arg(long)]
     out: Option<PathBuf>,
@@ -113,7 +119,7 @@ const SCENE_PASSES: [&str; 4] = ["scene", "scene solid", "scene thin", "scene li
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let off = drawn(&cli.files, "off")?;
+    let off = drawn(&cli.files, &cli.against)?;
     let on = drawn(&cli.files, &cli.switch)?;
     let out = match &cli.out {
         Some(out) => {
@@ -130,7 +136,7 @@ fn main() -> io::Result<()> {
             println!("{view}: not drawn with {}", cli.switch);
             continue;
         };
-        println!("{view}, {} against off:", cli.switch);
+        println!("{view}, {} against {}:", cli.switch, cli.against);
         match levels(&without.png, &with.png) {
             Ok(d) if d.differing == 0 => println!("  the picture: the same, to the byte"),
             Ok(d) => {

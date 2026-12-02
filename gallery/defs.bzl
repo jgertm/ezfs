@@ -858,8 +858,8 @@ def switched(views, switches):
                 name = "switched_%s%s" % (way, suffix),
                 srcs = ["src/switched.rs"],
                 crate_root = "src/switched.rs",
-                args = ["--switch", way, "$(rootpaths :switched_off%s_drawn)" % suffix, "$(rootpaths :switched_%s%s_drawn)" % (way, suffix)],
-                data = [":switched_off%s_drawn" % suffix, ":switched_%s%s_drawn" % (way, suffix)],
+                args = ["--switch", way, "$(rootpaths :switched_off%s_drawn)" % suffix, "$(rootpaths :switched_%s%s_drawn)" % (way, suffix)] + (["$(rootpaths :switched_control%s_drawn)" % suffix] if "control" in switches and way != "control" else []),
+                data = [":switched_off%s_drawn" % suffix, ":switched_%s%s_drawn" % (way, suffix)] + ([":switched_control%s_drawn" % suffix] if "control" in switches and way != "control" else []),
                 edition = "2024",
                 tags = ["manual"],
                 deps = [
