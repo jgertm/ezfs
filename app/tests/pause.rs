@@ -47,6 +47,7 @@ fn choose(c: &mut Chrome, label: &str) -> io::Result<()> {
 fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()> {
     let (_server, mut c) = open()?;
     eprintln!("starting staging test");
+    let address = c.evaluate("location.search")?;
     let before = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
     page::press(&mut c, "Escape")?;
     c.wait_for(
@@ -89,6 +90,11 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     choose(&mut c, "Resume")?;
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
     let after = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
+    assert_eq!(
+        c.evaluate("location.search")?,
+        address,
+        "Resume changed unrelated start parameters"
+    );
     assert_ne!(after, before);
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Weather")?;

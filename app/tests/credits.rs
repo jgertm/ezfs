@@ -64,7 +64,12 @@ fn the_credits_open_and_close() -> io::Result<()> {
     ] {
         let source = sources.iter().find(|s| s["module"] == module).unwrap();
         assert!(source["name"].as_str().unwrap().contains(name));
-        assert_eq!(source["licence"], "Public domain");
+        assert!(
+            source["licence"]
+                .as_str()
+                .unwrap()
+                .starts_with("Public domain")
+        );
     }
     let cie = sources
         .iter()

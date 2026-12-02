@@ -48,6 +48,7 @@ _BUILD_MODE = select({
 
 # What the page and the native program are both built from.
 _SHARED_DEPS = [
+    "@crates//:image-webp",
     "@crates//:png",
     "@crates//:futures-util",
     "//building",
@@ -643,6 +644,7 @@ exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
 # Shared GPU pause UI, with real keyboard, canvas pointer and gamepad input.
 browser_test(
     name = "pause_test",
+    apart = 2,
     srcs = ["tests/pause.rs", "tests/page.rs"],
     crate_root = "tests/pause.rs",
     data = ["//server:packed"],

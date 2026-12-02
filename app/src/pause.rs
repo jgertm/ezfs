@@ -205,6 +205,27 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
     publish(app);
 }
 fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error> {
+    if bytes.starts_with(b"RIFF") {
+        let mut decoder =
+            image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(platform::error)?;
+        let (w, h) = decoder.dimensions();
+        let mut pixels = vec![
+            0;
+            decoder
+                .output_buffer_size()
+                .ok_or_else(|| platform::error("Thumbnail too large"))?
+        ];
+        decoder.read_image(&mut pixels).map_err(platform::error)?;
+        let rgba = if decoder.has_alpha() {
+            pixels
+        } else {
+            pixels
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect()
+        };
+        return Ok((w, h, rgba));
+    }
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().map_err(platform::error)?;
@@ -583,13 +604,21 @@ fn rows(app: &App) -> Vec<Row> {
     out
 }
 fn loads(d: &Draft) -> sim::loading::Loads {
-    d.base.description.loading.as_ref().map_or(d.loads, |l| {
-        menus::read_loads(
-            l,
-            &(0..l.stations.len())
-                .map(|i| field(d, &format!("load-{i}")))
-                .collect::<Vec<_>>(),
-        )
+    let Some(l) = &d.base.description.loading else {
+        return d.loads;
+    };
+    let mut shown = HashMap::new();
+    load_fields(&d.base, &d.loads, &mut shown);
+    let fields = (0..l.stations.len())
+        .map(|i| field(d, &format!("load-{i}")))
+        .collect::<Vec<_>>();
+    let parsed = menus::read_loads(l, &fields);
+    std::array::from_fn(|i| {
+        if i < fields.len() && shown.get(&format!("load-{i}")) != Some(&fields[i]) {
+            parsed[i]
+        } else {
+            d.loads[i]
+        }
     })
 }
 fn time(d: &Draft) -> Option<f64> {
@@ -838,7 +867,13 @@ fn resume(app: &mut App) {
                 app.start.airport = Some(app.code.clone());
                 app.start.runway = Some(app.runway.clone());
             }
-            crate::set_loads(app, Some(loads(&d)));
+            let staged_loads = loads(&d);
+            if changed {
+                app.flight.loads = None;
+            }
+            if staged_loads != d.loads {
+                crate::set_loads(app, Some(staged_loads));
+            }
             app.flight.weather = w;
             app.flight.utc = utc;
             app.flight.paused = false;
@@ -871,17 +906,26 @@ fn resume(app: &mut App) {
                 .set_stars(&crate::render_stars(&app.stars, utc));
             #[cfg(target_arch = "wasm32")]
             {
-                crate::remember(
-                    &app.window,
-                    &[
-                        "aircraft", "airport", "runway", "lat", "lon", "agl", "heading", "pitch",
-                    ],
-                    &[
-                        ("aircraft", &app.entries[app.entry].id),
-                        ("airport", &app.code),
-                        ("runway", &app.runway),
-                    ],
-                );
+                if d.airport.is_some() {
+                    crate::remember(
+                        &app.window,
+                        &[
+                            "aircraft", "airport", "runway", "lat", "lon", "agl", "heading",
+                            "pitch",
+                        ],
+                        &[
+                            ("aircraft", &app.entries[app.entry].id),
+                            ("airport", &app.code),
+                            ("runway", &app.runway),
+                        ],
+                    );
+                } else if changed || d.aircraft_restart {
+                    crate::remember(
+                        &app.window,
+                        &["aircraft"],
+                        &[("aircraft", &app.entries[app.entry].id)],
+                    );
+                }
             }
             app.flight.reset_menu_input();
             app.pause = None;

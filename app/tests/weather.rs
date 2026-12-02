@@ -66,6 +66,7 @@ fn wind_and_time_of_day() -> io::Result<()> {
         "still&probe={PROBE}&date=2026-06-21&time=20:10&lights=off"
     ))?;
     let chrome = &mut page;
+    eprintln!("noon scene ready");
     let heading: f64 = text(chrome, "hdg")?.parse().unwrap();
     // The page's default breeze, 5 kt from 300 (app/src/start.rs,
     // DEFAULT_WIND), nearly on the nose of an aircraft lined up on runway
@@ -91,6 +92,7 @@ fn wind_and_time_of_day() -> io::Result<()> {
     fill(chrome, "wind-from", &heading.to_string())?;
     fill(chrome, "wind-speed", "20")?;
     page::pause_resume(chrome)?;
+    eprintln!("wind resumed");
     assert_eq!(menu(chrome)?, "");
     // Standing still, the airspeed indicator reads the wind: about 20 kt
     // (the field is a few feet up, so a little less), and the speed over
@@ -131,7 +133,9 @@ fn wind_and_time_of_day() -> io::Result<()> {
         (night + (90.0 - 37.46 - 23.44)).abs() < 1.0,
         "the sun {night} degrees up at midnight"
     );
+    eprintln!("night staged, waiting for noon exposure");
     let noon_ev = exposure(chrome)?;
+    eprintln!("noon exposure {noon_ev}");
     page::pause_resume(chrome)?;
     // A new time is a new picture: the page says at once that it is not
     // settled, and settles again at the night's own exposure, the one a
@@ -143,7 +147,9 @@ fn wind_and_time_of_day() -> io::Result<()> {
     frames(chrome, 1)?;
     let utc = flight(chrome)?["utc"].as_f64().unwrap();
     assert!((utc - 1_782_115_800.0).abs() < 60.0, "the clock says {utc}");
+    eprintln!("night applied, waiting for exposure");
     let night_ev = exposure(chrome)?;
+    eprintln!("night exposure {night_ev}");
     let dark = brightness(chrome)?;
     // The exposure follows the light as an eye does, so night is not as
     // much darker on the screen as it is in lux; but it is darker.
@@ -161,6 +167,7 @@ fn wind_and_time_of_day() -> io::Result<()> {
     let (_night_server, fresh) = &mut open(&format!(
         "still&probe={PROBE}&date=2026-06-22&time=08:10&lights=off"
     ))?;
+    eprintln!("fresh night scene ready");
     let fresh_ev = exposure(fresh)?;
     assert!(
         night_ev < noon_ev - 5.0,

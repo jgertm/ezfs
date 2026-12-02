@@ -7,6 +7,7 @@ resolver = "3"
 members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
+image-webp = "0.2.5"
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 base64 = "0.22"
 bytes = "1"
