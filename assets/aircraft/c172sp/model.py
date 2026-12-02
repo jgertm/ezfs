@@ -108,7 +108,43 @@ def fuselage(airframe):
         for a, b in zip(stations, stations[1:])
         for i in range(around)
     ]
-    return {**mesh, "face_materials": skin + ["paint_white", "paint_white"]}
+    exterior = {**mesh, "face_materials": skin + ["paint_white", "paint_white"]}
+    # Inside the cabin the exterior is back-facing. Carry the opaque trim
+    # from the sides of the dash back under the door windows, down to the
+    # keel, so looking past the end of the dash reveals the kick panel.
+    lining = []
+    for row, (a, b) in enumerate(zip(stations, stations[1:])):
+        if b <= glazing["windshield"][0] or a >= glazing["door_window"][1]:
+            continue
+        for i in range(around):
+            if g.band_of_face(i, BANDS)[0] < WINDOWS:
+                lining.append(tuple(reversed(mesh["faces"][row * around + i])))
+    used = sorted({v for face in lining for v in face})
+    remap = {v: n for n, v in enumerate(used)}
+    inset = [(fs, bl * 0.99, wl * 0.99) for fs, bl, wl in (mesh["vertices"][i] for i in used)]
+    interior = {"vertices": inset, "faces": [tuple(remap[v] for v in face) for face in lining]}
+    return [exterior, piece("panel_charcoal", interior)]
+
+
+def dashboard(airframe):
+    """Opaque glare shield from the windshield base to the pilot-facing panel.
+
+    Follow the cabin skin down to the keel to close the aft view into the
+    cowling. The small inset keeps the outside livery clear of the insert.
+    """
+    curves = fuselage_curves(airframe)
+    base = airframe["fuselage"]["stations"]["windshield_base"]
+
+    def section(fs, crown):
+        c = {key: curve(fs) for key, curve in curves.items()}
+        side = [g.superellipse_point(c["half_width"] - 0.1, c["z_mid"],
+                                     c["top"] - 0.1, c["bottom"] + 0.1,
+                                     c["exponent"], angle)
+                for angle in range(-90, 91, 5)]
+        return [(fs, y, min(z, crown)) for y, z in side + [(-y, z) for y, z in reversed(side[1:-1])]]
+
+    # Aft lip at FS 13.4, below the design eye at WL 13.
+    return piece("panel_charcoal", g.loft([section(base, 10.5), section(base + 10.0, 11.1)]))
 
 
 # --- wing ----------------------------------------------------------------
@@ -611,7 +647,7 @@ def lights(airframe, to_model):
 def build(airframe):
     """The whole airplane as a model description."""
     parts = (
-        [part("fuselage", (0.0, 0.0, 0.0), [fuselage(airframe)])]
+        [part("fuselage", (0.0, 0.0, 0.0), [*fuselage(airframe), dashboard(airframe)])]
         + wing_parts(airframe, 1)
         + wing_parts(airframe, -1)
         + tail_parts(airframe)

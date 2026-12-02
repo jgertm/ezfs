@@ -11,15 +11,8 @@ const GOLD: Color = [1.0, 0.66, 0.13, 1.0];
 const SKY: Color = [0.12, 0.42, 0.7, 1.0];
 const GROUND: Color = [0.47, 0.24, 0.09, 1.0];
 
-fn centered(f: &mut Frame, x: f32, y: f32, size: f32, text: &str, color: Color) {
-    f.text(
-        x - text.len() as f32 * size * 7.0 / 16.0,
-        y,
-        size,
-        text,
-        color,
-    );
-}
+mod lettering;
+use lettering::Face;
 
 fn polar(x: f32, y: f32, radius: f32, degrees: f32) -> [f32; 2] {
     let (s, c) = degrees.to_radians().sin_cos();
@@ -98,10 +91,10 @@ fn dial(
         radial(f, x, y, a, 43., 48., 2., WHITE);
         if (steps == 10 || i % 2 == 0) && !(i == steps && sweep == 360.) {
             let [tx, ty] = polar(x, y, 34., a);
-            centered(f, tx, ty - 3., 7., &format!("{:.0}", k * max), WHITE);
+            Face::Dial.centered(f, tx, ty - 3., 7., &format!("{:.0}", k * max), WHITE);
         }
     }
-    centered(f, x, y + 16., 7., label, WHITE);
+    Face::Dial.centered(f, x, y + 16., 7., label, WHITE);
     radial(f, x, y, start + sweep * value / max, -5., 39., 3., WHITE);
 }
 
@@ -162,7 +155,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         "ALT FT",
     );
     radial(f, 276., 60., feet * 0.036, 0., 25., 5., WHITE);
-    centered(f, 276., 88., 7., &format!("{feet:.0}"), GOLD);
+    Face::Dial.centered(f, 276., 88., 7., &format!("{feet:.0}"), GOLD);
 
     let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
     let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
@@ -171,7 +164,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     }
     radial(f, 60., 158., 90. + bank, -30., 30., 4., WHITE);
     radial(f, 60., 158., bank, 0., 10., 3., WHITE);
-    centered(f, 60., 173., 7., "2 MIN", WHITE);
+    Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
     f.rect(36., 190., 48., 8., WHITE);
     disc(
         f,
@@ -189,11 +182,11 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         radial(f, 168., 168., a, 42., 47., 2., WHITE);
         if n % 3 == 0 {
             let [x, y] = polar(168., 168., 32., a);
-            centered(f, x, y - 3., 8., &format!("{n:02}"), WHITE);
+            Face::Dial.centered(f, x, y - 3., 8., &format!("{n:02}"), WHITE);
         }
     }
     radial(f, 168., 168., 0., 39., 49., 4., GOLD);
-    centered(
+    Face::Dial.centered(
         f,
         168.,
         164.,
@@ -207,10 +200,10 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         radial(f, 276., 168., a, 42., 47., 2., WHITE);
         if n % 2 == 0 {
             let [x, y] = polar(276., 168., 32., a);
-            centered(f, x, y - 3., 8., &format!("{}", n / 2), WHITE);
+            Face::Dial.centered(f, x, y - 3., 8., &format!("{}", n / 2), WHITE);
         }
     }
-    centered(f, 276., 180., 7., "1000 FPM", WHITE);
+    Face::Dial.centered(f, 276., 180., 7., "1000 FPM", WHITE);
     radial(
         f,
         276.,
@@ -235,8 +228,8 @@ fn pfd(f: &mut Frame, t: &Telemetry) {
             }
         }
         if x != 0. {
-            centered(f, x + 113., 130., 11., "MFD", WHITE);
-            centered(f, x + 113., 149., 13., "INOP", GOLD);
+            Face::Display.centered(f, x + 113., 130., 11., "MFD", WHITE);
+            Face::Display.centered(f, x + 113., 149., 13., "INOP", GOLD);
         }
     }
     attitude(f, 113., 91., 67., t);
@@ -244,16 +237,16 @@ fn pfd(f: &mut Frame, t: &Telemetry) {
         (34., t.ias * 1.943844, 10., "KIAS"),
         (193., t.altitude * 3.28084, 100., "FT"),
     ] {
-        centered(f, x, 17., 9., label, WHITE);
+        Face::Display.centered(f, x, 17., 9., label, WHITE);
         for n in -2..=2 {
             let tick = (value / step).floor() + n as f64;
             let y = 91. + ((value / step - tick) * 26.) as f32;
             if y > 34. && y < 153. && tick >= 0. {
-                centered(f, x, y - 4., 9., &format!("{:.0}", tick * step), WHITE);
+                Face::Display.centered(f, x, y - 4., 9., &format!("{:.0}", tick * step), WHITE);
             }
         }
         f.rect(x - 24., 82., 48., 18., FACE);
-        centered(f, x, 85., 11., &format!("{value:.0}"), GOLD);
+        Face::Display.centered(f, x, 85., 11., &format!("{value:.0}"), GOLD);
     }
     // Six-second altitude prediction, on the adjacent 100 ft tape scale.
     let climb = t.vertical_speed * 196.8504;
@@ -263,7 +256,7 @@ fn pfd(f: &mut Frame, t: &Telemetry) {
         3.,
         [0.95, 0.25, 0.82, 1.],
     );
-    centered(
+    Face::Display.centered(
         f,
         113.,
         162.,
@@ -271,7 +264,7 @@ fn pfd(f: &mut Frame, t: &Telemetry) {
         &format!("HDG {:03} T", t.heading.to_degrees().round() as i32 % 360),
         WHITE,
     );
-    centered(f, 113., 185., 10., &format!("VS {climb:+.0} FPM"), WHITE);
+    Face::Display.centered(f, 113., 185., 10., &format!("VS {climb:+.0} FPM"), WHITE);
     // Heading-up compass rose. Only its upper arc is inside the display.
     let heading = t.heading.to_degrees() as f32;
     for deg in (0..360).step_by(5) {
@@ -291,7 +284,7 @@ fn pfd(f: &mut Frame, t: &Telemetry) {
         );
         if deg % 30 == 0 {
             let [x, y] = polar(113., 306., 80., a);
-            centered(f, x, y - 4., 9., &format!("{:02}", deg / 10), WHITE);
+            Face::Display.centered(f, x, y - 4., 9., &format!("{:02}", deg / 10), WHITE);
         }
     }
     radial(f, 113., 306., 0., 102., 111., 3., GOLD);
@@ -302,38 +295,34 @@ pub fn draw(
     id: &str,
     t: &Telemetry,
     omega: glam::DVec3,
+    eye: glam::Vec3,
     rotation: glam::Quat,
     fov: f32,
 ) {
     let (size, origin, scale) = match id {
-        "c172sp" => ((336, 228), glam::vec3(0., -0.26, -0.60), 0.00118),
-        "pc21" => ((226, 300), glam::vec3(0., -0.245, -0.63), 0.00102),
+        "c172sp" => ((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118),
+        "pc21" => ((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102),
         _ => return,
     };
     let mut panel = Frame::new(size, false);
-    // The left seat looks across a wide panel to starboard. The tandem
-    // trainer has a narrower, centered shroud. Round off the glare shield.
-    let (cx, half) = if id == "c172sp" {
-        (335., 465.)
-    } else {
-        (113., 400.)
-    };
-    for i in 0..24 {
-        let y = i as f32 / 24.;
-        let w = half * (1. - (1. - y) * (1. - y)).sqrt();
-        panel.rect(
-            cx - w,
-            -24. + 2. * i as f32,
-            2. * w,
-            2.1,
-            [0.11, 0.12, 0.13, 1.],
-        );
-    }
-    panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
     if id == "c172sp" {
-        six_pack(&mut panel, t, omega)
+        six_pack(&mut panel, t, omega);
     } else {
-        pfd(&mut panel, t)
+        // The rounded shroud in the tandem cockpit sits behind all three bezels.
+        let (cx, half) = (113., 400.);
+        for i in 0..24 {
+            let y = i as f32 / 24.;
+            let w = half * (1. - (1. - y) * (1. - y)).sqrt();
+            panel.rect(
+                cx - w,
+                -24. + 2. * i as f32,
+                2. * w,
+                2.1,
+                [0.11, 0.12, 0.13, 1.],
+            );
+        }
+        panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
+        pfd(&mut panel, t);
     }
-    frame.project_panel(panel, origin, rotation, scale, fov);
+    frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }

@@ -1,0 +1,88 @@
+//! Original stroke lettering for the printed dials and electronic display.
+//! Each pair is a pen position on a 6 by 8 design grid. Spaces lift the pen.
+use super::Color;
+use render::ui::Frame;
+
+#[derive(Clone, Copy)]
+pub(super) enum Face {
+    Dial,
+    Display,
+}
+
+impl Face {
+    fn strokes(self, c: char) -> &'static str {
+        // Printed numerals have curved bowls, a footed one and an open four.
+        // The LCD uses wider cells, square bowls and chamfered corners.
+        match (self, c) {
+            (Self::Dial, '0') => "20405162665748281706021220",
+            (Self::Dial, '1') => "123038 1858",
+            (Self::Dial, '2') => "02112040516263540868",
+            (Self::Dial, '3') => "021120405162534434 4455665748281706",
+            (Self::Dial, '4') => "5058 50150565",
+            (Self::Dial, '5') => "60100323435465665748281706",
+            (Self::Dial, '6') => "512011020607184858676654341405",
+            (Self::Dial, '7') => "006028",
+            (Self::Dial, '8') => "2040516253442413021120 24445566665748281706051424",
+            (Self::Dial, '9') => "1848576662615140201102031324445463",
+            (_, '0' | 'O') => "105061675818070110",
+            (_, '1') => "123038",
+            (_, '2') => "011050616253150868",
+            (_, '3') => "005061635434 5465675808",
+            (_, '4') => "5058 50150565",
+            (_, '5' | 'S') => "600004546567581807",
+            (_, '6') => "50100107185867655404",
+            (_, '7') => "006028",
+            (_, '8') => "105061635414030110 145465675818070514",
+            (_, '9') => "6454140301105061675818",
+            (_, 'A') => "083068 1555",
+            (_, 'D') => "08004061674808",
+            (_, 'F') => "080060 0444",
+            (_, 'G') => "611001071858676434",
+            (_, 'H') => "0008 6068 0464",
+            (_, 'I') => "1050 3038 1858",
+            (_, 'K') => "0008 600468",
+            (_, 'L') => "000868",
+            (_, 'M') => "0800346068",
+            (_, 'N') => "08006860",
+            (_, 'P') => "08005061635404",
+            (_, 'T') => "0060 3038",
+            (_, 'V') => "003860",
+            (_, '+') => "043464 3137",
+            (_, '-') => "0464",
+            _ => "",
+        }
+    }
+
+    pub(super) fn centered(
+        self,
+        frame: &mut Frame,
+        x: f32,
+        y: f32,
+        height: f32,
+        text: &str,
+        color: Color,
+    ) {
+        let (width, advance, weight) = match self {
+            Self::Dial => (0.60, 0.83, 0.135),
+            Self::Display => (0.68, 0.93, 0.115),
+        };
+        let mut left = x - height * (advance * (text.len() as f32 - 1.) + width) / 2.;
+        for c in text.chars() {
+            for path in self.strokes(c).split_ascii_whitespace() {
+                let mut points = path.as_bytes().chunks_exact(2).map(|p| {
+                    [
+                        left + f32::from(p[0] - b'0') * height * width / 6.,
+                        y + f32::from(p[1] - b'0') * height / 8.,
+                    ]
+                });
+                if let Some(mut last) = points.next() {
+                    for next in points {
+                        frame.line(last, next, (height * weight).max(1.05), color);
+                        last = next;
+                    }
+                }
+            }
+            left += height * advance;
+        }
+    }
+}
