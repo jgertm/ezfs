@@ -107,6 +107,7 @@ exports_files(["sf-vegetation.json"])
 
 browser_test(
     name = "sf_vegetation_test",
+    pool = "bench",
     size = "large",
     srcs = ["sf_vegetation_test.rs"],
     data = ["//server:bench"],

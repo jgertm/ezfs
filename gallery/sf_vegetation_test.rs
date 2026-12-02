@@ -10,7 +10,7 @@ fn richmond_low_pass() {
     .unwrap();
     let mut chrome =
         browser::Chrome::launch(1280, 800, browser::Renderer::of_test().unwrap()).unwrap();
-    let query = "set=sf-vegetation&scenes=richmond-pass&steps=vegetation%3Dnone&sizes=screen&frames=12&seconds=3";
+    let query = "set=sf-vegetation&scenes=richmond-pass&steps=vegetation%3Dnone&sizes=screen&frames=120";
     chrome
         .open(&format!("http://localhost:{}/bench?{query}", server.port))
         .unwrap();

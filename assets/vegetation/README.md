@@ -35,7 +35,22 @@ The asset test checks transform equality across levels, duplicate roots, packed 
 
 ```sh
 bazelisk test //assets/landmarks:sf_vegetation_test //noise:noise_test
-bazelisk test --renderer=software //gallery:sf_trees_view_test //gallery:sf_vegetation_test
+bazelisk test //gallery:sf_trees_view_test
+bazelisk test --config=bench //gallery:sf_vegetation_test
 ```
 
 Wind, seasonality, lidar-derived crown heights and physical Deck calibration remain open. Road widths use OSM widths or lane counts where available. Missing widths use class defaults. Closed-way masks omit multipolygon-only outlines.
+
+## Hardware measurement
+
+On 2026-12-02 the dedicated GeForce RTX 3060 worker timed 120 settled frames per configuration of the Richmond low pass at 1280×800. Both configurations reported 406 MiB for the whole scene at the renderer's reporting precision.
+
+| Time in ms | Vegetation on | Vegetation off |
+|---|---:|---:|
+| Median CPU | 10.10 | 8.30 |
+| Median GPU | 6.45 | 5.34 |
+| Median frame interval | 11.30 | 9.85 |
+| p95 frame interval | 12.20 | 13.20 |
+| Longest frame interval | 17.10 | 18.40 |
+
+The median GPU cost was 1.11 ms in this view. This is one stationary PC-21 view on desktop hardware. Streaming bursts during a moving pass and physical Deck frame times still need measurement.
