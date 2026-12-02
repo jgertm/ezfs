@@ -1,0 +1,66 @@
+{
+  "name": "Dumbarton Rail Bridge",
+  "fixed": [
+    1253571335,
+    1253571336,
+    1253571337,
+    1253571354,
+    1253571355,
+    1253571356
+  ],
+  "swing": 1253571343,
+  "pivot": 1253571342,
+  "piers": [
+    1253571325,
+    1253571326,
+    1253571327,
+    1253571328,
+    1253571329,
+    1253571330,
+    1253571331,
+    1253571332,
+    1253571333,
+    1253571334,
+    1253571344,
+    1253571345,
+    1253571346,
+    1253571347,
+    1253571348,
+    1253571349,
+    1253571350,
+    1253571351,
+    1253571352,
+    1253571353
+  ],
+  "approaches": [
+    1253571321,
+    1253571324,
+    1253571358,
+    1253571338,
+    1253571339,
+    1253571357
+  ],
+  "sources": [
+    "Schneider, Construction Problems, Dumbarton Bridge, Central California Railway, ASCE Proceedings 39 (1913), pp.117\u2013128: https://archive.org/stream/proceedings39amer",
+    "SamTrans Dumbarton Transportation Corridor Study, chapter 4, existing conditions: https://www.samtrans.com/files/samtrans/Assets/Dumbarton%2BRail%2BCorridor/PDFs/171120%2BDTCS%2B-%2BFull%2BReport.pdf",
+    "NOAA 2025 San Francisco Bay-Delta estuary lidar, survey 14673",
+    "NOAA ENC US4CA1AK, SLCONS 0226C9153975A2D0 and 0226783F23EFA2D0, charted fender vertices (WGS 84); USCG District 11 LNM 24/26, east fender and axis lights extinguished."
+  ],
+  "approach_extension": [
+    1253571324,
+    145465547
+  ],
+  "swing_rise_ratio": 0.147,
+  "cabin_width_ratio": 0.08,
+  "shores": [
+    [
+      426233886,
+      false
+    ],
+    [
+      154042090,
+      true
+    ]
+  ],
+  "burned": 95768520
+}

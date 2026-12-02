@@ -431,3 +431,13 @@ rust_binary(
     visibility = ["//visibility:public"],
     deps = ["//geodesy", "//landmark/records", "//terrain:format", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )
+
+rust_binary(
+    name = "surveyor_rail_truss",
+    srcs = ["src/rail_truss.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/rail_truss.rs",
+    aliases = {"//landmark/records": "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = LIDAR + ["//landmark:ground", "//landmark/records", "@crates//:serde"],
+)

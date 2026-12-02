@@ -201,11 +201,13 @@ landmark_index(
         ":bay_west",
         ":bay_east",
         ":richmond_truss",
+        ":dumbarton_rail",
+        ":newark_slough",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS],
     # The lights of the region's obstacles.
-    lights = [":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],
+    lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],
     visibility = ["//visibility:public"],
 )
 
@@ -1260,4 +1262,50 @@ rust_test(
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
+)
+
+# Five-metre deck medians and upper steel envelopes from the classified estuary survey.
+[
+    genrule(
+        name = "rail_" + name + "_section",
+        srcs = [":dumbarton_map", tiles, "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"],
+        tools = ["//surveyor:surveyor_cable_deck"],
+        outs = ["rail_" + name + ".section.json"],
+        cmd = "$(location //surveyor:surveyor_cable_deck) --map $(location :dumbarton_map) --axis %s --ways %s --section-half-width 8 --geoid18 $(location @geoids//:geoid18) --nadcon $(location @geoids//:nadcon5_2007_2011) --out $@ $(locations %s)" % (way, way, tiles),
+        tags = ["cpu:8"],
+    )
+    for name, way, tiles in [
+        ("east", "145465546", "@noaa_lidar//:sf_bay_2025_rail"),
+        ("independent", "145465547", "@noaa_lidar//:sf_bay_2010_rail_check"),
+        ("west", "145465547", "@noaa_lidar//:sf_bay_2025_rail"),
+        ("slough", "154042093", "@noaa_lidar//:sf_bay_2025_slough"),
+    ]
+]
+
+[
+    genrule(
+        name = name + "_survey",
+        srcs = [name + ".json", ":dumbarton_map", section, tiles, "@geoids//:geoid18", "//assets/terrain:dumbarton_ground"] + extra,
+        tools = ["//surveyor:surveyor_rail_truss"],
+        outs = [name + ".truss.json"] + (["dumbarton_rail.nav.json"] if extra else []),
+        tags = ["cpu:8"],
+        cmd = "$(location //surveyor:surveyor_rail_truss) --map $(location :dumbarton_map) --drawing $(location %s.json) --section $(location %s) --out $(location %s.truss.json) --block $(location //assets/terrain:dumbarton_ground) --geoid18 $(location @geoids//:geoid18) --lidar $(locations %s) " % (name, section, name, tiles) + ("--fenders $(location @noaa_enc//:dumbarton_fenders) --lights $(location dumbarton_rail.nav.json) --approach $(location :rail_west_section)" if extra else ""),
+    )
+    for name, section, tiles, extra in [
+        ("dumbarton_rail", ":rail_east_section", "@noaa_lidar//:sf_bay_2025_rail", [":rail_west_section", "@noaa_enc//:dumbarton_fenders"]),
+        ("newark_slough", ":rail_slough_section", "@noaa_lidar//:sf_bay_2025_slough", []),
+    ]
+]
+[
+    through_trusses(name = name, survey = name + ".truss.json", tolerances = ["0.4", "2", "6"])
+    for name in ["dumbarton_rail", "newark_slough"]
+]
+
+rust_test(
+    name = "rail_bridge_test",
+    size = "small",
+    srcs = ["rail_bridge_test.rs"],
+    data = [":landmarks", ":rail_independent_section"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "@crates//:serde_json"],
 )

@@ -34,6 +34,8 @@ LICENCES = {
     # CDLA-Permissive-2.0, section 3.1: who shares the data makes the
     # agreement's text, or a link to it, available; changes need not be
     # indicated.
+    # NOAA's chart-specific agreement accompanies the published S-57 cell.
+    "NOAA ENC User Agreement": ("https://www.charts.noaa.gov/ENCs/US4CA1AK.zip", True),
     "Community Data License Agreement – Permissive, Version 2.0": ("https://cdla.dev/permissive-2-0/", False),
     "No licence stated": (None, False),
 }

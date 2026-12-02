@@ -1916,6 +1916,18 @@ name = "golden-gate-marine",
             time = "19:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "dumbarton-rail",
+            title = "The two Dumbarton bridges",
+            about = "The open railway swing span south of the highway crossing.",
+            lat = 37.4941,
+            lon = -122.1091,
+            agl = 58,
+            heading = 351,
+            pitch = -7,
+            time = "20:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

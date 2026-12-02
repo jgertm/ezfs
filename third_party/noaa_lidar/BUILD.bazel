@@ -1,6 +1,8 @@
 # One target per tile, named for its survey and the tile's own number,
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sf_bay_2025_rail": ["08930028", "09130048", "09330068", "09530068"],
+    "sf_bay_2025_slough": ["10130128"],
     "sf_bay_2025_oracle_campus": ["04930188", "04930208"],
     "golden_2010_ct_burlingame": ["1110"],
     "sf_bay_2025_ct_22nd_street": ["01331028"],
@@ -156,6 +158,7 @@ SURVEYS = {
     ],
     "sclara_2020": ["12009450", "12009475", "12259450", "12259475"],
     "sf_bay_2025_kgo": ["09530168", "09730168"],
+    "sf_bay_2010_rail_check": ["10seg7750"],
     "sf_bay_2010_palo_alto": ["10seg7747"],
     "sf_bay_2025_palo_alto": [
         "09139908",

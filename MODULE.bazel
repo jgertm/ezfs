@@ -61,6 +61,12 @@ local_path_override(
     path = "third_party/openstreetmap",
 )
 
+bazel_dep(name = "noaa_enc")
+local_path_override(
+    module_name = "noaa_enc",
+    path = "third_party/noaa_enc",
+)
+
 bazel_dep(name = "noaa_lidar")
 local_path_override(
     module_name = "noaa_lidar",

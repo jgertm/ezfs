@@ -3242,6 +3242,16 @@ Within 5% in luminance and 0.002 in u'v'.
 
 ### What is still simplified
 
+- **Dumbarton and Newark Slough rail bridges.** Both swing spans stand open.
+  The estuary lidar reaches Newark and the eastern fixed spans at Dumbarton.
+  At the main pivot, the height of the steel comes from the proportions
+  of the original elevation and photographs. The cabins, trestle bents,
+  steel sections and weathered colours are approximations. Across the
+  553 m gap in the western approach the model has 58 pile heads where
+  isolated lidar returns rise above the tidal flat. The heights of submerged piles
+  and the complete count of surviving piles are unknown. The navigation
+  lights follow the Coast Guard notice below, with estimated mounting heights.
+
 - **Sound** (Sound). The exhaust's figures for the PT6A and the whole of
   the piston exhaust's model are estimates; core noise's spectrum is
   the method's 400 Hz peak for every engine, and the jet's peak Strouhal
@@ -7039,6 +7049,32 @@ stops at open water. The National Bridge Inventory covers every
 highway bridge in the United States and nothing else: the disused
 railway bridge a kilometre south of the Dumbarton, mapped in a dozen
 pieces with their kinds and materials, is not in it.
+
+**The disused rail crossing.** The railway crosses the bay just south of
+the highway on six fixed steel through trusses and a swing span. Farther
+east the same line crosses Newark Slough on a second swing span. The build
+takes the open deck footprints, pivot caissons and remaining approaches
+from OpenStreetMap. Five-metre sections of the 2025 estuary lidar give
+the track and upper steel elevations in WGS 84. The independent 2010 flight
+agrees with the rendered western approach to a median 0.253 m over 75
+matched stations. At each shore the build compares
+the first 100 m of the embankment's surveyed crown to the terrain and adds
+fill where the difference exceeds 0.4 m. The 1998 fire removed the western
+timber deck at Dumbarton. The eastern approach at Newark also has bare
+supports where a later fire burned the trestle. [SamTrans existing conditions,
+chapter 4](https://www.samtrans.com/files/samtrans/Assets/Dumbarton%2BRail%2BCorridor/PDFs/171120%2BDTCS%2B-%2BFull%2BReport.pdf#page=62)
+and [the Dumbarton Rail Corridor archive](https://www.sjsu.edu/metropolitanstudies/initiatives/dumbarton-rail-corridor-archive/bibliography-and-other-resources.php).
+
+NOAA chart US4CA1AK provides the main draw's fender outlines. USCG District
+11 reported the eastern fender and axis lights extinguished. Three red
+lights represent the corresponding western limits and axis. Newark has
+no identified navigation lights in the sources used. The rail bridge test
+decodes every mesh level, checks the six 180-foot spans and the lengths
+and bearings of both open draws, and compares the western approach to a
+separate USGS flight. [Schneider's original elevation](https://upload.wikimedia.org/wikipedia/commons/b/bc/Proceedings39amer_0211.jpg),
+[Go and colleagues’ field inspection](https://www.arema.org/files/library/2009_Conference_Proceedings/Retrofit_and_Replacement_of_Dumbarton_Railroad_Bridges.pdf),
+[USCG notice 24/26](https://navcen.uscg.gov/sites/default/files/pdf/lnms/lnm11242026.pdf#page=12)
+and [33 CFR 118.70](https://www.ecfr.gov/current/title-33/chapter-I/subchapter-J/part-118/subpart-B/section-118.70).
 
 ## Roads
 

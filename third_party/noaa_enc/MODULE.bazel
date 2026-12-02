@@ -1,0 +1,18 @@
+"""US4CA1AK, East Palo Alto, from NOAA's Office of Coast Survey.
+
+The two WGS 84 line strings in the vendored excerpt are SLCONS features
+0226C9153975A2D0 (pivot) and 0226783F23EFA2D0 (east wing), in that order.
+Read their LineString coordinates in the S-57 cell with GDAL's S57 driver.
+The publisher replaces the download weekly. Retain the small extract used
+here and pin its bytes in this module. Original US4CA1AK.000 SHA-256:
+7532cf4fef1f28a12a1142d373dad109de2d6403963903cb84f01b4a94ec8a41.
+"""
+
+module(name = "noaa_enc")
+
+chart_excerpt = use_repo_rule("//:source.bzl", "chart_excerpt")
+chart_excerpt(
+    name = "dumbarton_fender_lines",
+    source = "//:US4CA1AK_fenders.json",
+    sha256 = "5155de6e8904dd1dad38bbdc6fba756479110f7beed138d652457153c11fa706",
+)

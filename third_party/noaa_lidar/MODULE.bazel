@@ -63,6 +63,11 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         url = "{}/{}/{}.copc.laz".format(_BASE, path, tile),
     )
     for survey, path, tile, integrity in [
+        ("sf_bay_2025", "14673/zone_3", "20250901_08930028", "sha256-imFxTgzKNFwWoDlirp1BYzumcrnTn3T6IX06HcexBVs="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09130048", "sha256-wxYlLUOPC+It/uLf+oL8MSE0EX+k3Ce1gki/escagKM="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09330068", "sha256-dEqiGXqL37XI8Xl+WTTah3N1Ly+QD8OaW3jdV5ShWi4="),
+        ("sf_bay_2025", "14673/zone_3", "20250901_09530068", "sha256-i01vvV5GUc8F70xf7Tkr7EgpGKfp1Sk9tOKSwn2UxMc="),
+        ("sf_bay_2025", "14673/zone_3", "20250902_10130128", "sha256-kpSikKU7/X2NMWAbPZwy5YLRmIospAb1W8Lrm7OGcjA="),
         ("sf_bay_2025", "14673/zone_3", "20250901_04930188", "sha256-PHtrKWM5Xrhsh3bXMPGZ372peKSngpCkiL8k/5Xh0GI="),
         ("sf_bay_2025", "14673/zone_3", "20250901_04930208", "sha256-6Ej7s+Zsw9znxa6C1xb+K9wHDZBlygZYXVYFA9xsLHU="),
         ("golden_2010", "5007", "20100529_ca_arra_goldengate_1110", "sha256-3ppjB91dZ6IR3hUCBllOhct8twM7IBgvfOyWQGlhX/c="),
@@ -254,6 +259,7 @@ _BASE = "https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com/laz/geoid18"
         ("sf_bay_2025", "14673/zone_3", "20250901_05530108", "sha256-T90O6tuxiHhfU7R3axf6h13oRvVFBT7Mcu/1Ex/ESDw="),
         ("sf_bay_2025", "14673/zone_3", "20250901_05530128", "sha256-1O5Xhd46BECJ/3Nrns6pwRvKvWQAubsoAjUffXORk3g="),
         ("sf_bay_2025", "14673/zone_3", "20250901_05530148", "sha256-zguQALCwsvJZJFde87PTTypoLM44/greI6sEpwcMoCM="),
+        ("sf_bay_2010", "1406", "20110304_10SEG7750", "sha256-ctlVyCWxETy436waI6nBuCY4tPf1WRC3GUhhtPKz/3k="),
         ("sf_bay_2010", "1406", "20110304_10SEG7650", "sha256-C8lJDhK4Z4Z5+IlnJaHtGNKeTXUEmRdknoAbWf2fjEg="),
         ("sf_bay_2010", "1406", "20110304_10SEG7652", "sha256-upiBvYHJEJStXkU3P2TrV46bExbN0KVEtLPxytSS2Kc="),
         ("sf_bay_2010", "1406", "20110304_10SEG7752", "sha256-HiTgKrRo9lQXDraLQn19rQu5SV4Db85mpksVgFn5IpQ="),

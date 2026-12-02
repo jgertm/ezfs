@@ -1,0 +1,7 @@
+exports_files(["credits.toml", "US4CA1AK_fenders.json"])
+
+alias(
+    name = "dumbarton_fenders",
+    actual = "@dumbarton_fender_lines//:fenders.json",
+    visibility = ["//visibility:public"],
+)

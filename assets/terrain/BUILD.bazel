@@ -243,3 +243,9 @@ rust_test(
     tags = ["cpu:8", "manual"],
     deps = ["//laps", "//terrain"],
 )
+
+filegroup(
+    name = "dumbarton_ground",
+    srcs = [":bay_area_ground_8_82_181"],
+    visibility = ["//assets/landmarks:__pkg__"],
+)

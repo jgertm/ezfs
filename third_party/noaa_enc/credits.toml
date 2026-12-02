@@ -1,0 +1,11 @@
+[[source]]
+name = "NOAA Electronic Navigational Chart US4CA1AK"
+provider = "NOAA Office of Coast Survey"
+licence = "NOAA ENC User Agreement"
+licence_statement = "Section 2, Permitted Use: \"You may download, use, and redistribute them without restriction, and without payment to NOAA, except as noted herein.\""
+licence_source = "https://www.charts.noaa.gov/ENCs/US4CA1AK.zip"
+licence_checked = "2026-12-02"
+url = "https://nauticalcharts.noaa.gov/charts/noaa-enc.html"
+use = "The outlines of the railway bridge fenders at Dumbarton Point."
+licence_url = "https://www.charts.noaa.gov/ENCs/US4CA1AK.zip"
+changes = "Two fender outlines extracted for the simulator; heights, colours and meshes supplied separately."

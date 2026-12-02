@@ -25,6 +25,9 @@ struct Survey {
     attribution: Vec<String>,
     bays: Vec<truss::Bay>,
     member_width: f64,
+    material: Option<u8>,
+    #[serde(default)]
+    pieces: Vec<truss::Piece>,
 }
 
 fn main() -> Result<(), String> {
@@ -48,7 +51,14 @@ fn main() -> Result<(), String> {
         );
     }
     let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
-        let geometry = truss::model(array.plan, &array.bays, array.member_width, tolerance);
+        let mut geometry = truss::model(
+            array.plan,
+            &array.bays,
+            array.member_width,
+            tolerance,
+            array.material,
+        );
+        truss::substructure(&mut geometry, array.plan, &array.pieces, tolerance);
         let model = landmark_format::occlusion::bake(&geometry);
         let bytes = model.encode();
         fs::write(&out[i], &bytes).map_err(|e| e.to_string())?;

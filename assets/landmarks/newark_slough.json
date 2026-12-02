@@ -1,0 +1,30 @@
+{
+  "name": "Newark Slough Rail Bridge",
+  "fixed": [],
+  "swing": 1253571312,
+  "pivot": 1253571318,
+  "piers": [
+    1253571314,
+    1253571315,
+    1253571316,
+    1253571317
+  ],
+  "approaches": [
+    1253571319
+  ],
+  "sources": [
+    "Go et al., Retrofit and Replacement of Dumbarton Railroad Bridges, AREMA 2009, Newark swing bridge",
+    "NOAA 2025 San Francisco Bay-Delta estuary lidar, survey 14673"
+  ],
+  "cabin_width_ratio": 0.15,
+  "shores": [
+    [
+      154042090,
+      false
+    ],
+    [
+      578388776,
+      false
+    ]
+  ]
+}
