@@ -17,7 +17,7 @@ use std::rc::Rc;
 use land::LandTile;
 use render::{LandDraw, TileDraw};
 use terrain::{Fetch, Index, Item, Page, Presence, TileId};
-use wasm_bindgen::JsValue;
+use crate::platform::Error;
 
 use crate::assets;
 use crate::terrain_view;
@@ -52,9 +52,9 @@ pub struct Land {
 
 pub type Shared = Rc<RefCell<Land>>;
 
-pub async fn open() -> Result<Shared, JsValue> {
+pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
-    let index = Index::from_json(&json).map_err(|e| JsValue::from_str(&format!("{INDEX}: {e}")))?;
+    let index = Index::from_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
     Ok(Rc::new(RefCell::new(Land {
         index,
         arrived: Vec::new(),
@@ -174,9 +174,9 @@ impl Land {
     }
 }
 
-async fn fetch(land: &Shared, fetch: &Fetch) -> Result<(), JsValue> {
+async fn fetch(land: &Shared, fetch: &Fetch) -> Result<(), Error> {
     let address = fetch.address();
-    let error = |e: &dyn std::fmt::Display| JsValue::from_str(&format!("{address}: {e}"));
+    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
     match fetch.item {
         Item::Tile(id) => {
@@ -215,7 +215,7 @@ pub fn request(land: &Shared, wanted: impl IntoIterator<Item = TileId>) {
     for wanted in start {
         land.borrow_mut().in_flight.insert(wanted.item);
         let land = land.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        crate::platform::spawn(async move {
             let result = fetch(&land, &wanted).await;
             let mut l = land.borrow_mut();
             l.in_flight.remove(&wanted.item);
