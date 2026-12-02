@@ -9,7 +9,7 @@
   "height": 720,
   "triangles": 41150,
   "draw_calls": 33,
-  "memory_mib": 225,
+  "memory_mib": 227,
   "bytes_written": 229591560,
   "overdraw": 1.003,
   "fragment_operations": 5849950541,
@@ -317,10 +317,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2844,
-      "texture_reads": 15,
+      "operations": 2839,
+      "texture_reads": 16,
       "coverage": 0.0,
-      "work": 2173.0
+      "work": 2168.0
     },
     {
       "name": "open water",
@@ -334,10 +334,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4200,
-      "texture_reads": 27,
+      "operations": 4195,
+      "texture_reads": 28,
       "coverage": 0.0,
-      "work": 3042.0
+      "work": 3037.0
     },
     {
       "name": "pavement",
