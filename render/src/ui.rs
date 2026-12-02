@@ -12,6 +12,7 @@ struct Vertex {
 #[derive(Default)]
 pub struct Frame {
     vertices: Vec<Vertex>,
+    images: Vec<(u64, [f32; 4])>,
     pub paused: bool,
     pub size: (u32, u32),
 }
@@ -40,6 +41,10 @@ impl Frame {
             point(x + w, y + h),
         ]);
     }
+    pub fn image(&mut self, key: u64, rect: [f32; 4]) {
+        self.images.push((key, rect));
+    }
+
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let length = dx.hypot(dy).max(0.001);
@@ -202,6 +207,8 @@ fn glyph(c: char) -> [u8; 7] {
 }
 pub(crate) struct Overlay {
     pipeline: wgpu::RenderPipeline,
+    image_pipeline: wgpu::RenderPipeline,
+    images: std::collections::HashMap<u64, wgpu::BindGroup>,
     background: wgpu::RenderPipeline,
     blur: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
@@ -277,8 +284,35 @@ impl Overlay {
                 cache: None,
             })
         };
+        let image_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("UI image"),
+            layout: Some(&bg_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("text_vertex"),
+                compilation_options: Default::default(),
+                buffers: &buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("image_pixel"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         Self {
             pipeline: make("ink", true),
+            image_pipeline,
+            images: Default::default(),
             background: make("copy_scene", false),
             blur: make("blur_scene", false),
             layout,
@@ -286,6 +320,49 @@ impl Overlay {
             frozen: false,
             frame: Frame::default(),
         }
+    }
+    pub fn image(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: u64,
+        size: (u32, u32),
+        rgba: &[u8],
+    ) {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("UI thumbnail"),
+            size: wgpu::Extent3d {
+                width: size.0,
+                height: size.1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            texture.as_image_copy(),
+            rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size.0 * 4),
+                rows_per_image: Some(size.1),
+            },
+            texture.size(),
+        );
+        let view = texture.create_view(&Default::default());
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("UI thumbnail"),
+            layout: &self.layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            }],
+        });
+        self.images.insert(key, group);
     }
     pub fn scene(
         &mut self,
@@ -398,11 +475,54 @@ impl Overlay {
             pass.set_vertex_buffer(0, buffer.slice(..));
             pass.draw(0..self.frame.vertices.len() as u32, 0..1);
         }
+        for (key, [x, y, w, h]) in &self.frame.images {
+            let Some(group) = self.images.get(key) else {
+                continue;
+            };
+            let v = |x: f32, y: f32, u: f32, v: f32| Vertex {
+                position: [
+                    2.0 * x / self.frame.size.0 as f32 - 1.0,
+                    1.0 - 2.0 * y / self.frame.size.1 as f32,
+                ],
+                color: [u, v, 0.0, 1.0],
+            };
+            let vertices = [
+                v(*x, *y, 0.0, 0.0),
+                v(x + w, *y, 1.0, 0.0),
+                v(*x, y + h, 0.0, 1.0),
+                v(*x, y + h, 0.0, 1.0),
+                v(x + w, *y, 1.0, 0.0),
+                v(x + w, y + h, 1.0, 1.0),
+            ];
+            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("UI image rectangle"),
+                contents: bytemuck::cast_slice(&vertices),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("UI thumbnail"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: output,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                ..Default::default()
+            });
+            pass.set_pipeline(&self.image_pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_vertex_buffer(0, buffer.slice(..));
+            pass.draw(0..6, 0..1);
+        }
     }
 }
 const SHADER: &str = r#"
 struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f }
 @vertex fn text_vertex(@location(0) at: vec2f, @location(1) color: vec4f) -> Text { return Text(vec4f(at,0,1),color); }
+@fragment fn image_pixel(in: Text) -> @location(0) vec4f { return read(vec2i(in.color.xy*vec2f(textureDimensions(scene)))); }
 @fragment fn ink(in: Text) -> @location(0) vec4f { return in.color; }
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @vertex fn screen(@builtin(vertex_index) i: u32)->@builtin(position) vec4f { let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }

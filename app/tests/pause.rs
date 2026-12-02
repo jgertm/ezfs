@@ -111,7 +111,7 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
 #[test]
 fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     let (_server, mut c) = open()?;
-    c.evaluate("window.pad={id:'test',index:0,mapping:'standard',timestamp:1,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))}; navigator.getGamepads=()=>[pad]; true")?;
+    c.evaluate("window.pad={id:'test',index:0,connected:true,mapping:'standard',timestamp:1,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))}; navigator.getGamepads=()=>[pad]; true")?;
     let button = |c: &mut Chrome, i: usize, on: bool| {
         c.evaluate(&format!("pad.buttons[{i}]={{value:{},pressed:{on}}}; pad.timestamp++; new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",if on {1}else{0})).map(|_|())
     };

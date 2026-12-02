@@ -145,11 +145,6 @@ struct App {
     /// is being (`session::index`).
     index: Option<Rc<session::index::Index>>,
     index_asked: bool,
-    /// What the airport menu's code found: the airport, by its code,
-    /// and the end Apply starts from; and whether Apply was pressed
-    /// before the index arrived to say.
-    airport_found: Option<(String, airport::Airport, String)>,
-    airport_apply: bool,
     /// The page itself, for work begun from a menu that finishes later.
     this: std::rc::Weak<RefCell<App>>,
     flight: Flight,
@@ -1112,7 +1107,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         let number = app.renderer.frame();
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
-        let ui = (!app.start.bare && !app.driven && (!app.still || app.pause.is_some())).then(|| {
+        let ui = (!app.start.bare && !app.driven).then(|| {
             let mut frame = pause::draw(app);
             if let Some(actions) = app.flight.actions.filter(|_| app.pause.is_none()) {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
@@ -2214,8 +2209,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str)
         home,
         index,
         index_asked: false,
-        airport_found: None,
-        airport_apply: false,
         this: std::rc::Weak::new(),
         window,
         canvas,

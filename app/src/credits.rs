@@ -17,14 +17,14 @@ use crate::menus::escape;
 /// Where the build puts them.
 pub const PATH: &str = "credits/credits.json";
 
-#[derive(Clone, Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize)]
 pub struct Credits {
     pub sources: Vec<Source>,
     pub crates: Vec<Crate>,
 }
 
 /// Something the build downloads and the simulator is made from.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct Source {
     /// The module under `third_party/` that pins it.
     pub module: String,
@@ -44,7 +44,7 @@ pub struct Source {
 }
 
 /// A third-party crate linked into the page.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct Crate {
     pub name: String,
     pub version: String,

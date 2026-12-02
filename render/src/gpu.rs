@@ -7416,6 +7416,11 @@ impl Renderer {
         self.tuning = tuning;
     }
 
+    pub fn set_ui_image(&mut self,key:u64,size:(u32,u32),rgba:&[u8]) {
+        let ui=self.ui.get_or_insert_with(||crate::ui::Overlay::new(&self.device,self.config.format));
+        ui.image(&self.device,&self.queue,key,size,rgba);
+    }
+
     pub fn reset_ui_capture(&mut self) {
         if let Some(ui) = &mut self.ui { ui.frozen = false; }
     }

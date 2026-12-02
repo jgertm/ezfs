@@ -169,6 +169,7 @@ dependencies = [
  "lights",
  "model",
  "perf",
+ "png",
  "render",
  "road",
  "scene",

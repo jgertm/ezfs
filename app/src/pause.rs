@@ -43,6 +43,7 @@ struct Draft {
     loads: sim::loading::Loads,
     airport: Option<(String, session::airport::Airport, String)>,
     restart: bool,
+    aircraft_restart: bool,
     utc: f64,
 }
 pub(crate) struct State {
@@ -52,6 +53,7 @@ pub(crate) struct State {
     edit: Option<(String, String, usize)>,
     pub(crate) busy: bool,
     note: String,
+    previews: HashMap<usize, Option<(u32, u32)>>,
 }
 #[derive(Clone)]
 enum Action {
@@ -132,6 +134,7 @@ fn draft(app: &App) -> Draft {
         loads,
         airport: None,
         restart: false,
+        aircraft_restart: false,
         utc: app.flight.utc,
     }
 }
@@ -163,6 +166,7 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             edit: None,
             busy: false,
             note: String::new(),
+            previews: HashMap::new(),
         });
     } else if let Some(p) = &mut app.pause {
         if !p.busy {
@@ -192,7 +196,68 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             }
         });
     }
+    if screen == Screen::Aircraft {
+        thumbnails(app);
+    }
     publish(app);
+}
+fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().map_err(platform::error)?;
+    let mut buffer = vec![
+        0;
+        reader
+            .output_buffer_size()
+            .ok_or_else(|| platform::error("Thumbnail too large"))?
+    ];
+    let info = reader.next_frame(&mut buffer).map_err(platform::error)?;
+    let mut rgba = Vec::with_capacity(info.width as usize * info.height as usize * 4);
+    for p in buffer[..info.buffer_size()].chunks_exact(info.color_type.samples()) {
+        match info.color_type {
+            png::ColorType::Rgb => rgba.extend([p[0], p[1], p[2], 255]),
+            png::ColorType::Rgba => rgba.extend(p),
+            png::ColorType::Grayscale => rgba.extend([p[0], p[0], p[0], 255]),
+            png::ColorType::GrayscaleAlpha => rgba.extend([p[0], p[0], p[0], p[1]]),
+            _ => return Err(platform::error("Unsupported thumbnail format")),
+        }
+    }
+    Ok((info.width, info.height, rgba))
+}
+fn thumbnails(app: &mut App) {
+    let entries = app
+        .entries
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| Some((i, e.preview.clone()?)))
+        .collect::<Vec<_>>();
+    for (i, path) in entries {
+        if app.pause.as_ref().unwrap().previews.contains_key(&i) {
+            continue;
+        }
+        app.pause.as_mut().unwrap().previews.insert(i, None);
+        let weak = app.this.clone();
+        platform::spawn(async move {
+            let result = assets::load_bytes(&path)
+                .await
+                .and_then(|bytes| decode_thumbnail(&bytes));
+            if let Some(shared) = weak.upgrade() {
+                let app = &mut *shared.borrow_mut();
+                if app.pause.is_none() {
+                    return;
+                }
+                match result {
+                    Ok((w, h, rgba)) => {
+                        app.renderer.set_ui_image(i as u64, (w, h), &rgba);
+                        app.pause.as_mut().unwrap().previews.insert(i, Some((w, h)));
+                    }
+                    Err(e) => app.pause.as_mut().unwrap().note = format!("Preview: {e:?}"),
+                }
+                app.rested = None;
+                publish(app);
+            }
+        });
+    }
 }
 pub(crate) fn menu(app: &mut App, menu: input::Menu) {
     open(
@@ -597,7 +662,9 @@ fn activate(app: &mut App, action: Action) {
         }
         Action::Aircraft(entry) => {
             let p = app.pause.as_mut().unwrap();
+            p.draft.aircraft_restart = true;
             if p.draft.entry == entry {
+                publish(app);
                 return;
             }
             p.busy = true;
@@ -745,7 +812,7 @@ fn resume(app: &mut App) {
                 app.aircraft = base;
                 app.entry = d.entry;
             }
-            let reposition = d.airport.is_some() || changed || d.restart;
+            let reposition = d.airport.is_some() || changed || d.restart || d.aircraft_restart;
             if let Some((code, airport, end)) = d.airport.clone() {
                 app.site = airport.takeoff(&end).unwrap();
                 app.code = code;
@@ -762,14 +829,26 @@ fn resume(app: &mut App) {
             app.flight.utc = utc;
             app.flight.paused = false;
             if reposition {
-                let command = if field(&d, "start-air") == "true" {
-                    Command::StartInAir
-                } else {
-                    Command::StartOnRunway
-                };
+                let before = app.flight;
                 let cache = app.terrain.borrow();
                 app.flight = crate::with_earth(&app.geoid, &cache.tiles, w, |earth| {
-                    flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
+                    if d.airport.is_none() && d.aircraft_restart && !d.restart {
+                        let fresh =
+                            crate::start::flight(&app.start, &app.aircraft, earth, &app.site, utc);
+                        flight::Flight {
+                            camera: before.camera,
+                            lights: before.lights,
+                            loads: before.loads,
+                            ..fresh
+                        }
+                    } else {
+                        let command = if field(&d, "start-air") == "true" {
+                            Command::StartInAir
+                        } else {
+                            Command::StartOnRunway
+                        };
+                        flight::apply(&app.aircraft, earth, &app.site, &before, command)
+                    }
                 });
             }
             app.renderer
@@ -1126,7 +1205,12 @@ pub(crate) fn draw(app: &App) -> Frame {
             INK,
         );
         let chart_shown = p.screen == Screen::Loading && p.edit.is_none() && w > 700.0;
-        let row_width = if chart_shown { w * 0.5 } else { w - 80.0 * s };
+        let preview_shown = p.screen == Screen::Aircraft && p.edit.is_none();
+        let row_width = if chart_shown || preview_shown {
+            w * 0.52
+        } else {
+            w - 80.0 * s
+        };
         let r = rows(app);
         let f = focus(p).min(r.len() - 1);
         let (_, top, height, capacity, start) = geometry(app);
@@ -1155,6 +1239,32 @@ pub(crate) fn draw(app: &App) -> Frame {
                 &row.label.chars().take(chars).collect::<String>(),
                 if j == f { INK } else { DIM },
             );
+        }
+        if preview_shown {
+            let selected = r
+                .iter()
+                .take(f + 1)
+                .rev()
+                .find_map(|r| {
+                    if let Action::Aircraft(i) = r.action {
+                        Some(i)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(p.draft.entry);
+            if let Some(Some((iw, ih))) = p.previews.get(&selected) {
+                let width = (w * 0.36).min(400.0 * s);
+                let height = width * (*ih as f32) / (*iw as f32);
+                frame.image(selected as u64, [w * 0.59, top, width, height]);
+                frame.text(
+                    w * 0.59,
+                    top + height + 18.0 * s,
+                    10.0 * s,
+                    &app.entries[selected].name,
+                    INK,
+                );
+            }
         }
         if chart_shown {
             chart(&mut frame, &p.draft);
@@ -1327,7 +1437,21 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
 
 /// A platform-neutral inspection surface for end-to-end tests and hosts.
 pub(crate) fn publish(app: &App) {
-    let state=app.pause.as_ref().map(|p|serde_json::json!({"screen":p.screen.title(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>()}));
+    let state=app.pause.as_ref().map(|p| {
+        let actions=rows(app).iter().map(|r| {
+            let (kind,value)=match &r.action {
+                Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
+                Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),
+                Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),_ =>("row",r.label.clone()),
+            };serde_json::json!({"kind":kind,"value":value,"label":r.label})
+        }).collect::<Vec<_>>();
+        let loading=p.draft.base.description.loading.as_ref().map(|l| {
+            let b=sim::loading::balance(l,p.draft.base.description.datum,&loads(&p.draft));
+            serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
+        });
+        let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>()})
+    });
     platform::set_body(
         &app.window,
         "data-pause",

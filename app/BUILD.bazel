@@ -48,6 +48,7 @@ _BUILD_MODE = select({
 
 # What the page and the native program are both built from.
 _SHARED_DEPS = [
+    "@crates//:png",
     "@crates//:futures-util",
     "//building",
     "//clouds",

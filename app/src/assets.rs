@@ -208,7 +208,7 @@ pub async fn stars() -> Result<Vec<sky::stars::Star>, Error> {
 }
 
 /// An aircraft the build provides: an entry of the list of aircraft.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct Entry {
     pub id: String,
     pub name: String,
@@ -228,7 +228,7 @@ pub struct Entry {
 /// `KEAS` or `KTAS`; `low` and `high` are equal but for a range. Where
 /// each comes from is in the aircraft's `airframe.toml` and the manifest,
 /// which the page does not read.
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct Speed {
     pub kind: String,
     pub symbol: Option<String>,

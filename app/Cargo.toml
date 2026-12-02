@@ -11,6 +11,7 @@ crate-type = ["cdylib"]
 hot_reload = []
 
 [dependencies]
+png = { workspace = true }
 console_error_panic_hook = { workspace = true }
 futures-util = { workspace = true }
 glam = { workspace = true }
