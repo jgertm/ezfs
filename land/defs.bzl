@@ -38,16 +38,19 @@ def _land_set_impl(ctx):
     args.add("--d65", ctx.file.d65)
     args.add("--root-level", ctx.attr.root_level)
     args.add("--leaf-level", ctx.attr.leaf_level)
+    args.add("--background-level", ctx.attr.background_level)
     args.add_joined("--page-levels", ctx.attr.page_levels, join_with = ",")
     args.add_joined("--mask-levels", ctx.attr.mask_levels, join_with = ",")
     terrain = [f for f in ctx.files.terrain if f.is_directory]
     args.add_all(terrain, before_each = "--terrain", expand_directories = False)
+    if ctx.file.beaches:
+        args.add("--beaches", ctx.file.beaches)
     args.add("--report", report)
     args.add_all(dirs, expand_directories = False)
     ctx.actions.run(
         executable = ctx.executable._convert,
         arguments = [args],
-        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain,
+        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain + ([ctx.file.beaches] if ctx.file.beaches else []),
         outputs = dirs + [report],
         mnemonic = "LandTiles",
         progress_message = "Land: the tiles of %{label}",
@@ -81,6 +84,8 @@ A directory for each root tile, `<name>_<level>_<x>_<y>`, of `.land`
 files (land/src/lib.rs) and index pages, from the root level down to
 the leaf level, wherever the terrain has land.""",
     attrs = {
+        "background_level": attr.int(default = 0, doc = "Finest background colour level; zero uses leaf_level. Beyond this only sand neighbourhoods are built."),
+        "beaches": attr.label(allow_single_file = [".pbf"]),
         "images": attr.label_list(mandatory = True, allow_files = [".jpg"], doc = "The twelve months' images, January first."),
         "extent": attr.string_list(mandatory = True, doc = "West, south, east and north of what the images cover, degrees."),
         "window": attr.string_list(mandatory = True, doc = "West, south, east and north of what the set needs of them, degrees."),

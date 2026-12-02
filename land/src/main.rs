@@ -15,6 +15,8 @@
 //! point's place and level alone, so a point on an edge has the same
 //! value in both its tiles.
 
+mod beaches;
+
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -63,6 +65,9 @@ enum Command {
         /// The finest level
         #[arg(long)]
         leaf_level: u8,
+        /// Finest background colour level; zero uses leaf level
+        #[arg(long, default_value = "0")]
+        background_level: u8,
         /// The levels index pages are rooted at
         #[arg(long, value_delimiter = ',')]
         page_levels: Vec<u8>,
@@ -72,6 +77,9 @@ enum Command {
         /// Directories of terrain tiles, as the terrain's sets are built
         #[arg(long = "terrain")]
         terrain: Vec<PathBuf>,
+        /// Mapped sandy beach outlines; only their neighbourhood is refined
+        #[arg(long)]
+        beaches: Option<PathBuf>,
         /// What was made, JSON
         #[arg(long)]
         report: PathBuf,
@@ -499,8 +507,25 @@ fn point(window: &Window, sums: &Sums, lat: f64, lon: f64, spacing: f64) -> [f64
     [0.1; 3]
 }
 
+/// Resample the existing coarse colour field, rather than revealing new
+/// satellite pixels merely because a nearby sand outline needs detail.
+/// The shader interpolates square-root reflectance, after byte encoding.
+fn background(plane: &[[f64; 3]], id: TileId, lat: f64, lon: f64) -> [f64; 3] {
+    let u = ((lon - id.west()) / id.size() * (SIDE - 1) as f64).clamp(0.0, (SIDE - 1) as f64);
+    let v = ((lat - id.south()) / id.size() * (SIDE - 1) as f64).clamp(0.0, (SIDE - 1) as f64);
+    let (i, j) = ((u as usize).min(SIDE - 2), (v as usize).min(SIDE - 2));
+    let (x, y) = (u - i as f64, v - j as f64);
+    let at = |i: usize, j: usize, c: usize| (colour::from_srgb_byte(colour::to_srgb_byte(plane[j * SIDE + i][c] as f32)) as f64).sqrt();
+    [0, 1, 2].map(|c| {
+        let root = (at(i, j, c) * (1.0 - x) + at(i + 1, j, c) * x) * (1.0 - y) + (at(i, j + 1, c) * (1.0 - x) + at(i + 1, j + 1, c) * x) * y;
+        root * root
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
-fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf]) -> Result<(), String> {
+fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf], beaches_path: Option<&Path>, background_level: u8) -> Result<(), String> {
+    let beaches = beaches_path.map(beaches::read).transpose()?.unwrap_or_default();
+    laps::lap("beaches");
     let window = Window::read(window)?;
     let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display())).and_then(|t| colour::read_csv(&t));
     let matrix = colour::band_matrix(&read(cmf)?, &read(d65)?);
@@ -530,26 +555,46 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     // only where its parent does, and a tile with land has a parent with
     // land.
     let all_land = Sums::new(&window, &land, 0, None, &matrix, &table);
+    let background_level = if background_level == 0 { leaf_level } else { background_level };
     let ids: Vec<TileId> = (root_level..=leaf_level)
         .flat_map(|level| roots.iter().flat_map(move |(root, _)| root.descendants(level)))
+        .filter(|id| id.level <= background_level || beaches.reaches(*id))
         .filter(|id| box_sum(&window, &all_land, id.west(), id.south(), id.west() + id.size(), id.south() + id.size())[3] > 0.0)
         .collect();
     drop(all_land);
     laps::lap("which tiles");
 
+    let covers = laps::parallel::map(&ids, |_, id| beaches.tile_cover(*id));
+    laps::lap("sand coverage");
     let mut bytes = vec![vec![0u8; MONTHS * MONTH_BYTES]; ids.len()];
     let mut shadings = Vec::new();
     for m in 0..MONTHS {
         let shading = Shading::fit(&window, &land, &slope, m, &table);
         let sums = Sums::new(&window, &land, m, Some((&shading, &slope)), &matrix, &table);
         shadings.push(shading.c.map(|c| if c.is_finite() { serde_json::json!(c) } else { serde_json::Value::Null }));
-        let planes = laps::parallel::map(&ids, |_, id| {
+        let coarse_ids: Vec<_> = ids.iter().copied().filter(|id| id.level <= background_level).collect();
+        let coarse = laps::parallel::map(&coarse_ids, |_, id| {
+            let spacing = id.size() / (SIDE - 1) as f64;
+            (0..SIDE * SIDE).map(|n| point(&window, &sums, id.south() + (n / SIDE) as f64 * spacing, id.west() + (n % SIDE) as f64 * spacing, spacing)).collect::<Vec<_>>()
+        });
+        let coarse: HashMap<_, _> = coarse_ids.into_iter().zip(coarse).collect();
+        let planes = laps::parallel::map(&ids, |n, id| {
             let spacing = id.size() / (SIDE - 1) as f64;
             let mut plane = Vec::with_capacity(MONTH_BYTES);
             for j in 0..SIDE {
                 for i in 0..SIDE {
                     let (lat, lon) = (id.south() + j as f64 * spacing, id.west() + i as f64 * spacing);
-                    plane.extend(point(&window, &sums, lat, lon, spacing).map(|v| colour::to_srgb_byte(v as f32)));
+                    let base = if id.level <= background_level {
+                        coarse[id][j * SIDE + i]
+                    } else {
+                        let parent = id.ancestor(background_level);
+                        background(&coarse[&parent], parent, lat, lon)
+                    };
+                    let sand = covers[n][j * SIDE + i];
+                    // Dry quartz-rich coastal sand: a material reflectance,
+                    // not an sRGB display colour. Water keeps its own draw.
+                    let reflectance = [0.46, 0.39, 0.27];
+                    plane.extend([0, 1, 2].map(|c| colour::to_srgb_byte((base[c] * (1.0 - sand) + reflectance[c] * sand) as f32)));
                 }
             }
             plane
@@ -576,6 +621,7 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     laps::lap("write");
     let summary = serde_json::json!({
         "tiles": ids.len(),
+        "beaches": beaches.count(),
         "bytes": sizes,
         "matrix": matrix,
         "shading_c": shadings,
@@ -589,8 +635,8 @@ fn main() {
     let args = Args::parse();
     let result = match args.command {
         Command::Crop { extent, window, out, images } => crop(&extent, &window, &out, &images),
-        Command::Tiles { window, cmf, d65, root_level, leaf_level, page_levels, mask_levels, terrain, report, dirs } => {
-            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs)
+        Command::Tiles { window, cmf, d65, root_level, leaf_level, background_level, page_levels, mask_levels, terrain, beaches, report, dirs } => {
+            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs, beaches.as_deref(), background_level)
         }
         Command::Index { layout, out, dirs } => fs::read_to_string(&layout)
             .map_err(|e| format!("{}: {e}", layout.display()))

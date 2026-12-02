@@ -31,7 +31,7 @@ rust_test(
 # Makes the tiles from the Blue Marble: run by //assets/land.
 rust_binary(
     name = "convert",
-    srcs = ["src/main.rs"],
+    srcs = ["src/main.rs", "src/beaches.rs"],
     aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     rustc_flags = ["-Copt-level=3"],
@@ -39,10 +39,19 @@ rust_binary(
     deps = [
         ":land",
         "//laps",
+        "//mapfile",
         "//terrain:format",
         "//tiler:indexing",
         "@crates//:clap",
+        "@crates//:osmpbf",
         "@crates//:serde_json",
         "@crates//:zune-jpeg",
     ],
+)
+
+rust_test(
+    name = "convert_test",
+    size = "small",
+    crate = ":convert",
+    edition = "2024",
 )

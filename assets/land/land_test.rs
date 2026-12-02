@@ -214,3 +214,43 @@ fn the_source_lies_where_the_terrain_does() {
         assert!((cx - x).hypot(cy - y) < 0.67, "month {}: the island's brightness is centred at ({cx:.2}, {cy:.2}), the island at ({x:.2}, {y:.2})", month + 1);
     }
 }
+
+/// Mapped sand must survive the real build, at the same positions read
+/// by the page. The rocky headland keeps the coarse satellite background.
+#[test]
+fn coastal_sand_is_resolved_without_painting_rocky_headlands() {
+    for (name, lat, lon, minimum) in [
+        ("Ocean Beach", 37.760, -122.5105, 0.30),
+        // Narrower than two colour samples: its filtered sand is mixed
+        // with the background, but remains twice the local reflectance.
+        ("Stinson Beach", 37.895, -122.640, 0.15),
+    ] {
+        let id = index().finest(lat, lon).unwrap();
+        let color = at(lat, lon, 7);
+        println!("{name}: level {}, reflectance {color:?}", id.level);
+        assert_eq!(id.level, 13, "{name} needs sand detail");
+        assert!(color[0] > minimum && color[1] > minimum * 0.8 && color[0] > color[2] * 1.25, "{name}: {color:?}");
+    }
+    let (lat, lon) = (37.819, -122.532);
+    let color = at(lat, lon, 7);
+    println!("Marin headland: {color:?}");
+    assert!(color[0] < 0.25, "rocky headland acquired sand: {color:?}");
+}
+
+#[test]
+fn finer_sand_tiles_preserve_the_surrounding_background() {
+    // Inland of Ocean Beach, still inside its fine colour tile.
+    let (lat, lon) = (37.760, -122.498);
+    let fine = index().finest(lat, lon).unwrap();
+    assert_eq!(fine.level, 13);
+    let coarse = fine.ancestor(10);
+    let path = index().locate(coarse).unwrap();
+    let tile = LandTile::decode(&fs::read(path).unwrap()).unwrap();
+    for month in [1, 4, 7, 10] {
+        let expected = tile.sample(month - 1, lat, lon);
+        let actual = at(lat, lon, month);
+        for c in 0..3 {
+            assert!((expected[c] - actual[c]).abs() < 0.005, "month {month}: background {expected:?} became {actual:?}");
+        }
+    }
+}

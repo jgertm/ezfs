@@ -5547,6 +5547,23 @@ August, the redwoods dark the year round, the cities grey, the Central
 Valley's fields. The mottling, roads, pavement and buildings lie on it
 as before.
 
+**Sandy beaches.** The regional colour build also reads `natural=beach`
+from the pinned OpenStreetMap snapshot. Explicit
+non-sand surfaces (including rock and shingle) are excluded. Closed ways
+and complete multipolygons, including holes, supply the outlines;
+incomplete outlines are reported and omitted. Untagged beach surfaces
+are assumed sandy; `natural=sand` alone is excluded because it also
+denotes inland sand pits and golf bunkers. Beach coverage is filtered
+at each shared colour-grid point, blending a dry-sand material reflectance
+(linear sRGB 0.46, 0.39, 0.27) over the monthly background. This palette
+is an approximation, not a measurement of each beach. Tiles near sand
+continue to level 13 (roughly 60–76 m between colour points), while other
+regional colour tiles end at level 10. Finer tiles resample that coarse
+background rather than revealing extra satellite detail outside sand.
+Geometry, sea level, water coverage
+and satellite registration are unchanged. Small beaches remain limited by
+the colour grid and by the completeness and surface tagging of the map.
+
 **The source** is NASA's Blue Marble Next Generation (Stöckli et al.,
 2005; pinned in `third_party/nasa_bmng`): twelve monthly composites of
 2004, cloud-free, of MODIS's land surface reflectance (MOD09A1, which is

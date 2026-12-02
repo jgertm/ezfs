@@ -1672,6 +1672,7 @@ dependencies = [
  "clap",
  "laps",
  "miniz_oxide 0.9.1",
+ "osmpbf",
  "serde_json",
  "terrain",
  "zune-jpeg",
