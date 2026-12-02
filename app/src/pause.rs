@@ -174,6 +174,9 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             p.edit = None;
         }
     }
+    if screen == Screen::Restart {
+        app.pause.as_mut().unwrap().focus.entry(screen).or_insert(1);
+    }
     app.keys.clear();
     app.rested = None;
     platform::set_body(&app.window, "data-menu", Some(screen.title()));
@@ -477,18 +480,28 @@ fn rows(app: &App) -> Vec<Row> {
                     Action::None,
                 ));
                 for e in &l.envelopes {
-                    r.push(row(
+                    let why = if e.holds(&b) {
+                        "within limits".to_string()
+                    } else if b.mass > e.max_mass() {
                         format!(
-                            "{}: {}",
-                            e.name,
-                            if e.holds(&b) {
-                                "within limits"
-                            } else {
-                                "outside limits"
-                            }
-                        ),
-                        Action::None,
-                    ));
+                            "{:.0} {} over its maximum weight",
+                            (b.mass - e.max_mass()) / l.units.mass_kg,
+                            l.units.mass
+                        )
+                    } else {
+                        let (forward, aft) = e.limits(b.mass);
+                        let (off, side) = if b.arm < forward {
+                            (forward - b.arm, "forward of")
+                        } else {
+                            (b.arm - aft, "aft of")
+                        };
+                        format!(
+                            "{:.1} {} {side} its limit",
+                            off / l.units.arm_m,
+                            l.units.arm
+                        )
+                    };
+                    r.push(row(format!("{} category: {why}", e.name), Action::None));
                 }
                 for name in sim::loading::overloads(l, &loads) {
                     r.push(row(format!("{name}: over its limit"), Action::None));
@@ -534,6 +547,7 @@ fn rows(app: &App) -> Vec<Row> {
                     Some(s.used_for.as_str()),
                     s.changes.as_deref(),
                     s.attribution.as_deref(),
+                    s.attribution_url.as_deref(),
                     Some(s.url.as_str()),
                     s.licence_url.as_deref(),
                 ] {
@@ -907,6 +921,35 @@ fn move_focus(app: &mut App, delta: isize) {
     let i = (focus(p) as isize + delta).rem_euclid(n as isize) as usize;
     set_focus(p, i);
 }
+fn edit_move(app: &mut App, delta: isize, vertical: bool) {
+    let n = rows(app).len();
+    let p = app.pause.as_mut().unwrap();
+    let i = focus(p);
+    let next = if !vertical {
+        if i < 3 {
+            if i == 1 { 2 } else { 1 }
+        } else {
+            3 + (i as isize - 3 + delta).rem_euclid((n - 3) as isize) as usize
+        }
+    } else if i < 3 {
+        if delta > 0 {
+            if i == 2 { 8 } else { 3 }
+        } else {
+            1
+        }
+    } else if delta < 0 {
+        if i >= 13 {
+            i - 10
+        } else {
+            if (i - 3) % 10 < 5 { 1 } else { 2 }
+        }
+    } else if i + 10 < n {
+        i + 10
+    } else {
+        if (i - 3) % 10 < 5 { 1 } else { 2 }
+    };
+    set_focus(p, next.min(n - 1));
+}
 pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
     if app.pause.is_some() && app.setup.is_some() {
         crate::during_setup(app, code);
@@ -929,10 +972,10 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
             }
             "Enter" | "NumpadEnter" => activate(app, Action::Done),
             "Backspace" => activate(app, Action::Erase),
-            "ArrowDown" => move_focus(app, 1),
-            "ArrowUp" => move_focus(app, -1),
-            "ArrowLeft" => move_focus(app, -1),
-            "ArrowRight" => move_focus(app, 1),
+            "ArrowDown" => edit_move(app, 1, true),
+            "ArrowUp" => edit_move(app, -1, true),
+            "ArrowLeft" => edit_move(app, -1, false),
+            "ArrowRight" => edit_move(app, 1, false),
             _ if key.chars().count() == 1 => {
                 activate(app, Action::Char(key.chars().next().unwrap()));
             }
@@ -1023,7 +1066,11 @@ pub(crate) fn pads(app: &mut App) -> bool {
             let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
             activate(app, r[i].action.clone());
         } else if app.pause.as_ref().unwrap().edit.is_some() {
-            move_focus(app, if button == 12 || button == 14 { -1 } else { 1 });
+            edit_move(
+                app,
+                if button == 12 || button == 14 { -1 } else { 1 },
+                button == 12 || button == 13,
+            );
         } else {
             match button {
                 12 => move_focus(app, -1),
@@ -1376,14 +1423,6 @@ pub(crate) fn draw(app: &App) -> Frame {
             GOLD,
         );
         // Build-supplied mandatory attribution remains visible on both platforms.
-        let notice = app
-            .credits
-            .sources
-            .iter()
-            .filter_map(|c| c.attribution.as_deref())
-            .collect::<Vec<_>>()
-            .join(" / ");
-        frame.text(20.0 * s, h - 14.0 * s, 8.0 * s, &notice, DIM);
         for (i, id) in ["status", "setup", "pad-raw"].iter().enumerate() {
             for (j, line) in app.hud.text(id).lines().take(8).enumerate() {
                 frame.text(
@@ -1396,6 +1435,14 @@ pub(crate) fn draw(app: &App) -> Frame {
             }
         }
     }
+    let notice = app
+        .credits
+        .sources
+        .iter()
+        .filter_map(|c| c.attribution.as_deref())
+        .collect::<Vec<_>>()
+        .join(" / ");
+    frame.text(20.0 * s, h - 14.0 * s, 8.0 * s, &notice, DIM);
     frame
 }
 

@@ -38,35 +38,65 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
     // droplets (clouds::optics): 0.022 per metre, about 135 m, and the
     // haze takes off a little.
     assert!((0.019..0.026).contains(&sigma), "{c}");
-    assert!(visibility <= CONTRAST / sigma && visibility > 0.95 * CONTRAST / sigma, "{c}");
+    assert!(
+        visibility <= CONTRAST / sigma && visibility > 0.95 * CONTRAST / sigma,
+        "{c}"
+    );
     // The instrument says the same, to ten metres.
     let shown: f64 = text(chrome, "vis")?.parse().unwrap();
-    assert!((shown - visibility).abs() <= 5.0, "VIS {shown} against {visibility}");
+    assert!(
+        (shown - visibility).abs() <= 5.0,
+        "VIS {shown} against {visibility}"
+    );
     // The base, 274 m above sea level, over the shore at about sea
     // level: 900 ft, as the readout and a METAR give it.
     let ceiling = c["ceiling"].as_f64().unwrap();
     assert!((270.0..280.0).contains(&ceiling), "{c}");
     assert_eq!(text(chrome, "ceiling")?, "900", "the ceiling's readout, ft");
     // And the visibility in the cloud, in metres to the 50 below.
-    assert_eq!(c["metar"], format!("{:04} OVC009", (visibility / 50.0).floor() as u32 * 50), "{c}");
+    assert_eq!(
+        c["metar"],
+        format!("{:04} OVC009", (visibility / 50.0).floor() as u32 * 50),
+        "{c}"
+    );
 
     // The luminance the page probes is the picture's, clouds and all:
     // above the horizon and below it the same grey, where without the
     // clouds one is sky and the other ground.
-    chrome.wait_for("document.body.dataset.probe !== undefined", Duration::from_secs(300))?;
-    let probe = chrome.evaluate("JSON.parse(document.body.dataset.probe).points.map(p => p.luminance)")?;
+    chrome.wait_for(
+        "document.body.dataset.probe !== undefined",
+        Duration::from_secs(300),
+    )?;
+    let probe =
+        chrome.evaluate("JSON.parse(document.body.dataset.probe).points.map(p => p.luminance)")?;
     let (up, down) = (probe[0].as_f64().unwrap(), probe[1].as_f64().unwrap());
-    assert!(up > 0.0 && (up / down - 1.0).abs() < 0.3, "probed {up} cd/m² above the horizon and {down} below");
+    assert!(
+        up > 0.0 && (up / down - 1.0).abs() < 0.3,
+        "probed {up} cd/m² above the horizon and {down} below"
+    );
 
     // The picture: grey, and even. Every pixel near the picture's mean,
     // and no colour to speak of.
     let (_, pixels) = gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
-    let luminance = |p: &[u8; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+    let luminance =
+        |p: &[u8; 3]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
     let mean = pixels.iter().map(luminance).sum::<f64>() / pixels.len() as f64;
-    let spread = (pixels.iter().map(|p| (luminance(p) - mean).powi(2)).sum::<f64>() / pixels.len() as f64).sqrt();
-    let colour = pixels.iter().map(|p| (p[0] as f64 - p[2] as f64).abs()).sum::<f64>() / pixels.len() as f64;
+    let spread = (pixels
+        .iter()
+        .map(|p| (luminance(p) - mean).powi(2))
+        .sum::<f64>()
+        / pixels.len() as f64)
+        .sqrt();
+    let colour = pixels
+        .iter()
+        .map(|p| (p[0] as f64 - p[2] as f64).abs())
+        .sum::<f64>()
+        / pixels.len() as f64;
     assert!(mean > 60.0, "the cloud is lit: a mean of {mean}");
-    assert!(spread < 20.0, "an even grey: the levels spread by {spread} about {mean}");
+    assert!(
+        spread < 20.0,
+        "an even grey: the levels spread by {spread} about {mean}"
+    );
     assert!(colour < 15.0, "grey: red and blue apart by {colour}");
     Ok(())
 }
@@ -82,10 +112,13 @@ fn layers_from_the_weather_menu() -> io::Result<()> {
     // Broken stratocumulus at 1,500 ft above sea level, and few cumulus
     // above it.
     page::press(chrome, "KeyO")?;
-    assert_eq!(menu(chrome)?, "Weather and time");
+    assert_eq!(menu(chrome)?, "Weather");
     fill(chrome, "clouds", "BKN015SC/025 FEW040CU")?;
-    page::press(chrome, "Enter")?;
-    chrome.wait_for("JSON.parse(document.body.dataset.clouds).ceiling !== null", Duration::from_secs(300))?;
+    page::pause_resume(chrome)?;
+    chrome.wait_for(
+        "JSON.parse(document.body.dataset.clouds).ceiling !== null",
+        Duration::from_secs(300),
+    )?;
     let c = clouds(chrome)?;
     // The airport is a metre or two above sea level: 1,493 ft above it,
     // which a METAR gives as 1,400.
@@ -95,9 +128,9 @@ fn layers_from_the_weather_menu() -> io::Result<()> {
     assert_eq!(text(chrome, "ceiling")?, "1400");
     // The menu shows them again, with their tops.
     page::press(chrome, "KeyO")?;
-    let field = chrome.evaluate("document.getElementById('clouds').value")?;
+    let field = chrome.evaluate("JSON.parse(document.body.dataset.pause).fields.clouds")?;
     assert_eq!(field, serde_json::json!("BKN015SC/025 FEW040CU/090"));
-    page::press(chrome, "Escape")?;
+    page::pause_discard(chrome)?;
 
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");

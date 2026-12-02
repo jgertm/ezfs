@@ -74,14 +74,14 @@ fn reported(chrome: &mut Chrome) -> io::Result<(Value, Value, String)> {
 /// (X), the cockpit's view (C), the wind changed in the weather menu,
 /// and a few seconds flown rolling left (A), the flaps on their way.
 fn fly_off(chrome: &mut Chrome) -> io::Result<()> {
-    press(chrome, "Digit2")?;
+    page::restart(chrome,true)?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height > 100", chrome.patience())?;
     press(chrome, "KeyX")?;
     press(chrome, "KeyC")?;
     press(chrome, "KeyO")?;
     page::fill(chrome, "wind-from", "200")?;
     page::fill(chrome, "wind-speed", "17")?;
-    press(chrome, "Enter")?;
+    page::pause_resume(chrome)?;
     chrome.key("KeyA", true)?;
     for _ in 0..15 {
         step(chrome)?;

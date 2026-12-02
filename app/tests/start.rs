@@ -26,7 +26,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use browser::Chrome;
-use page::{click, flight, press};
+use page::{flight, press};
 use serde_json::Value;
 use session::airport::{Airport, End, Runway};
 use session::flight::Flight;
@@ -200,9 +200,9 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     assert_at_the_start(chrome, "five seconds on")?;
 
     // Off on final, and back.
-    press(chrome, "Digit2")?;
+    page::restart(chrome,true)?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height > 100", Duration::from_secs(300))?;
-    press(chrome, "Digit1")?;
+    page::restart(chrome,false)?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height < 5", Duration::from_secs(300))?;
     run_for(chrome, 3.0)?;
     assert_at_the_start(chrome, "after 1")?;
@@ -211,11 +211,11 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     press(chrome, "KeyL")?;
     // The menu as a pilot sees it, with its pictures, kept with the
     // test's outputs (bazel-testlogs/app/start_test/test.outputs) to look at.
-    chrome.wait_for("[...document.querySelectorAll('#menu img')].every(i => i.complete && i.naturalWidth > 0)", Duration::from_secs(60))?;
+    page::pause_thumbnails(chrome)?;
     if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
         std::fs::write(Path::new(&dir).join("aircraft_menu.png"), chrome.screenshot()?)?;
     }
-    click(chrome, "#menu button[data-id=pc21]")?;
+    page::pause_aircraft(chrome,"pc21")?;
     chrome.wait_for("JSON.parse(document.body.dataset.flight).aircraft === 'Pilatus PC-21'", Duration::from_secs(300))?;
     run_for(chrome, 3.0)?;
     assert_at_the_start(chrome, "in the PC-21")?;
@@ -297,7 +297,7 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     // here the PC-21's flight model, is of a build not the page's.
     chrome.evaluate(r#"document.querySelector('meta[name="flightsim-build"]').content = 'old'; true"#)?;
     press(chrome, "KeyL")?;
-    click(chrome, "#menu button[data-id=pc21]")?;
+    page::pause_action(chrome,"aircraft","pc21")?;
     loaded(chrome, 3)?;
     assert_eq!(builds(chrome)?, (served.clone(), served));
     assert_at_the_start(chrome, "reloaded from a page left open across a rebuild")?;
@@ -428,13 +428,10 @@ fn switching_aircraft_and_back() -> io::Result<()> {
 
     for (id, name) in [("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
         press(chrome, "KeyL")?;
-        chrome.wait_for(
-            "[...document.querySelectorAll('#menu img')].every(i => i.complete && i.naturalWidth > 0)",
-            Duration::from_secs(60),
-        )?;
-        let pictures = chrome.evaluate("[...document.querySelectorAll('#menu img')].map(i => [i.naturalWidth, i.naturalHeight])")?;
+        page::pause_thumbnails(chrome)?;
+        let pictures = chrome.evaluate("Object.values(JSON.parse(document.body.dataset.pause).previews)")?;
         assert_eq!(pictures, serde_json::json!([[240, 144], [240, 144]]));
-        click(chrome, &format!("#menu button[data-id={id}]"))?;
+        page::pause_aircraft(chrome,id)?;
         chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).aircraft === '{name}'"), Duration::from_secs(300))?;
         run_for(chrome, 2.0)?;
         assert_at_the_start(chrome, &format!("switched to {id}"))?;

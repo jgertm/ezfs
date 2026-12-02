@@ -23,7 +23,10 @@ pub const NIGHT: &str = "date=2026-06-15&time=07:00";
 
 /// Panics unless the query of an address says when it is: `DAY`.
 pub fn dated(query: &str) {
-    assert!(query.contains("date=") && query.contains("time="), "{query:?} does not say when it is: add page::DAY or page::NIGHT");
+    assert!(
+        query.contains("date=") && query.contains("time="),
+        "{query:?} does not say when it is: add page::DAY or page::NIGHT"
+    );
 }
 
 /// The render scale a test's page holds: the full size. Without it a
@@ -37,9 +40,15 @@ pub const SCALE: &str = "scale=off";
 /// or a survey's, app/src/lib.rs).
 pub fn fixed(query: &str) {
     dated(query);
-    let keys: Vec<&str> = query.trim_start_matches('?').split('&').map(|p| p.split('=').next().unwrap_or("")).collect();
+    let keys: Vec<&str> = query
+        .trim_start_matches('?')
+        .split('&')
+        .map(|p| p.split('=').next().unwrap_or(""))
+        .collect();
     assert!(
-        ["scale", "still", "driven", "survey"].iter().any(|k| keys.contains(k)),
+        ["scale", "still", "driven", "survey"]
+            .iter()
+            .any(|k| keys.contains(k)),
         "{query:?} lets the page choose its render scale by the worker's load: add page::SCALE"
     );
 }
@@ -52,7 +61,10 @@ pub fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
     let server = gallery::serve(Path::new(&server), &[])?;
     let mut chrome = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+    chrome.wait_for(
+        "document.body?.dataset.settled === 'true'",
+        chrome.patience(),
+    )?;
     Ok((server, chrome))
 }
 
@@ -68,7 +80,11 @@ pub fn number(chrome: &mut Chrome, expression: &str) -> io::Result<f64> {
 
 /// The menu that is open, by its title, or "".
 pub fn menu(chrome: &mut Chrome) -> io::Result<String> {
-    Ok(chrome.evaluate("document.body.dataset.menu ?? ''")?.as_str().unwrap_or("").to_string())
+    Ok(chrome
+        .evaluate("document.body.dataset.menu ?? ''")?
+        .as_str()
+        .unwrap_or("")
+        .to_string())
 }
 
 /// Presses and lets go of a key, by its code.
@@ -83,17 +99,29 @@ pub fn click(chrome: &mut Chrome, selector: &str) -> io::Result<()> {
     let at = chrome.evaluate(&format!(
         "(() => {{ const e = document.querySelector({selector:?}); e.scrollIntoView({{block: 'nearest'}}); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
     ))?;
-    let (x, y) = (at[0].as_f64().unwrap_or(f64::NAN), at[1].as_f64().unwrap_or(f64::NAN));
-    assert!(x.is_finite() && y.is_finite(), "nothing to click at {selector}");
+    let (x, y) = (
+        at[0].as_f64().unwrap_or(f64::NAN),
+        at[1].as_f64().unwrap_or(f64::NAN),
+    );
+    assert!(
+        x.is_finite() && y.is_finite(),
+        "nothing to click at {selector}"
+    );
     chrome.click(x, y)
 }
 
 /// Clicks into a field of the open menu and types `text` over what is
 /// in it.
 pub fn fill(chrome: &mut Chrome, id: &str, text: &str) -> io::Result<()> {
-    click(chrome, &format!("#{id}"))?;
-    chrome.evaluate(&format!("document.getElementById({id:?}).value = ''"))?;
-    chrome.insert_text(text)
+    pause_action(chrome, "field", id)?;
+    let state = pause(chrome)?;
+    for _ in state["editing"]["value"].as_str().unwrap_or("").chars() {
+        press(chrome, "Backspace")?;
+    }
+    for c in text.chars() {
+        chrome.type_key("Unidentified", &c.to_string(), false)?;
+    }
+    press(chrome, "Enter")
 }
 
 /// Lets the page draw `n` more frames.
@@ -107,12 +135,19 @@ pub fn frames(chrome: &mut Chrome, n: usize) -> io::Result<()> {
 /// The mean of the picture's channels, 0 to 255.
 pub fn brightness(chrome: &mut Chrome) -> io::Result<f64> {
     let (_, pixels) = gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
-    Ok(pixels.iter().flat_map(|p| p.iter().map(|&c| c as f64)).sum::<f64>() / (3 * pixels.len()) as f64)
+    Ok(pixels
+        .iter()
+        .flat_map(|p| p.iter().map(|&c| c as f64))
+        .sum::<f64>()
+        / (3 * pixels.len()) as f64)
 }
 
 /// An instrument's readout, as a number.
 pub fn readout(chrome: &mut Chrome, id: &str) -> io::Result<f64> {
-    Ok(text(chrome, id)?.replace('+', "").parse().unwrap_or(f64::NAN))
+    Ok(text(chrome, id)?
+        .replace('+', "")
+        .parse()
+        .unwrap_or(f64::NAN))
 }
 
 /// An instrument's readout, as it is written.
@@ -147,7 +182,9 @@ pub fn until(chrome: &mut Chrome, expression: &str, steps: usize) -> io::Result<
         }
         step(chrome)?;
     }
-    Err(io::Error::other(format!("{expression} still not true after {steps} steps")))
+    Err(io::Error::other(format!(
+        "{expression} still not true after {steps} steps"
+    )))
 }
 
 /// Holds a key for `steps` of the flight and lets it go; where the
@@ -160,4 +197,78 @@ pub fn held(chrome: &mut Chrome, code: &str, steps: usize, name: &str) -> io::Re
     let moved = control(chrome, name)?;
     chrome.key(code, false)?;
     Ok(moved)
+}
+
+/// The same Rust inspection surface native hosts use; all edits below still
+/// go through real keyboard events and the GPU menu's focused row.
+pub fn pause(chrome: &mut Chrome) -> io::Result<Value> {
+    chrome.evaluate("JSON.parse(document.body.dataset.pause ?? 'null')")
+}
+
+pub fn pause_action(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<()> {
+    let state = pause(chrome)?;
+    let actions = state["actions"]
+        .as_array()
+        .ok_or_else(|| io::Error::other("no pause menu"))?;
+    let target = actions
+        .iter()
+        .position(|a| a["kind"] == kind && a["value"] == value)
+        .ok_or_else(|| io::Error::other(format!("no {kind} {value} in {state}")))?;
+    let focus = state["focus"].as_u64().unwrap() as usize;
+    for _ in focus..target {
+        press(chrome, "ArrowDown")?;
+    }
+    for _ in target..focus {
+        press(chrome, "ArrowUp")?;
+    }
+    press(chrome, "Enter")
+}
+
+pub fn pause_resume(chrome: &mut Chrome) -> io::Result<()> {
+    press(chrome, "KeyP")?;
+    chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
+    Ok(())
+}
+
+pub fn pause_discard(chrome: &mut Chrome) -> io::Result<()> {
+    if menu(chrome)? != "Paused" {
+        press(chrome, "Escape")?;
+    }
+    pause_action(chrome, "discard", "")?;
+    pause_resume(chrome)
+}
+
+pub fn pause_aircraft(chrome: &mut Chrome, id: &str) -> io::Result<()> {
+    pause_action(chrome, "aircraft", id)?;
+    chrome.wait_for(
+        "!JSON.parse(document.body.dataset.pause).busy",
+        chrome.patience(),
+    )?;
+    pause_resume(chrome)
+}
+
+pub fn pause_thumbnails(chrome: &mut Chrome) -> io::Result<()> {
+    chrome.wait_for("(p=>Object.values(p.previews).length===p.entries.filter(e=>e.preview).length && Object.values(p.previews).every(Array.isArray))(JSON.parse(document.body.dataset.pause))",chrome.patience())?;
+    Ok(())
+}
+
+/// Restart through the same staged pause flow available on Deck.
+pub fn restart(chrome: &mut Chrome, in_air: bool) -> io::Result<()> {
+    if menu(chrome)?.is_empty() {
+        press(chrome, "Escape")?;
+    }
+    if menu(chrome)? != "Paused" {
+        press(chrome, "Escape")?;
+    }
+    pause_action(chrome, "row", "Restart flight")?;
+    pause_action(
+        chrome,
+        "row",
+        if in_air {
+            "Start in air / final"
+        } else {
+            "Start on runway"
+        },
+    )?;
+    pause_resume(chrome)
 }

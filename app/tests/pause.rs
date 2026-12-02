@@ -106,6 +106,8 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
         after
     );
     assert_eq!(c.evaluate("!!document.getElementById('menu')")?, false);
+    let problems = gallery::problems(&mut c);
+    assert!(problems.is_empty(), "{problems:#?}");
     Ok(())
 }
 #[test]
@@ -133,8 +135,19 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     button(&mut c, 1, false)?;
     assert_eq!(page::menu(&mut c)?, "Paused");
     assert_eq!(state(&mut c)?["focus"], 1);
+    // Pointer activation uses the same row and remembered focus. The
+    // 320 x 200 canvas is stretched to the 640 x 480 browser viewport.
+    c.click(110.0, 240.0)?;
+    c.wait_for(
+        "document.body.dataset.menu === 'Aircraft'",
+        Duration::from_secs(45),
+    )?;
     // Upper-left breadcrumb is also the pointer/touch Back target.
     c.click(20.0, 20.0)?;
+    assert_eq!(page::menu(&mut c)?, "Paused");
+    button(&mut c, 9, true)?;
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
+    let problems = gallery::problems(&mut c);
+    assert!(problems.is_empty(), "{problems:#?}");
     Ok(())
 }
