@@ -158,10 +158,12 @@ fn draws_the_gallery_s_scenes_as_chrome_does() {
     describe_machine();
     let references = runfile("REFERENCES");
     let mut failures = Vec::new();
+    // Set one after another in one program, as the gallery sets them in
+    // one page.
+    let out = outputs();
+    run(&["--headless", "--scenes", &scenes().join(","), "--pictures", out.to_str().unwrap(), "--timeout", "240"]);
     for &scene in scenes() {
-        let out = outputs().join(format!("{scene}.png"));
-        run(&["--headless", "--scene", scene, "--picture", out.to_str().unwrap(), "--timeout", "240"]);
-        let drawn = fs::read(&out).unwrap();
+        let drawn = fs::read(out.join(format!("{scene}.png"))).unwrap();
         let reference = fs::read(references.join(format!("{scene}.png"))).unwrap();
         let (share, shift) = difference(&reference, &drawn);
         let said = format!("{scene}: {:.3}% of pixels differ, the mean moved {:+.3} {:+.3} {:+.3} levels", share * 100.0, shift[0], shift[1], shift[2]);

@@ -85,6 +85,12 @@ pub struct Cli {
     #[arg(long)]
     picture: Option<PathBuf>,
 
+    /// With --headless and --scenes: draw each scene, set one after
+    /// another in the one simulator as the gallery does in one page, and
+    /// write each picture to this directory as <scene>.png
+    #[arg(long)]
+    pictures: Option<PathBuf>,
+
     /// How long a scene may take to be complete and settled, s
     #[arg(long, default_value_t = 600)]
     timeout: u64,
@@ -167,6 +173,12 @@ fn run(cli: Cli) -> Result<(), String> {
     }
     let root = site_root(&cli);
     let set = scenes::read(&root, &cli.set)?;
+    if let Some(dir) = &cli.pictures {
+        if !cli.headless || cli.bench {
+            return Err("--pictures is for --headless --scenes".into());
+        }
+        return bench::pictures(&cli, &root, &scenes::pick(&set, &cli.scenes)?, dir);
+    }
     if cli.bench {
         if cli.picture.is_some() {
             return Err("--picture is for a scene, not --bench".into());

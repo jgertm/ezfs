@@ -14,3 +14,4 @@ third_party/faa_dof
 third_party/microsoft_buildings
 third_party/usgs_ept
 third_party/nasa_bmng
+third_party/macos_sdk

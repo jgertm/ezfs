@@ -402,18 +402,15 @@ pub fn finish(sim: &Sim, runs: Vec<perf::Run>, windowed: bool, out: &Path) -> Re
     Ok(())
 }
 
-/// Draws a scene with no window until its picture is complete and
-/// settled, and writes it as a PNG.
-pub fn picture(cli: &Cli, root: &Path, query: &str, out: &Path) -> Result<(), String> {
-    let size = cli.size.unwrap_or((1280, 720));
-    let options = options(root, size, render::NativeTarget::Offscreen, wgpu::PresentMode::Fifo)?;
-    let mut sim = Sim::start(options, &scenes::driven(query, size))?;
+/// Draws until the picture is complete and settled, and writes it as a
+/// PNG.
+fn settle_and_write(sim: &mut Sim, timeout: u64, out: &Path) -> Result<(), String> {
     let began = Instant::now();
     while !sim.frame() {
-        if began.elapsed() > Duration::from_secs(cli.timeout) {
-            return Err(format!("not complete and settled after {} s", cli.timeout));
+        if began.elapsed() > Duration::from_secs(timeout) {
+            return Err(format!("not complete and settled after {timeout} s"));
         }
-        wait(&mut sim);
+        wait(sim);
     }
     sim.renderer().poll(true);
     let (width, height, bgra) = sim.renderer().read_picture().ok_or("no picture to read")?;
@@ -424,6 +421,31 @@ pub fn picture(cli: &Cli, root: &Path, query: &str, out: &Path) -> Result<(), St
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().and_then(|mut w| w.write_image_data(&rgba)).map_err(|e| format!("{}: {e}", out.display()))?;
     eprintln!("flightsim: {width}x{height} after {:.1} s: {}", began.elapsed().as_secs_f64(), out.display());
+    Ok(())
+}
+
+/// Draws a scene with no window until its picture is complete and
+/// settled, and writes it as a PNG.
+pub fn picture(cli: &Cli, root: &Path, query: &str, out: &Path) -> Result<(), String> {
+    let size = cli.size.unwrap_or((1280, 720));
+    let options = options(root, size, render::NativeTarget::Offscreen, wgpu::PresentMode::Fifo)?;
+    let mut sim = Sim::start(options, &scenes::driven(query, size))?;
+    settle_and_write(&mut sim, cli.timeout, out)
+}
+
+/// Draws scenes one after another in one simulator, as the gallery sets
+/// them in one page, each picture to `dir` as <scene>.png.
+pub fn pictures(cli: &Cli, root: &Path, scenes: &[Scene], dir: &Path) -> Result<(), String> {
+    let size = cli.size.unwrap_or((1280, 720));
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let options = options(root, size, render::NativeTarget::Offscreen, wgpu::PresentMode::Fifo)?;
+    let mut sim = Sim::start(options, &scenes::driven(&scenes[0].query, size))?;
+    for (n, scene) in scenes.iter().enumerate() {
+        if n > 0 {
+            sim.set_scene(&scenes::driven(&scene.query, size)).map_err(|e| format!("{}: {e}", scene.name))?;
+        }
+        settle_and_write(&mut sim, cli.timeout, &dir.join(format!("{}.png", scene.name))).map_err(|e| format!("{}: {e}", scene.name))?;
+    }
     Ok(())
 }
 

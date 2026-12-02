@@ -1,0 +1,3 @@
+# A module with nothing in the page says why instead of naming sources:
+# README, "Credits".
+not_in_page = "The macOS SDK's framework stubs link the native program for the Mac (native/). Nothing of them is in the page."
