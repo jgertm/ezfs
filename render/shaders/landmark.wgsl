@@ -369,11 +369,7 @@ fn building_glow(tag: u32, roof_face: bool, texture: vec2f, footprint: vec2f, ja
     let seed = u32(look * 16777216.0);
     // A household's evening activity tapers after 22:00, with a low
     // overnight floor and a gradual rise as people wake in the morning.
-    let hour = frame.exposure.z;
-    let sleeping = smoothstep(22.0, 26.0, select(hour, hour + 24.0, hour < 12.0));
-    let waking = smoothstep(4.5, 8.0, hour);
-    let residential = mix(1.0, 0.18, sleeping * (1.0 - waking));
-    let share = BUILDING_LIT * select(1.0, residential, b.kind <= 1u);
+    let share = BUILDING_LIT * select(1.0, residential_occupancy(), b.kind <= 1u);
     let lit = f32(noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(seed, cell)) >> 8u) / 16777216.0 < share;
     // At night, the wall's own glass: a shop's ground floor is lit as the
     // storeys above, as the light the tile sends out is counted.

@@ -1054,3 +1054,11 @@ fn fs_out_behind_stored(stored: vec3f) -> FsOut {
     return FsOut(vec4f(stored, 1.0), vec4f(FARTHEST_LOG2, metered_out(stored / (1.0 - m) / frame.exposure.x), 0.0, 1.0));
 #endif
 }
+
+// Relative household occupancy through the local night.
+fn residential_occupancy() -> f32 {
+    let hour = frame.exposure.z;
+    let sleeping = smoothstep(22.0, 26.0, select(hour, hour + 24.0, hour < 12.0));
+    let waking = smoothstep(4.5, 8.0, hour);
+    return mix(1.0, 0.18, sleeping * (1.0 - waking));
+}

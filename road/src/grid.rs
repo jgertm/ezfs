@@ -52,7 +52,7 @@
 //! | ...            | references: for each cell its segments' indices      |
 //! | 8 each         | segments                                             |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
-//! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, and the buildings' share of that in the third, as `tile::glow_byte` |
+//! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, the buildings' share in the third, and the residential share in the fourth, as `tile::glow_byte` |
 //!
 //! A cell:
 //!
@@ -343,12 +343,12 @@ impl Builder<'_> {
 }
 
 /// The land's light: each level's cells, one word each.
-fn glow_levels(glow: &[[u8; 3]]) -> Vec<u32> {
-    let mut level: Vec<[f32; 3]> = glow.iter().map(|b| [glow_value(b[0], 0), glow_value(b[1], 1), glow_value(b[2], 2)]).collect();
+fn glow_levels(glow: &[[u8; 4]]) -> Vec<u32> {
+    let mut level: Vec<[f32; 4]> = glow.iter().map(|b| [glow_value(b[0], 0), glow_value(b[1], 1), glow_value(b[2], 2), glow_value(b[3], 3)]).collect();
     let mut side = GLOW;
     let mut words = Vec::new();
     loop {
-        words.extend(level.iter().map(|v| glow_byte(v[0], 0) as u32 | (glow_byte(v[1], 1) as u32) << 8 | (glow_byte(v[2], 2) as u32) << 16));
+        words.extend(level.iter().map(|v| glow_byte(v[0], 0) as u32 | (glow_byte(v[1], 1) as u32) << 8 | (glow_byte(v[2], 2) as u32) << 16 | (glow_byte(v[3], 3) as u32) << 24));
         if side == 1 {
             return words;
         }
@@ -356,10 +356,10 @@ fn glow_levels(glow: &[[u8; 3]]) -> Vec<u32> {
         level = (0..half * half)
             .map(|n| {
                 let (row, column) = (n / half, n % half);
-                let mut mean = [0f32; 3];
+                let mut mean = [0f32; 4];
                 for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     let child = level[(2 * row + dr) * side + 2 * column + dc];
-                    for k in 0..3 {
+                    for k in 0..4 {
                         mean[k] += child[k] / 4.0;
                     }
                 }
@@ -760,7 +760,7 @@ mod tests {
     fn the_far_field_holds_the_lit_roads_light_and_the_land_its_own() {
         let mut tile = crossing();
         tile.lines[0].lit = true;
-        tile.glow = Some(vec![[glow_byte(4.0, 0), glow_byte(1.0, 1), glow_byte(0.5, 2)]; GLOW * GLOW]);
+        tile.glow = Some(vec![[glow_byte(4.0, 0), glow_byte(1.0, 1), glow_byte(0.5, 2), glow_byte(0.25, 3)]; GLOW * GLOW]);
         let metres = metres(&tile);
         let table = build(&tile);
         let street = lighting(Class::Street, tile.jurisdiction).unwrap();
@@ -772,6 +772,12 @@ mod tests {
         assert_eq!(whole[3], 0.0);
         let land = glow(&table.words, 0, 10, 10).unwrap();
         assert!((land[0] - 4.0).abs() < 0.2 && (land[1] - 1.0).abs() < 0.05, "{land:?}");
+        for level in [0, 6] {
+            let side = GLOW >> level;
+            let before = (GLOW * GLOW * 4 - side * side * 4) / 3;
+            let word = table.words[table.words[GLOW_WORD] as usize + before];
+            assert!((glow_value((word >> 24) as u8, 3) - 0.25).abs() < 0.02);
+        }
         let coarse = glow(&table.words, 6, 0, 0).unwrap();
         assert!((coarse[0] - 4.0).abs() < 0.2, "{coarse:?}");
         // The lit street's segments say so, and keep their chain.

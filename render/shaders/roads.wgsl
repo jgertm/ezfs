@@ -367,8 +367,8 @@ const GLOW_MOST = vec2f(32.0, 8.0);
 
 // The land's light at one level of its grid, between its cells: the
 // street lights' illuminance, lx, the other light's exitance, lm/m²,
-// and the buildings' share of that.
-fn road_glow_level(q: vec2f, level: u32) -> vec3f {
+// and the buildings' and residential shares of that.
+fn road_glow_level(q: vec2f, level: u32) -> vec4f {
     let side = ROAD_GLOW >> level;
     let before = (ROAD_GLOW * ROAD_GLOW * 4u - side * side * 4u) / 3u;
     let at = clamp(q / ROAD_SIDE * f32(side) - 0.5, vec2f(0.0), vec2f(f32(side) - 1.0));
@@ -383,10 +383,10 @@ fn road_glow_level(q: vec2f, level: u32) -> vec3f {
     return mix(mix(sw, se, f.x), mix(nw, ne, f.x), f.y);
 }
 
-// The street lights', the other light, and the buildings' share of it.
-fn road_glow_cell(at: u32) -> vec3f {
-    let bytes = unpack4x8unorm(road_table[at]).xyz;
-    return bytes * bytes * vec3f(GLOW_MOST, GLOW_MOST.y);
+// The street lights', the other light, and its buildings' and residential shares.
+fn road_glow_cell(at: u32) -> vec4f {
+    let bytes = unpack4x8unorm(road_table[at]);
+    return bytes * bytes * vec4f(GLOW_MOST, GLOW_MOST.y, GLOW_MOST.y);
 }
 
 // The light seen as points at a fragment, lm/m² (`Ground::land`): the
@@ -407,7 +407,7 @@ fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: 
         // tile. Match the attenuation of the explicitly drawn roads.
         points += 0.5 * glow.x;
         let drawn = select(0.0, buildings_near(distance), road_table[ROAD_BUILDINGS_WORD] != 0u);
-        land = max(glow.y - drawn * glow.z, 0.0);
+        land = max(glow.y - drawn * glow.z - (1.0 - drawn) * (1.0 - residential_occupancy()) * glow.w, 0.0);
     }
     return land + STREET_REFLECTANCE * points;
 }

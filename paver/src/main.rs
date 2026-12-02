@@ -395,7 +395,7 @@ fn run(cli: Cli) -> Result<(), String> {
             let id = cli.block.ok_or("missing block")?;
             let lines: BTreeMap<work::Address, Vec<road::Line>> =
                 load(&path(&format!("{}.lines", key(id))))?;
-            let light: Vec<(work::Address, Option<Vec<[u8; 3]>>)> =
+            let light: Vec<(work::Address, Option<Vec<[u8; 4]>>)> =
                 load(&path(&format!("{}.light", key(id))))?;
             let results = laps::parallel::map(&light, |_, (addr, glow)| {
                 let id = work::tile(*addr);

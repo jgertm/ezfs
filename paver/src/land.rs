@@ -48,7 +48,7 @@ pub const BUILT_UP: f32 = 0.05;
 /// What a source of light is.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Source {
-    Building(f32),
+    Building(f32, bool),
     Parking,
     Land,
 }
@@ -60,7 +60,7 @@ pub enum Source {
 /// sends up what leaks from its windows and its porch.
 fn weight(source: Source) -> f32 {
     match source {
-        Source::Building(w) => w,
+        Source::Building(w, _) => w,
         Source::Parking => 1.0,
         Source::Land => 0.3,
     }
@@ -101,6 +101,8 @@ pub struct Land {
     buildings: BTreeMap<TileId, Vec<f32>>,
     #[serde(with = "crate::work::grid")]
     up: BTreeMap<TileId, Vec<bool>>,
+    #[serde(with = "crate::work::grid")]
+    residential: BTreeMap<TileId, Vec<f32>>,
 }
 
 fn cell_of(level: u8, lat: f64, lon: f64) -> (TileId, usize) {
@@ -149,7 +151,7 @@ fn inside(points: &[(f64, f64)], lat: f64, lon: f64) -> bool {
 /// What a way's tags say it is as a source of light, if it is one.
 pub fn source<'a>(tag: &impl Fn(&str) -> Option<&'a str>) -> Option<Source> {
     if let Some(kind) = tag("building").filter(|k| *k != "no") {
-        Some(Source::Building(building(kind)))
+        Some(Source::Building(building(kind), matches!(kind, "yes" | "house" | "detached" | "residential" | "semidetached_house" | "terrace" | "bungalow" | "cabin" | "static_caravan" | "houseboat" | "farm" | "apartments" | "dormitory")))
     } else if tag("amenity") == Some("parking") {
         Some(Source::Parking)
     } else if matches!(tag("landuse"), Some("commercial" | "retail" | "industrial")) {
@@ -166,6 +168,7 @@ struct Put {
     cell: usize,
     light: f32,
     built: f32,
+    residential: bool,
 }
 
 /// Lays the land's outlines (`osm::ways`) on the finest level's grids,
@@ -178,11 +181,12 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
             return Vec::new();
         }
         let w = weight(outline.source);
-        let building = matches!(outline.source, Source::Building(_));
+        let building = matches!(outline.source, Source::Building(..));
+        let residential = matches!(outline.source, Source::Building(_, true));
         let (id, cell) = cell_of(leaf, middle.0, middle.1);
         let small = size.sqrt() < 0.5 * (id.size() / GLOW as f64) * metres_per_degree(middle.0)[1];
         if small {
-            return vec![Put { id, cell, light: (w as f64 * size) as f32, built: if building { size as f32 } else { 0.0 } }];
+            return vec![Put { id, cell, light: (w as f64 * size) as f32, built: if building { size as f32 } else { 0.0 }, residential }];
         }
         // A large outline: sampled every 10 m inside it.
         let m = metres_per_degree(middle.0);
@@ -196,7 +200,7 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
             while lon < east {
                 if inside(points, lat, lon) {
                     let (id, cell) = cell_of(leaf, lat, lon);
-                    puts.push(Put { id, cell, light: w * 100.0, built: if building { 100.0 } else { 0.0 } });
+                    puts.push(Put { id, cell, light: w * 100.0, built: if building { 100.0 } else { 0.0 }, residential });
                 }
                 lon += dlon;
             }
@@ -207,8 +211,12 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
     let mut light: HashMap<TileId, Vec<f32>> = HashMap::new();
     let mut lit_buildings: HashMap<TileId, Vec<f32>> = HashMap::new();
     let mut built: HashMap<TileId, Vec<f32>> = HashMap::new();
+    let mut residential: HashMap<TileId, Vec<f32>> = HashMap::new();
     for put in puts.into_iter().flatten() {
         light.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
+        if put.residential {
+            residential.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
+        }
         if put.built > 0.0 {
             built.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.built;
             lit_buildings.entry(put.id).or_insert_with(|| vec![0.0; GLOW * GLOW])[put.cell] += put.light;
@@ -261,7 +269,7 @@ pub fn lay(outlines: &[Outline], region: &Region, leaf: u8) -> Land {
             .collect()
     });
     let up = near.into_iter().zip(up).filter(|(_, cells)| cells.iter().any(|&b| b)).collect();
-    Land { leaf, light, buildings, up }
+    Land { leaf, light, buildings, up, residential: residential.into_iter().collect() }
 }
 
 impl Land {
@@ -348,7 +356,7 @@ impl Land {
                 }
             }
         }
-        for grid in [&mut self.light, &mut self.buildings] {
+        for grid in [&mut self.light, &mut self.buildings, &mut self.residential] {
             for (id, cells) in grid.iter_mut() {
                 let rate = rates.get(id).copied().unwrap_or(0.);
                 for w in cells {
@@ -454,17 +462,19 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
     };
     let other = exitance(&land.light);
     let of_buildings = exitance(&land.buildings);
+    let of_residential = exitance(&land.residential);
     for (id, tile) in tiles.iter_mut() {
         let street = streets.get(id);
         let light = other.get(id);
         let buildings = of_buildings.get(id);
+        let residential = of_residential.get(id);
         if street.is_none() && light.is_none() {
             continue;
         }
-        let grid: Vec<[u8; 3]> = (0..GLOW * GLOW)
-            .map(|n| [glow_byte(street.map_or(0.0, |s| s[n]), 0), glow_byte(light.map_or(0.0, |l| l[n]), 1), glow_byte(buildings.map_or(0.0, |l| l[n]), 2)])
+        let grid: Vec<[u8; 4]> = (0..GLOW * GLOW)
+            .map(|n| [glow_byte(street.map_or(0.0, |s| s[n]), 0), glow_byte(light.map_or(0.0, |l| l[n]), 1), glow_byte(buildings.map_or(0.0, |l| l[n]), 2), glow_byte(residential.map_or(0.0, |l| l[n]), 3)])
             .collect();
-        if grid.iter().any(|b| *b != [0, 0, 0]) {
+        if grid.iter().any(|b| *b != [0, 0, 0, 0]) {
             tile.glow = Some(grid);
         }
     }
@@ -474,6 +484,17 @@ pub fn glow(land: &Land, ways: &[Way], jurisdiction: Jurisdiction, tiles: &mut s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn homes_are_separate_from_other_emitters() {
+        for kind in ["house", "apartments", "yes", "cabin"] {
+            assert!(matches!(source(&|key| (key == "building").then_some(kind)), Some(Source::Building(_, true))));
+        }
+        for kind in ["office", "school", "industrial", "garage"] {
+            assert!(matches!(source(&|key| (key == "building").then_some(kind)), Some(Source::Building(_, false))));
+        }
+        assert_eq!(source(&|key| (key == "amenity").then_some("parking")), Some(Source::Parking));
+    }
 
     #[test]
     fn a_road_only_funds_nearby_emitters() {
@@ -499,6 +520,7 @@ mod tests {
             let mut land = Land {
                 leaf: 13,
                 light: grid.clone(),
+                residential: grid.clone(),
                 buildings: grid,
                 up: BTreeMap::new(),
             };
