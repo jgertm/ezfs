@@ -30,6 +30,7 @@ mod gate;
 mod fetch;
 mod heightfield;
 mod hud;
+mod pause;
 mod bridges;
 mod buildings;
 mod casters;
@@ -65,7 +66,7 @@ use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Element, HtmlInputElement, KeyboardEvent};
+use web_sys::KeyboardEvent;
 
 use platform::{Canvas, Window, clock, mark, pixel_size, set_body};
 
@@ -73,7 +74,7 @@ use session::airport::Site;
 use session::flight::Flight;
 use session::{airport, flight};
 use hud::Hud;
-use input::{Command, Inputs, Keys, Menu};
+use input::{Command, Inputs, Keys};
 use render::{DrawStats, Renderer, View};
 use scene::Visual;
 use sim::{Aircraft, Earth};
@@ -101,7 +102,7 @@ struct App {
     /// Whose work this is made from: what the Credits menu shows.
     credits: credits::Credits,
     /// The menu that is open, if one is: the flight is held meanwhile.
-    menu: Option<Menu>,
+    pause: Option<pause::State>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     visual: Visual,
@@ -614,9 +615,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     let flying: &[input::Pad] = if app.setup.is_some() { &[] } else { &raw };
     let (pads, commands) = input::gamepad::poll(&app.pads, flying, &app.saved);
     app.pads = pads;
-    for command in commands {
-        obey(app, command);
-    }
+    let pause_input = pause::pads(app, &raw);
+    if !pause_input { for command in commands { obey(app, command); } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
     let setup = match &app.setup {
@@ -639,7 +639,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
         let waiting = !complete && before.height < TERRAIN_NEEDED_BELOW;
         // An open menu holds the flight, as a pause does.
-        let flight = if waiting || app.menu.is_some() {
+        let flight = if waiting || app.pause.is_some() {
             app.flight
         } else {
             flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
@@ -669,7 +669,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard)
     });
-    app.audio.frame(&heard, flight.paused);
+    app.audio.frame(&heard, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
     // A step is taken, and counted, in a frame the flight could move
@@ -1074,7 +1074,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let behind = !app.driven && !hud::draw_now(app.drawing.len(), app.still, now - app.given);
     app.rendered = false;
     laps.lap("the rest");
-    if (complete || !app.still) && !rest && !behind {
+    if (complete || !app.still) && (!rest || app.pause.is_some()) && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
@@ -1111,6 +1111,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             });
         }
         let number = app.renderer.frame();
+        app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
+        let ui = (!app.start.bare && !app.driven && (!app.still || app.pause.is_some())).then(|| pause::draw(app));
+        app.renderer.set_ui(ui);
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
@@ -1286,6 +1289,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
     }
     app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
+    pause::publish(app);
     keeps
 }
 
@@ -1663,15 +1667,12 @@ fn watch_keyboard(app: &Shared) {
             }
             let (code, key) = (event.code(), event.key());
             let app = &mut *app.borrow_mut();
-            if menu_key(app, &event, &code, &key) {
+            if pause::key(app, &code, &key, event.repeat()) {
+                event.prevent_default();
                 return;
             }
             if during_setup(app, &code) {
                 event.prevent_default();
-                return;
-            }
-            if code == "Escape" && help_shown(&app.window) {
-                toggle_help(&app.window);
                 return;
             }
             if !event.repeat() {
@@ -1701,33 +1702,6 @@ fn watch_keyboard(app: &Shared) {
         let app = app.clone();
         move |_: web_sys::Event| app.borrow_mut().keys.clear()
     });
-}
-
-/// Takes a key while a menu is open, and says whether it did: Escape
-/// closes the menu, Enter applies it; in a field the field has the
-/// other keys; elsewhere the keys of the menus and the help work, and
-/// no others.
-#[cfg(target_arch = "wasm32")]
-fn menu_key(app: &mut App, event: &KeyboardEvent, code: &str, key: &str) -> bool {
-    if app.menu.is_none() {
-        return false;
-    }
-    match code {
-        "Escape" => show_menu(app, None),
-        "Enter" | "NumpadEnter" => apply_menu(app),
-        _ => {
-            let typing = event.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok()).is_some();
-            if !typing && !event.repeat() {
-                if let Some(command @ (Command::Menu(_) | Command::ToggleHelp)) = input::key_command(code, key) {
-                    event.prevent_default();
-                    obey(app, command);
-                }
-            }
-            return true;
-        }
-    }
-    event.prevent_default();
-    true
 }
 
 /// Takes a key for the gamepad setup, if one is under way and the key
@@ -1788,15 +1762,10 @@ fn set_up_pad(app: &mut App) {
 /// Carries out a command from a key or a gamepad button.
 fn obey(app: &mut App, command: Command) {
     match command {
-        #[cfg(target_arch = "wasm32")]
-        Command::ToggleHelp => return toggle_help(&app.window),
-        #[cfg(target_arch = "wasm32")]
-        Command::Menu(menu) => return show_menu(app, (app.menu != Some(menu)).then_some(menu)),
-        // A native program has neither the help panel nor the menus.
-        #[cfg(not(target_arch = "wasm32"))]
-        Command::ToggleHelp | Command::Menu(_) => return,
-        // Nothing else while a menu is open.
-        _ if app.menu.is_some() => return,
+        Command::TogglePause => return pause::back(app),
+        Command::Menu(menu) => return pause::menu(app, menu),
+        Command::ToggleHelp => return pause::open(app, pause::Screen::Help),
+        _ if app.pause.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return app.audio.toggle_mute(),
         _ => {}
@@ -1815,292 +1784,18 @@ fn obey(app: &mut App, command: Command) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn toggle_help(window: &Window) {
-    if let Some(help) = window.document().and_then(|d| d.get_element_by_id("help")) {
-        let _ = help.class_list().toggle("hidden");
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn help_shown(window: &Window) -> bool {
-    window
-        .document()
-        .and_then(|d| d.get_element_by_id("help"))
-        .is_some_and(|help| !help.class_list().contains("hidden"))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn element(window: &Window, id: &str) -> Option<Element> {
-    window.document()?.get_element_by_id(id)
-}
-
-/// What a field of the open menu says.
-/// What a field of a form says: an input's or a select's value.
-#[cfg(target_arch = "wasm32")]
-fn field(window: &Window, id: &str) -> String {
-    element(window, id)
-        .and_then(|e| js_sys::Reflect::get(&e, &JsValue::from_str("value")).ok())
-        .and_then(|v| v.as_string())
-        .unwrap_or_default()
-}
-
-#[cfg(target_arch = "wasm32")]
-fn set_field(window: &Window, id: &str, value: &str) {
-    if let Some(input) = element(window, id).and_then(|e| e.dyn_into::<HtmlInputElement>().ok()) {
-        input.set_value(value);
-    }
-}
+fn element(window: &Window, id: &str) -> Option<web_sys::Element> { window.document()?.get_element_by_id(id) }
 
 /// The loads at each station of the aircraft as built: as flying, or
 /// its reference loading.
-#[cfg(target_arch = "wasm32")]
 fn current_loads(app: &App) -> sim::loading::Loads {
     let reference = app.base.description.loading.as_ref().map(|l| sim::loading::loads(&l.reference));
     app.flight.loads.or(reference).unwrap_or([0.0; sim::loading::MAX_STATIONS])
 }
 
-/// Opens a menu in place of the one that is open, or with None closes it.
-#[cfg(target_arch = "wasm32")]
-fn show_menu(app: &mut App, menu: Option<Menu>) {
-    app.menu = menu;
-    // A key held as the menu opened would otherwise stay held.
-    app.keys.clear();
-    let html = match menu {
-        Some(Menu::Loading) => menus::loading(&app.base, &current_loads(app), &app.aircraft),
-        Some(Menu::Weather) => menus::weather(&app.flight.weather, app.flight.utc, app.flight.state.pos),
-        Some(Menu::Aircraft) => menus::aircraft(&app.entries, app.entry),
-        Some(Menu::Airport) => menus::airport(&app.code, &app.airport.name, &app.runway),
-        Some(Menu::Credits) => credits::menu(&app.credits),
-        None => String::new(),
-    };
-    if let Some(panel) = element(&app.window, "menu") {
-        panel.set_inner_html(&html);
-        let _ = panel.class_list().toggle_with_force("hidden", menu.is_none());
-    }
-    set_body(&app.window, "data-menu", menu.map(menus::title));
-    app.airport_found = None;
-    app.airport_apply = false;
-    if menu == Some(Menu::Airport) {
-        if let Some(field) = element(&app.window, "airport-code").and_then(|e| e.dyn_into::<web_sys::HtmlElement>().ok()) {
-            let _ = field.focus();
-        }
-        fetch_index(app);
-    }
-}
-
-/// Fetches the index of airports, unless it is here or on its way;
-/// when it arrives, the airport menu looks its code up again.
-#[cfg(target_arch = "wasm32")]
-fn fetch_index(app: &mut App) {
-    if app.index.is_some() || app.index_asked {
-        return;
-    }
-    app.index_asked = true;
-    let this = app.this.clone();
-    wasm_bindgen_futures::spawn_local(async move {
-        let index = assets::airports().await;
-        let Some(shared) = this.upgrade() else { return };
-        let app = &mut *shared.borrow_mut();
-        app.index_asked = false;
-        match index {
-            Ok(index) => {
-                app.index = Some(Rc::new(index));
-                if app.menu == Some(Menu::Airport) {
-                    let apply = app.airport_apply;
-                    airport_typed(app);
-                    if apply {
-                        apply_menu(app);
-                    }
-                }
-            }
-            Err(e) => app.hud.set("status", &e.as_string().unwrap_or_else(|| format!("{e:?}"))),
-        }
-    });
-}
-
-/// Looks the airport menu's code up, and shows what it found: the
-/// airport and its runways' ends, or that the code is not one.
-#[cfg(target_arch = "wasm32")]
-fn airport_typed(app: &mut App) {
-    let typed = field(&app.window, "airport-code");
-    let note = |app: &App, text: &str| {
-        if let Some(note) = element(&app.window, "airport-note") {
-            note.set_text_content(Some(text));
-        }
-    };
-    app.airport_found = None;
-    let found = match (session::index::code(&typed), &app.index) {
-        (Some(code), Some(index)) => match index.airport(&code) {
-            Some(airport) => {
-                let end = airport.into_wind(app.flight.weather.wind).map(|e| e.id.clone()).unwrap_or_default();
-                note(app, "");
-                let html = menus::airport_found(&airport, &end);
-                app.airport_found = Some((code, airport, end));
-                html
-            }
-            None => {
-                note(app, menus::UNKNOWN);
-                String::new()
-            }
-        },
-        _ => {
-            note(app, "");
-            String::new()
-        }
-    };
-    if let Some(summary) = element(&app.window, "menu-summary") {
-        summary.set_inner_html(&found);
-    }
-}
-
-/// Starts the flight at the airport the menu found, from the end `end`,
-/// once the ground there is loaded: on its runway as the page starts
-/// one, in the same weather, at the same time, from the same camera,
-/// with the same loading. The airport and runway go into the page's
-/// address, so that a reload starts there.
-#[cfg(target_arch = "wasm32")]
-fn fly_from(app: &mut App, code: String, airport: airport::Airport, end: String) {
-    let Some(site) = airport.takeoff(&end) else { return };
-    let this = app.this.clone();
-    let terrain = app.terrain.clone();
-    wasm_bindgen_futures::spawn_local(async move {
-        let start = site.start();
-        let loaded = tiles::load_at(&terrain, start.lat.to_degrees(), start.lon.to_degrees()).await;
-        let Some(shared) = this.upgrade() else { return };
-        let app = &mut *shared.borrow_mut();
-        if let Err(e) = loaded {
-            return app.hud.set("status", &e.as_string().unwrap_or_else(|| format!("{e:?}")));
-        }
-        // A start that placed the aircraft elsewhere no longer does: a
-        // new aircraft starts on this runway too.
-        app.start = start::Start {
-            place: None,
-            agl: 0.0,
-            heading: None,
-            airport: Some(code.clone()),
-            runway: Some(end.clone()),
-            ..app.start.clone()
-        };
-        app.code = code;
-        app.airport = airport;
-        app.runway = end;
-        app.site = site;
-        let cache = app.terrain.borrow();
-        let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-            flight::apply(&app.aircraft, earth, &app.site, &app.flight, Command::StartOnRunway)
-        });
-        drop(cache);
-        app.flight = Flight { paused: app.flight.paused, ..flight };
-        remember(&app.window, &["airport", "runway", "lat", "lon", "agl", "heading", "pitch"], &[("airport", &app.code), ("runway", &app.runway)]);
-        resume::save(app);
-        repicture(app);
-        show_menu(app, None);
-    });
-}
-
-/// The loads the open weight and balance menu's fields say.
-#[cfg(target_arch = "wasm32")]
-fn loads_in_fields(app: &App) -> Option<sim::loading::Loads> {
-    let l = app.base.description.loading.as_ref()?;
-    let fields: Vec<String> = (0..l.stations.len()).map(|i| field(&app.window, &format!("load-{i}"))).collect();
-    Some(menus::read_loads(l, &fields))
-}
-
-/// The time and weather the open weather menu's fields say.
-#[cfg(target_arch = "wasm32")]
-fn weather_in_fields(app: &App) -> (f64, sim::atmosphere::Weather) {
-    let f = |id| field(&app.window, id);
-    let utc = menus::read_time(&f("date"), &f("time")).unwrap_or(app.flight.utc);
-    let weather = menus::read_weather(
-        &app.flight.weather,
-        &menus::WeatherFields {
-            wind_from: f("wind-from"),
-            wind_speed: f("wind-speed"),
-            temperature: f("temperature"),
-            pressure: f("pressure"),
-            visibility: f("visibility"),
-            aerosol: f("aerosol"),
-            haze_height: f("haze-height"),
-            clouds: f("clouds"),
-            marine: f("marine"),
-        },
-    );
-    (utc, weather)
-}
-
-/// Writes the open menu's summary again, from its fields.
-#[cfg(target_arch = "wasm32")]
-fn menu_changed(app: &mut App) {
-    let html = match app.menu {
-        Some(Menu::Loading) => loads_in_fields(app).map(|loads| menus::loading_summary(&app.base, &loads)),
-        Some(Menu::Weather) => {
-            let (utc, weather) = weather_in_fields(app);
-            Some(menus::weather_summary(utc, app.flight.state.pos, &weather))
-        }
-        Some(Menu::Airport) => return airport_typed(app),
-        _ => None,
-    };
-    if let (Some(html), Some(summary)) = (html, element(&app.window, "menu-summary")) {
-        summary.set_inner_html(&html);
-    }
-}
-
-/// Makes what the open menu's fields say so, and closes it.
-#[cfg(target_arch = "wasm32")]
-fn apply_menu(app: &mut App) {
-    match app.menu {
-        Some(Menu::Loading) => {
-            if let Some(loads) = loads_in_fields(app) {
-                set_loads(app, Some(loads));
-            }
-        }
-        Some(Menu::Weather) => {
-            let (utc, weather) = weather_in_fields(app);
-            // The wind changes nothing drawn; the time, the temperature,
-            // the pressure and the haze change the sky and the light.
-            let air = |w: &sim::atmosphere::Weather| (w.temperature_offset, w.sea_level_pressure, w.aerosol);
-            if air(&weather) != air(&app.flight.weather) {
-                app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &weather));
-            }
-            // New clouds are a cut too.
-            if utc != app.flight.utc || air(&weather) != air(&app.flight.weather) || weather.clouds != app.flight.weather.clouds {
-                repicture(app);
-            }
-            app.flight.weather = weather;
-            if utc != app.flight.utc {
-                app.flight.utc = utc;
-                app.renderer.set_stars(&render_stars(&app.stars, utc));
-            }
-        }
-        // The menu stays open until the flight has moved, and for good
-        // with a code that is not an airport's.
-        Some(Menu::Airport) => {
-            airport_typed(app);
-            match (app.airport_found.take(), session::index::code(&field(&app.window, "airport-code"))) {
-                (Some((code, airport, end)), _) => fly_from(app, code, airport, end),
-                (None, None) => {
-                    if let Some(note) = element(&app.window, "airport-note") {
-                        note.set_text_content(Some(menus::NOT_A_CODE));
-                    }
-                }
-                // The index has not come yet to say.
-                (None, Some(_)) if app.index.is_none() => {
-                    app.airport_apply = true;
-                    fetch_index(app);
-                }
-                (None, Some(_)) => {}
-            }
-            return;
-        }
-        _ => {}
-    }
-    show_menu(app, None);
-}
-
 /// Loads the aircraft as `loads` says (None: its reference loading),
 /// where it is: the airframe stays put and its centre of gravity moves
 /// within it.
-#[cfg(target_arch = "wasm32")]
 fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
     let loaded = loads.and_then(|loads| app.base.load(&loads));
     let ac = loaded.clone().unwrap_or_else(|| app.base.clone());
@@ -2111,88 +1806,6 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
     app.flight.loads = loads.filter(|_| loaded.is_some());
     app.visual = Visual::new(app.visual.model.clone(), &ac);
     app.aircraft = ac;
-}
-
-/// A click in the open menu.
-#[cfg(target_arch = "wasm32")]
-fn menu_clicked(shared: &Shared, target: Element) {
-    let Ok(Some(button)) = target.closest("[data-action]") else { return };
-    let app = &mut *shared.borrow_mut();
-    match button.get_attribute("data-action").as_deref() {
-        Some("apply") => apply_menu(app),
-        Some("close") => show_menu(app, None),
-        Some("preset") => {
-            let name = button.get_attribute("data-preset").unwrap_or_default();
-            let (utc, _) = weather_in_fields(app);
-            if let Some(time) = menus::preset(&name, utc, app.flight.state.pos) {
-                let (date, time) = menus::fields_for(time);
-                set_field(&app.window, "date", &date);
-                set_field(&app.window, "time", &time);
-                menu_changed(app);
-            }
-        }
-        Some("runway") => {
-            let end = button.get_attribute("data-end").unwrap_or_default();
-            if let Some((code, airport, _)) = app.airport_found.clone() {
-                fly_from(app, code, airport, end);
-            }
-        }
-        Some("aircraft") => {
-            // The one flying too: picking an aircraft starts it afresh.
-            let id = button.get_attribute("data-id").unwrap_or_default();
-            let shared = shared.clone();
-            wasm_bindgen_futures::spawn_local(async move {
-                if let Err(e) = switch_aircraft(&shared, &id).await {
-                    let message = e.as_string().unwrap_or_else(|| format!("{e:?}"));
-                    shared.borrow_mut().hud.set("status", &message);
-                }
-            });
-        }
-        _ => {}
-    }
-}
-
-/// Flies the aircraft of the list with this id instead: its model and
-/// flight model loaded, the flight started again where the page started
-/// it, in the same weather, at the same time, from the same camera.
-#[cfg(target_arch = "wasm32")]
-async fn switch_aircraft(shared: &Shared, id: &str) -> Result<(), JsValue> {
-    let entry = {
-        let app = shared.borrow();
-        app.entries.iter().position(|e| e.id == id).ok_or_else(|| format!("no aircraft {id}"))?
-    };
-    let (flight_path, model_path) = {
-        let e = &shared.borrow().entries[entry];
-        (e.flight.clone(), e.model.clone())
-    };
-    let (text, model) = futures_util::future::try_join(assets::load_text(&flight_path), load_model(&model_path)).await?;
-    let aircraft = Aircraft::from_json(&text).map_err(|e| error(format!("{flight_path}: {e}")))?;
-    let app = &mut *shared.borrow_mut();
-    app.renderer.set_model(&model).map_err(error)?;
-    app.audio.set_aircraft(&aircraft, &text);
-    app.visual = Visual::new(model, &aircraft);
-    app.base = aircraft.clone();
-    app.aircraft = aircraft;
-    app.entry = entry;
-    let before = app.flight;
-    let cache = app.terrain.borrow();
-    let flight = with_earth(&app.geoid, &cache.tiles, before.weather, |earth| {
-        start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
-    });
-    drop(cache);
-    // The switches stay as they were, as a new start keeps them.
-    app.flight = flight::Flight {
-        camera: before.camera,
-        paused: before.paused,
-        weather: before.weather,
-        lights: before.lights,
-        ..flight
-    };
-    remember(&app.window, &["aircraft"], &[("aircraft", id)]);
-    resume::save(app);
-    repicture(app);
-    show_menu(app, None);
-    Ok(())
 }
 
 /// Puts settings in the page's address in place of those of the keys
@@ -2215,50 +1828,13 @@ fn remember(window: &Window, dropped: &[&str], settings: &[(&str, &str)]) {
     }
 }
 
-/// Writes the credits that are always on the page beside the Credits
-/// control, and has the control open the menu, or close it.
+/// Mandatory linked attribution is also accessible to assistive technology.
 #[cfg(target_arch = "wasm32")]
 fn watch_credits(app: &Shared) {
-    let Some(control) = element(&app.borrow().window, "credits-open") else { return };
-    if let Some(notices) = element(&app.borrow().window, "credits-notices") {
-        notices.set_inner_html(&credits::notices(&app.borrow().credits));
+    let app = app.borrow();
+    if let Some(notices) = app.window.document().and_then(|d| d.get_element_by_id("credits-notices")) {
+        notices.set_inner_html(&credits::notices(&app.credits));
     }
-    let click = Closure::<dyn Fn(web_sys::Event)>::new({
-        let app = app.clone();
-        move |event: web_sys::Event| {
-            // The control does not keep the keyboard: Space is the
-            // brakes, not a second click.
-            if let Some(control) = event.current_target().and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok()) {
-                let _ = control.blur();
-            }
-            let app = &mut *app.borrow_mut();
-            show_menu(app, (app.menu != Some(Menu::Credits)).then_some(Menu::Credits));
-        }
-    });
-    let _ = control.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
-    click.forget();
-}
-
-/// Listens to the menu panel's buttons and fields.
-#[cfg(target_arch = "wasm32")]
-fn watch_menu(app: &Shared) {
-    let Some(panel) = element(&app.borrow().window, "menu") else { return };
-    let click = Closure::<dyn Fn(web_sys::Event)>::new({
-        let app = app.clone();
-        move |event: web_sys::Event| {
-            if let Some(target) = event.target().and_then(|t| t.dyn_into::<Element>().ok()) {
-                menu_clicked(&app, target);
-            }
-        }
-    });
-    let changed = Closure::<dyn Fn(web_sys::Event)>::new({
-        let app = app.clone();
-        move |_: web_sys::Event| menu_changed(&mut app.borrow_mut())
-    });
-    let _ = panel.add_event_listener_with_callback("click", click.as_ref().unchecked_ref());
-    let _ = panel.add_event_listener_with_callback("input", changed.as_ref().unchecked_ref());
-    click.forget();
-    changed.forget();
 }
 
 /// Applies a hot reload notification from the dev server.
@@ -2641,7 +2217,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str)
         entry,
         stars,
         credits,
-        menu: None,
+        pause: None,
         flight_shown: String::new(),
         visual,
         keys: Keys::new(),
@@ -2753,7 +2329,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str)
 fn hooks(app: &Shared) {
     let app = app.clone();
     watch_keyboard(&app);
-    watch_menu(&app);
+    pause::watch_pointer(&app);
     if app.borrow().keeps_flight {
         resume::listen(&app);
     }
@@ -2845,7 +2421,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.aircraft = app.base.clone();
     app.visual = Visual::new(app.visual.model.clone(), &app.aircraft);
     app.flight = flight;
-    app.menu = None;
+    app.pause = None;
     app.still = start.still;
     app.scaler = (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default);
     app.renderer.set_scale(start.scale.unwrap_or(1.0));

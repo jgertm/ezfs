@@ -639,3 +639,13 @@ browser_test(
 )
 
 exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
+# Shared GPU pause UI, with real keyboard, canvas pointer and gamepad input.
+browser_test(
+    name = "pause_test",
+    srcs = ["tests/pause.rs", "tests/page.rs"],
+    crate_root = "tests/pause.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+)

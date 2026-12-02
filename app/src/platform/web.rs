@@ -93,3 +93,8 @@ pub fn size_canvas(canvas: &Canvas, (width, height): (u32, u32)) {
     canvas.set_width(width);
     canvas.set_height(height);
 }
+
+/// Follow a credit's source or licence when the pilot selects its row.
+pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
+    window.open_with_url_and_target(url, "_blank").map(|_| ())
+}

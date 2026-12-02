@@ -12,6 +12,7 @@
 //! camera. The aircraft is a `model::Model`, in its own frame: x right, y
 //! up, z back, from an origin the model chooses.
 
+pub mod ui;
 pub mod clouds;
 pub mod glare;
 pub mod bridges;

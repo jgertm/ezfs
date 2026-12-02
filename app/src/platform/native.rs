@@ -139,3 +139,9 @@ pub fn pixel_size(window: &Window, _: &Canvas) -> (u32, u32) {
 }
 
 pub fn size_canvas(_: &Canvas, _: (u32, u32)) {}
+
+/// Follow a credit with the desktop's default browser.
+pub fn open_url(_: &Window, url: &str) -> Result<(), Error> {
+    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+    std::process::Command::new(program).arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}

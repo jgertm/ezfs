@@ -5146,6 +5146,7 @@ fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
 }
 
 pub struct Renderer {
+    ui: Option<crate::ui::Overlay>,
     /// What the frame is drawn into: the canvas's or a window's surface,
     /// or a texture of the surface's format, for a native program that
     /// draws with no window (`Output`).
@@ -5799,6 +5800,7 @@ impl Renderer {
         let landmark_arena = bridges(&device, &layouts.bridges_group);
         let bridges = bridges(&device, &layouts.bridges_group);
         let renderer = Renderer {
+            ui: None,
             bridges,
             identity_placements: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("single landmark placement"),
@@ -7414,6 +7416,17 @@ impl Renderer {
         self.tuning = tuning;
     }
 
+    pub fn reset_ui_capture(&mut self) {
+        if let Some(ui) = &mut self.ui { ui.frozen = false; }
+    }
+
+    pub fn set_ui(&mut self, frame: Option<crate::ui::Frame>) {
+        if let Some(frame) = frame {
+            let ui = self.ui.get_or_insert_with(|| crate::ui::Overlay::new(&self.device, self.config.format));
+            ui.frame = frame;
+        } else { self.ui = None; }
+    }
+
     pub fn render(&mut self, view: &View) -> Stats {
         self.set_day(self.day(view));
         let clock = self.clock.clone();
@@ -7673,6 +7686,7 @@ impl Renderer {
             (None, Output::Surface(_)) => unreachable!("a surface's frame was taken above"),
         };
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        let scene_surface = self.ui.as_mut().map(|ui| ui.scene(&self.device, (self.config.width, self.config.height), self.config.format));
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
         for (i, desc) in frame_passes().enumerate() {
@@ -7717,7 +7731,7 @@ impl Renderer {
                     end_of_pass_write_index: Some(2 * i as u32 + 1),
                 }
             });
-            let mut pass = self.begin_pass(&mut encoder, Some(&surface), desc, wgpu::Color::BLACK, timestamps);
+            let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
@@ -7803,6 +7817,7 @@ impl Renderer {
             encoder.resolve_query_set(&timing.queries, 0..2 * FRAME_PASS_COUNT as u32, &timing.resolved, 0);
             encoder.copy_buffer_to_buffer(&timing.resolved, 0, buffer, 0, TIMESTAMP_BYTES);
         }
+        if let Some(ui) = &mut self.ui { ui.draw(&self.device, &mut encoder, &surface); }
         self.queue.submit([encoder.finish()]);
         if let Some(frame) = frame {
             self.queue.present(frame);

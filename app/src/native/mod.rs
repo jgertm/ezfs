@@ -162,9 +162,10 @@ impl Sim {
     }
 
     /// A key pressed, by its `KeyboardEvent.code` and `.key`: as the
-    /// page takes it, without its menus and help.
+    /// page takes it, including the shared pause UI.
     pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {
         let app = &mut *self.app.borrow_mut();
+        if crate::pause::key(app, code, key, repeat) { return; }
         if crate::during_setup(app, code) {
             return;
         }
@@ -175,6 +176,8 @@ impl Sim {
         }
         app.keys.insert(code.to_string());
     }
+
+    pub fn pointer(&mut self, x: f32, y: f32) -> bool { crate::pause::pointer(&mut self.app.borrow_mut(), x, y) }
 
     pub fn key_up(&mut self, code: &str) {
         self.app.borrow_mut().keys.remove(code);

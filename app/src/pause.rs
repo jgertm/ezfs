@@ -1,0 +1,1342 @@
+//! Shared pause transaction, navigation and GPU layout for browser and native.
+//! Screen navigation never mutates the flight. Resume prepares every asset
+//! before committing the draft; failures leave the draft available to correct.
+use crate::{App, Command, Visual, assets, flight, menus, platform};
+use render::ui::Frame;
+use std::collections::HashMap;
+
+const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
+const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
+const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Screen {
+    Root,
+    Aircraft,
+    Airport,
+    Weather,
+    Time,
+    Loading,
+    Help,
+    Credits,
+    Restart,
+}
+impl Screen {
+    fn title(self) -> &'static str {
+        match self {
+            Self::Root => "Paused",
+            Self::Aircraft => "Aircraft",
+            Self::Airport => "Airport / runway",
+            Self::Weather => "Weather",
+            Self::Time => "Time of day",
+            Self::Loading => "Weight & balance",
+            Self::Help => "Controls / help",
+            Self::Credits => "Credits",
+            Self::Restart => "Restart flight",
+        }
+    }
+}
+#[derive(Clone)]
+struct Draft {
+    entry: usize,
+    base: sim::Aircraft,
+    fields: HashMap<String, String>,
+    loads: sim::loading::Loads,
+    airport: Option<(String, session::airport::Airport, String)>,
+    restart: bool,
+    utc: f64,
+}
+pub(crate) struct State {
+    screen: Screen,
+    focus: HashMap<Screen, usize>,
+    draft: Draft,
+    edit: Option<(String, String, usize)>,
+    pub(crate) busy: bool,
+    note: String,
+}
+#[derive(Clone)]
+enum Action {
+    Screen(Screen),
+    Resume,
+    Setup,
+    Url(String),
+    Sound,
+    Discard,
+    Aircraft(usize),
+    Field(String),
+    Runway(String),
+    Lookup,
+    Preset(&'static str),
+    Restart(bool),
+    Back,
+    Char(char),
+    Erase,
+    Done,
+    None,
+}
+struct Row {
+    label: String,
+    action: Action,
+}
+fn row(label: impl Into<String>, action: Action) -> Row {
+    Row {
+        label: label.into(),
+        action,
+    }
+}
+fn draft(app: &App) -> Draft {
+    let w = app.flight.weather;
+    let speed = w.wind.truncate().length();
+    let from = if speed > 1e-9 {
+        (-w.wind.y).atan2(-w.wind.x).to_degrees().rem_euclid(360.0)
+    } else {
+        0.0
+    };
+    let (date, time) = menus::fields_for(app.flight.utc);
+    let mut fields: HashMap<String, String> = [
+        ("date", date),
+        ("time", time),
+        ("airport-code", app.code.clone()),
+        ("wind-from", format!("{from:.0}")),
+        ("wind-speed", format!("{:.1}", speed / menus::KNOT)),
+        (
+            "temperature",
+            format!(
+                "{:.1}",
+                sim::atmosphere::SEA_LEVEL_TEMPERATURE + w.temperature_offset - 273.15
+            ),
+        ),
+        ("pressure", format!("{:.0}", w.sea_level_pressure / 100.0)),
+        (
+            "visibility",
+            format!("{:.1}", w.aerosol.visibility / 1000.0),
+        ),
+        ("aerosol", w.aerosol.kind.id().into()),
+        ("haze-height", format!("{:.0}", w.aerosol.scale_height)),
+        ("clouds", w.clouds.layers_text()),
+        (
+            "marine",
+            w.clouds.marine.map_or("none".into(), |m| {
+                format!("{},{}", m.inversion, m.thickness)
+            }),
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.into(), v))
+    .collect();
+    let loads = crate::current_loads(app);
+    load_fields(&app.base, &loads, &mut fields);
+    Draft {
+        entry: app.entry,
+        base: app.base.clone(),
+        fields,
+        loads,
+        airport: None,
+        restart: false,
+        utc: app.flight.utc,
+    }
+}
+fn load_fields(
+    base: &sim::Aircraft,
+    loads: &sim::loading::Loads,
+    fields: &mut HashMap<String, String>,
+) {
+    if let Some(l) = &base.description.loading {
+        for (i, s) in l.stations.iter().enumerate() {
+            fields.insert(
+                format!("load-{i}"),
+                format!(
+                    "{:.1}",
+                    loads[i] / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)
+                ),
+            );
+        }
+    }
+}
+pub(crate) fn open(app: &mut App, screen: Screen) {
+    if app.pause.is_none() {
+        app.renderer.reset_ui_capture();
+        app.pause = Some(State {
+            screen,
+            focus: HashMap::new(),
+            draft: draft(app),
+            edit: None,
+            busy: false,
+            note: String::new(),
+        });
+    } else if let Some(p) = &mut app.pause {
+        if !p.busy {
+            p.screen = screen;
+            p.edit = None;
+        }
+    }
+    app.keys.clear();
+    app.rested = None;
+    platform::set_body(&app.window, "data-menu", Some(screen.title()));
+    if screen == Screen::Airport && app.index.is_none() && !app.index_asked {
+        app.index_asked = true;
+        let weak = app.this.clone();
+        platform::spawn(async move {
+            let result = assets::airports().await;
+            if let Some(shared) = weak.upgrade() {
+                let mut app = shared.borrow_mut();
+                app.index_asked = false;
+                match result {
+                    Ok(index) => app.index = Some(std::rc::Rc::new(index)),
+                    Err(e) => {
+                        if let Some(p) = &mut app.pause {
+                            p.note = format!("Airport index: {e:?}");
+                        }
+                    }
+                }
+            }
+        });
+    }
+    publish(app);
+}
+pub(crate) fn menu(app: &mut App, menu: input::Menu) {
+    open(
+        app,
+        match menu {
+            input::Menu::Loading => Screen::Loading,
+            input::Menu::Weather => Screen::Weather,
+            input::Menu::Aircraft => Screen::Aircraft,
+            input::Menu::Airport => Screen::Airport,
+            input::Menu::Credits => Screen::Credits,
+        },
+    );
+}
+pub(crate) fn back(app: &mut App) {
+    if let Some(p) = &mut app.pause {
+        if p.busy {
+            return;
+        }
+        if p.edit.take().is_some() {
+            return;
+        }
+        if p.screen != Screen::Root {
+            open(app, Screen::Root)
+        } else {
+            resume(app)
+        }
+    } else {
+        open(app, Screen::Root)
+    }
+}
+fn field(d: &Draft, key: &str) -> String {
+    d.fields.get(key).cloned().unwrap_or_default()
+}
+fn rows(app: &App) -> Vec<Row> {
+    let p = app.pause.as_ref().unwrap();
+    if let Some((_, text, _)) = &p.edit {
+        let mut rows = vec![
+            row(format!("Value: {text}"), Action::None),
+            row("Done", Action::Done),
+            row("Delete last character", Action::Erase),
+        ];
+        rows.extend(
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:/-+"
+                .chars()
+                .map(|c| {
+                    row(
+                        if c == ' ' {
+                            "Space".into()
+                        } else {
+                            c.to_string()
+                        },
+                        Action::Char(c),
+                    )
+                }),
+        );
+        return rows;
+    }
+    let d = &p.draft;
+    let fields = |list: &[(&str, &str)]| {
+        list.iter()
+            .map(|(id, label)| {
+                row(
+                    format!("{label}   {}", field(d, id)),
+                    Action::Field((*id).into()),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let mut out = match p.screen {
+        Screen::Root => vec![
+            row("Resume / apply staged changes", Action::Resume),
+            row("Aircraft", Action::Screen(Screen::Aircraft)),
+            row("Airport / runway", Action::Screen(Screen::Airport)),
+            row("Weather", Action::Screen(Screen::Weather)),
+            row("Time of day", Action::Screen(Screen::Time)),
+            row("Weight & balance", Action::Screen(Screen::Loading)),
+            row("Controls / help", Action::Screen(Screen::Help)),
+            row("Credits", Action::Screen(Screen::Credits)),
+            row("Discard staged changes", Action::Discard),
+            row("Restart flight", Action::Screen(Screen::Restart)),
+        ],
+        Screen::Aircraft => app
+            .entries
+            .iter()
+            .enumerate()
+            .flat_map(|(i, e)| {
+                let mut r = vec![row(
+                    format!(
+                        "{}{}  {}",
+                        if i == d.entry { "> " } else { "" },
+                        e.name,
+                        e.icao_type
+                    ),
+                    Action::Aircraft(i),
+                )];
+                r.extend(e.speeds.iter().map(|speed| {
+                    let range = if speed.low == speed.high {
+                        format!("{:.0}", speed.high)
+                    } else {
+                        format!("{:.0}-{:.0}", speed.low, speed.high)
+                    };
+                    let mach = speed.mach.map_or(String::new(), |m| format!(" / M {m:.2}"));
+                    let altitude = speed
+                        .altitude_ft
+                        .map_or(String::new(), |ft| format!(" at {ft:.0} ft"));
+                    row(
+                        format!(
+                            "  {} {}: {range} {}{mach}{altitude}",
+                            speed.symbol.as_deref().unwrap_or(""),
+                            speed.kind.replace('_', " "),
+                            speed.unit
+                        ),
+                        Action::None,
+                    )
+                }));
+                r
+            })
+            .collect(),
+        Screen::Airport => {
+            let mut r = fields(&[("airport-code", "Airport code")]);
+            r.push(row("Find airport", Action::Lookup));
+            let (airport, chosen) = d
+                .airport
+                .as_ref()
+                .map(|(_, a, r)| (a, r))
+                .unwrap_or((&app.airport, &app.runway));
+            r.push(row(airport.name.clone(), Action::None));
+            for runway in &airport.runways {
+                for end in &runway.ends {
+                    r.push(row(
+                        format!(
+                            "{}Runway {}",
+                            if &end.id == chosen { "> " } else { "" },
+                            end.id
+                        ),
+                        Action::Runway(end.id.clone()),
+                    ));
+                }
+            }
+            r
+        }
+        Screen::Weather => {
+            let mut r = fields(&[
+                ("wind-from", "Wind from / deg true"),
+                ("wind-speed", "Wind speed / kt"),
+                ("temperature", "Sea level temperature / C"),
+                ("pressure", "Sea level pressure / hPa"),
+                ("visibility", "Visibility / km"),
+                ("aerosol", "Haze type"),
+                ("haze-height", "Haze scale height / m"),
+                ("clouds", "Cloud groups / hundreds ft MSL"),
+                ("marine", "Marine inversion,thickness / m"),
+            ]);
+            let w = weather(d, &app.flight.weather);
+            r.push(row(
+                format!(
+                    "ISA {:+.0} C / QNH {:.0} hPa / haze optical depth {:.2} at 550 nm",
+                    w.temperature_offset,
+                    w.sea_level_pressure / 100.0,
+                    sky::atmosphere::aerosol_optical_depth(&w)
+                ),
+                Action::None,
+            ));
+            r.push(row(
+                "Clouds: SCT035CU BKN080SC/095; marine: none or 427,300",
+                Action::None,
+            ));
+            r
+        }
+        Screen::Time => {
+            let mut r = fields(&[("date", "Date / UTC"), ("time", "Time / UTC")]);
+            let elevation = sky::day::sun_elevation(time(d).unwrap_or(d.utc), app.flight.state.pos)
+                .to_degrees();
+            r.push(row(
+                format!("Sun {elevation:+.0} deg above horizon at aircraft"),
+                Action::None,
+            ));
+            for name in ["dawn", "noon", "dusk", "night"] {
+                r.push(row(name, Action::Preset(name)));
+            }
+            r
+        }
+        Screen::Loading => {
+            if let Some(l) = &d.base.description.loading {
+                let mut r = l
+                    .stations
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| {
+                        row(
+                            format!(
+                                "{}   {} {}{}",
+                                s.name,
+                                field(d, &format!("load-{i}")),
+                                s.unit
+                                    .as_ref()
+                                    .map_or(l.units.mass.as_str(), |(name, _)| name.as_str()),
+                                s.max.map_or(String::new(), |m| format!(
+                                    " (max {:.0})",
+                                    m / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)
+                                ))
+                            ),
+                            Action::Field(format!("load-{i}")),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let loads = loads(d);
+                let b = sim::loading::balance(l, d.base.description.datum, &loads);
+                r.push(row(
+                    format!(
+                        "Total {:.0} {} / CG {:.1} {} aft of datum",
+                        b.mass / l.units.mass_kg,
+                        l.units.mass,
+                        b.arm / l.units.arm_m,
+                        l.units.arm
+                    ),
+                    Action::None,
+                ));
+                for e in &l.envelopes {
+                    r.push(row(
+                        format!(
+                            "{}: {}",
+                            e.name,
+                            if e.holds(&b) {
+                                "within limits"
+                            } else {
+                                "outside limits"
+                            }
+                        ),
+                        Action::None,
+                    ));
+                }
+                for name in sim::loading::overloads(l, &loads) {
+                    r.push(row(format!("{name}: over its limit"), Action::None));
+                }
+                r
+            } else {
+                vec![row(
+                    "This aircraft has no published loading data",
+                    Action::None,
+                )]
+            }
+        }
+        Screen::Help => {
+            if let Some(setup) = &app.setup {
+                input::setup::panel(setup, app.saved.contains_key(&setup.id))
+                    .lines()
+                    .map(|s| row(s, Action::None))
+                    .collect()
+            } else {
+                let mut r = vec![
+                    row("Set up gamepad", Action::Setup),
+                    row("Toggle sound", Action::Sound),
+                ];
+                r.extend(
+                    input::help(app.pads.pad.is_some())
+                        .iter()
+                        .map(|r| row(r.join("   "), Action::None)),
+                );
+                if !app.setup_note.is_empty() {
+                    r.push(row(app.setup_note, Action::None));
+                }
+                r
+            }
+        }
+        Screen::Credits => {
+            let mut r = Vec::new();
+            for s in &app.credits.sources {
+                r.push(row(
+                    format!("{} / {} / {}", s.name, s.provider, s.licence),
+                    Action::None,
+                ));
+                for line in [
+                    Some(s.used_for.as_str()),
+                    s.changes.as_deref(),
+                    s.attribution.as_deref(),
+                    Some(s.url.as_str()),
+                    s.licence_url.as_deref(),
+                ] {
+                    if let Some(line) = line {
+                        r.push(row(
+                            line,
+                            if line.starts_with("https://") || line.starts_with("http://") {
+                                Action::Url(line.into())
+                            } else {
+                                Action::None
+                            },
+                        ));
+                    }
+                }
+            }
+            for c in &app.credits.crates {
+                r.push(row(
+                    format!("{} {} / {}", c.name, c.version, c.licence),
+                    Action::None,
+                ));
+            }
+            r
+        }
+        Screen::Restart => vec![
+            row("Restart is staged and takes effect on Resume", Action::None),
+            row("Start on runway", Action::Restart(false)),
+            row("Start in air / final", Action::Restart(true)),
+        ],
+    };
+    if p.screen != Screen::Root {
+        out.push(row("Back", Action::Back));
+    }
+    out
+}
+fn loads(d: &Draft) -> sim::loading::Loads {
+    d.base.description.loading.as_ref().map_or(d.loads, |l| {
+        menus::read_loads(
+            l,
+            &(0..l.stations.len())
+                .map(|i| field(d, &format!("load-{i}")))
+                .collect::<Vec<_>>(),
+        )
+    })
+}
+fn time(d: &Draft) -> Option<f64> {
+    let date = field(d, "date");
+    let time = field(d, "time");
+    if menus::fields_for(d.utc) == (date.clone(), time.clone()) {
+        Some(d.utc)
+    } else {
+        menus::read_time(&date, &time)
+    }
+}
+fn weather(d: &Draft, before: &sim::atmosphere::Weather) -> sim::atmosphere::Weather {
+    menus::read_weather(
+        before,
+        &menus::WeatherFields {
+            wind_from: field(d, "wind-from"),
+            wind_speed: field(d, "wind-speed"),
+            temperature: field(d, "temperature"),
+            pressure: field(d, "pressure"),
+            visibility: field(d, "visibility"),
+            aerosol: field(d, "aerosol"),
+            haze_height: field(d, "haze-height"),
+            clouds: field(d, "clouds"),
+            marine: field(d, "marine"),
+        },
+    )
+}
+fn activate(app: &mut App, action: Action) {
+    if app.pause.as_ref().is_none_or(|p| p.busy) {
+        return;
+    }
+    match action {
+        Action::Screen(s) => open(app, s),
+        Action::Setup => crate::set_up_pad(app),
+        Action::Url(url) => {
+            if let Err(e) = platform::open_url(&app.window, &url) {
+                app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
+            }
+        }
+        Action::Sound => app.audio.toggle_mute(),
+        Action::Resume => resume(app),
+        Action::Back => back(app),
+        Action::Discard => {
+            let d = draft(app);
+            let p = app.pause.as_mut().unwrap();
+            p.draft = d;
+            p.note = "Staged changes discarded".into();
+        }
+        Action::Field(id) => {
+            let p = app.pause.as_mut().unwrap();
+            if id == "aerosol" {
+                let all = sim::atmosphere::AerosolKind::ALL;
+                let i = all
+                    .iter()
+                    .position(|k| k.id() == field(&p.draft, &id))
+                    .unwrap_or(0);
+                p.draft
+                    .fields
+                    .insert(id, all[(i + 1) % all.len()].id().into());
+            } else {
+                p.edit = Some((id.clone(), field(&p.draft, &id), 0));
+            }
+        }
+        Action::Done => {
+            let p = app.pause.as_mut().unwrap();
+            let mut airport = false;
+            if let Some((id, text, _)) = p.edit.take() {
+                airport = id == "airport-code";
+                p.draft.fields.insert(id, text);
+            }
+            if airport {
+                activate(app, Action::Lookup);
+            }
+        }
+        Action::Char(c) => {
+            if let Some((_, text, _)) = &mut app.pause.as_mut().unwrap().edit {
+                text.push(c)
+            }
+        }
+        Action::Erase => {
+            if let Some((_, text, _)) = &mut app.pause.as_mut().unwrap().edit {
+                text.pop();
+            }
+        }
+        Action::Aircraft(entry) => {
+            let p = app.pause.as_mut().unwrap();
+            if p.draft.entry == entry {
+                return;
+            }
+            p.busy = true;
+            p.note = "Loading aircraft details...".into();
+            let weak = app.this.clone();
+            let path = app.entries[entry].flight.clone();
+            platform::spawn(async move {
+                let result = assets::load_text(&path)
+                    .await
+                    .and_then(|s| sim::Aircraft::from_json(&s).map_err(platform::error));
+                if let Some(shared) = weak.upgrade() {
+                    let mut app = shared.borrow_mut();
+                    if let Some(p) = &mut app.pause {
+                        p.busy = false;
+                        match result {
+                            Ok(base) => {
+                                p.draft.entry = entry;
+                                p.draft.loads = base
+                                    .description
+                                    .loading
+                                    .as_ref()
+                                    .map_or([0.0; sim::loading::MAX_STATIONS], |l| {
+                                        sim::loading::loads(&l.reference)
+                                    });
+                                load_fields(&base, &p.draft.loads, &mut p.draft.fields);
+                                p.draft.base = base;
+                                p.note = "Aircraft staged".into();
+                            }
+                            Err(e) => p.note = format!("{e:?}"),
+                        }
+                    }
+                }
+            });
+        }
+        Action::Lookup => {
+            let p = app.pause.as_mut().unwrap();
+            let code = session::index::code(&field(&p.draft, "airport-code"));
+            p.draft.airport = None;
+            match (code, app.index.as_ref()) {
+                (Some(code), Some(index)) => match index.airport(&code) {
+                    Some(a) => {
+                        let end = a
+                            .into_wind(weather(&p.draft, &app.flight.weather).wind)
+                            .map(|e| e.id.clone())
+                            .unwrap_or_default();
+                        p.note = format!("{} staged", a.name);
+                        p.draft.airport = Some((code, a, end));
+                    }
+                    None => p.note = "Unknown airport code".into(),
+                },
+                (None, _) => p.note = "Airport code must contain four letters".into(),
+                _ => p.note = "Airport index is still loading; try Find again".into(),
+            }
+        }
+        Action::Runway(end) => {
+            let p = app.pause.as_mut().unwrap();
+            if let Some((_, _, chosen)) = &mut p.draft.airport {
+                *chosen = end;
+            } else {
+                p.draft.airport = Some((app.code.clone(), app.airport.clone(), end));
+            }
+            p.note = "Runway staged".into();
+        }
+        Action::Preset(name) => {
+            let p = app.pause.as_mut().unwrap();
+            let utc = time(&p.draft).unwrap_or(p.draft.utc);
+            if let Some(t) = menus::preset(name, utc, app.flight.state.pos) {
+                p.draft.utc = t;
+                let (d, t) = menus::fields_for(t);
+                p.draft.fields.insert("date".into(), d);
+                p.draft.fields.insert("time".into(), t);
+            } else {
+                p.note = "This solar event does not occur on this day".into();
+            }
+        }
+        Action::Restart(air) => {
+            let p = app.pause.as_mut().unwrap();
+            p.draft.restart = true;
+            p.draft.fields.insert("start-air".into(), air.to_string());
+            p.note = "Restart staged; Resume to apply".into();
+        }
+        Action::None => {}
+    }
+    app.rested = None;
+    publish(app);
+}
+fn resume(app: &mut App) {
+    let Some(p) = &mut app.pause else { return };
+    if p.busy {
+        return;
+    }
+    p.busy = true;
+    p.note = "Preparing staged changes...".into();
+    let d = p.draft.clone();
+    let weak = app.this.clone();
+    let changed = d.entry != app.entry;
+    let paths = (
+        app.entries[d.entry].flight.clone(),
+        app.entries[d.entry].model.clone(),
+    );
+    let terrain = app.terrain.clone();
+    let original_code = app.code.clone();
+    platform::spawn(async move {
+        let prepared: Result<_, platform::Error> = async {
+            let expected = d
+                .airport
+                .as_ref()
+                .map_or(original_code.as_str(), |(code, _, _)| code.as_str());
+            if session::index::code(&field(&d, "airport-code")).as_deref() != Some(expected) {
+                return Err(platform::error("Find a valid airport before resuming"));
+            }
+            let replacement = if changed {
+                let (text, model) = futures_util::future::try_join(
+                    assets::load_text(&paths.0),
+                    crate::load_model(&paths.1),
+                )
+                .await?;
+                let ac = sim::Aircraft::from_json(&text).map_err(platform::error)?;
+                Some((text, model, ac))
+            } else {
+                None
+            };
+            if let Some((_, a, end)) = &d.airport {
+                let site = a
+                    .takeoff(end)
+                    .ok_or_else(|| platform::error("Runway is unavailable"))?;
+                let start = site.start();
+                crate::tiles::load_at(&terrain, start.lat.to_degrees(), start.lon.to_degrees())
+                    .await?;
+            }
+            Ok(replacement)
+        }
+        .await;
+        let Some(shared) = weak.upgrade() else { return };
+        let app = &mut *shared.borrow_mut();
+        let result = (|| -> Result<(), platform::Error> {
+            let replacement = prepared?;
+            let w = weather(&d, &app.flight.weather);
+            let utc = time(&d).ok_or_else(|| platform::error("Enter a valid UTC date and time"))?;
+            if let Some((text, model, base)) = replacement {
+                app.renderer.set_model(&model).map_err(platform::error)?;
+                app.audio.set_aircraft(&base, &text);
+                app.visual = Visual::new(model, &base);
+                app.base = base.clone();
+                app.aircraft = base;
+                app.entry = d.entry;
+            }
+            let reposition = d.airport.is_some() || changed || d.restart;
+            if let Some((code, airport, end)) = d.airport.clone() {
+                app.site = airport.takeoff(&end).unwrap();
+                app.code = code;
+                app.airport = airport;
+                app.runway = end;
+                app.start.place = None;
+                app.start.agl = 0.0;
+                app.start.heading = None;
+                app.start.airport = Some(app.code.clone());
+                app.start.runway = Some(app.runway.clone());
+            }
+            crate::set_loads(app, Some(loads(&d)));
+            app.flight.weather = w;
+            app.flight.utc = utc;
+            app.flight.paused = false;
+            if reposition {
+                let command = if field(&d, "start-air") == "true" {
+                    Command::StartInAir
+                } else {
+                    Command::StartOnRunway
+                };
+                let cache = app.terrain.borrow();
+                app.flight = crate::with_earth(&app.geoid, &cache.tiles, w, |earth| {
+                    flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
+                });
+            }
+            app.renderer
+                .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &w));
+            app.renderer
+                .set_stars(&crate::render_stars(&app.stars, utc));
+            #[cfg(target_arch = "wasm32")]
+            {
+                crate::remember(
+                    &app.window,
+                    &[
+                        "aircraft", "airport", "runway", "lat", "lon", "agl", "heading", "pitch",
+                    ],
+                    &[
+                        ("aircraft", &app.entries[app.entry].id),
+                        ("airport", &app.code),
+                        ("runway", &app.runway),
+                    ],
+                );
+            }
+            app.pause = None;
+            app.keys.clear();
+            platform::set_body(&app.window, "data-menu", None);
+            crate::repicture(app);
+            publish(app);
+            crate::resume::save(app);
+            Ok(())
+        })();
+        if let Err(e) = result {
+            if let Some(p) = &mut app.pause {
+                p.busy = false;
+                p.note = format!("Could not resume: {e:?}");
+            }
+        }
+    });
+}
+
+fn focus(p: &State) -> usize {
+    if let Some((_, _, i)) = &p.edit {
+        *i
+    } else {
+        *p.focus.get(&p.screen).unwrap_or(&0)
+    }
+}
+fn set_focus(p: &mut State, i: usize) {
+    if let Some((_, _, focus)) = &mut p.edit {
+        *focus = i;
+    } else {
+        p.focus.insert(p.screen, i);
+    }
+}
+fn move_focus(app: &mut App, delta: isize) {
+    let n = rows(app).len();
+    let p = app.pause.as_mut().unwrap();
+    let i = (focus(p) as isize + delta).rem_euclid(n as isize) as usize;
+    set_focus(p, i);
+}
+pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
+    if app.pause.is_some() && app.setup.is_some() {
+        crate::during_setup(app, code);
+        return true;
+    }
+    if app.pause.is_none() {
+        if code == "Escape" {
+            open(app, Screen::Root);
+            return true;
+        }
+        return false;
+    }
+    if app.pause.as_ref().unwrap().busy {
+        return true;
+    }
+    if app.pause.as_ref().unwrap().edit.is_some() {
+        match code {
+            "Escape" => {
+                app.pause.as_mut().unwrap().edit = None;
+            }
+            "Enter" | "NumpadEnter" => activate(app, Action::Done),
+            "Backspace" => activate(app, Action::Erase),
+            "ArrowDown" => move_focus(app, 1),
+            "ArrowUp" => move_focus(app, -1),
+            "ArrowLeft" => move_focus(app, -1),
+            "ArrowRight" => move_focus(app, 1),
+            _ if key.chars().count() == 1 => {
+                activate(app, Action::Char(key.chars().next().unwrap()));
+            }
+            _ => {}
+        }
+    } else {
+        match code {
+            "Escape" => {
+                if !repeat {
+                    back(app)
+                }
+            }
+            "KeyP" => {
+                if !repeat {
+                    resume(app)
+                }
+            }
+            "ArrowDown" | "Tab" => move_focus(app, 1),
+            "ArrowUp" => move_focus(app, -1),
+            "ArrowLeft" => adjust(app, -1.0),
+            "ArrowRight" => adjust(app, 1.0),
+            "Enter" | "NumpadEnter" | "Space" => {
+                if !repeat {
+                    let r = rows(app);
+                    let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+                    activate(app, r[i].action.clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    app.rested = None;
+    publish(app);
+    true
+}
+fn adjust(app: &mut App, delta: f64) {
+    let r = rows(app);
+    let p = app.pause.as_mut().unwrap();
+    let i = focus(p).min(r.len() - 1);
+    if let Action::Field(id) = &r[i].action {
+        if let Ok(value) = field(&p.draft, id).parse::<f64>() {
+            p.draft
+                .fields
+                .insert(id.clone(), format!("{}", value + delta));
+        }
+    }
+}
+/// Menus consume only rising edges; a button held while opening cannot
+/// activate the first item, and every pad still advances its tracked snapshot.
+pub(crate) fn pads(app: &mut App, raw: &[input::Pad]) -> bool {
+    if app.pause.is_some() && app.setup.is_some() {
+        return true;
+    }
+    let active = app.pause.is_some();
+    let mut edges = Vec::new();
+    for pad in raw {
+        let before = app
+            .raw_pads
+            .iter()
+            .find(|p| p.index == pad.index && p.id == pad.id);
+        for button in [9, 1, 0, 12, 13, 14, 15] {
+            if pad.buttons.get(button).copied().unwrap_or(0.0) > 0.5
+                && before
+                    .and_then(|p| p.buttons.get(button))
+                    .copied()
+                    .unwrap_or(0.0)
+                    <= 0.5
+            {
+                edges.push(button);
+            }
+        }
+    }
+    for button in edges {
+        if button == 9 {
+            if active {
+                resume(app)
+            } else {
+                open(app, Screen::Root)
+            };
+            break;
+        }
+        if !active {
+            continue;
+        }
+        if button == 1 {
+            back(app);
+            break;
+        }
+        if button == 0 {
+            let r = rows(app);
+            let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+            activate(app, r[i].action.clone());
+        } else if app.pause.as_ref().unwrap().edit.is_some() {
+            move_focus(app, if button == 12 || button == 14 { -1 } else { 1 });
+        } else {
+            match button {
+                12 => move_focus(app, -1),
+                13 => move_focus(app, 1),
+                14 => adjust(app, -1.0),
+                15 => adjust(app, 1.0),
+                _ => {}
+            }
+        }
+    }
+    publish(app);
+    active || app.pause.is_some()
+}
+fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
+    let (_, h) = app.renderer.size();
+    let scale = (h as f32 / 800.0).clamp(0.65, 1.5);
+    let top = 104.0 * scale;
+    let height = 36.0 * scale;
+    let mut capacity = ((h as f32 - top - 120.0 * scale) / height).max(1.0) as usize;
+    let r = rows(app);
+    let f = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+    if app.pause.as_ref().unwrap().edit.is_some() {
+        capacity = r.len();
+    }
+    let start = f.saturating_sub(capacity - 1);
+    (scale, top, height, capacity, start)
+}
+fn row_bounds(app: &App, i: usize, start: usize, top: f32, height: f32) -> (f32, f32, f32) {
+    let s = (app.renderer.size().1 as f32 / 800.0).clamp(0.65, 1.5);
+    let w = app.renderer.size().0 as f32;
+    if app.pause.as_ref().unwrap().edit.is_some() && i >= 3 {
+        let cell = (w - 80.0 * s) / 10.0;
+        (
+            40.0 * s + ((i - 3) % 10) as f32 * cell,
+            top + (2 + (i - 3) / 10) as f32 * height,
+            cell,
+        )
+    } else if app.pause.as_ref().unwrap().edit.is_some() && i > 0 {
+        let cell = (w - 80.0 * s) / 2.0;
+        (40.0 * s + (i - 1) as f32 * cell, top + height, cell)
+    } else {
+        (40.0 * s, top + (i - start) as f32 * height, w - 80.0 * s)
+    }
+}
+pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
+    if app.pause.is_none() {
+        if x < 210.0 && y < 55.0 {
+            open(app, Screen::Root);
+            return true;
+        }
+        return false;
+    }
+    if app.pause.as_ref().unwrap().busy {
+        return true;
+    }
+    let (scale, top, height, capacity, start) = geometry(app);
+    if y < 55.0 * scale {
+        back(app);
+        return true;
+    }
+    let r = rows(app);
+    for (i, row) in r.iter().enumerate().skip(start).take(capacity) {
+        let (left, at, width) = row_bounds(app, i, start, top, height);
+        if x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale {
+            set_focus(app.pause.as_mut().unwrap(), i);
+            activate(app, row.action.clone());
+            break;
+        }
+    }
+    app.rested = None;
+    publish(app);
+    true
+}
+fn chart(frame: &mut Frame, d: &Draft) {
+    let Some(l) = &d.base.description.loading else {
+        return;
+    };
+    if l.envelopes.is_empty() {
+        return;
+    }
+    let b = sim::loading::balance(l, d.base.description.datum, &loads(d));
+    let balance_point = [b.mass, b.arm];
+    let points = l
+        .envelopes
+        .iter()
+        .flat_map(|e| e.forward.iter().chain(&e.aft))
+        .chain(std::iter::once(&balance_point));
+    let (mut mass0, mut mass1, mut arm0, mut arm1) = (l.empty.mass, b.mass, b.arm, b.arm);
+    for p in points {
+        mass0 = mass0.min(p[0]);
+        mass1 = mass1.max(p[0]);
+        arm0 = arm0.min(p[1]);
+        arm1 = arm1.max(p[1]);
+    }
+    let (dm, da) = (
+        (mass1 - mass0).max(1.0) * 0.1,
+        (arm1 - arm0).max(0.01) * 0.1,
+    );
+    let (mass0, mass1, arm0, arm1) = (mass0 - dm, mass1 + dm, arm0 - da, arm1 + da);
+    let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
+    let (left, top, width, height) = (w * 0.57, h * 0.28, w * 0.36, h * 0.34);
+    let point = |mass: f64, arm: f64| {
+        [
+            left + ((arm - arm0) / (arm1 - arm0)) as f32 * width,
+            top + height - ((mass - mass0) / (mass1 - mass0)) as f32 * height,
+        ]
+    };
+    frame.text(left, top - 26.0, 10.0, "CENTRE OF GRAVITY ENVELOPE", DIM);
+    frame.line([left, top], [left, top + height], 1.0, DIM);
+    frame.line([left, top + height], [left + width, top + height], 1.0, DIM);
+    for (i, e) in l.envelopes.iter().enumerate() {
+        let mut outline: Vec<[f32; 2]> =
+            e.forward.iter().rev().map(|p| point(p[0], p[1])).collect();
+        outline.push(point(mass0, e.forward[0][1]));
+        outline.push(point(mass0, e.aft[0][1]));
+        outline.extend(e.aft.iter().map(|p| point(p[0], p[1])));
+        if let Some(first) = outline.first().copied() {
+            outline.push(first);
+        }
+        let color = if i % 2 == 0 {
+            DIM
+        } else {
+            [0.45, 0.7, 0.67, 1.0]
+        };
+        for p in outline.windows(2) {
+            frame.line(p[0], p[1], 1.5, color);
+        }
+    }
+    let at = point(b.mass, b.arm);
+    frame.rect(at[0] - 3.0, at[1] - 3.0, 6.0, 6.0, GOLD);
+    frame.text(
+        left,
+        top + height + 18.0,
+        9.0,
+        &format!(
+            "{:.1} - {:.1} {} aft of datum",
+            arm0 / l.units.arm_m,
+            arm1 / l.units.arm_m,
+            l.units.arm
+        ),
+        DIM,
+    );
+    frame.text(
+        left,
+        top + height + 38.0,
+        9.0,
+        &format!(
+            "{:.0} - {:.0} {}",
+            mass0 / l.units.mass_kg,
+            mass1 / l.units.mass_kg,
+            l.units.mass
+        ),
+        DIM,
+    );
+}
+pub(crate) fn draw(app: &App) -> Frame {
+    let size = app.renderer.size();
+    let (w, h) = (size.0 as f32, size.1 as f32);
+    let s = (h / 800.0).clamp(0.65, 1.5);
+    let mut frame = Frame::new(size, app.pause.is_some());
+    if let Some(p) = &app.pause {
+        frame.rect(0.0, 0.0, w, h, [0.015, 0.025, 0.04, 0.80]);
+        frame.text(
+            28.0 * s,
+            24.0 * s,
+            10.0 * s,
+            &format!("FLIGHT / {}", p.screen.title()),
+            DIM,
+        );
+        frame.text(
+            56.0 * s,
+            65.0 * s,
+            17.0 * s,
+            if p.edit.is_some() {
+                "Edit value"
+            } else {
+                p.screen.title()
+            },
+            INK,
+        );
+        let chart_shown = p.screen == Screen::Loading && p.edit.is_none() && w > 700.0;
+        let row_width = if chart_shown { w * 0.5 } else { w - 80.0 * s };
+        let r = rows(app);
+        let f = focus(p).min(r.len() - 1);
+        let (_, top, height, capacity, start) = geometry(app);
+        for (j, row) in r.iter().enumerate().skip(start).take(capacity) {
+            let (left, y, cell_width) = row_bounds(app, j, start, top, height);
+            let cell_width = if p.edit.is_some() {
+                cell_width
+            } else {
+                row_width
+            };
+            if j == f {
+                frame.rect(
+                    left,
+                    y - 9.0 * s,
+                    cell_width,
+                    height - 2.0 * s,
+                    [0.4, 0.56, 0.68, 0.20],
+                );
+                frame.rect(left, y - 9.0 * s, 2.0 * s, height - 2.0 * s, GOLD);
+            }
+            let chars = ((cell_width - 16.0 * s) / (6.0 * 12.0 * s / 7.0)).floor() as usize;
+            frame.text(
+                left + 16.0 * s,
+                y,
+                12.0 * s,
+                &row.label.chars().take(chars).collect::<String>(),
+                if j == f { INK } else { DIM },
+            );
+        }
+        if chart_shown {
+            chart(&mut frame, &p.draft);
+        }
+        if r.len() > capacity {
+            frame.text(
+                w - 145.0 * s,
+                67.0 * s,
+                10.0 * s,
+                &format!("{} / {}", f + 1, r.len()),
+                DIM,
+            );
+        }
+        frame.text(56.0 * s, h - 86.0 * s, 10.0 * s, &p.note, GOLD);
+        frame.text(
+            56.0 * s,
+            h - 59.0 * s,
+            10.0 * s,
+            if p.edit.is_some() {
+                "Type / A: append selected character   Enter: done   B / Esc: cancel"
+            } else {
+                "D-pad: move / adjust   A / Enter: select   B / Esc: back   Start / P: resume"
+            },
+            DIM,
+        );
+        frame.text(
+            56.0 * s,
+            h - 34.0 * s,
+            9.0 * s,
+            "Changes stay staged across screens. Resume applies them together.",
+            DIM,
+        );
+    } else {
+        frame.text(24.0 * s, 22.0 * s, 10.0 * s, "FLIGHT / ESC TO PAUSE", DIM);
+        frame.text(
+            w - 90.0 * s,
+            22.0 * s,
+            11.0 * s,
+            &format!("{} FPS", app.hud.text("fps")),
+            INK,
+        );
+        // Keep the established strip order, labels, units and optional entries.
+        let strip = [
+            ("ias", "IAS KT"),
+            ("gs", "GS KT"),
+            ("alt", "ALT FT"),
+            ("hdg", "HDG"),
+            ("vs", "VS FPM"),
+            ("g", "G"),
+            ("vis", "VIS M"),
+            ("ceiling", "CEILING FT"),
+            ("thr", "THR %"),
+            ("rpm", "RPM"),
+            ("trim", "TRIM"),
+            ("aileron_trim", "AIL TRIM"),
+            ("rudder_trim", "RUD TRIM"),
+            ("flaps", "FLAPS"),
+            ("gear", "GEAR"),
+            ("airbrake", "AIRBRAKE"),
+        ];
+        let visible = strip
+            .iter()
+            .filter(|(id, _)| !app.hud.text(id).is_empty())
+            .collect::<Vec<_>>();
+        let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
+        let left = (w - cell * visible.len() as f32) / 2.0;
+        frame.rect(
+            left - 12.0 * s,
+            h - 86.0 * s,
+            cell * visible.len() as f32 + 24.0 * s,
+            62.0 * s,
+            [0.02, 0.04, 0.07, 0.62],
+        );
+        for (i, (id, label)) in visible.iter().enumerate() {
+            let text = app.hud.text(id);
+            let x = left + cell * (i as f32 + 0.5);
+            let value_size = (17.0 * s).min(cell / 5.0);
+            let label_size = (8.0 * s).min(cell / 9.0);
+            frame.text(
+                x - text.chars().count() as f32 * value_size * 3.0 / 7.0,
+                h - 73.0 * s,
+                value_size,
+                text,
+                INK,
+            );
+            frame.text(
+                x - label.len() as f32 * label_size * 3.0 / 7.0,
+                h - 44.0 * s,
+                label_size,
+                label,
+                DIM,
+            );
+        }
+        let warning = app.hud.text("warning");
+        if !warning.is_empty() {
+            frame.text(
+                (w - warning.chars().count() as f32 * 12.0 * s) / 2.0,
+                h * 0.18,
+                14.0 * s,
+                warning,
+                GOLD,
+            );
+        }
+        frame.text(
+            24.0 * s,
+            h - 117.0 * s,
+            10.0 * s,
+            app.hud.text("brake"),
+            GOLD,
+        );
+        // Build-supplied mandatory attribution remains visible on both platforms.
+        let notice = app
+            .credits
+            .sources
+            .iter()
+            .filter_map(|c| c.attribution.as_deref())
+            .collect::<Vec<_>>()
+            .join(" / ");
+        frame.text(20.0 * s, h - 14.0 * s, 8.0 * s, &notice, DIM);
+        for (i, id) in ["status", "setup", "pad-raw"].iter().enumerate() {
+            for (j, line) in app.hud.text(id).lines().take(8).enumerate() {
+                frame.text(
+                    24.0 * s,
+                    55.0 * s + (i * 8 + j) as f32 * 12.0 * s,
+                    9.0 * s,
+                    line,
+                    DIM,
+                );
+            }
+        }
+    }
+    frame
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn watch_pointer(shared: &crate::Shared) {
+    use wasm_bindgen::JsValue;
+    let window = shared.borrow().window.clone();
+    crate::listen(&window, "pointerdown", {
+        let shared = shared.clone();
+        move |event: web_sys::Event| {
+            let get = |key: &str| {
+                js_sys::Reflect::get(event.as_ref(), &JsValue::from_str(key))
+                    .ok()
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or(0.0) as f32
+            };
+            let (x, y) = (get("clientX"), get("clientY"));
+            let app = &mut *shared.borrow_mut();
+            let cw = app
+                .window
+                .inner_width()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0) as f32;
+            let ch = app
+                .window
+                .inner_height()
+                .ok()
+                .and_then(|v| v.as_f64())
+                .unwrap_or(1.0) as f32;
+            let (w, h) = app.renderer.size();
+            if pointer(app, x * w as f32 / cw, y * h as f32 / ch) {
+                event.prevent_default();
+            }
+        }
+    });
+    let _ = window;
+}
+
+/// A platform-neutral inspection surface for end-to-end tests and hosts.
+pub(crate) fn publish(app: &App) {
+    let state=app.pause.as_ref().map(|p|serde_json::json!({"screen":p.screen.title(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>()}));
+    platform::set_body(
+        &app.window,
+        "data-pause",
+        state.as_ref().map(|s| s.to_string()).as_deref(),
+    );
+    platform::set_body(
+        &app.window,
+        "data-weather",
+        serde_json::to_string(&app.flight.weather).ok().as_deref(),
+    );
+}

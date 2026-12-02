@@ -1,0 +1,140 @@
+//! Drive the real GPU pause UI through keyboard, gamepad and canvas clicks.
+mod page;
+use browser::Chrome;
+use serde_json::Value;
+use std::io;
+use std::time::Duration;
+fn open() -> io::Result<(gallery::Server, Chrome)> {
+    let server = gallery::serve(std::path::Path::new(&std::env::var("SERVER").unwrap()), &[])?;
+    let mut c = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
+    c.answer_within(Duration::from_secs(60))?;
+    c.open(&format!(
+        "http://localhost:{}/?{}&{}&still&wind=0,0&pixels=320x200",
+        server.port,
+        page::DAY,
+        page::SCALE
+    ))?;
+    eprintln!("waiting for initial frame");
+    c.wait_for("document.body?.dataset.settled === 'true' || document.querySelector('#status')?.textContent.includes('panicked')",Duration::from_secs(120))?;
+    eprintln!("loaded: {:?}",c.evaluate("({settled:document.body.dataset.settled,status:document.querySelector('#status')?.textContent})")?);
+    Ok((server, c))
+}
+fn state(c: &mut Chrome) -> io::Result<Value> {
+    c.evaluate("JSON.parse(document.body.dataset.pause ?? 'null')")
+}
+fn choose(c: &mut Chrome, label: &str) -> io::Result<()> {
+    eprintln!("choose {label}");
+    let s = state(c)?;
+    let rows = s["rows"].as_array().expect("pause rows");
+    let target = rows
+        .iter()
+        .position(|r| r.as_str().unwrap_or("").starts_with(label))
+        .unwrap_or_else(|| panic!("{label} absent: {s}"));
+    let focus = s["focus"].as_u64().unwrap() as usize;
+    for _ in focus..target {
+        page::press(c, "ArrowDown")?;
+    }
+    for _ in target..focus {
+        page::press(c, "ArrowUp")?;
+    }
+    page::press(c, "Enter")?;
+    c.evaluate(
+        "new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
+    )?;
+    Ok(())
+}
+#[test]
+fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()> {
+    let (_server, mut c) = open()?;
+    eprintln!("starting staging test");
+    let before = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
+    page::press(&mut c, "Escape")?;
+    c.wait_for(
+        "document.body.dataset.menu === 'Paused'",
+        Duration::from_secs(45),
+    )?;
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(
+            std::path::Path::new(&dir).join("pause.png"),
+            c.screenshot()?,
+        )?;
+    }
+    choose(&mut c, "Weather")?;
+    page::press(&mut c, "ArrowDown")?;
+    page::press(&mut c, "ArrowRight")?;
+    c.wait_for(
+        "JSON.parse(document.body.dataset.pause).fields['wind-speed'] === '1'",
+        Duration::from_secs(45),
+    )?;
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Time of day")?;
+    choose(&mut c, "noon")?;
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Weight & balance")?;
+    page::press(&mut c, "ArrowRight")?;
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Credits")?;
+    page::press(&mut c, "ArrowDown")?;
+    page::press(&mut c, "Escape")?;
+    assert_eq!(
+        c.evaluate("JSON.parse(document.body.dataset.weather)")?,
+        before
+    );
+    let frozen = page::flight(&mut c)?["utc"].clone();
+    c.evaluate("new Promise(done=>setTimeout(()=>done(true),300))")?;
+    assert_eq!(page::flight(&mut c)?["utc"], frozen);
+    choose(&mut c, "Weather")?;
+    assert_eq!(state(&mut c)?["fields"]["wind-speed"], "1");
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Resume")?;
+    c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
+    let after = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
+    assert_ne!(after, before);
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Weather")?;
+    page::press(&mut c, "ArrowRight")?;
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Discard")?;
+    assert_eq!(
+        c.evaluate("JSON.parse(document.body.dataset.weather)")?,
+        after
+    );
+    choose(&mut c, "Resume")?;
+    c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
+    assert_eq!(
+        c.evaluate("JSON.parse(document.body.dataset.weather)")?,
+        after
+    );
+    assert_eq!(c.evaluate("!!document.getElementById('menu')")?, false);
+    Ok(())
+}
+#[test]
+fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
+    let (_server, mut c) = open()?;
+    c.evaluate("window.pad={id:'test',index:0,mapping:'standard',timestamp:1,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))}; navigator.getGamepads=()=>[pad]; true")?;
+    let button = |c: &mut Chrome, i: usize, on: bool| {
+        c.evaluate(&format!("pad.buttons[{i}]={{value:{},pressed:{on}}}; pad.timestamp++; new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",if on {1}else{0})).map(|_|())
+    };
+    button(&mut c, 9, true)?;
+    c.wait_for(
+        "document.body.dataset.menu === 'Paused'",
+        Duration::from_secs(45),
+    )?;
+    button(&mut c, 9, true)?;
+    assert_eq!(page::menu(&mut c)?, "Paused");
+    button(&mut c, 9, false)?;
+    button(&mut c, 13, true)?;
+    button(&mut c, 13, false)?;
+    assert_eq!(state(&mut c)?["focus"], 1);
+    button(&mut c, 0, true)?;
+    button(&mut c, 0, false)?;
+    assert_eq!(page::menu(&mut c)?, "Aircraft");
+    button(&mut c, 1, true)?;
+    button(&mut c, 1, false)?;
+    assert_eq!(page::menu(&mut c)?, "Paused");
+    assert_eq!(state(&mut c)?["focus"], 1);
+    // Upper-left breadcrumb is also the pointer/touch Back target.
+    c.click(20.0, 20.0)?;
+    c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
+    Ok(())
+}

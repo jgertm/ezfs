@@ -1,4 +1,4 @@
-//! The instrument readouts, as text in DOM elements over the canvas.
+//! Instrument values shared by the GPU HUD and nonvisual host diagnostics.
 
 use std::collections::HashMap;
 
@@ -143,7 +143,7 @@ pub fn smooth(shown: Option<f64>, measured: f64) -> f64 {
     shown.map_or(measured, |shown| shown + GPU_SMOOTHING * (measured - shown))
 }
 
-/// Writes readouts to the page, touching only elements whose text changed.
+/// Stores readouts for the GPU UI, updating nonvisual probes when changed.
 /// A native program's are kept as its page's texts (`platform`).
 pub struct Hud {
     #[cfg(target_arch = "wasm32")]
@@ -210,6 +210,8 @@ impl Hud {
         }
         self.shown.insert(id.into(), html.into());
     }
+
+    pub(crate) fn text(&self, id: &str) -> &str { self.shown.get(id).map_or("", String::as_str) }
 
     pub fn show(&mut self, readouts: &[(&'static str, String)]) {
         for (id, text) in readouts {

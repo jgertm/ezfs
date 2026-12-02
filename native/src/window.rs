@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 use app::native::{Options, Sim};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{Key, NamedKey, PhysicalKey};
+use winit::keyboard::{Key, PhysicalKey};
+#[cfg(test)]
+use winit::keyboard::NamedKey;
 use winit::window::{Fullscreen, Window, WindowId};
 
 use crate::bench::{self, Bench, Step};
@@ -35,6 +37,7 @@ struct Program {
     failed: Option<String>,
     /// When the title last changed.
     titled: Instant,
+    cursor: (f32, f32),
 }
 
 /// A key's code as the page's `KeyboardEvent.code` has it, and its
@@ -116,11 +119,10 @@ impl ApplicationHandler for Program {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => sim.resize(size.width.max(1), size.height.max(1)),
             WindowEvent::Focused(false) => sim.keys_lost(),
+            WindowEvent::CursorMoved { position, .. } => self.cursor = (position.x as f32, position.y as f32),
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => { sim.pointer(self.cursor.0, self.cursor.1); },
+            WindowEvent::Touch(touch) if touch.phase == winit::event::TouchPhase::Started => { sim.pointer(touch.location.x as f32, touch.location.y as f32); },
             WindowEvent::KeyboardInput { event, .. } => {
-                // Escape stops the program: it has no menus to close.
-                if event.logical_key == Key::Named(NamedKey::Escape) && event.state == ElementState::Pressed {
-                    return event_loop.exit();
-                }
                 let Some((code, key)) = codes(&event.physical_key, &event.logical_key) else { return };
                 match event.state {
                     ElementState::Pressed => sim.key_down(&code, &key, event.repeat),
@@ -176,7 +178,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now() }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0) }
 }
 
 /// Flies from the page's address's `query`.

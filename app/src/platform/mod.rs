@@ -6,9 +6,9 @@
 //! the page is (`data-settled`, `data-stats`): a native program keeps
 //! them in a map and reads them itself.
 //!
-//! Only the browser has the menus, the credits, the resumed flight,
-//! hot reload, telemetry and sound (`native/` stands in for those
-//! modules with ones that do nothing).
+//! Menus and the HUD use shared Rust state and GPU drawing. Browser-only
+//! services include persisted flights, hot reload, telemetry and sound
+//! (`native/` provides the native implementations or stand-ins).
 
 #[cfg(target_arch = "wasm32")]
 mod web;

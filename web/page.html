@@ -23,20 +23,6 @@
   body.bare .panel, body.bare #warning { display: none !important; }
   body:not(.loading) #loading { display: none; }
 
-  #instruments { bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 22px; }
-  .readout { text-align: center; min-width: 52px; }
-  .readout b { display: block; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .readout span { font-size: 10px; letter-spacing: 0.08em; color: #9db0c2; }
-
-  #warning { position: fixed; top: 18%; left: 0; right: 0; text-align: center;
-             font-size: 26px; font-weight: 700; letter-spacing: 0.1em; color: #ffb02e;
-             text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); pointer-events: none; }
-  #flags { top: 16px; right: 16px; text-align: right; }
-  #brake { color: #ffb02e; font-weight: 700; }
-  #pad:empty, #telemetry:empty { display: none; }
-  /* With ?telemetry, the page says so in a word: app/src/beacon.rs. */
-  #telemetry { color: #ffd28a; }
-
   #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
              width: 240px; text-align: center; letter-spacing: 0.08em; color: #9db0c2; }
   #loading-track { height: 4px; margin-top: 10px; border-radius: 2px; overflow: hidden;
@@ -49,115 +35,26 @@
     #loading.busy #loading-bar { width: 100%; animation: none; opacity: 0.5; }
   }
 
-  #help { top: 16px; left: 16px; }
-  #help-hint { top: 16px; left: 16px; padding: 4px 10px; color: #9db0c2; }
-  #help:not(.hidden) ~ #help-hint { display: none; }
-
-  /* The menus: a dialog over the middle of the picture, in the HUD's
-     colours, a little more opaque so that the form reads over a bright
-     sky. */
-  #menu { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(440px, calc(100vw - 32px));
-          max-height: calc(100vh - 32px); overflow: auto; padding: 14px 18px; background: rgba(8, 16, 26, 0.86);
-          box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); box-sizing: border-box; }
-  #menu h2 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
-  #menu h2 span { margin-left: 10px; font-weight: 400; text-transform: none; letter-spacing: 0; color: #9db0c2; }
-  #menu table.form { border-collapse: collapse; width: 100%; }
-  #menu td { padding: 2px 8px 2px 0; }
-  #menu td.dim { white-space: nowrap; }
-  #menu td.num { text-align: right; padding-right: 14px; }
-  #menu input { width: 100%; box-sizing: border-box; font: inherit; color: #e8eef4; background: rgba(157, 176, 194, 0.12);
-                border: 1px solid rgba(157, 176, 194, 0.3); border-radius: 4px; padding: 2px 6px; text-align: right;
-                color-scheme: dark; }
-  #menu input[type=date], #menu input[type=time] { text-align: left; }
-  #menu input:focus { outline: none; border-color: #e8eef4; }
-  #menu table.form td:nth-child(2) { width: 120px; }
-  #menu button { font: inherit; color: #e8eef4; background: rgba(157, 176, 194, 0.16); border: 1px solid rgba(157, 176, 194, 0.3);
-                 border-radius: 4px; padding: 3px 12px; cursor: pointer; }
-  #menu button:hover { background: rgba(157, 176, 194, 0.3); }
-  #menu button.primary { background: #e8eef4; color: #0b1622; border-color: #e8eef4; font-weight: 700; }
-  #menu .presets { display: flex; gap: 6px; padding-bottom: 6px; }
-  #menu .presets button { flex: 1; padding: 2px 4px; }
-  #menu .buttons { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
-  #menu .hint { margin-left: auto; font-size: 11px; color: #9db0c2; }
-  #menu .dim { color: #9db0c2; font-size: 11px; }
-  #menu p { margin: 8px 0 0; }
-  #menu-summary { margin-top: 10px; }
-  #menu .total { font-size: 15px; font-weight: 600; margin-bottom: 2px; }
-  #menu .ok { color: #8fd694; }
-  #menu .bad { color: #ffb02e; }
-  #menu svg.chart { display: block; width: 100%; margin-top: 8px; }
-  #menu .envelope { fill: rgba(143, 214, 148, 0.12); stroke: #8fd694; stroke-width: 1.2; }
-  #menu .envelope.e1 { fill: none; stroke: #9db0c2; stroke-dasharray: 4 3; }
-  #menu .chart text { font-size: 10px; fill: #9db0c2; font-family: inherit; }
-  #menu .point { stroke: #0b1622; stroke-width: 1.5; }
-  #menu .point.ok { fill: #8fd694; }
-  #menu .point.bad { fill: #ffb02e; }
-  #menu .cards { display: flex; flex-direction: column; gap: 8px; }
-  #menu button.aircraft { display: grid; grid-template-columns: 120px 1fr; grid-template-rows: auto 1fr auto; column-gap: 12px;
-                          text-align: left; padding: 8px; }
-  #menu button.aircraft img { grid-row: 1 / 3; width: 120px; height: 72px; object-fit: contain; background: rgba(232, 238, 244, 0.9);
-                              border-radius: 3px; }
-  #menu button.aircraft > b { font-size: 14px; }
-  /* The aircraft's speeds, under its picture and name, across the card. */
-  #menu table.speeds { grid-column: 1 / 3; border-collapse: collapse; width: 100%; margin-top: 8px;
-                       border-top: 1px solid rgba(157, 176, 194, 0.25); font-variant-numeric: tabular-nums;
-                       table-layout: fixed; }
-  #menu table.speeds td { padding: 3px 8px 0 0; white-space: nowrap; }
-  /* The same columns on every card, so that the cards read as one table. */
-  #menu table.speeds td.sym { width: 80px; color: #9db0c2; }
-  #menu table.speeds td:nth-child(2) { width: 100px; }
-  #menu table.speeds td.speed { text-align: right; padding-right: 0; }
-  #menu table.speeds td.speed b { font-weight: 600; }
-  /* Where a speed comes from, when not the maker's book: menus.rs. */
-  #menu .mark { font-size: 10px; letter-spacing: 0.04em; color: #ffd28a; border: 1px solid rgba(255, 210, 138, 0.45);
-                border-radius: 3px; padding: 0 3px; margin-left: 2px; }
-  #menu button.aircraft.current { border-color: #8fd694; }
-  /* The airport menu: its code, and the ends of the runways found. */
-  #menu input.code { text-align: left; text-transform: uppercase; }
-  #menu .runways { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  #menu button.runway.current { border-color: #8fd694; }
-  #help table { border-collapse: collapse; }
-  #help td { padding: 1px 0; }
-  #help td:not(:last-child) { color: #9db0c2; padding-right: 14px; }
-  #status { bottom: 16px; left: 16px; margin: 0; max-width: 46vw; max-height: 40vh; overflow: auto;
-            white-space: pre-wrap; font: inherit; color: #ffd28a; }
-  #status:empty { display: none; }
-  /* Whose work this is made from: the control that opens the Credits
-     menu and, beside it at all times, the credits a licence wants seen
-     without anyone looking for them: OpenStreetMap's (app/src/credits.rs). */
-  #credits { bottom: 4px; right: 8px; padding: 2px 8px; font-size: 11px; color: #c8d2dc; display: flex; gap: 8px; align-items: baseline; }
-  #credits a, #menu a { color: inherit; }
-  #credits button { font: inherit; color: #e8eef4; background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
-  #menu ul { list-style: none; margin: 8px 0 0; padding: 0; }
-  #menu ul.credits li { margin-top: 10px; }
-  #menu ul.credits .dim { overflow-wrap: anywhere; }
-  #menu .credit { color: #e8eef4; }
-  #menu details { margin-top: 12px; }
-  #menu summary { cursor: pointer; }
-  #menu ul.crates li { display: flex; justify-content: space-between; gap: 12px; }
-  /* Why the simulator could not start: the only thing on the page. */
-  #status.fatal { top: 50%; bottom: auto; left: 50%; transform: translate(-50%, -50%); max-width: 36em;
-                  padding: 14px 20px; white-space: pre-wrap; font-size: 15px; line-height: 1.4; }
-  /* The gamepad setup's question, and with ?pad the gamepads as the
-     browser reports them. */
-  #setup { top: 42%; left: 50%; transform: translateX(-50%); margin: 0; padding: 14px 20px;
-           max-width: 80vw; white-space: pre-wrap; font: inherit; font-size: 15px; text-align: center; }
-  #pad-raw { bottom: 96px; right: 16px; margin: 0; max-width: 46vw; max-height: 60vh; overflow: auto;
-             white-space: pre-wrap; font: inherit; }
-  #setup:empty, #pad-raw:empty { display: none; }
+  /* GPU UI owns flight instruments and pause screens. The linked notice
+     remains available to keyboard and assistive technology. */
+  #credits-notices { position: fixed; left: 12px; bottom: 0; opacity: 0; font-size: 10px; }
+  #credits-notices:focus-within { opacity: 1; background: #0b1622; }
+  #status { display: none; }
+  #status.fatal { display: block; visibility: visible; }
+  body.loading #status { display: block; }
+  canvas { touch-action: none; }
 </style>
 </head>
 <body class="loading">
 <canvas id="view"></canvas>
-
-<div id="warning"></div>
 
 <div id="loading">
   <div id="loading-stage">Downloading</div>
   <div id="loading-track"><div id="loading-bar"></div></div>
 </div>
 
-<div id="flags" class="panel">
+<!-- Nonvisual instrument probes remain for host diagnostics and automation. -->
+<div hidden aria-hidden="true"><div id="flags" class="panel">
   <div id="brake"></div>
   <div><span id="camera"></span> view</div>
   <div id="pad"></div>
@@ -196,14 +93,9 @@
 </div>
 <div id="help-hint" class="panel">? for keys</div>
 
-<!-- The open menu, written by the app: app/src/menus.rs. -->
-<div id="menu" class="panel hidden" role="dialog" aria-modal="true"></div>
-
+</div>
 <pre id="status" class="panel"></pre>
-<!-- The notices are written by the app from the build's credits. -->
-<div id="credits" class="panel"><span id="credits-notices"></span><button id="credits-open" type="button">Credits</button></div>
-<pre id="setup" class="panel"></pre>
-<pre id="pad-raw" class="panel"></pre>
+<div id="credits-notices"></div>
 
 <script type="module">
   // The build this page is, and the build the server serves now. A page
