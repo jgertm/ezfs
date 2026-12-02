@@ -84,7 +84,14 @@ fn dial(
     value: f32,
     label: &str,
 ) {
-    for i in 0..=steps {
+    let first = if label == "KNOTS" { 4 } else { 0 };
+    for i in first * 5..steps * 5 {
+        if i % 5 != 0 {
+            radial(f, x, y, start + i as f32 * sweep / (steps * 5) as f32,
+                45., 48., 0.65, WHITE);
+        }
+    }
+    for i in first..=steps {
         let k = i as f32 / steps as f32;
         let a = start + k * sweep;
         radial(f, x, y, a, 43., 48., 2., WHITE);
@@ -94,7 +101,35 @@ fn dial(
         }
     }
     Face::Dial.centered(f, x, y + 16., 7., label, WHITE);
-    radial(f, x, y, start + sweep * value / max, -5., 39., 3., WHITE);
+    pointer(f, x, y, start + sweep * value / max, 39.);
+}
+
+// Concentric machined lips, a recessed face and four flush panel screws.
+// Rings use a fixed segment count rather than additional filled discs.
+fn instrument_mount(f: &mut Frame, x: f32, y: f32) {
+    for (r, width, color) in [
+        (51., 3., [0.006, 0.008, 0.009, 1.]),
+        (49.5, 1.5, [0.20, 0.21, 0.21, 1.]),
+        (48., 2., [0.055, 0.060, 0.063, 1.]),
+    ] {
+        for n in 0..64 {
+            f.line(polar(x, y, r, n as f32 * 5.625),
+                polar(x, y, r, (n + 1) as f32 * 5.625), width, color);
+        }
+    }
+    for dx in [-40., 40.] {
+        for dy in [-40., 40.] {
+            let (sx, sy) = (x + dx, y + dy);
+            f.line([sx - 1.5, sy], [sx + 1.5, sy], 3., [0.25, 0.26, 0.26, 1.]);
+            f.line([sx - 1., sy - 0.7], [sx + 1., sy + 0.7], 0.6, FACE);
+        }
+    }
+}
+
+fn pointer(f: &mut Frame, x: f32, y: f32, angle: f32, length: f32) {
+    radial(f, x, y, angle, -7., length * 0.72, 2.7, WHITE);
+    radial(f, x, y, angle, length * 0.72, length, 1.2, WHITE);
+    f.line([x - 2., y], [x + 2., y], 4., [0.31, 0.32, 0.31, 1.]);
 }
 
 fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
@@ -107,19 +142,19 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         f,
         60.,
         60.,
-        -145.,
-        290.,
+        -25.,
+        350.,
         200.,
         20,
         (t.ias * 1.943844).clamp(0., 200.) as f32,
-        "KIAS",
+        "KNOTS",
     );
     // 172S POH figure 2-1. Offset the flap range inside the normal arc.
-    let speed_angle = |k: f32| -145. + 290. * k / 200.;
+    let speed_angle = |k: f32| -25. + 350. * k / 200.;
     for (low, high, r, color) in [
-        (40, 85, 45., WHITE),
-        (48, 129, 50., [0.16, 0.72, 0.34, 1.]),
-        (129, 163, 50., GOLD),
+        (40, 85, 42., WHITE),
+        (48, 129, 45., [0.16, 0.72, 0.34, 1.]),
+        (129, 163, 45., GOLD),
     ] {
         for k in low..high {
             f.line(
@@ -135,12 +170,17 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         60.,
         60.,
         speed_angle(163.),
-        43.,
-        52.,
+        42.,
+        47.,
         3.,
         [0.95, 0.16, 0.12, 1.],
     );
     attitude(f, 168., 60., 46., t);
+    // Stationary bank reference and the mechanical adjustment housing.
+    f.line([168., 20.], [165., 25.], 1., WHITE);
+    f.line([165., 25.], [171., 25.], 1., WHITE);
+    f.line([171., 25.], [168., 20.], 1., WHITE);
+    f.rect(161., 93., 14., 9., FACE);
     let feet = (t.altitude * 3.28084) as f32;
     dial(
         f,
@@ -154,7 +194,8 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         "ALT FT",
     );
     radial(f, 276., 60., feet * 0.036, 0., 25., 5., WHITE);
-    Face::Dial.centered(f, 276., 88., 7., &format!("{feet:.0}"), GOLD);
+    f.rect(262., 84., 28., 9., [0.065, 0.07, 0.07, 1.]);
+    Face::Dial.centered(f, 276., 85., 6., &format!("{feet:.0}"), WHITE);
 
     let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
     let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
@@ -163,8 +204,14 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     }
     radial(f, 60., 158., 90. + bank, -30., 30., 4., WHITE);
     radial(f, 60., 158., bank, 0., 10., 3., WHITE);
+    radial(f, 60., 158., 90. + bank, -6., 6., 6., WHITE);
     Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
-    f.rect(36., 190., 48., 8., WHITE);
+    Face::Dial.centered(f, 60., 138., 5., "TURN", WHITE);
+    f.line([36., 190.], [84., 190.], 1., WHITE);
+    f.line([36., 198.], [84., 198.], 1., WHITE);
+    for x in [54., 66.] {
+        f.line([x, 190.], [x, 198.], 1., WHITE);
+    }
     disc(
         f,
         60. + (t.beta as f32 * 100.).clamp(-20., 20.),
@@ -176,43 +223,45 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     );
 
     let heading = t.heading.to_degrees() as f32;
+    for n in 0..72 {
+        if n % 2 != 0 {
+            radial(f, 168., 168., n as f32 * 5. - heading, 44., 47., 0.7, WHITE);
+        }
+    }
     for n in 0..36 {
         let a = n as f32 * 10. - heading;
         radial(f, 168., 168., a, 42., 47., 2., WHITE);
         if n % 3 == 0 {
             let [x, y] = polar(168., 168., 32., a);
-            Face::Dial.centered(f, x, y - 3., 8., &format!("{n:02}"), WHITE);
+            Face::Dial.centered(f, x, y - 3., 8., &match n { 0 => "N".into(), 9 => "E".into(), 18 => "S".into(), 27 => "W".into(), _ => format!("{n}") }, WHITE);
         }
     }
     radial(f, 168., 168., 0., 39., 49., 4., GOLD);
-    Face::Dial.centered(
-        f,
-        168.,
-        164.,
-        9.,
-        &format!("{:03}", heading.round() as i32 % 360),
-        GOLD,
-    );
+    // Fixed miniature aircraft over the rotating compass card.
+    f.line([168., 155.], [168., 184.], 2., WHITE);
+    f.line([151., 168.], [185., 168.], 2., WHITE);
+    f.line([161., 180.], [175., 180.], 2., WHITE);
     let vsi = (t.vertical_speed * 196.8504 / 1000.) as f32;
-    for n in -4..=4 {
+    for n in -4_i32..=4 {
         let a = -90. + n as f32 * 40.;
         radial(f, 276., 168., a, 42., 47., 2., WHITE);
-        if n % 2 == 0 {
-            let [x, y] = polar(276., 168., 32., a);
-            Face::Dial.centered(f, x, y - 3., 8., &format!("{}", n / 2), WHITE);
+        let [x, y] = polar(276., 168., 32., a);
+        Face::Dial.centered(f, x, y - 3., 7., &format!("{}", n.abs() * 5), WHITE);
+    }
+    Face::Dial.centered(f, 276., 180., 5., "100 FT MIN", WHITE);
+    Face::Dial.centered(f, 255., 154., 5., "UP", WHITE);
+    Face::Dial.centered(f, 255., 179., 5., "DN", WHITE);
+    for n in -20..=20 {
+        if n % 5 != 0 {
+            radial(f, 276., 168., -90. + n as f32 * 8., 44., 47., 0.7, WHITE);
         }
     }
-    Face::Dial.centered(f, 276., 180., 7., "1000 FPM", WHITE);
-    radial(
-        f,
-        276.,
-        168.,
-        -90. + vsi.clamp(-2., 2.) * 80.,
-        -5.,
-        39.,
-        3.,
-        WHITE,
-    );
+    pointer(f, 276., 168., -90. + vsi.clamp(-2., 2.) * 80., 39.);
+    for y in [60., 168.] {
+        for x in [60., 168., 276.] {
+            instrument_mount(f, x, y);
+        }
+    }
 }
 
 fn pfd(f: &mut Frame, t: &Telemetry) {
