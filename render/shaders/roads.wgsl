@@ -403,7 +403,9 @@ fn road_land_light(q: vec2f, longest: f32, spacing: f32, street: f32, distance: 
     if road_table[ROAD_GLOW_WORD] != 0u {
         let level = clamp(log2(longest / (4.0 * spacing)), 0.0, 6.0);
         let glow = mix(road_glow_level(q, u32(floor(level))), road_glow_level(q, min(u32(floor(level)) + 1u, 6u)), fract(level));
-        points += glow.x;
+        // These are the street lights of road classes too fine for this
+        // tile. Match the attenuation of the explicitly drawn roads.
+        points += 0.5 * glow.x;
         let drawn = select(0.0, buildings_near(distance), road_table[ROAD_BUILDINGS_WORD] != 0u);
         land = max(glow.y - drawn * glow.z, 0.0);
     }
