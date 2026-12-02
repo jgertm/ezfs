@@ -7,6 +7,8 @@ use sim::Telemetry;
 const CYAN: Color = [0.20, 0.83, 0.78, 1.];
 
 fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
+    let major = if label == "FT" { 4 } else { 5 };
+    let divisor = if label == "FT" { 100. } else { 1. };
     for n in 0..=20 {
         let a = -140. + n as f32 * 14.;
         radial(
@@ -14,19 +16,19 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
             x,
             y,
             a,
-            if n % 2 == 0 { 24. } else { 27. },
-            29.,
+            if n % major == 0 { 19. } else { 22. },
+            24.,
             0.9,
             WHITE,
         );
-        if n % 4 == 0 {
-            let [tx, ty] = polar(x, y, 19., a);
+        if n % major == 0 {
+            let [tx, ty] = polar(x, y, 15., a);
             Face::Display.centered(
                 f,
                 tx,
                 ty - 2.3,
                 4.6,
-                &format!("{:.0}", maximum * n as f32 / 20.),
+                &format!("{:.0}", maximum * n as f32 / (20. * divisor)),
                 WHITE,
             );
         }
@@ -37,7 +39,7 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
         y,
         -140. + 280. * value.clamp(0., maximum) / maximum,
         6.,
-        26.,
+        21.,
         1.2,
         WHITE,
     );
@@ -103,12 +105,12 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
             }
         }
     }
-    scale(f, 42., 85., (t.ias * 1.943844) as f32, 400., "KIAS");
+    scale(f, 37., 85., (t.ias * 1.943844) as f32, 400., "KIAS");
     // Altimeter pointer repeats each thousand feet; the window remains MSL feet.
     let feet = (t.altitude * 3.28084) as f32;
-    scale(f, 184., 76., feet.rem_euclid(1000.), 1000., "FT");
-    f.rect(164., 71., 40., 12., FACE);
-    Face::Display.centered(f, 184., 73., 7.5, &format!("{feet:.0}"), WHITE);
+    scale(f, 189., 76., feet.rem_euclid(1000.), 1000., "FT");
+    f.rect(169., 71., 40., 12., FACE);
+    Face::Display.centered(f, 189., 73., 7.5, &format!("{feet:.0}"), WHITE);
     let climb = (t.vertical_speed * 196.8504) as f32;
     Face::Display.centered(f, 184., 139., 5., "VS FPM", CYAN);
     Face::Display.centered(f, 184., 151., 7., &format!("{climb:+.0}"), WHITE);
