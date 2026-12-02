@@ -163,6 +163,16 @@ impl Sim {
         self.window.texts.borrow().get(id).cloned()
     }
 
+    /// Exposure that will be used to draw the next frame, EV at ISO 100.
+    pub fn exposure_ev100(&self) -> f32 {
+        self.app.borrow().exposure.ev100
+    }
+
+    /// Whether the requested held exposure has taken effect.
+    pub fn exposure_held(&self) -> bool {
+        self.app.borrow().exposure_held
+    }
+
     /// A key pressed, by its `KeyboardEvent.code` and `.key`: as the
     /// page takes it, including the shared pause UI.
     pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {

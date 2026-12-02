@@ -402,6 +402,30 @@ pub fn finish(sim: &Sim, runs: Vec<perf::Run>, windowed: bool, out: &Path) -> Re
     Ok(())
 }
 
+/// Draws live frames, reading the actual output after each one. Readback
+/// waits for the GPU and affects cadence; the timestamps show that cadence.
+pub fn trace(cli: &Cli, root: &Path, query: &str, frames: u32) -> Result<(), String> {
+    let size = cli.size.unwrap_or((1280, 720));
+    let options = options(root, size, render::NativeTarget::Offscreen, wgpu::PresentMode::Fifo)?;
+    let query = if query.starts_with('?') { query.to_string() } else { format!("?{query}") };
+    let mut sim = Sim::start(options, &format!("{query}&pixels={}x{}", size.0, size.1))?;
+    let info = sim.renderer().adapter_info().clone();
+    eprintln!("flightsim: trace {:?}; {} {}; query {query}", info.backend, info.name, info.driver);
+    println!("frame,elapsed_ms,ev100,mean_srgb_luma,black_fraction,settled,held,exposure_reading");
+    let start = Instant::now();
+    for frame in 0..frames {
+        let ev = sim.exposure_ev100();
+        sim.fly();
+        let (_, _, pixels) = sim.renderer().read_picture().ok_or("no picture to read")?;
+        let n = pixels.len() as f64 / 4.0;
+        let mean = pixels.chunks_exact(4).map(|p| 0.0722 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.2126 * p[2] as f64).sum::<f64>() / (255.0 * n);
+        let black = pixels.chunks_exact(4).filter(|p| p[0] <= 1 && p[1] <= 1 && p[2] <= 1).count() as f64 / n;
+        let reading = sim.body("data-exposure").unwrap_or_default();
+        println!("{frame},{:.3},{ev:.6},{mean:.6},{black:.6},{},{},{}", start.elapsed().as_secs_f64() * 1000.0, sim.body("data-settled").is_some(), sim.exposure_held(), reading);
+    }
+    Ok(())
+}
+
 /// Draws until the picture is complete and settled, and writes it as a
 /// PNG.
 fn settle_and_write(sim: &mut Sim, timeout: u64, out: &Path) -> Result<(), String> {

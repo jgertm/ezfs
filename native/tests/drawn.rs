@@ -194,3 +194,15 @@ fn the_bench_reports() {
         assert!(run.result.pass_gpu_ms.as_ref().is_some_and(|p| !p.is_empty()));
     }
 }
+
+/// Live, stationary night traces: the CSV is kept with the test log.
+#[test]
+fn live_night_trace() {
+    for (name, extra) in [("baseline", ""), ("held", "&hold-exposure"), ("lights-off", "&lights=off")] {
+        let query = format!("?paused&bare&camera=chase&aircraft=pc21&lat=37.7974&lon=-122.3609&agl=225&heading=285&date=2026-06-15&time=07:00&scale=off{extra}");
+        let csv = run(&["--headless", "--query", &query, "--size", "640x360", "--trace-frames", "120"]);
+        let rows: Vec<_> = csv.lines().collect();
+        assert_eq!(rows.len(), 121, "{name}: {csv}");
+        println!("{name}:\n{csv}");
+    }
+}

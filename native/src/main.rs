@@ -91,6 +91,10 @@ pub struct Cli {
     #[arg(long)]
     pictures: Option<PathBuf>,
 
+    /// With --headless, trace this many live frames to CSV on stdout
+    #[arg(long)]
+    trace_frames: Option<u32>,
+
     /// How long a scene may take to be complete and settled, s
     #[arg(long, default_value_t = 600)]
     timeout: u64,
@@ -196,6 +200,12 @@ fn run(cli: Cli) -> Result<(), String> {
         (None, Some(query)) => query.clone(),
         (None, None) => "?".into(),
     };
+    if let Some(frames) = cli.trace_frames {
+        if !cli.headless || cli.picture.is_some() || frames == 0 {
+            return Err("--trace-frames needs --headless, a positive count, and no --picture".into());
+        }
+        return bench::trace(&cli, &root, &query, frames);
+    }
     match (cli.headless, &cli.picture) {
         (true, Some(out)) => bench::picture(&cli, &root, &query, out),
         (true, None) => Err("--headless draws a --picture or runs a --bench".into()),

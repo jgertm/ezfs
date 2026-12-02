@@ -86,3 +86,28 @@ The default destination is ~/Games/flightsim-native. Use --directory to
 choose another directory, --jobs to change the four parallel connections,
 or --dry-run to preview changes. The target reads the unpacked native build
 and compares file contents, including files from an initial tar install.
+
+Live night diagnostic
+---------------------
+
+In Desktop Mode, from the unpacked directory, run each command below.
+They draw the same stationary night view on the Deck's Vulkan driver and
+write one CSV row per live frame. Keep the terminal's stderr as well: it
+identifies the GPU and driver. Run each separately from a fresh start.
+
+    query='?paused&bare&camera=chase&aircraft=pc21&lat=37.7974&lon=-122.3609&agl=225&heading=285&date=2026-06-15&time=07:00&scale=off'
+    ./flightsim-native --headless --query "$query" --size 640x360 --trace-frames 300 > baseline.csv 2> baseline.log
+    ./flightsim-native --headless --query "$query&hold-exposure" --size 640x360 --trace-frames 300 > held.csv 2> held.log
+    ./flightsim-native --headless --query "$query&lights=off" --size 640x360 --trace-frames 300 > lights-off.csv 2> lights-off.log
+
+The last condition disables all aircraft lights, including strobes. The
+held exposure takes effect only after the scene and meter have settled;
+the held column shows when that happens.
+Rows begin at startup, including streaming; elapsed_ms is wall time and
+EV is the exposure used to draw that frame. mean_srgb_luma is the mean
+of the output's encoded RGB luma, not physical luminance; black_fraction
+counts pixels with all three channels at most 1/255. The meter reading
+is asynchronous and may be from an earlier frame. Reading the output
+waits for the GPU after every frame and changes the frame cadence. This
+is an offscreen diagnostic, so a display or compositor-specific blackout
+will not necessarily appear in it.
