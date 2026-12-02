@@ -254,6 +254,8 @@ genrule(
 filegroup(
     name = "site_without_terrain",
     srcs = [
+        "//render:font/DepartureMono-Regular.woff",
+        "//render:font/LICENSE",
         "bench.html",
         ":index",
         "//app",

@@ -116,3 +116,22 @@ fn capability_gates_and_pause_camera_boundaries() {
     }
     assert_eq!(f.controls.throttle, throttle);
 }
+
+#[test]
+fn left_click_sets_only_pitch_trim_and_view_resets_on_the_runway() {
+    let ac = aircraft("c172sp");
+    let f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    let (tracking, _) = input::gamepad::poll(&Tracking::default(), &[pad(&[], &[])], &Saved::new());
+    let command = |button| {
+        let (_, commands) = input::gamepad::poll(&tracking, &[pad(&[button], &[])], &Saved::new());
+        assert_eq!(commands.len(), 1);
+        commands[0]
+    };
+    let trimmed = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, command(10));
+    assert_ne!(trimmed.controls.trim, f.controls.trim);
+    assert_eq!(trimmed.state, f.state);
+    assert_eq!(trimmed.controls.throttle, f.controls.throttle);
+    let reset = flight::apply(&ac, &Earth::SMOOTH, &site(), &trimmed, command(8));
+    assert!(reset.parking_brake);
+    assert_eq!(flight::apply(&ac, &Earth::SMOOTH, &site(), &reset, command(10)).controls.trim, reset.controls.trim);
+}

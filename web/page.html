@@ -10,8 +10,10 @@
 <title>flightsim</title>
 <link rel="icon" href="data:,">
 <style>
+  @font-face { font-family: "Departure Mono"; src: url("/render/font/DepartureMono-Regular.woff") format("woff"); font-display: swap; }
+  button, input, select, textarea, pre, code { font-family: inherit; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; }
-  body { font: 13px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: #e8eef4; }
+  body { font: 13px/1.4 "Departure Mono", monospace; color: #e8eef4; }
   canvas { display: block; width: 100%; height: 100%; }
   .panel { position: fixed; background: rgba(8, 16, 26, 0.62); border-radius: 6px; padding: 8px 12px; }
   .hidden { display: none; }

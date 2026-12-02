@@ -7,6 +7,7 @@ load("//gallery:renderer.bzl", "browser_test")
 rust_library(
     name = "render",
     srcs = glob(["src/**/*.rs"]),
+    compile_data = ["font/glyphs.bin"],
     crate_features = ["naga"],
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -28,6 +29,7 @@ rust_library(
 rust_library(
     name = "render_lean",
     srcs = glob(["src/**/*.rs"]),
+    compile_data = ["font/glyphs.bin"],
     crate_name = "render",
     edition = "2024",
     visibility = [
@@ -173,3 +175,5 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])

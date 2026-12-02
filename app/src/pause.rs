@@ -53,6 +53,7 @@ pub(crate) struct State {
     edit: Option<(String, String, usize)>,
     pub(crate) busy: bool,
     note: String,
+    help_page: usize,
     previews: HashMap<usize, Option<(u32, u32)>>,
 }
 #[derive(Clone)]
@@ -60,6 +61,7 @@ enum Action {
     Screen(Screen),
     Resume,
     Setup,
+    HelpPage(usize),
     Url(String),
     Sound,
     Discard,
@@ -166,6 +168,7 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             edit: None,
             busy: false,
             note: String::new(),
+            help_page: 0,
             previews: HashMap::new(),
         });
     } else if let Some(p) = &mut app.pause {
@@ -174,8 +177,12 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             p.edit = None;
         }
     }
-    if screen == Screen::Restart {
-        app.pause.as_mut().unwrap().focus.entry(screen).or_insert(1);
+    let options = rows(app);
+    let p = app.pause.as_mut().unwrap();
+    if !options.get(focus(p)).is_some_and(|r| !matches!(r.action, Action::None)) {
+        if let Some(first) = options.iter().position(|r| !matches!(r.action, Action::None)) {
+            set_focus(p, first);
+        }
     }
     app.keys.clear();
     app.rested = None;
@@ -546,11 +553,13 @@ fn rows(app: &App) -> Vec<Row> {
                     row("Set up gamepad", Action::Setup),
                     row("Toggle sound", Action::Sound),
                 ];
-                r.extend(
-                    input::help(app.pads.pad.is_some())
-                        .iter()
-                        .map(|r| row(r.join("   "), Action::None)),
-                );
+                let bindings = input::help(app.pads.pad.is_some());
+                let pages = bindings.chunks(5).collect::<Vec<_>>();
+                let page = p.help_page % pages.len();
+                r.push(row(format!("Bindings {}/{}  /  Next page", page + 1, pages.len()),
+                           Action::HelpPage((page + 1) % pages.len())));
+                r.extend(pages[page].iter().map(|r| row(r.join("   "), Action::None)));
+                r.push(row("Previous bindings page", Action::HelpPage((page + pages.len() - 1) % pages.len())));
                 if !app.setup_note.is_empty() {
                     r.push(row(app.setup_note, Action::None));
                 }
@@ -653,6 +662,7 @@ fn activate(app: &mut App, action: Action) {
     match action {
         Action::Screen(s) => open(app, s),
         Action::Setup => crate::set_up_pad(app),
+        Action::HelpPage(n) => app.pause.as_mut().unwrap().help_page = n,
         Action::Url(url) => {
             if let Err(e) = platform::open_url(&app.window, &url) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
@@ -960,10 +970,15 @@ fn set_focus(p: &mut State, i: usize) {
     }
 }
 fn move_focus(app: &mut App, delta: isize) {
-    let n = rows(app).len();
+    let options = rows(app);
     let p = app.pause.as_mut().unwrap();
-    let i = (focus(p) as isize + delta).rem_euclid(n as isize) as usize;
-    set_focus(p, i);
+    for step in 1..=options.len() {
+        let i = (focus(p) as isize + step as isize * delta).rem_euclid(options.len() as isize) as usize;
+        if !matches!(options[i].action, Action::None) {
+            set_focus(p, i);
+            break;
+        }
+    }
 }
 fn edit_move(app: &mut App, delta: isize, vertical: bool) {
     let n = rows(app).len();
@@ -1178,7 +1193,7 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     let r = rows(app);
     for (i, row) in r.iter().enumerate().skip(start).take(capacity) {
         let (left, at, width) = row_bounds(app, i, start, top, height);
-        if x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale {
+        if !matches!(row.action, Action::None) && x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale {
             set_focus(app.pause.as_mut().unwrap(), i);
             activate(app, row.action.clone());
             break;
@@ -1322,7 +1337,7 @@ pub(crate) fn draw(app: &App) -> Frame {
                 );
                 frame.rect(left, y - 9.0 * s, 2.0 * s, height - 2.0 * s, GOLD);
             }
-            let chars = ((cell_width - 16.0 * s) / (6.0 * 12.0 * s / 7.0)).floor() as usize;
+            let chars = ((cell_width - 16.0 * s) / (7.0 * 12.0 * s / 8.0)).floor() as usize;
             frame.text(
                 left + 16.0 * s,
                 y,
@@ -1435,14 +1450,14 @@ pub(crate) fn draw(app: &App) -> Frame {
             let value_size = (17.0 * s).min(cell / 5.0);
             let label_size = (8.0 * s).min(cell / 9.0);
             frame.text(
-                x - text.chars().count() as f32 * value_size * 3.0 / 7.0,
+                x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
                 h - 73.0 * s,
                 value_size,
                 text,
                 INK,
             );
             frame.text(
-                x - label.len() as f32 * label_size * 3.0 / 7.0,
+                x - label.len() as f32 * label_size * 7.0 / 16.0,
                 h - 44.0 * s,
                 label_size,
                 label,

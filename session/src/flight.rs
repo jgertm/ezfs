@@ -178,6 +178,13 @@ pub fn apply(
     match command {
         Command::ToggleActions => Flight { actions: if flight.actions.is_some() { None } else { Some(Default::default()) }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
+        Command::LevelTrim => {
+            let mut next = *flight;
+            if let Some(trim) = crate::level_trim::tab(ac, earth, &flight.state, flight.controls) {
+                next.controls.trim = trim;
+            }
+            next
+        }
         Command::StartOnRunway => Flight {
             camera: flight.camera,
             look: flight.look,

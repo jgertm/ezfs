@@ -103,8 +103,10 @@ fn assert_at_the_start(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let height=pixels.len()/width;
     let scale=(height as f64/800.0).clamp(0.65,1.5);
     let (x,y)=((24.0*scale+0.7*scale) as usize,(height as f64-117.0*scale+0.7*scale) as usize);
-    let pixel=pixels[y*width+x];
-    assert!(pixel[0]>240 && (160..210).contains(&pixel[1]) && (60..110).contains(&pixel[2]),"{when}: GPU brake glyph missing at {x},{y}: {pixel:?}");
+    let lit = (y..y + (12.0*scale) as usize).any(|row|
+        pixels[row*width+x..row*width+x+(8.0*scale) as usize].iter()
+            .any(|p| p[0]>240 && (160..210).contains(&p[1]) && (60..110).contains(&p[2])));
+    assert!(lit, "{when}: GPU brake glyph missing at {x},{y}");
     assert_eq!(brakes, "BRAKES", "{when}: the brakes are not shown");
     Ok(())
 }

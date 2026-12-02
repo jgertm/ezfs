@@ -215,12 +215,12 @@ pub fn pause_action(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<
         .position(|a| a["kind"] == kind && a["value"] == value)
         .ok_or_else(|| io::Error::other(format!("no {kind} {value} in {state}")))?;
     let focus = state["focus"].as_u64().unwrap() as usize;
-    for _ in focus..target {
-        press(chrome, "ArrowDown")?;
+    let key = if target >= focus { "ArrowDown" } else { "ArrowUp" };
+    for _ in 0..=actions.len() {
+        if pause(chrome)?["focus"].as_u64() == Some(target as u64) { break; }
+        press(chrome, key)?;
     }
-    for _ in target..focus {
-        press(chrome, "ArrowUp")?;
-    }
+    assert_eq!(pause(chrome)?["focus"].as_u64(), Some(target as u64));
     press(chrome, "Enter")
 }
 

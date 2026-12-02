@@ -54,20 +54,21 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | brakes, while held | Space | bottom face button |
 | camera | C | top face button |
 | pause | P | start |
-| start afresh on runway | pause menu | pause menu |
+| start afresh on runway | pause menu | View (Select) |
+| trim for level flight at current airspeed | | L3 |
 | start on final | pause menu | pause menu |
 | gear up, down | U | Aircraft Actions |
 | airbrake out, in | V | Aircraft Actions |
-| fuel off, on | K | |
-| position and anticollision lights off, on | N | |
-| landing and taxi lights off, on | H | |
-| weight and balance | B | |
-| weather and time of day | O | |
-| choose the aircraft | L | |
-| choose the airport | I | |
-| sound off, on | J | |
+| fuel off, on | K | X / Aircraft Actions |
+| position and anticollision lights off, on | N | X / Aircraft Actions |
+| landing and taxi lights off, on | H | X / Aircraft Actions |
+| weight and balance | B | Start / Weight & balance |
+| weather and time of day | O | Start / Weather or Time |
+| choose the aircraft | L | Start / Aircraft |
+| choose the airport | I | Start / Airport |
+| sound off, on | J | Start / Controls / Toggle sound |
 | show, hide the keys | ? | pause menu |
-| set up a gamepad | M | |
+| set up a gamepad | M | Start / Controls / Set up gamepad |
 
 | persistent camera pan / orbit | | right stick |
 | recenter current camera | | R3 |

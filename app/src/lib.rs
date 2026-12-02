@@ -594,7 +594,20 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     // A setup under way watches its pad, and ends when the pad has
     // answered every step or is unplugged.
-    if let Some(setup) = app.setup.take() {
+    // View is also calibrated, so reserve only chords, not the View press.
+    let setup_shortcut = app.setup.as_ref().and_then(|setup| {
+        let mapped = |pads: &[input::Pad]| pads.iter().find(|p| p.id == setup.id && p.index == setup.index)
+            .and_then(|p| input::gamepad::standardise(p, &app.saved).map(|(p, _)| p));
+        let now = mapped(&raw)?;
+        let before = mapped(&app.raw_pads)?;
+        if !input::throttle::down(Some(&now), 8) { return None; }
+        [(0, "Enter"), (1, "Escape"), (2, "Backspace")].into_iter().find_map(|(b, key)| {
+            (input::throttle::down(Some(&now), b) && !input::throttle::down(Some(&before), b)).then_some(key)
+        })
+    });
+    if let Some(key) = setup_shortcut {
+        during_setup(app, key);
+    } else if let Some(setup) = app.setup.take() {
         if let Some(pad) = raw.iter().find(|pad| pad.index == setup.index && pad.id == setup.id) {
             let setup = input::setup::advance(setup, pad);
             if setup.done() {
@@ -607,7 +620,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
     }
     // Meanwhile no pad flies: its sticks are being stirred for the setup.
-    let flying: &[input::Pad] = if app.setup.is_some() { &[] } else { &raw };
+    let flying: &[input::Pad] = if app.setup.is_some() || setup_shortcut.is_some() { &[] } else { &raw };
     let (pads, commands) = input::gamepad::poll(&app.pads, flying, &app.saved);
     app.pads = pads;
     let pause_input = pause::pads(app);

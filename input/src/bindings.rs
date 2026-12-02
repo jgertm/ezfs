@@ -21,6 +21,7 @@
 /// One-shot actions, triggered when a key or button goes down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
+    LevelTrim,
     StartOnRunway,
     StartInAir,
     ToggleCamera,
@@ -193,7 +194,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["Period"], &["Comma"]),
         keys_label: ", .",
         pad: None,
-        pad_label: "",
+        pad_label: "X / Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::FlapsUp),
@@ -217,7 +218,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["Space"], &[]),
         keys_label: "Space",
         pad: Some(PadInput::Button(0)),
-        pad_label: "bottom button",
+        pad_label: "A",
     },
     Binding {
         action: Action::Do(Command::ToggleCamera),
@@ -225,7 +226,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyC"], &[]),
         keys_label: "C",
         pad: Some(PadInput::Button(3)),
-        pad_label: "top button",
+        pad_label: "Y",
     },
     Binding {
         action: Action::Do(Command::ToggleActions),
@@ -246,12 +247,20 @@ pub const BINDINGS: &[Binding] = &[
         pad_label: "start",
     },
     Binding {
+        action: Action::Do(Command::LevelTrim),
+        what: "trim for level flight",
+        keys: keys(&[], &[]),
+        keys_label: "",
+        pad: Some(PadInput::Button(10)),
+        pad_label: "L3",
+    },
+    Binding {
         action: Action::Do(Command::StartOnRunway),
         what: "start afresh on runway",
         keys: keys(&[], &[]),
         keys_label: "pause menu",
-        pad: None,
-        pad_label: "pause menu",
+        pad: Some(PadInput::Button(8)),
+        pad_label: "View (Select)",
     },
     Binding {
         action: Action::Do(Command::StartInAir),
@@ -283,7 +292,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyK"], &[]),
         keys_label: "K",
         pad: None,
-        pad_label: "",
+        pad_label: "X / Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::ToggleExteriorLights),
@@ -291,7 +300,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyN"], &[]),
         keys_label: "N",
         pad: None,
-        pad_label: "",
+        pad_label: "X / Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::ToggleLandingLights),
@@ -299,7 +308,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyH"], &[]),
         keys_label: "H",
         pad: None,
-        pad_label: "",
+        pad_label: "X / Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::Menu(Menu::Loading)),
@@ -307,7 +316,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyB"], &[]),
         keys_label: "B",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Weight & balance",
     },
     Binding {
         action: Action::Do(Command::Menu(Menu::Weather)),
@@ -315,7 +324,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyO"], &[]),
         keys_label: "O",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Weather or Time",
     },
     Binding {
         action: Action::Do(Command::Menu(Menu::Aircraft)),
@@ -323,7 +332,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyL"], &[]),
         keys_label: "L",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Aircraft",
     },
     Binding {
         action: Action::Do(Command::Menu(Menu::Airport)),
@@ -331,7 +340,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyI"], &[]),
         keys_label: "I",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Airport",
     },
     Binding {
         action: Action::Do(Command::ToggleHelp),
@@ -347,7 +356,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyJ"], &[]),
         keys_label: "J",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Controls / Toggle sound",
     },
     Binding {
         action: Action::Do(Command::SetUpPad),
@@ -355,7 +364,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyM"], &[]),
         keys_label: "M",
         pad: None,
-        pad_label: "",
+        pad_label: "Start / Controls / Set up gamepad",
     },
 ];
 
@@ -379,6 +388,7 @@ mod tests {
     fn help_has_a_gamepad_column_only_with_a_pad() {
         let without = help(false);
         let with = help(true);
+        assert!(BINDINGS.iter().all(|b| !b.pad_label.is_empty()), "every action needs a Deck button or menu route");
         assert_eq!(without.len(), BINDINGS.len());
         assert!(without.iter().all(|row| row.len() == 2));
         assert!(with.iter().all(|row| row.len() == 3));

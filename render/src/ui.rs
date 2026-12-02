@@ -120,91 +120,36 @@ impl Frame {
         }
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
-        let pixel = size / 7.0;
+        // At 11 ppem Departure Mono has an eight-pixel cap and seven-pixel advance.
+        let pixel = size / 8.0;
         let mut at = x;
         for c in text.chars() {
-            let rows = glyph(c.to_ascii_uppercase());
-            for (j, row) in rows.into_iter().enumerate() {
-                for i in 0..5 {
-                    if row & (1 << (4 - i)) != 0 {
-                        self.rect(
-                            at + i as f32 * pixel,
-                            y + j as f32 * pixel,
-                            pixel,
-                            pixel,
-                            color,
-                        );
-                    }
+            for (y_offset, bytes) in glyph(c).chunks_exact(2).enumerate() {
+                let mut row = u16::from_le_bytes([bytes[0], bytes[1]]);
+                while row != 0 {
+                    let start = row.trailing_zeros();
+                    let length = (row >> start).trailing_ones();
+                    self.rect(at + start as f32 * pixel, y + (y_offset as f32 - 3.0) * pixel,
+                              length as f32 * pixel, pixel, color);
+                    row &= !(((1u32 << length) - 1) << start) as u16;
                 }
             }
-            at += 6.0 * pixel;
+            at += 7.0 * pixel;
         }
     }
 }
-// Original compact 5 x 7 lettering. No platform font or rasterizer dependency.
-fn glyph(c: char) -> [u8; 7] {
-    match c {
-        'A' => [14, 17, 17, 31, 17, 17, 17],
-        'B' => [30, 17, 17, 30, 17, 17, 30],
-        'C' => [14, 17, 16, 16, 16, 17, 14],
-        'D' => [30, 17, 17, 17, 17, 17, 30],
-        'E' => [31, 16, 16, 30, 16, 16, 31],
-        'F' => [31, 16, 16, 30, 16, 16, 16],
-        'G' => [14, 17, 16, 23, 17, 17, 15],
-        'H' => [17, 17, 17, 31, 17, 17, 17],
-        'I' => [14, 4, 4, 4, 4, 4, 14],
-        'J' => [7, 2, 2, 2, 2, 18, 12],
-        'K' => [17, 18, 20, 24, 20, 18, 17],
-        'L' => [16, 16, 16, 16, 16, 16, 31],
-        'M' => [17, 27, 21, 21, 17, 17, 17],
-        'N' => [17, 25, 25, 21, 19, 19, 17],
-        'O' => [14, 17, 17, 17, 17, 17, 14],
-        'P' => [30, 17, 17, 30, 16, 16, 16],
-        'Q' => [14, 17, 17, 17, 21, 18, 13],
-        'R' => [30, 17, 17, 30, 20, 18, 17],
-        'S' => [15, 16, 16, 14, 1, 1, 30],
-        'T' => [31, 4, 4, 4, 4, 4, 4],
-        'U' => [17, 17, 17, 17, 17, 17, 14],
-        'V' => [17, 17, 17, 17, 17, 10, 4],
-        'W' => [17, 17, 17, 21, 21, 27, 17],
-        'X' => [17, 17, 10, 4, 10, 17, 17],
-        'Y' => [17, 17, 10, 4, 4, 4, 4],
-        'Z' => [31, 1, 2, 4, 8, 16, 31],
-        '0' => [14, 17, 19, 21, 25, 17, 14],
-        '1' => [4, 12, 4, 4, 4, 4, 14],
-        '2' => [14, 17, 1, 2, 4, 8, 31],
-        '3' => [30, 1, 1, 14, 1, 1, 30],
-        '4' => [2, 6, 10, 18, 31, 2, 2],
-        '5' => [31, 16, 16, 30, 1, 1, 30],
-        '6' => [14, 16, 16, 30, 17, 17, 14],
-        '7' => [31, 1, 2, 4, 8, 8, 8],
-        '8' => [14, 17, 17, 14, 17, 17, 14],
-        '9' => [14, 17, 17, 15, 1, 1, 14],
-        '.' => [0, 0, 0, 0, 0, 6, 6],
-        ',' => [0, 0, 0, 0, 6, 6, 4],
-        ':' => [0, 6, 6, 0, 6, 6, 0],
-        '-' => [0, 0, 0, 31, 0, 0, 0],
-        '+' => [0, 4, 4, 31, 4, 4, 0],
-        '/' => [1, 2, 2, 4, 8, 8, 16],
-        '%' => [25, 25, 2, 4, 8, 19, 19],
-        '(' => [2, 4, 8, 8, 8, 4, 2],
-        ')' => [8, 4, 2, 2, 2, 4, 8],
-        '&' => [12, 18, 20, 8, 21, 18, 13],
-        '?' => [14, 17, 1, 2, 4, 0, 4],
-        '=' => [0, 0, 31, 0, 31, 0, 0],
-        '>' => [16, 8, 4, 2, 4, 8, 16],
-        '<' => [1, 2, 4, 8, 4, 2, 1],
-        '\'' => [4, 4, 8, 0, 0, 0, 0],
-        '"' => [10, 10, 0, 0, 0, 0, 0],
-        '©' => [14, 17, 23, 21, 23, 17, 14],
-        '°' => [6, 9, 9, 6, 0, 0, 0],
-        '·' => [0, 0, 0, 4, 0, 0, 0],
-        '−' | '–' => [0, 0, 0, 31, 0, 0, 0],
-        '_' => [0, 0, 0, 0, 0, 0, 31],
-        ' ' => [0; 7],
-        _ => [31, 17, 1, 2, 4, 0, 4],
-    }
+
+fn glyph(c: char) -> &'static [u8] {
+    const FONT: &[u8] = include_bytes!("../font/glyphs.bin");
+    const RECORD: usize = 34;
+    let records = FONT.as_chunks::<RECORD>().0;
+    let lookup = |code| records.binary_search_by_key(&code, |r| {
+        u32::from_le_bytes(r[..4].try_into().unwrap())
+    });
+    let index = lookup(c as u32).unwrap_or_else(|_| lookup('?' as u32).unwrap());
+    &records[index][4..]
 }
+
 pub(crate) struct Overlay {
     pipeline: wgpu::RenderPipeline,
     image_pipeline: wgpu::RenderPipeline,

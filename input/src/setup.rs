@@ -431,7 +431,7 @@ pub fn panel(setup: &Setup, saved: bool) -> String {
         .unwrap_or_default();
     let forget = if saved { " · Backspace forgets the saved layout" } else { "" };
     format!(
-        "Setting up {} · {} of {}\n{}, and let go.\nfor: {}\n{clash}Enter skips this one · Esc cancels{forget}",
+        "Setting up {} · {} of {}\n{}, and let go.\nfor: {}\n{clash}View+A skips · View+B cancels · View+X forgets · Enter skips this one · Esc cancels{forget}",
         name(&setup.id),
         setup.found.len() + 1,
         setup.steps.len(),
@@ -553,7 +553,7 @@ mod tests {
         assert_eq!(layout.buttons[0], Some(Source::Button(1)));
         assert_eq!(layout.buttons[9], Some(Source::Button(11)));
         assert_eq!(layout.buttons[4], Some(Source::Button(6)));
-        assert_eq!(layout.buttons[10], None);
+        assert_eq!(layout.buttons[10], Some(Source::Button(12)));
         // Nothing is bound to home, so it is not asked for.
         assert_eq!(layout.buttons[16], None);
 
@@ -562,7 +562,7 @@ mod tests {
         assert_eq!(pad.axes, [0.25, 0.5, 0.0, 0.0]);
         assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.75));
         assert_eq!((pad.buttons[12], pad.buttons[13]), (1.0, 0.0));
-        assert_eq!((pad.buttons[0], pad.buttons[8], pad.buttons[9]), (1.0, 0.0, 0.0));
+        assert_eq!((pad.buttons[0], pad.buttons[8], pad.buttons[9]), (1.0, 1.0, 0.0));
         let rest = apply(&layout, &resting());
         assert!(rest.axes.iter().chain(&rest.buttons).all(|&value| value == 0.0), "{rest:?}");
     }
@@ -713,7 +713,7 @@ mod tests {
     fn the_panel_says_what_to_do() {
         let setup = begin(&resting());
         let text = panel(&setup, true);
-        assert!(text.starts_with("Setting up Odd Pad · 1 of 18\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
+        assert!(text.starts_with("Setting up Odd Pad · 1 of 20\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
         assert!(text.ends_with("Enter skips this one · Esc cancels · Backspace forgets the saved layout"));
         assert!(panel(&setup, false).ends_with("Esc cancels"));
         assert_eq!(panel(&walk_through(), false), "");

@@ -37,7 +37,15 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
     assert_eq!(menu(chrome)?, "");
     chrome.type_key("Slash", "?", true)?;
     assert_eq!(menu(chrome)?, "Controls / help");
-    let rows = page::pause(chrome)?["rows"].to_string();
+    let mut rows = String::new();
+    loop {
+        let state = page::pause(chrome)?;
+        let next = state["rows"].as_array().unwrap().iter().filter_map(|r| r.as_str())
+            .find(|r| r.contains("Next page")).unwrap();
+        if rows.contains(next) { break; }
+        rows.push_str(&state["rows"].to_string());
+        page::pause_action(chrome, "row", next)?;
+    }
     for label in [
         "weight and balance",
         "weather and time of day",

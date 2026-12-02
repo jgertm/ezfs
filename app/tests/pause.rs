@@ -31,12 +31,12 @@ fn choose(c: &mut Chrome, label: &str) -> io::Result<()> {
         .position(|r| r.as_str().unwrap_or("").starts_with(label))
         .unwrap_or_else(|| panic!("{label} absent: {s}"));
     let focus = s["focus"].as_u64().unwrap() as usize;
-    for _ in focus..target {
-        page::press(c, "ArrowDown")?;
+    let key = if target >= focus { "ArrowDown" } else { "ArrowUp" };
+    for _ in 0..=rows.len() {
+        if state(c)?["focus"].as_u64() == Some(target as u64) { break; }
+        page::press(c, key)?;
     }
-    for _ in target..focus {
-        page::press(c, "ArrowUp")?;
-    }
+    assert_eq!(state(c)?["focus"].as_u64(), Some(target as u64));
     page::press(c, "Enter")?;
     c.evaluate(
         "new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))",
@@ -137,6 +137,16 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     button(&mut c, 0, true)?;
     button(&mut c, 0, false)?;
     assert_eq!(page::menu(&mut c)?, "Aircraft");
+    let aircraft = state(&mut c)?;
+    let options: Vec<_> = aircraft["actions"].as_array().unwrap().iter().enumerate()
+        .filter(|(_, a)| a["kind"] == "aircraft").map(|(i, _)| i).collect();
+    assert!(options[1] > options[0] + 1, "aircraft have intervening speed rows");
+    button(&mut c, 13, true)?;
+    button(&mut c, 13, false)?;
+    assert_eq!(state(&mut c)?["focus"], options[1]);
+    button(&mut c, 12, true)?;
+    button(&mut c, 12, false)?;
+    assert_eq!(state(&mut c)?["focus"], options[0]);
     button(&mut c, 1, true)?;
     button(&mut c, 1, false)?;
     assert_eq!(page::menu(&mut c)?, "Paused");
