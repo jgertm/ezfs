@@ -50,6 +50,8 @@ rust_library(
         "//app:__pkg__",
         # Their tests start the server for a page to run a shader in.
         "//clouds:__pkg__",
+        # The Steam Deck bundle's test of its server.
+        "//deck:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
     ],

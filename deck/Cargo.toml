@@ -1,0 +1,20 @@
+[package]
+name = "deck"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "launcher"
+path = "src/launcher.rs"
+
+[[bin]]
+name = "pack"
+path = "src/pack.rs"
+
+[dependencies]
+clap = { workspace = true }
+goblin = { workspace = true }
+laps = { path = "../laps" }
+libc = { workspace = true }
+serde_json = { workspace = true }
+tar = { workspace = true }

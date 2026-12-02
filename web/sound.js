@@ -7,7 +7,10 @@
 //
 // A browser lets a page make sound only after a user gesture: the
 // context is made at the first key or click after the app has
-// configured the sound on, and resumed at any later one.
+// configured the sound on, and resumed at any later one. A pad's first
+// press counts too (`gamepadconnected`, which it fires): Chrome takes
+// a press it sees as a user activation, and the Steam Deck's launcher
+// lets the page make sound without one (deck/src/launcher.rs).
 
 export class Sound {
   constructor(build) {
@@ -29,7 +32,7 @@ export class Sound {
         this.start();
       }
     };
-    for (const type of ["keydown", "pointerdown"]) addEventListener(type, gesture, { capture: true });
+    for (const type of ["keydown", "pointerdown", "gamepadconnected"]) addEventListener(type, gesture, { capture: true });
   }
 
   configure(enabled) {

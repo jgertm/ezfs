@@ -1,0 +1,113 @@
+# The Steam Deck bundle: README, "Steam Deck".
+#
+#   bazelisk build //deck:bundle      # bazel-bin/deck/bundle.tar
+#
+# Everything here is manual: the bundle is the whole site, gigabytes,
+# and the page built with -c opt; nothing else is built from it.
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//deck:bundle.bzl", "deck_layout", "deck_tar")
+load("//gallery:renderer.bzl", "browser_test")
+
+rust_binary(
+    name = "launcher",
+    srcs = ["src/launcher.rs"],
+    edition = "2024",
+    deps = [
+        "@crates//:clap",
+        "@crates//:libc",
+    ],
+)
+
+rust_test(
+    name = "launcher_test",
+    size = "small",
+    crate = ":launcher",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "pack",
+    srcs = ["src/pack.rs"],
+    edition = "2024",
+    deps = [
+        "//laps",
+        "@crates//:clap",
+        "@crates//:goblin",
+        "@crates//:serde_json",
+        "@crates//:tar",
+    ],
+)
+
+deck_layout(
+    name = "layout",
+    chrome = ["@chrome//:full_files"],
+    launcher = ":launcher",
+    libs = ["@chrome//:full_libs"],
+    readme = "README.txt",
+    server = "//server:opt",
+    tags = ["manual"],
+)
+
+deck_tar(
+    name = "bundle",
+    layout = ":layout",
+    tags = ["manual"],
+)
+
+# The bundle's layout without Chrome or its libraries, for :served_test,
+# which draws with the gallery's headless Chrome.
+deck_layout(
+    name = "served_layout",
+    launcher = ":launcher",
+    readme = "README.txt",
+    server = "//server:opt",
+    tags = ["manual"],
+)
+
+rust_binary(
+    name = "fake_chrome",
+    testonly = True,
+    srcs = ["tests/fake_chrome.rs"],
+    edition = "2024",
+    deps = ["@crates//:serde_json"],
+)
+
+# The tar unpacked: every ELF file in it is for SteamOS, and its
+# launcher runs.
+rust_test(
+    name = "bundle_test",
+    size = "medium",
+    srcs = ["tests/bundle.rs"],
+    data = [
+        ":bundle",
+        ":fake_chrome",
+    ],
+    edition = "2024",
+    env = {
+        "BUNDLE": "$(rootpath :bundle)",
+        "FAKE_CHROME": "$(rootpath :fake_chrome)",
+    },
+    tags = ["manual"],
+    deps = [
+        "@crates//:goblin",
+        "@crates//:serde_json",
+        "@crates//:tar",
+    ],
+)
+
+# The bundle's server, started by its launcher out of the bundle's
+# layout, draws with WebGPU on the GPU worker, and a Deck flies it.
+browser_test(
+    name = "served_test",
+    srcs = ["tests/served.rs"],
+    data = [":served_layout"],
+    edition = "2024",
+    env = {"LAYOUT": "$(rootpath :served_layout)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

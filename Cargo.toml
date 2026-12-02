@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "sim", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
+members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "sim", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper"]
 
 [workspace.dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
@@ -17,6 +17,9 @@ console_error_panic_hook = "0.1"
 csv = "1"
 # Triangulates the paved areas of airports, holes and all (landmark/).
 earcutr = "0.4"
+# Reads ELF files: the Steam Deck bundle's libraries' sonames, and its
+# test's check of every program in it (deck/).
+goblin = { version = "0.10.6", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 # Pins Chrome to the CPUs it may use on the GPU worker (browser/).
 libc = "0.2"

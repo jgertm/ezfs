@@ -240,6 +240,65 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   or nothing. Throttle and trim take both, the brakes the harder of the
   two.
 
+## Steam Deck
+
+`bazelisk build //deck:bundle` makes `bazel-bin/deck/bundle.tar`, the
+simulator for a Steam Deck (or any x86-64 Linux with a GPU), whole: the
+user unpacks it anywhere and runs `flightsim-deck/flightsim`, from
+Desktop Mode or added to Steam as a non-Steam game. Nothing is
+downloaded or installed. Its `README.txt` (`deck/README.txt`) says how
+to start it, add it to Steam, and the controls; `--help` lists the
+launcher's switches.
+
+- **What is in it** (`deck/bundle.bzl`, the layout in
+  `deck/src/launcher.rs`): the launcher; `//server:opt` and its
+  runfiles, the page as shipped built with -c opt and all its data,
+  laid out as `bazel run` lays them out, so that the tars' compiled-in
+  paths hold; the full Chrome for Testing of the gallery's version,
+  158, `@chrome//:full` (the gallery's is the headless shell, which
+  has no window); and the shared libraries that Chrome links against,
+  from Debian bookworm (`third_party/chrome/full_libs.lock.json`,
+  `resolve.py --full`), each by its soname. 2.6 GB as a plain tar (the
+  site's data is compressed already): the terrain's tars 1.3 GB, the
+  buildings 350 MB, the roads 230 MB, Chrome 390 MB, the libraries
+  40 MB. Packing it takes about 17 s; it is `manual`, and kept out of
+  the disk cache.
+- **The launcher** starts the server on 127.0.0.1 on a port it picks,
+  waits for it to answer, starts Chrome full screen (`--kiosk`) on
+  `/?opt` as an app window, and stops the server when Chrome exits;
+  both die with it. Chrome keeps its sandbox. Its WebGPU switches,
+  `--enable-unsafe-webgpu --ignore-gpu-blocklist --use-angle=vulkan
+  --enable-features=Vulkan,VulkanFromANGLE --ozone-platform=x11`, and
+  why each, are `WEBGPU` in the launcher: Chrome has not shipped WebGPU
+  on Linux for AMD's GPUs, and its blocklist holds it back there.
+  Everything written goes under `$XDG_DATA_HOME/flightsim` or
+  `~/.local/share/flightsim`: Chrome's profile, `chrome.log`,
+  `server.log`, telemetry (`--telemetry`) and benchmarks.
+- **Libraries.** The bundle's libraries are a fallback: Chrome is given
+  (on `LD_LIBRARY_PATH`) only those the system has none of by the same
+  name. The Vulkan driver Chrome loads is the system's, and Mesa's
+  linked against Debian's older libdrm in the same process would not
+  load. glibc is the system's; the bundle needs no symbol newer than
+  `GLIBC_2.36`, and SteamOS 3.5 has 2.37.
+- **Controls.** Steam presents the Deck's controls to Chrome as a pad
+  in the standard layout, and every control of a flight is on it
+  (Controls, above): starting, flying, pausing, starting again, the
+  camera. The menus, the lights, fuel and sound are keys only.
+- **Tests**, both `manual`: `//deck:bundle_test` unpacks the tar into an
+  empty directory, checks every ELF file in it for SteamOS (the
+  interpreter, no Nix store path, no RPATH outside the bundle, every
+  library glibc's or bundled, glibc symbols no newer than 2.37), runs
+  the launcher with a stand-in for Chrome, and starts the bundle's
+  Chrome (`--check`); `//deck:served_test`, on the GPU worker, starts
+  the launcher's server out of the bundle's layout, draws the page with
+  WebGPU and flies it with a pad as Steam presents the Deck.
+- **Not tested** anywhere here: a real Deck. WebGPU on RADV in this
+  Chrome, its sandbox on SteamOS, Steam Input's mapping and the frame
+  rate are first seen on the Deck. On a black screen,
+  `./flightsim --telemetry` prints the adapter and what the page did,
+  and `./flightsim --windowed --open chrome://gpu` shows what Chrome
+  makes of the GPU.
+
 ## Testing in a browser
 
 The gallery is a set of scenes, each a place, a height, a heading and a
@@ -4834,8 +4893,11 @@ sends it the aircraft's 42 numbers when the aircraft changes and an
 instant's 21 each frame (`app/src/audio.rs`, through web/sound.js); the
 worklet works out the voices when new numbers arrive and renders each
 block of 128 samples. A browser lets a page make sound only after a
-gesture: the audio graph is made at the first key or click, without a
-prompt of its own. Settings: `sound=off` (nothing asked of audio),
+gesture: the audio graph is made at the first key or click, or a pad's
+first press (its `gamepadconnected`), without a prompt of its own.
+Chrome counts a pad's press as a gesture only past 0.9 of its travel
+with the page focused; the Steam Deck's launcher lets the page make
+sound without one (Steam Deck, below). Settings: `sound=off` (nothing asked of audio),
 `volume=` from 0 to 4 (1 as made); J mutes and unmutes; a pause
 silences it. Nothing waits for audio: where there is none, or it is
 refused (no AudioWorklet, a failure), the page flies as before and
@@ -7996,6 +8058,7 @@ advice.
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
 | `server/` | Dev server: the site, hot reload, the benchmarks and the telemetry posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
+| `deck/` | The Steam Deck bundle: its launcher, what goes where, the tar, and its tests (Steam Deck) |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
 | `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
 | `telemetry/` | What a page opened with `telemetry` sends the server: the record's shape and the functions that make it; `tools/telemetry` reads it |
@@ -8023,7 +8086,7 @@ advice.
 | `third_party/faa_dof/` | Bazel module declaring the FAA's Digital Obstacle File of one 56-day cycle |
 | `lights/` | Lights that are points, as data: each fixture's photometry from its standard, colours, flashes, the file of a set of lights |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
-| `third_party/chrome/` | Bazel module declaring headless Chrome and the libraries it needs |
+| `third_party/chrome/` | Bazel module declaring headless Chrome, the full Chrome of the same version for the Steam Deck, and the libraries each needs |
 
 ## Conventions
 

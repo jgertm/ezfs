@@ -78,7 +78,7 @@
 //! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), its inversion and thickness, m, as `427,300`, or `none` | none |
 //! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
-//! | `sound` | `off`: no sound, and no audio is asked of the browser (README, "Sound") | on, from the first key or click |
+//! | `sound` | `off`: no sound, and no audio is asked of the browser (README, "Sound") | on, from the first key, click or press of a pad |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
 //!
