@@ -125,14 +125,14 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
 
     // Start pauses, once for as long as it is held, and again resumes.
     run(chrome, "press(9, 1)")?;
-    chrome.wait_for("document.getElementById('warning').textContent === 'PAUSED'", PATIENCE)?;
+    chrome.wait_for("document.body.dataset.menu === 'Paused'", PATIENCE)?;
     frames(chrome, 3)?;
-    assert_eq!(text(chrome, "warning")?, "PAUSED");
+    assert_eq!(page::menu(chrome)?, "Paused");
     run(chrome, "press(9, 0)")?;
     frames(chrome, 2)?;
-    assert_eq!(text(chrome, "warning")?, "PAUSED");
+    assert_eq!(page::menu(chrome)?, "Paused");
     run(chrome, "press(9, 1)")?;
-    chrome.wait_for("document.getElementById('warning').textContent === ''", PATIENCE)?;
+    chrome.wait_for("!document.body.dataset.menu", PATIENCE)?;
     run(chrome, "press(9, 0)")?;
 
     // Unplugged: gone from the HUD and from the help panel.
@@ -314,7 +314,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     run(chrome, "hold(14, false)")?;
     // Start, where this pad has it, pauses.
     run(chrome, "hold(11, true)")?;
-    chrome.wait_for("document.getElementById('warning').textContent === 'PAUSED'", PATIENCE)?;
+    chrome.wait_for("document.body.dataset.menu === 'Paused'", PATIENCE)?;
     run(chrome, "hold(11, false)")?;
     Ok(())
 }
