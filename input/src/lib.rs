@@ -84,13 +84,17 @@ fn from_keys(action: Action, keys: &Keys) -> f64 {
 /// What a pad says about an action, -1..1; nothing if there is no pad.
 fn from_pad(action: Action, pad: Option<&Pad>) -> f64 {
     let Some(pad) = pad else { return 0.0 };
-    BINDINGS
+    let value = BINDINGS
         .iter()
         .filter(|binding| binding.action == action)
         .filter_map(|binding| binding.pad)
         .map(|input| gamepad::value(input, pad))
         .sum::<f64>()
-        .clamp(-1.0, 1.0)
+        .clamp(-1.0, 1.0);
+    // A trigger has much less travel than rudder pedals. Give small yaw
+    // corrections more room while retaining both stops. This also makes
+    // small nose-wheel steering corrections gentler when taxiing.
+    if action == Action::Yaw { 0.5 * value + 0.5 * value.powi(3) } else { value }
 }
 
 fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
@@ -253,6 +257,18 @@ mod tests {
     }
 
     #[test]
+    fn yaw_has_fine_travel_and_keeps_both_stops() {
+        let none = keys(&[]);
+        let yaw = |x: f64| hold(Controls::default(), &none, Some(&pad(&[], &[(if x >= 0.0 { 7 } else { 6 }, x.abs())])), 1).yaw;
+        assert_eq!(yaw(0.0), 0.0);
+        assert_eq!(yaw(1.0), 1.0);
+        assert_eq!(yaw(-1.0), -1.0);
+        let small = yaw(0.25);
+        assert!(small > 0.0 && small < gamepad::button(&pad(&[], &[(7, 0.25)]), 7));
+        assert!(close(yaw(-0.25), -small));
+    }
+
+    #[test]
     fn letting_go_of_the_gamepad_stick_centres_at_once() {
         let none = keys(&[]);
         let pulled = pad(&[(1, 1.0)], &[]);
@@ -290,7 +306,7 @@ mod tests {
         let none = keys(&[]);
         let half = gamepad::TRIGGER_DEADZONE + (1.0 - gamepad::TRIGGER_DEADZONE) / 2.0;
         let c = hold(Controls::default(), &none, Some(&pad(&[], &[(7, half)])), 1);
-        assert!(close(c.yaw,0.5));
+        assert!(close(c.yaw,0.3125));
         assert_eq!(c.throttle,0.0);
         let c = hold(c, &none, Some(&pad(&[], &[(6,1.0),(7,1.0)])), 1);
         assert_eq!(c.yaw,0.0);

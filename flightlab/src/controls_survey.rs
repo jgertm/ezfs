@@ -23,6 +23,9 @@ struct Args {
     /// Equivalent airspeeds, kt.
     #[arg(long, default_values_t = [60.0, 100.0, 140.0])]
     speed: Vec<f64>,
+    /// Flap position, 0 to 1.
+    #[arg(long, default_value_t = 0.0)]
+    flap: f64,
     /// Pressure altitude, ft, standard day.
     #[arg(long, default_value_t = 1000.0)]
     altitude: f64,
@@ -51,10 +54,10 @@ fn main() {
             let t = throttles
                 .into_iter()
                 .map(|throttle| {
-                    let p = match throttle {
+                    let p = Problem { flap: args.flap, ..match throttle {
                         None => Problem::level(height, tas(keas)),
                         Some(x) => Problem::at_throttle(height, tas(keas), x),
-                    };
+                    }};
                     problem = Some(p);
                     trim(&ac, earth, &p)
                 })
@@ -65,11 +68,11 @@ fn main() {
                 })
                 .find(|t| t.converged);
             if t.as_ref().is_some_and(|t| t.steady.gamma != 0.0) {
-                let l = trim(&ac, earth, &Problem::level(height, tas(keas)));
+                let l = trim(&ac, earth, &Problem { flap: args.flap, ..Problem::level(height, tas(keas)) });
                 println!("        (level: residual {:.2e}, tab {:+.3}, throttle {:.3})", l.residual, l.steady.pitch, l.steady.throttle);
             }
             let Some(t) = t else {
-                let l = trim(&ac, earth, &Problem::level(height, tas(keas)));
+                let l = trim(&ac, earth, &Problem { flap: args.flap, ..Problem::level(height, tas(keas)) });
                 println!("{keas:5.0} KEAS: no trim; level gets to {:.2e} with tab {:+.3}, throttle {:.3}, alpha {:+.2} deg", l.residual, l.steady.pitch, l.steady.throttle, l.steady.alpha.to_degrees());
                 continue;
             };
@@ -77,6 +80,12 @@ fn main() {
             let per_g = measure::force_per_g(&ac, earth, &t, 0.1) / POUND_FORCE;
             let rate = measure::roll_rate(&ac, earth, &t, 1.0);
             let slip = measure::pedal_sideslip(&ac, earth, &t, 1.0, 4.0);
+            println!("       trim beta {:+.2} deg, yaw force {:+.3}, flap {:.2}, gear {:.2}, throttle {:.3}, path {:+.1} deg", t.steady.beta.to_degrees(), measure::forces(&ac, &t).yaw, t.state.flap, t.state.gear, t.controls.throttle, t.steady.gamma.to_degrees());
+            println!("       roll force 0.05/0.10: peak rate {:.1}/{:.1} deg/s", measure::roll_rate(&ac, earth, &t, 0.05), measure::roll_rate(&ac, earth, &t, 0.1));
+            for input in [0.0, -0.05, 0.05, 0.1] {
+                let slips = [2.0, 4.0, 8.0].map(|seconds| measure::pedal_sideslip(&ac, earth, &t, input, seconds));
+                println!("       pedal {input:+.2}: beta at 2/4/8 s {slips:+.2?} deg");
+            }
             // The stick force 10 % either side of the speed, the trim
             // tab and throttle left: lbf per knot, a pull positive.
             let gradient = match (problem.map(|p| measure::force_off_trim(&ac, earth, &p, &t, 0.9 * keas * KNOT)), problem.map(|p| measure::force_off_trim(&ac, earth, &p, &t, 1.1 * keas * KNOT))) {
