@@ -9,6 +9,9 @@ it a WebGPU adapter anywhere.
   Mac worker. https://googlechromelabs.github.io/chrome-for-testing/
 - `@chrome//:libs` is every shared library it links against, from Debian
   packages pinned in libs.lock.json (see resolve.py), and a set of fonts.
+- `@chrome//:full` is the full, windowed Chrome for Testing of the same
+  version, and `@chrome//:full_libs` its libraries (full_libs.lock.json):
+  what the Steam Deck's bundle carries (deck/, README "Steam Deck").
 
 Only the dynamic loader and glibc come from the machine, as they do for
 the prebuilt Rust toolchain.
@@ -55,9 +58,36 @@ filegroup(
     url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-headless-shell-mac-arm64.zip",
 )
 
+# The full Chrome of the same version, with a window: what the Steam
+# Deck's bundle starts (deck/). Its SHA-256 is that of the file at this
+# address, which Chrome for Testing lists in
+# https://googlechromelabs.github.io/chrome-for-testing/known-good-versions-with-downloads.json
+http_archive(
+    name = "chrome_linux64",
+    build_file_content = """
+exports_files(["chrome"])
+
+# Everything chrome loads from beside itself, without Widevine, which
+# plays protected video and nothing of ours.
+filegroup(
+    name = "files",
+    srcs = glob(["**"], exclude = ["WidevineCdm/**"]),
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "59e3b43f8b3aaa292238fbdcfb36a93127debd53e212510dcdc2cc8812b4b57e",
+    strip_prefix = "chrome-linux64",
+    url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-linux64.zip",
+)
+
 debian_libs = use_repo_rule("//:libs.bzl", "debian_libs")
 
 debian_libs(
     name = "chrome_libs",
     lock = "//:libs.lock.json",
+)
+
+debian_libs(
+    name = "chrome_full_libs",
+    lock = "//:full_libs.lock.json",
 )

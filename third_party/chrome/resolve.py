@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Write libs.lock.json: the Debian packages headless Chrome links against.
 
+With --full, full_libs.lock.json instead: those that Chrome for Testing's
+full, windowed `chrome` links against, which the Steam Deck's bundle
+carries (deck/). It names a few more than chrome-headless-shell does:
+
+    python3 third_party/chrome/resolve.py --full > third_party/chrome/full_libs.lock.json
+
 Chrome for Testing is a prebuilt binary that needs about twenty shared
 libraries from the system. This resolves them, with their dependencies,
 against one Debian snapshot and records the URL and SHA-256 of each
@@ -47,6 +53,14 @@ ROOTS = [
     "libxfixes3",
     "libxkbcommon0",
     "libxrandr2",
+]
+
+# What the full `chrome` lists as DT_NEEDED besides: GTK it opens only
+# if it finds it, and needs none.
+FULL_ROOTS = ROOTS + [
+    "libcairo2",
+    "libcups2",
+    "libpango-1.0-0",
 ]
 
 # Provided by the machine (see above), and packages that hold no libraries.
@@ -96,6 +110,8 @@ def main():
     parser.add_argument("--snapshot", default="20251101T000000Z",
                         help="snapshot.debian.org timestamp")
     parser.add_argument("--suite", default="bookworm")
+    parser.add_argument("--full", action="store_true",
+                        help="the full chrome's libraries, not chrome-headless-shell's")
     args = parser.parse_args()
 
     base = f"https://snapshot.debian.org/archive/debian/{args.snapshot}"
@@ -103,7 +119,7 @@ def main():
     with urllib.request.urlopen(url) as response:
         index = packages(lzma.decompress(response.read()).decode())
 
-    chosen = closure(index, ROOTS)
+    chosen = closure(index, FULL_ROOTS if args.full else ROOTS)
     json.dump(
         {
             "snapshot": args.snapshot,

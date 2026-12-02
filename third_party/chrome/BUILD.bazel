@@ -1,4 +1,7 @@
-exports_files(["libs.lock.json"])
+exports_files([
+    "full_libs.lock.json",
+    "libs.lock.json",
+])
 
 # The build for the platform: Linux x86-64, or the Mac worker's macOS
 # on Apple silicon.
@@ -35,3 +38,23 @@ alias(
 )
 
 exports_files(["credits.toml"])
+
+# The full, windowed Chrome for Linux x86-64, and everything it loads
+# from beside itself, and its libraries: for the Steam Deck (deck/).
+alias(
+    name = "full",
+    actual = "@chrome_linux64//:chrome",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "full_files",
+    actual = "@chrome_linux64//:files",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "full_libs",
+    actual = "@chrome_full_libs//:files",
+    visibility = ["//visibility:public"],
+)
