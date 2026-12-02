@@ -1,0 +1,9 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+rust_binary(
+    name = "vegetation",
+    srcs = ["main.rs"],
+    edition = "2024",
+    rustc_flags = ["-Copt-level=3"],
+    visibility = ["//visibility:public"],
+    deps = ["@crates//:csv", "//geodesy", "//landmark/format", "//landmark/records", "//landmark:ground", "//laps", "//noise", "@crates//:clap", "@crates//:glam", "@crates//:serde_json"],
+)

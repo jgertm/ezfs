@@ -3403,6 +3403,13 @@ as the sun's disc, is not smoothed.
 
 ## World
 
+The San Francisco vegetation prototype follows a 5.55 km corridor from the Presidio
+across Golden Gate Park to the Sunset. Surveyed trunks and measured canopy share
+terrain heights, spatial streaming and GPU-instanced near and far forms. Source
+dates, placement limits and the repeatable flight are in
+[the corridor notes](assets/vegetation/README.md).
+
+
 The simulator is meant to cover the whole earth, so positions and heights
 follow geodetic standards, and data in any other reference is converted
 when it is built, never used as if it were the same.

@@ -1,0 +1,14 @@
+load("@rules_python//python:defs.bzl", "py_binary")
+
+exports_files(["sf_corridor.csv"])
+
+py_binary(name = "rasterize", srcs = ["canopy.py"], main = "canopy.py")
+
+genrule(
+    name = "canopy",
+    srcs = ["sf_canopy.geojson.gz", "sf_communities.geojson.gz"],
+    outs = ["canopy.bin"],
+    tools = [":rasterize"],
+    cmd = "$(location :rasterize) $(location sf_canopy.geojson.gz) $(location sf_communities.geojson.gz) $@",
+    visibility = ["//visibility:public"],
+)

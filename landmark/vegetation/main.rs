@@ -1,0 +1,470 @@
+use clap::Parser;
+use glam::{DVec2, DVec3};
+use landmark_format::{
+    index::{self, Entry, Level},
+    mesh::{Model, PlacedLevel, Placement, Ring, Sweep, Template, TemplateVertex, material},
+    plan::Plan,
+};
+use landmark_ground::Ground;
+
+use std::{fs, path::PathBuf};
+
+#[derive(Parser)]
+struct Args {
+    #[arg(long)]
+    inventory: PathBuf,
+    #[arg(long)]
+    map: PathBuf,
+    #[arg(long)]
+    canopy: PathBuf,
+    #[arg(long)]
+    band: usize,
+    #[arg(long)]
+    name: String,
+    #[arg(long, value_delimiter = ',')]
+    terrain: Vec<PathBuf>,
+    #[arg(long)]
+    entry: PathBuf,
+    #[arg(long)]
+    report: PathBuf,
+    #[arg(long, value_delimiter = ',')]
+    out: Vec<PathBuf>,
+    #[arg(long, value_delimiter = ',')]
+    path: Vec<String>,
+}
+/// Estimated mature height, crown radius/height and crown base/height.
+fn form(species: &str, band: usize) -> (usize, f64, f64, f64) {
+    if species.contains("Palm") {
+        (10, 15., 0.22, 0.77)
+    } else if species.contains("Sequoia") {
+        (11, 28., 0.16, 0.14)
+    } else if species.contains("Eucalyptus") || species.contains("Corymbia") {
+        (12, 19., 0.29, 0.47)
+    } else if species.contains("Cypress") || species.contains("Pinus") {
+        (13, 19., 0.36, 0.36)
+    } else if species.contains("Quercus") {
+        (14, 13., 0.52, 0.24)
+    } else {
+        (band, 10., 0.37, 0.33)
+    }
+}
+
+fn polygon(sides: u16, material: u8) -> Template {
+    let vertices = (0..sides)
+        .map(|k| {
+            let angle = std::f32::consts::TAU * f32::from(k) / f32::from(sides);
+            let (v, u) = angle.sin_cos();
+            TemplateVertex {
+                u,
+                v,
+                normal: [u, v, -0.4],
+                material,
+                light: 1.,
+                across: 0.,
+            }
+        })
+        .collect();
+    Template {
+        vertices,
+        edges: (0..sides).map(|k| [k, (k + 1) % sides]).collect(),
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Crown {
+    root: DVec3,
+    height: f64,
+    radius: f64,
+    base: f64,
+    seed: u32,
+    inferred: bool,
+}
+
+/// Aggregate dense inferred stands on a 24 m parent grid. Measured street
+/// trees and sparse stands retain their individual silhouettes. The equivalent
+/// crown area caps the patch radius; the highest crown sets the skyline.
+fn distant_canopy(trees: &[Crown], plan: Plan, origin: DVec3) -> Vec<Crown> {
+    let mut cells = std::collections::BTreeMap::<(i32, i32), Vec<Crown>>::new();
+    let mut patches = Vec::new();
+    for &tree in trees {
+        if tree.inferred {
+            let p = (plan.of(origin + tree.root).truncate() / 24.)
+                .floor()
+                .as_ivec2();
+            cells.entry((p.x, p.y)).or_default().push(tree);
+        } else {
+            patches.push(tree);
+        }
+    }
+    for stand in cells.into_values() {
+        let area: f64 = stand
+            .iter()
+            .map(|t| std::f64::consts::PI * t.radius * t.radius * 0.88)
+            .sum();
+        if stand.len() < 3 || area < 0.45 * 24. * 24. {
+            patches.extend(stand);
+            continue;
+        }
+        let root = stand.iter().map(|t| t.root).sum::<DVec3>() / stand.len() as f64;
+        let height = stand
+            .iter()
+            .map(|t| (t.root - root).dot(plan.up()) + t.height)
+            .fold(0., f64::max);
+        patches.push(Crown {
+            root,
+            height,
+            radius: (area / (std::f64::consts::PI * 0.88)).sqrt().min(16.),
+            ..stand[0]
+        });
+    }
+    patches
+}
+
+fn main() -> Result<(), String> {
+    let args = Args::parse();
+    let ground = Ground::new(&args.terrain, 13)?;
+    let plan = Plan::at(geodesy::Geodetic::from_degrees(37.78, -122.4715, 0.));
+    let origin = plan.on_ellipsoid(DVec2::ZERO, 0.);
+    let mut occupied = std::collections::BTreeSet::new();
+    let mut trees = Vec::new();
+    let mut reader = csv::Reader::from_path(args.inventory).map_err(|e| e.to_string())?;
+    let map = landmark_records::osm::Extract::from_json(
+        &fs::read_to_string(args.map).map_err(|e| e.to_string())?,
+    )?;
+    let mut records = Vec::new();
+    for record in reader.records() {
+        let row = record.map_err(|e| e.to_string())?;
+        let lat = row[2].parse::<f64>().map_err(|e| e.to_string())?;
+        let lon = row[3].parse::<f64>().map_err(|e| e.to_string())?;
+        if !row[1].contains("Stump") && !row[1].to_lowercase().contains("site") {
+            records.push((
+                lat,
+                lon,
+                row[1].to_owned(),
+                row[4].parse::<f64>().unwrap_or(0.),
+                false,
+            ));
+        }
+    }
+    for n in &map.nodes {
+        if n.tags.get("natural").is_some_and(|v| v == "tree") && map.bounds.contains(n.lat, n.lon) {
+            records.push((
+                n.lat,
+                n.lon,
+                n.tags.get("species").cloned().unwrap_or_default(),
+                0.,
+                true,
+            ));
+        }
+    }
+    // One candidate in each 3x3 group of sampled canopy pixels. Trunks
+    // precede inferred crowns so observations win every spatial conflict.
+    let canopy = fs::read(args.canopy).map_err(|e| e.to_string())?;
+    if canopy.len() != 275 * 1250 {
+        return Err("wrong canopy grid dimensions".into());
+    }
+    for y in (0..1250u32).step_by(3) {
+        for x in (0..275u32).step_by(3) {
+            let seed = noise::xxh32(noise::VEGETATION.key().0, &[x, y]);
+            let (i, j) = (x + seed % 3, y + (seed / 3) % 3);
+            if i >= 275 || j >= 1250 || canopy[(j * 275 + i) as usize] == 0 {
+                continue;
+            }
+            let lat = 37.755 + (j as f64 + 0.5) * 0.00004;
+            let lon = -122.477 + (i as f64 + 0.5) * 0.00004;
+            let community = match canopy[(j * 275 + i) as usize] {
+                2 => "Sequoia",
+                3 => "Eucalyptus",
+                4 => "Cypress",
+                5 => "Quercus",
+                _ => "",
+            };
+            records.push((
+                lat,
+                lon,
+                community.to_owned(),
+                18. + (seed % 17) as f64,
+                true,
+            ));
+        }
+    }
+    let xy = |lat, lon| {
+        plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
+            lat, lon, 0.,
+        )))
+        .truncate()
+    };
+    let mut masks = Vec::new();
+    for way in &map.ways {
+        let tags = &way.tags;
+        let area = tags.contains_key("building")
+            || tags.contains_key("building:part")
+            || tags.get("landuse").is_some_and(|v| v == "cemetery")
+            || tags
+                .get("natural")
+                .is_some_and(|v| matches!(v.as_str(), "beach" | "water"))
+            || tags
+                .get("leisure")
+                .is_some_and(|v| matches!(v.as_str(), "pitch" | "swimming_pool"))
+            || tags
+                .get("aeroway")
+                .is_some_and(|v| matches!(v.as_str(), "runway" | "taxiway"));
+        let lane = tags.get("highway").is_some_and(|v| {
+            matches!(
+                v.as_str(),
+                "residential" | "primary" | "secondary" | "tertiary" | "service" | "unclassified"
+            )
+        });
+        if !(area || lane) {
+            continue;
+        }
+        if let Some(line) = map.line(way) {
+            let margin = if lane {
+                tags.get("width")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .map(|w| w / 2.)
+                    .or_else(|| {
+                        tags.get("lanes")
+                            .and_then(|v| v.parse::<u8>().ok())
+                            .map(|n| 1.5 * f64::from(n))
+                    })
+                    .unwrap_or(if tags.get("highway").is_some_and(|v| v == "service") {
+                        2.
+                    } else {
+                        3.
+                    })
+                    .clamp(1., 20.)
+            } else {
+                2.
+            };
+            let points: Vec<_> = line.into_iter().map(|(lat, lon)| xy(lat, lon)).collect();
+            let lo = points
+                .iter()
+                .copied()
+                .fold(DVec2::splat(f64::INFINITY), DVec2::min)
+                - DVec2::splat(margin);
+            let hi = points
+                .iter()
+                .copied()
+                .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max)
+                + DVec2::splat(margin);
+            masks.push((
+                lo,
+                hi,
+                points.iter().map(|p| p.to_array()).collect::<Vec<_>>(),
+                margin,
+                area && way.nodes.first() == way.nodes.last(),
+            ));
+        }
+    }
+    let mut placed = std::collections::HashMap::<(i32, i32), Vec<DVec2>>::new();
+    let mut inferred = 0;
+    let mut masked = 0;
+    for (lat, lon, species, dbh, mapped) in records {
+        let p = xy(lat, lon);
+        let band = ((lat - 37.755) / 0.005).floor().min(9.) as usize;
+        if !occupied.insert((lat.to_bits(), lon.to_bits())) {
+            continue;
+        }
+        let cell = (p / 10.).floor().as_ivec2();
+        let inferred_crown = mapped && dbh > 0.;
+        let separation = if inferred_crown { 8. } else { 3. };
+        if mapped
+            && (-1..=1).any(|dx| {
+                (-1..=1).any(|dy| {
+                    placed
+                        .get(&(cell.x + dx, cell.y + dy))
+                        .is_some_and(|points| {
+                            points
+                                .iter()
+                                .any(|q| q.distance_squared(p) < separation * separation)
+                        })
+                })
+            })
+        {
+            continue;
+        }
+        if masks.iter().any(|(lo, hi, line, margin, closed)| {
+            if !p.cmpge(*lo).all() || !p.cmple(*hi).all() {
+                return false;
+            }
+            if *closed {
+                return landmark_format::plan::inside(line, p);
+            }
+            line.windows(2).any(|edge| {
+                let a = DVec2::from_array(edge[0]);
+                let d = DVec2::from_array(edge[1]) - a;
+                (a + d * ((p - a).dot(d) / d.length_squared().max(0.001)).clamp(0., 1.))
+                    .distance_squared(p)
+                    < margin * margin
+            })
+        }) {
+            masked += 1;
+            continue;
+        }
+        placed.entry((cell.x, cell.y)).or_default().push(p);
+        let (group, mature, width, base) = form(&species, band);
+        if group != args.band {
+            continue;
+        }
+        inferred += usize::from(inferred_crown);
+        let elevation = ground
+            .height(lat, lon)
+            .ok_or_else(|| format!("missing ground at {lat},{lon}"))?;
+        let root = geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, elevation)) - origin;
+
+        let dbh = if dbh > 0. { dbh } else { 10. };
+        let height = mature * (dbh / 20.).sqrt().clamp(0.32, 1.3);
+        let seed = noise::xxh32(
+            noise::VEGETATION.key().0,
+            &[
+                (lat * 1e7).round() as i32 as u32,
+                (lon * 1e7).round() as i32 as u32,
+            ],
+        );
+        trees.push(Crown {
+            root,
+            height,
+            radius: height * width,
+            base,
+            seed,
+            inferred: inferred_crown,
+        });
+    }
+    if trees.is_empty() {
+        return Err(format!("empty inventory band {}", args.band));
+    }
+    let far = distant_canopy(&trees, plan, origin);
+    let results = laps::parallel::map(&[0.4, 1.5, 5.], |level, &tolerance| -> Result<_, String> {
+        let population = if level == 2 { &far } else { &trees };
+        let mut model = Model {
+            origin,
+            tolerance: tolerance as f32,
+            lines: vec![],
+            templates: vec![
+                polygon([8, 5, 3][level], material::FOLIAGE),
+                polygon(4, material::BALLAST),
+            ],
+            sweeps: vec![],
+        };
+        let base = trees[0].base;
+        let ring = |z: f64, r: f64| Ring {
+            anchor: glam::Vec3::Z * z as f32,
+            right: glam::Vec3::X,
+            up: glam::Vec3::Y,
+            half: [r as f32; 2],
+            along: 0.,
+            light: 1.,
+            shape: vec![],
+            sky: vec![],
+        };
+        let mut crown = vec![ring(base, 0.), ring(base + (1. - base) * 0.35, 1.)];
+        if level < 2 {
+            // Redwoods taper high into a spire while cypress and oak spread
+            // at the shoulders. Offset the shoulder to break radial symmetry.
+            let shoulder = match args.band {
+                11 => 0.38,
+                13 | 14 => 0.94,
+                10 => 0.60,
+                _ => 0.78,
+            };
+            let mut upper = ring(base + (1. - base) * 0.76, shoulder);
+            upper.anchor.x = 0.13;
+            crown.push(upper);
+        }
+        crown.push(ring(1., 0.));
+        model.sweeps.push(Sweep {
+            template: 0,
+            reach: 0.5,
+            rings: crown,
+        });
+        if level == 0 {
+            model.sweeps.push(Sweep {
+                template: 1,
+                reach: 0.05,
+                rings: vec![ring(-0.02, 0.05), ring(base + 0.1, 0.035)],
+            });
+        }
+        let basis = glam::Mat3::from_cols(
+            plan.east().as_vec3(),
+            plan.north().as_vec3(),
+            plan.up().as_vec3(),
+        );
+        let orientation = glam::Quat::from_mat3(&basis);
+        let placements = population
+            .iter()
+            .map(|tree| Placement {
+                translation: tree.root.as_vec3(),
+                rotation: orientation
+                    * glam::Quat::from_rotation_z(
+                        tree.seed as f32 / u32::MAX as f32 * std::f32::consts::TAU,
+                    ),
+                scale: glam::Vec3::new(
+                    tree.radius as f32,
+                    0.88 * tree.radius as f32,
+                    tree.height as f32,
+                ),
+            })
+            .collect();
+        let placed = PlacedLevel { model, placements };
+        let bytes = placed.encode()?;
+        fs::write(&args.out[level], &bytes).map_err(|e| e.to_string())?;
+        let mesh = placed.model.mesh();
+        let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+        for instance in &placed.placements {
+            for vertex in &mesh.vertices {
+                let p = plan.of(origin + instance.point(vertex.position).as_dvec3());
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+        }
+        Ok((
+            Level {
+                tolerance,
+                path: args.path[level].clone(),
+                bytes: bytes.len() as u64,
+                inflated: (placed.model.inflated_size() + 4 + 40 * population.len()) as u64,
+                digest: index::digest(&bytes),
+                triangles: (mesh.indices.len() / 3 * population.len()) as u64,
+                pavement: None,
+            },
+            lo,
+            hi,
+        ))
+    })
+    .into_iter()
+    .collect::<Result<Vec<_>, _>>()?;
+    let lo = results
+        .iter()
+        .map(|v| v.1)
+        .fold(DVec3::splat(f64::INFINITY), DVec3::min);
+    let hi = results
+        .iter()
+        .map(|v| v.2)
+        .fold(DVec3::splat(f64::NEG_INFINITY), DVec3::max);
+    let half = (hi - lo) * 0.5;
+    let centre = plan.position((lo + hi) * 0.5);
+    let tile = index::owner(centre, half.length());
+    let entry = Entry {
+        name: args.name,
+        attribution: vec![
+            "San Francisco Public Works Street Tree Inventory (DataSF)".into(),
+            "San Francisco Planning, Urban Tree Canopy; GOGA Fine Scale Vegetation (2018), NPS and partners".into(),
+            map.attribution,
+        ],
+        centre: centre.to_array(),
+        half: [
+            plan.east() * half.x,
+            plan.north() * half.y,
+            plan.up() * half.z,
+        ]
+        .map(|v| v.to_array()),
+        radius: half.length(),
+        thickness: trees.iter().map(|tree|tree.height).fold(0.,f64::max),
+        tile: [tile.level as u32, tile.x, tile.y],
+        levels: results.iter().map(|v| v.0.clone()).collect(),
+        lights: None,
+    };
+    fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
+    fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far.len()}).to_string()).map_err(|e| e.to_string())
+}

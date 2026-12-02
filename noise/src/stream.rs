@@ -85,6 +85,8 @@ streams! {
     /// number on the synthesiser's clock (`sound::synth`). Not a place in
     /// the world: no one else hears it.
     ENGINE_SOUND = 11, version 1;
+    /// Crown positions inside measured canopy and tree orientations.
+    VEGETATION = 12, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

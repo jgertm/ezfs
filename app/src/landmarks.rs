@@ -52,9 +52,16 @@ pub struct Landmarks {
 
 pub type Shared = Rc<RefCell<Landmarks>>;
 
-pub async fn open() -> Result<Shared, Error> {
+fn is_vegetation(entry: &index::Entry) -> bool {
+    entry.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/sf_street_trees_"))
+}
+
+pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
+    let index = if vegetation { index } else {
+        Index::new(index.landmarks.into_iter().filter(|entry| !is_vegetation(entry)).collect(), index.lights)
+    };
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
@@ -226,6 +233,7 @@ impl Landmarks {
             };
             let mut levels: Vec<Level> = casters
                 .iter()
+                .filter(|&&(n, _)| k < 3 || !is_vegetation(&self.index.landmarks[n]))
                 .map(|&(n, seen)| {
                     if draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
                         return (n, seen);
@@ -419,7 +427,22 @@ impl Landmarks {
     /// Hands the renderer the meshes that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[Level], frame: u64) {
+        // Keep terrain and ordinary landmark uploads moving during a turn
+        // into a forest. Each tree batch fits individually (asset test).
+        let mut budget = 256 * 1024usize;
+        let mut deferred = Vec::new();
         for (level, mesh, pavement) in self.arrived.drain(..) {
+            if is_vegetation(&self.index.landmarks[level.0]) {
+                let bytes = mesh.placements.len() * size_of::<render::landmark::Placement>()
+                    + mesh.vertices.len() * size_of::<render::landmark::Vertex>()
+                    + mesh.indices.len() * size_of::<u32>();
+                if bytes > budget && budget < 256 * 1024 {
+                    deferred.push((level, mesh, pavement));
+                    continue;
+                }
+                budget = budget.saturating_sub(bytes);
+                self.in_flight.remove(&level);
+            }
             renderer.upload_landmark(key(level), &mesh);
             if let Some((pavement, chunks)) = pavement {
                 renderer.upload_pavement(key(level), &pavement);
@@ -427,6 +450,7 @@ impl Landmarks {
             }
             self.held.insert(level, frame);
         }
+        self.arrived = deferred;
         for (level, mesh, chunks) in self.arrived_far.drain(..) {
             renderer.upload_pavement(key(level), &mesh);
             self.paved.insert(level, chunks);
@@ -597,15 +621,26 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
 
 /// Starts fetching the levels `wanted` that are not on their way.
 pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
+    let mut slots = {
+        let l = landmarks.borrow();
+        2usize.saturating_sub(l.in_flight.iter().filter(|&&(n, _)| is_vegetation(&l.index.landmarks[n])).count())
+    };
     for level in wanted {
-        if !landmarks.borrow_mut().in_flight.insert(level) {
-            continue;
+        {
+            let mut l = landmarks.borrow_mut();
+            let tree_batch = is_vegetation(&l.index.landmarks[level.0]);
+            if (tree_batch && slots == 0) || l.held.contains_key(&level) || !l.in_flight.insert(level) {
+                continue;
+            }
+            slots -= usize::from(tree_batch);
         }
         let landmarks = landmarks.clone();
         crate::platform::spawn(async move {
             let result = fetch(&landmarks, level).await;
             let mut l = landmarks.borrow_mut();
-            l.in_flight.remove(&level);
+            if result.is_err() || !is_vegetation(&l.index.landmarks[level.0]) {
+                l.in_flight.remove(&level);
+            }
             if result.is_err() {
                 l.failed.insert(level);
             }

@@ -140,6 +140,7 @@ pub struct Start {
     /// The ordinary buildings are drawn (`buildings=none`: not, for
     /// timing what they cost).
     pub buildings: bool,
+    pub vegetation: bool,
     /// The size of the canvas in device pixels, where it is not to
     /// follow the window: a picture of the same size on every screen.
     pub pixels: Option<(u32, u32)>,
@@ -217,6 +218,7 @@ impl Default for Start {
             propeller_angle: 0.0,
             shutter: None,
             buildings: true,
+            vegetation: true,
             pixels: None,
             overdraw: false,
             paint_cover: render::PaintShown::Lit,
@@ -388,6 +390,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 t if t > 0.0 && t <= 1.0 => start.shutter = Some(t),
                 _ => return Err(format!("shutter={value}: an exposure, s, over 0 and at most 1")),
             },
+            "vegetation" if value == "none" => start.vegetation = false,
             "buildings" if value == "none" => start.buildings = false,
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,

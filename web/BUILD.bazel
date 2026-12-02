@@ -49,6 +49,7 @@ filegroup(
         # The scoreboard's views, /bench?set=scoreboard (README, "The Mac
         # worker").
         "//gallery:scoreboard.json",
+        "//gallery:sf-vegetation.json",
     ],
     # And the Mac's bench, which takes it beside //server:portable
     # (gallery/renderer.bzl, _MAC_SERVERS).

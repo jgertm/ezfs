@@ -32,6 +32,7 @@ const NOISE_BUILDING_LOOK: u32 = 0x09755851u; // stream 8, version 1
 const NOISE_BUILDING_WINDOWS: u32 = 0x5bf30b2du; // stream 9, version 1
 const NOISE_BUILDING_MATERIALS: u32 = 0x0564c531u; // stream 10, version 1
 const NOISE_ENGINE_SOUND: u32 = 0x2904aa1eu; // stream 11, version 1
+const NOISE_VEGETATION: u32 = 0x09fe5a27u; // stream 12, version 1
 
 // XXH32 (Yann Collet, "xxHash fast digest algorithm", version 0.2.0,
 // https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md) of

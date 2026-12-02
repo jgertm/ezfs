@@ -103,6 +103,30 @@ browser_test(
     ],
 )
 
+exports_files(["sf-vegetation.json"])
+
+browser_test(
+    name = "sf_vegetation_test",
+    size = "large",
+    srcs = ["sf_vegetation_test.rs"],
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser", "//perf"],
+)
+
+browser_test(
+    name = "sf_trees_view_test",
+    srcs = ["sf_trees_view_test.rs"],
+    data = ["//server:bench"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:bench)"},
+    size = "large",
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser"],
+)
+
 # What the page fetches for a few scenes, each from a first visit, and
 # when its picture is complete: printed, for comparing a change to what
 # is fetched (loading_test.rs). In no suite.

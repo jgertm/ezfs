@@ -1,3 +1,4 @@
+load(":vegetation.bzl", "vegetation")
 load(":cemeteries.bzl", "cemetery")
 
 load(":costco.bzl", "COSTCO_IDS", "costco_warehouses")
@@ -20,6 +21,7 @@ regional_maps(
         "pacifica_map": "37.5967,-122.5043,37.5977,-122.5030",
         "windmills_map": "37.7625,-122.511,37.772,-122.506",
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
+        "sf_tree_map": "37.755,-122.477,37.805,-122.466",
         "fourth_king_map": "37.770,-122.403,37.780,-122.391",
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
@@ -154,10 +156,23 @@ filegroup(
     output_group = "entry",
 )
 
+SF_TREE_BANDS = ["sf_street_trees_%d" % i for i in range(15)]
+
+[vegetation(name = name, band = i, title = "SF street trees %d" % i) for i, name in enumerate(SF_TREE_BANDS)]
+
+filegroup(name = "sf_tree_entries", srcs = SF_TREE_BANDS, output_group = "entry")
+filegroup(name = "sf_tree_coverage", srcs = SF_TREE_BANDS, output_group = "coverage")
+
+py_test(
+    name = "sf_vegetation_test",
+    srcs = ["sf_vegetation_test.py"],
+    data = SF_TREE_BANDS + [":sf_tree_entries", ":sf_tree_coverage"],
+)
+
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":" + name for name in STATIONS] + [":costco_" + id for id in COSTCO_IDS] + [
+    landmarks = [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
@@ -1216,6 +1231,7 @@ rust_test(
 )
 
 osm_extract(name = "music_concourse_map")
+osm_extract(name = "sf_tree_map")
 
 osm_extract(name = "fourth_king_map")
 

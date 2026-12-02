@@ -2083,7 +2083,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join4(landmarks::open(), roads::open(), bridges::open(), buildings::open()),
+            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
@@ -2442,7 +2442,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
         if start.aircraft.as_ref().is_some_and(|id| id != flying) || (start.aircraft.is_none() && app.entry != 0) {
             return Err(error("another aircraft"));
         }
-        if start.driven != app.driven || start.manifest != app.start.manifest || start.buildings != app.start.buildings {
+        if start.driven != app.driven || start.manifest != app.start.manifest || start.buildings != app.start.buildings || start.vegetation != app.start.vegetation {
             return Err(error("another way of drawing"));
         }
         (app.terrain.clone(), start::place(&start, &chosen.site))

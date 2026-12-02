@@ -1,0 +1,27 @@
+//! Capture the same corridor crowns from above and across the horizon at dusk.
+use std::{env, fs, path::Path};
+#[test]
+fn crowns_from_above_and_below() {
+    let out = env::var("TEST_UNDECLARED_OUTPUTS_DIR").unwrap();
+    let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[]).unwrap();
+    let mut chrome =
+        browser::Chrome::launch(640, 400, browser::Renderer::of_test().unwrap()).unwrap();
+    let scene = "?paused&bare&hide-aircraft&lat=37.795&lon=-122.4715&date=2026-09-18&time=02:00&heading=180&camera=cockpit&still&pixels=640x400";
+    for (i, (name, view)) in [
+        ("presidio", "&agl=60&pitch=-14"),
+        ("overhead", "&agl=170&pitch=-85"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let query = format!("{scene}{view}");
+        let shot = if i == 0 {
+            gallery::draw(&mut chrome, &server, &query)
+        } else {
+            gallery::draw_next(&mut chrome, &server, &query)
+        }
+        .unwrap();
+        assert!(shot.counts.triangles() > 0);
+        fs::write(Path::new(&out).join(format!("{name}.png")), shot.png).unwrap();
+    }
+}
