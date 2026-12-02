@@ -1,5 +1,6 @@
 load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
+load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
@@ -189,6 +190,7 @@ landmark_index(
         ":umunhum",
         ":pillar_point",
         ":pacifica",
+        ":tomales_point",
         ":west_peak",
         ":coit",
         ":palace",
@@ -1330,4 +1332,16 @@ rust_test(
     data = [":landmarks", ":pacifica.survey.json", ":pacifica_map", ":ownership"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+# The northern Point Reyes cape is already in 3DEP: expose its actual cliffs.
+tomales_point(name = "tomales_point")
+
+rust_test(
+    name = "tomales_point_test",
+    size = "small",
+    srcs = ["tomales_point_test.rs"],
+    data = [":landmarks", "//assets/terrain:terrain", "//assets/geoid:egm2008"],
+    edition = "2024",
+    deps = ["//landmark/format", "//assets/terrain:built", "//terrain", "//geodesy", "@crates//:glam"],
 )

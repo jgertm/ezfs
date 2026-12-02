@@ -1995,6 +1995,18 @@ name = "golden-gate-marine",
             time = "19:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "tomales-point",
+            title = "Tomales Point and Bird Rock",
+            about = "The north tip of Point Reyes from offshore: the granite cliff band follows the actual 3DEP headland, with Bird Rock separated by its mapped water channel.",
+            lat = 38.244,
+            lon = -123.002,
+            agl = 400,
+            heading = 145,
+            pitch = -22,
+            time = "20:00",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than

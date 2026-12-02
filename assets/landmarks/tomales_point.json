@@ -1,0 +1,9 @@
+{
+  "attribution": [
+    "Tomales Point: existing USGS 3DEP terrain and OpenStreetMap coastline retained. Exposed granite follows steep, dry cells of the delivered terrain; no invented cape, lighthouse or buildings.",
+    "USGS, California State Waters Map Series—Offshore of Tomales Point (2015): granitic rock exposed on Tomales Point. https://www.usgs.gov/publications/california-state-waters-map-series-offshore-tomales-point-california",
+    "National Park Service, Tomales Point map: headland, steep cliffs and trail. https://www.nps.gov/pore/planyourvisit/upload/map_tomalespoint.pdf",
+    "California Department of Fish and Wildlife, Bird Rock response site 2-194-A: steep offshore rock at 38.230129, -122.994193, west of Tomales Point. https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=16211",
+    "Granite appearance is a schematic matte stone finish, with a pale seabird-rock crown; not photogrammetry. Geometry uses existing terrain samples lifted 0.25 m to avoid coincident surfaces. Source data credits remain in the terrain's USGS and OpenStreetMap records."
+  ]
+}

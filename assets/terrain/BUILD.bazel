@@ -105,6 +105,13 @@ filegroup(
     visibility = ["//assets/landmarks:__pkg__"],
 )
 
+# Bare ground beneath the northern Point Reyes cape and Bird Rock.
+filegroup(
+    name = "tomales_point_ground",
+    srcs = [":bay_area_ground_8_81_182"],
+    visibility = ["//assets/landmarks:__pkg__"],
+)
+
 # The index as built, every page of it read from the files: what the
 # tests below look tiles up in.
 rust_library(

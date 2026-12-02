@@ -1,0 +1,9 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+rust_binary(
+    name = "modeller",
+    srcs = ["main.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//geodesy", "//landmark:ground", "//landmark/format", "//terrain", "@crates//:clap", "@crates//:glam", "@crates//:serde_json"],
+)
