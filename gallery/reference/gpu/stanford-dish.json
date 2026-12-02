@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 430618,
+  "triangles": 430622,
   "draw_calls": 136,
   "memory_mib": 281,
   "bytes_written": 229591560,
   "overdraw": 1.464,
-  "fragment_operations": 4716803712,
+  "fragment_operations": 4717880141,
   "shadow_triangles": 31269,
   "shadow_draw_calls": 11,
   "passes": [
@@ -123,7 +123,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 18126,
+      "triangles": 18130,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -304,10 +304,10 @@
     {
       "name": "buildings large",
       "pass": "scene solid",
-      "operations": 2874,
+      "operations": 2873,
       "texture_reads": 14,
       "coverage": 0.007,
-      "work": 2767.0,
+      "work": 2766.0,
       "triangles": 10
     },
     {
@@ -329,45 +329,45 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2843,
+      "operations": 2844,
       "texture_reads": 15,
       "coverage": 1.197,
-      "work": 3315.0,
+      "work": 3316.0,
       "triangles": 255958
     },
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1348,
+      "operations": 1347,
       "texture_reads": 21,
       "coverage": 0.0,
-      "work": 4429.0,
+      "work": 4428.0,
       "triangles": 4292
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4199,
+      "operations": 4200,
       "texture_reads": 27,
       "coverage": 0.008,
-      "work": 3917.0,
+      "work": 3918.0,
       "triangles": 4070
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3745,
+      "operations": 3746,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3199.0
+      "work": 3200.0
     },
     {
       "name": "buildings solid",
       "pass": "scene solid",
-      "operations": 2875,
+      "operations": 2874,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2212.0
+      "work": 2211.0
     },
     {
       "name": "sky",
@@ -399,19 +399,19 @@
     {
       "name": "buildings opaque",
       "pass": "scene thin",
-      "operations": 2875,
+      "operations": 2874,
       "texture_reads": 14,
       "coverage": 0.01,
-      "work": 2522.0,
+      "work": 2521.0,
       "triangles": 1992
     },
     {
       "name": "buildings",
       "pass": "scene thin",
-      "operations": 2889,
+      "operations": 2888,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2529.0,
+      "work": 2528.0,
       "triangles": 6000
     },
     {
@@ -426,36 +426,36 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1004,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 803.0
+      "work": 822.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2057,
+      "operations": 2056,
       "texture_reads": 14,
       "coverage": 0.019,
-      "work": 2049.0,
+      "work": 2048.0,
       "triangles": 2300
     },
     {
       "name": "bridges",
       "pass": "scene thin",
-      "operations": 2879,
+      "operations": 2878,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2617.0,
+      "work": 2616.0,
       "triangles": 9738
     },
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 988,
-      "texture_reads": 20,
+      "operations": 983,
+      "texture_reads": 19,
       "coverage": 0.0,
-      "work": 806.0
+      "work": 801.0
     },
     {
       "name": "edges",
@@ -464,6 +464,13 @@
       "texture_reads": 51,
       "coverage": 1.0,
       "triangles": 1
+    },
+    {
+      "name": "rotor decal",
+      "pass": "scene edges",
+      "operations": 743,
+      "texture_reads": 17,
+      "coverage": null
     },
     {
       "name": "compose",
@@ -480,7 +487,7 @@
       "texture_reads": 2,
       "coverage": 0.0,
       "work": 104.0,
-      "triangles": 18126
+      "triangles": 18130
     },
     {
       "name": "meter cells",

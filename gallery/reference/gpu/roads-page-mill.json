@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 491035,
+  "triangles": 491039,
   "draw_calls": 157,
-  "memory_mib": 296,
+  "memory_mib": 297,
   "bytes_written": 229591560,
   "overdraw": 1.43,
-  "fragment_operations": 4986834355,
+  "fragment_operations": 4987929216,
   "shadow_triangles": 30844,
   "shadow_draw_calls": 2,
   "passes": [
@@ -123,7 +123,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 18130,
+      "triangles": 18134,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -295,10 +295,10 @@
     {
       "name": "buildings large",
       "pass": "scene solid",
-      "operations": 2874,
+      "operations": 2873,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2211.0
+      "work": 2210.0
     },
     {
       "name": "pavement depth",
@@ -319,46 +319,46 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2843,
+      "operations": 2844,
       "texture_reads": 15,
       "coverage": 1.189,
-      "work": 3603.0,
+      "work": 3604.0,
       "triangles": 332126
     },
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1348,
+      "operations": 1347,
       "texture_reads": 21,
       "coverage": 0.0,
-      "work": 4859.0,
+      "work": 4858.0,
       "triangles": 4766
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4199,
+      "operations": 4200,
       "texture_reads": 27,
       "coverage": 0.006,
-      "work": 4591.0,
+      "work": 4592.0,
       "triangles": 4996
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3745,
+      "operations": 3746,
       "texture_reads": 13,
       "coverage": 0.0,
-      "work": 3199.0,
+      "work": 3200.0,
       "triangles": 727
     },
     {
       "name": "buildings solid",
       "pass": "scene solid",
-      "operations": 2875,
+      "operations": 2874,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2212.0
+      "work": 2211.0
     },
     {
       "name": "sky",
@@ -390,19 +390,19 @@
     {
       "name": "buildings opaque",
       "pass": "scene thin",
-      "operations": 2875,
+      "operations": 2874,
       "texture_reads": 14,
       "coverage": 0.007,
-      "work": 2519.0,
+      "work": 2518.0,
       "triangles": 4243
     },
     {
       "name": "buildings",
       "pass": "scene thin",
-      "operations": 2889,
+      "operations": 2888,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2547.0,
+      "work": 2546.0,
       "triangles": 5332
     },
     {
@@ -417,35 +417,35 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1004,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 803.0
+      "work": 822.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2057,
+      "operations": 2056,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 1748.0
+      "work": 1747.0
     },
     {
       "name": "bridges",
       "pass": "scene thin",
-      "operations": 2879,
+      "operations": 2878,
       "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2216.0,
+      "work": 2215.0,
       "triangles": 20490
     },
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 988,
-      "texture_reads": 20,
+      "operations": 983,
+      "texture_reads": 19,
       "coverage": 0.0,
-      "work": 806.0
+      "work": 801.0
     },
     {
       "name": "edges",
@@ -454,6 +454,13 @@
       "texture_reads": 51,
       "coverage": 1.0,
       "triangles": 1
+    },
+    {
+      "name": "rotor decal",
+      "pass": "scene edges",
+      "operations": 743,
+      "texture_reads": 17,
+      "coverage": null
     },
     {
       "name": "compose",
@@ -470,7 +477,7 @@
       "texture_reads": 2,
       "coverage": 0.0,
       "work": 104.0,
-      "triangles": 18130
+      "triangles": 18134
     },
     {
       "name": "meter cells",

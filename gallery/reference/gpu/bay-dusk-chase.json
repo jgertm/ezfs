@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 782520,
-  "draw_calls": 269,
-  "memory_mib": 342,
+  "triangles": 782620,
+  "draw_calls": 270,
+  "memory_mib": 343,
   "bytes_written": 237638152,
   "overdraw": 1.479,
-  "fragment_operations": 5269885363,
+  "fragment_operations": 5267056051,
   "shadow_triangles": 293597,
   "shadow_draw_calls": 12,
   "passes": [
@@ -122,8 +122,8 @@
     },
     {
       "name": "scene edges",
-      "draw_calls": 1,
-      "triangles": 1,
+      "draw_calls": 2,
+      "triangles": 97,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 7372800
@@ -139,7 +139,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 19142,
+      "triangles": 19146,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -342,10 +342,10 @@
     {
       "name": "buildings large",
       "pass": "scene solid",
-      "operations": 2878,
-      "texture_reads": 15,
+      "operations": 2873,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2215.0
+      "work": 2210.0
     },
     {
       "name": "pavement depth",
@@ -366,46 +366,46 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2847,
-      "texture_reads": 16,
+      "operations": 2844,
+      "texture_reads": 15,
       "coverage": 0.036,
-      "work": 3253.0,
+      "work": 3250.0,
       "triangles": 9216
     },
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1352,
-      "texture_reads": 22,
+      "operations": 1347,
+      "texture_reads": 21,
       "coverage": 0.794,
-      "work": 5496.0,
+      "work": 5491.0,
       "triangles": 8238
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4203,
-      "texture_reads": 28,
+      "operations": 4200,
+      "texture_reads": 27,
       "coverage": 0.006,
-      "work": 4369.0,
+      "work": 4366.0,
       "triangles": 8274
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3749,
-      "texture_reads": 14,
+      "operations": 3746,
+      "texture_reads": 13,
       "coverage": 0.001,
-      "work": 3529.0,
+      "work": 3526.0,
       "triangles": 19485
     },
     {
       "name": "buildings solid",
       "pass": "scene solid",
-      "operations": 2879,
-      "texture_reads": 15,
+      "operations": 2874,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2216.0
+      "work": 2211.0
     },
     {
       "name": "sky",
@@ -437,19 +437,19 @@
     {
       "name": "buildings opaque",
       "pass": "scene thin",
-      "operations": 2879,
-      "texture_reads": 15,
+      "operations": 2874,
+      "texture_reads": 14,
       "coverage": 0.0,
-      "work": 2551.0,
+      "work": 2546.0,
       "triangles": 649
     },
     {
       "name": "buildings",
       "pass": "scene thin",
-      "operations": 2893,
-      "texture_reads": 15,
+      "operations": 2888,
+      "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2525.0,
+      "work": 2520.0,
       "triangles": 68583
     },
     {
@@ -464,37 +464,37 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1004,
       "texture_reads": 20,
       "coverage": 0.056,
-      "work": 1152.0,
+      "work": 1171.0,
       "triangles": 20957
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2061,
-      "texture_reads": 15,
+      "operations": 2056,
+      "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2047.0,
+      "work": 2042.0,
       "triangles": 12283
     },
     {
       "name": "bridges",
       "pass": "scene thin",
-      "operations": 2883,
-      "texture_reads": 15,
+      "operations": 2878,
+      "texture_reads": 14,
       "coverage": 0.003,
-      "work": 2538.0,
+      "work": 2533.0,
       "triangles": 274410
     },
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 988,
-      "texture_reads": 20,
+      "operations": 983,
+      "texture_reads": 19,
       "coverage": 0.0,
-      "work": 806.0
+      "work": 801.0
     },
     {
       "name": "edges",
@@ -503,6 +503,14 @@
       "texture_reads": 51,
       "coverage": 1.0,
       "triangles": 1
+    },
+    {
+      "name": "rotor decal",
+      "pass": "scene edges",
+      "operations": 743,
+      "texture_reads": 17,
+      "coverage": null,
+      "triangles": 96
     },
     {
       "name": "compose",
@@ -519,7 +527,7 @@
       "texture_reads": 2,
       "coverage": 0.342,
       "work": 173.0,
-      "triangles": 19142
+      "triangles": 19146
     },
     {
       "name": "rotor",
