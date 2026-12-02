@@ -1286,6 +1286,8 @@ fn chart(frame: &mut Frame, d: &Draft) {
         DIM,
     );
 }
+const HUD_LABEL_HEIGHT: f32 = 8.0;
+
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let size = app.renderer.size();
     let (w, h) = (size.0 as f32, size.1 as f32);
@@ -1327,25 +1329,22 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             } else {
                 row_width
             };
+            let row_top = y - 9.0 * s;
+            let row_height = height - 2.0 * s;
             if j == f {
-                frame.rect(
-                    left,
-                    y - 9.0 * s,
-                    cell_width,
-                    height - 2.0 * s,
-                    [0.4, 0.56, 0.68, 0.20],
-                );
-                frame.rect(left, y - 9.0 * s, 2.0 * s, height - 2.0 * s, GOLD);
+                frame.rect(left, row_top, cell_width, row_height, [0.4, 0.56, 0.68, 0.20]);
+                frame.rect(left, row_top, 2.0 * s, row_height, GOLD);
             }
-            let chars = ((cell_width - 16.0 * s) / (7.0 * 12.0 * s / 8.0)).floor() as usize;
+            let label_size = HUD_LABEL_HEIGHT * s;
+            let chars = ((cell_width - 16.0 * s) / (7.0 * label_size / 8.0)).floor() as usize;
             let mut label: String = row.label.chars().take(chars).collect();
             if p.screen == Screen::Root && p.edit.is_none() {
                 label.make_ascii_uppercase();
             }
             frame.text(
                 left + 16.0 * s,
-                y,
-                12.0 * s,
+                row_top + (row_height - label_size) * 0.5,
+                label_size,
                 &label,
                 if j == f { INK } else { DIM },
             );
@@ -1443,7 +1442,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let text = app.hud.text(id);
             let x = left + cell * (i as f32 + 0.5);
             let value_size = (17.0 * s).min(cell / 5.0);
-            let label_size = (8.0 * s).min(cell / 9.0);
+            let label_size = (HUD_LABEL_HEIGHT * s).min(cell / 9.0);
             frame.text(
                 x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
                 h - 73.0 * s,
