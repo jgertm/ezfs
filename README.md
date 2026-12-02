@@ -44,20 +44,20 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 |---|---|---|
 | pitch (S, stick back: nose up) | W S / ↑ ↓ | left stick ↕ |
 | roll | A D / ← → | left stick ↔ |
-| rudder, nose wheel | Q E | right stick ↔ |
-| throttle up, down | R F | right, left trigger (R2, L2) |
+| rudder, nose wheel | Q E | analog R2 minus L2 |
+| throttle up, down | R F | R1, L1: tap 5%, hold to ramp, double tap full/idle |
 | trim nose down, up | T G | d-pad ↑ ↓ |
-| aileron trim left, right | [ ] | left, right stick pressed (L3, R3) |
-| rudder trim left, right | , . | |
-| flaps up a notch | Z | left shoulder (L1) |
-| flaps down a notch | X | right shoulder (R1) |
+| aileron trim left, right | [ ] | Aircraft Actions |
+| rudder trim left, right | , . | Aircraft Actions |
+| flaps up a notch | Z | d-pad ← |
+| flaps down a notch | X | d-pad → |
 | brakes, while held | Space | bottom face button |
 | camera | C | top face button |
 | pause | P | start |
-| start afresh on runway | 1 | select |
-| start on final | 2 | left face button |
-| gear up, down | U | d-pad ← |
-| airbrake out, in | V | d-pad → |
+| start afresh on runway | pause menu | pause menu |
+| start on final | pause menu | pause menu |
+| gear up, down | U | Aircraft Actions |
+| airbrake out, in | V | Aircraft Actions |
 | fuel off, on | K | |
 | position and anticollision lights off, on | N | |
 | landing and taxi lights off, on | H | |
@@ -66,8 +66,12 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | choose the aircraft | L | |
 | choose the airport | I | |
 | sound off, on | J | |
-| show, hide the keys | ? | right face button |
+| show, hide the keys | ? | pause menu |
 | set up a gamepad | M | |
+
+| persistent camera pan / orbit | | right stick |
+| recenter current camera | | R3 |
+| live Aircraft Actions | | X; D-pad select/change, A apply, B close |
 
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
@@ -91,10 +95,17 @@ The gear and the airbrake keys do something only for an aircraft that
 has them; the instruments show GEAR and AIRBRAKE for one that does. So
 do the aileron and rudder trims, with AIL TRIM and RUD TRIM: the PC-21
 has both, the 172S neither (its rudder tab is bent on the ground, The
-flight model below). A pad whose layout was set up before the trims had
-stick presses bound (the 8BitDo Ultimate 2C's built-in layout among
-them) needs setting up again (M) for L3 and R3. The
-gear does not come up with weight on the wheels.
+flight model below). The gear does not come up with weight on the wheels.
+
+Aircraft Actions keeps flying: it captures D-pad and A/B while pitch,
+roll, rudder, throttle and camera remain usable. Unavailable aircraft
+controls appear disabled. Cockpit pan rotates about the pilot's eye;
+chase view orbits its target. Each view keeps its own offset. Vertical
+look inversion is in Aircraft Actions; R3 recenters only the current view.
+Bumpers step immediately by 5%, ramp after 0.3 seconds held, and a second
+press of the same bumper within 0.3 seconds sets idle/full immediately.
+A saved custom layout missing the right stick's vertical axis needs
+setting up again (M); existing mappings stay valid.
 
 ### Menus
 

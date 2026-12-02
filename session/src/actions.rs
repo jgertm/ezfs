@@ -1,0 +1,206 @@
+//! Live Aircraft Actions. Render `rows` in the shared GPU UI and highlight
+//! `Flight.actions.selected`. Input capture and mutations live here, so both
+//! platforms have exactly the same behaviour without pausing the simulation.
+use crate::flight::Flight;
+use serde::{Deserialize, Serialize};
+use sim::Aircraft;
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct State {
+    pub selected: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    Gear,
+    Airbrake,
+    ExteriorLights,
+    LandingLights,
+    Fuel,
+    Flaps,
+    PitchTrim,
+    RollTrim,
+    YawTrim,
+    InvertLook,
+}
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub action: Action,
+    pub label: &'static str,
+    pub value: String,
+    pub enabled: bool,
+}
+
+pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
+    let c = flight.controls;
+    let on = |v| if v { "on" } else { "off" }.to_string();
+    let trim = |v: f64| format!("{:+.0}%", v * 100.0);
+    vec![
+        Row {
+            action: Action::Gear,
+            label: "Landing gear",
+            value: if ac.gear_time.is_none() {
+                "fixed"
+            } else if c.gear > 0.5 {
+                "up"
+            } else {
+                "down"
+            }
+            .into(),
+            enabled: ac.gear_time.is_some(),
+        },
+        Row {
+            action: Action::Airbrake,
+            label: "Airbrake",
+            value: on(c.airbrake > 0.5),
+            enabled: ac.airbrake_time.is_some(),
+        },
+        Row {
+            action: Action::ExteriorLights,
+            label: "Position / anticollision lights",
+            value: on(flight.lights.exterior),
+            enabled: true,
+        },
+        Row {
+            action: Action::LandingLights,
+            label: "Landing / taxi lights",
+            value: on(flight.lights.landing),
+            enabled: true,
+        },
+        Row {
+            action: Action::Fuel,
+            label: "Fuel supply",
+            value: on(!c.cutoff),
+            enabled: true,
+        },
+        Row {
+            action: Action::Flaps,
+            label: "Flaps",
+            value: format!("{:.0}%", c.flaps * 100.0),
+            enabled: ac
+                .description
+                .flaps
+                .contains_key(&sim::aircraft::Input::Flap),
+        },
+        Row {
+            action: Action::PitchTrim,
+            label: "Pitch trim",
+            value: trim(c.trim),
+            enabled: true,
+        },
+        Row {
+            action: Action::RollTrim,
+            label: "Aileron trim",
+            value: trim(c.roll_trim),
+            enabled: ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
+        },
+        Row {
+            action: Action::YawTrim,
+            label: "Rudder trim",
+            value: trim(c.yaw_trim),
+            enabled: ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
+        },
+        Row {
+            action: Action::InvertLook,
+            label: "Invert vertical look",
+            value: on(flight.look.invert_vertical),
+            enabled: true,
+        },
+    ]
+}
+
+/// A activates/toggles; left and right select the value explicitly for
+/// switches, or change one notch/5% for continuous controls.
+pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32) {
+    if !rows(ac, flight)
+        .iter()
+        .any(|r| r.action == action && r.enabled)
+    {
+        return;
+    }
+    let toggle = |v: bool| if direction == 0 { !v } else { direction > 0 };
+    let step = if direction < 0 { -0.05 } else { 0.05 };
+    let c = &mut flight.controls;
+    match action {
+        Action::Gear => c.gear = toggle(c.gear > 0.5) as u8 as f64,
+        Action::Airbrake => c.airbrake = toggle(c.airbrake > 0.5) as u8 as f64,
+        Action::ExteriorLights => flight.lights.exterior = toggle(flight.lights.exterior),
+        Action::LandingLights => flight.lights.landing = toggle(flight.lights.landing),
+        Action::Fuel => c.cutoff = !toggle(!c.cutoff),
+        Action::Flaps => {
+            c.flaps = ((c.flaps * 3.0).round() + if direction < 0 { -1.0 } else { 1.0 })
+                .clamp(0.0, 3.0)
+                / 3.0
+        }
+        Action::PitchTrim => c.trim = (c.trim + step).clamp(-1.0, 1.0),
+        Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
+        Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
+        Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
+    }
+}
+
+/// The shared app can call this for keyboard/pointer UI events too.
+pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
+    if let Some(state) = &mut flight.actions {
+        state.selected = (state.selected as i32 + delta).rem_euclid(rows_count(ac) as i32) as usize;
+    }
+}
+fn rows_count(_: &Aircraft) -> usize {
+    10
+}
+
+pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
+
+/// Actions reads edges, never held values. `captured` survives closing the
+/// panel until release, preventing A's apply press from becoming brakes.
+pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> input::Tracking {
+    let mut pad = inputs.pad.cloned();
+    let mut before = inputs.pad_before.cloned();
+    let down = |p: Option<&input::Pad>, b| input::throttle::down(p, b);
+    let pressed =
+        |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
+    if flight.actions.is_some() {
+        flight.captured |= CAPTURE;
+        if pressed(1) {
+            flight.actions = None;
+        } else {
+            if pressed(12) {
+                navigate(ac, flight, -1);
+            }
+            if pressed(13) {
+                navigate(ac, flight, 1);
+            }
+            let selection = flight.actions.unwrap().selected;
+            if let Some(row) = rows(ac, flight).get(selection) {
+                let action = row.action;
+                if pressed(14) {
+                    change(ac, flight, action, -1);
+                }
+                if pressed(15) {
+                    change(ac, flight, action, 1);
+                }
+                if pressed(0) {
+                    change(ac, flight, action, 0);
+                }
+            }
+        }
+    }
+    let mask = flight.captured;
+    for b in 0..17 {
+        if mask & (1 << b) != 0 {
+            if !down(inputs.pad, b) && flight.actions.is_none() {
+                flight.captured &= !(1 << b);
+            }
+            for p in [&mut pad, &mut before].into_iter().flatten() {
+                if let Some(value) = p.buttons.get_mut(b) {
+                    *value = 0.0;
+                }
+            }
+        }
+    }
+    input::Tracking {
+        pad,
+        before,
+        ..Default::default()
+    }
+}

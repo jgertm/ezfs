@@ -90,9 +90,8 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     let help = text(chrome, "help-rows")?;
     assert!(help.contains("left stick") && help.contains("R2 L2"), "{help}");
 
-    // Stick back and to the left, right stick to the right, right trigger
-    // held: the stick's position is the control's, the throttle opens.
-    run(chrome, "push(1, 1); push(0, -1); push(2, 1); press(7, 1)")?;
+    // Left stick flies, right stick looks, trigger yaws and bumper opens power.
+    run(chrome, "push(1, 1); push(0, -1); push(2, 1); press(7, 1); press(5, 1)")?;
     chrome.wait_for(
         "(c => c.pitch === 1 && c.roll === -1 && c.yaw === 1 && c.throttle > 0.05)\
          (JSON.parse(document.body.dataset.controls ?? '{}'))",
@@ -101,7 +100,7 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     assert_ne!(text(chrome, "thr")?, "0");
 
     // Everything let go of: the stick centres, the throttle stays.
-    run(chrome, "push(1, 0); push(0, 0); push(2, 0); press(7, 0)")?;
+    run(chrome, "push(1, 0); push(0, 0); push(2, 0); press(7, 0); press(5, 0)")?;
     frames(chrome, 2)?;
     let left = controls(chrome)?;
     for axis in ["pitch", "roll", "yaw"] {
@@ -112,10 +111,10 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     frames(chrome, 2)?;
     assert_eq!(controls(chrome)?["throttle"].as_f64(), Some(throttle));
 
-    // The left trigger closes it again, a digital one as well.
-    run(chrome, "press(6, 1)")?;
+    // The left bumper closes it again.
+    run(chrome, "press(4, 1)")?;
     chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 0", PATIENCE)?;
-    run(chrome, "press(6, 0)")?;
+    run(chrome, "press(4, 0)")?;
 
     // The bottom button holds the brakes; the d-pad trims, up for nose down.
     run(chrome, "press(0, 1); press(12, 1)")?;
@@ -199,6 +198,7 @@ const ANSWERS: &[(&str, &str, &str)] = &[
     ("Push the left stick to the right", "odd.axes[0] = 1", "odd.axes[0] = 0"),
     ("Pull the left stick back", "odd.axes[1] = -1", "odd.axes[1] = 0"),
     ("Push the right stick to the right", "odd.axes[2] = 1", "odd.axes[2] = 0"),
+    ("Pull the right stick back", "odd.axes[5] = 1", "odd.axes[5] = 0"),
     ("Press the left trigger", "odd.axes[3] = 1; hold(8, true)", "odd.axes[3] = -1; hold(8, false)"),
     ("Press the right trigger", "odd.axes[4] = 1; hold(9, true)", "odd.axes[4] = -1; hold(9, false)"),
     ("Press the d-pad up", "odd.axes[9] = -1", "odd.axes[9] = 9 / 7"),
@@ -251,7 +251,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // The setup asks for each control the bindings use; the pad answers,
     // except for one that is skipped.
     key(chrome, "KeyM")?;
-    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 19')", PATIENCE)?;
+    chrome.wait_for("document.getElementById('setup').textContent.startsWith('Setting up Odd Pad · 1 of 18')", PATIENCE)?;
     let mut asked = 0;
     loop {
         let question = text(chrome, "setup")?;
@@ -259,7 +259,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
             break;
         }
         asked += 1;
-        assert!(asked <= 19, "the setup does not end: {question}");
+        assert!(asked <= 18, "the setup does not end: {question}");
         if question.contains("Press the right face button") {
             key(chrome, "Enter")?;
         } else {
@@ -274,7 +274,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
         let next = format!("document.getElementById('setup').textContent !== {}", Value::from(question));
         chrome.wait_for(&next, PATIENCE)?;
     }
-    assert_eq!(asked, 19);
+    assert_eq!(asked, 18);
     chrome.wait_for("document.getElementById('pad').textContent === 'Odd Pad · your layout'", PATIENCE)?;
     assert_eq!(help_columns(chrome)?, 3);
     assert_ne!(chrome.evaluate(SAVED)?, Value::Null);
@@ -282,14 +282,14 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // And now it flies: stick back and left, the right trigger about
     // half way. Not at exactly 0, which is what a browser reports for
     // an axis it has not seen move, and is read as a trigger at rest.
-    run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0.1")?;
+    run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0.1; hold(7, true)")?;
     chrome.wait_for(
-        "(c => c.pitch === 1 && c.roll === -1 && c.yaw === 0 && c.throttle > 0.02)\
+        "(c => c.pitch === 1 && c.roll === -1 && c.yaw > 0.4 && c.yaw < 0.6 && c.throttle > 0.02)\
          (JSON.parse(document.body.dataset.controls))",
         PATIENCE,
     )?;
     // The trigger at its rest of -1 is let go of; its button is not the throttle.
-    run(chrome, "odd.axes[1] = 0; odd.axes[0] = 0; odd.axes[4] = -1")?;
+    run(chrome, "odd.axes[1] = 0; odd.axes[0] = 0; odd.axes[4] = -1; hold(7, false)")?;
     frames(chrome, 2)?;
     let throttle = controls(chrome)?["throttle"].as_f64().expect("a throttle");
     frames(chrome, 2)?;
@@ -306,11 +306,12 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     let trim = controls(chrome)?["trim"].as_f64();
     frames(chrome, 2)?;
     assert_eq!(controls(chrome)?["trim"].as_f64(), trim);
-    // The stick presses trim the ailerons, the left one left.
-    let roll_trim = controls(chrome)?["roll_trim"].as_f64().expect("an aileron trim");
-    run(chrome, "hold(13, true)")?;
-    chrome.wait_for(&format!("JSON.parse(document.body.dataset.controls).roll_trim < {roll_trim}"), PATIENCE)?;
-    run(chrome, "hold(13, false)")?;
+    // R3 recenters the camera and leaves the flight's trims alone.
+    let roll_trim = controls(chrome)?["roll_trim"].as_f64();
+    run(chrome, "hold(14, true)")?;
+    frames(chrome, 2)?;
+    assert_eq!(controls(chrome)?["roll_trim"].as_f64(), roll_trim);
+    run(chrome, "hold(14, false)")?;
     // Start, where this pad has it, pauses.
     run(chrome, "hold(11, true)")?;
     chrome.wait_for("document.getElementById('warning').textContent === 'PAUSED'", PATIENCE)?;

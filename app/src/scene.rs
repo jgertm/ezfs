@@ -142,7 +142,7 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
         // A camera's axes are the model's: it looks along the nose.
         Camera::Cockpit => (
             state.pos + model_axes * (aircraft.pilot_eye - visual.cg).as_dvec3(),
-            model_axes,
+            model_axes * flight.look.cockpit.rotation(),
             70f32.to_radians(),
         ),
         Camera::Chase => {
@@ -150,9 +150,9 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
             // Every distance is in the aircraft's reach, so that any
             // aircraft fills the picture as any other does.
             let local = geodesy::local(state.pos);
-            let (sin, cos) = flight.chase_heading.sin_cos();
             let r = visual.reach;
-            let behind = local.offset(DVec3::new(-CHASE_BEHIND * r * cos, -CHASE_BEHIND * r * sin, -CHASE_ABOVE * r));
+            let orbit = flight.look.chase.orbit(flight.chase_heading, CHASE_BEHIND * r, (CHASE_ABOVE - CHASE_AIM) * r);
+            let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
             let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
             let eye = geodesy::to_ecef(geodesy::Geodetic {
                 height: behind.height.max(floor),

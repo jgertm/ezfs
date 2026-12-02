@@ -495,6 +495,7 @@ mod tests {
                 // Up is positive on this pad's left stick: back is -1.
                 Control::Axis(1) => with(&[(1, -1.0)], &[]),
                 Control::Axis(2) => with(&[(2, 1.0)], &[]),
+                Control::Axis(3) => with(&[(5, 1.0)], &[]),
                 Control::Button(6) => with(&[(3, 1.0)], &[8]),
                 Control::Button(7) => with(&[(4, 1.0)], &[9]),
                 Control::Button(12) => with(&[(9, HAT[0])], &[]),
@@ -545,14 +546,14 @@ mod tests {
         assert_eq!(layout.axes[0], Some(Stick { axis: 0, invert: false }));
         assert_eq!(layout.axes[1], Some(Stick { axis: 1, invert: true }));
         assert_eq!(layout.axes[2], Some(Stick { axis: 2, invert: false }));
-        assert_eq!(layout.axes[3], None);
+        assert_eq!(layout.axes[3], Some(Stick { axis: 5, invert: false }));
         // The triggers are the axes, from where they rest, not the buttons.
         assert_eq!(layout.buttons[6], Some(Source::Axis { axis: 3, rest: -1.0, full: 1.0 }));
         assert_eq!(layout.buttons[7], Some(Source::Axis { axis: 4, rest: -1.0, full: 1.0 }));
         assert_eq!(layout.buttons[0], Some(Source::Button(1)));
         assert_eq!(layout.buttons[9], Some(Source::Button(11)));
         assert_eq!(layout.buttons[4], Some(Source::Button(6)));
-        assert_eq!(layout.buttons[10], Some(Source::Button(12)));
+        assert_eq!(layout.buttons[10], None);
         // Nothing is bound to home, so it is not asked for.
         assert_eq!(layout.buttons[16], None);
 
@@ -561,7 +562,7 @@ mod tests {
         assert_eq!(pad.axes, [0.25, 0.5, 0.0, 0.0]);
         assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.75));
         assert_eq!((pad.buttons[12], pad.buttons[13]), (1.0, 0.0));
-        assert_eq!((pad.buttons[0], pad.buttons[8], pad.buttons[9]), (1.0, 1.0, 0.0));
+        assert_eq!((pad.buttons[0], pad.buttons[8], pad.buttons[9]), (1.0, 0.0, 0.0));
         let rest = apply(&layout, &resting());
         assert!(rest.axes.iter().chain(&rest.buttons).all(|&value| value == 0.0), "{rest:?}");
     }
@@ -678,8 +679,8 @@ mod tests {
         assert!(matches!(asked(&setup), Control::Axis(_)));
         setup = act(setup, &with(&[], &[3]));
         assert!(setup.found.is_empty());
-        // The three stick axes, then a button pressed with a stick leaned on.
-        for axis in [1, 0, 2] {
+        // The four stick axes, then a button pressed with a stick leaned on.
+        for axis in [1, 0, 2, 5] {
             setup = act(setup, &with(&[(axis, 1.0)], &[]));
         }
         assert!(matches!(asked(&setup), Control::Button(_)));
@@ -712,7 +713,7 @@ mod tests {
     fn the_panel_says_what_to_do() {
         let setup = begin(&resting());
         let text = panel(&setup, true);
-        assert!(text.starts_with("Setting up Odd Pad · 1 of 19\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
+        assert!(text.starts_with("Setting up Odd Pad · 1 of 18\nPull the left stick back, toward you, and let go.\nfor: pitch"), "{text}");
         assert!(text.ends_with("Enter skips this one · Esc cancels · Backspace forgets the saved layout"));
         assert!(panel(&setup, false).ends_with("Esc cancels"));
         assert_eq!(panel(&walk_through(), false), "");

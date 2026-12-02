@@ -13,3 +13,6 @@ pub mod index;
 pub mod pilot;
 pub mod snapshot;
 pub mod sound;
+
+pub mod actions;
+pub mod look;

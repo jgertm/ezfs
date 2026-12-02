@@ -1,0 +1,116 @@
+//! Persistent, independent camera offsets. Angles in radians.
+use crate::flight::Camera;
+use serde::{Deserialize, Serialize};
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Offset {
+    pub yaw: f64,
+    pub pitch: f64,
+}
+impl Offset {
+    /// Camera coordinates: +y up, looking along -z. Pan moves orientation
+    /// only; callers keep the cockpit eye fixed.
+    pub fn rotation(self) -> glam::DQuat {
+        glam::DQuat::from_rotation_y(-self.yaw) * glam::DQuat::from_rotation_x(self.pitch)
+    }
+    /// Chase eye relative to the target, in north/east/down. Orbit keeps
+    /// distance fixed; its elevation stays away from the look-at poles.
+    pub fn orbit(self, heading: f64, behind: f64, above: f64) -> glam::DVec3 {
+        let distance = behind.hypot(above);
+        let elevation =
+            (above.atan2(behind) + self.pitch).clamp(-80f64.to_radians(), 80f64.to_radians());
+        let (sin, cos) = (heading + self.yaw).sin_cos();
+        glam::DVec3::new(
+            -distance * elevation.cos() * cos,
+            -distance * elevation.cos() * sin,
+            -distance * elevation.sin(),
+        )
+    }
+}
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Look {
+    pub cockpit: Offset,
+    pub chase: Offset,
+    pub invert_vertical: bool,
+}
+impl Look {
+    pub fn current(&self, camera: Camera) -> Offset {
+        match camera {
+            Camera::Cockpit => self.cockpit,
+            Camera::Chase => self.chase,
+        }
+    }
+    pub fn recenter(&mut self, camera: Camera) {
+        match camera {
+            Camera::Cockpit => self.cockpit = Offset::default(),
+            Camera::Chase => self.chase = Offset::default(),
+        }
+    }
+    pub fn advance(&mut self, camera: Camera, pad: Option<&input::Pad>, dt: f64) {
+        let Some(pad) = pad else { return };
+        let x = input::gamepad::stick(pad, 2);
+        let y = input::gamepad::stick(pad, 3) * if self.invert_vertical { 1.0 } else { -1.0 };
+        let offset = match camera {
+            Camera::Cockpit => &mut self.cockpit,
+            Camera::Chase => &mut self.chase,
+        };
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.25)
+        } else {
+            0.0
+        };
+        offset.yaw = (offset.yaw + x * 1.8 * dt + std::f64::consts::PI)
+            .rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        offset.pitch = (offset.pitch + y * 1.4 * dt).clamp(-80f64.to_radians(), 80f64.to_radians());
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn camera_geometry_stays_on_orbit_and_pan_has_the_expected_sign() {
+        let offset = Offset {
+            yaw: std::f64::consts::FRAC_PI_2,
+            pitch: 0.0,
+        };
+        let forward = offset.rotation() * glam::DVec3::NEG_Z;
+        assert!((forward - glam::DVec3::X).length() < 1e-9);
+        let up = Offset {
+            yaw: 0.0,
+            pitch: 0.5,
+        }
+        .rotation()
+            * glam::DVec3::NEG_Z;
+        assert!(up.y > 0.0);
+        for pitch in [-100.0, -1.0, 0.0, 1.0, 100.0] {
+            let orbit = Offset { yaw: 2.0, pitch }.orbit(0.5, 11.0, 3.0);
+            assert!((orbit.length() - 11f64.hypot(3.0)).abs() < 1e-9);
+            assert!(orbit.x.hypot(orbit.y) > 1.0);
+        }
+        let orbit = Offset::default().orbit(0.0, 11.0, 3.0);
+        assert!((orbit - glam::DVec3::new(-11.0, 0.0, -3.0)).length() < 1e-9);
+    }
+    #[test]
+    fn independent_persistent_inverted_bounded_and_recentered() {
+        let mut look = Look::default();
+        let pad = input::Pad {
+            axes: vec![0.0, 0.0, 1.0, -1.0],
+            ..Default::default()
+        };
+        for _ in 0..1000 {
+            look.advance(Camera::Cockpit, Some(&pad), 0.1);
+        }
+        assert!(look.cockpit.yaw.abs() <= std::f64::consts::PI);
+        assert_eq!(look.cockpit.pitch, 80f64.to_radians());
+        assert_eq!(look.chase.pitch, 0.0);
+        let yaw = look.cockpit.yaw;
+        look.advance(Camera::Cockpit, None, 1.0);
+        assert_eq!(look.cockpit.yaw, yaw);
+        look.invert_vertical = true;
+        look.advance(Camera::Chase, Some(&pad), 0.1);
+        assert!(look.chase.pitch < 0.0);
+        look.recenter(Camera::Chase);
+        assert_eq!(look.chase.yaw, 0.0);
+        assert_eq!(look.cockpit.yaw, yaw);
+    }
+}

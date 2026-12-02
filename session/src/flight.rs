@@ -22,6 +22,14 @@ pub struct Flight {
     pub state: State,
     pub controls: Controls,
     pub camera: Camera,
+    #[serde(default)]
+    pub look: crate::look::Look,
+    #[serde(skip)]
+    pub actions: Option<crate::actions::State>,
+    #[serde(skip)]
+    pub captured: u32,
+    #[serde(skip)]
+    pub throttle_gesture: input::throttle::Throttle,
     pub paused: bool,
     /// Heading the chase camera looks along; trails the aircraft's.
     pub chase_heading: f64,
@@ -111,6 +119,8 @@ impl Flight {
             state: State::at_rest(ac, earth, start.lat, start.lon, site.heading, &PARKED),
             controls: Controls::default(),
             camera: Camera::Chase,
+            look: Default::default(), actions: None, captured: 0,
+            throttle_gesture: Default::default(),
             paused: false,
             chase_heading: site.heading,
             leftover: 0.0,
@@ -153,9 +163,17 @@ pub fn apply(
     flight: &Flight,
     command: Command,
 ) -> Flight {
+    if flight.paused && matches!(command, Command::ToggleActions | Command::RecenterLook) { return *flight; }
+    if matches!(command, Command::FlapsUp) && flight.captured & (1 << 14) != 0 { return *flight; }
+    if matches!(command, Command::FlapsDown) && flight.captured & (1 << 15) != 0 { return *flight; }
+    // D-pad flap presses belong to the live list while it captures input.
+    if flight.actions.is_some() && matches!(command, Command::FlapsDown | Command::FlapsUp) { return *flight; }
     match command {
+        Command::ToggleActions => Flight { actions: if flight.actions.is_some() { None } else { Some(Default::default()) }, ..*flight },
+        Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
         Command::StartOnRunway => Flight {
             camera: flight.camera,
+            look: flight.look,
             utc: flight.utc,
             weather: flight.weather,
             loads: flight.loads,
@@ -164,6 +182,7 @@ pub fn apply(
         },
         Command::StartInAir => Flight {
             camera: flight.camera,
+            look: flight.look,
             utc: flight.utc,
             weather: flight.weather,
             loads: flight.loads,
@@ -179,6 +198,9 @@ pub fn apply(
         },
         Command::TogglePause => Flight {
             paused: !flight.paused,
+            actions: None,
+            captured: crate::actions::CAPTURE,
+            throttle_gesture: Default::default(),
             ..*flight
         },
         // The help panel, the menus and the gamepad setup belong to the page.
@@ -189,10 +211,12 @@ pub fn apply(
             controls: Controls { cutoff: !flight.controls.cutoff, ..flight.controls },
             ..*flight
         },
+        Command::ToggleGear if ac.gear_time.is_none() => *flight,
         Command::ToggleGear => Flight {
             controls: Controls { gear: if flight.controls.gear > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
             ..*flight
         },
+        Command::ToggleAirbrake if ac.airbrake_time.is_none() => *flight,
         Command::ToggleAirbrake => Flight {
             controls: Controls { airbrake: if flight.controls.airbrake > 0.5 { 0.0 } else { 1.0 }, ..flight.controls },
             ..*flight
@@ -228,12 +252,17 @@ fn angle_between(from: f64, to: f64) -> f64 {
 /// Advances the session by one rendered frame of `dt` seconds.
 pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     if flight.paused {
-        return *flight;
+        return Flight { actions: None, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
     if flight.carried {
         return carry(ac, earth, flight, dt);
     }
-    let controls = input::controls(&flight.controls, inputs, dt);
+    let mut next = *flight;
+    let filtered = crate::actions::input(ac, &mut next, inputs);
+    let inputs = &Inputs::new(inputs.keys, &filtered);
+    next.look.advance(next.camera, inputs.pad, dt);
+    let mut controls = input::controls(&next.controls, inputs, dt);
+    controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
@@ -259,7 +288,7 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
         leftover: time - steps * DT,
         utc: flight.utc + simulated,
         parking_brake,
-        ..*flight
+        ..next
     }
 }
 

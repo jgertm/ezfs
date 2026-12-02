@@ -86,3 +86,12 @@ rust_test(
         "@crates//:serde_json",
     ],
 )
+
+rust_test(
+    name = "controller_test",
+    size = "small",
+    srcs = ["tests/controller.rs"],
+    data = ["//assets/aircraft/c172sp:flight", "//assets/aircraft/pc21:flight", "//assets/airports:kpao_runways"],
+    edition = "2024",
+    deps = [":session", "//input", "//sim"],
+)

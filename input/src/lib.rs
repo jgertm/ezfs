@@ -9,6 +9,7 @@ pub mod bindings;
 pub mod gamepad;
 pub mod layout;
 pub mod setup;
+pub mod throttle;
 
 use std::collections::HashSet;
 
@@ -32,7 +33,7 @@ pub const TRIM_RANGE: f64 = 1.0;
 const KEY_RATE: f64 = 1.5;
 const KEY_RETURN_RATE: f64 = 3.0;
 
-/// How fast a held key or a fully pressed trigger moves the throttle,
+/// How fast a held key moves the throttle,
 /// per second: two seconds from idle to full.
 pub const THROTTLE_RATE: f64 = 0.5;
 
@@ -114,16 +115,16 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
 /// - A gamepad stick that was let go of since the last frame takes the
 ///   force off with it at once, not at the keys' rate.
 ///
-/// Throttle and trim move at a rate while a key, trigger or d-pad
-/// direction is held, and stay where they are left; an analogue trigger
-/// sets the rate by how far it is pressed. The two devices add up, to at
-/// most the full rate. The brakes take the harder of the two.
+/// Keyboard throttle and trim move at a rate while held. Bumper throttle
+/// gestures are applied separately by the session using `throttle::Throttle`.
+/// The brakes take the harder of the two devices.
 pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
     let keys = |action| from_keys(action, inputs.keys);
     let pad = |action| from_pad(action, inputs.pad);
     let stick = |current: f64, action| {
         let (held, deflected) = (keys(action), pad(action));
-        if deflected != 0.0 {
+        let pedals = action == Action::Yaw && inputs.pad.is_some_and(|p| gamepad::button(p,6) != 0.0 || gamepad::button(p,7) != 0.0);
+        if deflected != 0.0 || pedals {
             return deflected;
         }
         let released = from_pad(action, inputs.pad_before) != 0.0;
@@ -135,7 +136,7 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         pitch: stick(previous.pitch, Action::Pitch),
         roll: stick(previous.roll, Action::Roll),
         yaw: stick(previous.yaw, Action::Yaw),
-        throttle: (previous.throttle + THROTTLE_RATE * dt * rate(Action::Throttle)).clamp(0.0, 1.0),
+        throttle: (previous.throttle + THROTTLE_RATE * dt * keys(Action::Throttle)).clamp(0.0, 1.0),
         trim: (previous.trim + TRIM_RATE * dt * rate(Action::Trim)).clamp(-TRIM_RANGE, TRIM_RANGE),
         brake: keys(Action::Brake).max(pad(Action::Brake)),
         // Moved by commands, not held inputs.
@@ -192,9 +193,9 @@ mod tests {
 
     #[test]
     fn every_command_has_its_key() {
-        assert_eq!(key_command("Digit1", ""), Some(Command::StartOnRunway));
-        assert_eq!(key_command("Backspace", ""), Some(Command::StartOnRunway));
-        assert_eq!(key_command("Digit2", ""), Some(Command::StartInAir));
+        assert_eq!(key_command("Digit1", ""), None);
+        assert_eq!(key_command("Backspace", ""), None);
+        assert_eq!(key_command("Digit2", ""), None);
         assert_eq!(key_command("KeyC", ""), Some(Command::ToggleCamera));
         assert_eq!(key_command("KeyP", ""), Some(Command::TogglePause));
         // "?" is a character, wherever it is on the keyboard: Shift and
@@ -239,14 +240,14 @@ mod tests {
         assert_eq!((c.pitch, c.roll, c.yaw), (1.0, 0.0, 0.0));
         let c = hold(Controls::default(), &none, Some(&pad(&[(0, 1.0)], &[])), 1);
         assert_eq!((c.pitch, c.roll), (0.0, 1.0));
-        // Forward and left; right stick left is left pedal.
-        let c = hold(Controls::default(), &none, Some(&pad(&[(1, -1.0), (2, -1.0)], &[])), 1);
+        // Forward and left; the left trigger is left pedal.
+        let c = hold(Controls::default(), &none, Some(&pad(&[(1, -1.0)], &[(6, 1.0)])), 1);
         assert_eq!((c.pitch, c.roll, c.yaw), (-1.0, 0.0, -1.0));
         // Part of the way is part of the way, from the first frame on.
         let half = gamepad::STICK_DEADZONE + (1.0 - gamepad::STICK_DEADZONE) / 2.0;
         let c = hold(Controls::default(), &none, Some(&pad(&[(1, half)], &[])), 1);
         assert!(close(c.pitch, gamepad::curve(0.5)));
-        // The right stick's other axis is not bound to anything.
+        // Camera axes never change flight controls.
         let c = hold(Controls::default(), &none, Some(&pad(&[(3, 1.0)], &[])), 60);
         assert_eq!(c, Controls::default());
     }
@@ -285,49 +286,19 @@ mod tests {
     }
 
     #[test]
-    fn digital_triggers_move_the_throttle_at_a_rate_and_leave_it() {
-        let none = keys(&[]);
-        let open = pad(&[], &[(7, 1.0)]);
-        let close_it = pad(&[], &[(6, 1.0)]);
-        // A tap of one frame is a small step.
-        let c = hold(Controls::default(), &none, Some(&open), 1);
-        assert!(close(c.throttle, THROTTLE_RATE * FRAME) && c.throttle < 0.01);
-        // A second held is half the travel, and it stays there.
-        let c = hold(Controls::default(), &none, Some(&open), 60);
-        assert!(close(c.throttle, 0.5));
-        assert_eq!(hold(c, &none, Some(&resting()), 600).throttle, c.throttle);
-        assert_eq!(hold(c, &none, None, 600).throttle, c.throttle);
-        // The other trigger brings it back, and it stops at the ends.
-        assert!(close(hold(c, &none, Some(&close_it), 30).throttle, 0.25));
-        assert_eq!(hold(c, &none, Some(&close_it), 600).throttle, 0.0);
-        assert_eq!(hold(c, &none, Some(&open), 600).throttle, 1.0);
-        // Both at once cancel.
-        let both = pad(&[], &[(6, 1.0), (7, 1.0)]);
-        assert_eq!(hold(c, &none, Some(&both), 60).throttle, c.throttle);
-    }
-
-    #[test]
-    fn an_analogue_trigger_sets_the_rate() {
+    fn triggers_are_analog_differential_rudder_and_never_throttle() {
         let none = keys(&[]);
         let half = gamepad::TRIGGER_DEADZONE + (1.0 - gamepad::TRIGGER_DEADZONE) / 2.0;
-        let c = hold(Controls::default(), &none, Some(&pad(&[], &[(7, half)])), 60);
-        assert!(close(c.throttle, 0.25));
-        // A trigger resting a little off its stop does not creep.
-        let c = hold(c, &none, Some(&pad(&[], &[(7, 0.08)])), 600);
-        assert!(close(c.throttle, 0.25));
+        let c = hold(Controls::default(), &none, Some(&pad(&[], &[(7, half)])), 1);
+        assert!(close(c.yaw,0.5));
+        assert_eq!(c.throttle,0.0);
+        let c = hold(c, &none, Some(&pad(&[], &[(6,1.0),(7,1.0)])), 1);
+        assert_eq!(c.yaw,0.0);
+        assert!(close(hold(c, &keys(&["KeyR"]), None,60).throttle,0.5));
     }
 
     #[test]
-    fn keys_and_triggers_add_up_to_the_full_rate_at_most() {
-        let up = keys(&["KeyR"]);
-        let open = pad(&[], &[(7, 1.0)]);
-        assert!(close(hold(Controls::default(), &up, Some(&open), 60).throttle, 0.5));
-        let closing = pad(&[], &[(6, 1.0)]);
-        assert_eq!(hold(Controls::default(), &up, Some(&closing), 60).throttle, 0.0);
-    }
-
-    #[test]
-    fn the_shoulder_buttons_work_the_flap_lever_once_a_press() {
+    fn the_sideways_d_pad_works_the_flap_lever_once_a_press() {
         let press = |button: usize| {
             let (tracking, _) = gamepad::poll(&Tracking::default(), &[resting()], &gamepad::Saved::new());
             let (tracking, _) = gamepad::poll(&tracking, &[resting()], &gamepad::Saved::new());
@@ -335,8 +306,8 @@ mod tests {
             let (_, held) = gamepad::poll(&tracking, &[pad(&[], &[(button, 1.0)])], &gamepad::Saved::new());
             (down, held)
         };
-        assert_eq!(press(5), (vec![Command::FlapsDown], vec![]));
-        assert_eq!(press(4), (vec![Command::FlapsUp], vec![]));
+        assert_eq!(press(15), (vec![Command::FlapsDown], vec![]));
+        assert_eq!(press(14), (vec![Command::FlapsUp], vec![]));
         // Holding the keys or the buttons does not move the lever by
         // itself, and nothing else does either: it stays where a command
         // left it.

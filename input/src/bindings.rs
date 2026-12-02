@@ -24,6 +24,8 @@ pub enum Command {
     StartOnRunway,
     StartInAir,
     ToggleCamera,
+    RecenterLook,
+    ToggleActions,
     TogglePause,
     /// Shows or hides the help panel: the page's affair, not the flight's.
     ToggleHelp,
@@ -74,6 +76,9 @@ pub enum Action {
     Pitch,
     Roll,
     Yaw,
+    LookYaw,
+    LookPitch,
+    ListBack,
     /// Moved at a rate while the input is held, and left where they are:
     /// positive opens the throttle, trims nose up, trims roll right and
     /// trims nose right. The last two do something only for an aircraft
@@ -128,29 +133,8 @@ const fn keys(
     KeyInput { positive, negative }
 }
 
-/// The default bindings, for a keyboard and a twin-stick gamepad.
-///
-/// The gamepad's throttle is on the triggers, as a rate: the right one
-/// opens it, the left one closes it, and it stays where it is left. The
-/// alternative was the right stick's other axis. That stick already
-/// carries the rudder, and a thumb does not move in a straight line:
-/// steering down the runway would nudge the power, and changing power
-/// would kick the rudder. A sprung stick also cannot hold a throttle
-/// position, so it would be a rate there too, with nothing gained. The
-/// triggers are independent of both sticks. Some pads' triggers are
-/// switches that report only 0 or 1 (several 8BitDo models); as a rate
-/// that costs nothing but the choice of speed: a tap moves the throttle
-/// a few percent, holding takes two seconds over the whole travel, the
-/// same as the keys.
-///
-/// The d-pad trims like the stick moves: up is nose down. The shoulder
-/// buttons work the flap lever a notch at a time, the right one down:
-/// they are under the fingers on final with both thumbs busy. The d-pad's
-/// sideways directions are the gear (left) and the airbrake (right),
-/// switches that are thrown once and left. Aileron trim is on the stick
-/// presses, the left one trimming left: the last buttons a pad has free.
-/// Rudder trim has none, and is on the keys only; the aircraft that has
-/// it (the PC-21) trims its rudder itself with power and speed.
+/// Shared keyboard and standard-layout controller bindings. The right stick
+/// pans the camera; bumpers step/ramp throttle and double taps set idle/full.
 pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Pitch,
@@ -168,21 +152,24 @@ pub const BINDINGS: &[Binding] = &[
         pad: Some(PadInput::Axis(0)),
         pad_label: "left stick ↔",
     },
+    Binding { action: Action::LookYaw, what: "pan camera horizontally", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Axis(2)), pad_label: "right stick ↔" },
+    Binding { action: Action::LookPitch, what: "pan camera vertically", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Axis(3)), pad_label: "right stick ↕" },
+    Binding { action: Action::ListBack, what: "close Aircraft Actions", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(1)), pad_label: "B" },
     Binding {
         action: Action::Yaw,
         what: "rudder, nose wheel",
         keys: keys(&["KeyE"], &["KeyQ"]),
         keys_label: "Q E",
-        pad: Some(PadInput::Axis(2)),
-        pad_label: "right stick ↔",
+        pad: Some(PadInput::Buttons { positive: 7, negative: 6 }),
+        pad_label: "R2 L2 (analog)",
     },
     Binding {
         action: Action::Throttle,
         what: "throttle up, down",
         keys: keys(&["KeyR", "PageUp"], &["KeyF", "PageDown"]),
         keys_label: "R F",
-        pad: Some(PadInput::Buttons { positive: 7, negative: 6 }),
-        pad_label: "R2 L2",
+        pad: Some(PadInput::Buttons { positive: 5, negative: 4 }),
+        pad_label: "R1 L1 (tap/hold; double tap full/idle)",
     },
     Binding {
         action: Action::Trim,
@@ -197,8 +184,8 @@ pub const BINDINGS: &[Binding] = &[
         what: "aileron trim left, right",
         keys: keys(&["BracketRight"], &["BracketLeft"]),
         keys_label: "[ ]",
-        pad: Some(PadInput::Buttons { positive: 11, negative: 10 }),
-        pad_label: "L3 R3",
+        pad: None,
+        pad_label: "Aircraft Actions",
     },
     Binding {
         action: Action::YawTrim,
@@ -213,16 +200,16 @@ pub const BINDINGS: &[Binding] = &[
         what: "flaps up a notch",
         keys: keys(&["KeyZ"], &[]),
         keys_label: "Z",
-        pad: Some(PadInput::Button(4)),
-        pad_label: "L1",
+        pad: Some(PadInput::Button(14)),
+        pad_label: "d-pad ←",
     },
     Binding {
         action: Action::Do(Command::FlapsDown),
         what: "flaps down a notch",
         keys: keys(&["KeyX"], &[]),
         keys_label: "X",
-        pad: Some(PadInput::Button(5)),
-        pad_label: "R1",
+        pad: Some(PadInput::Button(15)),
+        pad_label: "d-pad →",
     },
     Binding {
         action: Action::Brake,
@@ -241,6 +228,16 @@ pub const BINDINGS: &[Binding] = &[
         pad_label: "top button",
     },
     Binding {
+        action: Action::Do(Command::ToggleActions),
+        what: "Aircraft Actions (D-pad select/change, A apply, B close)",
+        keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(2)), pad_label: "X",
+    },
+    Binding {
+        action: Action::Do(Command::RecenterLook),
+        what: "recenter current camera (right stick pans; invert in Aircraft Actions)",
+        keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(11)), pad_label: "R3",
+    },
+    Binding {
         action: Action::Do(Command::TogglePause),
         what: "pause",
         keys: keys(&["KeyP"], &[]),
@@ -251,34 +248,34 @@ pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Do(Command::StartOnRunway),
         what: "start afresh on runway",
-        keys: keys(&["Digit1", "Backspace"], &[]),
-        keys_label: "1",
-        pad: Some(PadInput::Button(8)),
-        pad_label: "select",
+        keys: keys(&[], &[]),
+        keys_label: "pause menu",
+        pad: None,
+        pad_label: "pause menu",
     },
     Binding {
         action: Action::Do(Command::StartInAir),
         what: "start on final",
-        keys: keys(&["Digit2"], &[]),
-        keys_label: "2",
-        pad: Some(PadInput::Button(2)),
-        pad_label: "left button",
+        keys: keys(&[], &[]),
+        keys_label: "pause menu",
+        pad: None,
+        pad_label: "pause menu",
     },
     Binding {
         action: Action::Do(Command::ToggleGear),
         what: "gear up, down",
         keys: keys(&["KeyU"], &[]),
         keys_label: "U",
-        pad: Some(PadInput::Button(14)),
-        pad_label: "d-pad ←",
+        pad: None,
+        pad_label: "Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::ToggleAirbrake),
         what: "airbrake out, in",
         keys: keys(&["KeyV"], &[]),
         keys_label: "V",
-        pad: Some(PadInput::Button(15)),
-        pad_label: "d-pad →",
+        pad: None,
+        pad_label: "Aircraft Actions",
     },
     Binding {
         action: Action::Do(Command::ToggleFuel),
@@ -341,8 +338,8 @@ pub const BINDINGS: &[Binding] = &[
         what: "show, hide these keys",
         keys: keys(&["?"], &[]),
         keys_label: "?",
-        pad: Some(PadInput::Button(1)),
-        pad_label: "right button",
+        pad: None,
+        pad_label: "pause menu",
     },
     Binding {
         action: Action::Do(Command::ToggleSound),
@@ -385,7 +382,7 @@ mod tests {
         assert_eq!(without.len(), BINDINGS.len());
         assert!(without.iter().all(|row| row.len() == 2));
         assert!(with.iter().all(|row| row.len() == 3));
-        assert!(with.contains(&vec!["R F", "R2 L2", "throttle up, down"]));
+        assert!(with.contains(&vec!["R F", "R1 L1 (tap/hold; double tap full/idle)", "throttle up, down"]));
         assert!(without.contains(&vec!["Space", "brakes"]));
     }
 
