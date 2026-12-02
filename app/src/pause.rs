@@ -154,6 +154,7 @@ fn load_fields(
 }
 pub(crate) fn open(app: &mut App, screen: Screen) {
     if app.pause.is_none() {
+        app.flight.reset_menu_input();
         app.renderer.reset_ui_capture();
         app.pause = Some(State {
             screen,
@@ -789,6 +790,7 @@ fn resume(app: &mut App) {
                     ],
                 );
             }
+            app.flight.reset_menu_input();
             app.pause = None;
             app.keys.clear();
             platform::set_body(&app.window, "data-menu", None);
@@ -901,17 +903,14 @@ fn adjust(app: &mut App, delta: f64) {
 }
 /// Menus consume only rising edges; a button held while opening cannot
 /// activate the first item, and every pad still advances its tracked snapshot.
-pub(crate) fn pads(app: &mut App, raw: &[input::Pad]) -> bool {
+pub(crate) fn pads(app: &mut App) -> bool {
     if app.pause.is_some() && app.setup.is_some() {
         return true;
     }
     let active = app.pause.is_some();
     let mut edges = Vec::new();
-    for pad in raw {
-        let before = app
-            .raw_pads
-            .iter()
-            .find(|p| p.index == pad.index && p.id == pad.id);
+    if let Some(pad) = &app.pads.pad {
+        let before = app.pads.before.as_ref();
         for button in [9, 1, 0, 12, 13, 14, 15] {
             if pad.buttons.get(button).copied().unwrap_or(0.0) > 0.5
                 && before

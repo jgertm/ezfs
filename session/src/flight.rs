@@ -136,6 +136,13 @@ impl Flight {
         }
     }
 
+    /// Require fresh flight input after a pause or a menu transition.
+    pub fn reset_menu_input(&mut self) {
+        self.actions = None;
+        self.captured = crate::actions::CAPTURE;
+        self.throttle_gesture = Default::default();
+    }
+
     /// On final for the runway: 5 km out, 300 m above the runway, at 90
     /// kt or, for an aircraft whose wing is too heavily loaded for that,
     /// at the speed where it flies at a lift coefficient of 0.9, well
@@ -196,12 +203,11 @@ pub fn apply(
             },
             ..*flight
         },
-        Command::TogglePause => Flight {
-            paused: !flight.paused,
-            actions: None,
-            captured: crate::actions::CAPTURE,
-            throttle_gesture: Default::default(),
-            ..*flight
+        Command::TogglePause => {
+            let mut next = *flight;
+            next.paused = !flight.paused;
+            next.reset_menu_input();
+            next
         },
         // The help panel, the menus and the gamepad setup belong to the page.
         Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) => *flight,

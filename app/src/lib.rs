@@ -615,7 +615,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let flying: &[input::Pad] = if app.setup.is_some() { &[] } else { &raw };
     let (pads, commands) = input::gamepad::poll(&app.pads, flying, &app.saved);
     app.pads = pads;
-    let pause_input = pause::pads(app, &raw);
+    let pause_input = pause::pads(app);
     if !pause_input { for command in commands { obey(app, command); } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
@@ -1112,7 +1112,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         let number = app.renderer.frame();
         app.hud.show(&hud::readouts(&app.flight, &telemetry, load_factor, waiting));
-        let ui = (!app.start.bare && !app.driven && (!app.still || app.pause.is_some())).then(|| pause::draw(app));
+        let ui = (!app.start.bare && !app.driven && (!app.still || app.pause.is_some())).then(|| {
+            let mut frame = pause::draw(app);
+            if let Some(actions) = app.flight.actions.filter(|_| app.pause.is_none()) {
+                let rows = session::actions::rows(&app.aircraft, &app.flight);
+                let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.enabled)).collect();
+                frame.actions(&labels, actions.selected);
+            }
+            frame
+        });
         app.renderer.set_ui(ui);
         let stats = app.renderer.render(&View {
             terrain: selection.draws,
