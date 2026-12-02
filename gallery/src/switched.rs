@@ -183,7 +183,8 @@ fn main() -> io::Result<()> {
             let cell = |i: usize, scale: f64| {
                 let [a, b] = ways.map(|w| w.map(|v| [v.0, v.1, v.2][i] / scale));
                 match (a, b) {
-                    (Some(a), Some(b)) => format!("{a:.0} → {b:.0} ({:+.1}%)", 100.0 * (b - a) / a.max(1e-9)),
+                    (Some(a), Some(b)) if a * scale < 1.0 => format!("{a:.0} → {b:.0} (none before)"),
+                    (Some(a), Some(b)) => format!("{a:.0} → {b:.0} ({:+.1}%)", 100.0 * (b - a) / a),
                     (Some(a), None) => format!("{a:.0} → none"),
                     (None, Some(b)) => format!("none → {b:.0}"),
                     (None, None) => String::new(),
