@@ -2010,7 +2010,8 @@ async fn run() -> Result<(), JsValue> {
         return Err(error(render::NO_WEBGPU));
     }
     loading::ended("webgpu", "");
-    let app = begin(window.clone(), canvas, start, &build).await?;
+    let audio = audio::Audio::new(&window, start.sound, start.volume);
+    let app = begin(window.clone(), canvas, start, &build, audio).await?;
     hooks(&app);
     Ok(())
 }
@@ -2018,7 +2019,7 @@ async fn run() -> Result<(), JsValue> {
 /// Starts the simulator, in a page or a native program: loads what the
 /// first frame needs, starts the renderer and the flight. Nothing is
 /// drawn until the frames are asked for (`animate`, `native::Sim`).
-async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str) -> Result<Shared, platform::Error> {
+async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str, mut audio: audio::Audio) -> Result<Shared, platform::Error> {
     // The build is told to telemetry, which only the page has.
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
@@ -2050,7 +2051,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str)
     .await?;
     mark(&window, "assets");
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
-    let mut audio = audio::Audio::new(&window, start.sound, start.volume);
     audio.set_aircraft(&base, &text);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
