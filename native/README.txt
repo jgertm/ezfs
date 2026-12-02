@@ -16,11 +16,10 @@ Fly
     ./flightsim-native --windowed              in a window
     ./flightsim-native --scene golden-gate     from a scene of the gallery
 
-Keys as in the page (W S A D or the arrows, R F throttle, C camera,
-P pause, 1 restart...), a gamepad as in the page (the Steam Deck's own
-controls included); Escape quits. There are no menus, no instruments
-on screen: the frame rate and GPU time are in the
-window's title.
+The native and browser builds share the GPU HUD, menus and flight controls.
+On the Deck, Start pauses, View resets to the runway, and L3 trims for level
+flight at the current airspeed. X opens Aircraft Actions. On a keyboard,
+W S A D fly, R F adjust throttle, C switches cameras, and Esc opens Pause.
 
 Engine sound follows the system default output (PipeWire/PulseAudio on
 SteamOS, CoreAudio on Mac). J mutes; P pauses and silences. A missing

@@ -295,7 +295,7 @@ launcher's switches.
 - **Controls.** Steam presents the Deck's controls to Chrome as a pad
   in the standard layout, and every control of a flight is on it
   (Controls, above): starting, flying, pausing, starting again, the
-  camera. The menus, the lights, fuel and sound are keys only.
+  camera. X opens Aircraft Actions for lights and fuel. Start opens the pause menus, including the sound toggle under Controls / help.
 - **Tests**, both `manual`: `//deck:bundle_test` unpacks the tar into an
   empty directory, checks every ELF file in it for SteamOS (the
   interpreter, no Nix store path, no RPATH outside the bundle, every
@@ -409,9 +409,9 @@ difference in time:
   with `-c opt`, where the page's is wasm in V8.
 
 **Gamepads and keys.** Keys as the page's, by `KeyboardEvent.code`,
-which winit's key codes are; Escape quits (there are no menus, no help
-and no instruments on screen: the frame rate and GPU time are in the
-window's title). Gamepads through gilrs, in the browser's standard
+mapped from winit's key codes. Escape opens Pause. The shared GPU HUD
+and menus use Departure Mono 1.500 by Helena Zhang (SIL OFL 1.1).
+Gamepads through gilrs, in the browser's standard
 layout (`native/src/pads.rs`), so the page's bindings and pad setup work
 as they are; Steam presents the Deck's controls as an Xbox pad. On
 Linux gilrs links libudev: its pkg-config build script is not run

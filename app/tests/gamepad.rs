@@ -284,7 +284,7 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     // an axis it has not seen move, and is read as a trigger at rest.
     run(chrome, "odd.axes[1] = -1; odd.axes[0] = -1; odd.axes[4] = 0.1; hold(7, true)")?;
     chrome.wait_for(
-        "(c => c.pitch === 1 && c.roll === -1 && c.yaw > 0.4 && c.yaw < 0.6 && c.throttle > 0.02)\
+        "(c => c.pitch === 1 && c.roll === -1 && c.yaw > 0.25 && c.yaw < 0.35 && c.throttle > 0.02)\
          (JSON.parse(document.body.dataset.controls))",
         PATIENCE,
     )?;

@@ -567,7 +567,8 @@ fn rows(app: &App) -> Vec<Row> {
             }
         }
         Screen::Credits => {
-            let mut r = Vec::new();
+            let mut r = vec![row("Departure Mono / Helena Zhang / SIL OFL 1.1",
+                                 Action::Url("https://departuremono.com/".into()))];
             for s in &app.credits.sources {
                 r.push(row(
                     format!("{} / {} / {}", s.name, s.provider, s.licence),
@@ -1404,7 +1405,7 @@ pub(crate) fn draw(app: &App) -> Frame {
             DIM,
         );
     } else {
-        frame.text(24.0 * s, 22.0 * s, 10.0 * s, "FLIGHT / ESC TO PAUSE", DIM);
+        frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
         frame.text(
             w - 90.0 * s,
             22.0 * s,

@@ -26,7 +26,7 @@ const FEET_PER_MINUTE: f64 = 196.850_4;
 /// What each readout should say, keyed by element id.
 pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool) -> Vec<(&'static str, String)> {
     let warning = if flight.state.crashed {
-        "CRASHED · Backspace to restart"
+        "CRASHED · View to reset / Pause to restart"
     } else if flight.paused {
         "PAUSED"
     } else if loading {
