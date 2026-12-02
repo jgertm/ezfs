@@ -260,3 +260,9 @@ filegroup(
     srcs = [":bay_area_ground_8_82_181"],
     visibility = ["//assets/landmarks:__pkg__"],
 )
+
+filegroup(
+    name = "berkeley_ground",
+    srcs = [":bay_area_ground_8_82_181"],
+    visibility = ["//assets/landmarks:__pkg__"],
+)

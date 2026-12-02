@@ -1,0 +1,18 @@
+{
+  "name": "UC Berkeley \u2014 Sather Tower (Campanile)",
+  "rotation_degrees": 15,
+  "osm_ways": [
+    24024507
+  ],
+  "osm_relations": [],
+  "attribution": [
+    "UC Berkeley Visitor Services: Sather Tower height 307 feet (93.5736 m). https://visit.berkeley.edu/campus-attractions/campanile",
+    "UC Berkeley News: observation deck at 200 feet (60.96 m). https://news.berkeley.edu/2014/01/31/a-campanile-milestone-sky-high-banquet/",
+    "UC Berkeley campus map: location and four clock faces. University map pin is approximate; model is centred on the mapped footprint. https://www.berkeley.edu/map/campanile-sather-tower/",
+    "UC Berkeley campus map exterior photograph: proportions and pale pyramidal roof. https://www.berkeley.edu/wp-content/uploads/2024/04/campanile.jpg",
+    "UC Berkeley PEER, Bracing Berkeley (2006), Sather Tower exterior photograph: square shaft, three arched belfry openings per face, balustrades, corner pinnacles and pyramidal roof. https://apps.peer.berkeley.edu/publications/peer_reports/reports_2006/PEER-601_BracingBerkeley_3rdEd.pdf",
+    "OpenStreetMap 2026-01-01 snapshot, way 24024507: footprint centre 37.8720577,-122.2578158 and square axes rotated approximately 15 degrees counterclockwise from east (north axis N15W). https://www.openstreetmap.org/way/24024507",
+    "\u00a9 OpenStreetMap contributors, Open Database License 1.0, https://www.openstreetmap.org/copyright",
+    "Scenic model: published total height, mapped centre and orientation, foundation grounded on delivered terrain. Shaft width, clock diameter and detail elevations estimated from university exterior photographs; not a measured architectural survey. Fixed decorative clock hands."
+  ]
+}
