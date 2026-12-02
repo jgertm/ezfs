@@ -73,6 +73,14 @@ fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
     f.rect(x - 2., y - 2., 4., 4., GOLD);
 }
 
+fn airspeed_angle(knots: f32) -> f32 {
+    // The mechanical ASI scale is not uniformly spaced near the lower arc.
+    let angles = [-25., 5., 45., 80., 115., 160., 205., 245., 280., 310., 335.];
+    let index = (knots.clamp(0., 200.) / 20.).min(9.9999);
+    let low = index.floor() as usize;
+    angles[low] + (angles[low + 1] - angles[low]) * index.fract()
+}
+
 fn dial(
     f: &mut Frame,
     x: f32,
@@ -84,52 +92,295 @@ fn dial(
     value: f32,
     label: &str,
 ) {
+    let angle = |fraction: f32| {
+        if label == "KNOTS" {
+            airspeed_angle(fraction * max)
+        } else {
+            start + fraction * sweep
+        }
+    };
     let first = if label == "KNOTS" { 4 } else { 0 };
     for i in first * 5..steps * 5 {
         if i % 5 != 0 {
-            radial(f, x, y, start + i as f32 * sweep / (steps * 5) as f32,
-                45., 48., 0.65, WHITE);
+            radial(
+                f,
+                x,
+                y,
+                angle(i as f32 / (steps * 5) as f32),
+                45.,
+                48.,
+                0.65,
+                WHITE,
+            );
         }
     }
     for i in first..=steps {
         let k = i as f32 / steps as f32;
-        let a = start + k * sweep;
+        let a = angle(k);
         radial(f, x, y, a, 43., 48., 2., WHITE);
         if (steps == 10 || i % 2 == 0) && !(i == steps && sweep == 360.) {
             let [tx, ty] = polar(x, y, 34., a);
-            Face::Dial.centered(f, tx, ty - 3., 7., &format!("{:.0}", k * max), WHITE);
+            Face::Dial.centered(f, tx, ty - 4., 8.5, &format!("{:.0}", k * max), WHITE);
         }
     }
-    Face::Dial.centered(f, x, y + 16., 7., label, WHITE);
-    pointer(f, x, y, start + sweep * value / max, 39.);
+    Face::Dial.centered(f, x, y - 16., 7., label, WHITE);
+    pointer(f, x, y, angle(value / max), 39.);
 }
 
-// Concentric machined lips, a recessed face and four flush panel screws.
-// Rings use a fixed segment count rather than additional filled discs.
-fn instrument_mount(f: &mut Frame, x: f32, y: f32) {
-    for (r, width, color) in [
-        (51., 3., [0.006, 0.008, 0.009, 1.]),
-        (49.5, 1.5, [0.20, 0.21, 0.21, 1.]),
-        (48., 2., [0.055, 0.060, 0.063, 1.]),
-    ] {
-        for n in 0..64 {
-            f.line(polar(x, y, r, n as f32 * 5.625),
-                polar(x, y, r, (n + 1) as f32 * 5.625), width, color);
-        }
+// Retaining lips, bevels and fasteners use directional shading to show relief.
+fn ring(f: &mut Frame, x: f32, y: f32, r: f32, width: f32, light: f32, shade: f32) {
+    for n in 0..72 {
+        let a = n as f32 * 5.;
+        let value = light + shade * (a.to_radians() - 0.65).cos();
+        f.line(
+            polar(x, y, r, a),
+            polar(x, y, r, a + 5.),
+            width,
+            [value, value * 1.02, value * 1.04, 1.],
+        );
     }
+}
+
+fn instrument_mount(f: &mut Frame, x: f32, y: f32) {
+    ring(f, x + 0.7, y + 1.4, 51., 3.5, 0.005, 0.);
+    ring(f, x, y, 50., 3.5, 0.075, 0.035);
+    ring(f, x, y, 48., 1.2, 0.16, 0.07);
+    ring(f, x, y, 46.8, 1.8, 0.025, -0.018);
     for dx in [-40., 40.] {
         for dy in [-40., 40.] {
             let (sx, sy) = (x + dx, y + dy);
-            f.line([sx - 1.5, sy], [sx + 1.5, sy], 3., [0.25, 0.26, 0.26, 1.]);
-            f.line([sx - 1., sy - 0.7], [sx + 1., sy + 0.7], 0.6, FACE);
+            disc(f, sx, sy, 2.3, 0., 0., [[0.035, 0.038, 0.04, 1.]; 2]);
+            f.line(
+                [sx - 1.2, sy - 0.5],
+                [sx + 1.2, sy - 0.5],
+                1.6,
+                [0.20, 0.21, 0.21, 1.],
+            );
+            f.line([sx - 1., sy - 0.6], [sx + 1., sy + 0.6], 0.7, FACE);
         }
+    }
+}
+
+fn hand(f: &mut Frame, x: f32, y: f32, angle: f32, length: f32, width: f32, color: Color) {
+    for n in 0..12 {
+        let a = n as f32 / 12.;
+        let b = (n + 1) as f32 / 12.;
+        radial(
+            f,
+            x,
+            y,
+            angle,
+            a * length,
+            b * length,
+            width * (1. - a).max(0.12),
+            color,
+        );
     }
 }
 
 fn pointer(f: &mut Frame, x: f32, y: f32, angle: f32, length: f32) {
-    radial(f, x, y, angle, -7., length * 0.72, 2.7, WHITE);
-    radial(f, x, y, angle, length * 0.72, length, 1.2, WHITE);
-    f.line([x - 2., y], [x + 2., y], 4., [0.31, 0.32, 0.31, 1.]);
+    hand(f, x + 0.7, y + 1., angle, length, 3., [0., 0., 0., 1.]);
+    hand(f, x, y, angle, length, 3., WHITE);
+    radial(f, x, y, angle, -7., 0., 2., WHITE);
+    disc(f, x + 0.5, y + 0.7, 3.2, 0., 0., [[0., 0., 0., 1.]; 2]);
+    disc(f, x, y, 2.3, 0., 0., [[0.20, 0.21, 0.21, 1.]; 2]);
+}
+
+fn knob(f: &mut Frame, x: f32, y: f32) {
+    disc(
+        f,
+        x + 0.7,
+        y + 1.,
+        5.,
+        0.,
+        0.,
+        [[0.005, 0.006, 0.007, 1.]; 2],
+    );
+    disc(f, x, y, 4.2, 0., 0., [[0.10, 0.11, 0.11, 1.]; 2]);
+    ring(f, x, y, 3.5, 1., 0.14, 0.06);
+    for dx in [-1.5, 0., 1.5] {
+        f.line([x + dx, y - 2.], [x + dx, y + 2.], 0.6, FACE);
+    }
+}
+
+fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
+    let (x, y, r) = (168., 60., 38.);
+    let pitch = t.pitch.to_degrees() as f32 * r / 35.;
+    let (sin, cos) = (t.roll as f32).sin_cos();
+    let point = |u: f32, v: f32| [x + cos * u + sin * v, y - sin * u + cos * v];
+    disc(
+        f,
+        x,
+        y,
+        r,
+        pitch,
+        t.roll as f32,
+        [[0.09, 0.28, 0.36, 1.], [0.27, 0.18, 0.105, 1.]],
+    );
+    for deg in (-20_i32..=20).step_by(5) {
+        let h = pitch - deg as f32 * r / 35.;
+        if h.abs() > r - 3. {
+            continue;
+        }
+        let w = if deg == 0 {
+            (r * r - h * h).sqrt() - 1.
+        } else if deg % 10 == 0 {
+            12.
+        } else {
+            6.
+        };
+        f.line(
+            point(-w, h),
+            point(w, h),
+            if deg == 0 { 1.3 } else { 0.8 },
+            WHITE,
+        );
+    }
+    // The recessed drum moves behind a separate bank-scale carrier.
+    ring(f, x, y, 40., 5., 0.035, -0.02);
+    for a in [-60_f32, -30., -20., -10., 0., 10., 20., 30., 60.] {
+        radial(
+            f,
+            x,
+            y,
+            a,
+            if a.abs() % 30. == 0. { 39. } else { 42. },
+            46.,
+            1.2,
+            WHITE,
+        );
+    }
+    let tip = polar(x, y, 38., -t.roll.to_degrees() as f32);
+    for a in [-4., 4.] {
+        f.line(
+            tip,
+            polar(x, y, 32., a - t.roll.to_degrees() as f32),
+            1.1,
+            WHITE,
+        );
+    }
+    // Fixed aircraft bridge floats above the drum and casts a small shadow.
+    for (dy, color) in [(1.4, [0., 0., 0., 1.]), (0., [0.89, 0.78, 0.48, 1.])] {
+        for sign in [-1., 1.] {
+            f.line(
+                [x + sign * 24., y + dy],
+                [x + sign * 7., y + dy],
+                2.5,
+                color,
+            );
+            f.line(
+                [x + sign * 7., y + dy],
+                [x + sign * 3., y + 3. + dy],
+                1.5,
+                color,
+            );
+        }
+        f.line([x - 2., y + dy], [x + 2., y + dy], 2., color);
+    }
+    f.rect(x - 9., y + 28., 18., 13., FACE);
+    Face::Dial.centered(f, x, y + 30., 3.5, "VACUUM", [0.35, 0.37, 0.35, 1.]);
+}
+
+fn slip_glass(f: &mut Frame, beta: f32) {
+    let curve = |u: f32| 193. - u * u * 0.012;
+    for u in -24..24 {
+        let (a, b) = (u as f32, (u + 1) as f32);
+        f.line(
+            [60. + a, curve(a) + 1.],
+            [60. + b, curve(b) + 1.],
+            9.,
+            [0., 0., 0., 1.],
+        );
+        f.line(
+            [60. + a, curve(a)],
+            [60. + b, curve(b)],
+            7.,
+            [0.40, 0.43, 0.39, 1.],
+        );
+    }
+    let u = (beta * 100.).clamp(-20., 20.);
+    disc(f, 60. + u, curve(u), 3.5, 0., 0., [FACE; 2]);
+    for u in -24..24 {
+        let (a, b) = (u as f32, (u + 1) as f32);
+        for (dy, color) in [(-3.5, WHITE), (3.5, [0.22, 0.24, 0.22, 1.])] {
+            f.line(
+                [60. + a, curve(a) + dy],
+                [60. + b, curve(b) + dy],
+                0.7,
+                color,
+            );
+        }
+    }
+    for u in [-5_f32, 5.] {
+        f.line(
+            [60. + u, curve(u) - 4.],
+            [60. + u, curve(u) + 4.],
+            0.8,
+            WHITE,
+        );
+    }
+}
+
+fn heading_card(f: &mut Frame, heading: f32) {
+    f.rotated([168., 168.], -heading.to_radians(), |card| {
+        for n in 0..72 {
+            let a = n as f32 * 5.;
+            radial(
+                card,
+                168.,
+                168.,
+                a,
+                if n % 2 == 0 { 40. } else { 44. },
+                46.,
+                if n % 2 == 0 { 1.2 } else { 0.7 },
+                WHITE,
+            );
+            if n % 6 == 0 {
+                let label = match n {
+                    0 => "N".into(),
+                    18 => "E".into(),
+                    36 => "S".into(),
+                    54 => "W".into(),
+                    _ => format!("{}", n / 2),
+                };
+                card.rotated([168., 168.], a.to_radians(), |legend| {
+                    Face::Dial.centered(legend, 168., 128., 8.5, &label, WHITE);
+                });
+            }
+        }
+    });
+    for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
+        let points = [
+            [168., 148.],
+            [170., 163.],
+            [185., 174.],
+            [185., 178.],
+            [170., 173.],
+            [170., 183.],
+            [176., 188.],
+            [176., 190.],
+            [168., 187.],
+            [160., 190.],
+            [160., 188.],
+            [166., 183.],
+            [166., 173.],
+            [151., 178.],
+            [151., 174.],
+            [166., 163.],
+            [168., 148.],
+        ];
+        for edge in points.windows(2) {
+            f.line(
+                [edge[0][0] + offset, edge[0][1] + offset],
+                [edge[1][0] + offset, edge[1][1] + offset],
+                1.,
+                color,
+            );
+        }
+    }
+    f.line([168., 121.], [165., 126.], 1.4, GOLD);
+    f.line([165., 126.], [171., 126.], 1.4, GOLD);
+    f.line([171., 126.], [168., 121.], 1.4, GOLD);
 }
 
 fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
@@ -149,8 +400,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         (t.ias * 1.943844).clamp(0., 200.) as f32,
         "KNOTS",
     );
-    // 172S POH figure 2-1. Offset the flap range inside the normal arc.
-    let speed_angle = |k: f32| -25. + 350. * k / 200.;
+    let speed_angle = airspeed_angle;
     for (low, high, r, color) in [
         (40, 85, 42., WHITE),
         (48, 129, 45., [0.16, 0.72, 0.34, 1.]),
@@ -175,86 +425,71 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         3.,
         [0.95, 0.16, 0.12, 1.],
     );
-    attitude(f, 168., 60., 46., t);
-    // Stationary bank reference and the mechanical adjustment housing.
-    f.line([168., 20.], [165., 25.], 1., WHITE);
-    f.line([165., 25.], [171., 25.], 1., WHITE);
-    f.line([171., 25.], [168., 20.], 1., WHITE);
-    f.rect(161., 93., 14., 9., FACE);
+    analogue_attitude(f, t);
     let feet = (t.altitude * 3.28084) as f32;
-    dial(
-        f,
-        276.,
-        60.,
-        0.,
-        360.,
-        10.,
-        10,
-        feet.rem_euclid(1000.) / 100.,
-        "ALT FT",
-    );
-    radial(f, 276., 60., feet * 0.036, 0., 25., 5., WHITE);
-    f.rect(262., 84., 28., 9., [0.065, 0.07, 0.07, 1.]);
-    Face::Dial.centered(f, 276., 85., 6., &format!("{feet:.0}"), WHITE);
-
+    for n in 0..50 {
+        radial(
+            f,
+            276.,
+            60.,
+            n as f32 * 7.2,
+            if n % 5 == 0 { 40. } else { 44. },
+            46.,
+            if n % 5 == 0 { 1.5 } else { 0.7 },
+            WHITE,
+        );
+        if n % 5 == 0 {
+            let [x, y] = polar(276., 60., 34., n as f32 * 7.2);
+            Face::Dial.centered(f, x, y - 4., 9., &format!("{}", n / 5), WHITE);
+        }
+    }
+    Face::Dial.centered(f, 265., 48., 6., "ALT", WHITE);
+    Face::Dial.centered(f, 276., 77., 5., "FEET", WHITE);
+    // Recessed standard-pressure reference, not an adjustable pressure control.
+    f.rect(293., 57., 19., 12., [0.003, 0.004, 0.004, 1.]);
+    Face::Dial.centered(f, 302.5, 60., 4.5, "29.92", WHITE);
+    f.line([293., 57.], [312., 57.], 1., [0.09, 0.10, 0.10, 1.]);
+    for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
+        let (x, y, a) = (276. + offset, 60. + offset, feet * 0.036);
+        radial(f, x, y, a, 0., 13., 2., color);
+        let [bx, by] = polar(x, y, 12., a);
+        hand(f, bx, by, a, 13., 6., color);
+    }
+    let a = feet * 0.0036;
+    radial(f, 276., 60., a, 0., 39., 0.65, WHITE);
+    let tip = polar(276., 60., 45., a);
+    let left = polar(276., 60., 39., a - 3.);
+    let right = polar(276., 60., 39., a + 3.);
+    for (start, end) in [(tip, left), (left, right), (right, tip)] {
+        f.line(start, end, 0.8, WHITE);
+    }
+    pointer(f, 276., 60., feet * 0.36, 38.);
     let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
     let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
     for a in [-110., -90., 90., 110.] {
         radial(f, 60., 158., a, 34., 43., 2., WHITE);
     }
-    radial(f, 60., 158., 90. + bank, -30., 30., 4., WHITE);
-    radial(f, 60., 158., bank, 0., 10., 3., WHITE);
-    radial(f, 60., 158., 90. + bank, -6., 6., 6., WHITE);
+    radial(f, 60., 158., 90. + bank, -30., 30., 2.7, WHITE);
+    radial(f, 60., 158., bank, 0., 10., 2., WHITE);
+    radial(f, 60., 158., 90. + bank, -6., 6., 4., WHITE);
+    Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
     Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
-    Face::Dial.centered(f, 60., 138., 5., "TURN", WHITE);
-    f.rect(36., 190., 48., 8., [0.50, 0.52, 0.47, 1.]);
-    f.line([36., 190.], [84., 190.], 1., WHITE);
-    f.line([36., 198.], [84., 198.], 1., WHITE);
-    for x in [54., 66.] {
-        f.line([x, 190.], [x, 198.], 1., WHITE);
-    }
-    disc(
-        f,
-        60. + (t.beta as f32 * 100.).clamp(-20., 20.),
-        194.,
-        4.,
-        0.,
-        0.,
-        [FACE; 2],
-    );
-
-    let heading = t.heading.to_degrees() as f32;
-    for n in 0..72 {
-        if n % 2 != 0 {
-            radial(f, 168., 168., n as f32 * 5. - heading, 44., 47., 0.7, WHITE);
-        }
-    }
-    for n in 0..36 {
-        let a = n as f32 * 10. - heading;
-        radial(f, 168., 168., a, 42., 47., 2., WHITE);
-        if n % 3 == 0 {
-            let [x, y] = polar(168., 168., 32., a);
-            Face::Dial.centered(f, x, y - 3., 8., &match n { 0 => "N".into(), 9 => "E".into(), 18 => "S".into(), 27 => "W".into(), _ => format!("{n}") }, WHITE);
-        }
-    }
-    radial(f, 168., 168., 0., 39., 49., 4., GOLD);
-    // Fixed miniature aircraft over the rotating compass card.
-    f.line([168., 155.], [168., 184.], 2., WHITE);
-    f.line([151., 168.], [185., 168.], 2., WHITE);
-    f.line([161., 180.], [175., 180.], 2., WHITE);
+    slip_glass(f, t.beta as f32);
+    heading_card(f, t.heading.to_degrees() as f32);
     let vsi = (t.vertical_speed * 196.8504 / 1000.) as f32;
     for n in -4_i32..=4 {
         let a = -90. + n as f32 * 40.;
-        radial(f, 276., 168., a, 42., 47., 2., WHITE);
+        radial(f, 276., 168., a, 42., 46., 1.5, WHITE);
         let [x, y] = polar(276., 168., 32., a);
-        Face::Dial.centered(f, x, y - 3., 7., &format!("{}", n.abs() * 5), WHITE);
+        Face::Dial.centered(f, x, y - 4., 8., &format!("{}", n.abs() * 5), WHITE);
     }
-    Face::Dial.centered(f, 276., 180., 5., "100 FT MIN", WHITE);
-    Face::Dial.centered(f, 255., 154., 5., "UP", WHITE);
-    Face::Dial.centered(f, 255., 179., 5., "DN", WHITE);
+    Face::Dial.centered(f, 276., 151., 6., "VSI", WHITE);
+    Face::Dial.centered(f, 276., 184., 5.5, "100 FPM", WHITE);
+    Face::Dial.centered(f, 245., 157., 4.5, "UP", WHITE);
+    Face::Dial.centered(f, 245., 178., 4.5, "DN", WHITE);
     for n in -20..=20 {
         if n % 5 != 0 {
-            radial(f, 276., 168., -90. + n as f32 * 8., 44., 47., 0.7, WHITE);
+            radial(f, 276., 168., -90. + n as f32 * 8., 44., 46., 0.7, WHITE);
         }
     }
     pointer(f, 276., 168., -90. + vsi.clamp(-2., 2.) * 80., 39.);
@@ -262,6 +497,9 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
         for x in [60., 168., 276.] {
             instrument_mount(f, x, y);
         }
+    }
+    for (x, y) in [(24., 98.), (168., 102.), (238., 100.), (132., 208.)] {
+        knob(f, x, y);
     }
 }
 

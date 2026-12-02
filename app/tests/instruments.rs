@@ -44,7 +44,15 @@ fn camera_round_trip() -> io::Result<()> {
                 "flight hint"
             );
             assert_eq!(
-                count(350..950, 490..790, [31, 107, 179]) > 250,
+                count(
+                    350..950,
+                    490..790,
+                    if aircraft == "c172sp" {
+                        [23, 71, 92]
+                    } else {
+                        [31, 107, 179]
+                    }
+                ) > 250,
                 camera == "cockpit",
                 "attitude sky"
             );

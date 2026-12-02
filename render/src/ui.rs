@@ -10,6 +10,7 @@ use wgpu::util::DeviceExt;
 struct Vertex {
     position: [f32; 3],
     color: [f32; 4],
+    stroke: [f32; 4],
 }
 
 #[derive(Default)]
@@ -35,6 +36,7 @@ impl Frame {
                 1.0,
             ],
             color,
+            stroke: [0., 0., 0., -1.],
         };
         self.vertices.extend([
             point(x, y),
@@ -65,6 +67,20 @@ impl Frame {
             Vertex { position: [p.x * focal / aspect, p.y * focal, -p.z], ..vertex }
         }));
     }
+    /// Rotate the flat artwork produced by `draw` around a pixel-space pivot.
+    /// Transform in place so nested printed cards need no temporary frames.
+    pub fn rotated(&mut self, pivot: [f32; 2], angle: f32, draw: impl FnOnce(&mut Self)) {
+        let first = self.vertices.len();
+        draw(self);
+        let (sin, cos) = angle.sin_cos();
+        for vertex in &mut self.vertices[first..] {
+            let x = (vertex.position[0] + 1.) * self.size.0 as f32 * 0.5 - pivot[0];
+            let y = (1. - vertex.position[1]) * self.size.1 as f32 * 0.5 - pivot[1];
+            vertex.position[0] = 2. * (pivot[0] + cos * x - sin * y) / self.size.0 as f32 - 1.;
+            vertex.position[1] = 1. - 2. * (pivot[1] + sin * x + cos * y) / self.size.1 as f32;
+        }
+    }
+
     pub fn image(&mut self, key: u64, rect: [f32; 4]) {
         self.images.push((key, rect));
     }
@@ -80,6 +96,7 @@ impl Frame {
                 1.0,
             ],
             color,
+            stroke: [0., 0., 0., -1.],
         };
         let points = [
             vertex(a[0] + nx, a[1] + ny),
@@ -91,6 +108,31 @@ impl Frame {
             points[0], points[1], points[2], points[2], points[1], points[3],
         ]);
     }
+    /// Capsule stroke with analytic pixel coverage, used by the instrument fonts.
+    /// Derivatives in the fragment shader keep the fringe one screen pixel wide
+    /// after rotation and perspective projection. No extra render target is needed.
+    pub fn smooth_line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy).max(0.001);
+        let (ux, uy) = (dx / length, dy / length);
+        let half = width * 0.5;
+        let extent = half + 1.5;
+        let point = |along: f32, across: f32| Vertex {
+            position: [
+                2. * ((a[0] + b[0]) * 0.5 + ux * along - uy * across) / self.size.0 as f32 - 1.,
+                1. - 2. * ((a[1] + b[1]) * 0.5 + uy * along + ux * across) / self.size.1 as f32,
+                1.,
+            ],
+            color,
+            stroke: [along, across, length * 0.5, half],
+        };
+        let corners = [point(-length * 0.5 - extent, -extent),
+            point(length * 0.5 + extent, -extent),
+            point(-length * 0.5 - extent, extent),
+            point(length * 0.5 + extent, extent)];
+        self.vertices.extend([corners[0], corners[1], corners[2], corners[2], corners[1], corners[3]]);
+    }
+
     /// Compact live Aircraft Actions panel. The caller adapts shared session
     /// rows to (label, value, enabled); pause screens always take precedence.
     pub fn actions(&mut self, rows: &[(&str, &str, bool)], selected: usize) {
@@ -225,7 +267,7 @@ impl Overlay {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4];
+        let attributes = wgpu::vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x4];
         let buffers = [Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<Vertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
@@ -460,6 +502,7 @@ impl Overlay {
                     1.0,
                 ],
                 color: [u, v, 0.0, 1.0],
+                stroke: [0., 0., 0., -1.],
             };
             let vertices = [
                 v(*x, *y, 0.0, 0.0),
@@ -495,10 +538,14 @@ impl Overlay {
     }
 }
 const SHADER: &str = r#"
-struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f }
-@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f) -> Text { return Text(vec4f(at.xy,0,at.z),color); }
+struct Text { @builtin(position) position: vec4f, @location(0) color: vec4f, @location(1) stroke: vec4f }
+@vertex fn text_vertex(@location(0) at: vec3f, @location(1) color: vec4f, @location(2) stroke: vec4f) -> Text { return Text(vec4f(at.xy,0,at.z),color,stroke); }
 @fragment fn image_pixel(in: Text) -> @location(0) vec4f { return read(vec2i(in.color.xy*vec2f(textureDimensions(scene)))); }
-@fragment fn ink(in: Text) -> @location(0) vec4f { return in.color; }
+@fragment fn ink(in: Text) -> @location(0) vec4f {
+    let d = length(vec2f(max(abs(in.stroke.x) - in.stroke.z, 0.), in.stroke.y)) - in.stroke.w;
+    let coverage = clamp(0.5 - d / max(fwidth(d), 0.0001), 0., 1.);
+    return vec4f(in.color.rgb, in.color.a * select(1., coverage, in.stroke.w >= 0.));
+}
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @vertex fn screen(@builtin(vertex_index) i: u32)->@builtin(position) vec4f { let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3)); return vec4f(p[i],0,1); }
 fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(textureDimensions(scene))-1),0); }

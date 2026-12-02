@@ -111,7 +111,7 @@ impl Font {
                 });
                 if let Some(mut last) = points.next() {
                     for next in points {
-                        frame.line(last, next, (height * weight).max(1.05), color);
+                        frame.smooth_line(last, next, (height * weight).max(1.05), color);
                         last = next;
                     }
                 }
