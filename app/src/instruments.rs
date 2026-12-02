@@ -265,79 +265,7 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     }
 }
 
-fn pfd(f: &mut Frame, t: &Telemetry) {
-    // Three portrait LCDs. Each surround carries physical bezel keys.
-    for x in [-245., 0., 245.] {
-        f.rect(x - 5., -6., 236., 310., [0.055, 0.059, 0.064, 1.]);
-        f.rect(x + 6., 6., 215., 285., FACE);
-        for i in 0..5 {
-            let y = 38. + 45. * i as f32;
-            for edge in [x - 3., x + 223.] {
-                f.rect(edge, y, 7., 13., [0.21, 0.22, 0.22, 1.]);
-            }
-        }
-        if x != 0. {
-            Face::Display.centered(f, x + 113., 130., 11., "MFD", WHITE);
-            Face::Display.centered(f, x + 113., 149., 13., "INOP", GOLD);
-        }
-    }
-    attitude(f, 113., 91., 67., t);
-    for (x, value, step, label) in [
-        (34., t.ias * 1.943844, 10., "KIAS"),
-        (193., t.altitude * 3.28084, 100., "FT"),
-    ] {
-        Face::Display.centered(f, x, 17., 9., label, WHITE);
-        for n in -2..=2 {
-            let tick = (value / step).floor() + n as f64;
-            let y = 91. + ((value / step - tick) * 26.) as f32;
-            if y > 34. && y < 153. && tick >= 0. {
-                Face::Display.centered(f, x, y - 4., 9., &format!("{:.0}", tick * step), WHITE);
-            }
-        }
-        f.rect(x - 24., 82., 48., 18., FACE);
-        Face::Display.centered(f, x, 85., 11., &format!("{value:.0}"), GOLD);
-    }
-    // Six-second altitude prediction, on the adjacent 100 ft tape scale.
-    let climb = t.vertical_speed * 196.8504;
-    f.line(
-        [165., 91.],
-        [165., 91. - (climb as f32 * 0.026).clamp(-60., 60.)],
-        3.,
-        [0.95, 0.25, 0.82, 1.],
-    );
-    Face::Display.centered(
-        f,
-        113.,
-        162.,
-        12.,
-        &format!("HDG {:03} T", t.heading.to_degrees().round() as i32 % 360),
-        WHITE,
-    );
-    Face::Display.centered(f, 113., 185., 10., &format!("VS {climb:+.0} FPM"), WHITE);
-    // Heading-up compass rose. Only its upper arc is inside the display.
-    let heading = t.heading.to_degrees() as f32;
-    for deg in (0..360).step_by(5) {
-        let a = (deg as f32 - heading + 180.).rem_euclid(360.) - 180.;
-        if a.abs() > 61. {
-            continue;
-        }
-        radial(
-            f,
-            113.,
-            306.,
-            a,
-            92.,
-            if deg % 10 == 0 { 100. } else { 96. },
-            2.,
-            WHITE,
-        );
-        if deg % 30 == 0 {
-            let [x, y] = polar(113., 306., 80., a);
-            Face::Display.centered(f, x, y - 4., 9., &format!("{:02}", deg / 10), WHITE);
-        }
-    }
-    radial(f, 113., 306., 0., 102., 111., 3., GOLD);
-}
+mod pc21;
 
 pub fn draw(
     frame: &mut Frame,
@@ -371,7 +299,7 @@ pub fn draw(
             );
         }
         panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
-        pfd(&mut panel, t);
+        pc21::draw(&mut panel, t);
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
