@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1153458,
-  "draw_calls": 295,
+  "triangles": 1161927,
+  "draw_calls": 298,
   "memory_mib": 396,
   "bytes_written": 229591560,
-  "overdraw": 1.268,
-  "fragment_operations": 5113592141,
-  "shadow_triangles": 133746,
-  "shadow_draw_calls": 9,
+  "overdraw": 1.269,
+  "fragment_operations": 5116015949,
+  "shadow_triangles": 141437,
+  "shadow_draw_calls": 11,
   "passes": [
     {
       "name": "aerial perspective",
@@ -58,8 +58,8 @@
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 1,
-      "triangles": 1836,
+      "draw_calls": 3,
+      "triangles": 3383,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 2,
-      "triangles": 5458,
+      "triangles": 7058,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 6,
-      "triangles": 126452,
+      "triangles": 130996,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 92,
-      "triangles": 686421,
+      "draw_calls": 93,
+      "triangles": 687199,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -224,7 +224,8 @@
       "pass": "shadow cascade 2",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 800
     },
     {
       "name": "bridges shadow",
@@ -232,14 +233,15 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1836
+      "triangles": 1783
     },
     {
       "name": "landmark shadow, faint parts",
       "pass": "shadow cascade 2",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 800
     },
     {
       "name": "landmark shadow",
@@ -247,7 +249,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1926
+      "triangles": 2726
     },
     {
       "name": "bridges shadow",
@@ -262,7 +264,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3532
+      "triangles": 4332
     },
     {
       "name": "landmark shadow",
@@ -270,7 +272,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 60732
+      "triangles": 63004
     },
     {
       "name": "bridges shadow",
@@ -285,7 +287,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 65720
+      "triangles": 67992
     },
     {
       "name": "sea state",
@@ -395,9 +397,9 @@
       "pass": "scene thin",
       "operations": 2896,
       "texture_reads": 14,
-      "coverage": 0.08,
+      "coverage": 0.081,
       "work": 2589.0,
-      "triangles": 62679
+      "triangles": 62657
     },
     {
       "name": "buildings",
@@ -431,8 +433,8 @@
       "operations": 2056,
       "texture_reads": 14,
       "coverage": 0.001,
-      "work": 2066.0,
-      "triangles": 47633
+      "work": 2107.0,
+      "triangles": 48433
     },
     {
       "name": "bridges",
@@ -512,8 +514,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.78,
-      "screen_gpu_ms": 8.27,
+      "gpu_ms": 4.81,
+      "screen_gpu_ms": 8.31,
       "screen": [
         1920,
         1080
@@ -523,8 +525,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.79,
-      "screen_gpu_ms": 8.26,
+      "gpu_ms": 4.81,
+      "screen_gpu_ms": 8.3,
       "screen": [
         1920,
         1080
@@ -538,7 +540,7 @@
     "12": 73236,
     "13": 43855,
     "14": 136723,
-    "15": 1721
+    "15": 1699
   },
   "terrain": {
     "L06 s04": 2304,
