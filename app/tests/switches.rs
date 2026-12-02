@@ -63,5 +63,11 @@ fn each_switch_takes_effect() -> io::Result<()> {
     println!("roads=skipempty: the terrain's fragment {:?} to {:?} operations, in its size and run", terrain(&off), terrain(&on));
     assert_ne!(terrain(&on).0, terrain(&off).0, "the switch changes the terrain's shader");
     assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
+
+    // The edges found once, in a pass of their own: the picture the same.
+    let on = gallery::draw_next(chrome, &server, &format!("{}&edges=mask", view()))?;
+    assert!(on.counts.passes.iter().any(|p| p.name == "scene jumps"), "the edges' own pass is drawn");
+    assert!(!off.counts.passes.iter().any(|p| p.name == "scene jumps"), "and not without the switch");
+    assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
     Ok(())
 }

@@ -238,6 +238,7 @@ switched(
         "skipempty": "&roads=skipempty",
         "onesample8": "&buildings=onesample:8",
         "onesample4": "&buildings=onesample:4",
+        "edgemask": "&edges=mask",
     },
     views = {
         "kpao-runway": "?paused&bare&camera=chase&aircraft=pc21&date=2026-04-20&time=17:30",

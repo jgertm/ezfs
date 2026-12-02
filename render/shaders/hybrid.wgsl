@@ -16,6 +16,12 @@
 @group(1) @binding(4) var solid_distance: texture_2d<f32>;
 // Clamped to the edge, for gathers.
 @group(1) @binding(5) var gather: sampler;
+#if EDGE_MASK
+// Where the edges are, worked out once (`render::Tuning::edge_mask`,
+// `JUMPS` below): bit 0 between a pixel and the one to its right, bit 1
+// between it and the one below.
+@group(1) @binding(7) var edge_jumps: texture_2d<u32>;
+#endif
 #endif
 #if COMPOSE
 // The thin pass, its samples averaged: colour, exposed and compressed as
@@ -73,6 +79,34 @@ fn water_at(p: vec2i) -> f32 {
 
 // Whether pixel p and the one `step` from it lie on either side of an
 // edge.
+#if EDGE_MASK
+// Read from where `JUMPS` wrote it for the pair, the upper or left of the
+// two: the same test of the same distances, either way round (its
+// differences are taken whole, and its products and greatest are the
+// same in either order). Where p, or the one beyond it, is off the
+// picture along `step`, the clamped distances there are one and the same
+// and there is none; across `step` the distances are the clamped
+// pixel's, as the mask's are.
+fn jump(p: vec2i, step: vec2i) -> bool {
+    let size = vec2i(textureDimensions(edge_jumps));
+    let q = p + step;
+    let along_x = step.x != 0;
+    let lim = select(size.y, size.x, along_x);
+    let pa = select(p.y, p.x, along_x);
+    let qa = select(q.y, q.x, along_x);
+    if pa < 0 || pa >= lim || qa < 0 || qa >= lim {
+        return false;
+    }
+    let at = clamp(min(p, q), vec2i(0), size - 1);
+    return (textureLoad(edge_jumps, at, 0).r & select(2u, 1u, along_x)) != 0u;
+}
+
+// Whether there is an edge between p and each neighbour, down, up, right
+// and left, from the mask.
+fn jumps(p: vec2i) -> vec4<bool> {
+    return vec4<bool>(jump(p, vec2i(0, 1)), jump(p, vec2i(0, -1)), jump(p, vec2i(1, 0)), jump(p, vec2i(-1, 0)));
+}
+#else
 fn jump(p: vec2i, step: vec2i) -> bool {
     let a0 = distance_at(p - step);
     let a = distance_at(p);
@@ -97,6 +131,10 @@ fn gathered_water(p: vec2i, corner: vec2i) -> vec4f {
     return clamp(textureGather(3, solid, gather, vec2f(p + corner) / vec2f(textureDimensions(solid))), vec4f(0.0), vec4f(1.0));
 }
 
+#endif
+
+#if EDGE_MASK
+#else
 // Whether there is an edge between p and each neighbour, down, up, right
 // and left (`jump` each way), from seven gathers rather than 24 loads:
 // most pixels have none, and are done with this.
@@ -129,6 +167,7 @@ fn jumps(p: vec2i) -> vec4<bool> {
     }
     return out;
 }
+#endif
 
 // Where the edge between p and p + n runs out going along `along`, in
 // pixels from p to the seam it ends at, less a half; and which way it
@@ -173,6 +212,16 @@ fn across(p: vec2i, n: vec2i) -> f32 {
     return max(h, 0.0);
 }
 
+#if JUMPS
+// Where the edges are (`render::Draw::EdgeJumps`, `Tuning::edge_mask`):
+// `jump` to the right and below, once for each pair of pixels, for the
+// edges' pass to read for every step of every run it follows.
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) u32 {
+    let p = vec2i(at.xy);
+    return select(0u, 1u, jump(p, vec2i(1, 0))) | select(0u, 2u, jump(p, vec2i(0, 1)));
+}
+#else
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let p = vec2i(at.xy);
@@ -202,6 +251,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     return (sum + here * (total - share)) / total;
 #endif
 }
+#endif
 #endif
 
 #if PRIME
