@@ -308,6 +308,33 @@ fn road_far_shares(q: vec2f, level: f32) -> array<vec4f, 2> {
     );
 }
 
+#if ROADS_SKIP
+// Whether any road may be near enough to `q` to cover it or light it,
+// by the far field (`render::Tuning::roads_skip`): the shares of every
+// group of fading, dark and light, in the finest cell about `q` and the
+// eight beside it, four samples each, where a cell's list reaches two
+// samples beyond it (`ROAD_REACH`) and a street light's pool as far
+// beyond its road; and always at the tile's edge, whose far field does
+// not hold its neighbour's roads. Where none is, the segments' walk
+// would find nothing and is not made. A share is a byte: a road that
+// grazed a cell by less than a 510th of it would be missed there, and
+// found in the next.
+fn road_paved_near(q: vec2f) -> bool {
+    let cell = vec2i(floor(q / (ROAD_SIDE / f32(ROAD_FAR))));
+    let last = i32(ROAD_FAR) - 1;
+    if any(cell <= vec2i(0)) || any(cell >= vec2i(last)) {
+        return true;
+    }
+    var shares = vec4f(0.0);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            shares += textureLoad(road_far, cell + vec2i(x, y), 0, 0) + textureLoad(road_far, cell + vec2i(x, y), 1, 0);
+        }
+    }
+    return any(shares > vec4f(0.0));
+}
+#endif
+
 // The illuminance of the far field's lit roads, lx, at one level,
 // between its cells, for each of the four groups of fading: from the
 // table, each cell's made a square of its byte before they are mixed.
@@ -541,7 +568,11 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
     var near_cover = 0.0;
     var near_surface = nothing.surface;
     var near_street = vec2f(0.0);
+#if ROADS_SKIP
+    if far < 1.0 && road_paved_near(held) {
+#else
     if far < 1.0 {
+#endif
         let roads_cell = road_cell(held, min(reach, ROAD_REACH));
         let words = road_table[1] + roads_cell.index * ROAD_CELL;
         let first = road_table[2] + road_table[words];
@@ -727,7 +758,11 @@ fn road_light(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, distance: f32) 
     var near_street = vec2f(0.0);
     // The pools left out for a survey (`Tuning::no_pools`): no segment
     // is looked at.
+#if ROADS_SKIP
+    if far < 1.0 && !tuned(TUNED_NO_POOLS) && road_paved_near(held) {
+#else
     if far < 1.0 && !tuned(TUNED_NO_POOLS) {
+#endif
         let cell = road_cell(held, min(reach, ROAD_REACH));
         let words = road_table[1] + cell.index * ROAD_CELL;
         let first = road_table[2] + road_table[words];

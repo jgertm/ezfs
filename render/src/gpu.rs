@@ -199,7 +199,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -294,6 +294,11 @@ pub struct Tuning {
     /// roads.wgsl; `roadsfar=2`): a timing switch, the picture not the
     /// same.
     pub roads_far: u32,
+    /// The segments' walk not made where the roads' far field holds no
+    /// road in the pixel's finest cell or the eight about it
+    /// (`ROADS_SKIP`, `road_paved_near` in roads.wgsl; `roads=skipempty`):
+    /// a timing switch.
+    pub roads_skip: bool,
     /// The terrain shaded a flat colour, its haze still on it; or only
     /// its water, without its waves and what they mirror.
     pub terrain_flat: bool,
@@ -437,6 +442,7 @@ impl Default for Tuning {
             roads_off: false,
             far_roads: false,
             roads_far: 0,
+            roads_skip: false,
             terrain_flat: false,
             water_flat: false,
             no_shadows: false,
@@ -2890,6 +2896,9 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         // either way and counted.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "ROADS_NEARER"])), (draw, false, Some(vec!["ROADS_NEARER"])), (draw, true, Some(vec!["ROADS_NEARER"]))]))
         .chain([(Draw::Pavement, false, Some(vec!["ROADS_NEARER"])), (Draw::Pavement, true, Some(vec!["ROADS_NEARER"]))])
+        // The walk not made where there is no road (`Tuning::roads_skip`).
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "ROADS_SKIP"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "ROADS_SKIP"])), (draw, false, Some(vec!["ROADS_SKIP"])), (draw, true, Some(vec!["ROADS_SKIP"]))]))
+        .chain([(Draw::Pavement, false, Some(vec!["ROADS_SKIP"])), (Draw::Pavement, true, Some(vec!["ROADS_SKIP"]))])
         // The aircraft's lights worked out once (`Tuning::spot_once`),
         // drawn in either way and counted.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "SPOT_ONCE"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "SPOT_ONCE"])), (draw, false, Some(vec!["SPOT_ONCE"])), (draw, true, Some(vec!["SPOT_ONCE"]))]))
@@ -3047,6 +3056,11 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // The roads' far field nearer (`Tuning::roads_far`), counted too.
     if matches!(draw, Draw::Terrain | Draw::Shore | Draw::Pavement) && tuning.roads_far != 0 {
         defines.push("ROADS_NEARER");
+    }
+    // The walk not made where the far field holds no road
+    // (`Tuning::roads_skip`), counted too.
+    if matches!(draw, Draw::Terrain | Draw::Shore | Draw::Pavement) && tuning.roads_skip {
+        defines.push("ROADS_SKIP");
     }
     // The solid surfaces' edges left as drawn (`Tuning::no_edges`).
     if draw == Draw::Edges && tuning.no_edges {
@@ -8788,6 +8802,7 @@ mod tests {
             ("roads_off", Tuning { roads_off: !base.roads_off, ..base }),
             ("far_roads", Tuning { far_roads: !base.far_roads, ..base }),
             ("roads_far", Tuning { roads_far: 20, ..base }),
+            ("roads_skip", Tuning { roads_skip: !base.roads_skip, ..base }),
             ("terrain_flat", Tuning { terrain_flat: !base.terrain_flat, ..base }),
             ("water_flat", Tuning { water_flat: !base.water_flat, ..base }),
             ("no_shadows", Tuning { no_shadows: !base.no_shadows, ..base }),

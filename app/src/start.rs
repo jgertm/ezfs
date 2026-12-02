@@ -431,6 +431,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "a2c" => return Err(format!("a2c={value}: off")),
             "roads" if value == "far" => start.tuning.far_roads = true,
+            "roads" if value == "skipempty" => start.tuning.roads_skip = true,
             "roadsfar" => {
                 let samples = value.parse::<f32>().ok().filter(|n| (0.5..=2.8).contains(n));
                 let samples = samples.ok_or_else(|| format!("roadsfar={value}: the samples of the roads' table a pixel from which the far field has it whole, 0.5 to 2.8 (the default's 2.8)"))?;
@@ -438,7 +439,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" if value == "matt" => start.tuning.roads_matt = true,
-            "roads" => return Err(format!("roads={value}: far, matt or off")),
+            "roads" => return Err(format!("roads={value}: far, skipempty, matt or off")),
             "shadow" if value == "no-hills" => start.tuning.no_hill_shadow = true,
             "shadow" if value == "no-aircraft" => start.tuning.no_aircraft_shadow = true,
             "shadow" if value == "no-landmarks" => start.tuning.no_landmark_shadow = true,
