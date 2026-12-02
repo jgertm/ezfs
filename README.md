@@ -1940,6 +1940,19 @@ are an action each, three at a time: nine at once filled the rented
 card's 12 GB. Then on the Mac: `bazelisk run //gallery:mac -- time
 <view>... --step <setting>`.
 
+Since the land's colour (2026-12-02) a view drawn twice, each in a
+page of its own, differs by a level in a few pixels (2 to 18 of
+921,600, scattered, one channel each: an exposure a hair apart), where
+before it was the same to the byte; in one page it still is. So each
+switch is set against a second drawing of the default, `control`, as
+well: `-- --against control`. A switch "the same" below is the same as
+the default is as itself: to the byte in one page (`//app:switches_test`),
+and against `control` at the six views.
+
+The native program takes a switch as the page does, in its `--query`
+(`start::parse`), for flying or for a `--picture`; its `--bench` takes
+the scenes of a set by name, and nothing to add to them.
+
 - `buildings=depthfirst` (`Tuning::depth_first`): the hybrid scene's
   solid surfaces shaded after its thin pass, not under what that pass
   covers whole. A pass of their depth first, "scene under", from the
@@ -1982,6 +1995,41 @@ card's 12 GB. Then on the Mac: `bazelisk run //gallery:mac -- time
   loop; their shader is 77 operations longer (2,844 to 2,921), and the
   counted work 0.1 to 0.9% more. Whether it holds the M1 to more
   registers is a question for the Mac: `--step 'spot=once&registers=probeland'`.
+- `roads=skipempty` (`Tuning::roads_skip`, `ROADS_SKIP`): the
+  segments' walk not made where the far field holds no road in the
+  pixel's finest cell (4 samples) or the eight about it, a cell's list
+  reaching 2 samples beyond it, a pool as far beyond its road; always
+  made at a tile's edge. The same picture; but at these views nearly
+  every pixel of ground has a road within those twelve samples, and the
+  eighteen reads it adds to every fragment came to 1 to 2% more counted
+  work. A finer test needs the table's own: its cells hold up to 24
+  things where the far field's hold a share.
+- `buildings=onesample:N` (`Tuning::large_pixels`): the hybrid scene's
+  one-sample cutoff for buildings (`LARGE_PIXELS`, 16) at N pixels. At
+  8, the six views' scene operations fall 3 to 12% (user-3 12.2%,
+  san-jose-night 9.9%, fourth-and-king-night 9.5%), the thin pass's
+  opaque buildings 35 to 53% of their fragments; at 4, 6 to 27%. Held
+  to `hybrid_test`'s measure at the canvas (`bazelisk run
+  //gallery:hybrid_onesample8_against_4`, and `_against_hybrid`): at 8
+  Sutro Tower's picture differs from four samples' at 1.73% of its
+  pixels, where the test allows 1% (1.16% from the hybrid's own); the
+  other four scenes pass (0.11 to 0.53%). At 4, Sutro Tower 2.96%. What
+  differs is the outlines of the houses 8 to 16 pixels across on the
+  hills below the tower, wall against wall and roof against the ground
+  just behind, where the distance barely jumps and the edges' pass
+  leaves the stair of one sample. Those houses are above the cheap ones
+  (4 pixels and under) and their detail's fade (6 to 4), which do not
+  bear on it. The clip of user-3 at 8 against 16 (`:user-3.cliponesample8`,
+  `:user-3.clip`): flicker 1.97 to 2.03 levels on the mean, 36.5 to 40
+  at the 99th percentile.
+- `edges=mask` (`Tuning::edge_mask`, `EDGE_MASK`): the edges' pass, the
+  dearest of the frame's full-screen passes on the rented card at the
+  canvas (0.9 to 1.9 ms), loaded six texels for every step of every run
+  it follows, up to 64 each way, the same pair of pixels tested again
+  for every edge whose run crosses it. A pass before it ("scene
+  jumps", `Draw::EdgeJumps`, a byte a pixel) tests each pair once,
+  right and below, and the edges' pass reads a byte a step. The same
+  picture.
 - `roadsfar=N` (`Tuning::roads_far`, `ROADS_NEARER`): the roads' far
   field has the pixel whole from N samples of the table a pixel, from
   N/2 on, where the shaders' own is 2.8 from 1.4; for the terrain, the
@@ -2003,6 +2051,52 @@ saved in the solid pass; `spot=once` and `roadsfar=2` within the
 noise. Not the Mac's: the 3060 rejects hidden fragments early by
 depth, where the M1 sorts them in its tiles, and its frame is 11 to 17
 ms to the Mac's 17 to 69.
+
+**The fixed passes**, those whose cost is the canvas's and not the
+scene's, each on the rented 3060 at 3024 by 1724 (2026-12-02, six
+scenes):
+
+| pass | reads | writes | when | 3060, ms |
+|---|---|---|---|---|
+| sky view | the atmosphere's tables, the glow field | 192 by 108 | not kept (by day it is, `sky_view`) | 0.20 at night |
+| aerial perspective | the same | 32³ | every frame | 0.12 to 0.18 |
+| sun shadow | the heightfield, the clouds' noise | its map | every frame (a texel at night) | 0.01 to 0.11 |
+| depth prime, in the thin pass | the solid depth, 5 texels | the four-sample depth, each sample | every frame | in the thin pass |
+| scene edges | the solid colour and distance: 7 gathers, and for a pixel on an edge 6 loads a step of up to 64 each way and side | the scene | every frame | 0.9 to 1.9 |
+| scene compose | the thin pass's colour and distance | the scene and its distance, blended | every frame | 0.08 to 0.12 |
+| glare splat, its six halvings, its sum | the lights, each level | half the canvas and down | where a light's glare could be seen | 1.1 at night |
+| clouds, cloud resolve | the scene's distance, the noise, the history | a ray an 8 by 8 block, the canvas | where there are clouds | |
+| meter cells, meter | the scene, the clouds, the glare, the discs | 48 by 28, a pixel | every frame | 0.24 to 0.28 |
+| tonemap | the scene, the clouds, the glare, the discs | the canvas | every frame | 0.16 to 0.29 |
+
+Of merging two: the edges and the composition cannot be one pass, the
+composition blending into the distance the edges' pass reads, and the
+rotors' shadow laid between them (`rotor_through`); the meter's two
+cost a fifth of a millisecond between them. Of keeping the sky view at
+night: by night the moon, the night sky and the city's glow are in it,
+and the rule that keeps it (`sky_view`) is held to its tolerance by
+integrating the sky by day alone; kept only where nothing whatever has
+changed it would be exact, but that is a still, never a flight, and
+would flatter a timing of frozen frames. So `edges=mask`, above.
+
+**If the Mac too finds `buildings=depthfirst` slower** (notes, none
+built): what it adds is its "scene under" pass, the triangles of the
+terrain, the pavement and the large buildings a second time, and 8
+bytes a pixel stored and read (`Target::SolidUnder`). The thin pass's
+depth must be the whole solid depth (the ground hides what is thin
+behind a hill, the pavement the aircraft's tyres, a large building the
+small ones behind it), so the pass cannot leave out the pavement or
+the large buildings, nor the terrain away from the buildings, and stay
+exact. What could be had: the under target halved, the distance and
+the water's share in two 16-bit halves with the mark in the water's
+sign (4 bytes a pixel); the solid pass's own depth kept in the tile
+memory (`StoreOp::Discard` already; memoryless on Metal); and the
+split by tiles: the terrain tiles with no building, landmark or deck in
+view drawn shaded, as now, in a solid pass before the thin one, and
+only those with them depth-first, their ground then shaded after it,
+which costs the triangles twice only where there is something to hide
+the ground, at the risk of a tie between two tiles' triangles going
+the other way at their seam.
 
 ### Render scale
 
