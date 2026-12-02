@@ -96,7 +96,15 @@ fn assert_at_the_start(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     assert!(off.abs() < 0.5, "{when}: pointing {off:.2}° off the runway ({shown})");
     assert!(shown["ground_speed"].as_f64().unwrap_or(f64::NAN) < 0.1, "{when}: moving ({shown})");
     assert_eq!(shown["parking_brake"], Value::Bool(true), "{when}: the parking brake is off");
-    let brakes = chrome.evaluate("(e => e.offsetParent !== null && e.textContent)(document.getElementById('brake'))")?;
+    let brakes = chrome.evaluate("document.getElementById('brake').textContent")?;
+    // The value is drawn by the shared GPU HUD. Check its amber B glyph
+    // in the rendered canvas, replacing the former DOM visibility check.
+    let (width,pixels)=gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
+    let height=pixels.len()/width;
+    let scale=(height as f64/800.0).clamp(0.65,1.5);
+    let (x,y)=((24.0*scale+0.7*scale) as usize,(height as f64-117.0*scale+0.7*scale) as usize);
+    let pixel=pixels[y*width+x];
+    assert!(pixel[0]>240 && (160..210).contains(&pixel[1]) && (60..110).contains(&pixel[2]),"{when}: GPU brake glyph missing at {x},{y}: {pixel:?}");
     assert_eq!(brakes, "BRAKES", "{when}: the brakes are not shown");
     Ok(())
 }

@@ -1069,7 +1069,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let behind = !app.driven && !hud::draw_now(app.drawing.len(), app.still, now - app.given);
     app.rendered = false;
     laps.lap("the rest");
-    if (complete || !app.still) && (!rest || app.pause.is_some()) && !behind {
+    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
@@ -1612,6 +1612,20 @@ fn animate(app: Shared) {
     let callback: Rc<RefCell<Option<Closure<dyn FnMut(f64)>>>> = Rc::new(RefCell::new(None));
     let next = callback.clone();
     let window = app.borrow().window.clone();
+    // The same GPU completion probe on live pages lets hosts wait for a
+    // menu's pixels, rather than only its input/state update.
+    let busy = Closure::<dyn FnMut() -> bool>::new({
+        let app = app.clone();
+        let mut watched: Option<std::sync::Arc<std::sync::atomic::AtomicBool>> = None;
+        move || {
+            let drawn = watched.take().unwrap_or_else(|| app.borrow().renderer.when_drawn());
+            let busy = !drawn.load(std::sync::atomic::Ordering::Acquire);
+            watched = busy.then_some(drawn);
+            busy
+        }
+    });
+    let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
+    busy.forget();
     let request = move |window: &Window, callback: &Closure<dyn FnMut(f64)>| {
         let _ = window.request_animation_frame(callback.as_ref().unchecked_ref());
     };

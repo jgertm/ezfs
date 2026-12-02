@@ -55,10 +55,11 @@ fn reload(chrome: &mut Chrome) -> io::Result<()> {
 /// The wind the weather menu shows: from, degrees, and speed, kt.
 fn wind(chrome: &mut Chrome) -> io::Result<(String, String)> {
     press(chrome, "KeyO")?;
-    let from = chrome.evaluate("document.getElementById('wind-from').value")?;
-    let speed = chrome.evaluate("document.getElementById('wind-speed').value")?;
-    press(chrome, "Escape")?;
-    Ok((from.as_str().unwrap_or_default().into(), speed.as_str().unwrap_or_default().into()))
+    let from = chrome.evaluate("JSON.parse(document.body.dataset.pause).fields['wind-from']")?;
+    let speed = chrome.evaluate("JSON.parse(document.body.dataset.pause).fields['wind-speed']")?;
+    page::pause_discard(chrome)?;
+    let number=|v:&Value|v.as_str().unwrap_or_default().parse::<f64>().unwrap().to_string();
+    Ok((number(&from),number(&speed)))
 }
 
 /// What the page says of the flight: everything it reports but the

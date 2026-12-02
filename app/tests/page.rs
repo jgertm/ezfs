@@ -249,7 +249,7 @@ pub fn pause_aircraft(chrome: &mut Chrome, id: &str) -> io::Result<()> {
 
 pub fn pause_thumbnails(chrome: &mut Chrome) -> io::Result<()> {
     chrome.wait_for("(p=>Object.values(p.previews).length===p.entries.filter(e=>e.preview).length && Object.values(p.previews).every(Array.isArray))(JSON.parse(document.body.dataset.pause))",chrome.patience())?;
-    Ok(())
+    present_ui(chrome)
 }
 
 /// Restart through the same staged pause flow available on Deck.
@@ -271,4 +271,13 @@ pub fn restart(chrome: &mut Chrome, in_air: bool) -> io::Result<()> {
         },
     )?;
     pause_resume(chrome)
+}
+
+/// Wait for the previous GPU work, give the updated menu a frame, then
+/// wait for that work too. State updates precede surface presentation.
+pub fn present_ui(chrome: &mut Chrome) -> io::Result<()> {
+    chrome.wait_for("!window.flightsimBusy()", chrome.patience())?;
+    frames(chrome, 2)?;
+    chrome.wait_for("!window.flightsimBusy()", chrome.patience())?;
+    frames(chrome, 1)
 }

@@ -63,7 +63,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     )?;
     let size = chrome.evaluate("JSON.parse(document.body.dataset.pause).previews['0']")?;
     assert_eq!(size, serde_json::json!([240, 144]));
-    page::frames(chrome, 2)?;
+    page::present_ui(chrome)?;
     if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
         std::fs::write(
             std::path::Path::new(&dir).join("aircraft_gpu.png"),
