@@ -172,6 +172,12 @@ pub mod material {
     pub const WEATHERED_COPPER: u8 = 28;
     pub const SKY_BLUE_ROOF: u8 = 26;
     pub const GOLD_FINISH: u8 = 27;
+    /// Temple spire gold leaf and blue mosaic under architectural lighting.
+    pub const TEMPLE_GILT: u8 = 88;
+    pub const TEMPLE_MOSAIC: u8 = 89;
+    pub const FLOODLIT_GRANITE: u8 = 90;
+    /// Warm light transmitted from inside a perforated spire.
+    pub const SPIRE_INTERIOR: u8 = 91;
     pub const BLUE_SEATING: u8 = 25;
     /// Matte moulded seating in an open stadium.
     pub const RED_SEATING: u8 = 22;

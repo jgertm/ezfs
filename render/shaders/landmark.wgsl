@@ -797,6 +797,8 @@ fn fs(in: VsOut) -> FsOut {
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
     luminance += vec3f(12.0, 9.5, 7.0) * dusk * window_light;
+    // Estimated warm light transmitted through the temple spire lattice.
+    if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }
     if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {
         // White architectural floodlighting uses a representative reflected luminance.
         let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);

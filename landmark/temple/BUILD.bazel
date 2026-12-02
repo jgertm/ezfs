@@ -1,0 +1,8 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+rust_binary(
+    name = "modeller_temple",
+    srcs = ["main.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["//landmark/format", "@crates//:earcutr", "//laps", "@crates//:clap", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)

@@ -8,7 +8,7 @@ load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "berkeley", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -18,6 +18,7 @@ regional_maps(
     boxes = STATION_BOXES | {
         "colma_cemeteries_map": "37.655,-122.480,37.705,-122.425",
         "mountain_view_cemetery_map": "37.829,-122.255,37.852,-122.222",
+        "oakland_temple_map": "37.806,-122.201,37.810,-122.197",
         "pacifica_map": "37.5967,-122.5043,37.5977,-122.5030",
         "windmills_map": "37.7625,-122.511,37.772,-122.506",
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
@@ -217,6 +218,7 @@ landmark_index(
         ":pacifica",
         ":murphy_windmill",
         ":dutch_windmill",
+        ":oakland_temple",
         ":tomales_point",
         ":west_peak",
         ":coit",
@@ -1465,4 +1467,24 @@ rust_test(
     data = [":landmarks", ":dutch_windmill_exterior", ":murphy_windmill_exterior", ":windmills_map", ":ownership", "//assets/terrain:peninsula_coast_ground"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "oakland_temple_map")
+
+genrule(
+    name = "oakland_temple_exterior",
+    srcs = ["oakland_temple.json", "//assets/terrain:berkeley_ground"],
+    outs = ["oakland_temple.survey.json"],
+    tools = ["//surveyor:surveyor_grounded"],
+    cmd = "$(location //surveyor:surveyor_grounded) --exterior $(location oakland_temple.json) --latitude 37.80777 --longitude=-122.19910 --block $(location //assets/terrain:berkeley_ground) --leaf-level 13 --out $@",
+)
+temple(name = "oakland_temple", survey = ":oakland_temple_exterior", tolerances = ["0.4", "1.6", "6.4"], tags = ["cpu:8"])
+
+rust_test(
+    name = "oakland_temple_test",
+    size = "small",
+    srcs = ["oakland_temple_test.rs"],
+    data = [":landmarks", ":oakland_temple.survey.json", ":ownership"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

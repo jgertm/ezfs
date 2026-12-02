@@ -230,7 +230,10 @@ const FINISHES = array<Finish, 77>(
     UNUSED, UNUSED, UNUSED, // 77–79
     UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
     UNUSED, UNUSED, UNUSED, UNUSED, // 84–87
-    UNUSED, UNUSED, UNUSED, UNUSED, // 88–91
+    Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 88 Illuminated temple gilt
+    Finish(vec3f(.035,.15,.28), .25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 89 Temple blue glass mosaic
+    Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 90 Warm floodlit white granite
+    Finish(vec3f(.12,.07,.02), 0, .7, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 91 Temple lattice interior
     UNUSED, UNUSED, UNUSED, UNUSED, // 92–95
 );
 
