@@ -826,3 +826,13 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 }
 #endif
+
+#if UNDER
+// The large buildings' depth alone, in the depth-first hybrid scene's
+// "scene under" pass (`render::gpu::Draw::LargeUnder`): drawn with `vs`,
+// nothing written but the depth.
+@fragment
+fn fs_under() -> @location(0) vec4f {
+    return vec4f(0.0);
+}
+#endif

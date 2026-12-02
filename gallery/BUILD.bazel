@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "clip_frames_flag", "gallery", "scene")
+load(":defs.bzl", "budget", "clip_frames_flag", "gallery", "scene", "switched")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -220,6 +220,25 @@ browser_test(
         "//perf",
         "@crates//:serde_json",
     ],
+)
+
+# The timing switches (README, "Timing switches"), each drawn at six of
+# the scoreboard's views, as the user flies them, at the gallery's size,
+# and set against the scene without it: `bazelisk run
+# //gallery:switched_<switch> -- --out <dir>`. The queries are
+# scoreboard.json's. Manual.
+switched(
+    switches = {
+        "depthfirst": "&buildings=depthfirst",
+    },
+    views = {
+        "kpao-runway": "?paused&bare&camera=chase&aircraft=pc21&date=2026-04-20&time=17:30",
+        "user-3": "?paused&bare&camera=chase&aircraft=pc21&lat=37.4743&lon=-122.1389&agl=264&heading=300&date=2026-11-29&time=15:58",
+        "user-4": "?paused&bare&camera=chase&aircraft=pc21&lat=37.4831&lon=-122.1581&agl=431&heading=300&date=2026-11-29&time=15:59",
+        "downtown-low": "?paused&bare&camera=chase&aircraft=pc21&lat=37.7974&lon=-122.3609&agl=225&heading=285&date=2026-04-20&time=19:00",
+        "fourth-and-king-night": "?paused&bare&camera=chase&aircraft=pc21&lat=37.7772199&lon=-122.3941804&agl=74&heading=221&date=2026-06-15&time=07:00",
+        "san-jose-night": "?paused&bare&camera=chase&aircraft=pc21&lat=37.3306825&lon=-121.9038425&agl=99&heading=153&date=2026-06-15&time=07:00",
+    },
 )
 
 # The scoreboard: the views of scoreboard.json, as the user flies them,

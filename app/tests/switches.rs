@@ -1,0 +1,43 @@
+//! The timing switches (README, "Timing switches"): each set in a page
+//! drawn without it, at a night view in the city as the user flies it,
+//! takes effect in what the page counts, and leaves the picture as the
+//! switch says.
+
+use std::path::Path;
+use std::{env, io};
+
+use browser::Chrome;
+
+mod page;
+
+/// San José by night from the scoreboard (gallery/scoreboard.json), at
+/// a smaller canvas: thin buildings over the ground, roads, the landing
+/// lights on.
+fn view() -> String {
+    format!("?paused&bare&still&overdraw&camera=chase&aircraft=pc21&lat=37.3306825&lon=-121.9038425&agl=99&heading=153&{}", page::NIGHT)
+}
+
+/// A draw's coverage, by its name and pass, if it was drawn.
+fn coverage(picture: &gallery::Picture, pass: &str, name: &str) -> Option<f64> {
+    picture.counts.draws.iter().find(|d| d.pass == pass && d.name == name).and_then(|d| d.coverage)
+}
+
+#[test]
+fn each_switch_takes_effect() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(960, 540, browser::Renderer::of_test()?)?;
+    page::fixed(&view());
+    let off = gallery::draw(chrome, &server, &view())?;
+    assert_eq!(coverage(&off, "scene solid", "thin mask"), None, "the mask is drawn without the switch");
+
+    // The ground under what the thin pass covers whole not shaded, the
+    // picture the same to the byte.
+    let on = gallery::draw_next(chrome, &server, &format!("{}&buildings=depthfirst", view()))?;
+    let (terrain_off, terrain_on) = (coverage(&off, "scene solid", "terrain").expect("terrain"), coverage(&on, "scene solid", "terrain").expect("terrain"));
+    let masked = coverage(&on, "scene solid", "thin mask").expect("the mask drawn with the switch");
+    println!("buildings=depthfirst: the terrain's coverage {terrain_off:.3} to {terrain_on:.3}, the mask's {masked:.3}");
+    assert!(masked > 0.01 && terrain_on < terrain_off - 0.01, "the switch leaves out ground");
+    assert_eq!(gallery::pixels(&off.png).map_err(io::Error::other)?, gallery::pixels(&on.png).map_err(io::Error::other)?, "the picture is the same");
+    Ok(())
+}

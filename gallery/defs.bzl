@@ -811,3 +811,62 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             "@crates//:clap",
         ],
     )
+
+def switched(views, switches):
+    """Timing switches against the scene without them (README, "Timing switches").
+
+    For each switch, and for `off`, none set, `:switched_<switch>_drawn`
+    draws every view in one page at the gallery's size, counted:
+    `switched/<switch>/<view>.png` and `.counts.json`; and
+    `:switched_<switch>_native_drawn` each at the user's canvas, a view
+    an action (seven in one page took longer than a picture may):
+    `switched_native/...`. `bazelisk run //gallery:switched_<switch>`, or
+    `//gallery:switched_<switch>_native`, then says, view by view, how
+    the picture differs from `off` and what each draw of the scene
+    shaded either way (gallery/src/switched.rs). All `manual`.
+
+    Args:
+      views: {name: the page's query}, as the user flies them.
+      switches: {name: what the switch adds to the query}.
+    """
+    for way, setting in [("off", "")] + list(switches.items()):
+        _picture(
+            name = "switched_%s_drawn" % way,
+            queries = [query + "&still&overdraw" + setting for query in views.values()],
+            pngs = ["switched/%s/%s.png" % (way, view) for view in views],
+            counts = ["switched/%s/%s.counts.json" % (way, view) for view in views],
+            tags = ["manual"],
+        )
+        for view, query in views.items():
+            _picture(
+                name = "switched_%s_native_%s" % (way, view),
+                queries = [query + "&still&overdraw" + setting],
+                pngs = ["switched_native/%s/%s.png" % (way, view)],
+                counts = ["switched_native/%s/%s.counts.json" % (way, view)],
+                width = NATIVE_WIDTH,
+                height = NATIVE_HEIGHT,
+                tags = ["manual"],
+            )
+        native.filegroup(
+            name = "switched_%s_native_drawn" % way,
+            srcs = ["switched_%s_native_%s" % (way, view) for view in views],
+            tags = ["manual"],
+        )
+    for way in switches:
+        for suffix in ["", "_native"]:
+            rust_binary(
+                name = "switched_%s%s" % (way, suffix),
+                srcs = ["src/switched.rs"],
+                crate_root = "src/switched.rs",
+                args = ["--switch", way, "$(rootpaths :switched_off%s_drawn)" % suffix, "$(rootpaths :switched_%s%s_drawn)" % (way, suffix)],
+                data = [":switched_off%s_drawn" % suffix, ":switched_%s%s_drawn" % (way, suffix)],
+                edition = "2024",
+                tags = ["manual"],
+                deps = [
+                    ":gallery",
+                    "//perf",
+                    "@crates//:clap",
+                    "@crates//:png",
+                    "@crates//:serde_json",
+                ],
+            )

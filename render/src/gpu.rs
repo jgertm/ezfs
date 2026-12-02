@@ -96,6 +96,22 @@ fn sea_split() -> bool {
     hybrid()
 }
 
+/// Whether the hybrid scene's solid surfaces are shaded after its thin
+/// pass, under a depth laid first (`Tuning::depth_first`): the solid
+/// pass's depth and what will be written where it is not shaded in a
+/// pass of their own, "scene under", then the thin pass primed from that
+/// depth, then the solid pass, which leaves out the pixels the thin pass
+/// covers whole with their four neighbours (`Draw::ThinMask`).
+static SCENE_DEPTH_FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn depth_first() -> bool {
+    hybrid() && SCENE_DEPTH_FIRST.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The targets only the depth-first hybrid scene draws into, a texel each
+/// otherwise.
+const DEPTH_FIRST_TARGETS: [Target; 2] = [Target::SolidUnder, Target::SceneSolidMasked];
+
 /// The targets only the split sea draws into, a texel each otherwise.
 const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 
@@ -253,6 +269,12 @@ pub struct Tuning {
     /// (`Draw::BuildingsCheap`, `crate::HOUSE_CHEAP`): to time what the
     /// band saves (`buildings=full`).
     pub houses_full: bool,
+    /// In the hybrid scene, the depth of the solid surfaces laid down
+    /// first, the thin pass drawn over it, and then the solid surfaces
+    /// shaded only where what is thin does not cover the pixel and its
+    /// four neighbours whole (`buildings=depthfirst`, `depth_first`): a
+    /// timing switch, the picture the same.
+    pub depth_first: bool,
     /// One of the tables made every frame left out, to time it: the sky
     /// view, the aerial perspective, the hills' shadows.
     pub no_sky_view: bool,
@@ -397,6 +419,7 @@ impl Default for Tuning {
             no_edges: false,
             solid_buildings: false,
             houses_full: false,
+            depth_first: false,
             no_sky_view: false,
             no_aerial_table: false,
             no_sun_shadow: false,
@@ -524,7 +547,9 @@ impl Tuning {
             Draw::SeaState => self.no_terrain,
             Draw::TerrainDepth => self.no_terrain || !self.prepass,
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap => self.no_buildings || (self.hybrid && self.solid_buildings),
-            Draw::BuildingsLarge => self.no_buildings || !self.hybrid || self.solid_buildings,
+            Draw::BuildingsLarge | Draw::LargeUnder => self.no_buildings || !self.hybrid || self.solid_buildings,
+            Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
             Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
@@ -595,6 +620,15 @@ enum Target {
     SceneSolidDepth,
     SceneThin,
     SceneDistanceThin,
+    /// The depth-first hybrid scene's (`depth_first`): for each pixel
+    /// whose solid surface is the terrain's, the open water's or the
+    /// shore's, what the solid pass writes there that its edges' pass
+    /// reads: log2 of the distance in `.r` (`distance_out`), the water's
+    /// share in `.g` (`WET_ALPHA`), and 1 in `.b`, 0 elsewhere
+    /// (`Draw::LandUnder` and the rest); and the solid pass's own depth,
+    /// in which the pixels left out are nearest of all (`Draw::ThinMask`).
+    SolidUnder,
+    SceneSolidMasked,
     /// The hybrid scene's rotors' discs, one sample a pixel: their light,
     /// exposed and compressed as the scene's is (`compressed`), by their
     /// cover, and their cover; laid over the
@@ -758,7 +792,7 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 41] = [
+const TARGETS: [TargetDesc; 43] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
@@ -858,6 +892,28 @@ const TARGETS: [TargetDesc; 41] = [
         divisor: 1,
         multiplier: 1,
         read: true,
+    },
+    TargetDesc {
+        target: Target::SolidUnder,
+        label: "solid under",
+        format: HDR_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    },
+    TargetDesc {
+        target: Target::SceneSolidMasked,
+        label: "scene solid masked",
+        format: DEPTH_FORMAT,
+        samples: 1,
+        size: None,
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: false,
     },
     TargetDesc {
         target: Target::SceneThin,
@@ -1189,6 +1245,25 @@ enum Draw {
     BuildingsSolid,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
+    /// The depth-first hybrid scene's "scene under" pass (`depth_first`):
+    /// the solid pass's depth, from the large buildings', the pavement's
+    /// where it covers whole pixels, the land's, the open water's and
+    /// the shore's triangles, as that pass draws them; with, where the
+    /// solid surface is the terrain's, what the solid pass writes there
+    /// that its edges' pass reads (`Target::SolidUnder`); and that taken
+    /// back where the pavement is drawn over it, blended.
+    LargeUnder,
+    PavementUnder,
+    LandUnder,
+    OpenUnder,
+    ShoreUnder,
+    PavementUnflag,
+    /// The first draw of the depth-first solid pass: where the thin pass
+    /// covers a pixel and its four neighbours whole, and its solid
+    /// surface is the terrain's, the solid pass's depth made nearest of
+    /// all, so that nothing of that pass shades it, and what the edges'
+    /// pass reads written as the terrain would have (hybrid.wgsl, `MASK`).
+    ThinMask,
     /// Lights drawn as points: `lights`.
     Lights,
     Stars,
@@ -1216,7 +1291,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 51] = [
+const DRAWS: [Draw; 58] = [
     Draw::Transmittance,
     Draw::MultipleScattering,
     Draw::Irradiance,
@@ -1268,6 +1343,13 @@ const DRAWS: [Draw; 51] = [
     Draw::Glare5,
     Draw::Glare6,
     Draw::GlareSum,
+    Draw::LargeUnder,
+    Draw::PavementUnder,
+    Draw::LandUnder,
+    Draw::OpenUnder,
+    Draw::ShoreUnder,
+    Draw::PavementUnflag,
+    Draw::ThinMask,
 ];
 
 impl Draw {
@@ -1329,6 +1411,13 @@ impl Draw {
             Draw::Glare5 => "glare 5",
             Draw::Glare6 => "glare 6",
             Draw::GlareSum => "glare sum",
+            Draw::LargeUnder => "buildings large under",
+            Draw::PavementUnder => "pavement depth under",
+            Draw::LandUnder => "terrain under",
+            Draw::OpenUnder => "open water under",
+            Draw::ShoreUnder => "shore under",
+            Draw::PavementUnflag => "pavement under",
+            Draw::ThinMask => "thin mask",
         }
     }
 
@@ -1356,11 +1445,12 @@ impl Draw {
             Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
             Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
             Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
-            Draw::DepthPrime | Draw::Compose | Draw::Edges => &["hybrid"],
-            Draw::Pavement | Draw::PavementDepth => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
+            Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask => &["hybrid"],
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "terrain"],
+            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1407,6 +1497,13 @@ impl Draw {
                 | Draw::LandmarkShadow
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
+                | Draw::LargeUnder
+                | Draw::PavementUnder
+                | Draw::LandUnder
+                | Draw::OpenUnder
+                | Draw::ShoreUnder
+                | Draw::PavementUnflag
+                | Draw::ThinMask
         )
     }
 
@@ -1417,6 +1514,7 @@ impl Draw {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
             Draw::SeaState => "fs_sea",
+            Draw::LargeUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
             _ => "fs",
         }
     }
@@ -1426,6 +1524,8 @@ impl Draw {
         match self {
             Draw::TerrainDepth => "vs_depth",
             Draw::SeaState => "vs_sea",
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => "vs_under",
+            Draw::ThinMask => "vs_mask",
             _ => "vs",
         }
     }
@@ -1453,7 +1553,15 @@ impl Draw {
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
             Draw::MeterCells => &["CELLS"],
-            Draw::PavementDepth => &["DEPTH_ONLY"],
+            // The same source as the pavement's depth in the solid pass:
+            // the same depth, to the bit.
+            Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
+            Draw::PavementUnflag => &["UNDER"],
+            Draw::LargeUnder => &["BATCH", "DRY", "UNDER"],
+            Draw::LandUnder => &["UNDER"],
+            Draw::OpenUnder => &["UNDER", "UNDER_OPEN"],
+            Draw::ShoreUnder => &["UNDER", "UNDER_SHORE"],
+            Draw::ThinMask => &["MASK"],
             Draw::Blades => &["BLADES"],
             Draw::RotorShadow => &["ROTOR"],
             Draw::Rotor => &["ROTOR"],
@@ -1576,7 +1684,7 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 38] = [
+const PASSES: [Pass; 40] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
@@ -1670,6 +1778,19 @@ const PASSES: [Pass; 38] = [
         when: When::Always,
         layer: None,
     },
+    // The depth-first hybrid scene's (`depth_first`): the solid pass's
+    // depth alone, which the thin pass is primed from and the lights and
+    // the rotors' discs read, and what its edges' pass reads of the
+    // terrain where the solid pass will leave it out.
+    Pass {
+        name: "scene under",
+        colors: &[Target::SolidUnder],
+        resolve: &[],
+        depth: Some(Target::SceneSolidDepth),
+        draws: &[Draw::LargeUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
+        when: When::Always,
+        layer: None,
+    },
     Pass {
         name: "scene solid",
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
@@ -1685,6 +1806,19 @@ const PASSES: [Pass; 38] = [
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
         draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::Aircraft, Draw::Landmark, Draw::Bridges, Draw::Blades],
+        when: When::Always,
+        layer: None,
+    },
+    // The depth-first hybrid scene's solid pass, after the thin one: the
+    // same draws, into a depth of its own, which the thin pass's cover
+    // makes nearest of all first where it hides the pixel whole
+    // (`Draw::ThinMask`).
+    Pass {
+        name: "scene solid",
+        colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
+        resolve: &[],
+        depth: Some(Target::SceneSolidMasked),
+        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -1787,6 +1921,9 @@ fn drawn_now(pass: &Pass) -> bool {
     match pass.name {
         "scene" | "rotor decal, one pass" => !hybrid(),
         "sea state" => sea_split(),
+        "scene under" => depth_first(),
+        // The one solid pass or the other (`depth_first`).
+        "scene solid" => hybrid() && (pass.depth == Some(Target::SceneSolidMasked)) == depth_first(),
         _ => !of_hybrid || hybrid(),
     }
 }
@@ -2337,6 +2474,8 @@ struct Layouts {
     compose_group: wgpu::BindGroupLayout,
     edges: wgpu::PipelineLayout,
     edges_group: wgpu::BindGroupLayout,
+    mask: wgpu::PipelineLayout,
+    mask_group: wgpu::BindGroupLayout,
     lamps: wgpu::PipelineLayout,
     decal: wgpu::PipelineLayout,
     decal_group: wgpu::BindGroupLayout,
@@ -2385,6 +2524,7 @@ impl Layouts {
             [Group::Empty, Group::Prime] => &self.prime,
             [Group::Empty, Group::Compose] => &self.compose,
             [Group::Empty, Group::Edges] => &self.edges,
+            [Group::Empty, Group::Mask] => &self.mask,
             [Group::Frame, Group::Lamps] => &self.lamps,
             [Group::Frame, Group::Decal] => &self.decal,
             [Group::Frame, Group::Meter] => &self.meter,
@@ -2444,6 +2584,10 @@ enum Group {
     Prime,
     Compose,
     Edges,
+    /// The depth-first hybrid scene's (`depth_first`): the thin pass's
+    /// colour, its alpha its cover, and what the solid pass writes under
+    /// it (`Target::SolidUnder`), for `Draw::ThinMask`.
+    Mask,
     /// The hybrid scene's thin pass's distance, resolved, for the lights
     /// drawn after it to be hidden by what it covers (lights.wgsl): a
     /// texel of nothing otherwise.
@@ -2477,6 +2621,7 @@ impl Group {
             Group::Prime => "prime",
             Group::Compose => "compose",
             Group::Edges => "edges",
+            Group::Mask => "mask",
             Group::Lamps => "lamps",
             Group::Decal => "decal",
             Group::Empty => "empty",
@@ -2488,6 +2633,9 @@ impl Group {
 fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
+        Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnder | Draw::PavementUnflag => &[Group::Frame, Group::Tile],
+        Draw::LargeUnder => &[Group::Frame, Group::Bridges],
+        Draw::ThinMask => &[Group::Empty, Group::Mask],
         Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
@@ -2639,6 +2787,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::Glare => vec![unfiltered_entry(0, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
+        Group::Mask => vec![unfiltered_entry(1, float), unfiltered_entry(6, float)],
         Group::Lamps => vec![unfiltered_entry(0, float), unfiltered_entry(1, wgpu::TextureSampleType::Depth)],
         Group::Decal => vec![unfiltered_entry(0, float)],
         // Filterable, for a sampler that gathers four texels at once
@@ -2886,14 +3035,15 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
 fn pipeline_key(tuning: Tuning) -> String {
     let defines: Vec<String> = DRAWS.iter().map(|&draw| format!("{}: {}", draw.name(), draw_defines(draw, false, PaintShown::Lit, tuning).join(" "))).collect();
     format!(
-        "{} | prepass {} coverage {} hybrid {} samples {} narrow {} solid buildings {}",
+        "{} | prepass {} coverage {} hybrid {} samples {} narrow {} solid buildings {} depth first {}",
         defines.join("; "),
         tuning.prepass,
         tuning.coverage,
         tuning.hybrid,
         tuning.samples,
         tuning.narrow,
-        tuning.solid_buildings
+        tuning.solid_buildings,
+        tuning.depth_first
     )
 }
 
@@ -2937,6 +3087,13 @@ fn pipelines(
             // The pavement's surface where it covers whole pixels, before
             // the terrain, which is then shaded only where it is above it.
             Draw::PavementDepth => Some(DepthUse::Surface),
+            // The solid pass's depth as it draws it, and where the
+            // pavement is drawn over the terrain, blended.
+            Draw::LargeUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
+            Draw::PavementUnflag => Some(DepthUse::Tested),
+            // Nearest of all, over whatever is there, where it is not
+            // discarded.
+            Draw::ThinMask => Some(DepthUse::Prime),
             Draw::LandmarkFaint => Some(DepthUse::Tested),
             // Hidden by what is in front of it, hiding nothing: what is
             // behind shows through it.
@@ -3002,7 +3159,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -3086,11 +3243,11 @@ fn pipelines(
             attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Snorm8x4, 5 => Float16x4, 6 => Float16x4],
         };
         let buffers: Vec<Option<wgpu::VertexBufferLayout>> = match draw {
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState => vec![Some(terrain_layout)],
-            Draw::Pavement | Draw::PavementDepth => vec![Some(pavement_layout)],
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
+            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
-            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -3099,7 +3256,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -3168,7 +3325,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
             } else {
                 wgpu::TextureUsages::empty()
             };
-            let (w, h) = if (!clouded && CLOUD_TARGETS.contains(&desc.target)) || (!hybrid() && HYBRID_TARGETS.contains(&desc.target)) || (!sea_split() && SEA_TARGETS.contains(&desc.target)) {
+            let (w, h) = if (!clouded && CLOUD_TARGETS.contains(&desc.target)) || (!hybrid() && HYBRID_TARGETS.contains(&desc.target)) || (!depth_first() && DEPTH_FIRST_TARGETS.contains(&desc.target)) || (!sea_split() && SEA_TARGETS.contains(&desc.target)) {
                 (1, 1)
             } else {
                 target_size(desc.target, width, height)
@@ -3245,6 +3402,7 @@ struct Targets {
     lamps_group: wgpu::BindGroup,
     decal_group: wgpu::BindGroup,
     edges_group: wgpu::BindGroup,
+    mask_group: wgpu::BindGroup,
 }
 
 fn targets(device: &wgpu::Device, layouts: &Layouts, picture: (u32, u32), tone: &wgpu::Buffer, tables: &Tables, clouded: bool) -> Targets {
@@ -3350,6 +3508,11 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
             label: Some("compose"),
             layout: &layouts.compose_group,
             entries: &[texture(1, Target::SceneThin), texture(2, Target::SceneDistanceThin)],
+        }),
+        mask_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("mask"),
+            layout: &layouts.mask_group,
+            entries: &[texture(1, Target::SceneThin), texture(6, Target::SolidUnder)],
         }),
         decal_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("decal"),
@@ -5338,6 +5501,7 @@ impl Renderer {
         let prime_group = group(Group::Prime);
         let compose_group = group(Group::Compose);
         let edges_group = group(Group::Edges);
+        let mask_group = group(Group::Mask);
         let lamps_group = group(Group::Lamps);
         let decal_group = group(Group::Decal);
         let meter_group = group(Group::Meter);
@@ -5377,6 +5541,7 @@ impl Renderer {
             prime: layout("prime", &[Some(&empty_group), Some(&prime_group)]),
             compose: layout("compose", &[Some(&empty_group), Some(&compose_group)]),
             edges: layout("edges", &[Some(&empty_group), Some(&edges_group)]),
+            mask: layout("mask", &[Some(&empty_group), Some(&mask_group)]),
             lamps: layout("lamps", &[Some(&frame_group), Some(&lamps_group)]),
             decal: layout("decal", &[Some(&frame_group), Some(&decal_group)]),
             rotor: layout("rotor", &[Some(&frame_group), Some(&aircraft_group), Some(&lamps_group)]),
@@ -5407,6 +5572,7 @@ impl Renderer {
             prime_group,
             compose_group,
             edges_group,
+            mask_group,
             lamps_group,
             decal_group,
         };
@@ -5867,7 +6033,7 @@ impl Renderer {
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
         // The day's variants are the renderer's to choose.
         let tuning = Tuning { day: self.tuning.day, ..tuning };
-        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid;
+        let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first;
         // Every variant of a shader the tuning chooses, and what else of
         // a pipeline it sets (`pipeline_key`): a scene set in the page
         // with a variant drew with the shaders before where its field was
@@ -5894,6 +6060,7 @@ impl Renderer {
             SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
             SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
             SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
+            SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
             let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
             old.held.iter().for_each(|held| held.texture.destroy());
             self.clouds_kept = None;
@@ -7829,7 +7996,12 @@ impl Renderer {
             Draw::TerrainDepth => self.draw_terrain(pass, view.expect("a view"), Quadrants::All),
             Draw::SeaState => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::Pavement => self.draw_pavement(pass, view.expect("a view"), false),
-            Draw::PavementDepth => self.draw_pavement(pass, view.expect("a view"), true),
+            Draw::PavementDepth | Draw::PavementUnder => self.draw_pavement(pass, view.expect("a view"), true),
+            Draw::PavementUnflag => self.draw_pavement(pass, view.expect("a view"), false),
+            Draw::LandUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
+            Draw::OpenUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
+            Draw::ShoreUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
+            Draw::LargeUnder => self.draw_buildings_large(pass),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
             Draw::Aircraft | Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow | Draw::RotorDecal if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
@@ -7868,11 +8040,12 @@ impl Renderer {
                 pass.set_bind_group(1, &self.targets.lamps_group, &[]);
                 self.draw_lamps(pass)
             }
-            Draw::DepthPrime | Draw::Compose | Draw::Edges => {
+            Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask => {
                 pass.set_bind_group(0, &self.layouts.empty, &[]);
                 let group = match draw {
                     Draw::DepthPrime => &self.targets.prime_group,
                     Draw::Compose => &self.targets.compose_group,
+                    Draw::ThinMask => &self.targets.mask_group,
                     _ => &self.targets.edges_group,
                 };
                 pass.set_bind_group(1, group, &[]);
@@ -8577,6 +8750,7 @@ mod tests {
             ("no_edges", Tuning { no_edges: !base.no_edges, ..base }),
             ("solid_buildings", Tuning { solid_buildings: !base.solid_buildings, ..base }),
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
+            ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),
@@ -8659,6 +8833,10 @@ mod tests {
         });
         for (name, tuning) in differing {
             assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes a shader and not the pipelines' key");
+        }
+        // And what changes the passes rather than a shader.
+        for (name, tuning) in [("depth_first", Tuning { depth_first: true, ..base })] {
+            assert_ne!(pipeline_key(tuning), pipeline_key(base), "{name} changes the passes and not the pipelines' key");
         }
         // And the one that was forgotten.
         for bit in 0..PROBED.len() {
@@ -8819,11 +8997,14 @@ mod tests {
     fn each_way_s_counted_pass_is_prepared() {
         // Each way's pass that draws the ground, and the hybrid's passes
         // of what is thin and of the lights after it.
-        let drawing: Vec<&str> = PASSES
-            .iter()
-            .filter(|p| p.when == When::Always && [Draw::Terrain, Draw::Aircraft, Draw::Lights].iter().any(|d| p.draws.contains(d)))
-            .map(|p| p.name)
-            .collect();
+        // The depth-first solid pass is the solid pass by name, after the
+        // thin one (`depth_first`).
+        let mut drawing: Vec<&str> = Vec::new();
+        for pass in PASSES.iter().filter(|p| p.when == When::Always && [Draw::Terrain, Draw::Aircraft, Draw::Lights].iter().any(|d| p.draws.contains(d))) {
+            if !drawing.contains(&pass.name) {
+                drawing.push(pass.name);
+            }
+        }
         assert_eq!(drawing, COUNTED_PASSES);
     }
 

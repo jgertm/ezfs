@@ -464,3 +464,14 @@ fn fs(in: VsOut) -> PavementOut {
     return PavementOut(out.color, out.distance);
 #endif
 }
+
+#if UNDER
+// Where the pavement is drawn over the terrain, blended, in the
+// depth-first hybrid scene's "scene under" pass (`render::gpu::
+// Draw::PavementUnflag`): what the solid pass writes there is not the
+// terrain's alone, so the pixel is not left out of it (`Draw::ThinMask`).
+@fragment
+fn fs_under() -> @location(0) vec4f {
+    return vec4f(0.0);
+}
+#endif

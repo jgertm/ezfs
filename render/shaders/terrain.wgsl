@@ -347,3 +347,41 @@ fn fs(in: VsOut) -> FsOut {
 #endif
     return out;
 }
+
+#if UNDER
+// The depth-first hybrid scene's "scene under" pass (`render::gpu::
+// depth_first`, `Draw::LandUnder`, `OpenUnder`, `ShoreUnder`): the
+// terrain's depth, the same position as `vs`'s, which `@invariant` keeps
+// to the last bit; and what the solid pass writes here that its edges'
+// pass reads, worked out as `fs` works it out: log2 of the distance as
+// `distance_out` writes it, and the water's share as `WET_ALPHA` does,
+// none on land, all on open water, the shore's from the tile's surface.
+// 1 in `.b`: the solid surface here is the terrain's.
+struct UnderOut {
+    @builtin(position) @invariant clip: vec4f,
+    @location(4) distance: f32,
+    @location(10) grid: vec2f,
+}
+
+@vertex
+fn vs_under(in: VsIn) -> UnderOut {
+    let position = in.position + tile.offset.xyz;
+    let clip = frame.view_proj * vec4f(position, 1.0);
+    return UnderOut(clip, clip.w, grid_of(in.index));
+}
+
+@fragment
+fn fs_under(in: UnderOut) -> @location(0) vec4f {
+#if UNDER_SHORE
+    let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
+    let water = smoothstep(0.35, 0.65, surface_at.w);
+#else
+#if UNDER_OPEN
+    let water = 1.0;
+#else
+    let water = 0.0;
+#endif
+#endif
+    return vec4f(log2(max(in.distance, 1e-3)), water, 1.0, 1.0);
+}
+#endif

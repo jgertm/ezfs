@@ -392,6 +392,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "hidden" => start.tuning.no_buildings = true,
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
             "buildings" if value == "full" => start.tuning.houses_full = true,
+            "buildings" if value == "depthfirst" => start.tuning.depth_first = true,
             "a2c" if value == "off" => start.tuning.coverage = false,
             "clouds-steps" if value == "half" => start.tuning.cloud_half_steps = true,
             "clouds-steps" => return Err(format!("clouds-steps={value}: half")),
@@ -535,7 +536,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass) or full (every house with all its detail)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail) or depthfirst (the ground under what the thin pass covers whole not shaded)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);

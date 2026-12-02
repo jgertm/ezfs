@@ -1918,6 +1918,59 @@ JavaScript, read the console, take a screenshot. To update Chrome, change
 the version and checksum in `third_party/chrome/MODULE.bazel`; to update
 its libraries, rerun `third_party/chrome/resolve.py`.
 
+### Timing switches
+
+A change the Mac is to time before it is the default is built as a
+setting of the page's address, off unless given, that draws the default
+picture byte for byte when it is off (`render::Tuning`; a setting that
+changes a shader or a pass changes the pipelines' key,
+`every_setting_that_changes_a_shader_changes_the_pipeline_key`). Each
+is drawn at six of the scoreboard's views as the user flies them, at
+the gallery's size and at the user's canvas, with it and without:
+
+    bazelisk run //gallery:switched_<switch> -- --out <dir>
+    bazelisk run --jobs=3 //gallery:switched_<switch>_native -- --out <dir>
+
+which says for each view whether the picture is the same to the byte,
+or how many pixels differ, by how many levels and where (the two side
+by side, and the difference sixteen times over, into `<dir>`), and the
+fragments, operations and texels of each draw of the scene's passes,
+with it and without (gallery/src/switched.rs). The views at the canvas
+are an action each, three at a time: nine at once filled the rented
+card's 12 GB. Then on the Mac: `bazelisk run //gallery:mac -- time
+<view>... --step <setting>`.
+
+- `buildings=depthfirst` (`Tuning::depth_first`): the hybrid scene's
+  solid surfaces shaded after its thin pass, not under what that pass
+  covers whole. A pass of their depth first, "scene under", from the
+  large buildings', the pavement's where it covers whole pixels and the
+  terrain's triangles, each as the solid pass draws it (the terrain's by
+  the same `@invariant` position, the pavement's by the same source),
+  which the thin pass is primed from; with it, where the solid surface
+  is the terrain's, what the solid pass writes there that its edges'
+  pass reads, the distance and the water's share, and not where the
+  pavement is blended over it (`Draw::LandUnder` and the rest,
+  `Target::SolidUnder`). Then the solid pass, into a depth of its own,
+  whose first draw makes it nearest of all where the thin pass covers a
+  pixel and its four neighbours whole and the terrain is under it, and
+  writes the distance and the water's share there (`Draw::ThinMask`):
+  nothing of that pass shades those pixels. The composition lays the
+  thin pass over them and their neighbours whole, and the edges' pass,
+  which follows a silhouette 64 pixels along and mixes a pixel with its
+  four neighbours, reads what the terrain would have written: the
+  picture is the same to the byte at all six views, at both sizes
+  (2026-12-02). Without the neighbours, or without the distance, an
+  edge running behind a building would end there and be mixed
+  otherwise. The terrain shaded 12.3% fewer fragments at san-jose-night
+  at the canvas, 10.8% at fourth-and-king-night, 10.4% at user-3,
+  9.0% at user-4 (the open water 6.3% and the shore 8.5% too), 4.9% at
+  downtown-low (the open water 6.5%), 0.5% at kpao-runway, where the
+  aircraft stands on pavement; the scene's operations 5 to 7% fewer.
+  What it adds: the terrain's, the pavement's and the large buildings'
+  triangles drawn twice (2.06 to 2.60 M at san-jose-night), and the
+  under target written and read, 8 bytes a pixel. No shader the default
+  draws is changed, so no register count is.
+
 ### Render scale
 
 A flight's scene and all its passes are drawn at a share of the canvas's

@@ -293,6 +293,9 @@ rust_binary(
         ("scale", "//server:packed", None),
         ("day", "//server:packed", None),
         ("propeller", "//server:packed", None),
+        # The timing switches each take effect, the picture as each
+        # says (README, "Timing switches").
+        ("switches", "//server:packed", None),
     ]
 ]
 

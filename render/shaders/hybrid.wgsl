@@ -255,3 +255,52 @@ fn fs(@builtin(position) at: vec4f) -> Composed {
     return Composed(textureLoad(thin, p, 0), textureLoad(thin_distance, p, 0));
 }
 #endif
+
+#if MASK
+// The first draw of the depth-first hybrid scene's solid pass
+// (`render::gpu::Draw::ThinMask`, `depth_first`): where the thin pass
+// covers a pixel whole, and its four neighbours, which the edges' pass
+// mixes it into, and the solid surface there is the terrain's, the
+// solid pass leaves the pixel out. Its depth there is made nearest of
+// all, and what the edges' pass reads of it, the distance and the
+// water's share, written as the terrain's draws would have (`under`,
+// from the "scene under" pass). The composition then lays the thin
+// pass over the pixel whole, and over its neighbours too, so that the
+// colour left out is never seen.
+@group(1) @binding(1) var thin_cover: texture_2d<f32>;
+@group(1) @binding(6) var under: texture_2d<f32>;
+
+@vertex
+fn vs_mask(@builtin(vertex_index) index: u32) -> @builtin(position) vec4f {
+    let corner = vec2f(f32((index << 1u) & 2u), f32(index & 2u)) * 2.0 - 1.0;
+    // Reversed depth: 1 is the near plane, which nothing passes.
+    return vec4f(corner, 1.0, 1.0);
+}
+
+fn covered(p: vec2i) -> bool {
+    let size = vec2i(textureDimensions(thin_cover));
+    return textureLoad(thin_cover, clamp(p, vec2i(0), size - 1), 0).a >= 1.0;
+}
+
+struct Masked {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+}
+
+@fragment
+fn fs(@builtin(position) at: vec4f) -> Masked {
+    let p = vec2i(at.xy);
+    let below = textureLoad(under, p, 0);
+    let whole = below.b >= 1.0 && covered(p) && covered(p + vec2i(1, 0)) && covered(p - vec2i(1, 0)) && covered(p + vec2i(0, 1)) && covered(p - vec2i(0, 1));
+    if !whole {
+        discard;
+    }
+#if COUNT
+    // Counted as the scene's draws are (`counted`, common.wgsl, which
+    // this file does without): a fragment, and no loop.
+    return Masked(vec4f(1.0, 0.0, 1.0, 0.0), vec4f(1.0, 0.0, 1.0, 0.0));
+#else
+    return Masked(vec4f(0.0, 0.0, 0.0, below.g), vec4f(below.r, 0.0, 0.0, 1.0));
+#endif
+}
+#endif
