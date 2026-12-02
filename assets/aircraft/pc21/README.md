@@ -132,6 +132,14 @@ The points of `../README.md`'s checklist, answered.
   tubes; the main wheel wells are not cut into the skin.
 - *Joints close up:* `:pc21_detail_main_gear`, `_nose_gear`, `_tail`,
   `_flap`, `_canopy`.
+- *Elevator nose:* the inboard moving leading edge is rounded about the
+  published hinge, inside a recessed stabilizer lip, as seen in the
+  model building plan's "TAIL & ANTENNA" photograph (PDF page 4).
+  The lip setback (3 mm) and radial clearance (2 mm, eased into the
+  elevator skin over 25 mm) are visual estimates, not maintenance
+  dimensions. The horn retains the drawing's outline. The joint was
+  checked above and below on both sides at neutral, 23 degrees up and
+  16 degrees down; sampled sections clear the lip throughout that travel.
 
 **Flight model**
 

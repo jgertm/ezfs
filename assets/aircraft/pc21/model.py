@@ -487,16 +487,55 @@ def tail_parts(airframe):
         s = station(bl)
         return {**s, "x0": s["split"] if x0 is None else x0, "x1": 1.0 if x1 is None else x1}
 
+    def joint_surface(levels, moving=False, end=None, chordwise=14):
+        # The elevator has a rounded nose inside a recessed stabilizer lip,
+        # not the exposed flat cut that surface() makes. See Pilatus's model
+        # building plan, detail photographs, "TAIL & ANTENNA". Clearance is
+        # estimated (mm); the published hinge and the outer horn stay put.
+        rings = []
+        for bl in levels:
+            s = station(bl)
+            chord, split = s["chord"], s["split"]
+            upper, lower = s["section"]
+
+            def point(x, z):
+                return g.add(s["le"], g.add(g.scale(s["chord_dir"], x * chord),
+                                           g.scale(s["up"], z)))
+
+            if moving:
+                xs = g.chord_fractions(split, 1.0 if end is None else end(bl), chordwise)
+                # Ease the small radial clearance into the unchanged skin.
+                def height(x):
+                    return upper(x) * chord - 2.0 * max(0.0, 1.0 - (x - split) * chord / 25.0)
+                top = [point(x, height(x)) for x in xs]
+                bottom = [point(x, -height(x)) for x in reversed(xs)]
+                radius = height(split)
+                arc = [point(split + radius * math.cos(a) / chord, radius * math.sin(a))
+                       for a in (math.radians(-90.0 - 180.0 * i / 16) for i in range(1, 16))]
+                rings.append(top + bottom + arc)
+            else:
+                lip = split - 3.0 / chord
+                xs = g.chord_fractions(0.0, lip, chordwise)
+                top = [point(x, upper(x) * chord) for x in xs]
+                bottom = [point(x, lower(x) * chord) for x in reversed(xs)]
+                height = upper(lip) * chord
+                radius = math.hypot(3.0, height)
+                angle = math.atan2(height, -3.0)
+                arc = [point(split + radius * math.cos(a) / chord, radius * math.sin(a))
+                       for a in (g.lerp(angle, 2 * math.pi - angle, i / 16) for i in range(1, 16))]
+                rings.append(top + arc + bottom[:-1])
+        return g.loft(rings)
+
     stabilizer = [
-        piece("paint_base", g.surface([cut(bl, 0.0, station(bl)["split"]) for bl in stab_levels], chordwise=14)),
+        piece("paint_base", joint_surface(stab_levels)),
         # Outboard of the horn's inner edge the fixed part ends at the horn.
         piece("paint_base", g.surface([cut(bl, 0.0, station(bl)["split"]) for bl in [elev["horn_bl"], tip_start]], chordwise=14)),
     ]
     horn = [piece("paint_base", g.surface([cut(bl) for bl in horn_levels], chordwise=8))]
     tab_half = [
-        piece("paint_base", g.surface([cut(bl) for bl in (elev["root_bl"], tab["inboard_bl"])], chordwise=6)),
-        piece("paint_base", g.surface([cut(bl, None, tab_x(bl)) for bl in (tab["inboard_bl"], tab["outboard_bl"])], chordwise=6)),
-        piece("paint_base", g.surface([cut(bl) for bl in g.subdivide([tab["outboard_bl"], inner_end], 400.0)], chordwise=6)),
+        piece("paint_base", joint_surface((elev["root_bl"], tab["inboard_bl"]), moving=True, chordwise=6)),
+        piece("paint_base", joint_surface((tab["inboard_bl"], tab["outboard_bl"]), moving=True, end=tab_x, chordwise=6)),
+        piece("paint_base", joint_surface(g.subdivide([tab["outboard_bl"], inner_end], 400.0), moving=True, chordwise=6)),
     ] + horn
     tab_mesh = [piece("paint_base", g.surface([cut(bl, tab_x(bl)) for bl in (tab["inboard_bl"], tab["outboard_bl"])], chordwise=3))]
     tab_mid = (tab["inboard_bl"] + tab["outboard_bl"]) / 2
