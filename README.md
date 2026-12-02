@@ -6180,6 +6180,20 @@ the sweeps as sweeps: a template for each cross-section and a ring of
 build's `<name>.landmark.json` has the exact sizes.) A flight past the
 bridge downloads 172 kB at most, less than nine terrain tiles.
 
+**Linda Mar beachfront Cantina** (`landmark/cantina/`,
+`assets/landmarks/pacifica.json`). The Pacifica Taco Bell occupies OSM way
+1292202052, west of Highway 1 at 37.597188° N, 122.503750° W. Its long axis
+runs about N27E. Two opposed shed roofs rise around a lower service roof;
+pale posts project above the timber siding. A raised, railed deck wraps the
+ocean side, with picture windows, a highway-side entrance ramp and violet
+bell signs. The [operator's venue page](https://tacobellcantinas.com/pacifica/)
+and the two exterior photographs linked in the source describe the shape.
+Dimensions and roof heights are scenic estimates from those photographs,
+not measured architectural data. Its base samples the delivered terrain's
+ellipsoid height during the build. The mapped footprint is excluded from
+ordinary buildings. `pacifica-south` and `pacifica-north` are the coastal
+approach gallery views.
+
 **Who owns a landmark, and which level is drawn**
 (`landmark/src/index.rs`). Not a terrain tile: the bridge lies across
 three tiles of the finest level, and tiles come and go with how sharp

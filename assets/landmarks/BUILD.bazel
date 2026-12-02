@@ -3,7 +3,7 @@ load(":stadiums.bzl", "surveyed_stadium")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -11,6 +11,7 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = STATION_BOXES | {
+        "pacifica_map": "37.5967,-122.5043,37.5977,-122.5030",
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
         "fourth_king_map": "37.770,-122.403,37.780,-122.391",
         "dish_map": "37.406,-122.183,37.411,-122.176",
@@ -187,6 +188,7 @@ landmark_index(
         ":ferry",
         ":umunhum",
         ":pillar_point",
+        ":pacifica",
         ":west_peak",
         ":coit",
         ":palace",
@@ -1308,4 +1310,24 @@ rust_test(
     data = [":landmarks", ":rail_independent_section"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:serde_json"],
+)
+
+osm_extract(name = "pacifica_map")
+
+genrule(
+    name = "pacifica_exterior",
+    srcs = ["pacifica.json", "//assets/terrain:peninsula_coast_ground"],
+    outs = ["pacifica.survey.json"],
+    tools = ["//surveyor:surveyor_grounded"],
+    cmd = "$(location //surveyor:surveyor_grounded) --exterior $(location pacifica.json) --latitude 37.597188 --longitude=-122.503750 --block $(location //assets/terrain:peninsula_coast_ground) --leaf-level 13 --out $@",
+)
+cantina(name = "pacifica", survey = ":pacifica_exterior", tolerances = ["0.15", "1.2"], tags = ["cpu:8"])
+
+rust_test(
+    name = "pacifica_test",
+    size = "small",
+    srcs = ["pacifica_test.rs"],
+    data = [":landmarks", ":pacifica.survey.json", ":pacifica_map", ":ownership"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
 )

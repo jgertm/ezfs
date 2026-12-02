@@ -1,0 +1,16 @@
+{
+  "name": "Pacifica Taco Bell Cantina",
+  "rotation_degrees": -27,
+  "osm_ways": [
+    1292202052
+  ],
+  "osm_relations": [],
+  "attribution": [
+    "Operator confirms Linda Mar beachfront site, deck and surf-side order window: https://tacobellcantinas.com/pacifica/",
+    "2019 east facade photograph: stepped opposed shed roofs, projecting pale posts, timber siding and ramp. https://imgix.bustle.com/uploads/image/2019/7/10/eeebf685-3aba-44b0-9c37-29af7f15c3e7-taco-bell-pacifica-exterior-1.jpg",
+    "2019 elevated northeast photograph, roof and deck proportions: https://s.hdnux.com/photos/01/04/00/01/17825899/4/rawImage.jpg",
+    "Scenic exterior dimensions estimated from photographs, not surveyed. Ground follows the delivered terrain; WGS84 position at the mapped Linda Mar site.",
+    "OpenStreetMap 2026-01-01 snapshot, way 1292202052: centre and approximately N27E long axis. https://www.openstreetmap.org/way/1292202052",
+    "© OpenStreetMap contributors, Open Database License 1.0, https://www.openstreetmap.org/copyright"
+  ]
+}

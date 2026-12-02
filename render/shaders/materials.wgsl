@@ -220,7 +220,8 @@ const FINISHES = array<Finish, 77>(
     Finish(LOOK_ROOFS[0], 0, .75, .12, PATCHES, vec4f(.045,0,0,0), SURVEY, CLOSED, OFF), // 67 Pale composite shell
     Finish(LOOK_WALLS[25], 0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED), // 68 Blue-green curtain glass
     Finish(GLASS_TINTS[2], 0, .05, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 69 Glazed mechanical crown
-    UNUSED, UNUSED, // 70–71
+    Finish(vec3f(.19,.14,.10), 0, .88, .24, COURSES, vec4f(.18,2.4,.008,.35), METRIC, CLOSED, OFF), // 70 Weathered Cantina timber
+    Finish(vec3f(.25,.035,.42), 0, .65, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 71 Cantina violet sign
     UNUSED, UNUSED, UNUSED, UNUSED, // 72–75
     UNUSED, UNUSED, UNUSED, UNUSED, // 76–79
     UNUSED, UNUSED, UNUSED, UNUSED, // 80–83
