@@ -299,6 +299,165 @@ launcher's switches.
   and `./flightsim --windowed --open chrome://gpu` shows what Chrome
   makes of the GPU.
 
+## Native
+
+`//native` is the simulator outside the browser: the page's own code
+(`app`), renderer, shaders, flight model, scenes and data, on the GPU's
+graphics API through wgpu (Vulkan on Linux and the Steam Deck, Metal on
+a Mac) rather than a browser's WebGPU. It is for timing the same
+renderer outside the browser, against the page in Chrome on the same
+machine; it flies too.
+
+    bazelisk run -c opt //native -- --windowed                        # fly, from Palo Alto
+    bazelisk run -c opt //native -- --scene golden-gate               # fly, full screen, from a gallery scene
+    bazelisk run -c opt //native -- --bench --scenes kpao-runway --size 3024x1724
+    bazelisk run //native -- --adapters                               # the GPUs wgpu finds
+    bazelisk build //native:deck //native:mac                         # the archives, below
+
+`--help` lists every switch (clap). `native/README.txt`, in each archive,
+says how to run it on the Deck and the Mac.
+
+**The seam.** `app` compiles for wasm32 and for native from the same
+sources. What a browser gives it is in `app/src/platform/`: `web.rs`
+and `native.rs` each give the loaders' error type, how work that waits
+for data runs (`spawn_local`, or a `LocalPool` run each frame), the
+clock, files (`fetch`, or the site read from disk, below), and the
+page's `<body>` attributes, which tools read to know where the page is
+(`data-settled`, `data-stats`) and which a native program keeps in a
+map. `app/src/native/` stands in for what only the page has: sound,
+telemetry, the flight kept across a reload, the loading screen (lines
+on standard error) and the gamepads (read by the program, below). The
+page's start is `begin()`, shared, and the page's own hooks (keys,
+menus, credits, `flightsimScene`, `animate`), behind
+`cfg(target_arch = "wasm32")`. `app::native::Sim` is what a page's
+`flightsimFrame`, `flightsimBusy`, `flightsimGpuTimes`,
+`flightsimCpuLaps` and `flightsimScene` are, as calls. The renderer
+starts natively with `Renderer::new_native`: a window's surface or none
+(a texture, read back with `read_picture`), a present mode, and
+`poll()`, which a browser does by itself. No shader changed.
+
+**Data.** From disk, no server and no HTTP: the site as `//server:opt`
+serves it (the `site` crate, which the server uses too: a path is a
+file under the site's root or one in its tars). The program looks for
+it at `site/_main` beside itself, as the archives and the Deck bundle
+lay it out, or in the working directory, where `bazel run` starts it.
+Reading a file is a call on the frame's thread, done before the next
+frame; the page's fetches are asynchronous.
+
+**Timing.** `--bench` is `/bench` (Performance, above), the same steps
+and the same statistics: each scene of `gallery/scenes.json` (or
+`--set scoreboard`, `gallery/scoreboard.json`) set in the simulator that
+runs, with `driven` and `pixels=` as /bench adds them, drawn until
+complete and settled with its counts published, 10 frames not timed and
+`--frames` timed, each given to the GPU while it draws the one before;
+GPU ms from timestamp queries, first pass to last; throughput from one
+frame's work done to the next's; CPU ms of `frame()`. The report is a
+`perf::Report`, as the page posts it: `browser` says "none: native, wgpu
+30 on Vulkan", `host` the adapter, its driver, and the present mode and
+surface format; it goes to `~/.local/share/flightsim/benchmarks/` (or
+`--out`), and a table is printed. The bench draws with no vsync
+(`AutoNoVsync`: immediate, else mailbox), in a window of `--size` or
+full screen; `--headless` draws into a texture with no window.
+
+**What differs from the page's path**, each a possible reason for a
+difference in time:
+
+- The API between the code and the GPU: wgpu-core and wgpu-hal straight
+  to Vulkan or Metal in the program's own process, where the page calls
+  WebGPU from wasm, and Chrome's Dawn, in the GPU process, calls Vulkan
+  (Linux) or Metal.
+  No IPC between the page and the GPU process.
+- Shader translation: naga, WGSL to SPIR-V or MSL, where Chrome uses
+  Tint. Both bound-check what a shader indexes, by their own rules; the
+  code each makes, and what the driver's compiler then makes of it,
+  differ. On the worker's RTX 3060 the pictures came out the same as
+  Chrome's (below).
+- Validation: wgpu-core validates every call on the program's thread,
+  inside the CPU ms; Dawn validates in the GPU process, outside the
+  page's. The CPU ms are not comparable; the GPU ms are.
+- Timestamps: as fine as the GPU's clock; Chrome rounds them to 0.1 ms
+  (`timestamp_quantum_ms`).
+- Presenting: the program's swapchain (Vulkan on X11, Wayland or
+  gamescope; a `CAMetalLayer` on the Mac), full screen or a window,
+  immediate or mailbox; Chrome draws a canvas that its compositor then
+  composes. The GPU ms leave out both; throughput does not.
+- Surface format: the window surface's first, its sRGB encoding taken
+  off, and BGRA8 with no window (`render::OFFSCREEN_FORMAT`); Chrome's
+  preferred canvas format is BGRA8. The tone map encodes in both. The
+  report says which.
+- Device: the same request, WebGPU's default limits and timestamp
+  queries alone; what Dawn turns on beneath it for robustness (Vulkan's
+  robust buffer access among it) or works around on a driver (an MSAA
+  resolve done in a pass of its own on some GPUs), wgpu may not, and the
+  other way round. MSAA resolves in the render pass in both.
+- Memory: gpu-allocator's suballocation, Dawn's own.
+- Between frames: the program sleeps 0.2 ms between looks at whether the
+  GPU is done; the page waits at background priority.
+- The program's own code is native, x86-64 or arm64 at opt-level 3
+  with `-c opt`, where the page's is wasm in V8.
+
+**Gamepads and keys.** Keys as the page's, by `KeyboardEvent.code`,
+which winit's key codes are; Escape quits (there are no menus, no help
+and no instruments on screen: the frame rate and GPU time are in the
+window's title). Gamepads through gilrs, in the browser's standard
+layout (`native/src/pads.rs`), so the page's bindings and pad setup work
+as they are; Steam presents the Deck's controls as an Xbox pad. On
+Linux gilrs links libudev: its pkg-config build script is not run
+(`MODULE.bazel`, libudev-sys), and the program is linked by soname
+against Debian's libudev, Chrome's, and loads the system's.
+
+**Sound** is not in it: the page's runs the `sound` crate's synthesiser
+in an AudioWorklet. The program would run the same synthesiser on an
+audio thread through cpal (CoreAudio on the Mac, ALSA or PipeWire on
+Linux), fed each frame the instant's words the page sends the worklet
+(`session::sound::inputs`); on Linux cpal links ALSA, which needs the
+same treatment as libudev. About a day.
+
+**The archives**, both `manual`, laid out by `native/defs.bzl` and packed
+by the Deck bundle's packer (`deck/src/pack.rs`), 2.1 GB each, nearly
+all the site, which they share: `//native:deck`,
+`bazel-bin/native/deck.tar`, `flightsim-native/` with the program for
+x86-64 Linux; `//native:mac`, `bazel-bin/native/mac.tar`,
+`flightsim-native-mac/` with the program for Apple silicon. Each program
+is built with `-c opt` by a transition on the program alone (`shipped`),
+so that the site is built once, in the build's own configuration.
+
+- **The Mac's**, cross-built here: rules_rust's aarch64-apple-darwin
+  toolchain and zig's Mach-O linker, as the Mac worker's programs are,
+  against the frameworks' stubs of the macOS 26.1 SDK
+  (`third_party/macos_sdk`, pinned by checksum; Metal, QuartzCore,
+  AppKit, Foundation, CoreGraphics, IOKit). zig signs what it links for
+  arm64 macOS ad hoc ("linker-signed"), which arm64 macOS requires of
+  anything it runs. zig 0.15 writes a load command for each `-l`, and
+  dyld refuses a library loaded twice: winit's and wgpu's two versions of
+  objc2 each linked libobjc, and objc-sys's build script, which only did
+  that on macOS, is not run (`MODULE.bazel`). Copied with scp the program
+  runs as it is; downloaded or sent with AirDrop it is quarantined, and
+  Gatekeeper refuses a program signed ad hoc: `xattr -dr
+  com.apple.quarantine flightsim-native-mac`, or Control-click, Open, once.
+- **Tests**, all `manual`. `//native:archives_test` reads both archives
+  without unpacking them: the Deck's program for SteamOS as the bundle's
+  are (`deck/src/steamos.rs`: x86-64, the standard loader, no Nix store,
+  no glibc symbol newer than 2.37; it needs 2.17), needing nothing but
+  glibc and the system's libudev; the Mac's a Mach-O for arm64 and macOS
+  13 and later, linking only `/usr/lib` and `/System/Library/Frameworks`,
+  none twice, with a code signature whose every page hash is checked.
+  `//native:drawn_test` is a `native_test` (The GPU worker): on the
+  worker's RTX 3060, through NVIDIA's own Vulkan driver, it draws four
+  gallery scenes with no window and holds each to the gallery's gpu
+  reference, which Chrome drew there (0.000% to 0.017% of pixels apart,
+  no channel's mean moved by 0.001 levels, 2026-12-02), and runs
+  `--bench` and reads its report. The worker's container has NVIDIA's ICD
+  but no Vulkan loader and no `libXext.so.6`, which NVIDIA's driver loads;
+  the test brings Chrome's, used only where the system has none. With
+  `--renderer=software` it draws one scene on SwiftShader here, 0.45%
+  apart (minutes: not for normal work). Timings on the worker are
+  indicative only.
+- **Never run**: the Mac's program, on any Mac; the Deck's, on a Deck
+  (RADV, gamescope, Steam Input), or in a window anywhere (the window,
+  presenting and the keys and pads have run nowhere: only the headless
+  path has drawn). `--adapters` says what GPU and driver the program finds.
+
 ## Testing in a browser
 
 The gallery is a set of scenes, each a place, a height, a heading and a
@@ -719,7 +878,11 @@ remote execution. Everything else, compiling, the terrain, Blender, the
 other tests, runs here as always, and is neither sent to the worker nor
 looked up in its cache: the rented machine is a stranger's, and receives
 only what those actions need, the built site, the server, Chrome and its
-libraries.
+libraries. A third kind of action goes there since 2026-12-02, when the
+user allowed it: a `native_test` (`gallery/renderer.bzl`), which runs the
+native program (Native, below) on the worker's own Vulkan driver, and
+carries only the program, the site, the gallery's references it compares
+with, and the libraries the driver loads that the container lacks.
 
 **How.** Bazelisk runs `tools/bazel` instead of Bazel. For a build, test,
 run or coverage under `gpu`, it makes sure the keeper is running
@@ -773,7 +936,8 @@ about 13 ms otherwise.
   them. Tests go
   by `TestRunner` strategy `sandboxed,remote`: `browser_test` marks the
   tests that drive Chrome as not to be sandboxed here, which `sandboxed`
-  declines, and every other test runs in the sandbox here.
+  declines, and every other test runs in the sandbox here; `native_test`
+  marks the native program's the same way.
 - `--noremote_accept_cached` and `--noremote_upload_local_results`: no
   action is looked up in the worker's cache or stored to it from here.
   The disk cache works as before.
@@ -1000,8 +1164,8 @@ sets). The pool is the build's and not the action's because Bazel sends
 all of a build's remote work to one executor and shows it an action's
 execution properties only inside the action itself, uploaded to the
 pool's own store before it is run. The same rules hold there as for the
-shared worker: only `GallerySceneGpu` actions and `browser_test`s leave
-this machine.
+shared worker: only `GallerySceneGpu` actions, `browser_test`s and
+`native_test`s leave this machine.
 
 NativeLink kills an action that runs longer than its limit, and holds
 an action that asks for more (Bazel asks for a test's timeout) to it.
@@ -8235,11 +8399,13 @@ advice.
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
 | `sound/` | An aircraft's sound from its state: the model of what is heard at a listener, the synthesiser, the wasm module the page's AudioWorklet runs, and `listen`, which writes WAVs of the PC-21 |
-| `app/` | Browser entry point: reads keys and gamepads, HUD, menus, sound, hot reload |
+| `app/` | The simulator around one piece of state, for the page and for the native program: reads keys and gamepads, HUD, menus, sound, hot reload; what differs between the two in `app/src/platform/` |
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
 | `server/` | Dev server: the site, hot reload, the benchmarks and the telemetry posted to it; for the tests, the terrain from tars |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
 | `deck/` | The Steam Deck bundle: its launcher, what goes where, the tar, and its tests (Steam Deck) |
+| `native/` | The simulator as a native program, on Vulkan or Metal: flying, the bench, gamepads, the archives for the Deck and the Mac, and their tests (Native) |
+| `site/` | The site's files as the server serves them and the native program reads them: from the directory or its tars |
 | `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
 | `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
 | `telemetry/` | What a page opened with `telemetry` sends the server: the record's shape and the functions that make it; `tools/telemetry` reads it |
@@ -8268,6 +8434,7 @@ advice.
 | `lights/` | Lights that are points, as data: each fixture's photometry from its standard, colours, flashes, the file of a set of lights |
 | `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
 | `third_party/chrome/` | Bazel module declaring headless Chrome, the full Chrome of the same version for the Steam Deck, and the libraries each needs |
+| `third_party/macos_sdk/` | Bazel module declaring the macOS SDK, whose frameworks' stubs the native program for the Mac links against |
 
 ## Conventions
 

@@ -143,6 +143,61 @@ _browser_test = rule(
     },
 )
 
+def _native_test_impl(ctx):
+    test = ctx.attr.test
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = executable, target_file = test[DefaultInfo].files_to_run.executable, is_executable = True)
+    runfiles = ctx.runfiles(files = [executable]).merge(test[DefaultInfo].default_runfiles)
+    requirements = {}
+    if ctx.attr._renderer[RendererInfo].name == "gpu":
+        # To the GPU worker, as a browser_test goes (`_browser_test_impl`).
+        requirements["no-sandbox"] = "1"
+    return [
+        DefaultInfo(executable = executable, runfiles = runfiles),
+        testing.ExecutionInfo(requirements),
+        test[RunEnvironmentInfo],
+    ]
+
+_native_test = rule(
+    implementation = _native_test_impl,
+    test = True,
+    attrs = {
+        "test": attr.label(mandatory = True, executable = True, cfg = "target"),
+        "_renderer": attr.label(default = "//gallery:renderer"),
+    },
+)
+
+def native_test(name, env, size = "medium", tags = [], **kwargs):
+    """A Rust test that runs the native program (//native), drawing with
+    the renderer of --//gallery:renderer: under `gpu` on the GPU worker's
+    own Vulkan driver, the third kind of action that goes there, which
+    the user allowed on 2026-12-02 (README, "The GPU worker"); under
+    `software` here, on SwiftShader. Never on the bench worker or the
+    Mac: the shared pool only.
+
+    The action carries what its runfiles are, and nothing else: the
+    test's `data`. `kwargs` are those of `rust_test`.
+
+    Args:
+      name: the test.
+      env: the test's environment.
+      size: the test's size.
+      tags: the test's tags.
+      **kwargs: passed to rust_test.
+    """
+    rust_test(
+        name = name + "_binary",
+        env = renderer_env(env),
+        tags = ["manual"],
+        **kwargs
+    )
+    _native_test(
+        name = name,
+        test = ":" + name + "_binary",
+        size = size,
+        tags = tags,
+    )
+
 POOLS = ["shared", "bench", "mac"]
 
 # A test for the Mac names the server it starts as any other does; built

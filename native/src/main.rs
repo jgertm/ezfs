@@ -19,9 +19,9 @@ use std::process::ExitCode;
 
 use clap::{Parser, ValueEnum};
 
-/// The tars the site's files are also in, relative to its root, as
-/// `//server:opt` has them: see `site`.
-const SITE_TARS: &str = env!("SITE_TARS");
+/// The file that lists the tars the site's files are also in, relative
+/// to its root, as `//server:opt` has them: see `site`.
+const SITE_TARS: &str = "native/site_tars.txt";
 
 #[derive(Parser, Debug)]
 #[command(about = "flightsim outside the browser: fly it, or time its renderer (--bench)")]
@@ -88,6 +88,11 @@ pub struct Cli {
     /// How long a scene may take to be complete and settled, s
     #[arg(long, default_value_t = 600)]
     timeout: u64,
+
+    /// List the GPUs wgpu finds, with their graphics APIs and drivers,
+    /// and stop
+    #[arg(long)]
+    adapters: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -138,10 +143,28 @@ fn benchmarks_dir() -> PathBuf {
 }
 
 pub fn open_site(root: &Path) -> Result<site::Site, String> {
-    site::Site::open(root, SITE_TARS).map_err(|e| format!("the site at {}: {e}", root.display()))
+    let tars = std::fs::read_to_string(root.join(SITE_TARS)).map_err(|e| format!("the site at {}: {SITE_TARS}: {e}", root.display()))?;
+    site::Site::open(root, &tars).map_err(|e| format!("the site at {}: {e}", root.display()))
+}
+
+/// The adapters wgpu finds, a line each.
+fn adapters() -> Result<(), String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::PRIMARY, ..wgpu::InstanceDescriptor::new_without_display_handle_from_env() });
+    let found = app::native::block_on(instance.enumerate_adapters(wgpu::Backends::PRIMARY));
+    if found.is_empty() {
+        return Err("no GPU: wgpu found no adapter on Vulkan, Metal or DirectX 12".into());
+    }
+    for adapter in found {
+        let info = adapter.get_info();
+        println!("{} ({:?}, {:?}): {} {}; timestamp queries {}", info.name, info.backend, info.device_type, info.driver, info.driver_info, adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY));
+    }
+    Ok(())
 }
 
 fn run(cli: Cli) -> Result<(), String> {
+    if cli.adapters {
+        return adapters();
+    }
     let root = site_root(&cli);
     let set = scenes::read(&root, &cli.set)?;
     if cli.bench {

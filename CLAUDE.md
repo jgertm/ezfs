@@ -120,9 +120,13 @@ slow.
   keeper running stays. Merge one only when no agent is mid-run: the
   running keeper finishes what it has, but its successor rents anew.
 - Only `GallerySceneGpu` actions (the stills, and the clips, which the
-  same Chrome films and encodes) and `browser_test`s go to the worker:
-  never send anything else there, it is a stranger's machine. A new test that drives Chrome is a
-  `browser_test` (`gallery/renderer.bzl`).
+  same Chrome films and encodes), `browser_test`s and `native_test`s
+  go to the worker: never send anything else there, it is a stranger's
+  machine. A new test that drives Chrome is a `browser_test`; one that
+  runs the native program on the worker's own Vulkan driver is a
+  `native_test`, which the user allowed on 2026-12-02, carrying only the
+  program, the site and what the driver loads (`gallery/renderer.bzl`,
+  README "Native").
   Chrome on the worker runs with `--no-sandbox`, deliberately
   (`browser/src/lib.rs`): it is in the worker's container, on our own
   page. Chrome on this machine never does.

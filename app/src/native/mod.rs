@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
-pub use crate::platform::{now, utc_ms};
+pub use crate::platform::{block_on, now, utc_ms};
 
 /// The build, as `perf::Build` has it: Bazel's compilation mode and
 /// Rust's opt-level, as //app:app_native was built.

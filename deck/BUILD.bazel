@@ -5,7 +5,7 @@
 # Everything here is manual: the bundle is the whole site, gigabytes,
 # and the page built with -c opt; nothing else is built from it.
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//deck:bundle.bzl", "deck_layout", "deck_tar")
 load("//gallery:renderer.bzl", "browser_test")
 
@@ -23,6 +23,23 @@ rust_test(
     name = "launcher_test",
     size = "small",
     crate = ":launcher",
+    edition = "2024",
+)
+
+# What an ELF file needs to run on SteamOS: the checks of every archive
+# for the Deck, this bundle's and the native program's.
+rust_library(
+    name = "steamos",
+    srcs = ["src/steamos.rs"],
+    edition = "2024",
+    visibility = ["//native:__pkg__"],
+    deps = ["@crates//:goblin"],
+)
+
+rust_test(
+    name = "steamos_test",
+    size = "small",
+    crate = ":steamos",
     edition = "2024",
 )
 
@@ -90,7 +107,7 @@ rust_test(
     },
     tags = ["manual"],
     deps = [
-        "@crates//:goblin",
+        ":steamos",
         "@crates//:serde_json",
         "@crates//:tar",
     ],

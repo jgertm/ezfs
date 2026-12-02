@@ -1,0 +1,13 @@
+# The macOS SDK's stubs (MODULE.bazel): its frameworks' and its
+# libraries' `.tbd` files.
+alias(
+    name = "frameworks",
+    actual = "@sdk//:frameworks",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "libraries",
+    actual = "@sdk//:libraries",
+    visibility = ["//visibility:public"],
+)

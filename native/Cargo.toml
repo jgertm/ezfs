@@ -16,3 +16,10 @@ serde_json = { workspace = true }
 site = { path = "../site" }
 winit = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan", "metal"] }
+
+# For tests/, which run on the build machine or the GPU worker.
+[dev-dependencies]
+deck = { path = "../deck" }
+goblin = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }

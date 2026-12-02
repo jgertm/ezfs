@@ -1,0 +1,41 @@
+"""The macOS SDK's stubs of Apple's frameworks and libraries, to link the
+native program for the user's Mac from Linux (native/, README
+"Native").
+
+Only the text-based stubs (`.tbd`) are used: what a framework exports
+and where it is installed, no code. zig's own libSystem stubs, which
+the Mac worker's programs link with (tools/mac_worker/), have no
+frameworks; Metal, QuartzCore, AppKit, Foundation, CoreGraphics and
+IOKit, which wgpu, winit and gilrs link, come from here.
+
+The SDK as Xcode 26.1 ships it, repackaged by joseluisq/macosx-sdks
+(release 26.1, its sha256sum.txt). The SDK is Apple's, under the Xcode
+and Apple SDKs Agreement: it is downloaded to build, and nothing of it
+is in the program but the names of the frameworks it loads.
+"""
+
+module(name = "macos_sdk")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "sdk",
+    build_file_content = """
+filegroup(
+    name = "frameworks",
+    srcs = glob(["System/Library/Frameworks/**/*.tbd"]),
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "libraries",
+    srcs = glob(["usr/lib/*.tbd"]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["SDKSettings.json"])
+""",
+    sha256 = "beee7212d265a6d2867d0236cc069314b38d5fb3486a6515734e76fa210c784c",
+    strip_prefix = "MacOSX26.1.sdk",
+    url = "https://github.com/joseluisq/macosx-sdks/releases/download/26.1/MacOSX26.1.sdk.tar.xz",
+)

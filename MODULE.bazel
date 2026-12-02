@@ -123,6 +123,14 @@ local_path_override(
     path = "third_party/chrome",
 )
 
+# The macOS SDK's stubs, to link the native program for the Mac
+# (native/, README "Native").
+bazel_dep(name = "macos_sdk")
+local_path_override(
+    module_name = "macos_sdk",
+    path = "third_party/macos_sdk",
+)
+
 # C toolchain for linking host tools and tests. Zig-based, so nothing has
 # to be installed on the machine.
 bazel_dep(name = "hermetic_cc_toolchain", version = "4.3.0")
@@ -181,6 +189,16 @@ crate.annotation(
     crate = "libudev-sys",
     gen_build_script = "off",
     rustc_flags = ["--cfg=hwdb"],
+)
+# winit's objc2 0.5 links libobjc through objc-sys's build script, and
+# wgpu's objc2 0.6 again by its own #[link]: zig's Mach-O linker (0.15)
+# writes a load command for each -lobjc, and dyld refuses a program
+# that loads one library twice ("duplicate linked dylib",
+# https://codeberg.org/ziglang/zig/issues/37357). For macOS the script
+# does nothing else; it is not run, and objc2 0.6's link stands for both.
+crate.annotation(
+    crate = "objc-sys",
+    gen_build_script = "off",
 )
 use_repo(crate, "crates")
 

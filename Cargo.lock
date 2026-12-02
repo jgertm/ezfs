@@ -1912,14 +1912,18 @@ version = "0.1.0"
 dependencies = [
  "app",
  "clap",
+ "deck",
  "gilrs",
+ "goblin",
  "input",
  "perf",
  "png",
  "render",
  "serde",
  "serde_json",
+ "sha2",
  "site",
+ "tar",
  "wgpu",
  "winit",
 ]

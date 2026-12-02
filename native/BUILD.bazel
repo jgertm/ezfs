@@ -1,5 +1,7 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "pick")
+load("//gallery:renderer.bzl", "native_test")
+load("//deck:bundle.bzl", "deck_tar")
+load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "shipped", "with_site")
 
 # flightsim as a native program: README, "Native".
 #
@@ -8,9 +10,20 @@ load(":defs.bzl", "pick")
 # The site is `//server:opt`'s, read from disk: the same data, and the
 # tars' paths compiled in as the server has them.
 _DATA = [
+    ":site_tars",
     "//web:bench_scenes",
     "//web:packed_site",
 ]
+
+# The tars the site's files are also in, as `//server:opt` has them:
+# their paths relative to the site's root, read by the program as it
+# starts (`site`).
+genrule(
+    name = "site_tars",
+    srcs = ["//web:terrain_tars"],
+    outs = ["site_tars.txt"],
+    cmd = "echo $(rootpaths //web:terrain_tars) > $@",
+)
 
 _DEPS = [
     "//app:app_native",
@@ -39,7 +52,7 @@ pick(
 
 _LINUX = "@platforms//os:linux"
 
-_COMPILE_DATA = ["//web:terrain_tars"] + select({
+_COMPILE_DATA = select({
     _LINUX: [":libudev"],
     "//conditions:default": [],
 })
@@ -54,23 +67,199 @@ _RUSTC_FLAGS = select({
     "//conditions:default": [],
 })
 
+# The frameworks and libraries of macOS, linked against for the Mac.
+macos_sdk_link(
+    name = "macos_sdk",
+    frameworks = "@macos_sdk//:frameworks",
+    libraries = "@macos_sdk//:libraries",
+    target_compatible_with = ["@platforms//os:macos"],
+)
+
+# The program alone, for any platform.
 rust_binary(
-    name = "native",
+    name = "program",
     srcs = glob(["src/**/*.rs"]),
     compile_data = _COMPILE_DATA,
-    data = _DATA,
+    crate_name = "flightsim_native",
     edition = "2024",
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     rustc_flags = _RUSTC_FLAGS,
-    deps = _DEPS,
+    version = "0.1.0",
+    deps = _DEPS + select({
+        "@platforms//os:macos": [":macos_sdk"],
+        "//conditions:default": [],
+    }),
+)
+
+# The program with the site: `bazel run //native`.
+with_site(
+    name = "native",
+    data = _DATA,
+    program = ":program",
 )
 
 rust_test(
     name = "native_test",
     size = "small",
     compile_data = _COMPILE_DATA,
-    crate = ":native",
+    crate = ":program",
     edition = "2024",
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     rustc_flags = _RUSTC_FLAGS,
+)
+
+# The Vulkan loader Chrome ships, and SwiftShader with its ICD: what
+# :drawn_test draws with here, and the loader, where a worker's
+# container has none, there.
+[
+    pick(
+        name = basename,
+        srcs = ["@chrome//:files"],
+        basename = basename,
+    )
+    for basename in [
+        "libvulkan.so.1",
+        "libvk_swiftshader.so",
+        "vk_swiftshader_icd.json",
+    ]
+]
+
+# What a worker's bare container may lack, from Chrome's pinned
+# libraries, each used only where the system has none: libudev for the
+# gamepads, and the X libraries that NVIDIA's Vulkan driver loads
+# (libGLX_nvidia.so.0 needs libXext.so.6; Chrome brings its own there).
+_X_LIBRARIES = [
+    "libX11.so.6",
+    "libXau.so.6",
+    "libXdmcp.so.6",
+    "libXext.so.6",
+    "libbsd.so.0",
+    "libmd.so.0",
+    "libxcb.so.1",
+]
+
+[
+    pick(
+        name = basename,
+        srcs = ["@chrome//:libs"],
+        basename = basename,
+    )
+    for basename in _X_LIBRARIES
+]
+
+_DRAWN = [
+    "kpao-runway",
+    "bay-north",
+    "downtown-san-francisco-night",
+    "south-bay-cumulus",
+]
+
+# The program draws gallery scenes as Chrome does, held to the gpu
+# references, and its bench reports: on the GPU worker's NVIDIA Vulkan
+# driver, or with --renderer=software on SwiftShader here. Manual: the
+# gallery's own tests hold the pictures; this holds the native path.
+native_test(
+    name = "drawn_test",
+    srcs = ["tests/drawn.rs"],
+    data = [
+        ":libudev",
+        ":libvulkan.so.1",
+        ":native",
+    ] + [":" + library for library in _X_LIBRARIES] + ["//gallery:reference/gpu/%s.png" % scene for scene in _DRAWN] + select({
+        "//gallery:renderer_software": [
+            ":libvk_swiftshader.so",
+            ":vk_swiftshader_icd.json",
+        ],
+        "//conditions:default": [],
+    }),
+    edition = "2024",
+    env = {
+        # Each used only where the system has none of that name.
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "NATIVE": "$(rootpath :native)",
+        "REFERENCES": "gallery/reference/gpu",
+        # One program on the GPU at a time.
+        "RUST_TEST_THREADS": "1",
+        "SITE": ".",
+        # SwiftShader's ICD is beside it, with --renderer=software.
+        "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
+    },
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "//perf",
+        "@crates//:goblin",
+        "@crates//:png",
+    ],
+)
+
+# The program as the archives carry it, -c opt: for the Deck (this
+# machine's x86-64 Linux) and for the Mac, cross-built here.
+shipped(
+    name = "program_opt",
+    program = ":program",
+    tags = ["manual"],
+)
+
+shipped(
+    name = "program_mac",
+    mac = True,
+    program = ":program",
+    tags = ["manual"],
+)
+
+# The archive for the Steam Deck, or any x86-64 Linux with Vulkan:
+# flightsim-native/ with the program, its README and the site. Manual:
+# gigabytes. README, "Native".
+native_layout(
+    name = "deck_layout",
+    program = ":program_opt",
+    readme = "README.txt",
+    site = _DATA,
+    tags = ["manual"],
+    top = "flightsim-native",
+)
+
+deck_tar(
+    name = "deck",
+    layout = ":deck_layout",
+    tags = ["manual"],
+)
+
+# The archive for the Mac: flightsim-native-mac/, the same site.
+native_layout(
+    name = "mac_layout",
+    program = ":program_mac",
+    readme = "README.txt",
+    site = _DATA,
+    tags = ["manual"],
+    top = "flightsim-native-mac",
+)
+
+deck_tar(
+    name = "mac",
+    layout = ":mac_layout",
+    tags = ["manual"],
+)
+
+# The archives: the Deck's for SteamOS, the Mac's for Apple silicon and
+# signed. Manual: it builds both, gigabytes.
+rust_test(
+    name = "archives_test",
+    size = "medium",
+    srcs = ["tests/archives.rs"],
+    data = [
+        ":deck",
+        ":mac",
+    ],
+    edition = "2024",
+    env = {
+        "DECK": "$(rootpath :deck)",
+        "MAC": "$(rootpath :mac)",
+    },
+    tags = ["manual"],
+    deps = [
+        "//deck:steamos",
+        "@crates//:goblin",
+        "@crates//:sha2",
+        "@crates//:tar",
+    ],
 )

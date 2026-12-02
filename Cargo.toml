@@ -18,8 +18,9 @@ csv = "1"
 # Triangulates the paved areas of airports, holes and all (landmark/).
 earcutr = "0.4"
 # Reads ELF files: the Steam Deck bundle's libraries' sonames, and its
-# test's check of every program in it (deck/).
-goblin = { version = "0.10.6", default-features = false, features = ["std", "elf32", "elf64", "endian_fd"] }
+# test's check of every program in it (deck/); and the native program's
+# Mach-O for the Mac (native/).
+goblin = { version = "0.10.6", default-features = false, features = ["std", "elf32", "elf64", "endian_fd", "mach32", "mach64"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
 # Runs the app's loaders in a native program (app/src/platform/native.rs).
 futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }

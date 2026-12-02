@@ -232,6 +232,13 @@ exports_files(
     visibility = ["//web:__pkg__"],
 )
 
+# The gpu references the native program's pictures are held to
+# (//native:drawn_test).
+exports_files(
+    glob(["reference/gpu/*.png"]),
+    visibility = ["//native:__pkg__"],
+)
+
 browser_test(
     name = "scoreboard_mac_test",
     srcs = ["scoreboard_mac_test.rs"],
