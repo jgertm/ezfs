@@ -6005,6 +6005,49 @@ in these files. An unassigned row draws neutral matte grey. Existing named
 IDs keep their numbers. A generator names its new row locally, so assigning
 a finish does not rebuild the shared geometry crate.
 
+The cemetery generator (`landmark/cemetery/`,
+`//assets/landmarks:colma_cemeteries` and `:mountain_view_cemetery`) lays
+mapped cemetery grounds on the finest built terrain. Its source is the
+same checksum-pinned northern California OpenStreetMap snapshot as roads
+and buildings; the generated coverage reports retain its date, names,
+IDs and ODbL attribution. Disconnected multipolygon campuses stay separate
+and inner rings and mapped ponds remain holes. Existing regional
+buildings retain ownership.
+
+The Colma extract represents Cypress Lawn Memorial Park, Italian Cemetery,
+Woodlawn Memorial Park, Holy Cross Catholic Cemetery, Chinese Cemetery,
+Salem Memorial Park, Golden Hill Memorial Park and Funeral Home, Serbian
+Cemetery, Pet's Rest, Greek Orthodox Memorial Park, Japanese Cemetery,
+Eternal Home Cemetery, Home of Peace Cemetery, Hills of Eternity Memorial
+Park, Greenlawn Memorial Park, Tung Sen Cemetery, Hoy Sun Ning Yung
+Cemetery, Hoy Sun Memorial Cemetery and Russian Sectarian Cemetery.
+The Oakland extract represents Mountain View Cemetery, Saint Mary
+Cemetery and Home of Eternity. Golden Gate National Cemetery is outside
+this extract. These are source-map names, not a complete regional register.
+
+Mapped avenues divide the lawn; mapped woods and individual trees supply
+simple crowns. Pale strips suggest plot rows, oriented by the nearest
+mapped avenue and excluded from roads, building footprints and mapped
+woods. These are an illustrative flight-distance pattern, not surveyed
+individual graves or named plot sections. Lawn triangles adapt to terrain
+curvature, splitting edges over 64 m and refining bent ground down to 8 m
+with a 0.5 m sampled error threshold. They use a small clearance to avoid
+coincident surfaces; the underlying terrain and its slopes are unchanged. Three
+levels share the ground and avenues; the farthest omits plot strips.
+The existing planted-surface, foliage, asphalt and masonry materials keep
+the scenery to opaque meshes with no new textures or runtime code.
+
+The [Holy Cross section map](https://holycrosscemeteries.com/wp-content/uploads/2019/12/HCC-Colma-Map.pdf)
+and [Oakland's Mountain View environmental review](https://oaklandca.s3.us-west-1.amazonaws.com/government/o/PBN/OurServices/Application/oak059237.pdf)
+provide independent layout context; the latter describes the hillside
+site at Piedmont Avenue and the historic Olmsted portion. Geometry comes
+from OSM, rather than copying either publication's artwork. Canopy and
+avenue completeness are limited by what that snapshot maps; no aerial
+texture, surveyed headstone inventory or custom mausoleum architecture is
+claimed. `:cemeteries_test` checks the built names, attribution, positions,
+terrain relief, valid decoded geometry and costs. Gallery views
+`:colma-cemeteries` and `:mountain-view-cemetery` show the two areas.
+
 The build target `//assets/landmarks:ownership` supplies one
 `<landmark>.ownership.json` beside each generated `.landmark.json`. Each
 file has two sorted, unique lists of integer OpenStreetMap IDs, for example

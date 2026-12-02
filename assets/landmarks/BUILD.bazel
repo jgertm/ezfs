@@ -1,3 +1,4 @@
+load(":cemeteries.bzl", "cemetery")
 load(":caltrain.bzl", "STATIONS", "STATION_BOXES", "caltrain_stations")
 load(":stadiums.bzl", "surveyed_stadium")
 load(":tomales.bzl", "tomales_point")
@@ -12,6 +13,8 @@ regional_maps(
     name = "regional_maps",
     src = "@openstreetmap//:norcal",
     boxes = STATION_BOXES | {
+        "colma_cemeteries_map": "37.655,-122.480,37.705,-122.425",
+        "mountain_view_cemetery_map": "37.829,-122.255,37.852,-122.222",
         "pacifica_map": "37.5967,-122.5043,37.5977,-122.5030",
         "music_concourse_map": "37.767,-122.473,37.774,-122.463",
         "fourth_king_map": "37.770,-122.403,37.780,-122.391",
@@ -152,6 +155,8 @@ filegroup(
 landmark_index(
     name = "landmarks",
     landmarks = [":" + name for name in STATIONS] + [
+        ":colma_cemeteries",
+        ":mountain_view_cemetery",
         ":dumbarton",
         ":kgo",
         ":sutro",
@@ -1368,4 +1373,21 @@ rust_test(
     data = [":berkeley", ":berkeley_entry", ":berkeley_ownership", ":berkeley_exterior", ":berkeley_map", "//assets/terrain:berkeley_ground"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "//landmark:ground", "@crates//:glam", "@crates//:serde_json"],
+)
+
+osm_extract(name = "colma_cemeteries_map")
+osm_extract(name = "mountain_view_cemetery_map")
+
+cemetery(name = "colma_cemeteries", title = "Colma cemetery district", map = ":colma_cemeteries_map", tags = ["cpu:8"])
+cemetery(name = "mountain_view_cemetery", title = "Mountain View Cemetery and adjoining grounds", map = ":mountain_view_cemetery_map", tags = ["cpu:8"])
+
+filegroup(name = "cemetery_entries", srcs = [":colma_cemeteries", ":mountain_view_cemetery"], output_group = "entry")
+filegroup(name = "cemetery_coverage", srcs = [":colma_cemeteries", ":mountain_view_cemetery"], output_group = "coverage")
+rust_test(
+    name = "cemeteries_test",
+    size = "small",
+    srcs = ["cemeteries_test.rs"],
+    edition = "2024",
+    data = [":cemetery_entries", ":cemetery_coverage", ":colma_cemeteries", ":mountain_view_cemetery", ":colma_cemeteries_map", ":mountain_view_cemetery_map"],
+    deps = ["//landmark/format", "//landmark/records", "//geodesy", "@crates//:glam", "@crates//:serde_json"],
 )
