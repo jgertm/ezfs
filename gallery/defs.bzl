@@ -486,7 +486,7 @@ _index = rule(
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
-def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], clip_steps = {}, picture_steps = {}, held_to_truth = {}):
+def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], hybrid_steps = {}, clip_steps = {}, picture_steps = {}, held_to_truth = {}):
     """Declares the gallery.
 
     For each scene `s`: `:s` draws it (`s.png`) with the renderer of
@@ -685,6 +685,40 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             height = NATIVE_HEIGHT,
             tags = ["manual"],
         )
+    # The hybrid scene with a setting at `hybrid_tested`'s scenes:
+    # `hybrid_steps` maps a name to a setting, each drawn as
+    # `:hybrid_tested_<name>` (`tested<name>/<scene>.png`), and
+    # `bazelisk run //gallery:hybrid_<name>` sets it against the
+    # four-sample pictures as `:hybrid_test` does, and against the hybrid
+    # scene's (gallery/src/switched.rs). `manual`.
+    for step, setting in hybrid_steps.items():
+        _picture(
+            name = "hybrid_tested_" + step,
+            queries = [_query(s).replace("&overdraw", "") + sampled["hybrid"] + "&" + setting for s in tested],
+            pngs = ["tested%s/%s.png" % (step, s.name) for s in tested],
+            counts = ["tested%s/%s.counts.json" % (step, s.name) for s in tested],
+            width = NATIVE_WIDTH,
+            height = NATIVE_HEIGHT,
+            tags = ["manual"],
+        )
+        for against in ["4", "hybrid"]:
+            rust_binary(
+                name = "hybrid_%s_against_%s" % (step, against),
+                srcs = ["src/switched.rs"],
+                crate_root = "src/switched.rs",
+                args = ["--switch", "tested" + step, "--against", "tested" + against, "$(rootpaths :hybrid_tested_%s)" % against, "$(rootpaths :hybrid_tested_%s)" % step],
+                data = [":hybrid_tested_" + against, ":hybrid_tested_" + step],
+                edition = "2024",
+                tags = ["manual"],
+                deps = [
+                    ":gallery",
+                    "//perf",
+                    "@crates//:clap",
+                    "@crates//:png",
+                    "@crates//:serde_json",
+                ],
+            )
+
     # Pictures of scenes with a setting, the still as the gallery has it:
     # `picture_steps` maps a scene to {name: setting}, each drawn as
     # `:steps_<scene>_<name>` (`steps/<scene>.<name>.png`). `manual`.

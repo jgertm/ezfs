@@ -236,6 +236,8 @@ switched(
         "roadsfar2": "&roadsfar=2",
         "roadsfar1_4": "&roadsfar=1.4",
         "skipempty": "&roads=skipempty",
+        "onesample8": "&buildings=onesample:8",
+        "onesample4": "&buildings=onesample:4",
     },
     views = {
         "kpao-runway": "?paused&bare&camera=chase&aircraft=pc21&date=2026-04-20&time=17:30",
@@ -430,10 +432,18 @@ HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisc
 gallery(
     name = "gallery",
     hybrid_tested = HYBRID_TESTED,
+    # The one-sample cutoff for buildings at 8 and 4 pixels against the
+    # default's 16 (`buildings=onesample:N`, README "Timing switches").
+    hybrid_steps = {
+        "onesample8": "buildings=onesample:8",
+        "onesample4": "buildings=onesample:4",
+    },
     # The cumulus in motion against the truth: marched by brute force,
     # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
     clip_steps = {
         "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
+        # The buildings' one-sample cutoff at 8 pixels, for flicker.
+        "user-3": {"onesample8": "buildings=onesample:8"},
     },
     # The cumulus in flight held to the truth: `:south-bay-cumulus_held_test`.
     held_to_truth = {

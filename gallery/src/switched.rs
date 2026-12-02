@@ -137,6 +137,11 @@ fn main() -> io::Result<()> {
             continue;
         };
         println!("{view}, {} against {}:", cli.switch, cli.against);
+        // As the gallery's tests measure it (`gallery::difference`).
+        match gallery::difference(&without.png, &with.png) {
+            Ok(d) => println!("  as the gallery measures: {d}"),
+            Err(e) => println!("  as the gallery measures: {e}"),
+        }
         match levels(&without.png, &with.png) {
             Ok(d) if d.differing == 0 => println!("  the picture: the same, to the byte"),
             Ok(d) => {

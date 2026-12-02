@@ -275,6 +275,11 @@ pub struct Tuning {
     /// four neighbours whole (`buildings=depthfirst`, `depth_first`): a
     /// timing switch, the picture the same.
     pub depth_first: bool,
+    /// In the hybrid scene, how many pixels across a building must be to
+    /// be drawn with one sample in the solid pass (`Draw::BuildingsLarge`),
+    /// 0 for `LARGE_PIXELS` (`buildings=onesample:N`): a timing switch,
+    /// the picture not the same.
+    pub large_pixels: u32,
     /// One of the tables made every frame left out, to time it: the sky
     /// view, the aerial perspective, the hills' shadows.
     pub no_sky_view: bool,
@@ -436,6 +441,7 @@ impl Default for Tuning {
             solid_buildings: false,
             houses_full: false,
             depth_first: false,
+            large_pixels: 0,
             no_sky_view: false,
             no_aerial_table: false,
             no_sun_shadow: false,
@@ -6950,7 +6956,8 @@ impl Renderer {
     /// Where the tiles drawn are from the camera, and, if that set has
     /// changed, their indices copied together.
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.tuning.hybrid && !self.tuning.solid_buildings, !self.tuning.houses_full);
+        let large = if self.tuning.large_pixels == 0 { LARGE_PIXELS } else { self.tuning.large_pixels as f32 };
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, (self.tuning.hybrid && !self.tuning.solid_buildings).then_some(large), !self.tuning.houses_full);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -7058,7 +7065,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: bool, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: Option<f32>, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -7092,7 +7099,10 @@ impl Renderer {
                         }
                         let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start;
                         let prefix = cell.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0);
-                        let wide = if large { cell.bands.iter().filter(shown).filter(|band| LARGE_PIXELS * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix) } else { 0 };
+                        let wide = match large {
+                            Some(large) => cell.bands.iter().filter(shown).filter(|band| large * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix),
+                            None => 0,
+                        };
                         (wide, prefix)
                     })
                     .collect();
@@ -8795,6 +8805,7 @@ mod tests {
             ("solid_buildings", Tuning { solid_buildings: !base.solid_buildings, ..base }),
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
+            ("large_pixels", Tuning { large_pixels: 8, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),
