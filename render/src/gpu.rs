@@ -4671,6 +4671,10 @@ struct Placed {
     count: u32,
 }
 
+// Small contiguous runs keep instance order (and the shader's ordinal),
+// while bounding shadow work independently of a whole streaming tile.
+const PLACED_RUN: usize = 32;
+
 const INSTANCE_PREFIX: usize = shadow::CASCADES - 1;
 const INSTANCE_BYTES: u64 = size_of::<crate::landmark::Placement>() as u64;
 
@@ -4682,7 +4686,8 @@ struct Landmark {
     uniform: wgpu::Buffer,
     lines: Vec<crate::landmark::Line>,
     bind_group: wgpu::BindGroup,
-    /// Bounds of nearby triangles, for rejecting empty shadow draws.
+    /// Bounds of nearby triangles, or contiguous instance runs, for
+    /// rejecting empty shadow draws.
     caster_groups: Vec<CasterGroup>,
 }
 
@@ -4690,7 +4695,7 @@ struct Landmark {
 /// range. Multiple meshes copy only their indices when membership changes.
 #[derive(Default)]
 struct CasterBatch {
-    placed: Vec<u64>,
+    placed: Vec<(u64, std::ops::Range<u32>)>,
     keys: Vec<u64>,
     packed: Option<wgpu::Buffer>,
     first: u32,
@@ -4735,6 +4740,28 @@ fn caster_groups(mesh: &crate::landmark::Mesh) -> Vec<CasterGroup> {
         .into_values()
         .map(|(low, high, thinnest, widest)| CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, thinnest, widest })
         .collect()
+}
+
+/// Conservative bounds of contiguous instance runs, built once at upload.
+fn placed_caster_groups(placements: &[crate::landmark::Placement], prototype: &[CasterGroup]) -> Vec<CasterGroup> {
+    placements.chunks(PLACED_RUN).map(|run| {
+        let mut low = Vec3::splat(f32::INFINITY);
+        let mut high = Vec3::splat(f32::NEG_INFINITY);
+        let mut thinnest = f32::INFINITY;
+        let mut widest = 0.0_f32;
+        for p in run {
+            let scale = Vec3::from(p.scale);
+            for g in prototype {
+                let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (scale * g.centre);
+                let radius = g.radius * scale.max_element();
+                low = low.min(centre - Vec3::splat(radius));
+                high = high.max(centre + Vec3::splat(radius));
+                thinnest = thinnest.min(g.thinnest * scale.min_element());
+                widest = widest.max(g.widest * scale.max_element());
+            }
+        }
+        CasterGroup { centre: (low + high) / 2.0, radius: (high - low).length() / 2.0, thinnest, widest }
+    }).collect()
 }
 
 /// A terrain tile on the GPU.
@@ -6844,15 +6871,7 @@ impl Renderer {
                 buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX),
                 count: mesh.placements.len() as u32,
             };
-            let groups = mesh.placements.iter().flat_map(|p| {
-                let scale = Vec3::from(p.scale);
-                prototype.iter().map(move |g| CasterGroup {
-                    centre: Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (scale * g.centre),
-                    radius: g.radius * scale.max_element(),
-                    thinnest: g.thinnest * scale.min_element(),
-                    widest: g.widest * scale.max_element(),
-                })
-            }).collect();
+            let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
         };
         let landmark = Landmark {
@@ -8462,27 +8481,40 @@ impl Renderer {
         for (layer, cascade) in cascades.iter().enumerate() {
             for (mode, batch) in self.caster_batches[layer].iter_mut().enumerate() {
                 let faint = mode == 1;
-                let (placed, keys): (Vec<u64>, Vec<u64>) = view.cascaded[layer].iter().copied().filter(|key| {
-                    let Some(landmark) = self.landmarks.get(key) else { return false };
+                let mut placed: Vec<(u64, std::ops::Range<u32>)> = Vec::new();
+                let mut keys = Vec::new();
+                for key in &view.cascaded[layer] {
+                    let Some(landmark) = self.landmarks.get(key) else { continue };
                     let offset = (landmark.origin - view.camera_pos).as_vec3();
                     let texel = cascade.texel as f32;
-                    landmark.caster_groups.iter().any(|group| {
+                    let visible = |group: &CasterGroup| {
                         let centre = offset + group.centre;
                         // GONE in parts.wgsl and WHOLE in landmark_shadow.wgsl.
                         let covered = if faint { group.thinnest < texel && group.widest >= texel / 16.0 } else { group.widest >= 0.999 * texel };
                         covered
                             && shadow::casts_into(cascade, centre, group.radius + 4.0 * texel)
                             && shadow::shadow_in_view(
-                                cascade,
-                                centre,
-                                group.radius,
-                                view.sun.direction,
-                                view.camera_rot,
-                                (view.fov_y * 0.5).tan(),
+                                cascade, centre, group.radius, view.sun.direction,
+                                view.camera_rot, (view.fov_y * 0.5).tan(),
                                 self.picture.0 as f32 / self.picture.1 as f32,
                             )
-                    })
-                }).partition(|key| self.landmarks[key].placed.is_some());
+                    };
+                    if let Some(instances) = &landmark.placed {
+                        for (i, group) in landmark.caster_groups.iter().enumerate() {
+                            if !visible(group) { continue; }
+                            let start = (i * PLACED_RUN) as u32;
+                            let end = (start + PLACED_RUN as u32).min(instances.count);
+                            // Coalesce adjacent runs without changing draw order.
+                            if let Some((_, range)) = placed.last_mut().filter(|(k, r)| k == key && r.end == start) {
+                                range.end = end;
+                            } else {
+                                placed.push((*key, start..end));
+                            }
+                        }
+                    } else if landmark.caster_groups.iter().any(visible) {
+                        keys.push(*key);
+                    }
+                }
                 batch.placed = placed;
                 if batch.keys == keys { continue; }
                 batch.keys = keys;
@@ -8533,15 +8565,15 @@ impl Renderer {
             pass.draw_indexed(batch.first..batch.first + batch.count, 0, layer..layer + 1);
             drawn = Drawn { draw_calls: 1, triangles: u64::from(batch.count) / 3 };
         }
-        for key in &batch.placed {
+        for (key, instances) in &batch.placed {
             let placed = self.landmarks[key].placed.as_ref().unwrap();
             let offset = (INSTANCE_PREFIX as u64 - u64::from(layer)) * INSTANCE_BYTES;
             pass.set_vertex_buffer(1, placed.buffer.slice(offset..));
             pass.set_index_buffer(arena.indices.slice(..), wgpu::IndexFormat::Uint32);
             let (first, count) = arena.held[key].indices;
-            pass.draw_indexed(first..first + count, 0, layer..layer + placed.count);
+            pass.draw_indexed(first..first + count, 0, layer + instances.start..layer + instances.end);
             drawn.draw_calls += 1;
-            drawn.triangles += u64::from(count) * u64::from(placed.count) / 3;
+            drawn.triangles += u64::from(count) * u64::from(instances.end - instances.start) / 3;
         }
         drawn
     }
@@ -8738,6 +8770,34 @@ impl Renderer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A run rejected by the shadow bounds must not contain a caster
+    /// that could shade the camera view. Exercise all five cascades,
+    /// nonuniform scale, rotation and runs crossing the final partial run.
+    #[test]
+    fn placed_runs_keep_every_shadow_that_can_reach_the_view() {
+        let prototype = [CasterGroup { centre: Vec3::new(0., 0., 0.5), radius: 1., thinnest: 0.1, widest: 2. }];
+        let placements: Vec<_> = (0..259).map(|i| crate::landmark::Placement {
+            translation: [((i % 17) as f32 - 8.) * 100., (i / 17) as f32 * 70., -300.],
+            ordinal: i,
+            rotation: glam::Quat::from_rotation_y(i as f32 * 0.37).to_array(),
+            scale: [2., 3., 12.],
+        }).collect();
+        let runs = placed_caster_groups(&placements, &prototype);
+        assert_eq!(runs.len(), placements.len().div_ceil(PLACED_RUN));
+        for sun in [Vec3::new(0.7, 0.3, 0.6).normalize(), Vec3::new(-0.8, 0.1, 0.1).normalize()] {
+            for cascade in shadow::cascades(glam::DVec3::new(6378137., 0., 0.), sun) {
+                let visible = |centre, radius| shadow::casts_into(&cascade, centre, radius + 4. * cascade.texel as f32)
+                    && shadow::shadow_in_view(&cascade, centre, radius, sun, glam::Quat::IDENTITY, 0.7, 16. / 9.);
+                for (i, p) in placements.iter().enumerate() {
+                    let centre = Vec3::from(p.translation) + glam::Quat::from_array(p.rotation) * (Vec3::from(p.scale) * prototype[0].centre);
+                    let run = &runs[i / PLACED_RUN];
+                    assert!((centre - run.centre).length() + 12. <= run.radius + 0.001);
+                    assert!(!visible(centre, 12.) || visible(run.centre, run.radius));
+                }
+            }
+        }
+    }
 
     #[test]
     fn pacific_civil_time_changes_at_dst_boundaries() {

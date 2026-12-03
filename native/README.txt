@@ -41,6 +41,39 @@ the display. It prints a table and writes the report, the browser's
 screen. --present-mode immediate, mailbox or fifo (by default the
 fastest the display has: immediate, else mailbox).
 
+Vegetation regression profile (from a source checkout)
+------------------------------------------------------
+
+    bazelisk test -c opt //native:drawn_test --test_filter=profile_regional_vegetation --test_arg=--ignored --test_arg=--nocapture --test_output=all --cache_test_results=no
+    bazelisk test -c opt //native:drawn_test --test_filter=picture_regional_vegetation --test_arg=--ignored --test_output=all --cache_test_results=no
+
+The timing saves a 120-frame report for kpao-runway, bay-north and
+santa-cruz-mountains at 1280x720 in the test's undeclared outputs. Repeat
+it sequentially three times, saving vegetation.json between invocations.
+The separate picture diagnostic saves the three stills. Compare revisions
+with the same built site, scenes, resolution and frame count. Inspect CPU
+laps, shadow GPU passes and frame interval p95 as well as median GPU time.
+These use the configured shared GPU worker: times there are indicative,
+not physical Steam Deck timings. Run without other rendering work.
+
+On 2026-12-03, matched native Vulkan runs on the shared RTX 3080 worker
+found that scanning each tree's shadow bounds took 15.5-18.4 ms per frame.
+Bounding contiguous runs of 32 instances once at upload reduced that to
+0.9-1.2 ms, keeping instance order, geometry and shadow distance. Over
+three 120-frame repeats, median frame intervals changed as follows
+(medians of the three repeats, ms):
+
+    scene                  before     after
+    kpao-runway             30.885    10.977
+    bay-north               27.460    10.300
+    santa-cruz-mountains    28.707     9.321
+
+The runway and bay PNGs were byte-identical. In the mountain still, 64 of
+921,600 pixels differed by one channel level; no channel changed by more
+than one. No tree positions, LODs, house fade or shadow range changed.
+The original combined diagnostic took 137 s; timing and pictures are now
+separate actions to keep repeated cold starts out of a single test.
+
 Steam Deck
 ----------
 

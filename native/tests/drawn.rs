@@ -206,3 +206,22 @@ fn live_night_trace() {
         println!("{name}:\n{csv}");
     }
 }
+
+/// Opt-in diagnostics, kept separate so a repeated timing does not redraw
+/// stills or put several cold program starts in one test action. Repeat the
+/// timing invocation sequentially, saving each report before the next run.
+const VEGETATION_SCENES: &str = "kpao-runway,bay-north,santa-cruz-mountains";
+
+#[test]
+#[ignore]
+fn profile_regional_vegetation() {
+    let report = outputs().join("vegetation.json");
+    println!("{}", run(&["--headless", "--bench", "--scenes", VEGETATION_SCENES, "--size", "1280x720", "--frames", "120", "--out", report.to_str().unwrap(), "--timeout", "240"]));
+    println!("{}", fs::read_to_string(report).unwrap());
+}
+
+#[test]
+#[ignore]
+fn picture_regional_vegetation() {
+    run(&["--headless", "--scenes", VEGETATION_SCENES, "--pictures", outputs().to_str().unwrap(), "--timeout", "240"]);
+}
