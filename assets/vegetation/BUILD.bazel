@@ -12,3 +12,14 @@ genrule(
     cmd = "$(location :rasterize) $(location sf_canopy.geojson.gz) $(location sf_communities.geojson.gz) $@",
     visibility = ["//visibility:public"],
 )
+
+genrule(
+    name = "habitats",
+    srcs = ["san_mateo_habitats.json.gz", "@openstreetmap//:norcal"],
+    outs = ["habitat_cover.bin", "habitat_roots.json", "habitat_coverage.json"],
+    tools = ["//habitat:bake"],
+    cmd = "FLIGHTSIM_THREADS=8 $(location //habitat:bake) --map $(location @openstreetmap//:norcal) " +
+          "--survey $(location san_mateo_habitats.json.gz) --cover $(location habitat_cover.bin) " +
+          "--roots $(location habitat_roots.json) --report $(location habitat_coverage.json)",
+    visibility = ["//visibility:public"],
+)

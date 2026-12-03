@@ -45,12 +45,14 @@ def _land_set_impl(ctx):
     args.add_all(terrain, before_each = "--terrain", expand_directories = False)
     if ctx.file.beaches:
         args.add("--beaches", ctx.file.beaches)
+    if ctx.file.habitat:
+        args.add("--habitat", ctx.file.habitat)
     args.add("--report", report)
     args.add_all(dirs, expand_directories = False)
     ctx.actions.run(
         executable = ctx.executable._convert,
         arguments = [args],
-        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain + ([ctx.file.beaches] if ctx.file.beaches else []),
+        inputs = [window, ctx.file.cmf, ctx.file.d65] + terrain + ([ctx.file.beaches] if ctx.file.beaches else []) + ([ctx.file.habitat] if ctx.file.habitat else []),
         outputs = dirs + [report],
         mnemonic = "LandTiles",
         progress_message = "Land: the tiles of %{label}",
@@ -84,8 +86,9 @@ A directory for each root tile, `<name>_<level>_<x>_<y>`, of `.land`
 files (land/src/lib.rs) and index pages, from the root level down to
 the leaf level, wherever the terrain has land.""",
     attrs = {
-        "background_level": attr.int(default = 0, doc = "Finest background colour level; zero uses leaf_level. Beyond this only sand neighbourhoods are built."),
+        "background_level": attr.int(default = 0, doc = "Finest background colour level; zero uses leaf_level. Beyond this only sand and habitat neighbourhoods are built."),
         "beaches": attr.label(allow_single_file = [".pbf"]),
+        "habitat": attr.label(allow_single_file = [".bin"]),
         "images": attr.label_list(mandatory = True, allow_files = [".jpg"], doc = "The twelve months' images, January first."),
         "extent": attr.string_list(mandatory = True, doc = "West, south, east and north of what the images cover, degrees."),
         "window": attr.string_list(mandatory = True, doc = "West, south, east and north of what the set needs of them, degrees."),

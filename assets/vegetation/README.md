@@ -62,3 +62,83 @@ The median GPU cost was 1.11 ms in this view. This is one stationary PC-21 view 
 Outside the surveyed San Francisco corridor, the regional build uses the pinned Northern California OpenStreetMap extract. Individual `natural=tree` nodes retain mapped coordinates and use species or genus where available. Wood and forest polygons supply sparse, representative crowns with independent, repeatable positions and a varying number of trees per sampling cell. Polygon holes stay open. A park boundary alone supplies no evidence of canopy. Heights and forest trunk locations are estimates. Coverage varies with mapping density.
 
 Trees are clipped to regional terrain and its water mask. Cells are 1/32 degree on a side, with local coordinates, separate model families, three detail levels, and at most 4,096 instances per batch. The original corridor keeps precedence. The same vegetation toggle and upload throttling apply to both populations.
+
+## Ground vegetation
+
+The build covers 37.0–38.125° N, 123.0625–121.6875° W. Inside San Mateo
+County it uses the 2018 Fine Scale Vegetation Map, release 2022-03-30.
+Elsewhere it uses explicit habitat tags in the same 2026-01-01 OpenStreetMap
+snapshot as the regional trees. Coverage outside the county follows mapping
+density. A park or waterway by itself contributes no habitat.
+
+- [San Mateo Fine Scale Vegetation Map, layer 0](https://services5.arcgis.com/tdQLEzq0fgVElWN3/ArcGIS/rest/services/san_mateo_fine_scale_veg_3_30_22/FeatureServer/0)
+  supplies 35,006 features. The pinned download, retrieved 2026-12-03,
+  `san_mateo_habitats.json.gz` has SHA-256
+  `9d9aa7159f63a8dcdd1c4cda3797077394e3b3726a12b564d0f159e13d068b96`.
+  The [publisher's item](https://www.arcgis.com/home/item.html?id=c1d1ea74e5014dcba6331e8ce01e7d49)
+  describes the survey and its terms. Credits go to the Golden Gate National
+  Parks Conservancy, Tukman Geospatial, Aerial Information Systems, National
+  Park Service, Midpeninsula Regional Open Space District, County of San
+  Mateo, San Francisco Public Utilities Commission, Peninsula Open Space
+  Trust, and San Mateo City/County Association of Governments.
+- The snapshot is an ordered ArcGIS `query` export in GeoJSON
+  (`outSR=4326`, `geometryPrecision=5`, `maxAllowableOffset=0.00002`,
+  `outFields=OBJECTID,LIFEFORM_18`, `orderByFields=OBJECTID`). The filter
+  selects Shrub, Herbaceous, Tidal Wetland, Freshwater Herbaceous Wetland and
+  Riparian Forest. The compact snapshot stores `[OBJECTID, class, polygons]`
+  with class IDs 1 through 5 in that order, polygon rings in longitude,
+  latitude order, and no feature metadata. Polygon holes are retained.
+- OpenStreetMap contributes mapped scrub, meadow, grassland, specified marsh,
+  swamp and reedbeds, plus managed grass and hedge lines. A planted median
+  needs a mapped grass polygon or hedge and ground clear of the carriageways.
+  Mudflats, tidal flats and salt ponds do not imply plants.
+  [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+
+`//assets/vegetation:habitats` scan-converts the polygons to an approximately
+11 × 14 m WGS 84 grid. Survey classes take precedence over OSM in overlapping
+habitat, and OSM woodland suppresses the OSM-only grass and shrub fallback.
+Mapped pavement, buildings, industrial/commercial parcels, and roads mask
+cover and near roots. Road widths use the road renderer's rules. Closed ways
+supply developed footprints. The source resolution, incomplete mapping, and
+closed-way mask leave small gaps and occasional imperfect clipping.
+
+`//assets/land:bay_area` mixes class and seasonal reflectance into the
+existing monthly land-color tiles, using the same coordinates on adjacent
+tile edges. The detail tiles carry only RGB in the existing format. The water
+and road materials are unchanged. `//assets/landmarks:ground_vegetation`
+places selective jittered shrub masses, grass fans, low salt-marsh cover,
+emergent reeds, riparian shrubs and mapped hedge segments. It samples the
+flight terrain and drops roots in water. If the terrain treats a mapped
+intertidal patch as water, that patch shows water. Clumps share instanced
+meshes, have no shadow pass, and drop out at about two pixels of projected
+width. Their sizes and spacing are estimates. Near grass geometry has a dry
+palette year-round. The existing `vegetation=none` switch hides the meshes
+while the baked ground colors stay visible.
+
+```sh
+bazelisk test -c opt --renderer=software //land:convert_test //assets/land:land_test
+bazelisk test -c opt --renderer=software //gallery:habitat_view_test
+```
+
+### Coverage and local validation
+
+The built raster covers about 1,463 km² after mapped road and development
+exclusions, before the terrain's water material is applied. The resolved
+near geometry has 1,075,752 clumps in 11,219 streamed batches.
+
+| Habitat | Approximate raster area | Near clumps after terrain masking |
+|---|---:|---:|
+| Scrub / chaparral | 389 km² | 512,039 |
+| Grassland / meadow | 825 km² | 258,146 |
+| Salt marsh | 72 km² | 98,360 |
+| Freshwater marsh / reedbed | 125 km² | 120,546 |
+| Riparian | 32 km² | 38,206 |
+| Managed grass | 20 km² | 2,561 |
+| Mapped hedge | — | 45,894 |
+
+The encoded meshes total 33.4 MiB, streamed as needed. Habitat color appears
+in 2,121 land tiles. The whole regional land color set grows from 876 to
+2,904 tiles and adds 29.3 MiB of encoded color data against the release
+baseline. The landmark index adds 14.6 MiB uncompressed, or about 2.5 MiB
+when measured with gzip. The gallery check isolates the clump draws over
+the same baked colors, terrain, and trees.

@@ -318,9 +318,14 @@ pub fn owner(centre: DVec3, radius: f64) -> TileId {
 
 impl Entry {
     pub fn is_vegetation(&self) -> bool {
-        self.levels.first().is_some_and(|level|
+        self.is_ground_vegetation() || self.levels.first().is_some_and(|level|
             level.path.starts_with("assets/landmarks/sf_street_trees_")
                 || level.path.starts_with("assets/landmarks/regional_trees/"))
+    }
+
+    pub fn is_ground_vegetation(&self) -> bool {
+        self.levels.first().is_some_and(|level|
+            level.path.starts_with("assets/landmarks/ground_vegetation/"))
     }
 
     pub fn centre(&self) -> DVec3 {

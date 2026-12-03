@@ -241,7 +241,10 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.035,.15,.28), .25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 89 Temple blue glass mosaic
     Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 90 Warm floodlit white granite
     Finish(vec3f(.12,.07,.02), 0, .7, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 91 Temple lattice interior
-    UNUSED, UNUSED, UNUSED, UNUSED, // 92–95
+    Finish(vec3f(.105,.142,.061), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 92 Coastal scrub
+    Finish(vec3f(.37,.28,.105), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 93 Dry grass
+    Finish(vec3f(.12,.14,.057), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 94 Salt marsh
+    Finish(vec3f(.15,.205,.073), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 95 Emergent reeds
 );
 
 fn finish_of(id: u32) -> Finish {

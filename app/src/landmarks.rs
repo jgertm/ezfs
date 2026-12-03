@@ -189,24 +189,31 @@ impl Landmarks {
     /// cascades seen from `casting` (`casters::views`), which are
     /// `cascades`.
     pub fn select(&self, eye: &Eye, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
-        let tree = index::Tree {
+        let status = |n: usize, level: usize| {
+            if self.held.contains_key(&(n, level)) {
+                scene::Status::Ready
+            } else if self.failed.contains(&(n, level)) {
+                scene::Status::Failed
+            } else {
+                scene::Status::Missing
+            }
+        };
+        let tree = index::Tree { index: &self.index, status };
+        let view = eye.view();
+        let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
+        // A low plant only matters in the camera's view. The light views
+        // skip it even if the whole batch is still waiting to stream in.
+        let shadow_tree = index::Tree {
             index: &self.index,
             status: |n: usize, level: usize| {
-                if self.held.contains_key(&(n, level)) {
-                    scene::Status::Ready
-                } else if self.failed.contains(&(n, level)) {
-                    scene::Status::Failed
+                if self.index.landmarks[n].is_ground_vegetation() {
+                    scene::Status::Absent
                 } else {
-                    scene::Status::Missing
+                    status(n, level)
                 }
             },
         };
-        let view = eye.view();
-        let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
-        // Out of sight, a landmark matters only for its shadow: whatever
-        // can shade a cascade. Its level is the one it is drawn at when
-        // in sight.
-        let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
+        let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&shadow_tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
         // In the order of the list.
         let mut draws = seen.draws;
         draws.sort_unstable();
@@ -233,6 +240,7 @@ impl Landmarks {
             };
             let mut levels: Vec<Level> = casters
                 .iter()
+                .filter(|&&(n, _)| !self.index.landmarks[n].is_ground_vegetation())
                 .filter(|&&(n, _)| k < 3 || !Entry::is_vegetation(&self.index.landmarks[n]))
                 .filter(|&&(n, _)| self.index.shadow_max_texel.get(&self.index.landmarks[n].levels[0].path).is_none_or(|&limit| texel <= limit))
                 .map(|&(n, seen)| {
