@@ -442,12 +442,19 @@ fn vs(in: VsIn) -> VsOut {
     var cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
 #if BATCH
     if (in.material & 255u) == BUILDING_WALL {
-        // Level 12 omits blocks up to 9.6 m tall. It can replace its
-        // children at 9.6 / SHARP = 6.4 m per pixel. Fade low roofs
-        // across the approach so a whole neighbourhood cannot pop away
-        // at that tile switch. The existing coverage mask reveals terrain.
-        let thickness = bridge_parts[tag].fade.x / 8.0;
-        let low = 1.0 - smoothstep(HOUSE_THICKNESS, 9.6, thickness);
+        // Level 12 drops blocks no taller than its 9.6 m tolerance
+        // (building::lod::LOW_LEFT_OUT). With buildings' SHARP = 1.5
+        // it can replace children from 6.4 m/pixel. Ease low roofs into
+        // the terrain before that switch, using the existing coverage
+        // mask. Use screen pixel size, as the LOD traversal does, rather
+        // than the grazing-angle ground footprint used by road decks.
+        // All low blocks finish fading; taper the effect on taller ones
+        // to avoid a new boundary between houses and larger buildings.
+        // The vertical reach includes the 4 m buried wall skirt
+        // (building::mesh::SINK). Height, rather than plan thickness,
+        // keeps a narrow tall building out of the suburb fade.
+        let height = 2.0 * in.place.z - 4.0;
+        let low = 1.0 - smoothstep(9.6, 19.2, height);
         cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
     }
 #endif

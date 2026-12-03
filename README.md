@@ -8239,7 +8239,14 @@ left out (`lod::LOW_LEFT_OUT`): its roof is within the tolerance of the
 ground, and by night the ground's points carry its light there. A flat
 roof-only block had hidden those points and sent nothing out itself:
 with them left out a city seen from high is as bright as the land's
-light makes it. A **block** is buildings no further apart than twice
+light makes it. Low buildings ease into the terrain with the existing
+coverage mask between 3.2 and 6.4 m per screen pixel, before level 12
+can remove them at its 9.6 m tolerance divided by the view's 1.5-pixel
+threshold. The fade applies fully through 9.6 m height and tapers away
+by 19.2 m; it uses height without the buried wall skirt, so narrow
+towers keep their silhouettes. Fading buildings use the coverage pass
+rather than the opaque pass; this fetches no extra tiles and uses the
+existing draw passes. A **block** is buildings no further apart than twice
 the tolerance with every top within the tolerance of the block's, the
 mean of its members' by area: their outlines filled onto cells of an
 eighth of the tolerance, closed by a disc of the tolerance (gaps up to

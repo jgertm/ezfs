@@ -7217,7 +7217,14 @@ impl Renderer {
                         if cheap && cell.thickest <= crate::HOUSE_THICKNESS && crate::HOUSE <= crate::HOUSE_CHEAP * (near * pixel as f64) as f32 {
                             return (CHEAP_CELL, CHEAP_CELL);
                         }
-                        let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start;
+                        // Low buildings fade from 3.2 m/screen-pixel
+                        // (landmark.wgsl). They must use the coverage
+                        // pass then: the opaque pass ignores its mask.
+                        // A half thickness of at least (19.2 + SINK)/2
+                        // guarantees the building is above the fade's
+                        // height range, including its buried 4 m skirt.
+                        let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start
+                            && (across <= 3.2 || band.thinnest >= (19.2 + 4.0) / 2.0);
                         let prefix = cell.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0);
                         let wide = match large {
                             Some(large) => cell.bands.iter().filter(shown).filter(|band| large * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix),
