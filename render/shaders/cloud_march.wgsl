@@ -54,6 +54,8 @@ const CLOUD_STEPS = 128u;
 // the long one.
 const CLOUD_CONE_STEPS = 4u;
 const CLOUD_LIGHT_STEPS = 5u;
+// Local sampling experiment. Enable for an A/B render of isolated SCT CI.
+const CIRRUS_SHORT_CONE = false;
 // The cone's first step, m, each after it twice as long; the long
 // sample is LONG_LIGHT m on, and stands for LONG_LIGHT_SPAN m of cloud.
 const CLOUD_CONE_FIRST = 16.0;
@@ -409,6 +411,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     var light_steps = 0.0;
     var budget = select(CLOUD_STEPS, CLOUD_STEPS / 2u, tuned(TUNED_CLOUD_HALF_STEPS));
     let truth = tuned(TUNED_CLOUD_TRUTH);
+    let layer = clouds.layers[0].heights;
+    let cirrus_few = CIRRUS_SHORT_CONE && !truth && clouds.count.x == 1u && clouds.count.y == 0u
+        && layer.w == KIND_CIRRUS && layer.x >= 6000.0 && layer.z >= 0.375 && layer.z <= 0.5;
     let search = !truth;
     if truth {
         budget = CLOUD_TRUTH_STEPS;
@@ -569,7 +574,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             // Towards the sun, or the moon when the sun is down.
             var tau = 0.0;
             if lit.towards > 0.0 {
-                let few = through < CLOUD_FEW_LIGHT;
+                let few = through < CLOUD_FEW_LIGHT || cirrus_few;
                 tau = optical_depth_towards(q, select(sun, moon, lit.by_moon > 0.0), covers, few);
                 light_steps += select(f32(CLOUD_LIGHT_STEPS), 3.0, few);
             }
