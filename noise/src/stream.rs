@@ -89,6 +89,8 @@ streams! {
     VEGETATION = 12, version 1;
     /// Fill, stack height and paint in mapped container storage yards.
     CONTAINER_STORAGE = 13, version 1;
+    /// House family preferences and pitches, chosen during surveying.
+    HOUSE_FORM = 14, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

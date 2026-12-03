@@ -66,6 +66,7 @@ struct Said {
     part: bool,
     kind: Kind,
     roof: Roof,
+    roof_known: bool,
     height: Option<f32>,
     levels: Option<f32>,
     roof_height: Option<f32>,
@@ -94,6 +95,7 @@ fn said(tag: &dyn Fn(&str) -> Option<String>) -> Option<Said> {
         part,
         kind: rules::kind(&value),
         roof: rules::roof(tag("roof:shape").as_deref()),
+        roof_known: tag("roof:shape").is_some(),
         // A height of nothing, or less than a shed's, says nothing.
         height: tag("height").and_then(|v| rules::length(&v)).filter(|h| *h >= 2.0).map(|v| v as f32),
         levels: number("building:levels").filter(|l| *l >= 1.0),
@@ -280,7 +282,7 @@ pub fn footprints(path: &Path, blocks: &[TileId], places: &[String]) -> Result<(
         }
         let m = middle(&rings);
         let block = *index.get(&TileId::containing(level, m[0], m[1]))?;
-        Some((block, Footprint { source, kind: said.kind, roof: said.roof, rings, height: said.height, levels: said.levels, roof_height: said.roof_height, roof_levels: said.roof_levels, part: said.part, structure: said.structure, style: said.style }))
+        Some((block, Footprint { source, kind: said.kind, roof: said.roof, roof_known: said.roof_known, rings, height: said.height, levels: said.levels, roof_height: said.roof_height, roof_levels: said.roof_levels, part: said.part, structure: said.structure, style: said.style }))
     });
     let mut out: Vec<Vec<Footprint>> = vec![Vec::new(); blocks.len()];
     for (block, f) in made.into_iter().flatten() {
@@ -385,7 +387,7 @@ pub fn microsoft(path: &Path, file: u32) -> Result<Vec<Footprint>, String> {
             return Ok(None);
         }
         let height = f.properties.height.filter(|h| *h > 0.0).map(|h| h as f32);
-        Ok(Some(Footprint { source: Source::Microsoft(file, n as u32), kind: Kind::Other, roof: Roof::Flat, rings, height, levels: None, roof_height: None, roof_levels: None, part: false, structure: false, style: Default::default() }))
+        Ok(Some(Footprint { source: Source::Microsoft(file, n as u32), kind: Kind::Other, roof: Roof::Flat, roof_known: false, rings, height, levels: None, roof_height: None, roof_levels: None, part: false, structure: false, style: Default::default() }))
     });
     let out: Vec<Footprint> = made.into_iter().collect::<Result<Vec<_>, String>>()?.into_iter().flatten().collect();
     laps::lap("buildings: Microsoft's footprints");
@@ -594,7 +596,7 @@ const BESIDE: [f64; 2] = [2.0, 15.0];
 /// rule; its rise from the map, or the pitch rule.
 fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Option<f64>, microsoft: Option<f64>, base: f64) -> Building {
     let kind = f.kind;
-    let roof = f.roof;
+    let roof = building::house::roof(f);
     let flat: Vec<Vec<[f64; 2]>> = {
         let p = Plane::new(f.rings[0][0]);
         f.rings.iter().map(|r| r.iter().map(|&q| p.to_plane(q)).collect()).collect()
@@ -614,7 +616,7 @@ fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Optio
         let perimeter: f64 = (0..ring.len()).map(|i| { let (a, b) = (ring[i], ring[(i + 1) % ring.len()]); (b[0] - a[0]).hypot(b[1] - a[1]) }).sum();
         let half = perimeter / 4.0;
         let short = (half - (half * half - area).max(0.0).sqrt()).max(1.0);
-        rules::PITCH * short / 2.0
+        building::house::pitch(f) * short / 2.0
     };
     // Heights measured are to the top: the walls stop the rise short of it.
     let measured = |top: f64, basis: Basis| (basis, (top - rise).max(top / 2.0), rise.min(top / 2.0));

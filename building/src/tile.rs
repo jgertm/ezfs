@@ -90,6 +90,9 @@ pub const MICROSOFT: &str = "Building footprints and heights © Microsoft, Commu
 pub struct Part {
     pub kind: Kind,
     pub roof: Roof,
+    /// Fine roof details, derived from the tile tolerance on creation/read.
+    /// The on-disk format needs no additional field.
+    pub roof_details: bool,
     /// The pixel sizes, m, where it begins to fade and where it is gone.
     pub fade: [f32; 2],
     /// From 0 to 1, by `noise` of its place: how its albedo varies from
@@ -315,6 +318,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
     Part {
         kind,
         roof,
+        roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32,
         fade: crate::lod::fade(thickness),
         look: crate::lod::look(origin + anchor.as_dvec3()),
         anchor,
@@ -332,7 +336,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
 /// origin, its walls by this tile's tolerance.
 pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32) -> Part {
     let anchor = (parent_origin + part.anchor.as_dvec3() - origin).as_vec3();
-    Part { anchor, walls: part.height + part.rise > tolerance, ..part.clone() }
+    Part { anchor, walls: part.height + part.rise > tolerance, roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, ..part.clone() }
 }
 
 impl Tile {

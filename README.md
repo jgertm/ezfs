@@ -8193,6 +8193,34 @@ as a floor, 825 the FAA's. No survey of the build's reaches downtown
 Sacramento, Walnut Creek, San Mateo or Redwood City: USGS's bucket has
 no county survey there, only state-wide ones whose boxes cover them.
 
+House roof inference runs during surveying (`building::house`), before
+height settlement. Only explicitly classified houses qualify: missing
+roof shapes on narrow deep plans remain flat row houses; compact plans
+get hips, other rectangular plans low bungalow or steeper cottage gables,
+and simple orthogonal L plans joined ranch wings. Narrow flat-roofed
+houses have a recessed roof deck behind a shallow parapet; its top and
+footprint remain unchanged. The parapet detail is limited to the finest
+LOD. These are design choices,
+not surveyed architectural styles. A 250 m ECEF noise cell shares a family
+preference; the stable source ID varies pitch through `HOUSE_FORM`.
+Mapped roof shapes (including unsupported shapes represented as flat),
+roof heights, building parts and measured total heights take precedence.
+Courtyard rings stay open and inferred courtyard roofs remain flat.
+The footprint file uses bit 7 of its roof byte for an absent roof tag;
+older records are treated conservatively as explicit.
+
+Joined L roofs use the upper envelope of the two overlapping rectangular
+wing roofs, clipping hidden facets and closing the exterior gable ends.
+They stay within the mapped footprint and the settled eave/ridge heights.
+They use the existing building batches and tile format. Coarser merged
+blocks remain flat as before. Street-facing ridge orientation, inset
+entries, bays, separate porch roofs and U-shaped pitched courtyard roofs
+remain unimplemented: the records do not retain reliable frontage or
+roof-direction evidence. The reproducible `gallery/house-views.patch` adds six `houses-*` gallery
+scenes for full neighbourhood blocks at low oblique and 609.6 m (2,000 ft)
+AGL. The views stay outside the normal gallery test list until GPU
+references can be reviewed; local software pictures are not GPU baselines.
+
 **The skyline**, against "List of tallest buildings in San Francisco"
 (Wikipedia, read 2026-11-28; architectural heights): the twenty tallest
 but the Salesforce Tower, a landmark, stand within 1% of it but four.
