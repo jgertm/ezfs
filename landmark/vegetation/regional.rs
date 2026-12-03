@@ -1,3 +1,4 @@
+use super::street;
 use super::*;
 use osmpbf::Element;
 use std::collections::BTreeMap;
@@ -14,13 +15,26 @@ struct Region {
     entry: PathBuf,
     #[arg(long, value_delimiter = ',')]
     terrain: Vec<PathBuf>,
+    #[arg(long)]
+    street_density: Option<PathBuf>,
+    #[arg(long)]
+    street_roots: Option<PathBuf>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Mapped,
+    Woodland,
+    Street,
+}
+
+pub type Root = (f64, f64, String, Source);
 
 fn tree<'a>(
     lat: f64,
     lon: f64,
     tags: impl Iterator<Item = (&'a str, &'a str)>,
-    out: &mut Vec<(f64, f64, String, bool)>,
+    out: &mut Vec<Root>,
 ) {
     let mut trunk = false;
     let mut species = "";
@@ -33,11 +47,11 @@ fn tree<'a>(
         }
     }
     if trunk {
-        out.push((lat, lon, species.into(), false));
+        out.push((lat, lon, species.into(), Source::Mapped));
     }
 }
 
-fn scatter(area: &map_areas::Area, roots: &mut Vec<(f64, f64, String, bool)>) {
+fn scatter(area: &map_areas::Area, roots: &mut Vec<Root>) {
     // Cells address the random stream. Each can be empty or hold several
     // trees, and every candidate has its own latitude and longitude. Shared
     // addresses give overlapping polygons the same candidates at their seam.
@@ -77,7 +91,7 @@ fn scatter(area: &map_areas::Area, roots: &mut Vec<(f64, f64, String, bool)>) {
                         2 if seed & 256 != 0 => "Pinus",
                         _ => "",
                     };
-                    roots.push((lat, lon, family.into(), true));
+                    roots.push((lat, lon, family.into(), Source::Woodland));
                 }
             }
         }
@@ -86,13 +100,13 @@ fn scatter(area: &map_areas::Area, roots: &mut Vec<(f64, f64, String, bool)>) {
 
 pub fn run() -> Result<(), String> {
     let args = Region::parse_from(std::env::args().skip(1));
-    let mut ground = Ground::new(&args.terrain, 13)?;
     let mut roots = mapfile::gather(&args.map, |e, out| match e {
         Element::DenseNode(n) => tree(n.lat(), n.lon(), n.tags(), out),
         Element::Node(n) => tree(n.lat(), n.lon(), n.tags(), out),
         _ => (),
     })?;
-    let woods = map_areas::read(&args.map, |tags| {
+    let [woods, mut exclusions] = map_areas::read_groups(&args.map, |tags| {
+        let exclusion = args.street_density.is_some() && street::exclusion(tags.clone());
         let mut wood = false;
         let mut class = 0;
         for (k, v) in tags {
@@ -103,32 +117,68 @@ pub fn run() -> Result<(), String> {
                 _ => (),
             }
         }
-        wood.then_some(class)
+        [wood.then_some(class), exclusion.then_some(0)]
     })?;
-    for area in woods {
-        scatter(&area, &mut roots);
+    for area in &woods {
+        scatter(area, &mut roots);
     }
-    roots.sort_by(|a, b| {
+    let order = |a: &Root, b: &Root| {
         a.0.total_cmp(&b.0)
             .then(a.1.total_cmp(&b.1))
             .then(a.2.cmp(&b.2))
-    });
+    };
+    roots.sort_by(order);
     roots.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    let original = roots.len();
+    if let Some(density) = &args.street_density {
+        exclusions.extend(woods);
+        let added = street::infer(&args.map, density, &exclusions, &mut roots)?;
+        eprintln!("Street tree density: {added} roots before terrain clipping");
+        if let Some(path) = &args.street_roots {
+            let mut out = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
+            out.write_record(["lat", "lon"])
+                .map_err(|e| e.to_string())?;
+            for (lat, lon, _, _) in &roots[original..] {
+                out.serialize((lat, lon)).map_err(|e| e.to_string())?;
+            }
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        roots.sort_by(order);
+    }
+    // Each latitude row has a bounded decoded terrain cache. Rows and the
+    // mesh compression they feed can run concurrently, with results in row order.
+    let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
+    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, roots));
+    let mut entries = Vec::new();
+    let mut count = 0;
+    for result in built {
+        let (batch, n) = result?;
+        entries.extend(batch);
+        count += n;
+    }
+    eprintln!(
+        "Regional trees: {count} roots in {} streaming batches",
+        entries.len()
+    );
+    if entries.is_empty() {
+        return Err("no regional vegetation found".into());
+    }
+    fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
+}
+
+fn row(lat: f64) -> i32 {
+    (lat * 32.).floor() as i32
+}
+
+fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
+    let ground = Ground::new(&args.terrain, 13)?;
     let mut cells = BTreeMap::new();
-    let mut ground_row = None;
-    for (lat, lon, species, inferred) in roots {
+    for &(lat, lon, ref species, source) in roots {
         if (37.755..=37.805).contains(&lat) && (-122.477..=-122.466).contains(&lon) {
             continue;
         }
         if !ground.covers(lat, lon) {
             continue;
-        }
-        // Roots are sorted south to north. Release decoded terrain behind the
-        // sweep rather than retaining every high-resolution tile in the region.
-        let y = (lat * 32.).floor() as i32;
-        if ground_row != Some(y) {
-            ground = Ground::new(&args.terrain, 13)?;
-            ground_row = Some(y);
         }
         let Some(z) = ground.height(lat, lon) else {
             continue;
@@ -136,7 +186,8 @@ pub fn run() -> Result<(), String> {
         if ground.water(lat, lon).unwrap_or(1.) > 0.5 {
             continue;
         }
-        let (group, h, r, base) = form(&species, 0);
+        let y = row(lat);
+        let (group, h, r, base) = form(species, 0);
         let x = (lon * 32.).floor() as i32;
         let (_, origin, trees) = cells.entry((y, x, group)).or_insert_with(|| {
             let plan = Plan::at(geodesy::Geodetic::from_degrees(
@@ -160,7 +211,8 @@ pub fn run() -> Result<(), String> {
             radius: height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.),
             base,
             seed,
-            inferred,
+            inferred: source == Source::Woodland,
+            street: source == Source::Street,
         });
     }
     let mut entries = Vec::new();
@@ -190,14 +242,7 @@ pub fn run() -> Result<(), String> {
             entries.push(entry);
         }
     }
-    eprintln!(
-        "Regional trees: {count} roots in {} streaming batches",
-        entries.len()
-    );
-    if entries.is_empty() {
-        return Err("no regional vegetation found".into());
-    }
-    fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
+    Ok((entries, count))
 }
 
 #[cfg(test)]
@@ -271,7 +316,7 @@ mod tests {
         );
         assert_eq!(
             mapped,
-            vec![(37.8312345, -122.1834567, "Quercus".into(), false)]
+            vec![(37.8312345, -122.1834567, "Quercus".into(), Source::Mapped)]
         );
     }
 }

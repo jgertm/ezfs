@@ -1,0 +1,699 @@
+//! Survey-calibrated street infill. Work in world coordinates before partitioning
+//! into streaming cells, so the same trunk cannot be generated on both sides of a seam.
+use super::regional::{Root, Source};
+use glam::DVec2;
+use osmpbf::Element;
+use road_design::{Class, Jurisdiction, Surface, rules};
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::path::Path;
+
+const BOUNDS: [f64; 4] = [37.0, -123.0, 38.65, -121.55];
+const GRID: f64 = 64.;
+const SEPARATION: f64 = 6.5;
+const TARGET_STEP: f64 = 5.;
+const MAX_BLOCK: f64 = 120.;
+
+#[derive(Deserialize)]
+struct Density {
+    // Residential and arterial, in trees per kilometre of one usable curb.
+    san_francisco: [f64; 2],
+    regional: [f64; 2],
+    // Survey-confirmed empty stretches, in (way, latitude, longitude, radius m).
+    bare: Vec<(i64, f64, f64, f64)>,
+}
+
+type Cell = (i32, i32);
+struct Grid<T>(HashMap<Cell, Vec<T>>);
+
+impl<T: Copy> Grid<T> {
+    fn new() -> Self {
+        Self(HashMap::new())
+    }
+
+    fn insert(&mut self, lo: DVec2, hi: DVec2, value: T) {
+        let (west, south) = cell(lo);
+        let (east, north) = cell(hi);
+        for y in south..=north {
+            for x in west..=east {
+                self.0.entry((x, y)).or_default().push(value);
+            }
+        }
+    }
+
+    fn at(&self, p: DVec2) -> impl Iterator<Item = T> + '_ {
+        self.0.get(&cell(p)).into_iter().flatten().copied()
+    }
+}
+
+fn cell(p: DVec2) -> Cell {
+    let ij = (p / GRID).floor().as_ivec2();
+    (ij.x, ij.y)
+}
+
+struct Projection(DVec2);
+
+impl Projection {
+    fn new() -> Self {
+        Self(DVec2::from_array(
+            road_design::dimensions::metres_per_degree(37.8),
+        ))
+    }
+
+    fn xy(&self, lat: f64, lon: f64) -> DVec2 {
+        DVec2::new(lon + 122., lat - 38.) * self.0
+    }
+
+    fn degrees(&self, p: DVec2) -> (f64, f64) {
+        let q = p / self.0;
+        (q.y + 38., q.x - 122.)
+    }
+}
+
+fn within(lat: f64, lon: f64) -> bool {
+    (BOUNDS[0]..=BOUNDS[2]).contains(&lat) && (BOUNDS[1]..=BOUNDS[3]).contains(&lon)
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    a: DVec2,
+    b: DVec2,
+    left: DVec2,
+    length: f64,
+}
+
+impl Edge {
+    fn new(a: DVec2, b: DVec2) -> Self {
+        let d = b - a;
+        Self {
+            a,
+            b,
+            left: d.normalize_or_zero().perp(),
+            length: d.length(),
+        }
+    }
+
+    fn nearest(self, p: DVec2) -> (f64, f64) {
+        let t = ((p - self.a).dot(self.b - self.a) / self.length.powi(2)).clamp(0., 1.);
+        (t * self.length, (p - self.a.lerp(self.b, t)).length())
+    }
+
+    fn index<T: Copy>(self, grid: &mut Grid<T>, margin: f64, value: T) {
+        grid.insert(
+            self.a.min(self.b) - margin,
+            self.a.max(self.b) + margin,
+            value,
+        );
+    }
+}
+
+struct Road {
+    id: i64,
+    name: String,
+    width: f64,
+    class: Class,
+    one_way: bool,
+    reverse: bool,
+    density_class: Option<usize>,
+    nodes: Vec<(i64, DVec2)>,
+}
+
+struct Segment {
+    edge: Edge,
+    road: usize,
+    blocks: Vec<usize>,
+}
+
+struct Fragment {
+    segment: usize,
+    start: f64,
+    end: f64,
+    // Distance along this block at the start of its first segment fragment.
+    offset: f64,
+}
+
+struct Block {
+    fragments: Vec<Fragment>,
+    length: f64,
+    road: usize,
+    ordinal: usize,
+    start_clearance: f64,
+    end_clearance: f64,
+}
+
+enum Feature {
+    Road(Road),
+    Mask(Vec<DVec2>),
+}
+
+pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
+    tags.into_iter().any(|(k, v)| {
+        matches!(
+            (k, v),
+            ("natural", "water" | "wetland" | "beach")
+                | ("waterway", "riverbank")
+                | (
+                    "landuse",
+                    "cemetery" | "industrial" | "railway" | "port" | "military" | "construction"
+                )
+                | ("amenity", "parking" | "grave_yard")
+                | ("leisure", "pitch" | "swimming_pool" | "track")
+                | (
+                    "aeroway",
+                    "aerodrome" | "apron" | "runway" | "taxiway" | "helipad"
+                )
+                | ("highway", "traffic_island")
+                | ("area:highway", _)
+                | ("man_made", "pier")
+        )
+    })
+}
+
+fn geometry(path: &Path, projection: &Projection) -> Result<Vec<Feature>, String> {
+    let nodes: HashMap<_, _> = mapfile::gather(path, |e, out| {
+        let (id, lat, lon) = match e {
+            Element::Node(n) => (n.id(), n.lat(), n.lon()),
+            Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
+            _ => return,
+        };
+        // Retain a halo for roads and obstacles that cross the coverage boundary.
+        if (BOUNDS[0] - 0.02..=BOUNDS[2] + 0.02).contains(&lat)
+            && (BOUNDS[1] - 0.02..=BOUNDS[3] + 0.02).contains(&lon)
+        {
+            out.push((id, projection.xy(lat, lon)));
+        }
+    })?
+    .into_iter()
+    .collect();
+
+    mapfile::gather(path, |e, out| {
+        let Element::Way(w) = e else { return };
+        if !w.refs().any(|id| nodes.contains_key(&id)) {
+            return;
+        }
+        let building = w
+            .tags()
+            .any(|(k, v)| matches!(k, "building" | "building:part") && v != "no");
+        let tags: Vec<_> = w.tags().collect();
+        let tag = |key: &str| tags.iter().find(|&&(k, _)| k == key).map(|&(_, v)| v);
+        let road = rules::describe(&tag, Jurisdiction::UsCa).ok().flatten();
+        let closed = w.refs().next() == w.refs().last();
+        let plaza = closed && tag("area") == Some("yes") && tag("highway").is_some();
+        if (building || plaza)
+            && closed
+            && let Some(points) = w
+                .refs()
+                .map(|id| nodes.get(&id).copied())
+                .collect::<Option<Vec<_>>>()
+        {
+            out.push(Feature::Mask(points));
+        }
+        if let Some(d) = road {
+            let eligible = d.surface != Surface::Unpaved
+                && !matches!(tag("access"), Some("private" | "no"))
+                && !matches!(tag("junction"), Some("roundabout" | "circular"))
+                && !matches!(tag("layer"), Some(v) if v.parse::<i8>().is_ok_and(|n| n != 0));
+            let density_class = match tag("highway") {
+                Some("residential" | "living_street") if eligible => Some(0),
+                Some("primary" | "secondary" | "tertiary" | "unclassified") if eligible => Some(1),
+                _ => None,
+            };
+            // Preserve runs with all their nodes. A missing node breaks the
+            // centerline, and never creates a straight link across missing map.
+            let mut points = Vec::new();
+            let mut push = |points: &mut Vec<_>| {
+                if points.len() >= 2 {
+                    out.push(Feature::Road(Road {
+                        id: w.id(),
+                        name: tag("name").unwrap_or_default().into(),
+                        class: d.class,
+                        width: d.width / 2.,
+                        one_way: d.one_way,
+                        reverse: d.reversed,
+                        density_class,
+                        nodes: std::mem::take(points),
+                    }));
+                }
+                points.clear();
+            };
+            for id in w.refs() {
+                match nodes.get(&id) {
+                    Some(&p) => points.push((id, p)),
+                    None => push(&mut points),
+                }
+            }
+            push(&mut points);
+        }
+    })
+}
+
+fn footprint_bounds(points: &[DVec2]) -> (DVec2, DVec2) {
+    let (lo, hi) = points.iter().copied().fold(
+        (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
+        |(lo, hi), p| (lo.min(p), hi.max(p)),
+    );
+    (lo - 0.8, hi + 0.8)
+}
+
+struct AreaMask {
+    first_row: i32,
+    strips: Vec<Vec<[DVec2; 2]>>,
+    lo: DVec2,
+    hi: DVec2,
+}
+
+impl AreaMask {
+    fn new(area: &map_areas::Area, projection: &Projection) -> Self {
+        let [s, w, n, e] = area.bounds;
+        let lo = projection.xy(s.max(BOUNDS[0]), w.max(BOUNDS[1]));
+        let hi = projection.xy(n.min(BOUNDS[2]), e.min(BOUNDS[3]));
+        let first_row = cell(lo).1;
+        let last_row = cell(hi).1;
+        let mut strips = vec![Vec::new(); (last_row - first_row + 1) as usize];
+        // Water, park and forest outlines can cross entire towns. A ray
+        // can only meet edges that cross its latitude strip.
+        for edge in area.lines.iter().flat_map(|line| line.windows(2)) {
+            let a = projection.xy(edge[0].0, edge[0].1);
+            let b = projection.xy(edge[1].0, edge[1].1);
+            let lower = cell(a.min(b)).1.max(first_row);
+            let upper = cell(a.max(b)).1.min(last_row);
+            for row in lower..=upper {
+                strips[(row - first_row) as usize].push([a, b]);
+            }
+        }
+        Self {
+            first_row,
+            strips,
+            lo,
+            hi,
+        }
+    }
+
+    fn contains(&self, p: DVec2) -> bool {
+        if !p.cmpge(self.lo).all() || !p.cmple(self.hi).all() {
+            return false;
+        }
+        self.strips[(cell(p).1 - self.first_row) as usize]
+            .iter()
+            .fold(false, |inside, &[a, b]| {
+                inside
+                    ^ ((a.y > p.y) != (b.y > p.y)
+                        && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y))
+            })
+    }
+}
+
+fn footprint_contains(line: &[DVec2], p: DVec2) -> bool {
+    let mut inside = false;
+    for ab in line.windows(2) {
+        let (a, b) = (ab[0], ab[1]);
+        inside ^= (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
+        let edge = Edge::new(a, b);
+        if edge.length > 0. && edge.nearest(p).1 < 0.8 {
+            return true;
+        }
+    }
+    inside
+}
+
+fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>, Grid<usize>, Grid<usize>) {
+    let mut nodes = HashMap::<i64, (usize, f64)>::new();
+    for road in roads
+        .iter()
+        .filter(|r| !matches!(r.class, Class::Footway | Class::Path | Class::Cycleway))
+    {
+        for (id, _) in &road.nodes {
+            let (count, radius) = nodes.entry(*id).or_default();
+            *count += 1;
+            *radius = radius.max(road.width);
+        }
+    }
+
+    let mut segments = Vec::new();
+    let mut runs = Vec::new();
+    let mut nearby = Grid::new();
+    let mut residential = Grid::new();
+    for (r, road) in roads.iter().enumerate() {
+        let mut ordinal = 0;
+        let mut run = Block {
+            road: r,
+            ordinal,
+            start_clearance: 5.,
+            end_clearance: 0.,
+            fragments: Vec::new(),
+            length: 0.,
+        };
+        for pair in road.nodes.windows(2) {
+            let [(a, pa), (b, pb)] = [pair[0], pair[1]];
+            let edge = Edge::new(pa, pb);
+            if edge.length < 0.001 {
+                continue;
+            }
+            let s = segments.len();
+            edge.index(
+                &mut nearby,
+                (road.width + 17.).max(if road.one_way { 36. } else { 22. }),
+                s,
+            );
+            if road.density_class == Some(0) {
+                edge.index(&mut residential, 160., s);
+            }
+            let mut segment = Segment {
+                road: r,
+                edge,
+                blocks: Vec::new(),
+            };
+            if road.density_class.is_some() {
+                if run.fragments.is_empty() && nodes.get(&a).is_some_and(|&(n, _)| n > 1) {
+                    run.start_clearance = nodes[&a].1 + 3.;
+                }
+                let mut start = 0.;
+                while start < edge.length {
+                    let end = (start + MAX_BLOCK - run.length).min(edge.length);
+                    let length = end - start;
+                    run.fragments.push(Fragment {
+                        segment: s,
+                        start,
+                        end,
+                        offset: run.length,
+                    });
+                    segment.blocks.push(runs.len());
+                    run.length += length;
+                    let split = end < edge.length || run.length >= MAX_BLOCK - 1e-6;
+                    let junction = end == edge.length && nodes.get(&b).is_some_and(|&(n, _)| n > 1);
+                    if split || junction {
+                        let clearance = if junction { nodes[&b].1 + 3. } else { 0. };
+                        run.end_clearance = clearance;
+                        ordinal += 1;
+                        let next = Block {
+                            road: r,
+                            ordinal,
+                            start_clearance: clearance,
+                            end_clearance: 0.,
+                            fragments: Vec::new(),
+                            length: 0.,
+                        };
+                        runs.push(std::mem::replace(&mut run, next));
+                    }
+                    start = end;
+                }
+            }
+            segments.push(segment);
+        }
+        if !run.fragments.is_empty() {
+            run.end_clearance = 5.;
+            runs.push(run);
+        }
+    }
+    (segments, runs, nearby, residential)
+}
+
+fn unit(seed: u32) -> f64 {
+    f64::from(seed) / 4294967296.
+}
+
+fn hash(words: &[u32]) -> u32 {
+    noise::xxh32(noise::VEGETATION.key().0 ^ 0x6572_7563, words)
+}
+
+fn corridor_halo(lat: f64, lon: f64) -> bool {
+    (37.75491..=37.80509).contains(&lat) && (-122.47712..=-122.46588).contains(&lon)
+}
+
+pub fn infer(
+    path: &Path,
+    density_path: &Path,
+    areas: &[map_areas::Area],
+    roots: &mut Vec<Root>,
+) -> Result<usize, String> {
+    let density: Density =
+        serde_json::from_slice(&std::fs::read(density_path).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("{}: {e}", density_path.display()))?;
+    let projection = Projection::new();
+    laps::lap("street trees: begin");
+    let (mut roads, mut masks) = (Vec::new(), Vec::new());
+    for feature in geometry(path, &projection)? {
+        match feature {
+            Feature::Road(road) => roads.push(road),
+            Feature::Mask(points) => masks.push(points),
+        }
+    }
+    laps::lap("street trees: read roads and building footprints");
+    Ok(place(density, &projection, roads, &masks, areas, roots))
+}
+
+fn place(
+    density: Density,
+    projection: &Projection,
+    mut roads: Vec<Road>,
+    masks: &[Vec<DVec2>],
+    areas: &[map_areas::Area],
+    roots: &mut Vec<Root>,
+) -> usize {
+    roads.sort_by_key(|road| road.id);
+    let (segments, runs, pavement, residential) = split_roads(&roads);
+    let mut footprints = Grid::new();
+    let footprint_bounds: Vec<_> = masks.iter().map(|line| footprint_bounds(line)).collect();
+    for (i, &(lo, hi)) in footprint_bounds.iter().enumerate() {
+        footprints.insert(lo, hi, i);
+    }
+    let areas: Vec<_> = areas
+        .iter()
+        .filter(|a| a.reaches(BOUNDS[0], BOUNDS[1], BOUNDS[2], BOUNDS[3]))
+        .map(|area| AreaMask::new(area, projection))
+        .collect();
+    let mut exclusions = Grid::new();
+    for (i, area) in areas.iter().enumerate() {
+        exclusions.insert(area.lo, area.hi, i);
+    }
+
+    laps::lap("street trees: index curbs and exclusions");
+    let mut occupied = Grid::new();
+    let mut existing = vec![[0usize; 2]; runs.len()];
+    for &(lat, lon, _, _) in roots.iter().filter(|root| within(root.0, root.1)) {
+        let p = projection.xy(lat, lon);
+        occupied.insert(p - SEPARATION, p + SEPARATION, p);
+        let closest = pavement
+            .at(p)
+            .filter_map(|s| {
+                let segment = &segments[s];
+                let road = &roads[segment.road];
+                let (along, distance) = segment.edge.nearest(p);
+                let side = usize::from((p - segment.edge.a).dot(segment.edge.left) > 0.);
+                let curb = (distance - road.width).abs();
+                (curb < 12. && along > 0. && along < segment.edge.length)
+                    .then_some((curb, s, along, side))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, s, along, side)) = closest {
+            for &r in &segments[s].blocks {
+                if runs[r]
+                    .fragments
+                    .iter()
+                    .any(|f| f.segment == s && (f.start..f.end).contains(&along))
+                {
+                    existing[r][side] += 1;
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut bare = HashMap::<i64, Vec<(DVec2, f64)>>::new();
+    for (id, lat, lon, radius) in density.bare {
+        bare.entry(id)
+            .or_default()
+            .push((projection.xy(lat, lon), radius));
+    }
+
+    laps::lap("street trees: deduct existing coverage");
+    let candidates = laps::parallel::map(&runs, |i, run| {
+        let road = &roads[run.road];
+        let mut batch = Vec::new();
+        let salt = [road.id as u32, (road.id >> 32) as u32, run.ordinal as u32];
+        let count = (run.length / TARGET_STEP).ceil() as usize;
+        let step = run.length / count as f64;
+        let middle = segments[run.fragments[0].segment].edge.a;
+        let (lat, lon) = projection.degrees(middle);
+        let in_san_francisco = (37.708..37.815).contains(&lat) && lon < -122.365;
+        let rates = if in_san_francisco {
+            density.san_francisco
+        } else {
+            density.regional
+        };
+        let density_class = road.density_class.unwrap();
+
+        for (side, &seen) in existing[i].iter().enumerate() {
+            let sign = if side == 1 { 1. } else { -1. };
+            let seed = hash(&[salt[0], salt[1], salt[2], side as u32]);
+            let mut possible = Vec::new();
+            let mut curb_samples = 0;
+            let mut fragment = 0;
+            for j in 0..count {
+                let position = (j as f64 + unit(hash(&[seed, j as u32, 0]))) * step;
+                if position < run.start_clearance || position > run.length - run.end_clearance {
+                    continue;
+                }
+                while fragment + 1 < run.fragments.len()
+                    && run.fragments[fragment + 1].offset <= position
+                {
+                    fragment += 1;
+                }
+                let f = &run.fragments[fragment];
+                let edge = segments[f.segment].edge;
+                let center = edge
+                    .a
+                    .lerp(edge.b, (f.start + position - f.offset) / edge.length);
+                if density_class == 1
+                    && !in_san_francisco
+                    && !residential
+                        .at(center)
+                        .any(|s| segments[s].edge.nearest(center).1 < 160.)
+                {
+                    continue;
+                }
+                let offset = 1.3 + 3.5 * unit(hash(&[seed, j as u32, 1]));
+                let p = center + sign * edge.left * (road.width + offset);
+                let (lat, lon) = projection.degrees(p);
+                if !within(lat, lon)
+                    || corridor_halo(lat, lon)
+                    || exclusions.at(p).any(|k| areas[k].contains(p))
+                    || bare.get(&road.id).is_some_and(|spans| {
+                        spans.iter().any(|&(q, r)| q.distance_squared(p) < r * r)
+                    })
+                {
+                    continue;
+                }
+                let mut paved = false;
+                let inner_median = pavement.at(p).any(|s| {
+                    let segment = &segments[s];
+                    let other = &roads[segment.road];
+                    let (along, distance) = segment.edge.nearest(p);
+                    let facing = (segment.edge.a - center).dot(edge.left) * sign;
+                    let direction = edge.left.dot(segment.edge.left)
+                        * if road.reverse == other.reverse {
+                            1.
+                        } else {
+                            -1.
+                        };
+                    paved |= distance < other.width + 0.9;
+                    other.id != road.id
+                        && road.one_way
+                        && other.one_way
+                        && road.class == other.class
+                        && direction < -0.8
+                        && (road.name.is_empty()
+                            || other.name.is_empty()
+                            || road.name == other.name)
+                        && (0.0..33.0).contains(&facing)
+                        && along > 0.
+                        && along < segment.edge.length
+                });
+                if inner_median {
+                    continue;
+                }
+                // A driveway or building can disqualify a point while the
+                // rest of the block still has curb available for planting.
+                curb_samples += 1;
+                if paved
+                    || footprints.at(p).any(|k| {
+                        let (lo, hi) = footprint_bounds[k];
+                        p.cmpge(lo).all() && p.cmple(hi).all() && footprint_contains(&masks[k], p)
+                    })
+                {
+                    continue;
+                }
+                possible.push((hash(&[seed, j as u32, 2]), p));
+            }
+            let variation = 0.65 + 0.70 * unit(hash(&[seed, 3]));
+            let desired = rates[density_class] * variation * step * f64::from(curb_samples) / 1000.;
+            let missing = ((desired + unit(hash(&[seed, 4]))) as usize).saturating_sub(seen);
+            possible.sort_unstable_by_key(|&(rank, _)| rank);
+            batch.push((missing, possible));
+        }
+        batch
+    });
+    laps::lap("street trees: evaluate planting sites");
+    let start = roots.len();
+    for (missing, possible) in candidates.into_iter().flatten() {
+        let mut placed = 0;
+        for (_, p) in possible {
+            if placed == missing {
+                break;
+            }
+            if occupied
+                .at(p)
+                .any(|q| q.distance_squared(p) < SEPARATION * SEPARATION)
+            {
+                continue;
+            }
+            occupied.insert(p - SEPARATION, p + SEPARATION, p);
+            let (lat, lon) = projection.degrees(p);
+            roots.push((lat, lon, String::new(), Source::Street));
+            placed += 1;
+        }
+    }
+    laps::lap("street trees: accept planting sites");
+    roots.len() - start
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blocks_keep_divided_road_clear_and_place_once_across_cell_boundary() {
+        let projection = Projection::new();
+        let seam = -122.25; // 1/32 degree streaming cell boundary
+        let origin = projection.xy(37.8, seam);
+        let xy = |x, y| origin + DVec2::new(x, y);
+        let mapped = projection.degrees(xy(80., 6.));
+        let vacant = projection.degrees(xy(40., 7.));
+        let surveyed = (mapped.0, mapped.1, "Acer".to_owned(), Source::Mapped);
+        let way = |id, y, reverse, class, target| Road {
+            id,
+            name: "Test Street".into(),
+            width: 5.,
+            class,
+            one_way: true,
+            reverse,
+            density_class: target,
+            nodes: vec![(id * 10, xy(-110., y)), (id * 10 + 1, xy(110., y))],
+        };
+        let scenario = |reverse_input| {
+            let density = Density {
+                san_francisco: [85., 85.],
+                regional: [85., 85.],
+                bare: vec![(2, vacant.0, vacant.1, 12.)],
+            };
+            let mut roads = vec![
+                way(1, -90., false, Class::Street, Some(0)),
+                way(2, 0., false, Class::Secondary, Some(1)),
+                way(3, -19., true, Class::Secondary, Some(1)),
+            ];
+            if reverse_input {
+                roads.reverse();
+            }
+            let mut roots = vec![surveyed.clone()];
+            place(density, &projection, roads, &[], &[], &mut roots);
+            roots
+        };
+        let roots = scenario(false);
+        assert_eq!(roots, scenario(true));
+        assert_eq!(&roots[0], &surveyed);
+        assert!(roots.len() > 35);
+        let points: Vec<_> = roots
+            .iter()
+            .map(|r| projection.xy(r.0, r.1) - origin)
+            .collect();
+        assert!(points.iter().filter(|p| p.y > 0.).any(|p| p.x < 0.));
+        assert!(points.iter().filter(|p| p.y > 0.).any(|p| p.x > 0.));
+        for (i, p) in points.iter().enumerate().skip(1) {
+            assert!(p.y > 6. || p.y < -25.);
+            assert!((p.y - 7.).hypot(p.x - 40.) >= 12.);
+            for q in &points[..i] {
+                assert!(p.distance(*q) >= SEPARATION - 1e-7);
+            }
+        }
+    }
+}

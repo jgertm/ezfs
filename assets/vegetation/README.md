@@ -142,3 +142,25 @@ in 2,121 land tiles. The whole regional land color set grows from 876 to
 baseline. The landmark index adds 14.6 MiB uncompressed, or about 2.5 MiB
 when measured with gzip. The gallery check isolates the clump draws over
 the same baked colors, terrain, and trees.
+
+## Street-tree density outside the corridor
+
+`street_density.json` records a one-time estimate from the [San Francisco Public Works Street Tree Inventory](https://data.sf.gov/City-Infrastructure/San-Francisco-Street-Tree-Inventory/tkzw-k3nq) and the [City of San José Street Trees inventory](https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/510), fetched on 2026-12-03. Eight windows fit two rates per profile, one for residential and living streets and one for primary, secondary, tertiary and unclassified streets. Three windows were held out. Survey snapshots, counts and measured lengths are distinguished by sample in the data file. Raw municipal tree positions do not enter the tile build.
+
+One kilometre of street with two usable sides contributes two curb kilometres. The survey estimate assigns street-side inventory points to the nearest plausible curb on the pinned OSM centreline geometry. It counts occupied sites, screens out identifiable medians, and clips curb length to the sample windows after a 7 m allowance near junctions and road ends. The pooled rates weight each window by its measured curb length. The build excludes whole areas, surveyed vacant stretches and median-side curb from the planting budget. It screens individual sites for footprints and pavement, allowing other sites on the same block to meet the target where space permits. A small set of San José stretches with at least three nearby vacant sites and no inventoried live tree within 25 m on the same way supplies observed bare curb. No-tree OSM records and gaps in inventory coverage supply no such evidence.
+
+The SF profile targets 44 residential and 54 arterial trees per usable curb kilometre. It covers the city end of the peninsula. The San José profile targets 55 residential and 26 arterial trees per usable curb kilometre and is the regional fallback across the Bay Area between 37.0–38.65° N and 123.0–121.55° W. Regional arterial placement also requires a residential street within 160 m. The estimates reflect public street trees in the sampled neighborhoods. Transferring the San José rate is an approximation in the North and East Bay and in lower-density or newer districts. Inventory coverage, sidewalk remodeling and historical tree removals all contribute uncertainty.
+
+For compact mesh files, the build rounds synthetic translations to 1/16 m, crown dimensions to 1/8 m and headings to one of 32 angles. Existing root transforms retain their precision. The build subtracts existing roots assigned to the local curb, keeps newly inferred trunks at least 6.5 m from existing and other inferred roots, and varies the target count, along-street spacing and offset from the paved edge deterministically. It places new roots before partitioning the existing regional streaming cells. Road offsets use the same California pavement width rules as the road tiles. The build excludes the surveyed corridor and a narrow edge buffer, and avoids mapped buildings, parking areas, woods, industrial sites, runways, water, and the interior of detected divided roads. Its exclusions are limited by OSM completeness, especially unmarked medians and building outlines tagged only as relations. Unmapped curb cuts and individual planting beds are beyond this model's resolution.
+
+Held-out inventory and baked level-zero roots were assigned to curbs with the same matching rule. Counts below use the survey's geometric curb length on both runs, so an area with blocked planting sites shows up as a shortfall.
+
+| Held-out curb | Surveyed trees/km | Baked trees/km |
+|---|---:|---:|
+| Market Street arterial | 58.0 | 24.7 |
+| Outer Richmond residential | 44.4 | 41.0 |
+| Outer Richmond arterial | 43.6 | 37.3 |
+| Rose Garden residential | 42.9 | 38.3 |
+| Rose Garden arterial | 39.3 | 19.6 |
+
+The holdouts show better agreement on residential streets. Market Street and the Rose Garden arterials still have fewer trees than the inventories show. Pavement and building exclusions, approximate street widths and the pooled arterial rate contribute to the shortfall. The December 3 bake kept all 1,045,165 pre-existing regional transforms and added 2,495,581 street trees. Across all three levels the regional payload grew from 115.7 MB to 225.8 MB. The final uncached Bazel action took about 91 seconds on this machine, above the repository's 45-second action budget.

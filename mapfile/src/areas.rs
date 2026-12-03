@@ -25,26 +25,45 @@ pub fn read(
     path: &Path,
     classify: impl Fn(osmpbf::TagIter) -> Option<u8> + Sync,
 ) -> Result<Vec<Area>, String> {
-    let relations: Vec<(Vec<i64>, u8)> = mapfile::gather(path, |e, out| {
-        if let Element::Relation(r) = e {
-            if let Some(class) = classify(r.tags())
-                && r.tags().any(|(k, v)| k == "type" && v == "multipolygon")
-            {
+    let [areas] = read_groups(path, |tags| [classify(tags)])?;
+    Ok(areas)
+}
+
+/// Read independent classifications in the same passes over the PBF. An
+/// outline claimed by a relation in one group remains available to the others.
+pub fn read_groups<const N: usize>(
+    path: &Path,
+    classify: impl Fn(osmpbf::TagIter) -> [Option<u8>; N] + Sync,
+) -> Result<[Vec<Area>; N], String> {
+    let relations: Vec<(Vec<i64>, [Option<u8>; N])> = mapfile::gather(path, |e, out| {
+        if let Element::Relation(r) = e
+            && r.tags().any(|(k, v)| k == "type" && v == "multipolygon")
+        {
+            let classes = classify(r.tags());
+            if classes.iter().any(Option::is_some) {
                 out.push((
                     r.members()
                         .filter(|m| m.member_type == RelMemberType::Way)
                         .map(|m| m.member_id)
                         .collect(),
-                    class,
+                    classes,
                 ));
             }
         }
     })?;
-    let members: HashSet<_> = relations.iter().flat_map(|(ids, _)| ids).copied().collect();
-    let ways: Vec<(i64, Vec<i64>, Option<u8>)> = mapfile::gather(path, |e, out| {
+    let members: [HashSet<i64>; N] = std::array::from_fn(|group| {
+        relations
+            .iter()
+            .filter(|(_, classes)| classes[group].is_some())
+            .flat_map(|(ids, _)| ids.iter().copied())
+            .collect()
+    });
+    let ways: Vec<(i64, Vec<i64>, [Option<u8>; N])> = mapfile::gather(path, |e, out| {
         if let Element::Way(w) = e {
             let selected = classify(w.tags());
-            if selected.is_some() || members.contains(&w.id()) {
+            if selected.iter().any(Option::is_some)
+                || members.iter().any(|group| group.contains(&w.id()))
+            {
                 out.push((w.id(), w.refs().collect(), selected));
             }
         }
@@ -68,22 +87,35 @@ pub fn read(
     .into_iter()
     .collect();
     let by_id: HashMap<_, _> = ways.iter().map(|(id, ns, _)| (*id, ns)).collect();
-    let mut outlines: Vec<(Vec<Vec<i64>>, u8)> = ways
-        .iter()
-        .filter(|(id, _, _)| !members.contains(id))
-        .filter_map(|(_, ns, class)| Some((vec![ns.clone()], (*class)?)))
-        .collect();
-    let mut broken = 0;
-    for (ids, class) in &relations {
-        match ids
+    Ok(std::array::from_fn(|group| {
+        let mut outlines: Vec<(Vec<Vec<i64>>, u8)> = ways
             .iter()
-            .map(|id| by_id.get(id).map(|ns| (*ns).clone()))
-            .collect::<Option<Vec<_>>>()
-        {
-            Some(outline) => outlines.push((outline, *class)),
-            None => broken += 1,
+            .filter(|(id, _, _)| !members[group].contains(id))
+            .filter_map(|(_, ns, classes)| Some((vec![ns.clone()], classes[group]?)))
+            .collect();
+        let mut broken = 0;
+        for (ids, classes) in &relations {
+            let Some(class) = classes[group] else {
+                continue;
+            };
+            match ids
+                .iter()
+                .map(|id| by_id.get(id).map(|ns| (*ns).clone()))
+                .collect::<Option<Vec<_>>>()
+            {
+                Some(outline) => outlines.push((outline, class)),
+                None => broken += 1,
+            }
         }
-    }
+        assemble(outlines, &nodes, broken)
+    }))
+}
+
+fn assemble(
+    outlines: Vec<(Vec<Vec<i64>>, u8)>,
+    nodes: &HashMap<i64, Point>,
+    mut broken: usize,
+) -> Vec<Area> {
     let mut areas = Vec::new();
     for (outline, class) in outlines {
         if !closed(&outline) {
@@ -118,7 +150,7 @@ pub fn read(
         "OSM: {} areas, {broken} incomplete outlines omitted",
         areas.len()
     );
-    Ok(areas)
+    areas
 }
 
 impl Area {

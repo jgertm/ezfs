@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 
-exports_files(["sf_corridor.csv"])
+exports_files(["sf_corridor.csv", "street_density.json"])
 
 py_binary(name = "rasterize", srcs = ["canopy.py"], main = "canopy.py")
 
