@@ -67,6 +67,9 @@ const CLOUD_SHORTEST = 6.0;
 const CLOUD_FINE = 0.005;
 const CLOUD_COARSE = 6.0;
 const CLOUD_FINE_EMPTY = 3u;
+// Cover the whole first coarse step when a span begins at the eye.
+// Skipping a random part of it can skip most of the visible cloud.
+const CLOUD_NEAR_EYE = CLOUD_COARSE * CLOUD_SHORTEST;
 // How near a column of cloud a sample must be for the march to take
 // shorter steps through clear air, in its strength: a column at -CLOUD_NEAR is that far
 // short of the threshold at which it has cloud (`cloud_layer_near`).
@@ -412,6 +415,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     }
     var lit = Lit(vec3f(0.0), vec3f(0.0), vec3f(0.0), 0.0, 0.0, -1e9, -1e9);
     for (var i = 0u; i < merged && budget > 0u && through > 0.0; i++) {
+        let a = list[i].a;
         let b = list[i].b;
         // Each span begins a share of its first long step in, which
         // differs from pixel to pixel and from turn to turn
@@ -419,19 +423,20 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         // what a step's place does to a thin edge is a different grain
         // each turn, which keeping the clouds averages away, and not a
         // contour that stays.
-        let first = min(CLOUD_COARSE * max(CLOUD_SHORTEST, CLOUD_FINE * list[i].a), b - list[i].a);
-        var t = list[i].a + start_offset * first;
+        let first = min(CLOUD_COARSE * max(CLOUD_SHORTEST, CLOUD_FINE * a), b - a);
+        let near_eye = a < CLOUD_NEAR_EYE;
+        var t = a + select(start_offset * first, 0.0, near_eye || truth);
         // Long steps through clear air, short ones in cloud: a sample
         // that finds cloud after a long step is not taken, and the step
         // is made again in short ones from the last sample that found
         // none, so that the surface of a cloud is found to a short step
         // and not sliced at a long one.
-        var fine = truth;
+        var fine = truth || near_eye;
         var near = false;
         var empty = 0u;
         var previous = 0.0;
         // Where the last sample that found no cloud was.
-        var clear = list[i].a;
+        var clear = a;
         // Coming into cloud, where its surface is, found to an eighth of
         // a step by halving the ray between the sample and the last that
         // found no cloud three times, in `halving` 1 to
@@ -494,6 +499,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                 halving += 1u;
                 if halving > CLOUD_SURFACE_HALVINGS {
                     surface = 0.5 * (lo + hi);
+                    dt = min(dt, b - surface);
                 }
                 continue;
             }
@@ -522,7 +528,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                     t += dt;
                     empty += 1u;
                     previous = 0.0;
-                    if fine && empty >= CLOUD_FINE_EMPTY {
+                    if fine && !truth && empty >= CLOUD_FINE_EMPTY && t >= CLOUD_NEAR_EYE {
                         fine = false;
                     }
                     continue;
@@ -537,7 +543,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                     continue;
                 }
                 empty = 0u;
-                if previous <= 0.0 && search {
+                if previous <= 0.0 && search && !(near_eye && t == a) {
                     // Into cloud: its surface first, between this sample
                     // and the last that found none.
                     halving = 1u;
@@ -546,9 +552,10 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
                     found = sigma;
                     continue;
                 }
-                // Further in, the extinction is taken as a straight line
-                // from the sample before.
-                depth = 0.5 * (sigma + previous) * dt;
+                // At the span's start there is no previous sample. Integrate
+                // that interval from its midpoint, including a short ray
+                // ending at geometry in the cloud.
+                depth = select(sigma, 0.5 * (sigma + previous), previous > 0.0 && !truth) * dt;
             }
             let q = p;
             let zq = z;
