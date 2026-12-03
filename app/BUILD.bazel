@@ -678,3 +678,13 @@ rust_test(
     edition = "2024",
     size = "small",
 )
+
+# GPU-free bitwise oracle and exact overlap investigation.
+rust_test(
+    name = "heightfield_test",
+    srcs = ["tests/heightfield.rs", "tests/heightfield_oracle.rs", "tests/fetch_oracle.rs", "src/heightfield.rs", "src/fetch.rs"],
+    crate_root = "tests/heightfield.rs",
+    edition = "2024",
+    size = "medium",
+    deps = ["//terrain", "//sim", "//clouds", "//site", "//render:render_lean", "@crates//:glam"],
+)

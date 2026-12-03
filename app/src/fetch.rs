@@ -52,6 +52,12 @@ fn march(tiles: &Tiles, start: DVec3, towards: [f64; 2]) -> f64 {
 /// south, each from the west, as `render::Heightfield` holds them;
 /// `position(i, j)` is the point of column i, row j.
 pub fn build(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3) -> Vec<f32> {
+    build_with_water(tiles, wind, &position, |i, j| wet(tiles, position(i, j)))
+}
+
+/// As `build`, with water already sampled at exactly the same positions.
+/// Only the initial water mask is shared; boundary marches still query tiles.
+pub fn build_with_water(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3, water: impl Fn(usize, usize) -> bool) -> Vec<f32> {
     let n = HEIGHTFIELD_SIZE;
     let speed = wind.truncate().length();
     if speed < 1e-6 {
@@ -61,7 +67,7 @@ pub fn build(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec
     let towards = [wind.x / speed, wind.y / speed];
     // On the level's axes, east (columns) and north (rows).
     let (ue, un) = (towards[1], towards[0]);
-    let water: Vec<bool> = (0..n * n).map(|k| wet(tiles, position(k % n, k / n))).collect();
+    let water: Vec<bool> = (0..n * n).map(|k| water(k % n, k / n)).collect();
     // Upwind first.
     let mut order: Vec<usize> = (0..n * n).collect();
     let along = |k: usize| (k % n) as f64 * ue + (k / n) as f64 * un;
