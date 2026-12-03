@@ -75,3 +75,12 @@ py_test(
     legacy_create_init = 0,
     main = "aircraft/pictures_test.py",
 )
+
+py_test(
+    name = "cabin_skin_test",
+    size = "small",
+    srcs = ["aircraft/cabin_skin_test.py"],
+    main = "aircraft/cabin_skin_test.py",
+    data = ["//assets/aircraft/c172sp", "//assets/aircraft/pc21"],
+    deps = ["//tools/aircraft:lib"],
+)

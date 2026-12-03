@@ -168,6 +168,14 @@ def body_materials(airframe, stations, bands, glazed):
     return out + ["paint_base", "paint_base"]
 
 
+def fuselage_stations(airframe, first, last):
+    fus = airframe["fuselage"]
+    canopy = fus["canopy"]
+    marks = sorted({s[0] for s in fus["profile"]["sections"]} | set(canopy["windscreen"])
+                   | set(canopy["canopy"]) | set(fus["stripe"]["fs"]))
+    return g.subdivide([fs for fs in marks if first <= fs <= last], 120.0)
+
+
 def fuselage(airframe):
     """Fuselage skin in three closed pieces: ahead of the canopy, under it (open to a dark
     cockpit deck at the sill), and behind it; with the dorsal and ventral fins and the tail light."""
@@ -176,8 +184,7 @@ def fuselage(airframe):
     curves = fuselage_curves(airframe)
     first, last = profile["sections"][0][0], profile["sections"][-1][0]
     c0, c1 = canopy["canopy"]
-    marks = sorted({s[0] for s in profile["sections"]} | set(canopy["windscreen"]) | set(canopy["canopy"]) | set(fus["stripe"]["fs"]))
-    stations = lambda a, b: g.subdivide([m for m in marks if a <= m <= b], 120.0)
+    stations = lambda a, b: fuselage_stations(airframe, a, b)
     in_windscreen = lambda fs: canopy["windscreen"][0] <= fs <= canopy["windscreen"][1]
 
     def full(a, b):
@@ -255,12 +262,15 @@ def canopy_part(airframe):
     canopy = fus["canopy"]
     curves = fuselage_curves(airframe)
     c0, c1 = canopy["canopy"]
-    sts = g.subdivide([c0, c1], 120.0)
+    sts = fuselage_stations(airframe, c0, c1)
     across = 6
     around = 10
 
+    def sill_at(fs):
+        return band_heights(airframe, curves, fs, upper_band(airframe, curves, fs))[-1]
+
     def ring(fs):
-        sill = upper_band(airframe, curves, fs)
+        sill = sill_at(fs)
         return ring_from_right(side_points(curves, fs, sill, None, around), across=across)
 
     mesh = g.loft([ring(fs) for fs in sts])
@@ -278,7 +288,7 @@ def canopy_part(airframe):
     faces += ["paint_frame", "paint_frame"]
 
     def hinge_point(fs):
-        sill = upper_band(airframe, curves, fs)
+        sill = sill_at(fs)
         return side_points(curves, fs, sill, sill + 1.0, 1)[0]
 
     front, rear = (hinge_point(fs) for fs in canopy["hinge_fs"])

@@ -83,14 +83,14 @@ def fuselage_material(airframe, band, fs):
     return "paint_white"
 
 
-def fuselage(airframe):
-    """The fuselage skin from the cowl front to the tailcone end, glazing and stripes as materials."""
+def fuselage_rings(airframe, extra=()):
+    """The faceted skin shared by the exterior and fitted interior trim."""
     profile, glazing, stripe = (airframe["fuselage"][k] for k in ("profile", "glazing", "stripe"))
     curves = fuselage_curves(airframe)
     marks = sorted(
         {s[0] for s in profile["sections"]}
         | {fs for w in ("windshield", "door_window", "rear_side_window", "rear_window") for fs in glazing[w]}
-        | set(stripe["fs"])
+        | set(stripe["fs"]) | set(extra)
     )
     stations = g.subdivide(marks, 3.0)
 
@@ -101,7 +101,14 @@ def fuselage(airframe):
             curves["exponent"](fs), heights, BANDS,
         )
 
-    mesh = g.loft([ring(fs) for fs in stations])
+    return stations, [ring(fs) for fs in stations]
+
+
+def fuselage(airframe):
+    glazing = airframe["fuselage"]["glazing"]
+    base = airframe["fuselage"]["stations"]["windshield_base"]
+    stations, rings = fuselage_rings(airframe, [base + 10.0])
+    mesh = g.loft(rings)
     around = 2 * sum(BANDS)
     skin = [
         fuselage_material(airframe, g.band_of_face(i, BANDS)[0], (a + b) / 2)
@@ -132,19 +139,38 @@ def dashboard(airframe):
     Follow the cabin skin down to the keel to close the aft view into the
     cowling. The small inset keeps the outside livery clear of the insert.
     """
-    curves = fuselage_curves(airframe)
     base = airframe["fuselage"]["stations"]["windshield_base"]
-
-    def section(fs, crown):
-        c = {key: curve(fs) for key, curve in curves.items()}
-        side = [g.superellipse_point(c["half_width"] - 0.1, c["z_mid"],
-                                     c["top"] - 0.1, c["bottom"] + 0.1,
-                                     c["exponent"], angle)
-                for angle in range(-90, 91, 5)]
-        return [(fs, y, min(z, crown)) for y, z in side + [(-y, z) for y, z in reversed(side[1:-1])]]
-
-    # Aft lip at FS 13.4, below the design eye at WL 13.
-    return piece("panel_charcoal", g.loft([section(base, 10.5), section(base + 10.0, 11.1)]))
+    front = airframe["fuselage"]["glazing"]["windshield"][0]
+    aft = base + 10.0
+    stations, rings = fuselage_rings(airframe, [aft])
+    vertices, faces = [], []
+    for fs, ring in zip(stations, rings):
+        if not front <= fs <= aft:
+            continue
+        # Fit to the actual faces that the GPU draws. An independently
+        # tessellated smooth ellipse can lie outside the chords of the skin.
+        mid = (max(p[2] for p in ring) + min(p[2] for p in ring)) / 2
+        inset = [(fs, y * .98, mid + (z - mid) * .98) for _, y, z in ring]
+        crown = min(g.lerp(10.5, 11.1, (fs-front)/(aft-front)), max(p[2] for p in inset) - .02)
+        section = []
+        for a, b in zip(inset, inset[1:] + inset[:1]):
+            if a[2] <= crown:
+                section.append(a)
+            if (a[2] < crown < b[2]) or (b[2] < crown < a[2]):
+                _, y, _ = g.lerp3(a, b, (crown-a[2])/(b[2]-a[2]))
+                section.append((fs, y, crown))
+        lip = [p for p in section if p[2] == crown]
+        n = len(vertices)
+        vertices.extend([max(lip), min(lip)])
+        if n:
+            faces.append((n-2, n-1, n+1, n))
+        if fs == aft:
+            # The panel is seen from aft. Its perimeter meets the glare
+            # shield, but no duplicate lower skin is needed around the bay.
+            start = len(vertices)
+            vertices.extend(section)
+            faces.append(tuple(range(start, len(vertices))))
+    return piece("panel_charcoal", {"vertices": vertices, "faces": faces})
 
 
 # --- wing ----------------------------------------------------------------
