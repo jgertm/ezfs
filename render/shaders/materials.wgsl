@@ -232,7 +232,10 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.035,.10,.18), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 81 Blue container
     Finish(vec3f(.06,.14,.10), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 82 Green container
     Finish(vec3f(.46,.47,.43), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 83 Grey container
-    UNUSED, UNUSED, UNUSED, UNUSED, // 84–87
+    Finish(vec3f(.064,.142,.038), 0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 84 Broadleaf crown
+    Finish(vec3f(.082,.116,.033), 0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 85 Olive crown
+    Finish(vec3f(.032,.084,.048), 0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 86 Conifer crown
+    Finish(vec3f(.086,.155,.111), 0, .95, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 87 Eucalyptus crown
     Finish(vec3f(.76,.47,.10), .6, .4, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 88 Illuminated temple gilt
     Finish(vec3f(.035,.15,.28), .25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 89 Temple blue glass mosaic
     Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 90 Warm floodlit white granite

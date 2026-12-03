@@ -44,6 +44,12 @@ fn form(species: &str, band: usize) -> (usize, f64, f64, f64) {
         (13, 19., 0.36, 0.36)
     } else if species.contains("Quercus") {
         (14, 13., 0.52, 0.24)
+    } else if species.contains("Platanus") {
+        (band, 16., 0.44, 0.33)
+    } else if species.contains("Podocarpus") {
+        (band, 13., 0.22, 0.33)
+    } else if species.contains("Pyrus") {
+        (band, 9., 0.30, 0.33)
     } else {
         (band, 10., 0.37, 0.33)
     }
@@ -322,10 +328,12 @@ fn main() -> Result<(), String> {
                 (lon * 1e7).round() as i32 as u32,
             ],
         );
+        // Vary spread independently of height, retaining the surveyed trunk.
+        let spread = 0.82 + 0.36 * f64::from(seed & 255) / 255.;
         trees.push(Crown {
             root,
             height,
-            radius: height * width,
+            radius: height * width * spread,
             base,
             seed,
             inferred: inferred_crown,
@@ -337,12 +345,18 @@ fn main() -> Result<(), String> {
     let far = distant_canopy(&trees, plan, origin);
     let results = laps::parallel::map(&[0.4, 1.5, 5.], |level, &tolerance| -> Result<_, String> {
         let population = if level == 2 { &far } else { &trees };
+        let foliage = match args.band {
+            10 | 14 => 85, // palm and live oak: olive
+            11 | 13 => 86, // conifers: deep green
+            12 => 87,      // eucalyptus: silvery blue-green
+            _ => 84,       // broadleaf street trees
+        };
         let mut model = Model {
             origin,
             tolerance: tolerance as f32,
             lines: vec![],
             templates: vec![
-                polygon([8, 5, 3][level], material::FOLIAGE),
+                polygon([8, 5, 3][level], foliage),
                 polygon(4, material::BALLAST),
             ],
             sweeps: vec![],
@@ -358,7 +372,12 @@ fn main() -> Result<(), String> {
             shape: vec![],
             sky: vec![],
         };
-        let mut crown = vec![ring(base, 0.), ring(base + (1. - base) * 0.35, 1.)];
+        let widest = match args.band {
+            11 => 0.12,
+            10 | 13 => 0.55,
+            _ => 0.35,
+        };
+        let mut crown = vec![ring(base, 0.), ring(base + (1. - base) * widest, 1.)];
         if level < 2 {
             // Redwoods taper high into a spire while cypress and oak spread
             // at the shoulders. Offset the shoulder to break radial symmetry.
@@ -369,7 +388,11 @@ fn main() -> Result<(), String> {
                 _ => 0.78,
             };
             let mut upper = ring(base + (1. - base) * 0.76, shoulder);
-            upper.anchor.x = 0.13;
+            upper.anchor.x = match args.band {
+                11 => 0.02,
+                12 | 13 => 0.30,
+                _ => 0.13,
+            };
             crown.push(upper);
         }
         crown.push(ring(1., 0.));
@@ -401,7 +424,7 @@ fn main() -> Result<(), String> {
                     ),
                 scale: glam::Vec3::new(
                     tree.radius as f32,
-                    0.88 * tree.radius as f32,
+                    (0.76 + 0.24 * ((tree.seed >> 8) & 255) as f32 / 255.) * tree.radius as f32,
                     tree.height as f32,
                 ),
             })

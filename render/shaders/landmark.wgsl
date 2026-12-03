@@ -462,7 +462,13 @@ fn vs(in: VsIn) -> VsOut {
     var texture = in.texture;
 #if PLACED
     let finish = in.material & 255u;
-    let record = finish_of(finish);
+    var record = finish_of(finish);
+    if finish >= 84u && finish <= 87u {
+        // Stable across camera movement and LODs. Each root already carries
+        // a seeded rotation; reuse it for modest warm/cool and value shifts.
+        let tint = fract(p.rotation.z * 17.31);
+        record.color *= mix(vec3f(.72,.82,.88), vec3f(1.38,1.18,1.03), tint);
+    }
     let coordinates = record.coordinates;
     if finish >= 19u && coordinates == TAPER {
         // A tapered face retains its window pitch along each horizontal
