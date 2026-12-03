@@ -1,6 +1,6 @@
 //! Starting at an airport, as a pilot does: by its four-letter code in
-//! the page's address, and in the airport menu (I), typed or with a
-//! runway picked; kept across a reload; and set as a scene of the page
+//! the page's address, typed in the airport menu (I), or picked from
+//! Nearby Airports; kept across a reload; and set as a scene of the page
 //! loaded. At each the aircraft stands on the runway's centreline, 30 m
 //! from its end, displaced threshold or not, pointing down it, on its
 //! parking brake. Its place is held to the runway's ends in the index
@@ -156,6 +156,51 @@ fn found(chrome: &mut Chrome, name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// For these local distances, use an independent tangent-plane estimate
+/// from the aircraft to the middle of each airport's surveyed runway ends.
+fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
+    assert_eq!(menu(chrome)?, "Nearby Airports");
+    let shown = flight(chrome)?;
+    let from = (shown["lat"].as_f64().unwrap(), shown["lon"].as_f64().unwrap());
+    let catalog = index();
+    let mut expected = catalog
+        .airports
+        .iter()
+        .filter(|airport| !airport.runways.is_empty())
+        .map(|airport| {
+            let (north, east) = airport
+                .runways
+                .iter()
+                .flat_map(|runway| &runway.ends)
+                .map(|end| north_east(from, (end.lat, end.lon)))
+                .fold((0.0, 0.0), |(n, e), (dn, de)| (n + dn, e + de));
+            let nm = north.hypot(east) / (2.0 * airport.runways.len() as f64 * 1852.0);
+            (airport, nm)
+        })
+        .collect::<Vec<_>>();
+    expected.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(expected[0].0.icao, closest);
+
+    let state = page::pause(chrome)?;
+    let actions = state["actions"].as_array().unwrap();
+    assert_eq!(actions.len(), 9, "eight airports and Back");
+    let (back, nearby) = actions.split_last().unwrap();
+    assert_eq!(back["kind"], "back");
+    for (action, (airport, distance)) in nearby.iter().zip(expected) {
+        assert_eq!(action["kind"], "nearby-airport");
+        assert_eq!(action["value"], airport.icao);
+        let label = action["label"].as_str().unwrap();
+        let (nm, name) = label
+            .strip_prefix(&format!("{}  ", airport.icao))
+            .and_then(|label| label.split_once(" NM  "))
+            .unwrap_or_else(|| panic!("missing identifier or distance in {label}"));
+        assert_eq!(name, airport.name);
+        let nm: f64 = nm.parse().unwrap();
+        assert!((nm - distance).abs() < 0.12, "{label}: expected {distance:.2} NM");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
@@ -277,6 +322,61 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     ))?;
     arrived(chrome, "KOAK")?;
     assert_at(chrome, "KOAK", "28L", "a scene at KOAK 28L")?;
+
+    // The keyboard shortcut, submenu entry, and both ways of going back.
+    press(chrome, "KeyI")?;
+    page::pause_action(chrome, "row", "Nearby Airports")?;
+    assert_nearby(chrome, "KOAK")?;
+    page::pause_action(chrome, "back", "")?;
+    assert_eq!(menu(chrome)?, "Airport / runway");
+    press(chrome, "Enter")?; // Focus returns to Nearby Airports.
+    assert_eq!(menu(chrome)?, "Nearby Airports");
+    press(chrome, "Escape")?;
+    assert_eq!(menu(chrome)?, "Airport / runway");
+    page::pause_resume(chrome)?;
+
+    // Move the aircraft near San Carlos while its start airport is Palo
+    // Alto. Drive the same menu entirely through the standard pad path.
+    chrome.evaluate(&format!(
+        "window.flightsimScene('?lat=37.512&lon=-122.25&agl=750&paused&{}&{}')",
+        page::SCALE,
+        page::DAY
+    ))?;
+    arrived(chrome, "KPAO")?;
+    chrome.evaluate("window.pad={id:'test',index:0,connected:true,mapping:'standard',timestamp:1,axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))}; navigator.getGamepads=()=>[pad]; true")?;
+    let tap = |chrome: &mut Chrome, button| -> io::Result<()> {
+        for (value, pressed) in [(1, true), (0, false)] {
+            chrome.evaluate(&format!(
+                "pad.buttons[{button}]={{value:{value},pressed:{pressed}}}; pad.timestamp++; new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))"
+            ))?;
+        }
+        Ok(())
+    };
+    tap(chrome, 9)?; // Start
+    assert_eq!(menu(chrome)?, "Paused");
+    tap(chrome, 13)?; // D-pad down
+    tap(chrome, 13)?;
+    tap(chrome, 0)?; // A
+    assert_eq!(menu(chrome)?, "Airport / runway");
+    tap(chrome, 13)?;
+    tap(chrome, 13)?;
+    tap(chrome, 0)?;
+    assert_nearby(chrome, "KSQL")?;
+    tap(chrome, 1)?; // B
+    assert_eq!(menu(chrome)?, "Airport / runway");
+    tap(chrome, 0)?;
+    tap(chrome, 13)?;
+    assert_eq!(page::pause(chrome)?["focus"], 1);
+    tap(chrome, 12)?; // D-pad up
+    tap(chrome, 0)?;
+    assert_eq!(menu(chrome)?, "Airport / runway");
+    found(chrome, "SAN CARLOS")?;
+    assert_eq!(page::pause(chrome)?["fields"]["airport-code"], "KSQL");
+    assert_eq!(flight(chrome)?["airport"], "KPAO");
+    tap(chrome, 9)?;
+    arrived(chrome, "KSQL")?;
+    assert_eq!(menu(chrome)?, "");
+    assert_at(chrome, "KSQL", &into_wind("KSQL"), "picked nearby KSQL")?;
 
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");

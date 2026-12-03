@@ -209,6 +209,11 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   aircraft stands on the world's relief, 600 m between samples, where
   the record puts the runway, with nothing drawn of it: the relief can
   tilt or lift a runway by metres.
+  **Nearby Airports** lists the eight closest catalog airports from the
+  aircraft's current position. It shows approximate great-circle
+  distances, in nautical miles, to the centre of each airport's runway ends.
+  Pick one to stage its default runway, then choose a different runway
+  if needed and Resume to start there.
 
 - **Connecting.** The browser's Gamepad API needs a secure context:
   HTTPS, or `localhost`. A browser shows a pad to a page only once a
