@@ -12,4 +12,5 @@ land = { path = "../land" }
 noise = { path = "../noise" }
 sky = { path = "../sky" }
 naga = { workspace = true }
+png = { workspace = true }
 wgpu = { workspace = true }

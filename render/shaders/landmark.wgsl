@@ -34,6 +34,12 @@ fn landmark_shape(gamma: f32) -> f32 {
 // that a widened part is brought forward for: 1.1 degrees.
 const GRAZING = 0.02;
 
+#if BILLBOARD_ART
+const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
+@group(1) @binding(1) var billboard_art: texture_2d<f32>;
+@group(1) @binding(2) var billboard_sampler: sampler;
+#endif
+
 #if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
@@ -624,7 +630,13 @@ fn fs(in: VsOut) -> FsOutCover {
 @fragment
 fn fs(in: VsOut) -> FsOut {
 #endif
+#if BILLBOARD_ART
+    let duv_dx = dpdx(in.texture);
+    let duv_dy = dpdy(in.texture);
+    let footprint = abs(duv_dx) + abs(duv_dy);
+#else
     let footprint = fwidth(in.texture);
+#endif
 #if BATCH
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
 #endif
@@ -681,6 +693,13 @@ fn fs(in: VsOut) -> FsOut {
         finish,
 #endif
         material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+#if BILLBOARD_ART
+    if material == BILLBOARD_FACE {
+        // Sweeps carry (along, across). Image UVs run across, then down.
+        let uv = in.texture.yx;
+        surface.color = textureSampleGrad(billboard_art, billboard_sampler, uv, duv_dx.yx, duv_dy.yx).rgb;
+    }
+#endif
 #endif
 #if BATCH
     var glow = vec3f(0.0);

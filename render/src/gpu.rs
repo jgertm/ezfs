@@ -1594,7 +1594,7 @@ impl Draw {
     /// (`defines`).
     fn own_defines(self) -> &'static [&'static str] {
         match self {
-            Draw::Landmark => &["PLACED", "DECK_PAINT"],
+            Draw::Landmark => &["PLACED", "DECK_PAINT", "BILLBOARD_ART"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
             Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED", "DECK_PAINT"],
             // The bridges are landmarks drawn many at once.
@@ -2864,8 +2864,12 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         // The aircraft's nodes and materials, read by the vertex shader,
         // and its rotors' materials, by the disc's fragments.
         Group::Aircraft => vec![uniform_entry(0, wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT)],
-        // A landmark's lines, read where its surfaces are shaded.
-        Group::Landmark => vec![uniform_entry(0, both)],
+        // A landmark's lines and the shared billboard face image.
+        Group::Landmark => vec![
+            uniform_entry(0, both),
+            filtered_entry(1, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 2, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ],
         Group::Bridges => {
             let storage = wgpu::BufferBindingType::Storage { read_only: true };
             vec![buffer_entry(0, both, storage), buffer_entry(1, fragment, storage), buffer_entry(2, wgpu::ShaderStages::VERTEX, storage)]
@@ -5202,6 +5206,8 @@ pub struct Renderer {
     layouts: Layouts,
     tiles: HashMap<u64, Tile>,
     landmarks: HashMap<u64, Landmark>,
+    billboard_art: wgpu::TextureView,
+    billboard_sampler: wgpu::Sampler,
     landmark_arena: crate::bridges::Bridges,
     identity_placements: wgpu::Buffer,
     caster_batches: [[CasterBatch; 2]; shadow::CASCADES],
@@ -5649,6 +5655,7 @@ impl Renderer {
             ..Default::default()
         });
         let surface_sampler = surface_sampler(&device, Tuning::default().anisotropy);
+        let (billboard_art, billboard_sampler) = crate::landmark::billboard_art(&device, &queue)?;
         // What an airport's pavement, drawn with the tile's layout, has
         // bound for a tile's surface: it has none of its own.
         let no_surface = device.create_texture(&wgpu::TextureDescriptor {
@@ -5864,6 +5871,8 @@ impl Renderer {
             layouts,
             tiles: HashMap::new(),
             landmarks: HashMap::new(),
+            billboard_art,
+            billboard_sampler,
             roads: HashMap::new(),
             pavement: HashMap::new(),
             no_roads,
@@ -6880,10 +6889,11 @@ impl Renderer {
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("landmark"),
                 layout: &self.layouts.landmark_group,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniform.as_entire_binding(),
-                }],
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.billboard_art) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.billboard_sampler) },
+                ],
             }),
             uniform,
             lines: mesh.lines.clone(),

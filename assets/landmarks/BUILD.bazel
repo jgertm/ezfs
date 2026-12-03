@@ -1,3 +1,4 @@
+load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":vegetation.bzl", "vegetation", "regional_vegetation")
 load(":cemeteries.bzl", "cemetery")
 
@@ -172,10 +173,12 @@ py_test(
     data = SF_TREE_BANDS + [":sf_tree_entries", ":sf_tree_coverage"],
 )
 
+highway_billboards()
+
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":regional_trees"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
+    landmarks = BILLBOARDS + [":regional_trees"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
