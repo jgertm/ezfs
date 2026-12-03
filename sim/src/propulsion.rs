@@ -157,30 +157,6 @@ pub struct Drive<'a> {
 pub enum Engine {
     Piston(Piston),
     Turboprop(Turboprop),
-    Turbojet(Turbojet),
-}
-
-/// A synchronized engine installation. Core state is dry spool fraction.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub struct Turbojet {
-    pub compressor_rpm: f64,
-    pub dry_thrust: f64,
-    pub wet_thrust: f64,
-    pub spool_time: f64,
-}
-
-impl Turbojet {
-    /// Estimated compressor speed as a fraction of rated RPM, 55% at idle.
-    pub fn spool(&self, core: f64) -> f64 {
-        core.max(0.0).powf(0.55_f64.ln() / 0.025_f64.ln())
-    }
-
-    pub(crate) fn thrust(&self, d: &Drive) -> f64 {
-        let burner = ((d.throttle - 0.85) / 0.15).clamp(0.0, 1.0);
-        let lit = if d.firing { ((d.core - 0.85) / 0.15).clamp(0.0, 1.0) } else { 0.0 };
-        let lapse = (d.air.pressure / SEA_LEVEL_PRESSURE).powf(0.7);
-        lapse * (self.dry_thrust * d.core + (self.wet_thrust - self.dry_thrust) * burner * lit)
-    }
 }
 
 impl Engine {
@@ -189,7 +165,6 @@ impl Engine {
         match self {
             Engine::Piston(p) => p.torque(d.throttle, d.speed, d.air, d.ram, d.firing),
             Engine::Turboprop(t) => t.torque(d),
-            Engine::Turbojet(_) => 0.0,
         }
     }
 
@@ -198,7 +173,6 @@ impl Engine {
         match self {
             Engine::Piston(_) => (0.0, 1.0),
             Engine::Turboprop(t) => (t.demanded(d), 1.0 / t.spool_time),
-            Engine::Turbojet(j) => (if d.firing { 0.025 + 0.975 * (d.throttle / 0.85).clamp(0.0, 1.0) } else { 0.0 }, 1.0 / j.spool_time),
         }
     }
 
@@ -207,7 +181,6 @@ impl Engine {
         match self {
             Engine::Piston(p) => if d.firing { p.fuel_flow(d.throttle, d.speed, d.air, d.ram) } else { 0.0 },
             Engine::Turboprop(t) => t.specific_fuel * d.core.max(0.0),
-            Engine::Turbojet(j) => j.thrust(d) * 0.00003,
         }
     }
 
@@ -216,7 +189,6 @@ impl Engine {
         match self {
             Engine::Piston(_) => 0.0,
             Engine::Turboprop(t) => t.jet_thrust * d.core.max(0.0) / t.rated_power,
-            Engine::Turbojet(j) => j.thrust(d),
         }
     }
 
@@ -225,7 +197,6 @@ impl Engine {
         match self {
             Engine::Piston(p) => p.rated_power,
             Engine::Turboprop(t) => t.rated_power,
-            Engine::Turbojet(_) => 0.0,
         }
     }
 
@@ -234,7 +205,6 @@ impl Engine {
         match self {
             Engine::Piston(p) => rad_per_s(p.rated_rpm),
             Engine::Turboprop(t) => rad_per_s(t.rated_rpm),
-            Engine::Turbojet(_) => 0.0,
         }
     }
 }
@@ -572,9 +542,6 @@ impl Rotor {
     /// m/s), a shaft speed (rad/s), an induced velocity (m/s) and the
     /// blades turned `collective` (rad) from their stations' pitch.
     pub fn loads(&self, air: &Air, flow: DVec3, speed: f64, induced: f64, collective: f64) -> RotorLoads {
-        if self.blades == 0.0 {
-            return RotorLoads::default();
-        }
         let through = -flow.dot(self.axis);
         let axial = through + induced;
         let mut force = DVec3::ZERO;

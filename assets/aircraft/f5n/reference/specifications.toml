@@ -1,8 +1,0 @@
-[values.specifications]
-source = "https://www.navair.navy.mil/product/F-5-Tiger-II"
-length_m = 14.4
-span_m = 8.1
-height_m = 4.1
-mach_at_36000_ft = 1.64
-engine_count = 2
-wet_thrust_lbf_each = 5000

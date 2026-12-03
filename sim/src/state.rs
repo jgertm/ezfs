@@ -192,9 +192,7 @@ impl State {
             core: 0.0,
             on_ground: false,
         };
-        let engine_speed = if ac.rotor.blades == 0.0 { 0.0 } else {
-            ac.rotor.governor.map_or(self.engine_speed, |g| crate::propulsion::rad_per_s(g.rpm))
-        };
+        let engine_speed = ac.rotor.governor.map_or(self.engine_speed, |g| crate::propulsion::rad_per_s(g.rpm));
         State {
             core: ac.engine.core_target(&drive).0,
             engine_speed,
@@ -292,8 +290,7 @@ impl State {
             let r = crate::dynamics::rates(ac, earth, s, c);
             let a = s.att.conjugate() * r.acceleration;
             let w = r.angular_acceleration;
-            let shaft = if ac.rotor.blades == 0.0 { s.engine_speed } else { r.shaft_acceleration };
-            [a.x, a.y, a.z, w.x, w.y, w.z, shaft]
+            [a.x, a.y, a.z, w.x, w.y, w.z, r.shaft_acceleration]
         };
         let size = |r: &[f64; N]| r.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
 

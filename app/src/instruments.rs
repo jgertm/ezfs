@@ -516,26 +516,12 @@ pub fn draw(
 ) {
     let (size, origin, scale) = match id {
         "c172sp" => ((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118),
-        "f5n" => ((320, 150), glam::vec3(0., 0.79, 3.46), 0.0015),
         "pc21" => ((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102),
         _ => return,
     };
     let mut panel = Frame::new(size, false);
     if id == "c172sp" {
         six_pack(&mut panel, t, omega);
-    } else if id == "f5n" {
-        panel.rect(-4., -4., 328., 158., [0.12, 0.14, 0.15, 1.]);
-        panel.rect(0., 0., 320., 150., FACE);
-        pc21::attitude(&mut panel, 160., 68., 50., t);
-        for (x, y, label, value) in [
-            (52., 18., "KIAS", t.ias * 1.94384),
-            (268., 18., "FT MSL", t.altitude / 0.3048),
-            (52., 79., "HDG", t.heading.to_degrees()),
-            (268., 79., "RPM PCT", 100. * t.jet_spool.unwrap_or(0.)),
-        ] {
-            Face::Display.centered(&mut panel, x, y, 10., label, WHITE);
-            Face::Display.centered(&mut panel, x, y + 15., 19., &format!("{value:.0}"), WHITE);
-        }
     } else {
         // The rounded shroud in the tandem cockpit sits behind all three bezels.
         let (cx, half) = (113., 400.);

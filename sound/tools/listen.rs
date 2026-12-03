@@ -80,8 +80,8 @@ fn fly(ac: &Aircraft, earth: &Earth, listeners: &Listeners, seg: &Segment, secon
     while t < seconds {
         if t >= next_frame {
             let tel = sim::telemetry(ac, earth, &s);
-            cockpit.push(session::sound::inputs(ac, earth, &s, &(seg.controls)(t), listeners.cockpit(&s), true));
-            chase.push(session::sound::inputs(ac, earth, &s, &(seg.controls)(t), listeners.chase(&s, tel.heading), false));
+            cockpit.push(session::sound::inputs(ac, earth, &s, listeners.cockpit(&s), true));
+            chase.push(session::sound::inputs(ac, earth, &s, listeners.chase(&s, tel.heading), false));
             next_frame += FRAME;
         }
         s = step(ac, earth, &s, &(seg.controls)(t), DT);

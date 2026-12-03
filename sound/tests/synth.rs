@@ -686,7 +686,7 @@ fn cockpit(ac: &sim::Aircraft, heard: &Aircraft, problem: flightlab::trim::Probl
         let t = flightlab::trim::trim(ac, earth, &problem);
         assert!(t.converged);
         let eye = t.state.pos + t.state.att * pilot_eye(ac);
-        let s = session::sound::inputs(ac, earth, &t.state, &t.controls, eye, true);
+        let s = session::sound::inputs(ac, earth, &t.state, eye, true);
         let v = voices(heard, &s);
         let samples = render_voices(&v);
         let p = power(&samples);

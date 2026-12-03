@@ -100,7 +100,7 @@ pub struct Start {
     pub heading: Option<f64>,
     /// Degrees up, when airborne.
     pub pitch: f64,
-    pub speed: Option<f64>,
+    pub speed: f64,
     pub camera: Camera,
     pub paused: bool,
     pub bare: bool,
@@ -202,7 +202,7 @@ impl Default for Start {
             agl: 0.0,
             heading: None,
             pitch: 0.0,
-            speed: None,
+            speed: 60.0,
             camera: Camera::Chase,
             paused: false,
             bare: false,
@@ -362,7 +362,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .map(|p| pixel(p).ok_or_else(|| format!("probe={value}: pixels, as 10,20;30,40")))
                     .collect::<Result<_, _>>()?;
             }
-            "speed" => start.speed = Some(number(key, value)?),
+            "speed" => start.speed = number(key, value)?,
             "camera" => {
                 start.camera = match value {
                     "chase" => Camera::Chase,
@@ -705,10 +705,8 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
-        let jet = matches!(ac.engine, sim::propulsion::Engine::Turbojet(_));
-        let speed = start.speed.unwrap_or(if jet { 115.0 } else { 60.0 });
-        let controls = Controls { throttle: if jet { 0.27 } else { 0.6 }, gear: if jet { 1.0 } else { 0.0 }, ..Controls::default() };
-        let state = State::at(Geodetic { lat, lon, height }, heading, speed).airborne(ac, &controls);
+        let controls = Controls { throttle: 0.6, ..Controls::default() };
+        let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
         // Nose up is a turn about the body's right, its y axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());
         // Carried, it goes level whatever way it looks.
@@ -716,7 +714,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         Flight {
             state: State {
                 att,
-                vel: along * glam::DVec3::new(speed, 0.0, 0.0),
+                vel: along * glam::DVec3::new(start.speed, 0.0, 0.0),
                 ..state
             },
             controls,
@@ -727,7 +725,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         // On its parking brake, at rest; carried, it rolls the way it
         // faces, standing on its wheels as `flight::carry` stands it.
         let state = if start.carried {
-            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed.unwrap_or(60.0)).vel;
+            let rolling = State::at(Geodetic { lat, lon, height: 0.0 }, heading, start.speed).vel;
             State { vel: rolling, ..State::parked(ac, earth, lat, lon, heading) }
         } else {
             State::at_rest(ac, earth, lat, lon, heading, &session::flight::PARKED)

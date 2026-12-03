@@ -97,7 +97,7 @@ pub fn rates(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Rates {
     // The shaft, and what it does to the airframe.
     let shaft = ac.rotor.axis * ac.rotor.direction;
     let shaft_acceleration = (e.engine_torque - e.rotor.torque) / ac.rotor.inertia;
-    let spin = if ac.rotor.blades == 0.0 { DVec3::ZERO } else { shaft * (ac.rotor.inertia * s.engine_speed) };
+    let spin = shaft * (ac.rotor.inertia * s.engine_speed);
     let moment = e.loads.moment + ground.moment - shaft * (ac.rotor.inertia * shaft_acceleration);
 
     let earth_rate = s.att.conjugate() * ROTATION;

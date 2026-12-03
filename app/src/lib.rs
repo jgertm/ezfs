@@ -675,7 +675,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The g meter: one more evaluation of the flight a frame.
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
-        let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, &flight.controls, view.camera_pos, flight.camera == flight::Camera::Cockpit);
+        let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard)
     });
     app.audio.frame(&heard, flight.paused || app.pause.is_some());

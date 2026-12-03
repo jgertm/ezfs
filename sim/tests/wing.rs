@@ -72,7 +72,7 @@ fn wing(span: f64, chord: impl Fn(f64) -> f64, n: usize) -> Aircraft {
         flaps: BTreeMap::from([(Input::Elevator, plain)]),
         strips,
         bodies: Vec::<Body>::new(),
-        aero: Aero { circulation_lag: 3.0, parasite_scale: 1.0, profile_scale: 1.0, drag_rise: None },
+        aero: Aero { circulation_lag: 3.0, parasite_scale: 1.0, profile_scale: 1.0 },
         propeller: Propeller {
             hub: DVec3::new(1000.0, 0.0, 0.0),
             axis: DVec3::X,

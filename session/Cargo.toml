@@ -10,6 +10,3 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sim = { path = "../sim" }
 sound = { path = "../sound" }
-
-[dev-dependencies]
-flightlab = { path = "../flightlab" }

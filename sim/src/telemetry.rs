@@ -38,8 +38,6 @@ pub struct Telemetry {
     pub beta: f64,
     /// Engine speed, rev/min.
     pub rpm: f64,
-    #[serde(default)]
-    pub jet_spool: Option<f64>,
     /// Where the flaps are, 0 to 1, and that as an angle, rad: the flap
     /// surfaces' largest travel times it.
     pub flap: f64,
@@ -79,10 +77,6 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         .filter(|(strip, _)| strip.main)
         .fold((0.0, 0.0), |(area, sum), (strip, f)| (area + strip.area, sum + strip.area * f));
     let attached = if area > 0.0 { attached / area } else { 1.0 };
-    let jet_spool = match ac.engine {
-        crate::propulsion::Engine::Turbojet(j) => Some(j.spool(s.core)),
-        _ => None,
-    };
     Telemetry {
         lat: g.lat,
         lon: g.lon,
@@ -98,11 +92,7 @@ pub fn telemetry(ac: &Aircraft, earth: &Earth, s: &State) -> Telemetry {
         roll,
         alpha: air.alpha,
         beta: air.beta,
-        jet_spool,
-        rpm: match ac.engine {
-            crate::propulsion::Engine::Turbojet(j) => j.compressor_rpm * j.spool(s.core),
-            _ => s.engine_speed * 60.0 / std::f64::consts::TAU,
-        },
+        rpm: s.engine_speed * 60.0 / std::f64::consts::TAU,
         flap: s.flap,
         flap_angle: s.flap
             * ac.strips
@@ -142,10 +132,7 @@ pub fn powerplant(ac: &Aircraft, earth: &Earth, s: &State, c: &Controls) -> Powe
     let power = ac.engine.torque(&drive) * s.engine_speed;
     Powerplant {
         power,
-        power_fraction: match ac.engine {
-            crate::propulsion::Engine::Turbojet(j) => j.thrust(&drive) / j.wet_thrust,
-            _ => power / ac.engine.rated_power(),
-        },
+        power_fraction: power / ac.engine.rated_power(),
         fuel_flow: ac.engine.fuel_flow(&drive),
         thrust: ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch).thrust + ac.engine.jet_thrust(&drive),
     }
@@ -176,7 +163,7 @@ pub struct Heard {
     pub air: crate::atmosphere::Air,
 }
 
-pub fn heard(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> Heard {
+pub fn heard(ac: &Aircraft, earth: &Earth, s: &State) -> Heard {
     let air = air_at(earth, s, &local(s.pos));
     let flow = -(air.v_body + s.omega.cross(ac.rotor.hub));
     let loads = ac.rotor.loads(&air.air, flow, s.engine_speed, s.induced, s.blade_pitch);
@@ -188,15 +175,11 @@ pub fn heard(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> He
         .sum();
     let core = match &ac.engine {
         crate::propulsion::Engine::Turboprop(t) => s.core / t.rated_power,
-        crate::propulsion::Engine::Turbojet(_) => s.core,
         crate::propulsion::Engine::Piston(_) => 0.0,
     };
     Heard {
         shaft_speed: s.propeller_speed(),
-        thrust: match ac.engine {
-            crate::propulsion::Engine::Turbojet(j) => j.thrust(&crate::aero::drive(&air, s, controls, 0.0)),
-            _ => loads.thrust,
-        },
+        thrust: loads.thrust,
         torque: loads.torque,
         core,
         velocity: air.v_body,

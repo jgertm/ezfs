@@ -22,7 +22,7 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = 66;
+pub const AIRCRAFT_WORDS: usize = 65;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
 pub const INPUT_WORDS: usize = 25;
@@ -40,7 +40,6 @@ impl Aircraft {
             }
         }
         if let Some(c) = &self.compressor {
-            w[65] = c.twin_detune;
             w[28..34].copy_from_slice(&[1.0, c.blades as f64, c.rpm, c.idle_speed, c.idle_power, c.level]);
         }
         let a = &self.airframe;
@@ -79,7 +78,6 @@ impl Aircraft {
             lift_slope: w[44],
         });
         let compressor = (w[28] != 0.0).then(|| Compressor {
-            twin_detune: w[65],
             blades: w[29] as u32,
             rpm: w[30],
             idle_speed: w[31],
