@@ -110,3 +110,13 @@ is asynchronous and may be from an earlier frame. Reading the output
 waits for the GPU after every frame and changes the frame cadence. This
 is an offscreen diagnostic, so a display or compositor-specific blackout
 will not necessarily appear in it.
+
+Deck test scenes live in gallery/deck.json. Open /bench?set=deck in the
+browser gallery, or launch a named route with the native simulator:
+
+    ./flightsim-native --set deck --scene neighborhood-dawn --size 1280x800
+
+The gallery supplies the starting conditions. Physical timing runs fly live.
+The Deck campaign applies its own timing windows and right-stick input for
+pan rows. Stage gallery/deck.json alongside native/campaign/matrix.py for
+standalone runs, or pass --catalog SITE/gallery/deck.json to the selector.

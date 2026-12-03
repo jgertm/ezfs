@@ -1,5 +1,6 @@
 """Inspect the actual regional meshes, including their streaming payload size."""
 import json
+import math
 from pathlib import Path
 import struct
 import zlib
@@ -8,6 +9,7 @@ root = Path("assets/landmarks")
 entries = json.loads((root / "regional_trees.entries.json").read_bytes())
 cells = set()
 count = 0
+hillside_latitudes = []
 for entry in entries:
     levels = entry["levels"]
     assert len(levels) == 3
@@ -19,6 +21,22 @@ for entry in entries:
     assert 0 < instances <= 4096
     assert all(Path(level["path"]).stat().st_size == level["bytes"] for level in levels)
     count += instances
+    if (y, x) == (math.floor(37.831 * 32), math.floor(-122.183 * 32)):
+        # Recover latitude from the shipped ECEF positions. At decimetre
+        # precision the old hillside sampler put many trunks on each row.
+        origin = struct.unpack_from("<3d", body, 4 + instances * 40)
+        for placement in struct.iter_unpack("<10f", body[4:4 + instances * 40]):
+            px, py, pz = (a+b for a,b in zip(origin, placement))
+            radius = math.hypot(px, py)
+            lat = math.atan2(pz, radius * (1 - 0.00669437999014))
+            for _ in range(3):
+                sinlat = math.sin(lat)
+                n = 6378137 / math.sqrt(1 - 0.00669437999014 * sinlat**2)
+                lat = math.atan2(pz + n * 0.00669437999014 * sinlat, radius)
+            hillside_latitudes.append(round(math.degrees(lat), 6))
+
+assert len(hillside_latitudes) > 100
+assert len(set(hillside_latitudes)) > 0.8 * len(hillside_latitudes)
 
 # Independent coverage checks near nine county seats, allowing a few km
 # for the source to place a mapped tree or a woodland stand.

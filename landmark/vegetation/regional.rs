@@ -58,34 +58,41 @@ pub fn run() -> Result<(), String> {
         }
         wood.then_some(class)
     })?;
-    // Scanline parity clips candidates to the mapped stand, including holes.
-    // Use a common lattice across outlines so overlapping stands deduplicate.
+    // Cells address the random stream. Each can be empty or hold several
+    // trees, and every candidate has its own latitude and longitude. Shared
+    // addresses give overlapping polygons the same candidates at their seam.
+    const STEP: f64 = 0.0012;
     for area in woods {
         let [south, west, north, east] = area.bounds;
-        let step = 0.0006;
         for row in
-            ((south.max(36.3) / step).floor() as i32)..=((north.min(39.) / step).floor() as i32)
+            ((south.max(36.3) / STEP).floor() as i32)..=((north.min(39.) / STEP).floor() as i32)
         {
-            let row_seed = noise::xxh32(noise::VEGETATION.key().0, &[row as u32]);
-            let lat = (row as f64 + 0.15 + 0.7 * f64::from(row_seed & 255) / 255.) * step;
-            if east < -123.1 || west > -120.8 {
+            let bottom = row as f64 * STEP;
+            // Only edges crossing this strip can change point-in-polygon
+            // parity. Check at the candidate's actual latitude to keep holes.
+            let edges: Vec<_> = area
+                .lines
+                .iter()
+                .flat_map(|line| line.windows(2))
+                .filter(|e| e[0].0.min(e[1].0) < bottom + STEP && e[0].0.max(e[1].0) >= bottom)
+                .collect();
+            if edges.is_empty() {
                 continue;
             }
-            let mut cuts = Vec::new();
-            for edge in area.lines.iter().flat_map(|line| line.windows(2)) {
-                let ((a, b), (c, d)) = (edge[0], edge[1]);
-                if (a > lat) != (c > lat) {
-                    cuts.push(b + (lat - a) * (d - b) / (c - a));
-                }
-            }
-            cuts.sort_by(f64::total_cmp);
-            for span in cuts.chunks_exact(2) {
-                for col in ((span[0].max(-123.1) / step).floor() as i32)
-                    ..=((span[1].min(-120.8) / step).floor() as i32)
-                {
-                    let seed = noise::xxh32(noise::VEGETATION.key().0, &[row as u32, col as u32]);
-                    let lon = (col as f64 + 0.05 + 0.9 * f64::from(seed & 255) / 255.) * step;
-                    if lon >= span[0] && lon < span[1] {
+            for col in ((west.max(-123.1) / STEP).floor() as i32)
+                ..=((east.min(-120.8) / STEP).floor() as i32)
+            {
+                let key = noise::VEGETATION.key().0;
+                let count = noise::xxh32(key, &[row as u32, col as u32]) % 9;
+                for i in 0..count {
+                    let seed = noise::xxh32(key, &[row as u32, col as u32, i]);
+                    let lat = bottom + ((seed >> 16) as f64 + 0.5) * (STEP / 65536.);
+                    let lon = (col as f64 + ((seed & 65535) as f64 + 0.5) / 65536.) * STEP;
+                    let inside = edges.iter().fold(false, |inside, edge| {
+                        let ((a, b), (c, d)) = (edge[0], edge[1]);
+                        inside ^ ((a > lat) != (c > lat) && lon < b + (lat - a) * (d - b) / (c - a))
+                    });
+                    if inside {
                         let family = match area.class {
                             1 => "Pinus",
                             2 if seed & 256 != 0 => "Pinus",
@@ -161,7 +168,7 @@ pub fn run() -> Result<(), String> {
             let out: Vec<_> = files.iter().map(|f| args.out.join(f)).collect();
             let paths: Vec<_> = files.iter().map(|f| format!("{}/{f}", args.path)).collect();
             count += trees.len();
-            entries.push(write_levels(
+            let mut entry = write_levels(
                 &trees,
                 plan,
                 origin,
@@ -170,7 +177,13 @@ pub fn run() -> Result<(), String> {
                 vec!["© OpenStreetMap contributors (ODbL)".into()],
                 &out,
                 &paths,
-            )?);
+            )?;
+            // Traverse until the widest crown spans one pixel. The generic
+            // landmark threshold otherwise keeps a tree to 1/16 px of height.
+            entry.thickness = trees.iter().map(|t| t.radius * 2.0).fold(0., f64::max) / 16.;
+            let mut entry = serde_json::to_value(entry).map_err(|e| e.to_string())?;
+            entry["shadow_level"] = 2.into();
+            entries.push(entry);
         }
     }
     eprintln!(

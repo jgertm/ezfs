@@ -56,6 +56,46 @@ pub(crate) struct State {
     help_page: usize,
     previews: HashMap<usize, Option<(u32, u32)>>,
 }
+struct WeatherPreset {
+    name: &'static str,
+    fields: &'static [(&'static str, &'static str)],
+}
+
+const WEATHER_PRESETS: &[WeatherPreset] = &[
+    WeatherPreset {
+        name: "Clear and calm",
+        fields: &[
+            ("wind-from", "0"), ("wind-speed", "0"), ("temperature", "18"),
+            ("pressure", "1013"), ("visibility", "80"), ("aerosol", "continental-clean"),
+            ("haze-height", "1200"), ("clouds", ""), ("marine", "none"),
+        ],
+    },
+    WeatherPreset {
+        name: "Coastal marine layer",
+        fields: &[
+            ("wind-from", "280"), ("wind-speed", "12"), ("temperature", "14"),
+            ("pressure", "1016"), ("visibility", "12"), ("aerosol", "maritime-clean"),
+            ("haze-height", "600"), ("clouds", ""), ("marine", "427,300"),
+        ],
+    },
+    WeatherPreset {
+        name: "Scattered cumulus",
+        fields: &[
+            ("wind-from", "280"), ("wind-speed", "8"), ("temperature", "20"),
+            ("pressure", "1015"), ("visibility", "60"), ("aerosol", "continental-average"),
+            ("haze-height", "1200"), ("clouds", "SCT035CU/065"), ("marine", "none"),
+        ],
+    },
+    WeatherPreset {
+        name: "High scattered cirrus",
+        fields: &[
+            ("wind-from", "270"), ("wind-speed", "5"), ("temperature", "18"),
+            ("pressure", "1016"), ("visibility", "80"), ("aerosol", "continental-clean"),
+            ("haze-height", "1200"), ("clouds", "SCT250CI/300"), ("marine", "none"),
+        ],
+    },
+];
+
 #[derive(Clone)]
 enum Action {
     Screen(Screen),
@@ -70,6 +110,7 @@ enum Action {
     Runway(String),
     Lookup,
     Preset(&'static str),
+    WeatherPreset(&'static WeatherPreset),
     Restart(bool),
     Back,
     Char(char),
@@ -442,6 +483,9 @@ fn rows(app: &App) -> Vec<Row> {
                 ("clouds", "Cloud groups / hundreds ft MSL"),
                 ("marine", "Marine inversion,thickness / m"),
             ]);
+            for preset in WEATHER_PRESETS {
+                r.push(row(format!("Preset / {}", preset.name), Action::WeatherPreset(preset)));
+            }
             let w = weather(d, &app.flight.weather);
             r.push(row(
                 format!(
@@ -781,6 +825,13 @@ fn activate(app: &mut App, action: Action) {
                 p.draft.airport = Some((app.code.clone(), app.airport.clone(), end));
             }
             p.note = "Runway staged".into();
+        }
+        Action::WeatherPreset(preset) => {
+            let p = app.pause.as_mut().unwrap();
+            for &(key, value) in preset.fields {
+                p.draft.fields.insert(key.into(), value.into());
+            }
+            p.note = format!("{} staged; Resume to apply", preset.name);
         }
         Action::Preset(name) => {
             let p = app.pause.as_mut().unwrap();
@@ -1549,6 +1600,7 @@ pub(crate) fn publish(app: &App) {
         let actions=rows(app).iter().map(|r| {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
+                Action::WeatherPreset(preset)=>("preset",preset.name.into()),
                 Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),
                 Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),_ =>("row",r.label.clone()),
             };serde_json::json!({"kind":kind,"value":value,"label":r.label})

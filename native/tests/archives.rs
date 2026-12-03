@@ -46,7 +46,7 @@ fn read(var: &str, magic: &[&[u8]]) -> (BTreeSet<String>, Vec<(String, Vec<u8>)>
 
 fn laid_out(paths: &BTreeSet<String>, top: &str) {
     assert!(paths.iter().all(|p| p.starts_with(&format!("{top}/"))), "everything is in {top}/");
-    for file in ["flightsim-native", "README.txt", "site/_main/native/site_tars.txt", "site/_main/gallery/scenes.json", "site/_main/web/terrain_world.tar"] {
+    for file in ["flightsim-native", "README.txt", "site/_main/native/site_tars.txt", "site/_main/gallery/scenes.json", "site/_main/gallery/deck.json", "site/_main/web/terrain_world.tar"] {
         assert!(paths.contains(&format!("{top}/{file}")), "{file} is missing");
     }
 }

@@ -439,9 +439,26 @@ fn vs(in: VsIn) -> VsOut {
     // Gone with its road, by the size of a pixel on the ground as the
     // roads measure it: the square root of its footprint's area.
     let level = abs(dot(sight, landmark_up(middle)));
-    let cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+    var cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#if BATCH
+    if (in.material & 255u) == BUILDING_WALL {
+        // Level 12 omits blocks up to 9.6 m tall. It can replace its
+        // children at 9.6 / SHARP = 6.4 m per pixel. Fade low roofs
+        // across the approach so a whole neighbourhood cannot pop away
+        // at that tile switch. The existing coverage mask reveals terrain.
+        let thickness = bridge_parts[tag].fade.x / 8.0;
+        let low = 1.0 - smoothstep(HOUSE_THICKNESS, 9.6, thickness);
+        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
+    }
+#endif
     position += moved;
 
+#if PLACED
+    let crown_material = in.material & 255u;
+    if crown_material >= 84u && crown_material <= 87u {
+        cover *= smoothstep(1.0, 2.0, 2.0 * p.scale.x / max(pixel, 1e-6));
+    }
+#endif
     var clip = frame.view_proj * vec4f(position, 1.0);
     // A widened part reaches below itself by what it was widened by,
     // which near the ground is into the ground, and the ground would
