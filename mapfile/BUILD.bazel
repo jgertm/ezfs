@@ -3,7 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 # Passes over an OpenStreetMap file, for the tools that read one.
 rust_library(
     name = "mapfile",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = ["src/lib.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -17,4 +17,13 @@ rust_test(
     size = "small",
     crate = ":mapfile",
     edition = "2024",
+)
+
+rust_library(
+    name = "areas",
+    crate_name = "map_areas",
+    srcs = ["src/areas.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":mapfile", "@crates//:osmpbf"],
 )

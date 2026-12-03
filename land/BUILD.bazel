@@ -40,6 +40,7 @@ rust_binary(
         ":land",
         "//laps",
         "//mapfile",
+        "//mapfile:areas",
         "//terrain:format",
         "//tiler:indexing",
         "@crates//:clap",

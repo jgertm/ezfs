@@ -45,3 +45,24 @@ vegetation = rule(
         "_tool": attr.label(default = "//landmark/vegetation", executable = True, cfg = "exec"),
     },
 )
+
+def _regional_impl(ctx):
+    meshes = ctx.actions.declare_directory(ctx.label.name)
+    entries = ctx.actions.declare_file(ctx.label.name + ".entries.json")
+    ownership = ctx.actions.declare_file(ctx.label.name + ".ownership.json")
+    ctx.actions.write(ownership, '{"osm_ways":[],"osm_relations":[]}\n')
+    args = ctx.actions.args()
+    args.add("regional")
+    args.add("--map", ctx.file.map)
+    args.add("--out", meshes.path)
+    args.add("--path", meshes.short_path)
+    args.add("--entry", entries)
+    args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map] + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees")
+    return [DefaultInfo(files = depset([entries, meshes])), LandmarkInfo(entry = entries, meshes = [meshes], ownership = ownership)]
+
+regional_vegetation = rule(implementation = _regional_impl, attrs = {
+    "map": attr.label(default = "@openstreetmap//:norcal", allow_single_file = True),
+    "terrain": attr.label(default = "//assets/terrain:bay_area"),
+    "_tool": attr.label(default = "//landmark/vegetation", executable = True, cfg = "exec"),
+})

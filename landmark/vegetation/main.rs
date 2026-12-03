@@ -126,8 +126,7 @@ fn distant_canopy(trees: &[Crown], plan: Plan, origin: DVec3) -> Vec<Crown> {
     patches
 }
 
-fn main() -> Result<(), String> {
-    let args = Args::parse();
+fn corridor(args: Args) -> Result<(), String> {
     let ground = Ground::new(&args.terrain, 13)?;
     let plan = Plan::at(geodesy::Geodetic::from_degrees(37.78, -122.4715, 0.));
     let origin = plan.on_ellipsoid(DVec2::ZERO, 0.);
@@ -342,10 +341,23 @@ fn main() -> Result<(), String> {
     if trees.is_empty() {
         return Err(format!("empty inventory band {}", args.band));
     }
+    let attribution = vec![
+        "San Francisco Public Works Street Tree Inventory (DataSF)".into(),
+        "San Francisco Planning, Urban Tree Canopy; GOGA Fine Scale Vegetation (2018), NPS and partners".into(),
+        map.attribution,
+    ];
+    let entry = write_levels(&trees, plan, origin, args.band, args.name, attribution, &args.out, &args.path)?;
+    let far = entry.levels[2].triangles / 6;
+    fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
+    fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far}).to_string()).map_err(|e| e.to_string())
+}
+
+fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: String,
+    attribution: Vec<String>, out: &[PathBuf], paths: &[String]) -> Result<Entry, String> {
     let far = distant_canopy(&trees, plan, origin);
     let results = laps::parallel::map(&[0.4, 1.5, 5.], |level, &tolerance| -> Result<_, String> {
-        let population = if level == 2 { &far } else { &trees };
-        let foliage = match args.band {
+        let population = if level == 2 { far.as_slice() } else { trees };
+        let foliage = match band {
             10 | 14 => 85, // palm and live oak: olive
             11 | 13 => 86, // conifers: deep green
             12 => 87,      // eucalyptus: silvery blue-green
@@ -372,7 +384,7 @@ fn main() -> Result<(), String> {
             shape: vec![],
             sky: vec![],
         };
-        let widest = match args.band {
+        let widest = match band {
             11 => 0.12,
             10 | 13 => 0.55,
             _ => 0.35,
@@ -381,14 +393,14 @@ fn main() -> Result<(), String> {
         if level < 2 {
             // Redwoods taper high into a spire while cypress and oak spread
             // at the shoulders. Offset the shoulder to break radial symmetry.
-            let shoulder = match args.band {
+            let shoulder = match band {
                 11 => 0.38,
                 13 | 14 => 0.94,
                 10 => 0.60,
                 _ => 0.78,
             };
             let mut upper = ring(base + (1. - base) * 0.76, shoulder);
-            upper.anchor.x = match args.band {
+            upper.anchor.x = match band {
                 11 => 0.02,
                 12 | 13 => 0.30,
                 _ => 0.13,
@@ -431,7 +443,7 @@ fn main() -> Result<(), String> {
             .collect();
         let placed = PlacedLevel { model, placements };
         let bytes = placed.encode()?;
-        fs::write(&args.out[level], &bytes).map_err(|e| e.to_string())?;
+        fs::write(&out[level], &bytes).map_err(|e| e.to_string())?;
         let mesh = placed.model.mesh();
         let (mut lo, mut hi) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
         for instance in &placed.placements {
@@ -444,7 +456,7 @@ fn main() -> Result<(), String> {
         Ok((
             Level {
                 tolerance,
-                path: args.path[level].clone(),
+                path: paths[level].clone(),
                 bytes: bytes.len() as u64,
                 inflated: (placed.model.inflated_size() + 4 + 40 * population.len()) as u64,
                 digest: index::digest(&bytes),
@@ -469,12 +481,8 @@ fn main() -> Result<(), String> {
     let centre = plan.position((lo + hi) * 0.5);
     let tile = index::owner(centre, half.length());
     let entry = Entry {
-        name: args.name,
-        attribution: vec![
-            "San Francisco Public Works Street Tree Inventory (DataSF)".into(),
-            "San Francisco Planning, Urban Tree Canopy; GOGA Fine Scale Vegetation (2018), NPS and partners".into(),
-            map.attribution,
-        ],
+        name,
+        attribution,
         centre: centre.to_array(),
         half: [
             plan.east() * half.x,
@@ -488,6 +496,10 @@ fn main() -> Result<(), String> {
         levels: results.iter().map(|v| v.0.clone()).collect(),
         lights: None,
     };
-    fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
-    fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far.len()}).to_string()).map_err(|e| e.to_string())
+    Ok(entry)
+}
+
+mod regional;
+fn main() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("regional") { regional::run() } else { corridor(Args::parse()) }
 }

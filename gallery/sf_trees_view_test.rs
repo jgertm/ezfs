@@ -1,4 +1,4 @@
-//! Capture the same corridor crowns from above and across the horizon at dusk.
+//! Capture the surveyed corridor and verify regional woodland rendering in the East Bay.
 use std::{env, fs, path::Path};
 #[test]
 fn crowns_from_above_and_below() {
@@ -24,4 +24,9 @@ fn crowns_from_above_and_below() {
         assert!(shot.counts.triangles() > 0);
         fs::write(Path::new(&out).join(format!("{name}.png")), shot.png).unwrap();
     }
+    let east_bay = "?paused&bare&hide-aircraft&lat=37.831&lon=-122.183&date=2026-09-18&time=22:00&heading=20&camera=cockpit&still&pixels=640x400&agl=125&pitch=-32";
+    let trees = gallery::draw_next(&mut chrome, &server, east_bay).unwrap();
+    let cleared = gallery::draw(&mut chrome, &server, &format!("{east_bay}&vegetation=none")).unwrap();
+    assert!(trees.counts.triangles() > cleared.counts.triangles());
+    fs::write(Path::new(&out).join("east-bay.png"), trees.png).unwrap();
 }

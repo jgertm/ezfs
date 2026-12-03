@@ -789,6 +789,10 @@ fn run(command: Command) -> Result<(), String> {
             let raw: Vec<serde_json::Value> = entries.iter().map(|path|
                 serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))
             ).collect::<Result<_, String>>()?;
+            let raw: Vec<_> = raw.into_iter().flat_map(|value| match value {
+                serde_json::Value::Array(entries) => entries,
+                entry => vec![entry],
+            }).collect();
             let landmarks = raw.iter().map(|value| serde_json::from_value::<Entry>(value.clone()).map_err(|e| e.to_string()))
                 .collect::<Result<Vec<_>, _>>()?;
             if lights.len() != lights_path.len() {

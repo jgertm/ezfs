@@ -52,15 +52,13 @@ pub struct Landmarks {
 
 pub type Shared = Rc<RefCell<Landmarks>>;
 
-fn is_vegetation(entry: &index::Entry) -> bool {
-    entry.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/sf_street_trees_"))
-}
+use index::Entry;
 
 pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
     let index = if vegetation { index } else {
-        Index::new(index.landmarks.into_iter().filter(|entry| !is_vegetation(entry)).collect(), index.lights)
+        Index::new(index.landmarks.into_iter().filter(|entry| !Entry::is_vegetation(entry)).collect(), index.lights)
     };
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
@@ -235,7 +233,7 @@ impl Landmarks {
             };
             let mut levels: Vec<Level> = casters
                 .iter()
-                .filter(|&&(n, _)| k < 3 || !is_vegetation(&self.index.landmarks[n]))
+                .filter(|&&(n, _)| k < 3 || !Entry::is_vegetation(&self.index.landmarks[n]))
                 .filter(|&&(n, _)| self.index.shadow_max_texel.get(&self.index.landmarks[n].levels[0].path).is_none_or(|&limit| texel <= limit))
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
@@ -437,7 +435,7 @@ impl Landmarks {
         let mut budget = 256 * 1024usize;
         let mut deferred = Vec::new();
         for (level, mesh, pavement) in self.arrived.drain(..) {
-            if is_vegetation(&self.index.landmarks[level.0]) {
+            if Entry::is_vegetation(&self.index.landmarks[level.0]) {
                 let bytes = mesh.placements.len() * size_of::<render::landmark::Placement>()
                     + mesh.vertices.len() * size_of::<render::landmark::Vertex>()
                     + mesh.indices.len() * size_of::<u32>();
@@ -628,12 +626,12 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
 pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
     let mut slots = {
         let l = landmarks.borrow();
-        2usize.saturating_sub(l.in_flight.iter().filter(|&&(n, _)| is_vegetation(&l.index.landmarks[n])).count())
+        2usize.saturating_sub(l.in_flight.iter().filter(|&&(n, _)| Entry::is_vegetation(&l.index.landmarks[n])).count())
     };
     for level in wanted {
         {
             let mut l = landmarks.borrow_mut();
-            let tree_batch = is_vegetation(&l.index.landmarks[level.0]);
+            let tree_batch = Entry::is_vegetation(&l.index.landmarks[level.0]);
             if (tree_batch && slots == 0) || l.held.contains_key(&level) || !l.in_flight.insert(level) {
                 continue;
             }
@@ -643,7 +641,7 @@ pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
         crate::platform::spawn(async move {
             let result = fetch(&landmarks, level).await;
             let mut l = landmarks.borrow_mut();
-            if result.is_err() || !is_vegetation(&l.index.landmarks[level.0]) {
+            if result.is_err() || !Entry::is_vegetation(&l.index.landmarks[level.0]) {
                 l.in_flight.remove(&level);
             }
             if result.is_err() {

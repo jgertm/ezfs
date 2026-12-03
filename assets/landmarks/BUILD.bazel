@@ -1,4 +1,4 @@
-load(":vegetation.bzl", "vegetation")
+load(":vegetation.bzl", "vegetation", "regional_vegetation")
 load(":cemeteries.bzl", "cemetery")
 
 load(":costco.bzl", "COSTCO_IDS", "costco_warehouses")
@@ -157,6 +157,8 @@ filegroup(
     output_group = "entry",
 )
 
+regional_vegetation(name = "regional_trees")
+
 SF_TREE_BANDS = ["sf_street_trees_%d" % i for i in range(15)]
 
 [vegetation(name = name, band = i, title = "SF street trees %d" % i) for i, name in enumerate(SF_TREE_BANDS)]
@@ -173,7 +175,7 @@ py_test(
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
+    landmarks = [":regional_trees"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
@@ -1509,4 +1511,11 @@ rust_test(
     data = [":landmarks", ":oakland_temple.survey.json", ":ownership"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:glam", "@crates//:serde_json"],
+)
+
+py_test(
+    name = "regional_trees_test",
+    srcs = ["regional_trees_test.py"],
+    data = [":regional_trees"],
+    size = "small",
 )

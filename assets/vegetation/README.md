@@ -56,3 +56,9 @@ On 2026-12-02 the dedicated GeForce RTX 3060 worker timed 120 settled frames per
 | Longest frame interval | 17.10 | 18.40 |
 
 The median GPU cost was 1.11 ms in this view. This is one stationary PC-21 view on desktop hardware. Streaming bursts during a moving pass and physical Deck frame times still need measurement.
+
+## Regional coverage
+
+Outside the surveyed San Francisco corridor, the regional build uses the pinned Northern California OpenStreetMap extract. Individual `natural=tree` nodes retain mapped coordinates and use species or genus where available. Wood and forest polygons supply sparse, representative crowns on a deterministic jittered grid. Polygon holes stay open. A park boundary alone supplies no evidence of canopy. Heights and forest trunk locations are estimates. Coverage varies with mapping density.
+
+Trees are clipped to regional terrain and its water mask. Cells are 1/32 degree on a side, with local coordinates, separate model families, three detail levels, and at most 4,096 instances per batch. The original corridor keeps precedence. The same vegetation toggle and upload throttling apply to both populations.
