@@ -64,7 +64,7 @@ impl Program {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let mut attributes = Window::default_attributes().with_title("flightsim");
+        let mut attributes = Window::default_attributes().with_title("FLIGHTSIM");
         // A size asked for is a window of that size, in pixels; with
         // none, the whole screen unless a window is asked for.
         match (self.cli.size, self.cli.windowed) {
@@ -137,8 +137,8 @@ impl ApplicationHandler for Program {
                         if self.titled.elapsed() > Duration::from_secs(1) {
                             self.titled = Instant::now();
                             let fps = sim.text("fps").unwrap_or_default();
-                            let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} ms")).unwrap_or_default();
-                            window.set_title(&format!("flightsim: {fps} fps{gpu}"));
+                            let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
+                            window.set_title(&format!("FLIGHTSIM: {fps} FPS{gpu}"));
                         }
                         window.request_redraw();
                     }

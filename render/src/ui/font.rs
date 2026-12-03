@@ -9,11 +9,15 @@ pub enum Font {
     Display,
 }
 
+pub(super) fn display_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    text.chars().flat_map(char::to_uppercase)
+}
+
 impl Font {
     fn strokes(self, c: char) -> &'static str {
         // Printed numerals have curved bowls, a footed one and an open four.
         // The LCD uses wider cells, square bowls and chamfered corners.
-        match (self, c.to_ascii_uppercase()) {
+        match (self, c) {
             (Self::Dial, '0') => "20405162665748281706021220",
             (Self::Dial, '1') => "123038 1858",
             (Self::Dial, '2') => "02112040516263540868",
@@ -80,7 +84,7 @@ impl Font {
     }
 
     pub fn width(self, text: &str, height: f32) -> f32 {
-        let count = text.chars().count();
+        let count = display_chars(text).count();
         if count == 0 { return 0.; }
         match self.stroke_metrics() {
             Some((width, advance, _)) => height * (advance * (count - 1) as f32 + width),
@@ -101,7 +105,7 @@ impl Font {
         let Some((width, advance, weight)) = self.stroke_metrics() else {
             return frame.bitmap_text(left, y, height, text, color);
         };
-        for c in text.chars() {
+        for c in display_chars(text) {
             for path in self.strokes(c).split_ascii_whitespace() {
                 let mut points = path.as_bytes().chunks_exact(2).map(|p| {
                     [
