@@ -3548,16 +3548,19 @@ goes where the terrain lets the sea's air go. The page's `clouds=` and
   its edge and rounded over its middle, the strongest hundredth reaching
   the layer's top. Worley billows push its top and its sides out and in,
   more on a higher crown and not at all at its base; a finer Worley
-  detail erodes its edges in the renderer. A sheet, stratocumulus,
-  stratus or cirrus, fills its column from base to top, lumped by the
-  billows, and a sheet that covers the sky is full everywhere. All of it
-  is carried by the wind: the noise at a place is the noise at where
-  the wind has carried it from since 2024. The columns change as they go
-  in the two epochs of Randomness, below, mixed about the noise's mean:
-  a cloud lives about 20 minutes, a pattern of cover an hour. Seen from
-  straight above, a layer covers what its oktas say to within a tenth of
-  the sky, at an epoch and between two; seen at 30 degrees, scattered
-  and broken cumulus cover more, their sides showing, and leave gaps;
+  detail erodes its edges in the renderer. Stratocumulus and stratus
+  fill their columns from base to top, lumped by the billows. Cirrus
+  below overcast averages the shape noise along the local horizontal
+  wind (east in calm air), trailing the thinner lower parts downwind
+  and slightly across it. The strength threshold leaves gaps between
+  the strands, and their ice tapers towards the edges. Overcast sheets
+  are continuous. The wind carries the noise from each epoch's start.
+  The two epochs of the column noise are mixed about their mean as
+  described in Randomness below. A cloud lives about 20 minutes, a
+  pattern of cover an hour. Seen from straight above, a water-cloud
+  layer covers what its oktas say to within a tenth of the sky, at an
+  epoch and between two. Seen at 30 degrees, scattered and broken
+  cumulus cover more, their sides showing, and leave gaps;
   cumulus bases are within 40 m of the layer's base; and their tops
   spread over its depth (`field::tests`).
 - **Water and light.** Cloud is grey, and takes out σ = 3 W / (2 ρ_w r_e)
