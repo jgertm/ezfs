@@ -76,6 +76,17 @@ def make_mesh(part, pivot, unit_scale, materials, smooth_angle):
             faces.append(face)
         # Each piece is a closed shape, so its outside is well defined.
         bmesh.ops.recalc_face_normals(bm, faces=faces)
+        # Recalculation makes neighbours consistent, but can choose the
+        # inward orientation on a sharply tapered solid (the PC-21 tips).
+        # Measure this piece alone: disconnected pieces must not cancel
+        # one another's signed volumes.
+        solid = bmesh.new()
+        copied = {v: solid.verts.new(v.co) for v in verts}
+        for face in faces:
+            solid.faces.new([copied[v] for v in face.verts])
+        if solid.calc_volume(signed=True) < 0.0:
+            bmesh.ops.reverse_faces(bm, faces=faces)
+        solid.free()
     bm.to_mesh(mesh)
     bm.free()
     for name in slots:
