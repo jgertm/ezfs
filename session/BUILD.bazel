@@ -55,6 +55,8 @@ rust_test(
     srcs = ["tests/carry.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/f5n:flight",
         "//assets/airports:kpao_runways",
     ],
     edition = "2024",

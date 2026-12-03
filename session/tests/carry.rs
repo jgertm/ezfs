@@ -3,17 +3,19 @@
 //! height and in its attitude, whatever that attitude is, and the same
 //! every time.
 
+use glam::DVec3;
 use input::{Inputs, Keys, Tracking};
 use session::airport::{Airport, Site};
-use session::flight::{Flight, tick};
-use sim::geodesy::{Geodetic, from_ecef};
+use session::flight::{Camera, Flight, apply, tick};
+use session::observer::{Observer, Shot};
+use sim::geodesy::{Geodetic, from_ecef, local};
 use sim::{Aircraft, Controls, Earth, State, telemetry};
 
 const EARTH: &Earth = &Earth::SMOOTH;
 
-fn aircraft() -> Aircraft {
-    let path = "assets/aircraft/c172sp/flight.json";
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+fn aircraft(id: &str) -> Aircraft {
+    let path = format!("assets/aircraft/{id}/flight.json");
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -49,7 +51,7 @@ fn airborne(ac: &Aircraft, pitch: f64) -> Flight {
 
 #[test]
 fn a_carried_flight_goes_straight_on_at_its_height_and_attitude() {
-    let ac = aircraft();
+    let ac = aircraft("c172sp");
     for pitch in [0.0, 6.0, -90.0] {
         let start = airborne(&ac, pitch);
         let end = carried(&ac, start, 180);
@@ -72,7 +74,7 @@ fn a_carried_flight_goes_straight_on_at_its_height_and_attitude() {
 
 #[test]
 fn frame_n_is_the_same_however_it_is_reached() {
-    let ac = aircraft();
+    let ac = aircraft("c172sp");
     let start = airborne(&ac, 0.0);
     let (once, again) = (carried(&ac, start, 90), carried(&ac, start, 90));
     assert_eq!((once.state.pos, once.state.att, once.utc, once.state.propeller_angle), (again.state.pos, again.state.att, again.utc, again.state.propeller_angle));
@@ -83,7 +85,7 @@ fn frame_n_is_the_same_however_it_is_reached() {
 
 #[test]
 fn a_carried_flight_on_the_ground_rolls_on_its_wheels() {
-    let ac = aircraft();
+    let ac = aircraft("c172sp");
     let site = runway_31();
     let parked = Flight::on_runway(&ac, EARTH, &site);
     let rolling = State::at(from_ecef(parked.state.pos), site.heading, 20.0).vel;
@@ -97,30 +99,65 @@ fn a_carried_flight_on_the_ground_rolls_on_its_wheels() {
 }
 
 #[test]
-fn observer_holds_ground_eye_through_a_repeatable_flyover_and_pause() {
-    use session::flight::{Camera, apply};
-    let ac = aircraft();
-    let site = runway_31();
-    let mut flight = Flight { camera: Camera::Observer, ..airborne(&ac, 0.0) };
-    flight = carried(&ac, flight, 1);
-    let first = flight.observer.unwrap();
-    let eye = glam::DVec3::from_array(first.eye);
-    let ground = from_ecef(eye);
-    assert!((ground.height - (EARTH.ground)(ground.lat, ground.lon) - 1.7).abs() < 1e-6);
-    let along = glam::DVec3::from_array(first.along);
-    assert!((flight.state.pos - eye).dot(along) < 0.0);
-    let mut cuts = 0;
-    for _ in 0..1200 {
-        let old = flight;
+fn observer_cycles_ground_shots_and_holds_each_lens_through_recession() {
+    let cases = [("c172sp", 50.0), ("pc21", 105.0), ("f5n", 185.0)];
+    let mut previous_leads = [0.0; 6];
+    for (aircraft_id, speed) in cases {
+        let ac = aircraft(aircraft_id);
+        let mut flight = Flight {
+            state: State::at(Geodetic::from_degrees(37.5, -122.1, 130.0), 0.0, speed),
+            camera: Camera::Observer,
+            ..airborne(&ac, 0.0)
+        };
         flight = carried(&ac, flight, 1);
-        let held = flight.observer.unwrap();
-        if held.eye != old.observer.unwrap().eye {
-            assert!((old.state.pos - glam::DVec3::from_array(old.observer.unwrap().eye)).dot(along) > 0.0);
-            assert!(old.state.time - old.observer.unwrap().since >= 6.0);
-            cuts += 1;
+        let mut crossing_lens = 0.0;
+        for (index, kind) in [Shot::Crossing, Shot::Broadside, Shot::Approach].into_iter().cycle().take(6).enumerate() {
+            let shot = flight.observer.unwrap();
+            assert_eq!(shot.shot, kind);
+            let start = flight.state;
+            let (eye, _, lens) = shot.view(EARTH, start.pos);
+            match kind {
+                Shot::Crossing => crossing_lens = lens,
+                Shot::Broadside => assert!(lens > crossing_lens),
+                Shot::Approach => assert!(lens < crossing_lens),
+            }
+            let ground = from_ecef(eye);
+            assert!((ground.height - 1.7).abs() < 1e-6);
+            let offset = local(start.pos).frame.conjugate() * (eye - start.pos);
+            assert!(offset.x > previous_leads[index], "{aircraft_id} {kind:?}: lead {offset}");
+            previous_leads[index] = offset.x;
+            assert_eq!(offset.y.is_sign_positive(), index % 2 == 0, "{kind:?}: {offset}");
+            let mut nearest = (f64::INFINITY, start.time);
+            let before_cut = loop {
+                let target = flight.state.pos;
+                let (where_from, aim, fov) = flight.observer.unwrap().view(EARTH, target);
+                assert_eq!((where_from, fov), (eye, lens));
+                let ray = aim.conjugate() * (target - eye).normalize();
+                assert!(ray.dot(DVec3::NEG_Z) >= (f64::from(fov) * 0.36).cos(), "{aircraft_id} {kind:?}: lost target");
+                let distance = eye.distance(target);
+                if distance < nearest.0 {
+                    nearest = (distance, flight.state.time);
+                }
+                let before = flight;
+                flight = carried(&ac, flight, 1);
+                assert!(flight.state.time - start.time < 12.0, "{kind:?}: no straight-flight cut");
+                if flight.observer.unwrap().shot != kind {
+                    break before;
+                }
+            };
+            let after_pass = before_cut.state.time - nearest.1;
+            assert!(after_pass > 1.55, "{kind:?}: cut {after_pass:.2}s after closest approach");
+            assert!(eye.distance(before_cut.state.pos) > nearest.0 + 10.0, "{kind:?}: aircraft had not receded");
+            println!("{aircraft_id} {kind:?}: lead {:.0} m, side {:+.0} m, lens {:.1}°, cut at {:.2} s ({after_pass:.2} s past closest)", offset.x, offset.y, lens.to_degrees(), flight.state.time - start.time);
         }
     }
-    assert!(cuts >= 3, "flyover did not cut: {cuts}");
+}
+
+#[test]
+fn observer_pauses_and_resets_with_the_existing_camera_controls() {
+    let ac = aircraft("c172sp");
+    let site = runway_31();
+    let flight = carried(&ac, Flight { camera: Camera::Observer, ..airborne(&ac, 0.0) }, 480);
     let paused = Flight { paused: true, ..flight };
     let frozen = carried(&ac, paused, 120);
     assert_eq!(frozen.observer.unwrap().eye, paused.observer.unwrap().eye);
@@ -141,20 +178,61 @@ fn observer_holds_ground_eye_through_a_repeatable_flyover_and_pause() {
 
 #[test]
 fn observer_uses_ground_track_instead_of_the_nose_and_keeps_overhead_clear() {
-    use session::flight::{Camera, Observer};
-    let ac = aircraft();
+    let ac = aircraft("c172sp");
     let mut flight = Flight { camera: Camera::Observer, ..airborne(&ac, -90.0) };
     let local = sim::geodesy::local(flight.state.pos);
     // Fly east with an unrelated heading and a vertical nose.
     flight.state.vel = local.frame * glam::DVec3::new(0.0, 60.0, 0.0);
-    let shot = Observer::advance(EARTH, &flight);
+    let shot = Observer::start(&ac, EARTH, &flight);
     let offset = local.frame.conjugate() * (glam::DVec3::from_array(shot.eye) - flight.state.pos);
     assert!(offset.y > 179.0 && offset.y < 181.0, "eye not ahead of velocity: {offset}");
     assert!(offset.x.abs() >= 29.0, "eye is on the overhead pole");
     for speed in [0.0, 0.1, 4.9] {
         flight.state.vel = local.frame * glam::DVec3::new(speed, 0.0, 0.0);
-        flight.observer = Some(Observer::advance(EARTH, &Flight { observer: None, ..flight }));
+        flight.observer = Some(Observer::start(&ac, EARTH, &flight));
         let held = carried(&ac, flight, 1200);
         assert_eq!(flight.observer.unwrap().eye, held.observer.unwrap().eye, "slow observer wandered at {speed}");
+    }
+}
+
+#[test]
+fn observer_stays_above_refined_terrain_at_the_same_site() {
+    let ac = aircraft("c172sp");
+    let flight = airborne(&ac, 0.0);
+    let shot = Observer::start(&ac, EARTH, &flight);
+    let ground = |lat: f64, lon: f64| 75.0 + 20.0 * (lat + lon).cos();
+    let earth = Earth { ground: &ground, ..Earth::SMOOTH };
+    let (eye, _, lens) = shot.view(EARTH, flight.state.pos);
+    let (raised_eye, _, raised_lens) = shot.view(&earth, flight.state.pos);
+    let (old, new) = (from_ecef(eye), from_ecef(raised_eye));
+    assert!((old.lat - new.lat).abs() < 1e-12 && (old.lon - new.lon).abs() < 1e-12);
+    assert!((new.height - ground(new.lat, new.lon) - 1.7).abs() < 1e-6);
+    assert_eq!(raised_lens, lens);
+}
+
+#[test]
+fn observer_cuts_on_turns_and_tracks_through_the_zenith() {
+    let ac = aircraft("c172sp");
+    for turn in [-60f64, -12.0, 12.0, 60.0] {
+        let start = Flight { camera: Camera::Observer, turn: turn.to_radians(), ..airborne(&ac, 0.0) };
+        let end = carried(&ac, start, 60 * 24);
+        assert_ne!(end.observer.unwrap().since, carried(&ac, start, 1).observer.unwrap().since, "turn of {turn}°/s pinned the shot");
+    }
+
+    let mut flight = Flight { camera: Camera::Observer, ..airborne(&ac, 0.0) };
+    let shot = Observer::start(&ac, EARTH, &flight);
+    let place = local(DVec3::from_array(shot.eye));
+    flight.observer = Some(shot);
+    flight.state = State::at(place.offset(DVec3::new(-180.0, 0.0, -80.0)), 0.0, 60.0);
+    let mut right = shot.view(EARTH, flight.state.pos).1 * DVec3::X;
+    for _ in 0..240 {
+        flight = carried(&ac, flight, 1);
+        let held = flight.observer.unwrap();
+        let (eye, aim, _) = held.view(EARTH, flight.state.pos);
+        assert_eq!(held.eye, shot.eye);
+        assert!((aim * DVec3::NEG_Z).dot((flight.state.pos - eye).normalize()) > 0.99999);
+        let next_right = aim * DVec3::X;
+        assert!(right.dot(next_right) > 0.995, "camera rolled abruptly crossing the zenith");
+        right = next_right;
     }
 }

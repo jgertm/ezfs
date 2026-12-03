@@ -138,7 +138,7 @@ const CHASE_ABOVE: f64 = 3.5 / 5.957;
 const CHASE_AIM: f64 = 0.5 / 5.957;
 
 /// Where the camera is and which way it faces, in ECEF.
-fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32) {
+fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32) {
     let state = &flight.state;
     let aircraft = &visual.model.aircraft;
     let model_axes = state.att * model_to_body();
@@ -150,15 +150,8 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
             70f32.to_radians(),
         ),
         Camera::Observer => {
-            let held = flight.observer.unwrap_or_else(|| session::flight::Observer::advance(earth, flight));
-            let eye = DVec3::from_array(held.eye);
-            let local = geodesy::local(eye);
-            let up = local.frame * DVec3::NEG_Z;
-            // The lateral stand-off avoids the look-at pole on a straight pass.
-            // Zoom to keep a distant aircraft readable without enlarging its model.
-            let distance = eye.distance(state.pos).max(1.0);
-            let fov = (visual.reach * 8.0 / distance).atan().clamp(3f64.to_radians(), 55f64.to_radians());
-            (eye, look_at(eye, state.pos, up), fov as f32)
+            let shot = flight.observer.unwrap_or_else(|| session::observer::Observer::start(ac, earth, flight));
+            shot.view(earth, state.pos)
         }
         Camera::Chase => {
             // Behind and above, level with the horizon, never underground.
@@ -288,7 +281,7 @@ pub fn blade_marks(visual: &Visual, view: &View, speed: f64, size: (u32, u32)) -
 }
 
 pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3, exposure: f64) -> View {
-    let (camera_pos, camera_rot, fov_y) = camera(visual, earth, flight);
+    let (camera_pos, camera_rot, fov_y) = camera(visual, ac, earth, flight);
     // The simulation's position is the centre of gravity; the model's
     // origin is wherever the model and the loading say that is from.
     let model_axes = flight.state.att * model_to_body();
