@@ -1,0 +1,22 @@
+Local sun-shadow prototype
+
+fc8c85c0 reports 3.353 ms of CU sun-shadow generation attribution.
+That omission experiment is a ceiling for savings, not a prototype timing.
+
+Both heightfield levels still run every frame. After each original midpoint,
+the remaining beam is bounded above by exp(-tau): positive step length and
+nonnegative layer and marine extinction make optical depth nondecreasing.
+At tau >= 18 the bound is 1.523e-8, below the half-minimum-subnormal
+threshold 2^-25 (2.980e-8) for round-to-nearest binary16. Thus the green
+channel already stores zero. Terrain horizon and ground channels still run.
+
+Changing sun, wind, camera motion and cuts: the bound uses only midpoints
+from the current texel and frame. No retained state, map builds, dirty
+regions, or cut-time refill. The full table write and terrain march remain.
+Cost is up to six additional comparisons per ray. An opaque first sample
+can save five weather/density evaluations; a transparent ray saves none.
+Actual savings depend on threshold crossings and neighboring GPU lanes.
+
+Static shader analysis only. No runtime comparison, motion replay, GPU
+timing or hardware validation. Qualification needs baseline/prototype table
+diffs under changing inputs and pass plus whole-frame timings on hardware.

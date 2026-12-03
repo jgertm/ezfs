@@ -40,6 +40,11 @@ fn clouds_to_sun(p: vec3f, z: f32, sin_e: f32) -> f32 {
     for (var k = 0u; k < CLOUD_SHADOW_STEPS; k++) {
         let q = p + sun * (a + (f32(k) + 0.5) * dt);
         tau += cloud_extinction_shape(q, cloud_height_of(q), cloud_weather(q), dt, 0.0, CLOUD_SHADOW) * dt;
+        // Extinction is nonnegative. At this depth even the remaining
+        // upper bound exp(-18) rounds to zero in the rgba16float table.
+        if tau >= 18.0 {
+            return 0.0;
+        }
     }
     return exp(-tau);
 }
