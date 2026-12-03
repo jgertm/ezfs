@@ -55,7 +55,7 @@ const CLOUD_STEPS = 128u;
 const CLOUD_CONE_STEPS = 4u;
 const CLOUD_LIGHT_STEPS = 5u;
 // Local sampling experiment. Enable for an A/B render of isolated SCT CI.
-const CIRRUS_SHORT_CONE = false;
+const CIRRUS_SHORT_CONE = true;
 // The cone's first step, m, each after it twice as long; the long
 // sample is LONG_LIGHT m on, and stands for LONG_LIGHT_SPAN m of cloud.
 const CLOUD_CONE_FIRST = 16.0;
