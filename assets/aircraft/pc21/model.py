@@ -77,6 +77,38 @@ def section_at(curves, fs):
     return tuple(curves[k](fs) for k in ("half_width", "z_mid", "top", "bottom", "exponent"))
 
 
+def skin_normals(curves, fs, ring, bounds):
+    """Normals of the measured loft, independent of how paint and glass split the rings."""
+    hw, zm, top, bottom, n = section_at(curves, fs)
+    a, b = max(bounds[0], fs - 1.0), min(bounds[1], fs + 1.0)
+    before, after = section_at(curves, a), section_at(curves, b)
+    normals = []
+    for _, y, z in ring:
+        # The cross-section normal is the gradient of the superellipse.
+        # Sample its longitudinal tangent at the same angle on both sections.
+        height = top - zm if z >= zm else zm - bottom
+        ny = math.copysign((abs(y) / hw) ** (n - 1) / hw, y)
+        nz = math.copysign((abs(z - zm) / height) ** (n - 1) / height, z - zm)
+        theta = g.theta_at_height(zm, top, bottom, n, z)
+        ya, za = g.superellipse_point(*before, theta)
+        yb, zb = g.superellipse_point(*after, theta)
+        nx = -(abs(ny) * (yb - ya) + nz * (zb - za)) / (b - a)
+        normals.append(g.unit((nx, ny, nz)))
+    return normals
+
+
+def skin_loft(curves, rings, bounds, closure_edges=()):
+    """Give the exterior the loft's normals and keep automatic smoothing on closures."""
+    mesh = g.loft(rings)
+    normals = [normal for ring in rings for normal in skin_normals(curves, ring[0][0], ring, bounds)]
+    per_ring = len(rings[0])
+    mesh["corner_normals"] = [
+        None if i % per_ring in closure_edges else [normals[j] for j in face]
+        for i, face in enumerate(mesh["faces"][:-2])
+    ] + [None, None]
+    return mesh
+
+
 def side_points(curves, fs, z0, z1, count):
     """`count + 1` points up the right side of the section at `fs`, from height `z0` to `z1`.
 
@@ -115,7 +147,7 @@ def ring_from_right(right, across=0):
 
 # Bands up one side of the fuselage, keel to crown: belly, accent stripe,
 # side, and above the sill line (windscreen or canopy where there is one).
-BANDS = [7, 2, 7, 8]
+BANDS = [7, 2, 7, 10]
 
 
 def band_heights(airframe, curves, fs, upper):
@@ -145,9 +177,12 @@ def upper_band(airframe, curves, fs):
     """Where the top band starts: the sill under glass, otherwise high on the side."""
     canopy = airframe["fuselage"]["canopy"]
     hw, zm, top, bottom, n = section_at(curves, fs)
-    if canopy["windscreen"][0] <= fs <= canopy["canopy"][1]:
-        return min(g.polyline(canopy["sill"], fs), top - 0.03 * (top - bottom))
-    return zm + 0.6 * (top - zm)
+    start, end = canopy["windscreen"][0], canopy["canopy"][1]
+    sill = g.polyline(canopy["sill"], min(max(fs, start), end))
+    # Outside the glazing, ease the sampling row back to the shoulder.
+    # Its height there only controls tessellation; it carries no paint edge.
+    t = min(1.0, max(start - fs, fs - end, 0.0) / 450.0)
+    return g.lerp(min(sill, top - 0.03 * (top - bottom)), zm + 0.6 * (top - zm), t * t * (3 - 2 * t))
 
 
 def body_materials(airframe, stations, bands, glazed):
@@ -168,12 +203,12 @@ def body_materials(airframe, stations, bands, glazed):
     return out + ["paint_base", "paint_base"]
 
 
-def fuselage_stations(airframe, first, last):
+def fuselage_stations(airframe, first, last, step=120.0):
     fus = airframe["fuselage"]
     canopy = fus["canopy"]
     marks = sorted({s[0] for s in fus["profile"]["sections"]} | set(canopy["windscreen"])
                    | set(canopy["canopy"]) | set(fus["stripe"]["fs"]))
-    return g.subdivide([fs for fs in marks if first <= fs <= last], 120.0)
+    return g.subdivide([fs for fs in marks if first <= fs <= last], step)
 
 
 def fuselage(airframe):
@@ -184,12 +219,12 @@ def fuselage(airframe):
     curves = fuselage_curves(airframe)
     first, last = profile["sections"][0][0], profile["sections"][-1][0]
     c0, c1 = canopy["canopy"]
-    stations = lambda a, b: fuselage_stations(airframe, a, b)
     in_windscreen = lambda fs: canopy["windscreen"][0] <= fs <= canopy["windscreen"][1]
 
     def full(a, b):
-        sts = stations(a, b)
-        mesh = g.loft([body_ring(airframe, curves, fs, upper_band(airframe, curves, fs)) for fs in sts])
+        sts = fuselage_stations(airframe, a, b, step=60.0)
+        rings = [body_ring(airframe, curves, fs, upper_band(airframe, curves, fs)) for fs in sts]
+        mesh = skin_loft(curves, rings, (first, last))
         return with_faces(mesh, body_materials(airframe, sts, BANDS, in_windscreen))
 
     # Under the canopy: the three lower bands, then a flat deck across at the sill.
@@ -205,16 +240,18 @@ def fuselage(airframe):
         right += side_points(curves, fs, hi, sill, 1)[-1:]
         return ring_from_right(right, across=deck)
 
-    sts = stations(c0, c1)
-    cockpit = g.loft([cockpit_ring(fs) for fs in sts])
-    per_ring = len(cockpit_ring(c0))
+    sts = fuselage_stations(airframe, c0, c1)
+    rings = [cockpit_ring(fs) for fs in sts]
+    per_ring = len(rings[0])
     side = sum(lower)
+    deck_edges = range(side, side + deck + 1)
+    cockpit = skin_loft(curves, rings, (first, last), deck_edges)
     cockpit_faces = []
     for a, b in zip(sts, sts[1:]):
         mid = (a + b) / 2
         for i in range(per_ring):
             # Right side keel to sill, the deck, then the left side sill to keel.
-            if side <= i <= side + deck:
+            if i in deck_edges:
                 cockpit_faces.append("cockpit_dark")
                 continue
             band, _ = g.band_of_face(i if i < side else per_ring - 1 - i, lower)
@@ -264,7 +301,7 @@ def canopy_part(airframe):
     c0, c1 = canopy["canopy"]
     sts = fuselage_stations(airframe, c0, c1)
     across = 6
-    around = 10
+    around = BANDS[-1]
 
     def sill_at(fs):
         return band_heights(airframe, curves, fs, upper_band(airframe, curves, fs))[-1]
@@ -273,15 +310,18 @@ def canopy_part(airframe):
         sill = sill_at(fs)
         return ring_from_right(side_points(curves, fs, sill, None, around), across=across)
 
-    mesh = g.loft([ring(fs) for fs in sts])
-    per_ring = len(ring(c0))
+    rings = [ring(fs) for fs in sts]
+    per_ring = len(rings[0])
+    base_edges = range(2 * around, per_ring)
+    sections = fus["profile"]["sections"]
+    mesh = skin_loft(curves, rings, (sections[0][0], sections[-1][0]), base_edges)
     arch = canopy["frame_fs"]
     faces = []
     for a, b in zip(sts, sts[1:]):
         mid = (a + b) / 2
         framed = arch[0] - 60.0 <= mid <= arch[1] + 60.0
         for i in range(per_ring):
-            if i >= 2 * around:
+            if i in base_edges:
                 faces.append("cockpit_dark")
             else:
                 faces.append("paint_frame" if framed else "glass")

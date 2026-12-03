@@ -59,6 +59,7 @@ def make_mesh(part, pivot, unit_scale, materials, smooth_angle):
     mesh = bpy.data.meshes.new(part["name"])
     slots = []
     bm = bmesh.new()
+    custom_normals = {}
     for piece in part["meshes"]:
         names = desc.face_materials(piece)
         for name in names:
@@ -87,11 +88,31 @@ def make_mesh(part, pivot, unit_scale, materials, smooth_angle):
         if solid.calc_volume(signed=True) < 0.0:
             bmesh.ops.reverse_faces(bm, faces=faces)
         solid.free()
+        for face, indices, normals in zip(faces, piece["faces"], piece.get("corner_normals", [])):
+            if normals is not None:
+                # Face orientation may have changed. Associate normals with
+                # vertices so the final winding does not change the mapping.
+                custom_normals[face] = {
+                    verts[index]: desc.to_blender_axes(normal) for index, normal in zip(indices, normals)
+                }
+    if custom_normals:
+        bm.faces.index_update()
+        bm.verts.index_update()
+        custom_normals = {
+            face.index: {vert.index: normal for vert, normal in corners.items()}
+            for face, corners in custom_normals.items()
+        }
     bm.to_mesh(mesh)
     bm.free()
     for name in slots:
         mesh.materials.append(materials[name])
     mesh.set_sharp_from_angle(angle=math.radians(smooth_angle))
+    if custom_normals:
+        normals = [(0.0, 0.0, 0.0)] * len(mesh.loops)
+        for face_index, corners in custom_normals.items():
+            for loop_index in mesh.polygons[face_index].loop_indices:
+                normals[loop_index] = corners[mesh.loops[loop_index].vertex_index]
+        mesh.normals_split_custom_set(normals)
     return mesh
 
 

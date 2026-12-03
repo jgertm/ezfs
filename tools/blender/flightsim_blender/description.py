@@ -11,6 +11,7 @@ A description is plain data:
                 "pivot": (fs, bl, wl),
                 "meshes": [{"material": name, "vertices": [...], "faces": [...]}],
                                       # or "face_materials": [name per face]
+                                      # optional "corner_normals": [vectors per face, or None to auto-smooth]
                 "articulation": None  # or the part's [parts.<name>] table from
                                       # the airframe file plus "axis": the
                                       # hinge or slide direction, station frame
@@ -23,6 +24,7 @@ Points are in the station frame: x aft (fuselage station), y right (butt
 line), z up (waterline), origin at the manufacturer's datum. The functions
 here turn that into the frames of Blender and of the glTF file. They are
 pure, so the model test can use them without Blender.
+Corner normals are unit vectors in the same station frame, in face vertex order.
 """
 
 import math
@@ -112,4 +114,12 @@ def validate(description):
             count = len(mesh["vertices"])
             if any(i < 0 or i >= count for face in mesh["faces"] for i in face):
                 raise ValueError("part {!r}: face index out of range".format(name))
+            if "corner_normals" in mesh:
+                normals = mesh["corner_normals"]
+                faces = mesh["faces"]
+                if len(normals) != len(faces) or any(
+                    corner is not None and len(corner) != len(face)
+                    for face, corner in zip(faces, normals)
+                ):
+                    raise ValueError("part {!r}: one normal per face corner is required".format(name))
     return description
