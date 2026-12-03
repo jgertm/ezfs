@@ -153,7 +153,6 @@ The gallery supplies the starting conditions. Physical timing runs fly live.
 The Deck campaign applies its own timing windows and right-stick input for
 pan rows. Stage gallery/deck.json alongside native/campaign/matrix.py for
 standalone runs, or pass --catalog SITE/gallery/deck.json to the selector.
-||||||| parent of 9d749565 (Prepare native landmark assets on bounded CPU workers)
 Native streaming profile
 ------------------------
 

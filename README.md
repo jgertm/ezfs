@@ -8249,6 +8249,23 @@ above the houses round it. A level's blocks are made from the level
 below's. Only levels 15 and 16, drawn within 1.1 km, cast shadows, into
 the three cascades the bridges cast into (to 900 m).
 
+Buildings replace a parent only once **all its children** are ready,
+including siblings outside the frustum (`scene::Refine::ReplaceAll`).
+Their readiness is independent of camera direction. Previously only
+visible children mattered: panning a missing sibling into view made the
+whole group revert to its parent, which can have no houses at coarse
+levels, even while the detailed children remained visible and on the GPU.
+Ready siblings are retained while waiting for the group.
+
+For a live visibility trace, add `trace-buildings` to the address. Each
+frame's `data-buildings-trace` body attribute records the chosen tile IDs,
+known nodes' camera culling and CPU readiness, actual GPU residency and
+its cache bookkeeping, in-flight requests and failures. This diagnostic
+is off by default; it allocates and serializes the tree every frame.
+`//app:building_pan_test` uses it while the right stick pans, reverses and
+returns over a neighborhood at 2,000 ft, stationary and moving, with cold
+and warm tiles. Its undeclared outputs include the frame traces and PNGs.
+
 **Tiles** (`building::tile` has the format, `BLD5`). Each field of every
 building is written before the next, as the roads' tables are: the
 anchor in quanta of the tile's plane, the corners in a frame turned to

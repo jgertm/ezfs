@@ -268,7 +268,9 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
         return Flight { actions: crate::actions::State { open: false, ..flight.actions }, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
     if flight.carried {
-        return carry(ac, earth, flight, dt);
+        let mut next = carry(ac, earth, flight, dt);
+        next.look.advance(next.camera, inputs.pad, dt);
+        return next;
     }
     let mut next = *flight;
     let filtered = crate::actions::input(ac, &mut next, inputs);

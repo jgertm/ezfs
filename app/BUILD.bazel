@@ -688,3 +688,14 @@ rust_test(
     size = "medium",
     deps = ["//terrain", "//sim", "//clouds", "//site", "//render:render_lean", "@crates//:glam"],
 )
+
+# Real live rendering, with streamed and warm right-stick pan/reversal.
+browser_test(
+    name = "building_pan_test",
+    srcs = ["tests/building_pan.rs", "tests/page.rs"],
+    crate_root = "tests/building_pan.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+)

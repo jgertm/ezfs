@@ -4,7 +4,7 @@
 //! The tree is walked as the bridges' is (`bridges`): a tile is drawn
 //! where its tolerance is no more than `SHARP` pixels at the nearest
 //! point of its box, and where it is not, its children, once
-//! every one of them in sight has arrived. Its tiles go into the
+//! every sibling has arrived, including those outside the view. Its tiles go into the
 //! renderer's arenas of bridges under keys of their own, and are drawn
 //! in the same draw: a building is a landmark's part, its look and its
 //! windows the part's (`render::bridges::Building`).
@@ -86,7 +86,7 @@ impl<'a> scene::Tree for Tree<'a> {
             volume: Some(scene::Volume::obb(obb, node.radius())),
             error: if id.level >= self.buildings.root.leaf_level { 0.0 } else { lod::tolerance(id.level) },
             thickness: node.fade * scene::GONE,
-            refine: scene::Refine::Replace,
+            refine: scene::Refine::ReplaceAll,
             levels: 1,
         }
     }
@@ -148,6 +148,30 @@ impl Buildings {
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,
         }
+    }
+
+    /// Opt-in diagnostics, after settling: CPU readiness, culling and actual
+    /// GPU residency, including ancestors that may replace visible children.
+    pub fn trace(&self, renderer: &render::Renderer, eye: &Eye, selection: &Selection, frame: u64) -> String {
+        let view = eye.view();
+        let tree = Tree { buildings: self };
+        let nodes: Vec<_> = self.root.roots.iter().chain(self.children.values().flatten()).map(|node| {
+            let id = node.id();
+            let volume = scene::Tree::node(&tree, node).volume.unwrap();
+            serde_json::json!({
+                "id": [id.level as u32, id.x, id.y],
+                "visible": view.sees(&volume),
+                "ready": self.meshes.contains_key(&id),
+                "parts": self.meshes.get(&id).map(|(mesh, _)| mesh.parts.len()),
+                "error_pixels": scene::Tree::node(&tree, node).error * view.pixels_per_metre(&volume),
+                "gpu": renderer.has_bridges(key(id)),
+                "tracked_gpu": self.on_gpu.contains_key(&id),
+                "failed": self.failed.contains(&id),
+                "in_flight": self.in_flight.contains(&id),
+            })
+        }).collect();
+        let ids = |ids: &[TileId]| ids.iter().map(|id| [id.level as u32, id.x, id.y]).collect::<Vec<_>>();
+        serde_json::json!({"frame": frame, "eye": eye.position.to_array(), "pixels": eye.pixels, "rotation": eye.rotation.to_array(), "draws": ids(&selection.draws), "casters": ids(&selection.casters), "nodes": nodes, "complete": selection.complete}).to_string()
     }
 
     /// The triangles of the tiles `draws`, by level, as far as they

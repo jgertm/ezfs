@@ -108,6 +108,8 @@ pub struct Start {
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
     pub still: bool,
+    /// Frame-by-frame building selection and residency diagnostics.
+    pub trace_buildings: bool,
     /// The flight moves only when the page is asked to step it, by this
     /// many seconds a step.
     pub stepped: Option<f64>,
@@ -205,6 +207,7 @@ impl Default for Start {
             paused: false,
             bare: false,
             still: false,
+            trace_buildings: false,
             stepped: None,
             carried: false,
             turn: 0.0,
@@ -371,6 +374,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "bare" => start.bare = true,
             "opt" => {}
             "still" => start.still = true,
+            "trace-buildings" => start.trace_buildings = true,
             "stepped" if value.is_empty() => start.stepped = Some(crate::MAX_FRAME),
             "stepped" => {
                 let rate = value.parse::<u32>().ok().filter(|rate| (MIN_STEP_RATE..=MAX_STEP_RATE).contains(rate));

@@ -799,6 +799,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
+        if app.start.trace_buildings {
+            set_body(&app.window, "data-buildings-trace", Some(&buildings.trace(&app.renderer, &eye, &built, app.frame)));
+        }
         built
     };
     laps.lap("buildings: settle");

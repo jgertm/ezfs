@@ -11,6 +11,11 @@ pub enum Refine {
     /// The children replace it, all at once: until every child in view
     /// is ready, the node is drawn and they are not.
     Replace,
+    /// Like `Replace`, but every sibling must arrive before refinement,
+    /// including those outside the view. Panning cannot undo refinement
+    /// just because an unready sibling enters the view. Ready siblings
+    /// are kept while waiting, and all siblings while refined.
+    ReplaceAll,
     /// The children replace it each in its own part: the node is drawn
     /// in the parts whose child is not ready, has no content or is not
     /// there (a terrain tile's quarters). Child `n` is part `n`.
@@ -287,15 +292,15 @@ impl<T: Tree> Walk<'_, T> {
                     self.draw(id, 0, parts);
                 }
             }
-            Refine::Replace => {
+            Refine::Replace | Refine::ReplaceAll => {
                 let mut refine = self.refines(node, per_metre) && self.out.draws.len() < self.limits.draws;
                 if refine {
                     self.tree.children(id, &mut self.children);
-                    // Only the children in view matter.
+                    // ReplaceAll makes readiness independent of the frustum.
                     let mut kept = start;
                     for n in start..self.children.len() {
                         let child = self.children[n];
-                        if self.tree.status(child, 0) != Status::Absent && self.looked(&self.tree.node(child)).is_some() {
+                        if self.tree.status(child, 0) != Status::Absent && (node.refine == Refine::ReplaceAll || self.looked(&self.tree.node(child)).is_some()) {
                             self.children[kept] = child;
                             kept += 1;
                         }
@@ -312,6 +317,8 @@ impl<T: Tree> Walk<'_, T> {
                         let child = self.children[n];
                         if waiting(self, child) {
                             self.want(child, 0, depth + 1);
+                        } else if self.tree.status(child, 0) == Status::Ready {
+                            self.out.kept.push(child);
                         }
                     }
                 } else {
