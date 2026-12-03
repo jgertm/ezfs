@@ -6070,8 +6070,9 @@ mapped cemetery grounds on the finest built terrain. Its source is the
 same checksum-pinned northern California OpenStreetMap snapshot as roads
 and buildings; the generated coverage reports retain its date, names,
 IDs and ODbL attribution. Disconnected multipolygon campuses stay separate
-and inner rings and mapped ponds remain holes. Existing regional
-buildings retain ownership.
+and inner rings and mapped ponds remain holes. At Mountain View, the
+[Crocker, Merritt and Delger mausoleums](assets/landmarks/mountain_view_tombs.md)
+have terrain-grounded meshes and own their mapped building footprints.
 
 The Colma extract represents Cypress Lawn Memorial Park, Italian Cemetery,
 Woodlawn Memorial Park, Holy Cross Catholic Cemetery, Chinese Cemetery,

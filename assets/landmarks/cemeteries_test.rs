@@ -1,7 +1,10 @@
 //! Built scenery retains its named real-world coverage, slopes and cheap LODs.
 use glam::DVec2;
 use landmark_format::plan::{Plan, inside};
-use landmark_format::{index::Entry, mesh::Model};
+use landmark_format::{
+    index::Entry,
+    mesh::{Mesh, Model},
+};
 use landmark_records::osm::Extract;
 use std::fs;
 
@@ -107,6 +110,16 @@ fn named_cemeteries_are_placed_on_their_hills() {
                     })
             })
         };
+        let ownership: serde_json::Value =
+            serde_json::from_slice(&fs::read(format!("{root}.ownership.json")).unwrap()).unwrap();
+        let expected_ways = if stem == "mountain_view_cemetery" {
+            vec![476181318, 476181319, 998050812]
+        } else {
+            vec![]
+        };
+        assert_eq!(ownership["osm_ways"], serde_json::json!(expected_ways));
+        assert_eq!(ownership["osm_relations"], serde_json::json!([]));
+        let mut prior_tomb_triangles = vec![usize::MAX; expected_ways.len()];
         let mut finest_triangles = 0;
         for (i, level) in entry.levels.iter().enumerate() {
             let bytes = fs::read(&level.path).unwrap();
@@ -130,6 +143,19 @@ fn named_cemeteries_are_placed_on_their_hills() {
                 "{} triangles",
                 level.triangles
             );
+            let monuments = report["levels"][i]["monuments"].as_array().unwrap();
+            assert_eq!(monuments.len(), expected_ways.len());
+            let mut offset = 0;
+            for (j, monument) in monuments.iter().enumerate() {
+                assert_eq!(monument["osm_way"], expected_ways[j]);
+                let triangles = monument["triangles"].as_u64().unwrap() as usize;
+                assert!(triangles < prior_tomb_triangles[j]);
+                prior_tomb_triangles[j] = triangles;
+                let heights = [16.4..17.2, 10.2..10.4, 10.8..11.0];
+                check_monument(&mesh, offset, triangles, monument, &heights[j]);
+                offset += triangles;
+            }
+            assert!(offset <= [2400, 1850, 675][i], "{offset} tomb triangles");
             if i == 0 {
                 for triangle in mesh.indices.chunks_exact(3) {
                     if mesh.vertices[triangle[0] as usize].material != 57 {
@@ -183,4 +209,45 @@ fn named_cemeteries_are_placed_on_their_hills() {
 }
 fn index_digest(bytes: &[u8]) -> String {
     landmark_format::index::digest(bytes)
+}
+
+fn check_monument(
+    mesh: &Mesh,
+    first: usize,
+    triangles: usize,
+    monument: &serde_json::Value,
+    height: &std::ops::Range<f64>,
+) {
+    let lat = monument["lat"].as_f64().unwrap();
+    let lon = monument["lon"].as_f64().unwrap();
+    let deck = monument["deck_height"].as_f64().unwrap();
+    let plan = Plan::at(geodesy::Geodetic::from_degrees(lat, lon, 0.));
+    let mut bottom = f64::INFINITY;
+    let mut top = f64::NEG_INFINITY;
+    for triangle in mesh.indices[3 * first..3 * (first + triangles)].chunks_exact(3) {
+        let point = |i| {
+            let vertex = &mesh.vertices[i as usize];
+            let p = plan.of(mesh.origin + vertex.position.as_dvec3());
+            assert!(p.truncate().length() < 10.);
+            assert!(vertex.normal.is_normalized());
+            bottom = bottom.min(p.z - deck);
+            top = top.max(p.z - deck);
+            p
+        };
+        let [a, b, c] = [triangle[0], triangle[1], triangle[2]].map(point);
+        assert!(
+            (b - a).cross(c - a).length() > 0.00001,
+            "collapsed tomb face"
+        );
+    }
+    assert!(
+        height.contains(&top),
+        "{} roof at {top} m",
+        monument["name"]
+    );
+    assert!(
+        (-12. ..-1.).contains(&bottom),
+        "{} skirt at {bottom} m",
+        monument["name"]
+    );
 }

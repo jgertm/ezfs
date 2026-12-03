@@ -1,7 +1,7 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 rust_binary(
     name = "cemetery",
-    srcs = ["main.rs"],
+    srcs = ["main.rs", "tombs.rs"],
     edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
