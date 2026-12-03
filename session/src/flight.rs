@@ -15,6 +15,7 @@ use crate::airport::Site;
 pub enum Camera {
     Chase,
     Cockpit,
+    Observer,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -33,6 +34,8 @@ pub struct Flight {
     pub paused: bool,
     /// Heading the chase camera looks along; trails the aircraft's.
     pub chase_heading: f64,
+    #[serde(default)]
+    pub observer: Option<Observer>,
     /// Frame time not yet consumed by fixed simulation steps, s.
     pub leftover: f64,
     /// How far the wheels have rolled along the ground, m.
@@ -71,6 +74,38 @@ pub struct Flight {
     /// The aircraft's own lights' switches.
     #[serde(default)]
     pub lights: Switches,
+}
+
+/// A stationary ground eye and the trajectory that must pass it before a cut.
+/// Stored in ECEF so following the aircraft never drags the observer.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct Observer {
+    pub eye: [f64; 3],
+    pub along: [f64; 3],
+    pub since: f64,
+}
+impl Observer {
+    pub fn advance(earth: &Earth, flight: &Flight) -> Self {
+        let local = sim::geodesy::local(flight.state.pos);
+        let velocity = local.frame.conjugate() * flight.state.vel;
+        let speed = velocity.x.hypot(velocity.y);
+        if let Some(held) = flight.observer {
+            let passed = (flight.state.pos - glam::DVec3::from_array(held.eye))
+                .dot(glam::DVec3::from_array(held.along)) > speed.max(5.0);
+            if flight.state.time - held.since < 6.0 || !passed || speed < 5.0 {
+                return held;
+            }
+        }
+        let heading = if speed >= 5.0 { velocity.y.atan2(velocity.x) } else { flight.chase_heading };
+        let forward = glam::DVec3::new(heading.cos(), heading.sin(), 0.0);
+        let side = glam::DVec3::new(-heading.sin(), heading.cos(), 0.0);
+        let agl = (local.geodetic.height - (earth.ground)(local.geodetic.lat, local.geodetic.lon)).max(0.0);
+        let place = local.offset(forward * (speed * 3.0).max(40.0) + side * (agl * 0.2).clamp(30.0, 150.0));
+        let eye = sim::geodesy::to_ecef(Geodetic {
+            height: (earth.ground)(place.lat, place.lon) + 1.7, ..place
+        });
+        Self { eye: eye.to_array(), along: (local.frame * forward).to_array(), since: flight.state.time }
+    }
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -123,6 +158,7 @@ impl Flight {
             throttle_gesture: Default::default(),
             paused: false,
             chase_heading: site.heading,
+            observer: None,
             leftover: 0.0,
             rolled: 0.0,
             utc: 0.0,
@@ -204,9 +240,11 @@ pub fn apply(
             ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
+            observer: None,
             camera: match flight.camera {
                 Camera::Chase => Camera::Cockpit,
-                Camera::Cockpit => Camera::Chase,
+                Camera::Cockpit => Camera::Observer,
+                Camera::Observer => Camera::Chase,
             },
             ..*flight
         },
@@ -267,6 +305,11 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     if flight.paused {
         return Flight { actions: crate::actions::State { open: false, ..flight.actions }, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
+    let mut prepared = *flight;
+    if prepared.camera == Camera::Observer {
+        prepared.observer = Some(Observer::advance(earth, &prepared));
+    }
+    let flight = &prepared;
     if flight.carried {
         let mut next = carry(ac, earth, flight, dt);
         next.look.advance(next.camera, inputs.pad, dt);

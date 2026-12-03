@@ -37,12 +37,14 @@ impl Look {
         match camera {
             Camera::Cockpit => self.cockpit,
             Camera::Chase => self.chase,
+            Camera::Observer => Offset::default(),
         }
     }
     pub fn recenter(&mut self, camera: Camera) {
         match camera {
             Camera::Cockpit => self.cockpit = Offset::default(),
             Camera::Chase => self.chase = Offset::default(),
+            Camera::Observer => {},
         }
     }
     pub fn advance(&mut self, camera: Camera, pad: Option<&input::Pad>, dt: f64) {
@@ -52,6 +54,7 @@ impl Look {
         let offset = match camera {
             Camera::Cockpit => &mut self.cockpit,
             Camera::Chase => &mut self.chase,
+            Camera::Observer => return,
         };
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)

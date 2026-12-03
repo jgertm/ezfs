@@ -1457,7 +1457,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             "Changes stay staged across screens. Resume applies them together.",
             DIM,
         );
-    } else if app.flight.camera == crate::flight::Camera::Chase {
+    } else if app.flight.camera != crate::flight::Camera::Cockpit {
         frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
         // Keep the established strip order, labels, units and optional entries.
         let strip = [

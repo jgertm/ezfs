@@ -12,7 +12,7 @@ fn camera_round_trip() -> io::Result<()> {
             "typeof window.flightsimBusy === 'function'",
             chrome.patience(),
         )?;
-        for (n, camera) in ["cockpit", "chase", "cockpit"].into_iter().enumerate() {
+        for (n, camera) in ["cockpit", "observer", "chase", "cockpit"].into_iter().enumerate() {
             if n != 0 {
                 page::press(&mut chrome, "KeyC")?;
             }
@@ -40,7 +40,7 @@ fn camera_round_trip() -> io::Result<()> {
             );
             assert_eq!(
                 count(16..200, 16..40, [148, 171, 191]) > 10,
-                camera == "chase",
+                camera != "cockpit",
                 "flight hint"
             );
             assert_eq!(
@@ -58,5 +58,21 @@ fn camera_round_trip() -> io::Result<()> {
             );
         }
     }
+    // A deterministic moving pass, through the public observer query, with
+    // before/closest/after/cut pictures kept as visual evidence.
+    chrome.evaluate(&format!("window.flightsimScene('?stepped&carried&camera=observer&aircraft=pc21&lat=37.5&lon=-122.2&agl=150&heading=318&speed=90&scale=0.6&meter=off&{}')", page::DAY))?;
+    chrome.wait_for("document.getElementById('camera').textContent === 'observer'", chrome.patience())?;
+    let start = page::flight(&mut chrome)?;
+    for n in 0..71 {
+        page::step(&mut chrome)?;
+        if [0, 25, 35, 59, 70].contains(&n) {
+            let picture = chrome.screenshot()?;
+            if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+                std::fs::write(Path::new(&dir).join(format!("observer-pass-{n:02}.png")), picture)?;
+            }
+        }
+    }
+    let end = page::flight(&mut chrome)?;
+    assert_ne!(start["lat"], end["lat"], "the observer pass must move");
     Ok(())
 }

@@ -95,3 +95,66 @@ fn a_carried_flight_on_the_ground_rolls_on_its_wheels() {
     assert!(((end.state.pos - start.state.pos).length() - 20.0).abs() < 0.01, "a second at 20 m/s");
     assert!((end.rolled - 20.0).abs() < 1e-9, "the wheels turned {} m", end.rolled);
 }
+
+#[test]
+fn observer_holds_ground_eye_through_a_repeatable_flyover_and_pause() {
+    use session::flight::{Camera, apply};
+    let ac = aircraft();
+    let site = runway_31();
+    let mut flight = Flight { camera: Camera::Observer, ..airborne(&ac, 0.0) };
+    flight = carried(&ac, flight, 1);
+    let first = flight.observer.unwrap();
+    let eye = glam::DVec3::from_array(first.eye);
+    let ground = from_ecef(eye);
+    assert!((ground.height - (EARTH.ground)(ground.lat, ground.lon) - 1.7).abs() < 1e-6);
+    let along = glam::DVec3::from_array(first.along);
+    assert!((flight.state.pos - eye).dot(along) < 0.0);
+    let mut cuts = 0;
+    for _ in 0..1200 {
+        let old = flight;
+        flight = carried(&ac, flight, 1);
+        let held = flight.observer.unwrap();
+        if held.eye != old.observer.unwrap().eye {
+            assert!((old.state.pos - glam::DVec3::from_array(old.observer.unwrap().eye)).dot(along) > 0.0);
+            assert!(old.state.time - old.observer.unwrap().since >= 6.0);
+            cuts += 1;
+        }
+    }
+    assert!(cuts >= 3, "flyover did not cut: {cuts}");
+    let paused = Flight { paused: true, ..flight };
+    let frozen = carried(&ac, paused, 120);
+    assert_eq!(frozen.observer.unwrap().eye, paused.observer.unwrap().eye);
+    assert_eq!(frozen.state.time, paused.state.time);
+    let restart = apply(&ac, EARTH, &site, &flight, input::Command::StartOnRunway);
+    assert_eq!(restart.camera, Camera::Observer);
+    assert!(restart.observer.is_none());
+    let parked = carried(&ac, Flight { carried: true, ..restart }, 1200);
+    assert_eq!(parked.observer.unwrap().eye, carried(&ac, Flight { carried: true, ..restart }, 1).observer.unwrap().eye);
+    let chase = apply(&ac, EARTH, &site, &flight, input::Command::ToggleCamera);
+    assert_eq!(chase.camera, Camera::Chase);
+    let cockpit = apply(&ac, EARTH, &site, &chase, input::Command::ToggleCamera);
+    assert_eq!(cockpit.camera, Camera::Cockpit);
+    let observer = apply(&ac, EARTH, &site, &cockpit, input::Command::ToggleCamera);
+    assert_eq!(observer.camera, Camera::Observer);
+    assert!(observer.observer.is_none());
+}
+
+#[test]
+fn observer_uses_ground_track_instead_of_the_nose_and_keeps_overhead_clear() {
+    use session::flight::{Camera, Observer};
+    let ac = aircraft();
+    let mut flight = Flight { camera: Camera::Observer, ..airborne(&ac, -90.0) };
+    let local = sim::geodesy::local(flight.state.pos);
+    // Fly east with an unrelated heading and a vertical nose.
+    flight.state.vel = local.frame * glam::DVec3::new(0.0, 60.0, 0.0);
+    let shot = Observer::advance(EARTH, &flight);
+    let offset = local.frame.conjugate() * (glam::DVec3::from_array(shot.eye) - flight.state.pos);
+    assert!(offset.y > 179.0 && offset.y < 181.0, "eye not ahead of velocity: {offset}");
+    assert!(offset.x.abs() >= 29.0, "eye is on the overhead pole");
+    for speed in [0.0, 0.1, 4.9] {
+        flight.state.vel = local.frame * glam::DVec3::new(speed, 0.0, 0.0);
+        flight.observer = Some(Observer::advance(EARTH, &Flight { observer: None, ..flight }));
+        let held = carried(&ac, flight, 1200);
+        assert_eq!(flight.observer.unwrap().eye, held.observer.unwrap().eye, "slow observer wandered at {speed}");
+    }
+}

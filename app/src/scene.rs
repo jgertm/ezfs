@@ -120,7 +120,11 @@ fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<M
 /// its -z axis with +y up.
 fn look_at(eye: DVec3, target: DVec3, up: DVec3) -> DQuat {
     let forward = (target - eye).normalize();
-    let right = forward.cross(up).normalize();
+    let right = forward.cross(up);
+    let right = if right.length_squared() < 1e-10 {
+        // Exactly overhead: use a local horizontal axis instead of a zero cross product.
+        forward.cross(geodesy::local(eye).frame * DVec3::X).normalize()
+    } else { right.normalize() };
     DQuat::from_mat3(&DMat3::from_cols(right, right.cross(forward), -forward))
 }
 
@@ -145,6 +149,17 @@ fn camera(visual: &Visual, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32
             model_axes * flight.look.cockpit.rotation(),
             70f32.to_radians(),
         ),
+        Camera::Observer => {
+            let held = flight.observer.unwrap_or_else(|| session::flight::Observer::advance(earth, flight));
+            let eye = DVec3::from_array(held.eye);
+            let local = geodesy::local(eye);
+            let up = local.frame * DVec3::NEG_Z;
+            // The lateral stand-off avoids the look-at pole on a straight pass.
+            // Zoom to keep a distant aircraft readable without enlarging its model.
+            let distance = eye.distance(state.pos).max(1.0);
+            let fov = (visual.reach * 8.0 / distance).atan().clamp(3f64.to_radians(), 55f64.to_radians());
+            (eye, look_at(eye, state.pos, up), fov as f32)
+        }
         Camera::Chase => {
             // Behind and above, level with the horizon, never underground.
             // Every distance is in the aircraft's reach, so that any

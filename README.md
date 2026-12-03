@@ -101,7 +101,13 @@ flight model below). The gear does not come up with weight on the wheels.
 Aircraft Actions keeps flying: it captures D-pad and A/B while pitch,
 roll, rudder, throttle and camera remain usable. Unavailable aircraft
 controls appear disabled. Cockpit pan rotates about the pilot's eye;
-chase view orbits its target. Each view keeps its own offset. Vertical
+chase view orbits its target. C / Deck Y cycles chase, cockpit and ground
+observer (`camera=observer`). The observer stands 1.7 m above terrain,
+ahead of the actual horizontal velocity, and tracks the aircraft with a
+telephoto view. Its eye holds for at least six simulation seconds and
+until the aircraft passes; parked aircraft keep the same eye. Pause
+freezes the shot. Restart and re-entry choose a fresh eye. Cockpit and
+chase each keep their own offset; observer tracking ignores look input. Vertical
 look inversion is in Aircraft Actions; R3 recenters only the current view.
 Bumpers step immediately by 5%, ramp after 0.3 seconds held, and a second
 press of the same bumper within 0.3 seconds sets idle/full immediately.

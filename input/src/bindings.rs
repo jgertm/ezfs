@@ -222,7 +222,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         action: Action::Do(Command::ToggleCamera),
-        what: "camera",
+        what: "camera: chase / cockpit / ground observer",
         keys: keys(&["KeyC"], &[]),
         keys_label: "C",
         pad: Some(PadInput::Button(3)),
