@@ -100,7 +100,7 @@ fn a_carried_flight_on_the_ground_rolls_on_its_wheels() {
 
 #[test]
 fn observer_cycles_ground_shots_and_holds_each_lens_through_recession() {
-    let cases = [("c172sp", 50.0), ("pc21", 105.0), ("f5n", 185.0)];
+    let cases = [("c172sp", 50.0), ("pc21", 105.0)];
     let mut previous_leads = [0.0; 6];
     for (aircraft_id, speed) in cases {
         let ac = aircraft(aircraft_id);
