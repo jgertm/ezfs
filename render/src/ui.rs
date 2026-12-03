@@ -178,7 +178,7 @@ impl Frame {
                 },
             );
             self.text(
-                x + width - (16.0 + value.chars().count() as f32 * 9.0) * scale,
+                x + width - (16.0 + font::display_chars(value).count() as f32 * 9.0) * scale,
                 at,
                 10.0 * scale,
                 value,
@@ -194,7 +194,7 @@ impl Frame {
         // At 11 ppem Departure Mono has an eight-pixel cap and seven-pixel advance.
         let pixel = size / 8.0;
         let mut at = x;
-        for c in text.chars() {
+        for c in font::display_chars(text) {
             for (y_offset, bytes) in glyph(c).chunks_exact(2).enumerate() {
                 let mut row = u16::from_le_bytes([bytes[0], bytes[1]]);
                 while row != 0 {
@@ -559,6 +559,22 @@ fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(tex
 
 #[cfg(all(test, feature = "naga"))]
 mod tests {
+    #[test]
+    fn uppercase_labels_have_the_same_geometry_and_width_as_uppercase_input() {
+        use super::{Font, Frame};
+        for font in [Font::DepartureMono, Font::Dial, Font::Display] {
+            let draw = |label| {
+                let mut frame = Frame::default();
+                font.centered(&mut frame, 80., 10., 12., label, [1.; 4]);
+                frame.vertices.into_iter().map(|v| v.position).collect::<Vec<_>>()
+            };
+            for (label, expected) in [("Flight actions", "FLIGHT ACTIONS"), ("Straße", "STRASSE")] {
+                assert_eq!(font.width(label, 12.), font.width(expected, 12.));
+                assert_eq!(draw(label), draw(expected));
+            }
+        }
+    }
+
     #[test]
     fn shared_overlay_shader_validates() {
         let module = naga::front::wgsl::parse_str(super::SHADER).unwrap();
