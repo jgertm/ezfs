@@ -172,6 +172,7 @@ mod tests {
                     height: 5.,
                     rise: if r == Roof::Flat { 0. } else { 2. },
                     basis: Basis::Rule,
+                    commercial: false,
                     style: f.style,
                 });
             }

@@ -10,7 +10,7 @@
 //! | Bytes | Footprint | Building |
 //! |---|---|---|
 //! | 8 | source, `Source::code` | the same |
-//! | 1, 1 | kind (the top bit: a `building:part`; the next: a structure), roof | kind, roof |
+//! | 1, 1 | kind (the top bit: a `building:part`; the next: a structure), roof | kind (top bit: eligible for a commercial profile), roof |
 //! | 4 × 4 | height, levels, roof height, roof levels: f32, NaN where not known | base, height, rise as f32 after base as f64: 8 + 4 + 4; basis u8 |
 //! | 1 | how many rings | the same |
 //! | 3 to 9 | what the map says it is made of (`look::Style`): `building:material`'s family and `roof:material`'s, each its index plus one or 0; a byte with a bit for each colour given, wall then roof; each colour given, sRGB, 3 bytes | the same |
@@ -187,7 +187,7 @@ pub fn encode_buildings(buildings: &[Building]) -> Vec<u8> {
     w.0.extend((buildings.len() as u32).to_le_bytes());
     for b in buildings {
         w.0.extend(b.source.code().to_le_bytes());
-        w.0.push(b.kind.code());
+        w.0.push(b.kind.code() | (u8::from(b.commercial) << 7));
         w.0.push(b.roof.code());
         w.0.extend(b.base.to_le_bytes());
         w.f32(b.height as f32);
@@ -204,14 +204,15 @@ pub fn decode_buildings(bytes: &[u8]) -> Result<Vec<Building>, String> {
     (0..count)
         .map(|_| {
             let source = Source::from_code(i64::from_le_bytes(r.take()?));
-            let kind = Kind::from_code(r.u8()?)?;
+            let flags = r.u8()?;
+            let kind = Kind::from_code(flags & 0x7f)?;
             let roof = Roof::from_code(r.u8()?)?;
             let base = f64::from_le_bytes(r.take()?);
             let height = r.f32()? as f64;
             let rise = r.f32()? as f64;
             let basis = Basis::from_code(r.u8()?)?;
             let rings = r.rings()?;
-            Ok(Building { source, kind, roof, rings, base, height, rise, basis, style: r.style()? })
+            Ok(Building { source, kind, roof, rings, base, height, rise, basis, commercial: flags & 0x80 != 0, style: r.style()? })
         })
         .collect()
 }
@@ -225,8 +226,10 @@ mod tests {
         let rings = vec![vec![[37.7897, -122.3972], [37.79, -122.3972], [37.79, -122.397]]];
         let f = Footprint { source: Source::Way(431972186), kind: Kind::Commercial, roof: Roof::Flat, roof_known: true, rings: rings.clone(), height: Some(326.0), levels: None, roof_height: None, roof_levels: Some(2.0), part: true, structure: false, style: crate::look::Style { wall: Some(crate::look::WallTag(crate::look::Family::Glass)), roof: None, wall_colour: Some([10, 20, 30]), roof_colour: None } };
         assert_eq!(decode_footprints(&encode_footprints(&[f.clone()])).unwrap(), vec![f]);
-        let b = Building { source: Source::Microsoft(3, 77), kind: Kind::House, roof: Roof::Gabled, rings, base: -31.25, height: 5.5, rise: 2.0, basis: Basis::Microsoft, style: crate::look::Style { roof: Some(crate::look::RoofTag(crate::look::RoofFamily::Tile)), roof_colour: Some([200, 80, 60]), ..Default::default() } };
-        assert_eq!(decode_buildings(&encode_buildings(&[b.clone()])).unwrap(), vec![b]);
+        let b = Building { source: Source::Microsoft(3, 77), kind: Kind::House, roof: Roof::Gabled, rings, base: -31.25, height: 5.5, rise: 2.0, basis: Basis::Microsoft, commercial: false, style: crate::look::Style { roof: Some(crate::look::RoofTag(crate::look::RoofFamily::Tile)), roof_colour: Some([200, 80, 60]), ..Default::default() } };
+        let office = Building { source: Source::Way(1), kind: Kind::Commercial, roof: Roof::Flat, basis: Basis::Map, commercial: true, style: Default::default(), ..b.clone() };
+        let buildings = vec![b, office];
+        assert_eq!(decode_buildings(&encode_buildings(&buildings)).unwrap(), buildings);
         assert_eq!(Source::from_code(Source::Relation(-5).code()), Source::Relation(-5));
     }
 }

@@ -141,7 +141,9 @@ pub fn individuals(level: u8, buildings: &[&Building], origin: DVec3) -> Vec<(Pa
             let (rings, whole) = simplified(&b.rings, SIMPLIFY * t);
             let (roof, height, rise) = if level >= ROOFS || b.roof == Roof::Flat { (b.roof, b.height, b.rise) } else { (Roof::Flat, b.height + b.rise / 2.0, 0.0) };
             let own = whole && (level >= ROOFS || b.roof == Roof::Flat);
-            (part(origin, b.kind, roof, &rings, b.base, height, rise, level, crate::look::of(b, shape_area(b))), own)
+            let mut part = part(origin, b.kind, roof, &rings, b.base, height, rise, level, crate::look::of(b, shape_area(b)));
+            part.commercial = b.commercial;
+            (part, own)
         })
         .collect()
 }
@@ -364,7 +366,7 @@ mod tests {
     fn house(at: [f64; 2], height: f64, side: f64) -> Building {
         let plane = Plane::new(at);
         let ring = [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]].map(|p| plane.from_plane(p)).to_vec();
-        Building { source: Source::Way(1), kind: Kind::House, roof: Roof::Flat, rings: vec![ring], base: 10.0, height, rise: 0.0, basis: Basis::Rule, style: Default::default() }
+        Building { source: Source::Way(1), kind: Kind::House, roof: Roof::Flat, rings: vec![ring], base: 10.0, height, rise: 0.0, basis: Basis::Rule, commercial: false, style: Default::default() }
     }
 
     #[test]

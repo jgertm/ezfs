@@ -12,7 +12,7 @@
 //!
 //! # The file
 //!
-//! Little-endian, `BLD4`, the length of the body once inflated as a
+//! Little-endian, `BLD5`, the length of the body once inflated as a
 //! u32, then the body as raw DEFLATE. The tile's address is not in it:
 //! whoever reads a tile knows which it asked for. The body:
 //!
@@ -43,6 +43,10 @@
 //! | from | where its walls and roof come from (`LookFrom`): 0 the rule, worked out as the tile is read (`look::derived`); 1 held here; 2 the parent's part of the same building |
 //! | look | for each held: its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
 //! | same | for each of its parent's: which of the parent's, from the one before |
+//!
+//! An optional tail lists the one-based indices of non-inherited parts
+//! eligible for commercial profiles, as unsigned varint deltas. Older
+//! tiles have no tail and older readers can skip it.
 //!
 //! The quantum is a quarter of the tolerance. What a building holds that
 //! the file does not is worked out when it is read: its roof's triangles
@@ -90,6 +94,8 @@ pub const MICROSOFT: &str = "Building footprints and heights © Microsoft, Commu
 pub struct Part {
     pub kind: Kind,
     pub roof: Roof,
+    /// The survey allows a commercial profile on this individual building.
+    pub commercial: bool,
     /// Fine roof details, derived from the tile tolerance on creation/read.
     /// The on-disk format needs no additional field.
     pub roof_details: bool,
@@ -318,6 +324,7 @@ fn finish(kind: Kind, roof: Roof, anchor: Vec3, height: f32, rise: f32, rings: V
     Part {
         kind,
         roof,
+        commercial: false,
         roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32,
         fade: crate::lod::fade(thickness),
         look: crate::lod::look(origin + anchor.as_dvec3()),
@@ -365,6 +372,7 @@ impl Tile {
         let [east, north, up] = crate::mesh::axes(self.origin);
         let mut cols: [Vec<u8>; 13] = Default::default();
         let mut last_same = 0i64;
+        let (mut commercial, mut last_commercial) = (Vec::new(), 0);
         let (mut last_ref, mut last) = (0i64, [0i64; 3]);
         for (n, p) in self.parts.iter().enumerate() {
             let inherited = self.inherited.get(n).copied().flatten();
@@ -373,6 +381,10 @@ impl Tile {
                 varint(&mut cols[1], zigzag(k as i64 - last_ref));
                 last_ref = k as i64;
                 continue;
+            }
+            if p.commercial {
+                varint(&mut commercial, (n + 1 - last_commercial) as u64);
+                last_commercial = n + 1;
             }
             // The anchor in quanta and centimetres; the corners from where
             // it then is, so that a corner moves by one rounding only.
@@ -440,6 +452,7 @@ impl Tile {
             varint(&mut out, col.len() as u64);
             out.extend(col);
         }
+        out.extend(commercial);
         out
     }
 
@@ -582,6 +595,17 @@ impl Tile {
             inherited.push(None);
             look_from.push(from);
         }
+        let mut position = 0u64;
+        while r.at < body.len() {
+            let delta = r.varint()?;
+            position = position.checked_add(delta).filter(|&i| delta > 0 && i <= count as u64)
+                .ok_or("invalid commercial profile index")?;
+            let n = position as usize - 1;
+            if inherited[n].is_some() {
+                return Err("commercial profile on an inherited part".into());
+            }
+            parts[n].commercial = true;
+        }
         Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited, look_from })
     }
 
@@ -616,8 +640,9 @@ mod tests {
     #[test]
     fn a_tile_round_trips_within_its_quantum() {
         let origin = origin_of(here(), 0.0);
-        let a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4, (14, 0));
+        let mut a = part(Kind::Commercial, Roof::Flat, Vec3::new(10.0, -20.5, 3.25), 40.0, 0.0, vec![vec![[-5.0, -3.0], [5.0, -3.0], [5.0, 3.0], [-5.0, 3.0]]], origin, 0.4, (14, 0));
         let l = part(Kind::House, Roof::Gabled, Vec3::new(-30.0, 12.0, -1.0), 5.0, 2.0, vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [5.0, 4.0], [0.0, 10.0]]], origin, 0.4, (0, 7));
+        a.commercial = true;
         let t = tile(vec![a, l], origin);
         let back = Tile::decode(&t.encode(), t.id, None).unwrap();
         assert_eq!(back.parts.len(), 2);
@@ -633,7 +658,7 @@ mod tests {
                 }
             }
             assert_eq!(p.roof_triangles.len(), b.roof_triangles.len());
-            assert_eq!((p.kind, p.roof, p.walls), (b.kind, b.roof, b.walls));
+            assert_eq!((p.kind, p.roof, p.walls, p.commercial), (b.kind, b.roof, b.walls, b.commercial));
         }
         // A child with its parent's first building, inherited.
         let mut child = tile(vec![back.parts[0].clone()], origin_of(here(), 30.0));

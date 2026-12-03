@@ -331,7 +331,12 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
         Roof::Pyramidal if part.rings.len() == 1 && convex(outline) => Some((Roof::Pyramidal, 0)),
         _ => None,
     };
-    let eaves = if pitched.is_some() || joined.is_some() {
+    let profile = crate::commercial::Profile::of(part);
+    let bays = profile.map_or(1.0, |p| p.bay_scale());
+    let detail = profile.and_then(|p| p.roof(part));
+    let eaves = if let Some(detail) = detail.as_ref().filter(|d| !d.parapet) {
+        detail.shoulder
+    } else if pitched.is_some() || joined.is_some() {
         part.height
     } else {
         part.height + part.rise / 2.0
@@ -354,9 +359,9 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
                 around += (p[0] - q[0]).hypot(p[1] - q[1]);
             }
             if part.walls {
-                bottom.push(add(&mut out, p, -SINK, [-SINK, around]));
+                bottom.push(add(&mut out, p, -SINK, [-SINK, around * bays]));
             }
-            top.push(add(&mut out, p, eaves, [eaves, around]));
+            top.push(add(&mut out, p, eaves, [eaves, around * bays]));
         }
         if part.walls {
             for i in 0..n {
@@ -375,6 +380,37 @@ pub fn mesh(part: &Part, origin: DVec3) -> Mesh {
 
     let top = part.height + part.rise;
     let corner = |i: usize| tops[0][i % outline.len()];
+
+    if let Some(detail) = detail {
+        let (rim_height, cap_height) = if detail.parapet {
+            (top, detail.shoulder)
+        } else {
+            (detail.shoulder, top)
+        };
+        let mut around = 0.0;
+        // Keep a parapet's inner lining below the window grid.
+        let window_origin = if detail.parapet { top + SINK } else { 0.0 };
+        let mut rim = [0; 5];
+        let mut cap = [0; 5];
+        for i in 0..=4 {
+            let p = detail.inset[i % 4];
+            if i > 0 {
+                let q = detail.inset[i - 1];
+                around += (p[0] - q[0]).hypot(p[1] - q[1]) * bays;
+            }
+            rim[i] = add(&mut out, p, rim_height, [rim_height - window_origin, around]);
+            cap[i] = add(&mut out, p, cap_height, [cap_height - window_origin, around]);
+        }
+        for i in 0..4 {
+            let j = i + 1;
+            out.indices.extend([
+                corner(i), corner(j), rim[j], corner(i), rim[j], rim[i],
+                rim[i], rim[j], cap[j], rim[i], cap[j], cap[i],
+            ]);
+        }
+        out.indices.extend(part.roof_triangles.iter().map(|&i| cap[i as usize]));
+        return out;
+    }
     let midway =
         |p: [f32; 2], q: [f32; 2], s: f32| [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s];
     if let Some(rects) = joined {
@@ -545,6 +581,7 @@ mod tests {
         Part {
             kind: Kind::House,
             roof,
+            commercial: false,
             roof_details: true,
             fade: [100.0, 200.0],
             look: 0.5,
@@ -571,6 +608,35 @@ mod tests {
                 (p[1] - p[0]).cross(p[2] - p[0]).normalize()
             })
             .collect()
+    }
+
+    #[test]
+    fn commercial_meshes_keep_the_envelope_and_change_the_bays() {
+        let origin = DVec3::new(6_378_137.0, 0.0, 0.0);
+        let ring = vec![[0.0, 0.0], [36.0, 0.0], [36.0, 20.0], [0.0, 20.0]];
+        for (height, wall, inset_height) in [(90.0, 22, 4.5), (90.0, 14, 3.2), (24.0, 19, 2.8), (8.0, 16, 0.85)] {
+            let mut plain = part(Roof::Flat, ring.clone());
+            plain.kind = Kind::Commercial;
+            plain.height = height;
+            plain.rise = 0.0;
+            plain.wall = wall;
+            let mut detailed = plain.clone();
+            detailed.commercial = true;
+            let reference = mesh(&plain, origin);
+            let model = mesh(&detailed, origin);
+            assert_eq!(model.indices.len(), reference.indices.len() + 16 * 3);
+            assert_eq!(model.vertices[2].position, reference.vertices[2].position);
+            assert_ne!(model.vertices[2].texture[1], reference.vertices[2].texture[1]);
+            assert!(model.vertices.iter().any(|v| (v.position.x - (height - inset_height)).abs() < 0.001));
+            assert_eq!(model.vertices.iter().map(|v| v.position.x).reduce(f32::max), Some(height));
+            for v in &model.vertices {
+                assert!((0.0..=36.0).contains(&v.position.y));
+                assert!((0.0..=20.0).contains(&v.position.z));
+            }
+            let up: Vec<_> = normals(&model).into_iter().filter(|n| n.x > 0.9).collect();
+            assert_eq!(up.len(), 10);
+            assert!(normals(&model).iter().all(|n| n.is_finite() && n.x >= 0.0));
+        }
     }
 
     #[test]

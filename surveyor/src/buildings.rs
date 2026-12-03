@@ -640,7 +640,8 @@ fn settle(f: &Footprint, given: Option<f64>, obstacle: Option<f64>, lidar: Optio
     } else {
         (Basis::Rule, rules::walls(kind, rules::storeys(kind), roof), rise)
     };
-    Building { source: f.source, kind, roof, rings: f.rings.clone(), base, height, rise, basis, style: f.style }
+    let commercial = building::commercial::eligible(f, basis, height);
+    Building { source: f.source, kind, roof, rings: f.rings.clone(), base, height, rise, basis, commercial, style: f.style }
 }
 
 /// A height the map has wrong, with where the right one is from
