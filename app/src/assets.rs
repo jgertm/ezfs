@@ -128,6 +128,26 @@ pub async fn load_bytes(path: &str) -> Result<Vec<u8>, Error> {
     Ok(bytes)
 }
 
+/// Prepare an owned CPU asset. Native keeps the gate slot until preparation
+/// finishes, bounding queued bytes as well as disk IO. The browser prepares it
+/// on its own thread as before.
+pub async fn load_decoded<T: Send + 'static>(
+    path: &str,
+    decode: impl FnOnce(Vec<u8>) -> Result<T, String> + Send + 'static,
+) -> Result<T, Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let slot = crate::gate::slot(path).await;
+        let result = crate::platform::read_decoded(path, decode).await;
+        if let Ok((size, _)) = &result { slot.done(*size); }
+        result.map(|(_, value)| value).map_err(|e| Error::from(format!("{path}: {e}")))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
+    }
+}
+
 /// A text file, likewise.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn load_text(path: &str) -> Result<String, Error> {

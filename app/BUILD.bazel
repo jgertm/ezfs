@@ -670,3 +670,11 @@ browser_test(
     env = {"SERVER": "$(rootpath //server:packed)"},
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
+
+rust_test(
+    name = "stream_worker_test",
+    srcs = ["src/platform/worker.rs"],
+    crate_root = "src/platform/worker.rs",
+    edition = "2024",
+    size = "small",
+)

@@ -7,8 +7,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
+
+#[path = "worker.rs"]
+mod worker;
 
 use futures_executor::{LocalPool, LocalSpawner};
 use futures_util::task::LocalSpawnExt;
@@ -55,7 +58,7 @@ thread_local! {
     static POOL: RefCell<LocalPool> = RefCell::new(LocalPool::new());
     static SPAWNER: LocalSpawner = POOL.with(|pool| pool.borrow().spawner());
     /// The site the files come from.
-    static SITE: RefCell<Option<Rc<site::Site>>> = const { RefCell::new(None) };
+    static SITE: RefCell<Option<Arc<site::Site>>> = const { RefCell::new(None) };
 }
 
 /// Runs work that waits, on this thread, when the program next lets it.
@@ -85,13 +88,38 @@ pub fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
 
 /// The site the files are read from.
 pub fn set_site(site: site::Site) {
-    SITE.with(|s| *s.borrow_mut() = Some(Rc::new(site)));
+    SITE.with(|s| *s.borrow_mut() = Some(Arc::new(site)));
 }
 
 /// A file of the site, as the page would fetch it.
 pub fn read(path: &str) -> Result<Vec<u8>, Error> {
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
     site.read(path).map_err(|e| e.to_string())
+}
+
+/// Read and prepare an owned CPU asset, keeping Rc caches and all GPU work on
+/// the frame thread. The caller holds a fetch-gate slot through completion, so
+/// at most five jobs (including completed results) can be retained at once.
+pub async fn read_decoded<T: Send + 'static>(
+    path: &str,
+    decode: impl FnOnce(Vec<u8>) -> Result<T, String> + Send + 'static,
+) -> Result<(usize, T), Error> {
+    let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
+    let path = path.to_owned();
+    if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+        eprintln!("stream-request,{:.3},{path}", now());
+    }
+    worker::run(move || {
+        let start = Instant::now();
+        let bytes = site.read(&path).map_err(|e| e.to_string())?;
+        let size = bytes.len();
+        let read = start.elapsed();
+        let result = decode(bytes);
+        if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+            eprintln!("stream,{:.3},{path},{size},{:.3},{:.3}", now(), read.as_secs_f64() * 1000.0, (start.elapsed() - read).as_secs_f64() * 1000.0);
+        }
+        result.map(|value| (size, value))
+    }).await
 }
 
 pub fn set_body(window: &Window, name: &str, value: Option<&str>) {

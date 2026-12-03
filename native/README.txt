@@ -153,3 +153,39 @@ The gallery supplies the starting conditions. Physical timing runs fly live.
 The Deck campaign applies its own timing windows and right-stick input for
 pan rows. Stage gallery/deck.json alongside native/campaign/matrix.py for
 standalone runs, or pass --catalog SITE/gallery/deck.json to the selector.
+||||||| parent of 9d749565 (Prepare native landmark assets on bounded CPU workers)
+Native streaming profile
+------------------------
+
+FLIGHTSIM_STREAM_TRACE=1 writes landmark request and completion rows to
+stderr, including file bytes, disk-read ms and CPU preparation ms. Each
+stream-frame row gives start ms, scheduler ms, frame CPU ms and loading
+completion; stream-lap rows retain the existing frame CPU breakdown.
+These distinguish executor preparation from frame-thread uploads and GPU
+submission. Tracing adds IO and is for diagnosis, not presented-FPS A/B.
+Workers
+prepare CPU meshes; the frame thread still owns caches, scene changes and
+GPU uploads. At most two workers run, and the five-slot fetch gate remains
+held through preparation. The queue holds at most five jobs. No asset
+cache is added. FLIGHTSIM_STREAM_INLINE=1 prepares the same assets on the
+frame thread for a same-binary A/B control.
+
+Record the normal moving flight with --size 1280x800 --present-mode fifo.
+The extraction script is in the source checkout (native/profile_stream.py):
+
+    query='?aircraft=pc21&carried&lat=37.801&lon=-122.4715&heading=180&agl=90&pitch=-5&speed=125&date=2026-09-18&time=22:00&camera=cockpit&pixels=1280x800&scale=off'
+    FLIGHTSIM_STREAM_TRACE=1 ./flightsim-native --query "$query" --size 1280x800 --present-mode fifo 2> stream.log
+    python3 native/profile_stream.py stream.log --out requests.txt > requests.json
+
+Replay that exact request order locally, without initializing a GPU:
+
+    FLIGHTSIM_STREAM_INLINE=1 ./flightsim-native --site SITE --profile-stream requests.txt > inline.json
+    ./flightsim-native --site SITE --profile-stream requests.txt > workers.json
+
+Both reports give elapsed_ms, longest_turn_ms (one executor drain), and
+vertex/index/placement counts in input order. Repeat in ABBA order with
+the same optimized binary and site; preserve the landmark index and
+request-list checksums. The replay bounds outstanding work but does not
+model GPU uploads, visibility or display cadence. It measures preparation,
+not presented frame times. For device A/B, leave tracing off, record the
+same 45-second moving route and compare both 0–10s and 10–45s intervals.

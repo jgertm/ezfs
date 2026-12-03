@@ -95,6 +95,10 @@ pub struct Cli {
     #[arg(long)]
     trace_frames: Option<u32>,
 
+    /// Replay landmark request paths (one per line), CPU only, to JSON stdout.
+    #[arg(long)]
+    profile_stream: Option<PathBuf>,
+
     /// How long a scene may take to be complete and settled, s
     #[arg(long, default_value_t = 600)]
     timeout: u64,
@@ -176,6 +180,13 @@ fn run(cli: Cli) -> Result<(), String> {
         return adapters();
     }
     let root = site_root(&cli);
+    if let Some(path) = &cli.profile_stream {
+        let paths: Vec<String> = std::fs::read_to_string(path).map_err(|e| e.to_string())?
+            .lines().filter(|line| !line.is_empty()).map(str::to_owned).collect();
+        let (elapsed_ms, longest_turn_ms, counts) = app::native::profile_stream(open_site(&root)?, &paths)?;
+        println!("{}", serde_json::json!({"elapsed_ms": elapsed_ms, "longest_turn_ms": longest_turn_ms, "counts": counts}));
+        return Ok(());
+    }
     let set = scenes::read(&root, &cli.set)?;
     if let Some(dir) = &cli.pictures {
         if !cli.headless || cli.bench {

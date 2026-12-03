@@ -85,23 +85,23 @@ fn program() -> Command {
     } else {
         assert!(env::var_os("FLIGHTSIM_GPU_WORKER").is_some(), "the gpu renderer draws only on the GPU worker: build through bazelisk, or add --renderer=software");
         assert_eq!(env::var("FLIGHTSIM_POOL").as_deref().unwrap_or("shared"), "shared", "the native program's test runs on the shared worker only");
-        // Each by its soname, which its file may not be called.
-        let dir = env::var_os("TEST_TMPDIR").map_or_else(env::temp_dir, PathBuf::from).join("lib");
-        fs::create_dir_all(&dir).unwrap();
-        for shipped in env::var("LIBRARIES").unwrap().split_whitespace() {
-            let bytes = fs::read(shipped).unwrap();
-            let elf = goblin::elf::Elf::parse(&bytes).unwrap();
-            let soname = elf.soname.unwrap_or_else(|| panic!("{shipped}: no soname")).to_string();
-            if !system_has(&soname) {
-                // Not among the outputs, which are sent back: a link is
-                // not a file.
-                let _ = fs::remove_file(dir.join(&soname));
-                std::os::unix::fs::symlink(fs::canonicalize(shipped).unwrap(), dir.join(&soname)).unwrap();
-                eprintln!("{soname}: the system has none; the shipped one");
-            }
-        }
-        libraries.push(dir);
     }
+    // Each by its soname, which its file may not be called.
+    let dir = env::var_os("TEST_TMPDIR").map_or_else(env::temp_dir, PathBuf::from).join("lib");
+    fs::create_dir_all(&dir).unwrap();
+    for shipped in env::var("LIBRARIES").unwrap().split_whitespace() {
+        let bytes = fs::read(shipped).unwrap();
+        let elf = goblin::elf::Elf::parse(&bytes).unwrap();
+        let soname = elf.soname.unwrap_or_else(|| panic!("{shipped}: no soname")).to_string();
+        if !system_has(&soname) {
+            // Not among the outputs, which are sent back: a link is
+            // not a file.
+            let _ = fs::remove_file(dir.join(&soname));
+            std::os::unix::fs::symlink(fs::canonicalize(shipped).unwrap(), dir.join(&soname)).unwrap();
+            eprintln!("{soname}: the system has none; the shipped one");
+        }
+    }
+    libraries.push(dir);
     if !libraries.is_empty() {
         let paths: Vec<String> = libraries.iter().map(|p| p.display().to_string()).collect();
         command.env("LD_LIBRARY_PATH", paths.join(":"));

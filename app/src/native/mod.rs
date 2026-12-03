@@ -128,6 +128,7 @@ impl Sim {
     /// Draws a frame of a flight, as the page does at each of the
     /// display's frames (`animate`); says the frame rate when it is new.
     pub fn fly(&mut self) -> Option<f64> {
+        let began = platform::now();
         if self.app.borrow().completed {
             platform::tend_flight();
             self.app.borrow().renderer.poll(false);
@@ -138,6 +139,13 @@ impl Sim {
         let app = &mut *self.app.borrow_mut();
         app.counts_drawn = true;
         crate::frame(app, now);
+        if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+            let end = platform::now();
+            eprintln!("stream-frame,{began:.3},{:.3},{:.3},{}", now - began, end - now, app.completed);
+            for (name, ms) in &app.cpu_laps {
+                eprintln!("stream-lap,{began:.3},{name},{ms:.3}");
+            }
+        }
         let drawn = std::mem::take(&mut app.finished);
         let (frames, rate) = hud::count_drawn(app.frames, drawn, self.called.map_or(0.0, |last| (now - last) / 1000.0));
         self.called = Some(now);
@@ -222,4 +230,35 @@ impl Sim {
     pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
         std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)
     }
+}
+
+/// Replay a recorded list of landmark requests with the real loader and mesh
+/// preparation, without a GPU or wall-clock flight state. Results retain only
+/// counts, not meshes; outstanding preparation is bounded by the fetch gate.
+/// Returns (elapsed ms, longest executor turn ms, geometry counts in input order).
+pub fn profile_stream(site: site::Site, paths: &[String]) -> Result<(f64, f64, Vec<(usize, usize, usize)>), String> {
+    platform::set_site(site);
+    let results = Rc::new(std::cell::RefCell::new(vec![None; paths.len()]));
+    for (n, path) in paths.iter().cloned().enumerate() {
+        let results = results.clone();
+        platform::spawn(async move {
+            let result = crate::assets::load_decoded(&path, |bytes| {
+                let mesh = crate::landmarks::mesh(&landmark::mesh::PlacedLevel::decode(&bytes)?)?;
+                Ok((mesh.vertices.len(), mesh.indices.len(), mesh.placements.len()))
+            }).await;
+            results.borrow_mut()[n] = Some(result);
+        });
+    }
+    let start = std::time::Instant::now();
+    let mut longest = 0.0f64;
+    while results.borrow().iter().any(Option::is_none) {
+        let turn = std::time::Instant::now();
+        platform::run_until_stalled();
+        longest = longest.max(turn.elapsed().as_secs_f64() * 1000.0);
+        if results.borrow().iter().any(Option::is_none) {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+    let counts = results.borrow_mut().iter_mut().map(|result| result.take().unwrap()).collect::<Result<Vec<_>, _>>()?;
+    Ok((start.elapsed().as_secs_f64() * 1000.0, longest, counts))
 }

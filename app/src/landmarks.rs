@@ -475,7 +475,7 @@ impl Landmarks {
 }
 
 /// A mesh as the renderer takes it.
-fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
+pub(crate) fn mesh(level: &PlacedLevel) -> Result<render::landmark::Mesh, String> {
     let mesh = level.model.mesh();
     if mesh.lines.len() > render::landmark::MAX_LINES {
         return Err(format!("{} lines; the renderer draws {}", mesh.lines.len(), render::landmark::MAX_LINES));
@@ -607,9 +607,9 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
         (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)))
     };
     let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
-    let model = PlacedLevel::decode(&bytes).map_err(|e| error(&address, &e))?;
-    let mesh = mesh(&model).map_err(|e| error(&address, &e))?;
+    let mesh = assets::load_decoded(&address, |bytes| {
+        mesh(&PlacedLevel::decode(&bytes)?)
+    }).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
         Some(at) => {
