@@ -59,6 +59,30 @@ fn tower_above_telegraph_hill() {
                 level.tolerance
             );
         }
+        // The shaft is a solid, not a collection of short fading strips.
+        // Its faces must carry their vertical extent to the renderer's
+        // subpixel coverage calculation, even though this prism has caps.
+        let bottom = section["bottom"].as_f64().unwrap();
+        let top = section["top"].as_f64().unwrap();
+        let mut shaft_faces = 0;
+        for tri in mesh.indices.chunks_exact(3) {
+            let vertices = std::array::from_fn::<_, 3, _>(|i| &mesh.vertices[tri[i] as usize]);
+            let z = vertices.map(|v| plan.of(mesh.origin + v.position.as_dvec3()).z);
+            if z.iter().any(|&h| h < bottom + 1.) && z.iter().any(|&h| h > top - 1.) {
+                shaft_faces += 1;
+                assert!(
+                    vertices
+                        .iter()
+                        .all(|v| v.reach as f64 >= 0.49 * (top - bottom)),
+                    "solid shaft fades as a short strip at tolerance {}",
+                    level.tolerance
+                );
+                let [a, b, c] = vertices.map(|v| v.position);
+                let normal = vertices[0].normal + vertices[1].normal + vertices[2].normal;
+                assert!((b - a).cross(c - a).dot(normal) > 0., "shaft winding");
+            }
+        }
+        assert!(shaft_faces >= 6, "shaft survives every LOD");
         // Independent 2010 NOAA Golden Gate lidar, tile 1020: summit
         // 143.301 m NAVD88, terrace median 91.141 m. Surveyed fifteen
         // years apart, both elevations use the same vertical datum.
