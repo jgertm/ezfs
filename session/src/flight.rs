@@ -189,9 +189,25 @@ impl Flight {
             height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
             ..site.on_centreline(-5000.0 - site.length / 2.0)
         };
-        let controls = Controls { throttle: 0.5, ..Controls::default() };
+        let mut controls = Controls { throttle: 0.5, ..Controls::default() };
+        let mut speed = approach_speed(ac);
+        let jet = matches!(ac.engine, sim::propulsion::Engine::Turbojet(_));
+        if jet {
+            // Gear down, landing flaps and a three-degree path to the threshold.
+            speed *= 1.13;
+            controls.flaps = 1.0;
+            controls.throttle = 0.2;
+        }
+        let mut state = State::at(start, site.heading, speed).airborne(ac, &controls);
+        if jet {
+            state.flap = controls.flaps;
+            state.vel = state.att * glam::DQuat::from_rotation_y(-3f64.to_radians()) * glam::DVec3::X * speed;
+            if let Some(trim) = crate::level_trim::tab(ac, earth, &state, controls) {
+                controls.trim = trim;
+            }
+        }
         Flight {
-            state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
+            state,
             controls,
             parking_brake: false,
             ..Flight::on_runway(ac, earth, site)

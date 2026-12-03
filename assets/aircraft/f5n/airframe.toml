@@ -1,0 +1,218 @@
+name = "Northrop F-5N Tiger II"
+icao_type = "F5"
+units = {length_m = 1, weight_kg = 1}
+cg = {reference = {fs = 7.65, wl = 0, weight = 6200}}
+profile = [[0, 0.02, -0.02, 0.02], [1.6, 0.27, -0.22, 0.28], [3.8, 0.58, -0.4, 0.56], [5, 0.66, -0.54, 0.61], [7, 0.68, -0.62, 0.91], [9, 0.6, -0.62, 0.96], [12, 0.53, -0.51, 0.9], [14, 0.36, -0.38, 0.74]]
+
+[sources.navair]
+title = "F-5 Tiger II"
+publisher = "Naval Air Systems Command"
+url = "https://www.navair.navy.mil/product/F-5-Tiger-II"
+
+[sources.gameplay]
+title = "Estimated recreational flight targets at the reference loading"
+
+[speeds.rotation]
+kias = 138
+basis = "derived"
+source = "gameplay"
+
+[speeds.best_climb]
+basis = "model"
+
+[speeds.approach]
+kias = 155
+basis = "derived"
+source = "gameplay"
+
+[speeds.cruise]
+ktas = 320
+basis = "derived"
+source = "gameplay"
+altitude_ft = 5000
+
+[speeds.never_exceed]
+keas = 640
+basis = "derived"
+source = "gameplay"
+
+[parts.aileron_right]
+kind = "hinge"
+control = "aileron"
+sense = -1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [-17.5, 14.0]
+
+[parts.aileron_left]
+kind = "hinge"
+control = "aileron"
+sense = 1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [-17.5, 14.0]
+
+[parts.flap_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [0.0, 34.0]
+
+[parts.flap_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [0.0, 34.0]
+
+[parts.elevator_right]
+kind = "hinge"
+control = "elevator"
+sense = 1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [-17.25, 12.0]
+
+[parts.rudder]
+kind = "hinge"
+control = "rudder"
+sense = 1
+moves = ["aft", "left"]
+positive = "trailing edge left"
+basis = "estimated"
+travel = [-28.0, 28.0]
+
+[[aero.surface]]
+name = "wing"
+section = "wing"
+span_axis = "bl"
+mirror = true
+stations = [[5.95, 0, 0, 4.35, 1.5], [8.4, 4.05, -0.09, 0.92, 0]]
+strips = [4]
+controls = [{part = "aileron_right", mirror_part = "aileron_left", to = 4.05, chord_fraction = [0.35, 0.35], from = 2.45}, {part = "flap_right", mirror_part = "flap_left", to = 2.45, chord_fraction = [0.35, 0.35], from = 0.8}]
+
+[[aero.surface]]
+name = "horizontal_tail"
+section = "tail"
+span_axis = "bl"
+mirror = true
+stations = [[11.3, 0, 0, 2.85, -1], [13.23, 2.35, -0.24, 0.87, -1]]
+strips = [2]
+controls = [{part = "elevator_right", mirror_part = "elevator_left", to = 2.35, chord_fraction = [0.35, 0.35], from = 0}]
+
+[[aero.surface]]
+name = "fin"
+section = "tail"
+span_axis = "wl"
+mirror = false
+stations = [[9.9, 0, 0.35, 4.35, 0], [12.95, 0, 2.62, 1.45, 0]]
+strips = [2]
+controls = [{part = "rudder", mirror_part = "rudder", to = 2.62, chord_fraction = [0.35, 0.35], from = 0.35}]
+
+[[aero.body]]
+name = "fuselage"
+sections = "profile"
+fullness = 0.8
+
+[aero.propeller]
+hub = [7.65, 0, 0]
+diameter = 0.6
+blades = 0
+pitch = 0.5
+rotation = "clockwise"
+blade = [[0.25, 0.1], [1, 0.1]]
+[parts.elevator_left]
+kind = "hinge"
+control = "elevator"
+sense = 1
+moves = ["aft", "down"]
+positive = "trailing edge down"
+basis = "estimated"
+travel = [-17.25, 12.0]
+
+
+[parts.nose_strut]
+kind = "hinge"
+control = "gear"
+sense = 1
+travel = [0, 90]
+positive = "fold aft"
+moves = ["down", "aft"]
+basis = "estimated"
+
+[parts.left_strut]
+kind = "hinge"
+control = "gear"
+sense = 1
+travel = [0, 100]
+positive = "fold inboard"
+moves = ["down", "right"]
+basis = "estimated"
+
+[parts.right_strut]
+kind = "hinge"
+control = "gear"
+sense = 1
+travel = [0, 100]
+positive = "fold inboard"
+moves = ["down", "left"]
+basis = "estimated"
+
+[controls.aileron]
+range = [-1, 1]
+positive = "roll right"
+
+[controls.elevator]
+range = [-1, 1]
+positive = "trailing edge down"
+
+[controls.rudder]
+range = [-1, 1]
+positive = "trailing edge left"
+
+[controls.gear]
+range = [0, 1]
+positive = "retract"
+
+[controls.flap]
+range = [0, 1]
+positive = "extend"
+
+[checks]
+tolerance = 0.06
+ground = { wl = -1.52, resting_on = ["nose_wheel", "left_wheel", "right_wheel"] }
+
+[[checks.dimension]]
+what = "NAVAIR overall length"
+measure = "extent"
+axis = "fs"
+nodes = "all"
+equals = 14.4
+
+[[checks.dimension]]
+what = "NAVAIR overall span"
+measure = "extent"
+axis = "bl"
+nodes = "all"
+equals = 8.1
+
+[[checks.dimension]]
+what = "NAVAIR overall height"
+measure = "height"
+nodes = "all"
+equals = 4.1
+
+[livery.materials]
+skin = { color = [0.42, 0.49, 0.54], metallic = 0.2, roughness = 0.4 }
+radome = { color = [0.18, 0.22, 0.25], metallic = 0.2, roughness = 0.4 }
+glass = { color = [0.06, 0.14, 0.19], metallic = 0.2, roughness = 0.4 }
+metal = { color = [0.27, 0.28, 0.3], metallic = 0.2, roughness = 0.4 }
+dark = { color = [0.023, 0.027, 0.03], metallic = 0.2, roughness = 0.4 }

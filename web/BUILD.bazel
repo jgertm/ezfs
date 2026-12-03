@@ -16,6 +16,9 @@ load("//app:reload.bzl", "as_shipped", "hot")
         "shipped_assets_aircraft_pc21": "//assets/aircraft/pc21",
         "shipped_assets_aircraft_pc21_flight": "//assets/aircraft/pc21:flight",
         "shipped_assets_aircraft_pc21_pc21_thumbnail": "//assets/aircraft/pc21:pc21_thumbnail",
+        "shipped_assets_aircraft_f5n": "//assets/aircraft/f5n",
+        "shipped_assets_aircraft_f5n_flight": "//assets/aircraft/f5n:flight",
+        "shipped_assets_aircraft_f5n_f5n_thumbnail": "//assets/aircraft/f5n:f5n_thumbnail",
         "shipped_assets_airports_airports": "//assets/airports:airports",
         "shipped_assets_airports_kpao_runways": "//assets/airports:kpao_runways",
         "shipped_assets_bridges": "//assets/bridges",
@@ -227,6 +230,7 @@ filegroup(
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
+        ":shipped_assets_aircraft_f5n_f5n_thumbnail",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
         ":shipped_assets_geoid_egm2008",
@@ -272,6 +276,9 @@ filegroup(
         ":shipped_assets_aircraft_pc21",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
         ":shipped_assets_aircraft_pc21_flight",
+        ":shipped_assets_aircraft_f5n",
+        ":shipped_assets_aircraft_f5n_f5n_thumbnail",
+        ":shipped_assets_aircraft_f5n_flight",
         ":shipped_assets_geoid_egm2008",
         # Where flights start: the runways of Palo Alto's airport, and
         # the index of every airport they can start at.

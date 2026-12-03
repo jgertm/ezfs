@@ -51,7 +51,8 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
         listed,
         serde_json::json!([
             ["c172sp", "Cessna 172S Skyhawk SP"],
-            ["pc21", "Pilatus PC-21"]
+            ["pc21", "Pilatus PC-21"],
+            ["f5n", "Northrop F-5N Tiger II"]
         ])
     );
     assert_eq!(offered(chrome)?, listed);
@@ -88,7 +89,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
         assert!(rows.contains(text), "missing {text}: {rows}");
     }
 
-    page::pause_action(chrome, "aircraft", "c172sp")?;
+    page::pause_action(chrome, "aircraft", "f5n")?;
     chrome.wait_for(
         "!JSON.parse(document.body.dataset.pause).busy",
         Duration::from_secs(60),
@@ -102,10 +103,10 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
         "JSON.parse(document.body.dataset.flight).datum_height < 5",
         Duration::from_secs(300),
     )?;
-    assert_eq!(flight(chrome)?["aircraft"], "Cessna 172S Skyhawk SP");
+    assert_eq!(flight(chrome)?["aircraft"], "Northrop F-5N Tiger II");
     let search = chrome.evaluate("location.search")?;
     assert!(
-        search.as_str().unwrap_or("").contains("aircraft=c172sp"),
+        search.as_str().unwrap_or("").contains("aircraft=f5n"),
         "{search}"
     );
 

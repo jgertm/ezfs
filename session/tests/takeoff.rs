@@ -234,3 +234,60 @@ fn it_stands_still_on_its_parking_brake() {
     let failures: Vec<String> = failures.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+#[test]
+fn clean_tiger_rotates_and_retracts_its_gear() -> Result<(), String> {
+    let (ac, site) = (aircraft("f5n"), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let flight = Flight::on_runway(&ac, EARTH, &site);
+    let start = flight.state.pos;
+    let flight = accelerate(world, flight, site.heading, 1.0, 140.0 * KNOT, 45.0)?;
+    let flight = rotate(world, flight, site.heading, 12f64.to_radians(), airborne, 25.0)?;
+    let t = seen(world, &flight);
+    println!("F-5N liftoff {:.1} kt, {:.0} m", t.ias / KNOT, (flight.state.pos - start).length());
+    let flight = press(world, &flight, "KeyU");
+    let flight = rotate(world, flight.clone(), site.heading, 14f64.to_radians(), clear(world, &flight, 200.0), 35.0)?;
+    let t = seen(world, &flight);
+    println!("F-5N climb {:.1} kt, {:.1} m/s", t.ias / KNOT, t.vertical_speed);
+    assert!(t.gear.unwrap() > 0.99 && t.vertical_speed > 0.0 && !flight.state.crashed);
+    Ok(())
+}
+
+#[test]
+fn tiger_lands_from_a_three_degree_approach() {
+    let ac = aircraft("f5n");
+    let approach = Flight::in_air(&ac, EARTH, &runway_31());
+    let t = telemetry(&ac, EARTH, &approach.state);
+    assert!(!t.on_ground && !t.stalled && t.gear == Some(0.0));
+    assert!((145.0..165.0).contains(&(t.ias / KNOT)) && t.vertical_speed < 0.0);
+    let (landing, _) = flightlab::measure::landing_on_slope(
+        &ac, EARTH, 1.0, 155.0 * KNOT, 3f64.to_radians(),
+    ).expect("a trimmed approach, touchdown and rollout");
+    println!("F-5N touchdown {:.1} kt, sink {:.2} m/s, roll {:.0} m",
+             landing.touchdown_speed / KNOT, landing.touchdown_sink, landing.ground_roll);
+    assert!(landing.ground_roll > 0.0 && landing.touchdown_sink.abs() < 5.0);
+}
+
+#[test]
+fn tiger_spools_before_afterburner_and_has_two_compressor_tones() {
+    let (ac, site) = (aircraft("f5n"), runway_31());
+    let mut state = Flight::on_runway(&ac, EARTH, &site).state;
+    let controls = sim::Controls { throttle: 1.0, brake: 1.0, ..Default::default() };
+    let thrust = |state: &sim::State, throttle| sim::powerplant(
+        &ac, EARTH, state, &sim::Controls { throttle, ..controls }
+    ).thrust;
+    assert!(thrust(&state, 1.0) < 1500.0);
+    for _ in 0..(12.0 / sim::DT) as usize {
+        state = sim::step(&ac, EARTH, &state, &controls, sim::DT);
+    }
+    assert!(thrust(&state, 0.85) > 30000.0);
+    assert!(thrust(&state, 1.0) > 1.4 * thrust(&state, 0.85));
+    let json = std::fs::read_to_string("assets/aircraft/f5n/flight.json").unwrap();
+    let sources = session::sound::aircraft(&ac, &session::sound::table(&json).unwrap().unwrap());
+    assert!(sources.propeller.is_none());
+    let listener = state.pos + state.att * (ac.rotor.axis * -20.0);
+    let inputs = session::sound::inputs(&ac, EARTH, &state, &controls, listener, false);
+    let tones = sound::voices(&sources, &inputs);
+    assert!(tones.whine > 0.0 && tones.twin_detune > 0.0);
+    assert!(tones.bands[sound::model::JET].rms > 0.0);
+}

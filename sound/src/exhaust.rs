@@ -115,7 +115,7 @@ pub struct Heard {
 
 /// `speed`: the gas generator's speed as a fraction of 100 %; `core`:
 /// its power over the rated (`Inputs::core`). `heard`: the Doppler factor.
-pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
+pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64, jet_thrust: Option<f64>) -> Heard {
     let mut out = Heard { core: Band::default(), jet: Band::default(), firing: 0.0, tones: [Tone::default(); FIRING_HARMONICS] };
     let c = s.speed_of_sound.max(1.0);
     // Ambient temperature and pressure from the speed of sound and the
@@ -145,7 +145,7 @@ pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
             out.core = Band { low: CORE_PEAK / 2.0 * heard, high: CORE_PEAK * 2.0 * heard, rms: 20e-6 * 10f64.powf(level / 20.0) };
 
             // The jet: its velocity from its thrust, F = m (Vj - V0).
-            let thrust = t.jet_thrust * s.core.max(0.0);
+            let thrust = jet_thrust.unwrap_or_else(|| t.jet_thrust * s.core.max(0.0));
             let vj = flight + thrust / mass;
             if vj > flight + 1.0 {
                 let ve = vj * (1.0 - flight / vj).powf(2.0 / 3.0);

@@ -411,6 +411,11 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         e.wing_attached = wing_attached / wing_area;
     }
 
+    if let Some([onset, slope]) = ac.aero.drag_rise {
+        let cd = slope * (a.mach - onset).max(0.0).powi(2);
+        e.loads.force -= a.v_body.normalize_or_zero() * (a.qbar * ac.wing_area * cd);
+    }
+
     // The bodies.
     for (body, &(wash, behind, off)) in ac.bodies.iter().zip(&ac.body_wash) {
         let mut flow = flow_at(body.at);
@@ -478,7 +483,12 @@ pub fn lateral_trims(ac: &Aircraft, c: &Controls, engine_torque: f64, qbar: f64,
         trimmer.map_or(0.0, |k| k.surface(trim, engine_torque, qbar, on_ground) / travel).clamp(-1.0, 1.0)
     };
     // Nose right is trailing edge right: the input's negative.
-    [0.0, free(t.aileron, c.roll_trim, ac.aileron_travel), -free(t.rudder, c.yaw_trim, ac.rudder_travel)]
+    // An irreversible pitch servo trims by shifting its spring neutral.
+    let pitch = match ac.controls.pitch.drive {
+        crate::controls::Drive::Powered { .. } => -c.trim.clamp(-1.0, 1.0),
+        _ => 0.0,
+    };
+    [pitch, free(t.aileron, c.roll_trim, ac.aileron_travel), -free(t.rudder, c.yaw_trim, ac.rudder_travel)]
 }
 
 /// The air's hinge moments on an axis's surfaces as the control's

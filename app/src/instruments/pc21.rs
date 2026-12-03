@@ -52,7 +52,7 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
     Face::Display.centered(f, x, y + 30., 8., label, CYAN);
 }
 
-fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
+pub(super) fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
     let pitch = t.pitch.to_degrees() as f32 * r / 35.;
     disc(
         f,

@@ -1,0 +1,30 @@
+load("//assets:aircraft/aircraft.bzl", "aircraft_model")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files(["airframe.toml", "reference/specifications.toml"])
+
+aircraft_model(
+    name = "f5n",
+    airframe = "airframe.toml",
+    model = "model.py",
+    deflected_pose = {"gear": "1"},
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "flight",
+    srcs = ["airframe.toml", "flight.toml"],
+    outs = ["flight.json"],
+    cmd = "$(execpath //tools/aircraft:build_flight) --airframe $(location airframe.toml) --flight $(location flight.toml) --out $@",
+    tools = ["//tools/aircraft:build_flight"],
+)
+
+genrule(
+    name = "flight_speeds",
+    srcs = [":flight"],
+    outs = ["flight_speeds.json"],
+    cmd = "$(execpath //tools/aircraft:model_speeds) --flight $(execpath :flight) --out $@",
+    tags = ["cpu:4"],
+    tools = ["//tools/aircraft:model_speeds"],
+)

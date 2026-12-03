@@ -270,7 +270,10 @@ fn residual(ac: &Aircraft, earth: &Earth, p: &Problem, x: &Steady, from: &State,
     let a = s.att.conjugate() * r.acceleration;
     let w = r.angular_acceleration;
     // The shaft's is scaled to the size of the others.
-    ([a.x, a.y, a.z, w.x, w.y, w.z, r.shaft_acceleration * 0.01], s)
+    // With no propeller the shaft equation is identically zero. Pin its
+    // unused Newton variable so that the remaining six equations can trim.
+    let shaft = if ac.rotor.blades == 0.0 { x.engine_speed - 100.0 } else { r.shaft_acceleration };
+    ([a.x, a.y, a.z, w.x, w.y, w.z, shaft * 0.01], s)
 }
 
 fn norm(r: &[f64; 7]) -> f64 {

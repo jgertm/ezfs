@@ -68,6 +68,8 @@ pub struct PistonTable {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 pub struct CompressorTable {
+    #[serde(default)]
+    pub twin_detune: f64,
     /// Blades of the first rotor.
     pub blades: u32,
     /// Speed at 100 %, rev/min.
@@ -110,17 +112,17 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
         };
     }
     let compressor = table.compressor.map(|c| {
-        let rated = ac.engine.rated_power();
         let idle = match &ac.engine {
-            sim::propulsion::Engine::Turboprop(t) => t.ground_idle_power.unwrap_or(t.idle_power),
+            sim::propulsion::Engine::Turbojet(_) => 0.025,
+            sim::propulsion::Engine::Turboprop(t) => t.ground_idle_power.unwrap_or(t.idle_power) / t.rated_power,
             sim::propulsion::Engine::Piston(_) => 0.0,
         };
-        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level }
+        sound::Compressor { twin_detune: c.twin_detune, blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle, level: c.level }
     });
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
     sound::Aircraft {
-        propeller: (n > 0).then_some(sound::Propeller {
+        propeller: (p.blades > 0 && n > 0).then_some(sound::Propeller {
             blades: p.blades,
             radius,
             stations: out,
@@ -142,6 +144,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                 jet_temperature: t.jet_temperature,
                 nozzle_area: t.nozzle_area,
                 jet_thrust: match &ac.engine {
+                    sim::propulsion::Engine::Turbojet(j) => j.wet_thrust,
                     sim::propulsion::Engine::Turboprop(t) => t.jet_thrust,
                     sim::propulsion::Engine::Piston(_) => 0.0,
                 },
@@ -162,8 +165,8 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
 
 /// An instant's inputs for a listener at `listener` (ECEF, m) who rides
 /// with the aircraft, inside it or not.
-pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, listener: DVec3, inside: bool) -> sound::Inputs {
-    let h = sim::heard(ac, earth, s);
+pub fn inputs(ac: &Aircraft, earth: &Earth, s: &State, controls: &sim::Controls, listener: DVec3, inside: bool) -> sound::Inputs {
+    let h = sim::heard(ac, earth, s, controls);
     let body = s.att.conjugate() * (listener - s.pos) - ac.rotor.hub;
     sound::Inputs {
         shaft_speed: h.shaft_speed,

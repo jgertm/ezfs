@@ -132,6 +132,9 @@ pub struct Aero {
     /// Multiplies the minimum profile drag of every surface section, for
     /// rivets, gaps and the roughness of a wing in service.
     pub profile_scale: f64,
+    /// Optional gameplay drag rise: onset Mach and additional Cd per squared excess Mach.
+    #[serde(default)]
+    pub drag_rise: Option<[f64; 2]>,
 }
 
 /// A hinged part of a strip.

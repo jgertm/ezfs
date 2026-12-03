@@ -28,6 +28,7 @@ pub struct Synth {
     /// The blade-passing tone's and the whine's phase, in cycles.
     phase: f64,
     whine_phase: f64,
+    twin_phase: f64,
     firing_phase: f64,
     /// The voices as they are now.
     now: Voices,
@@ -86,6 +87,7 @@ impl Synth {
             sample: 0,
             phase: 0.0,
             whine_phase: 0.0,
+            twin_phase: 0.25,
             firing_phase: 0.0,
             now: Voices::default(),
             inside: 0.0,
@@ -179,6 +181,12 @@ impl Synth {
 
             self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
             p += now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
+
+            if aim.twin_detune != 0.0 {
+                let frequency = now.whine_frequency * (1.0 + aim.twin_detune);
+                self.twin_phase = (self.twin_phase + frequency / rate).fract();
+                p += now.whine * alias(frequency, rate) * (std::f64::consts::TAU * self.twin_phase).sin();
+            }
 
             // A piston engine's exhaust, at its firing frequency (nothing
             // to do for an engine without, nor once it has died away).

@@ -34,6 +34,7 @@ rust_test(
         "//assets/airports:kpao_runways",
         "//assets/aircraft/c172sp:flight",
         "//assets/aircraft/pc21:flight",
+        "//assets/aircraft/f5n:flight",
     ],
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
@@ -41,9 +42,11 @@ rust_test(
     tags = ["cpu:8"],
     deps = [
         ":session",
+        "//flightlab",
         "//input",
         "//laps",
         "//sim",
+        "//sound",
     ],
 )
 

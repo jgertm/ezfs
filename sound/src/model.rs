@@ -86,6 +86,8 @@ pub struct Propeller {
 /// The gas generator of a turbine engine.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Compressor {
+    /// Fractional speed difference of a second synchronized engine; zero for a single.
+    pub twin_detune: f64,
     /// Blades of the first rotor.
     pub blades: u32,
     /// Speed at 100 %, rev/min.
@@ -235,6 +237,7 @@ pub struct Voices {
     /// The compressor's tone as heard, Hz, and its amplitude, Pa.
     pub whine_frequency: f64,
     pub whine: f64,
+    pub twin_detune: f64,
     pub bands: [Band; BANDS],
     /// The canopy's low-pass corner, Hz, for a listener inside; 0 outside.
     pub cabin: f64,
@@ -479,6 +482,7 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
 
     if let Some(comp) = &ac.compressor {
         let n = comp.speed(s.core.clamp(0.0, 1.5));
+        v.twin_detune = comp.twin_detune;
         v.whine_frequency = comp.blades as f64 * comp.rpm / 60.0 * n * heard;
         // The level: estimated at 100 %, and as the leading terms of
         // Heidmann's fan-tone method scale it, the temperature rise
@@ -490,7 +494,7 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
 
     if let Some(e) = &ac.exhaust {
         let speed = ac.compressor.map_or(0.0, |c| c.speed(s.core.clamp(0.0, 1.5)));
-        let x = crate::exhaust::heard(e, s, speed, heard);
+        let x = crate::exhaust::heard(e, s, speed, heard, ac.propeller.is_none().then_some(s.thrust));
         v.bands[CORE] = x.core;
         v.bands[JET] = x.jet;
         v.firing = x.firing;

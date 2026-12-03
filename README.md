@@ -4916,8 +4916,9 @@ hidden in the code: the module named says the same.
 
 ## Aircraft
 
-The simulator flies the Cessna 172S in `assets/aircraft/c172sp/` and the
-Pilatus PC-21 in `assets/aircraft/pc21/`, chosen from the aircraft menu
+The simulator flies the Cessna 172S, Pilatus PC-21 and clean Northrop F-5N
+Tiger II. Their asset directories are `assets/aircraft/c172sp/`,
+`assets/aircraft/pc21/` and `assets/aircraft/f5n/`. Choose one from the aircraft menu
 (L) or with `aircraft=` in the page's query. Each one's flight model is
 `flight.json`, which the build makes from `airframe.toml` (the geometry)
 and `flight.toml` (what geometry cannot give), and its shape is a glTF
