@@ -45,4 +45,8 @@ for lat, lon in [(37.775,-122.419), (37.804,-122.271), (37.339,-121.895),
                  (38.297,-122.287), (38.249,-122.040), (38.019,-122.134)]:
     y, x = int(lat * 32), int(lon * 32 // 1)
     assert any(max(abs(y-a), abs(x-b)) <= 2 for a,b in cells), (lat, lon)
-print(f"{count:,} regional crowns in {len(cells):,} occupied cells")
+# Keep the full-region population comparable with the 1,046,357-root
+# grid baseline; independently jittering positions must not multiply cost.
+assert 990_000 < count < 1_100_000, count
+payload = sum(level["bytes"] for entry in entries for level in entry["levels"])
+print(f"{count:,} regional crowns in {len(cells):,} occupied cells, {len(entries):,} batches, {payload:,} bytes")
