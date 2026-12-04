@@ -71,16 +71,17 @@ Elsewhere it uses explicit habitat tags in the same 2026-01-01 OpenStreetMap
 snapshot as the regional trees. Coverage outside the county follows mapping
 density. A park or waterway by itself contributes no habitat.
 
-- [San Mateo Fine Scale Vegetation Map, layer 0](https://services5.arcgis.com/tdQLEzq0fgVElWN3/ArcGIS/rest/services/san_mateo_fine_scale_veg_3_30_22/FeatureServer/0)
-  supplies 35,006 features. The pinned download, retrieved 2026-12-03,
-  `san_mateo_habitats.json.gz` has SHA-256
+- Layer 0 of the San Mateo Fine Scale Vegetation Map supplies 35,006
+  features. The pinned download `san_mateo_habitats.json.gz`, retrieved
+  2026-12-03, has SHA-256
   `9d9aa7159f63a8dcdd1c4cda3797077394e3b3726a12b564d0f159e13d068b96`.
-  The [publisher's item](https://www.arcgis.com/home/item.html?id=c1d1ea74e5014dcba6331e8ce01e7d49)
-  describes the survey and its terms. Credits go to the Golden Gate National
+  Credits go to the Golden Gate National
   Parks Conservancy, Tukman Geospatial, Aerial Information Systems, National
   Park Service, Midpeninsula Regional Open Space District, County of San
   Mateo, San Francisco Public Utilities Commission, Peninsula Open Space
   Trust, and San Mateo City/County Association of Governments.
+  [Feature service](https://services5.arcgis.com/tdQLEzq0fgVElWN3/ArcGIS/rest/services/san_mateo_fine_scale_veg_3_30_22/FeatureServer/0)
+  · [Survey and publisher terms](https://www.arcgis.com/home/item.html?id=c1d1ea74e5014dcba6331e8ce01e7d49)
 - The snapshot is an ordered ArcGIS `query` export in GeoJSON
   (`outSR=4326`, `geometryPrecision=5`, `maxAllowableOffset=0.00002`,
   `outFields=OBJECTID,LIFEFORM_18`, `orderByFields=OBJECTID`). The filter
@@ -104,8 +105,8 @@ closed-way mask leave small gaps and occasional imperfect clipping.
 
 `//assets/land:bay_area` mixes class and seasonal reflectance into the
 existing monthly land-color tiles, using the same coordinates on adjacent
-tile edges. The detail tiles carry only RGB in the existing format. The water
-and road materials are unchanged. `//assets/landmarks:ground_vegetation`
+tile edges. The detail tiles carry only RGB in the existing format.
+`//assets/landmarks:ground_vegetation`
 places selective jittered shrub masses, grass fans, low salt-marsh cover,
 emergent reeds, riparian shrubs and mapped hedge segments. It samples the
 flight terrain and drops roots in water. If the terrain treats a mapped
@@ -142,6 +143,11 @@ in 2,121 land tiles. The whole regional land color set grows from 876 to
 baseline. The landmark index adds 14.6 MiB uncompressed, or about 2.5 MiB
 when measured with gzip. The gallery check isolates the clump draws over
 the same baked colors, terrain, and trees.
+
+The packed browser comparison passed at Montara, Bair Island and the
+mapped San Francisco hedges. In the 640 × 400 hedge view, clumps added
+3,920 triangles and one draw call. Both renders submitted 289,563
+shadow triangles. These counts came from local SwiftShader rendering.
 
 ## Street-tree density outside the corridor
 

@@ -9,7 +9,7 @@ fn hillside_marsh_and_urban_hedges() {
         browser::Chrome::launch(640, 400, browser::Renderer::of_test().unwrap()).unwrap();
     // Keep the index's offsets, the trees, and the baked land tiles intact.
     chrome.before_every_page(r#"
-        if (new URLSearchParams(location.search).has('omitHabitatClumps')) {
+        if (location.hash === '#omit-habitat-clumps') {
             const fetchAsset = window.fetch.bind(window);
             window.fetch = async (resource, ...args) => {
                 const response = await fetchAsset(resource, ...args);
@@ -43,11 +43,12 @@ fn hillside_marsh_and_urban_hedges() {
         ),
     ];
     let mut reference = Vec::new();
-    for (suffix, toggle) in [("land-color", "&omitHabitatClumps"), ("clumps", "")] {
+    for (suffix, toggle) in [("land-color", "#omit-habitat-clumps"), ("clumps", "")] {
         for (i, (name, view)) in views.into_iter().enumerate() {
-            let query = format!("{base}{view}{toggle}");
+            let query = format!("{base}{view}");
             let shot = if i == 0 {
-                gallery::draw(&mut chrome, &server, &query)
+                chrome.open("about:blank").unwrap();
+                gallery::draw(&mut chrome, &server, &format!("{query}{toggle}"))
             } else {
                 gallery::draw_next(&mut chrome, &server, &query)
             }
