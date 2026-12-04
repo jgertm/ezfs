@@ -2325,19 +2325,27 @@ frame moves no median. The GPU's time is modelled as a part that goes
 with the pixels and a part that does not; every step of the scale
 measures that share again from what it bought.
 
-**Down**, where the frame is over 90% of its budget: to where the model
-says it would be 80%. The scale, where the pixels are the cost; a rung
-of the ladder where they are not (the page's own time over the budget,
-the pixels' share under half, the scale at its least), before halving
-the rate where the ladder might keep it. A rung that saves under 4% of
-the frame is taken back, and no rung is climbed for 30 s. **Up**, where
-a level has held 3 s: one step (a rung back, then a higher rate, then up
-to four steps of scale) where the model says the frame would still be
-under 80%, or, for the scale, no longer than it is (a frame the page's
-own time bounds gets the full picture). A step up that proves over 90%
-is taken back and the wait doubled, to 64 s at most; one that holds
-halves it. It goes on for as long as the page flies, so a phone that
-grows hot comes down with it.
+**Down**, only where frames miss the rate (their median gap over 1.08
+of its budget, and their cost over 90% of it): a rate held is not given
+up for what its costs say, which a GPU that slows its clock when it has
+less to do inflates (the 3060 did, 2026-12-04). To where the model says
+the frame would be 80%: the scale, where the pixels are the cost; a
+rung of the ladder where they are not (the page's own time over the
+budget, the pixels' share under half, the scale at its least), before
+halving the rate where the ladder might keep it. A rung that saves
+under 4% of the frame is taken back, and no rung is climbed for 30 s.
+**Up**, where a level has held 3 s: one step (a rung back, then a higher
+rate, then up to four steps of scale) where the model says the frame
+would still be under 80%, or, for the scale, no longer than it is; and
+where the page's time and half the GPU's, one after the other, would fit
+the budget (on the 3060 a page at 16 ms of its own lost 60 to a larger
+picture whose GPU time was still under its own). A step up that misses
+the rate is taken back and the wait doubled, to 64 s at most; one that
+holds halves it. One window after a change that is over twice as slow
+as the one before is the change's own stall (making the targets again at
+3024 by 1724 held a second's frames up) and is left out. It goes on for
+as long as the page flies, so a phone that grows hot comes down with
+it.
 
 **Not measured:** frames before the picture is first complete (the
 ground is still coming), and across a gap of over half a second between
@@ -2350,12 +2358,21 @@ the same world, and nothing of the flight depends on it:
 | rung | what | why |
 |---|---|---|
 | `full` | as drawn | |
-| `onesample8` | buildings 8 px across and over drawn with one sample in the hybrid's solid pass (`buildings=onesample:8`) | 1.5 to 2.5% of the frame on the 3060 at the user's canvas; the outlines of houses 8 to 16 px across on 0.1 to 1.7% of the pixels (Timing switches) |
-| `detail0.7` | and the terrain, landmarks (trees among them), bridges, buildings and shadow casters chosen as for a picture 0.7 as tall (`detail=0.7`) | what a geometry- or CPU-bound frame costs is its triangles and their selection: a Steam Deck's thin pass rose 6 ms with 780,000 triangles of trees (2026-12-03); a pixel error of 1.4 times its threshold |
-| `detail0.5` | `detail=0.5` and `buildings=onesample:4` | twice the threshold; houses that small fade sooner, which is their draw distance |
+| `detail0.7` | the terrain, landmarks (trees among them), bridges, buildings and shadow casters chosen as for a picture 0.7 as tall (`detail=0.7`): a pixel error of 1.4 times its threshold | 30 to 40% fewer triangles, 5 to 10% of the GPU's frame |
+| `detail0.5` | `detail=0.5`: twice the threshold; houses and trees too small to draw fade sooner, which is their draw distance | 9 to 16% of the GPU's frame |
 
-Left out: the hybrid's four samples for everything thin, and the
-whole-scene `samples=1`, which make the pipelines again (some 4 s in
+Measured on the bench's RTX 3060 at the user's canvas, 3024 by 1724, at
+a clear, an urban and a cloudy view held still (`//app:fidelity_trace_test`,
+`--config=bench`, 2026-12-04; the GPU's frame by its timestamps): full
+11.8, 14.6, 14.4 ms; `detail=0.7` 10.5, 13.9, 13.5; `detail=0.5` 9.8,
+13.4, 13.1. The page's own time moved 0.1 to 0.7 ms with them. A Steam
+Deck's thin pass rose 6 ms with 780,000 triangles of trees (2026-12-03):
+what a geometry-bound frame costs is its triangles.
+
+Left out: `buildings=onesample:8`, which saved nothing at those views
+(11.80 against 11.80, 14.58 against 14.63, 14.43 against 14.44 ms); the
+hybrid's four samples for everything thin, and the whole-scene
+`samples=1`, which make the pipelines again (some 4 s in
 Chrome, a stall at the moment the page can least afford one);
 `cloud-steps` halved (`cloud_half_steps`), which ends a ray's march
 early with no bound on what it loses, and the clouds' cost already
@@ -2369,15 +2386,17 @@ on the same adapter and canvas starts there. Storage that cannot be read
 is as if empty. The native program keeps none.
 
 **The upscale.** The tone curve's pass scales a smaller picture up to
-the canvas by the Catmull-Rom spline through the 4 by 4 pixels around
-each of the canvas's, less the corners, in linear light, the clouds and
-the discs laid over each first, and held within the least and most of
-the four nearest so that it cannot ring; the glare, smooth, is read
-where the canvas's pixel falls (`composited_between`, tonemap.wgsl).
-`upscale=bilinear` mixes the four nearest as before. A picture at the
-canvas's size is read pixel for pixel, as before, either way.
-`//app:scale_test` holds the spline at a half nearer the full size than
-the bilinear mix.
+the canvas, mixing the four pixels around each of the canvas's
+bilinearly in linear light, the clouds and the discs laid over each
+first and the glare read where the canvas's pixel falls
+(`composited_between`, tonemap.wgsl). `upscale=spline` uses the
+Catmull-Rom spline through the 4 by 4 around it, less the corners, held
+within the least and most of the four nearest so that it cannot ring:
+nearer the full size (`//app:scale_test` holds it so), but its pass took
+0.91 to 1.10 ms at a half on the 3060 at the user's canvas against the
+bilinear mix's 0.33 to 0.42, a tenth of that frame: not cheap enough to
+be the default, and a timing switch for the Mac to judge. A picture at
+the canvas's size is read pixel for pixel, as before, either way.
 
 `scale=0.75` holds a scale (0.25 to 1), `scale=off` the full size, both
 at full detail; a still picture (the gallery, the tests' pictures) and a
