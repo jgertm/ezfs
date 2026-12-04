@@ -67,18 +67,19 @@ pub fn build_with_water(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usi
     let towards = [wind.x / speed, wind.y / speed];
     // On the level's axes, east (columns) and north (rows).
     let (ue, un) = (towards[1], towards[0]);
-    let water: Vec<bool> = (0..n * n).map(|k| water(k % n, k / n)).collect();
-    // Upwind first.
-    let mut order: Vec<usize> = (0..n * n).collect();
-    let along = |k: usize| (k % n) as f64 * ue + (k / n) as f64 * un;
-    order.sort_by(|&a, &b| along(a).total_cmp(&along(b)));
     let spacing = HEIGHTFIELD_SPACING[1];
     let mut fetch = vec![0.0f64; n * n];
-    for k in order {
-        if !water[k] {
+    // A contributing neighbour lies in an earlier row or earlier in
+    // this row when both axes are traversed in the wind direction.
+    for cell in 0..n * n {
+        let (col, row) = (cell % n, cell / n);
+        let i = if ue < 0.0 { n - 1 - col } else { col };
+        let j = if un < 0.0 { n - 1 - row } else { row };
+        if !water(i, j) {
             continue;
         }
-        let (i, j) = ((k % n) as f64, (k / n) as f64);
+        let k = j * n + i;
+        let (i, j) = (i as f64, j as f64);
         // Two spacings upwind: its four neighbours are all upwind of this
         // point, and done.
         let (x, y) = (i - 2.0 * ue, j - 2.0 * un);
