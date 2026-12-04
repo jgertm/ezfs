@@ -108,9 +108,9 @@ impl Index {
         self.entry(code).map(Entry::airport)
     }
 
-    /// The closest airports and their horizontal distances in nautical miles.
+    /// Airports within the given horizontal radius in nautical miles, nearest first.
     /// The catalog has runway ends, so use their centre for each airport.
-    pub fn nearby(&self, from: Geodetic, limit: usize) -> Vec<(&Entry, f64)> {
+    pub fn within_radius_nm(&self, from: Geodetic, radius_nm: f64) -> Vec<(&Entry, f64)> {
         let direction = |lat: f64, lon: f64| {
             let (sin_lat, cos_lat) = lat.sin_cos();
             let (sin_lon, cos_lon) = lon.sin_cos();
@@ -118,7 +118,7 @@ impl Index {
         };
         let origin = direction(from.lat, from.lon);
         // Great-circle distance using the mean WGS 84 radius (2a + b) / 3.
-        let radius_nm = WGS84.a * (1.0 - WGS84.f / 3.0) / 1852.0;
+        let earth_radius_nm = WGS84.a * (1.0 - WGS84.f / 3.0) / 1852.0;
         let mut airports = self
             .airports
             .iter()
@@ -131,12 +131,12 @@ impl Index {
                     .map(|end| direction(end.lat.to_radians(), end.lon.to_radians()))
                     .sum();
                 let angle = origin.cross(centre).length().atan2(origin.dot(centre));
-                (entry, angle * radius_nm)
+                (entry, angle * earth_radius_nm)
             })
+            .filter(|(_, distance_nm)| *distance_nm <= radius_nm)
             .collect::<Vec<_>>();
         // The index is in ICAO order, which the stable sort preserves on ties.
         airports.sort_by(|a, b| a.1.total_cmp(&b.1));
-        airports.truncate(limit);
         airports
     }
 }
@@ -179,6 +179,15 @@ mod tests {
                 runway(61.0, end("10R", 37.6266, -122.3934, 0.0), end("28L", 37.6118, -122.3578, 0.0)),
             ],
         }
+    }
+
+    #[test]
+    fn nearby_uses_the_inclusive_unrounded_distance() {
+        let index = Index { source: "test".into(), airports: vec![sfo()] };
+        let from = Geodetic::from_degrees(37.2, -122.4, 3_000.0);
+        let distance = index.within_radius_nm(from, 100.0)[0].1;
+        assert_eq!(index.within_radius_nm(from, distance).len(), 1);
+        assert!(index.within_radius_nm(from, distance - 0.001).is_empty());
     }
 
     #[test]

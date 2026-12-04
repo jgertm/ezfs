@@ -177,13 +177,14 @@ fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
             let nm = north.hypot(east) / (2.0 * airport.runways.len() as f64 * 1852.0);
             (airport, nm)
         })
+        .filter(|(_, nm)| *nm <= 25.0)
         .collect::<Vec<_>>();
     expected.sort_by(|a, b| a.1.total_cmp(&b.1));
     assert_eq!(expected[0].0.icao, closest);
 
     let state = page::pause(chrome)?;
     let actions = state["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), 9, "eight airports and Back");
+    assert_eq!(actions.len(), expected.len() + 1, "all airports within 25 NM and Back");
     let (back, nearby) = actions.split_last().unwrap();
     assert_eq!(back["kind"], "back");
     for (action, (airport, distance)) in nearby.iter().zip(expected) {

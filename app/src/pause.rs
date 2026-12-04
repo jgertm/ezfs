@@ -8,7 +8,7 @@ use std::collections::HashMap;
 const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
 const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
-const NEARBY_AIRPORT_LIMIT: usize = 8;
+const NEARBY_AIRPORT_RADIUS_NM: f64 = 25.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Screen {
     Root,
@@ -279,9 +279,9 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
 fn refresh_nearby_airports(app: &mut App) {
     app.pause.as_mut().unwrap().nearby_airports = app.index.as_ref().map(|index| {
         let position = sim::geodesy::from_ecef(app.flight.state.pos);
-        let airports = index.nearby(position, NEARBY_AIRPORT_LIMIT);
+        let airports = index.within_radius_nm(position, NEARBY_AIRPORT_RADIUS_NM);
         if airports.is_empty() {
-            return vec![row("No selectable airports", Action::None)];
+            return vec![row(format!("No airports within {NEARBY_AIRPORT_RADIUS_NM} NM"), Action::None)];
         }
         airports
             .into_iter()
