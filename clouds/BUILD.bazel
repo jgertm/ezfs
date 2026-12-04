@@ -70,3 +70,10 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+rust_binary(
+    name = "cirrus_sampling",
+    srcs = ["examples/cirrus_sampling.rs"],
+    edition = "2024",
+    deps = [":clouds", "//geodesy", "@crates//:glam"],
+)
