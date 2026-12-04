@@ -63,7 +63,9 @@
 //! | `tables` | `off`: the tables made every frame not made again: the sky's, the haze's, the weather map, the hills' shadows | made |
 //! | `meter` | `off`: the exposure not metered; it stays where it is | metered |
 //! | `survey` | present, with `telemetry`: once the picture is complete the flight is held and the page steps by itself through the settings above, `SURVEY` in lib.rs, each drawn for 1.5 s and timed for 3.5, and telemetry labels each second with the step it timed; the panel says when it is done (README, "Telemetry"). `survey=quick`: 0.2 s and 1.0, a record every quarter second, for a test; `survey=quick:k/n`, every nth step from the kth | absent |
-//! | `scale` | the share of the canvas's size the scene is drawn at, from 0.5 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always. Without it a flight's scale is chosen from the GPU's time to hold 60 frames a second, or 30 (`render::scale`); a still picture is drawn at the full size | chosen |
+//! | `scale` | the share of the canvas's size the scene is drawn at, from 0.25 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always, at full detail. Without it a flight's scale, detail and rate are chosen as it flies to hold the display's rate or a whole fraction of it, 30 at the least (`render::scale`, README "Render scale"); a still picture is drawn at the full size | chosen |
+//! | `upscale` | `bilinear`: a picture drawn smaller than the canvas scaled up bilinearly, as before 2026-12-04, not by the Catmull-Rom spline (`composited_between`, tonemap.wgsl): a timing switch | spline |
+//! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for a test of its steps, and for timing what it would choose on such a GPU; not for flying | 1 |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
@@ -90,6 +92,9 @@ use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
 use crate::airport::{Airport, Site};
 use crate::flight::{Camera, Flight};
+
+/// The least scale an address may hold.
+pub const PINNED_LEAST: f32 = 0.25;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Start {
@@ -154,6 +159,9 @@ pub struct Start {
     pub tuning: render::Tuning,
     /// The render scale held, or None for one chosen (`render::scale`).
     pub scale: Option<f32>,
+    /// The GPU's times as the fidelity is told them, times this
+    /// (`fidelity=slow:K`).
+    pub slow: f64,
     /// Step through the settings that split a frame's time, once: how
     /// long each step is drawn before it is timed, how long it is timed,
     /// and how often telemetry sends a record meanwhile, ms.
@@ -213,6 +221,7 @@ impl Default for Start {
             turn: 0.0,
             hold_exposure: false,
             detail: 1.0,
+            slow: 1.0,
             paving: None,
             no_far: false,
             driven: false,
@@ -467,13 +476,19 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "anisotropy" => {
                 start.tuning.anisotropy = value.parse().ok().filter(|a| [1, 2, 4, 8, 16].contains(a)).ok_or_else(|| format!("anisotropy={value}: 1, 2, 4, 8 or 16"))?;
             }
+            "upscale" if value == "bilinear" => start.tuning.upscale_bilinear = true,
+            "upscale" => return Err(format!("upscale={value}: bilinear")),
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" if value == "off" => start.tuning.no_terrain = true,
             "terrain" => return Err(format!("terrain={value}: flat or off")),
             "scale" if value == "off" => start.scale = Some(1.0),
             "scale" => match value.parse::<f32>() {
-                Ok(scale) if (render::scale::LEAST..=1.0).contains(&scale) => start.scale = Some(scale),
-                _ => return Err(format!("scale={value}: a share from {} to 1, or off", render::scale::LEAST)),
+                Ok(scale) if (PINNED_LEAST..=1.0).contains(&scale) => start.scale = Some(scale),
+                _ => return Err(format!("scale={value}: a share from {PINNED_LEAST} to 1, or off")),
+            },
+            "fidelity" => match value.strip_prefix("slow:").and_then(|k| k.parse::<f64>().ok()) {
+                Some(k) if k > 0.0 && k.is_finite() => start.slow = k,
+                _ => return Err(format!("fidelity={value}: slow:K, K above 0")),
             },
             "water" if value == "flat" => start.tuning.water_flat = true,
             "water" if value == "noclouds" => start.tuning.water_no_clouds = true,

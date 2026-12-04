@@ -28,6 +28,7 @@ mod gamepad;
 mod gamepad;
 mod gate;
 mod fetch;
+mod fidelity;
 #[cfg(target_arch = "wasm32")]
 mod fullscreen;
 #[cfg(not(target_arch = "wasm32"))]
@@ -209,8 +210,9 @@ struct App {
     rested: Option<(u64, u32)>,
     /// The frames given to the GPU and not yet drawn.
     drawing: Vec<InFlight>,
-    /// Chooses the render scale, for a flight without `scale` set.
-    scaler: Option<render::scale::Scaler>,
+    /// Chooses the render scale, the detail and the rate, for a flight
+    /// without `scale` set (`fidelity`).
+    fidelity: Option<fidelity::Fidelity>,
     /// The survey the page steps through (`survey`), if asked for.
     survey: Option<Survey>,
     /// When the last frame was given to the GPU, ms on the browser's
@@ -499,7 +501,7 @@ fn survey(app: &mut App, now: f64) {
     }
     let Some(survey) = app.survey.as_mut() else { return };
     app.flight.paused = true;
-    app.scaler = None;
+    app.fidelity = None;
     let window = app.window.clone();
     let word = |text: &str| platform::set_text(&window, "telemetry", text);
     if step == survey.order.len() {
@@ -529,15 +531,29 @@ fn survey(app: &mut App, now: f64) {
     set_body(&app.window, "data-survey", Some(name));
 }
 
-/// A frame given to the GPU: when, how many were being drawn before it,
-/// and when the GPU said it had drawn it (`Renderer::on_drawn`), ms as
-/// f64 bits, 0 until then. From the two, the delay between a frame's
+/// A frame given to the GPU: when, the page's own time for it, ms, and
+/// when the GPU said it had drawn it (`Renderer::on_drawn`), ms as f64
+/// bits, 0 until then. From the two, the delay between a frame's
 /// submission and its work done, which telemetry reports: a browser that
 /// holds the work back shows there.
 struct InFlight {
     given: f64,
-    ahead: usize,
+    cpu: f64,
     done: std::sync::Arc<std::sync::atomic::AtomicU64>,
+}
+
+/// The page's fidelity for a flight started with `start` on `renderer`:
+/// none for a still picture, a page whose frames are asked for, a
+/// survey, or a scale the address holds.
+fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64) -> Option<fidelity::Fidelity> {
+    (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none())
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.tuning, start.detail, start.slow))
+}
+
+/// The adapter as WebGPU describes it, for what a level is saved under.
+fn adapter_name(renderer: &Renderer) -> String {
+    let info = renderer.adapter_info();
+    format!("{} {:x}:{:x} {:?} {}", info.name, info.vendor, info.device, info.backend, info.driver)
 }
 
 impl InFlight {
@@ -590,6 +606,21 @@ fn frame(app: &mut App, now: f64) -> bool {
     if size != app.renderer.size() {
         platform::size_canvas(&app.canvas, size);
         app.renderer.resize(size.0, size.1);
+    }
+    // The fidelity: told of the tick, and its level drawn at.
+    if app.fidelity.is_some() {
+        let (ratio, adapter, measuring) = (platform::pixel_ratio(&app.window), adapter_name(&app.renderer), app.completed);
+        let fidelity = app.fidelity.as_mut().expect("checked above");
+        fidelity.tick(now, size, ratio, &adapter, measuring);
+        if let Some(level) = fidelity.changed() {
+            let (tuning, detail) = fidelity.drawn(&level);
+            app.renderer.set_scale(level.scale);
+            app.detail = detail;
+            if let Err(e) = app.renderer.set_tuning(tuning) {
+                app.hud.set("status", &e);
+            }
+            set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
+        }
     }
 
     // The gamepads are asked, not listened to: the browser has no events
@@ -1098,19 +1129,24 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(survey) = app.survey.as_mut().filter(|s| s.timing().is_some()) {
             survey.step_tally.done(delay);
         }
-        // Without the GPU's own times, the scale is chosen from the
-        // delay, shared with the frames that were being drawn before it.
-        // Not before the picture has first been complete: until then
-        // tiles are arriving and the frames' times are not the scene's.
-        if !timed && !app.still && app.completed {
-            if let Some(scale) = app.scaler.as_mut().and_then(|s| s.frame(now, delay / (frame.ahead + 1) as f64)) {
-                app.renderer.set_scale(scale);
-            }
+        // The fidelity's sample: the GPU's own time where it is
+        // measured (the latest to come back), else the frame's work.
+        if let Some(fidelity) = app.fidelity.as_mut() {
+            let gpu = if timed { fidelity.gpu_timed } else { None };
+            fidelity.done(frame.given, done, frame.cpu, gpu);
+        }
+    }
+    if let Some(fidelity) = app.fidelity.as_mut() {
+        fidelity.save();
+        if app.frame % 30 == 0 {
+            set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
         }
     }
     app.drawing.retain(|frame| frame.done().is_none());
     app.finished += (before - app.drawing.len()) as u32;
-    let behind = !app.driven && !hud::draw_now(app.drawing.len(), app.still, now - app.given);
+    // And none sooner than the fidelity's rate allows.
+    let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
+    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced);
     app.rendered = false;
     laps.lap("the rest");
     if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
@@ -1209,6 +1245,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
+        let cpu: f64 = drawn.iter().map(|(_, ms)| ms).sum();
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
             if !sender.first_frame {
                 sender.first_frame = true;
@@ -1258,15 +1295,9 @@ fn frame(app: &mut App, now: f64) -> bool {
                 let done = done.clone();
                 move || done.store(browser_now().to_bits(), std::sync::atomic::Ordering::Release)
             });
-            app.drawing.push(InFlight { given: clock(&app.window), ahead: app.drawing.len(), done });
+            app.drawing.push(InFlight { given: clock(&app.window), cpu, done });
             app.given = now;
             app.rendered = true;
-        }
-        // The render scale, from the GPU's own time where it is measured.
-        if let (Some(ms), false, true) = (stats.gpu_ms().filter(|_| timed), app.still, app.completed) {
-            if let Some(scale) = app.scaler.as_mut().and_then(|s| s.frame(now, ms)) {
-                app.renderer.set_scale(scale);
-            }
         }
         if let Some(luminances) = &stats.probed {
             let (width, height) = app.renderer.size();
@@ -1337,6 +1368,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.hud.set("draws", &stats.draw_calls().to_string());
             app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
             if let Some(ms) = stats.gpu_ms() {
+                if let Some(fidelity) = app.fidelity.as_mut() {
+                    fidelity.gpu_timed = Some(ms);
+                }
                 let shown = hud::smooth(app.gpu_ms, ms);
                 app.gpu_ms = Some(shown);
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
@@ -2131,6 +2165,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if let Some(scale) = start.scale {
         renderer.set_scale(scale);
     }
+    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window));
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
@@ -2246,10 +2281,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         rescened: false,
         rested: None,
         drawing: Vec::new(),
-        // A flight's scale is chosen as it flies; a still picture, and a
-        // page whose frames are asked for (the gallery's clips, /bench),
+        // A flight's fidelity is chosen as it flies; a still picture, and
+        // a page whose frames are asked for (the gallery's clips, /bench),
         // are drawn at the full size.
-        scaler: (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default),
+        fidelity,
         survey: start.survey.filter(|_| start.telemetry).map(|(settle, span, _)| {
             let (k, n) = start.survey_part;
             Survey {
@@ -2374,6 +2409,25 @@ fn hooks(app: &Shared) {
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimScene"), scene.as_ref());
     }
     scene.forget();
+    // The GPU's times as the fidelity is told them, times `k`, from now
+    // on (`fidelity=slow:K`): for a test that it steps down and back.
+    let slow = Closure::<dyn FnMut(f64) -> JsValue>::new({
+        let app = app.clone();
+        move |k: f64| {
+            let mut app = app.borrow_mut();
+            match app.fidelity.as_mut() {
+                Some(fidelity) if k > 0.0 && k.is_finite() => {
+                    fidelity.slow = k;
+                    JsValue::from_str(&fidelity.describe())
+                }
+                _ => JsValue::NULL,
+            }
+        }
+    });
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFidelity"), slow.as_ref());
+    }
+    slow.forget();
     animate(app);
 }
 
@@ -2423,7 +2477,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.flight = flight;
     app.pause = None;
     app.still = start.still;
-    app.scaler = (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()).then(render::scale::Scaler::default);
+    let size = start.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
+    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window));
     app.renderer.set_scale(start.scale.unwrap_or(1.0));
     // What the query switches off or changes to find where a GPU's time
     // goes (`render::Tuning`): a scene set in the page is drawn as its

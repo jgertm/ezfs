@@ -435,6 +435,11 @@ pub struct Tuning {
     /// The most samples the terrain's surface (its normals and water)
     /// is read with across a pixel seen edge-on: 1, 2, 4, 8 or 16.
     pub anisotropy: u16,
+    /// A picture drawn smaller than the canvas scaled up bilinearly, as
+    /// before 2026-12-04, not by the Catmull-Rom spline
+    /// (`composited_between`, tonemap.wgsl; `upscale=bilinear`): a timing
+    /// switch. A picture at the canvas's size is the same either way.
+    pub upscale_bilinear: bool,
 }
 
 impl Default for Tuning {
@@ -522,6 +527,7 @@ impl Default for Tuning {
             no_tables: false,
             no_meter: false,
             anisotropy: 16,
+            upscale_bilinear: false,
         }
     }
 }
@@ -6069,12 +6075,12 @@ impl Renderer {
     }
 
     /// Draws the scene and its passes at `scale` of the canvas's size,
-    /// from `scale::LEAST` to 1, and the tone curve's pass scales the
+    /// from `scale::STEP` to 1, and the tone curve's pass scales the
     /// picture up to the canvas: fewer pixels shaded where the GPU
     /// cannot keep up. Anything drawn over the canvas (the HUD) is the
     /// page's, at its own size.
     pub fn set_scale(&mut self, scale: f32) {
-        self.scale = scale.clamp(crate::scale::LEAST, 1.0);
+        self.scale = scale.clamp(crate::scale::STEP, 1.0);
         self.size_picture();
     }
 
@@ -7618,7 +7624,12 @@ impl Renderer {
         let scaled = self.picture != (self.config.width, self.config.height);
         let tone = [
             [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
-            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, 0.0],
+            [
+                self.picture.0 as f32 / self.config.width as f32,
+                self.picture.1 as f32 / self.config.height as f32,
+                if scaled { 1.0 } else { 0.0 },
+                if self.tuning.upscale_bilinear { 0.0 } else { 1.0 },
+            ],
             uniform.disc_rect,
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
@@ -9075,6 +9086,7 @@ mod tests {
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
             ("anisotropy", Tuning { anisotropy: 4, ..base }),
+            ("upscale_bilinear", Tuning { upscale_bilinear: !base.upscale_bilinear, ..base }),
             ("water_counts", Tuning { water_counts: !base.water_counts, ..base }),
             ("water_counts_second", Tuning { water_counts_second: !base.water_counts_second, ..base }),
             ("water_no_terrain_shadow", Tuning { water_no_terrain_shadow: !base.water_no_terrain_shadow, ..base }),

@@ -79,6 +79,11 @@ pub fn clear_marks(window: &Window) {
     }
 }
 
+/// Device pixels to a CSS pixel.
+pub fn pixel_ratio(window: &Window) -> f64 {
+    window.device_pixel_ratio()
+}
+
 /// The canvas's size in device pixels.
 pub fn pixel_size(window: &Window, canvas: &Canvas) -> (u32, u32) {
     let ratio = window.device_pixel_ratio();

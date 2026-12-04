@@ -247,7 +247,9 @@ server(
         ("keyboard", "//server:packed", None),
         ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
-        ("scale", "//server:packed", None),
+        # The picture at a scale against the full size's, and a flight
+        # choosing its own: two cases.
+        ("scale", "//server:packed", 2),
         ("day", "//server:packed", None),
         ("propeller", "//server:packed", None),
         # The timing switches each take effect, the picture as each

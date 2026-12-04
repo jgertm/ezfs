@@ -171,6 +171,11 @@ pub fn clear_marks(window: &Window) {
     window.marks.borrow_mut().clear();
 }
 
+/// A window's pixels are the picture's: one to a point.
+pub fn pixel_ratio(_: &Window) -> f64 {
+    1.0
+}
+
 pub fn pixel_size(window: &Window, _: &Canvas) -> (u32, u32) {
     let (width, height) = window.size.get();
     (width.max(1), height.max(1))

@@ -95,6 +95,16 @@ rust_test(
     deps = ["//geodesy"],
 )
 
+# The fidelity controller (`render::scale`) alone, on synthetic traces
+# of devices: it depends on nothing, and builds in seconds.
+rust_test(
+    name = "scale_test",
+    size = "small",
+    srcs = ["src/scale.rs"],
+    crate_root = "src/scale.rs",
+    edition = "2024",
+)
+
 # The sky-view table's rule for keeping it (`sky_view`) against the sky
 # integrated on the CPU: tests/sky_view_reuse.rs. Optimised: it
 # integrates the sky along some 400,000 lines of sight.

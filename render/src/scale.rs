@@ -1,233 +1,953 @@
-//! The render scale: what share of the canvas's size the scene is drawn
-//! at (`Renderer::set_scale`), chosen from the GPU's time for a frame so
-//! as to hold a frame rate.
+//! The page's fidelity: what share of the canvas's size the scene is
+//! drawn at (`Renderer::set_scale`), how fine its detail is (`LADDER`),
+//! and the frame rate it holds, chosen from how long frames take, so as
+//! to hold a steady rate on whatever device the page is on. README,
+//! "Render scale".
 //!
-//! The rate held is 60 a second, or 30 where even the least scale
-//! cannot hold 60. The frames since the last judgement are taken
-//! together, a second of them or `FRAMES`, whichever comes first, and at
-//! least `FEWEST`: where their median time is over `HIGH` of the frame's budget, or under `LOW`, the
-//! scale is set to what would make it `AIM` of it, the time taken as
-//! going with the picture's pixels, the square of the scale, and rounded
-//! down to a `STEP`. Between `LOW` and `HIGH` nothing changes, so that a
-//! scale, once chosen, holds; and after a change the targets are made
-//! again and the frames of the next `SETTLE` are left out.
+//! It is a pure function of what it is told, `step(state, input) ->
+//! state`: no clock, no globals. The page tells it the display's ticks,
+//! each frame's times as they come back, and when nothing it measures is
+//! the scene's (the tab hidden, the canvas resized, the ground still
+//! loading); it reads the `Level` and draws at it.
 //!
-//! A step down is judged by what it bought: the time is taken as going
-//! with the pixels, and where the frame fell by less than `BOUGHT` of
-//! what that says it would, its time is not the pixels' (a GPU held up by
-//! something else), and the scale goes back to 1 and stays there.
+//! **The rates.** The display's own (60, 90, 120 Hz...), estimated from
+//! its ticks, and whole fractions of it down to 30 (`rates`). The page
+//! keeps the highest of them that a scale of at least `FAVOURED` of the
+//! most it may draw holds at full detail; where none does, it holds the
+//! lowest, 30 or a little over, and spends what that leaves on the
+//! picture's size. 30 is the floor, not the aim: a device that holds 60
+//! at full size today still does.
+//!
+//! **The cost.** A frame's time is taken as the most of the page's own
+//! time (`Sample::cpu`) and the GPU's (`Sample::gpu`, from its
+//! timestamps where the browser has them, else the time from the frame's
+//! work starting to its being done), the two being drawn at once; where
+//! the frames come further apart than both say (`Sample::interval`), the
+//! GPU's is taken as that. The GPU's time is modelled as a part that
+//! goes with the picture's pixels, the square of the scale, and a part
+//! that does not, in the share `State::share`; each step of the scale
+//! measures that share again from what it bought, and each rung of the
+//! ladder what it saved (`State::bought`). Frames are judged a window at
+//! a time (`SPAN` and at least `FEWEST`), by their medians, so that one
+//! slow frame (a tile meshed, a garbage collection) moves nothing.
+//!
+//! **Down.** Where the window's frame is over `HIGH` of its budget, the
+//! level is set to what the model says would make it `AIM` of it: the
+//! scale where the pixels are the cost, a rung of the detail ladder
+//! where they are not (the page's own time over the budget, or the
+//! scale's share under `PIXEL_BOUND`, or the scale at its least).
+//!
+//! **Up.** Where the level has held for `State::hold`, one step back up,
+//! if the model says the frame would still be under `AIM` of its budget
+//! (or, for the scale, no longer than it is: a frame the page's own time
+//! bounds has its picture at the most): the ladder first, then the
+//! rate, then the scale. A step
+//! up that turns out over `HIGH` is taken back and the hold doubled, up
+//! to `LONGEST_HOLD`, so that a level that cannot be kept is not tried
+//! again and again; a step that holds halves it. The page goes on
+//! adapting for as long as it flies, slowly up and promptly down, as a
+//! phone that grows hot after some minutes asks.
 
-/// The least scale, and the steps it moves in.
-pub const LEAST: f32 = 0.5;
+/// The steps the scale moves in, a share of the canvas.
 pub const STEP: f32 = 1.0 / 16.0;
 
-/// The rates held, frames a second: the first that can be.
-pub const RATES: [f64; 2] = [60.0, 30.0];
+/// The least the picture may be, picture pixels to a CSS pixel across,
+/// and pixels in all: on a phone the CSS pixel is the size things are
+/// seen at, and a picture coarser than half of one is blur.
+pub const LEAST_PER_CSS: f64 = 0.5;
+pub const LEAST_PIXELS: f64 = 640.0 * 360.0;
+/// The most: two picture pixels to a CSS pixel across. A phone of three
+/// device pixels to a CSS pixel has more than the eye resolves at the
+/// distance it is held, and drawing them all costs 2.25 times as much.
+pub const MOST_PER_CSS: f64 = 2.0;
+/// Where a page with nothing saved starts: about 1080p, which a GPU
+/// that can draw more is raised from in a few seconds. The user's Mac's
+/// 3024 by 1726 canvas starts at 10/16.
+pub const START_PIXELS: f64 = 1920.0 * 1080.0;
 
-/// Shares of a frame's budget: over `HIGH` the scale falls, under `LOW`
-/// it rises, and either way to where the time would be `AIM`.
+/// Shares of a frame's budget: over `HIGH` the level falls, to where
+/// the frame would be `AIM`; it rises a step where the frame would then
+/// be under `AIM` still, or no longer than it is. One aim for both, so
+/// that a step down rounded to the scale's steps is not followed by a
+/// step up into the room the rounding left.
 pub const HIGH: f64 = 0.9;
-pub const LOW: f64 = 0.55;
-pub const AIM: f64 = 0.75;
+pub const AIM: f64 = 0.8;
+/// The least scale, of the most there may be, at which a rate is kept:
+/// below it the page holds a lower rate at a larger picture.
+pub const FAVOURED: f64 = 0.75;
+/// Under this share of the GPU's time going with the pixels, a step
+/// down is a rung of the ladder, not of the scale.
+pub const PIXEL_BOUND: f64 = 0.5;
+/// What a rung must save, of the frame, to be kept; and what each rung
+/// not yet taken is hoped to, for whether the ladder might keep a rate.
+pub const RUNG_BOUGHT: f64 = 0.04;
+pub const RUNG_HOPE: f64 = 0.15;
+/// The share of the GPU's time taken to go with the pixels until a step
+/// of the scale has measured it.
+pub const FIRST_SHARE: f64 = 0.85;
 
-/// How long after a change frames are left out, ms; how long a time of
-/// frames is judged, ms, or how many, whichever comes first, and the
-/// fewest judged.
-pub const SETTLE: f64 = 1000.0;
-/// The least share of what a step down was expected to save that it
-/// must save to be kept.
-pub const BOUGHT: f64 = 0.5;
+/// After a change, how long frames are left out, ms: the frames in
+/// flight are of the level before.
+pub const SETTLE: f64 = 500.0;
+/// A window of frames judged: at least `SPAN` ms of them and at least
+/// `FEWEST`.
 pub const SPAN: f64 = 1000.0;
-pub const FRAMES: usize = 20;
-pub const FEWEST: usize = 3;
+pub const FEWEST: usize = 5;
+/// How long a level must have held before a step up, ms,
+/// at first and at most; and how long nothing climbs the ladder after a
+/// rung that saved nothing.
+pub const HOLD: f64 = 3000.0;
+pub const LONGEST_HOLD: f64 = 64_000.0;
+pub const RUNG_RETRY: f64 = 30_000.0;
+/// A gap between the display's ticks longer than this, ms, is the tab
+/// hidden or the page stalled, not a frame: what came before is not
+/// compared with what comes after.
+pub const GAP: f64 = 500.0;
+
+/// The display rates a tick is taken as, Hz.
+const DISPLAY_RATES: [f64; 12] = [30.0, 48.0, 50.0, 60.0, 72.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
+
+/// A rung of the detail ladder: an approximation of the same world,
+/// drawn more cheaply. Nothing of the flight depends on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rung {
+    pub name: &'static str,
+    /// The share of the picture's height the detail of the terrain, the
+    /// landmarks (the trees among them), the bridges, the buildings and
+    /// the shadows' casters is chosen for (`terrain_view::Eye::pixels`):
+    /// 0.5 is what a pixel error of twice the threshold allows. The
+    /// buildings and the trees that are too few pixels across to draw
+    /// fade sooner with it, which is their draw distance.
+    pub detail: f64,
+    /// How many pixels across a building must be to be drawn with one
+    /// sample in the hybrid scene's solid pass (`Tuning::large_pixels`),
+    /// 0 for the default, 16.
+    pub large_pixels: u32,
+}
+
+/// The ladder, cheapest loss first. Measured on the rented RTX 3060 at
+/// the user's canvas (README, "Render scale"): `onesample:8` saved 1.5
+/// to 2.5% of the frame at six views, moving the outlines of houses 8 to
+/// 16 pixels across on 0.1 to 1.7% of the pixels; the detail's share
+/// moves what most costs a geometry-bound frame, the triangles (a
+/// Steam Deck's thin pass rose 6 ms with 780,000 triangles of trees,
+/// 2026-12-03), and a CPU-bound one's selection and drawing.
+pub const LADDER: [Rung; 4] = [
+    Rung { name: "full", detail: 1.0, large_pixels: 0 },
+    Rung { name: "onesample8", detail: 1.0, large_pixels: 8 },
+    Rung { name: "detail0.7", detail: 0.7, large_pixels: 8 },
+    Rung { name: "detail0.5", detail: 0.5, large_pixels: 4 },
+];
+
+/// What the scale may be on a canvas: from `least` to `most`, and where
+/// a page with nothing saved starts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bounds {
+    pub least: f32,
+    pub most: f32,
+    pub start: f32,
+}
+
+/// Up to a step.
+fn up_to_step(scale: f64) -> f32 {
+    ((scale as f32 / STEP - 1e-4).ceil() * STEP).max(STEP)
+}
+
+/// Down to a step.
+fn down_to_step(scale: f64) -> f32 {
+    ((scale as f32 / STEP + 1e-4).floor() * STEP).max(STEP)
+}
+
+/// The bounds on a canvas of `pixels`, device pixels, at `ratio` of
+/// them to a CSS pixel.
+pub fn bounds((width, height): (u32, u32), ratio: f64) -> Bounds {
+    let ratio = if ratio.is_finite() && ratio > 0.0 { ratio } else { 1.0 };
+    let area = (width.max(1) as f64) * (height.max(1) as f64);
+    let most = down_to_step((MOST_PER_CSS / ratio).min(1.0)).min(1.0);
+    let least = up_to_step((LEAST_PER_CSS / ratio).max((LEAST_PIXELS / area).sqrt()).min(1.0)).min(most);
+    let start = down_to_step((START_PIXELS / area).sqrt()).clamp(least, most);
+    Bounds { least, most, start }
+}
+
+/// What the page draws at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Level {
+    pub scale: f32,
+    /// Of `LADDER`.
+    pub rung: usize,
+    /// Frames a second the page paces itself to: it gives the GPU a
+    /// frame no sooner than a frame of it after the last.
+    pub rate: f64,
+}
+
+impl Level {
+    pub fn rung(&self) -> &'static Rung {
+        &LADDER[self.rung.min(LADDER.len() - 1)]
+    }
+}
+
+/// A frame's times, as they came back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sample {
+    /// When its work was done, ms.
+    pub now: f64,
+    /// Since the work of the frame before it was done, ms.
+    pub interval: f64,
+    /// The page's own time for it, ms.
+    pub cpu: f64,
+    /// The GPU's, ms: from its timestamps where they are measured; else
+    /// from its work starting (the frame given, or the frame before it
+    /// done if later) to its being done; `None` where neither is known.
+    pub gpu: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Input {
+    /// A tick of the display, ms: the browser's call for a frame.
+    Tick(f64),
+    /// A frame drawn.
+    Frame(Sample),
+    /// Nothing measured until now on is comparable with what came
+    /// before: the tab hidden or shown, the ground loading, a scene set.
+    Interrupt(f64),
+    /// The canvas has new bounds.
+    Resized(f64, Bounds),
+}
+
+/// The medians of a window of frames.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Load {
+    pub cpu: f64,
+    pub gpu: f64,
+    pub interval: f64,
+}
+
+impl Load {
+    fn frame(&self) -> f64 {
+        self.cpu.max(self.gpu)
+    }
+}
+
+/// Why the level last changed, for the page to show and send.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Why {
+    Start,
+    Saved,
+    Down,
+    Ladder,
+    Rate,
+    Up,
+    TakenBack,
+    Futile,
+    Resized,
+}
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Scaler {
-    pub scale: f32,
-    /// The rate held, frames a second.
-    pub rate: f64,
-    /// The GPU's times of the frames since the last judgement, ms, and
-    /// when the first of them came.
-    times: Vec<f64>,
-    first: f64,
-    /// When the scale last changed, ms.
+pub struct State {
+    pub level: Level,
+    pub bounds: Bounds,
+    /// The display's rate, Hz, as its ticks say; 60 until they do.
+    pub display: f64,
+    /// The share of the GPU's time that goes with the pixels.
+    pub share: f64,
+    /// What each rung saved of the frame, from the one below, when it
+    /// was last taken.
+    pub bought: [Option<f64>; LADDER.len()],
+    /// The last window's medians, and at what level.
+    pub load: Option<Load>,
+    /// Whether the level holds: a window judged with nothing to change.
+    pub settled: bool,
+    /// Where even the least scale and the last rung cannot hold the
+    /// lowest rate.
+    pub short: bool,
+    pub why: Why,
+    /// How long a level must hold before a step up, ms.
+    pub hold: f64,
+    /// The last tick, and the gaps between the last ticks.
+    tick: Option<f64>,
+    ticks: Vec<f64>,
+    /// The frames of the window being gathered, and when it began.
+    frames: Vec<Sample>,
+    /// Frames before this are left out.
+    from: f64,
+    /// When the level last changed.
     changed: f64,
-    /// The scale and the frame's time before the last step down, until
-    /// what it bought is judged.
-    before: Option<(f32, f64)>,
-    /// Whether a step down bought too little: the scale stays at 1.
-    pub futile: bool,
+    /// No rung is climbed before this.
+    ladder_from: f64,
+    /// The level, and its load, before the last change, until a window
+    /// at the new level says what the change did.
+    before: Option<(Level, Load, Why)>,
 }
 
-impl Default for Scaler {
-    fn default() -> Scaler {
-        Scaler { scale: 1.0, rate: RATES[0], times: Vec::new(), first: 0.0, changed: f64::NEG_INFINITY, before: None, futile: false }
-    }
-}
-
-/// The scale at which a frame that took `ms` at `scale` takes `AIM` of
-/// a frame at `rate`.
-fn aimed(scale: f32, ms: f64, rate: f64) -> f64 {
-    scale as f64 * (AIM * 1000.0 / rate / ms.max(1e-3)).sqrt()
-}
-
-/// Down to a step, within the bounds.
-fn stepped(scale: f64) -> f32 {
-    ((scale as f32 / STEP + 1e-4).floor() * STEP).clamp(LEAST, 1.0)
-}
-
-impl Scaler {
-    /// Takes a frame the GPU drew in `gpu_ms` at `now`, ms; says the new
-    /// scale when it changes.
-    pub fn frame(&mut self, now: f64, gpu_ms: f64) -> Option<f32> {
-        if self.futile || now - self.changed < SETTLE {
-            return None;
-        }
-        if self.times.is_empty() {
-            self.first = now;
-        }
-        self.times.push(gpu_ms);
-        if self.times.len() < FRAMES && (now - self.first < SPAN || self.times.len() < FEWEST) {
-            return None;
-        }
-        let mut sorted = std::mem::take(&mut self.times);
-        sorted.sort_by(f64::total_cmp);
-        let ms = sorted[sorted.len() / 2];
-        // What the last step down bought, against what the pixels said.
-        if let Some((scale, was)) = self.before.take() {
-            let expected = was - was * (self.scale as f64 / scale as f64).powi(2);
-            if was - ms < BOUGHT * expected {
-                self.futile = true;
-                self.changed = now;
-                self.scale = 1.0;
-                return Some(1.0);
-            }
-        }
-        let budget = 1000.0 / self.rate;
-        let (scale, rate) = if ms > HIGH * budget {
-            let at = aimed(self.scale, ms, self.rate);
-            // What 60 a second cannot have, 30 may.
-            match RATES.iter().position(|&r| r == self.rate) {
-                Some(i) if at < LEAST as f64 && i + 1 < RATES.len() => (aimed(self.scale, ms, RATES[i + 1]), RATES[i + 1]),
-                _ => (at, self.rate),
-            }
-        } else if ms < LOW * budget {
-            // Back to the higher rate where it would be held at a scale
-            // there is.
-            let faster = RATES.iter().copied().filter(|&r| r > self.rate).find(|&r| aimed(self.scale, ms, r) >= LEAST as f64);
-            match faster {
-                Some(r) => (aimed(self.scale, ms, r), r),
-                None => (aimed(self.scale, ms, self.rate), self.rate),
-            }
-        } else {
-            return None;
+impl State {
+    /// A page's first level: what it saved last time on this device and
+    /// canvas, if anything, held within the bounds; else the bounds'
+    /// start, at the display's rate.
+    pub fn new(now: f64, bounds: Bounds, saved: Option<Level>) -> State {
+        let (level, why) = match saved {
+            Some(l) => (Level { scale: l.scale.clamp(bounds.least, bounds.most), rung: l.rung.min(LADDER.len() - 1), rate: l.rate.clamp(30.0, 240.0) }, Why::Saved),
+            None => (Level { scale: bounds.start, rung: 0, rate: 60.0 }, Why::Start),
         };
-        let scale = stepped(scale);
-        if scale == self.scale && rate == self.rate {
-            return None;
+        State {
+            level,
+            bounds,
+            display: 60.0,
+            share: FIRST_SHARE,
+            bought: [None; LADDER.len()],
+            load: None,
+            settled: false,
+            short: false,
+            why,
+            hold: HOLD,
+            tick: None,
+            ticks: Vec::new(),
+            frames: Vec::new(),
+            from: now + SETTLE,
+            changed: now,
+            ladder_from: now,
+            before: None,
         }
-        self.rate = rate;
-        self.changed = now;
-        if scale < self.scale {
-            self.before = Some((self.scale, ms));
-        }
-        (scale != self.scale).then(|| {
-            self.scale = scale;
-            scale
-        })
     }
+}
+
+/// The rates the page may hold on a display of `hz`: it and its whole
+/// fractions, down to the first at or under 30 (or `hz` itself, under
+/// 30).
+pub fn rates(hz: f64) -> Vec<f64> {
+    let mut rates = Vec::new();
+    for n in 1..=8 {
+        let r = hz / n as f64;
+        if r < 29.5 && !rates.is_empty() {
+            break;
+        }
+        rates.push(r);
+        if r < 31.0 {
+            break;
+        }
+    }
+    rates
+}
+
+/// The display's rate from the gaps between its ticks: the fourth
+/// shortest of a quarter (skipped ticks are longer, never shorter),
+/// taken as the nearest of the rates displays have.
+fn display_rate(ticks: &[f64]) -> Option<f64> {
+    if ticks.len() < 16 {
+        return None;
+    }
+    let mut sorted = ticks.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let hz = 1000.0 / sorted[sorted.len() / 4].max(1.0);
+    let nearest = DISPLAY_RATES.iter().copied().min_by(|a, b| (a - hz).abs().total_cmp(&(b - hz).abs()))?;
+    Some(if (nearest - hz).abs() / nearest < 0.08 { nearest } else { hz.round() })
+}
+
+fn median(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let mut v: Vec<f64> = values.filter(|x| x.is_finite()).collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    Some(v[v.len() / 2])
+}
+
+/// The scale at which the GPU's part of `load` at `scale` would be
+/// `target` ms, the share `share` of it going with the pixels; `None`
+/// where no scale would.
+fn scale_for(load: &Load, scale: f32, share: f64, target: f64) -> Option<f64> {
+    if load.cpu > target {
+        return None;
+    }
+    let fixed = load.gpu * (1.0 - share);
+    let pixels = load.gpu * share;
+    if fixed >= target {
+        return None;
+    }
+    if pixels <= 1e-6 {
+        return Some(f64::INFINITY);
+    }
+    Some(scale as f64 * ((target - fixed) / pixels).sqrt())
+}
+
+/// The load at `scale`, from the load at `from`.
+fn load_at(load: &Load, from: f32, scale: f32, share: f64) -> Load {
+    let r = (scale as f64 / from as f64).powi(2);
+    Load { gpu: load.gpu * (1.0 - share + share * r), ..*load }
+}
+
+/// Takes what the page tells, and says the state after it.
+pub fn step(mut s: State, input: Input) -> State {
+    match input {
+        Input::Tick(now) => {
+            if let Some(last) = s.tick {
+                let gap = now - last;
+                if gap > GAP {
+                    return interrupt(s, now);
+                }
+                s.ticks.push(gap);
+                if s.ticks.len() > 64 {
+                    s.ticks.remove(0);
+                }
+                if let Some(hz) = display_rate(&s.ticks) {
+                    if hz != s.display {
+                        s.display = hz;
+                        // A rate the display cannot keep evenly is
+                        // replaced by its nearest that it can.
+                        let rates = rates(hz);
+                        if !rates.iter().any(|&r| (r - s.level.rate).abs() < 0.5) {
+                            let rate = rates.iter().copied().min_by(|a, b| (a - s.level.rate).abs().total_cmp(&(b - s.level.rate).abs())).unwrap_or(hz);
+                            s.level.rate = rate;
+                        }
+                    }
+                }
+            }
+            s.tick = Some(now);
+            s
+        }
+        Input::Interrupt(now) => interrupt(s, now),
+        Input::Resized(now, bounds) => {
+            s.bounds = bounds;
+            s.level.scale = s.level.scale.clamp(bounds.least, bounds.most);
+            s.why = Why::Resized;
+            s.before = None;
+            interrupt(s, now)
+        }
+        Input::Frame(sample) => frame(s, sample),
+    }
+}
+
+fn interrupt(mut s: State, now: f64) -> State {
+    s.frames.clear();
+    s.ticks.clear();
+    s.tick = Some(now);
+    s.from = now + SETTLE;
+    s
+}
+
+fn frame(mut s: State, sample: Sample) -> State {
+    if sample.now < s.from {
+        return s;
+    }
+    s.frames.push(sample);
+    let span = sample.now - s.frames[0].now;
+    if s.frames.len() < FEWEST || span < SPAN {
+        return s;
+    }
+    let frames = std::mem::take(&mut s.frames);
+    let cpu = median(frames.iter().map(|f| f.cpu)).unwrap_or(0.0);
+    let interval = median(frames.iter().skip(1).map(|f| f.interval)).unwrap_or(0.0);
+    let known = median(frames.iter().filter_map(|f| f.gpu));
+    let budget = 1000.0 / s.level.rate;
+    // Where the GPU's time is not known at all, the frames' coming is
+    // all there is: over the budget it is the GPU's; under, the GPU is
+    // taken as free, and a step up that was not is taken back.
+    let gpu = known.unwrap_or(if interval > 1.1 * budget { interval } else { 0.0 });
+    // Frames further apart than the page's and the GPU's own times say,
+    // and further than the rate: something is not in either (the
+    // browser's own work, a GPU shared), and is taken as the GPU's.
+    // A display's tick of waiting is the display's, not a cost.
+    let seen = cpu.max(gpu) + 1000.0 / s.display;
+    let gpu = if interval > 1.15 * budget && interval > 1.15 * seen { gpu.max(interval) } else { gpu };
+    let load = Load { cpu, gpu, interval };
+    judge(s, load, sample.now)
+}
+
+fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
+    s.before = Some((s.level, load, why));
+    s.level = level;
+    s.why = why;
+    s.changed = now;
+    s.from = now + SETTLE;
+    s.settled = false;
+    s
+}
+
+fn judge(mut s: State, load: Load, now: f64) -> State {
+    s.load = Some(load);
+    let budget = 1000.0 / s.level.rate;
+    let frame = load.frame();
+    // What the last change did.
+    if let Some((was, before, why)) = s.before.take() {
+        if was.scale != s.level.scale && was.rung == s.level.rung {
+            let r = (s.level.scale as f64 / was.scale as f64).powi(2);
+            if (1.0 - r).abs() > 0.08 && before.gpu > 0.0 {
+                // gpu_after = gpu_before (1 - share (1 - r))
+                // That is the share at the scale before; at this one the
+                // pixels' part is r times as much.
+                let share = ((1.0 - load.gpu / before.gpu) / (1.0 - r)).clamp(0.0, 1.0);
+                s.share = share * r / (1.0 - share + share * r).max(1e-6);
+            }
+        }
+        if s.level.rung > was.rung {
+            let saved = 1.0 - frame / before.frame().max(1e-6);
+            s.bought[s.level.rung] = Some(saved);
+            if saved < RUNG_BOUGHT && frame > HIGH * budget {
+                // A rung that saved nothing is a loss for nothing: back,
+                // and no rung climbed for a while.
+                s.ladder_from = now + RUNG_RETRY;
+                let back = Level { rung: was.rung, ..s.level };
+                return change(s, now, back, load, Why::Futile);
+            }
+        }
+        let up = matches!(why, Why::Up | Why::Rate) && (s.level.scale > was.scale || s.level.rung < was.rung || s.level.rate > was.rate);
+        if up {
+            if frame > HIGH * budget {
+                s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
+                return change(s, now, was, load, Why::TakenBack);
+            }
+            s.hold = (s.hold / 2.0).max(HOLD);
+        }
+    }
+    let rates = rates(s.display);
+    let lowest = *rates.last().unwrap_or(&30.0);
+    if frame > HIGH * budget {
+        return down(s, load, now, &rates, lowest);
+    }
+    if now - s.changed >= s.hold {
+        if let Some((level, why)) = up(&s, &load, &rates) {
+            return change(s, now, level, load, why);
+        }
+    }
+    s.settled = true;
+    s.short = false;
+    s
+}
+
+/// The rate, scale and rung for a frame over its budget.
+fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
+    let (b, level) = (s.bounds, s.level);
+    // The highest rate a favoured scale holds at this rung; else the
+    // lowest.
+    let favoured = FAVOURED * b.most as f64;
+    let rate = rates
+        .iter()
+        .copied()
+        .filter(|&r| r <= level.rate + 0.5)
+        .find(|&r| scale_for(&load, level.scale, s.share, AIM * 1000.0 / r).is_some_and(|sc| down_to_step(sc) as f64 >= favoured))
+        .unwrap_or(lowest);
+    // A rate the scale cannot keep the ladder may, where the page's own
+    // time or the part of the GPU's that is not the pixels' is the
+    // cost: tried before the rate is halved, where what is left of it
+    // could save enough.
+    let ladder = level.rung + 1 < LADDER.len() && now >= s.ladder_from;
+    if rate < level.rate && ladder {
+        let left = (LADDER.len() - 1 - level.rung) as i32;
+        let hope = 1.0 - (1.0 - RUNG_HOPE).powi(left);
+        let at = load_at(&load, level.scale, (favoured as f32).max(b.least), s.share);
+        if at.frame() * (1.0 - hope) <= AIM * 1000.0 / level.rate {
+            return change(s, now, Level { rung: level.rung + 1, ..level }, load, Why::Ladder);
+        }
+    }
+    let target = AIM * 1000.0 / rate;
+    let wanted = scale_for(&load, level.scale, s.share, target);
+    let pixel_bound = s.share >= PIXEL_BOUND && load.cpu <= target;
+    let to_scale = |sc: f64| down_to_step(sc).clamp(b.least, b.most);
+    let next = match wanted {
+        // The pixels are the cost: the scale they say.
+        Some(sc) if pixel_bound && sc >= b.least as f64 => {
+            let most = if rate < level.rate { b.most } else { (level.scale - STEP).max(b.least) };
+            Level { scale: to_scale(sc).min(most), rate, ..level }
+        }
+        // They are not, or not enough: a rung, where there is one.
+        _ if ladder => Level { rung: level.rung + 1, rate, ..level },
+        // None: the least the scale may be.
+        _ => Level { scale: wanted.map_or(b.least, to_scale), rate, ..level },
+    };
+    if next == level {
+        let mut s = s;
+        s.short = level.rate <= lowest + 0.5 && level.scale <= b.least && level.rung + 1 >= LADDER.len();
+        s.settled = true;
+        return s;
+    }
+    let why = if next.rate != level.rate {
+        Why::Rate
+    } else if next.rung != level.rung {
+        Why::Ladder
+    } else {
+        Why::Down
+    };
+    change(s, now, next, load, why)
+}
+
+/// One step up, if the frame would still be under `AIM` of its budget:
+/// a rung back, the scale up, or a higher rate.
+fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
+    let (b, level) = (s.bounds, s.level);
+    let budget = 1000.0 / level.rate;
+    // A rung back: what it saved comes back.
+    if level.rung > 0 {
+        let saved = s.bought[level.rung].unwrap_or(0.25).clamp(0.0, 0.9);
+        if load.frame() / (1.0 - saved) <= AIM * budget {
+            return Some((Level { rung: level.rung - 1, ..level }, Why::Up));
+        }
+    }
+    // A higher rate, where a favoured scale would hold it at this rung.
+    let favoured = FAVOURED * b.most as f64;
+    if let Some(&rate) = rates.iter().filter(|&&r| r > level.rate + 0.5).last() {
+        if let Some(sc) = scale_for(load, level.scale, s.share, AIM * 1000.0 / rate).filter(|&sc| down_to_step(sc) as f64 >= favoured + STEP as f64) {
+            let scale = down_to_step(sc).clamp(b.least, b.most);
+            return Some((Level { scale, rate, ..level }, Why::Rate));
+        }
+    }
+    // The scale up, as far as the model says stays under `AIM`, by a step
+    // at least, by four at most.
+    if level.scale < b.most {
+        let sc = scale_for(load, level.scale, s.share, AIM * budget).unwrap_or(0.0);
+        // Where the page's own time bounds the frame, as far as the
+        // GPU's stays under it.
+        let sc = if load.cpu > AIM * budget { scale_for(&Load { cpu: 0.0, ..*load }, level.scale, s.share, load.cpu).unwrap_or(0.0) } else { sc };
+        let scale = down_to_step(sc).min(level.scale + 4.0 * STEP).min(b.most);
+        let after = load_at(load, level.scale, scale, s.share).frame();
+        if scale > level.scale && (after <= AIM * budget || after <= load.frame() * 1.01) {
+            return Some((Level { scale, ..level }, Why::Up));
+        }
+    }
+    None
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A GPU whose frame takes `fixed` plus `per_pixel` times the
-    /// picture's share of the canvas, ms; flown for `seconds` at 60
-    /// frames a second, or as fast as it draws.
-    fn fly(scaler: &mut Scaler, fixed: f64, full: f64, seconds: f64) -> Vec<(f64, f32)> {
-        let mut now = 0.0;
-        let mut changes = Vec::new();
-        while now < seconds * 1000.0 {
-            let ms = fixed + full * (scaler.scale as f64).powi(2);
-            if let Some(scale) = scaler.frame(now, ms) {
-                changes.push((now, scale));
-            }
-            now += ms.max(1000.0 / 60.0);
+    /// A device: a frame takes the page `cpu` ms, and the GPU `fixed`
+    /// plus `pixels` times the picture's share of the most it may draw,
+    /// ms; each rung saves `rung_saves` of the page's time and the GPU's
+    /// fixed part (what the detail moves: triangles, selection) and 3%
+    /// of its pixels' (fewer samples); on a display of `hz`, whose
+    /// ticks the page draws at, no sooner than its rate allows and no
+    /// faster than the frame.
+    #[derive(Clone, Copy)]
+    struct Device {
+        hz: f64,
+        cpu: f64,
+        fixed: f64,
+        pixels: f64,
+        rung_saves: f64,
+        timestamps: bool,
+        /// Whether the GPU's time is known at all.
+        gpu_known: bool,
+    }
+
+    impl Device {
+        fn gpu(&self, level: &Level, most: f32) -> f64 {
+            let rung = (1.0 - self.rung_saves).powi(level.rung as i32);
+            self.fixed * rung + self.pixels * (level.scale as f64 / most as f64).powi(2) * 0.97f64.powi(level.rung as i32)
         }
-        changes
+        fn cpu(&self, level: &Level) -> f64 {
+            self.cpu * (1.0 - self.rung_saves).powi(level.rung as i32)
+        }
+    }
+
+    const MAC: Bounds = Bounds { least: 0.25, most: 1.0, start: 0.625 };
+
+    /// Flies `device` for `seconds` from `s`, `stall` adding to one frame
+    /// at that time, ms, a pause of the tab from `pause` for a few
+    /// seconds; the levels it went through, with when.
+    fn fly(mut s: State, device: impl Fn(f64) -> Device, from: f64, seconds: f64, events: &[(f64, &str)]) -> (State, Vec<(f64, Level)>) {
+        let mut now = from;
+        let mut given: f64 = f64::NEG_INFINITY;
+        let mut gpu_free: f64 = from;
+        let mut last_done: f64 = from;
+        let mut levels = vec![(now, s.level)];
+        let mut events: Vec<(f64, &str)> = events.to_vec();
+        while now < from + seconds * 1000.0 {
+            let d = device(now);
+            let tick = 1000.0 / d.hz;
+            if let Some(i) = events.iter().position(|e| e.0 <= now) {
+                let (_, what) = events.remove(i);
+                match what {
+                    "pause" => {
+                        now += 5000.0;
+                        gpu_free = now;
+                    }
+                    "stall" => {
+                        gpu_free = now + 400.0;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            s = step(s, Input::Tick(now));
+            let budget = 1000.0 / s.level.rate;
+            let cpu = d.cpu(&s.level);
+            // The page draws when a frame of its rate has passed, the
+            // GPU free, and its own work for the last done.
+            if now - given >= budget - tick / 2.0 && gpu_free <= now + tick && now - given >= cpu - tick / 2.0 {
+                let gpu = d.gpu(&s.level, s.bounds.most);
+                let start = gpu_free.max(now + cpu);
+                let done = start + gpu;
+                gpu_free = done;
+                given = now;
+                let measured = if d.timestamps { gpu } else { (done - (now + cpu).max(last_done)).max(0.0) };
+                s = step(s, Input::Frame(Sample { now: done, interval: done - last_done, cpu, gpu: d.gpu_known.then_some(measured) }));
+                last_done = done;
+            }
+            if levels.last().map(|l| l.1) != Some(s.level) {
+                levels.push((now, s.level));
+            }
+            now += tick;
+        }
+        (s, levels)
+    }
+
+    fn device(hz: f64, cpu: f64, fixed: f64, pixels: f64) -> Device {
+        Device { hz, cpu, fixed, pixels, rung_saves: 0.2, timestamps: true, gpu_known: true }
+    }
+
+    fn frame_ms(s: &State, d: &Device) -> f64 {
+        d.gpu(&s.level, s.bounds.most).max(d.cpu(&s.level))
+    }
+
+    /// No change in the last `quiet` seconds of the flight.
+    fn holds(levels: &[(f64, Level)], end: f64, quiet: f64) {
+        assert!(levels.iter().all(|(at, _)| *at <= end - quiet * 1000.0), "changed in the last {quiet} s: {levels:?}");
+    }
+
+    fn start(bounds: Bounds) -> State {
+        State::new(0.0, bounds, None)
     }
 
     #[test]
-    fn a_light_frame_stays_at_full_size() {
-        let mut s = Scaler::default();
-        assert!(fly(&mut s, 1.0, 8.0, 20.0).is_empty());
-        assert_eq!((s.scale, s.rate), (1.0, 60.0));
-    }
-
-    /// The user's Mac at its full canvas: 30 ms a frame at full size.
-    #[test]
-    fn a_heavy_frame_comes_down_to_sixty_a_second_and_holds() {
-        let mut s = Scaler::default();
-        let changes = fly(&mut s, 2.0, 28.0, 30.0);
-        assert!(changes.len() <= 2, "{changes:?}");
-        let ms = 2.0 + 28.0 * (s.scale as f64).powi(2);
-        assert_eq!(s.rate, 60.0);
-        assert!(ms <= HIGH * 1000.0 / 60.0 && ms >= LOW * 1000.0 / 60.0, "{} at {ms} ms", s.scale);
-        // And holds: no change in the last twenty seconds.
-        assert!(changes.iter().all(|&(at, _)| at < 10_000.0), "{changes:?}");
-    }
-
-    #[test]
-    fn what_cannot_hold_sixty_holds_thirty_and_comes_back() {
-        let mut s = Scaler::default();
-        fly(&mut s, 12.0, 60.0, 20.0);
-        assert_eq!(s.rate, 30.0);
-        let ms = 12.0 + 60.0 * (s.scale as f64).powi(2);
-        assert!(ms <= HIGH * 1000.0 / 30.0, "{} at {ms} ms", s.scale);
-        // The scene grows lighter: sixty again, and in time the full size.
-        fly(&mut s, 1.0, 8.0, 20.0);
-        assert_eq!((s.scale, s.rate), (1.0, 60.0));
-    }
-
-    /// When the first change comes, and the scale and rate at the end.
-    fn first_change(fixed: f64, full: f64) -> (f64, f32, f64) {
-        let mut s = Scaler::default();
-        let changes = fly(&mut s, fixed, full, 30.0);
-        (changes.first().map_or(f64::INFINITY, |c| c.0), s.scale, s.rate)
-    }
-
-    /// The user's Mac at its window's size, fragment-bound: four times
-    /// the 3060's 10.7 ms at the user's place 431 m up (the bench of
-    /// 2026-11-29), and 200 ms, what it took aloft before the waves were
-    /// tiles.
-    #[test]
-    fn the_user_s_mac_comes_down_within_a_second_or_two() {
-        let (at, scale, rate) = first_change(0.5, 42.5);
-        println!("43 ms at full size: to {scale} at {rate}/s, first after {:.1} s", at / 1000.0);
-        assert!(at <= 1500.0 && scale == LEAST && rate == 60.0, "{at} {scale} {rate}");
-        let (at, scale, rate) = first_change(0.5, 199.5);
-        println!("200 ms at full size: to {scale} at {rate}/s, first after {:.1} s", at / 1000.0);
-        assert!(at <= 1500.0 && scale == LEAST && rate == 30.0, "{at} {scale} {rate}");
-    }
-
-    /// A frame whose time is not the pixels': at 0.5 it is hardly
-    /// faster, and the scale goes back to 1 and stays.
-    #[test]
-    fn a_step_that_buys_nothing_is_undone() {
-        let mut s = Scaler::default();
-        let changes = fly(&mut s, 160.0, 40.0, 30.0);
-        assert_eq!(changes.first().map(|c| c.1), Some(LEAST), "{changes:?}");
-        assert_eq!(changes.last().map(|c| c.1), Some(1.0), "{changes:?}");
-        assert_eq!(changes.len(), 2, "{changes:?}");
-        assert!(s.futile && s.scale == 1.0);
+    fn the_bounds_are_in_css_pixels() {
+        // The user's Mac: two device pixels to a CSS pixel.
+        let b = bounds((3024, 1726), 2.0);
+        assert_eq!((b.least, b.most, b.start), (0.25, 1.0, 0.625));
+        // A phone of three: never more than two to a CSS pixel, never
+        // less than 640 by 360 pixels in all.
+        let b = bounds((1170, 2532), 3.0);
+        assert_eq!(b.most, 0.625);
+        assert!(b.least as f64 * b.least as f64 * 1170.0 * 2532.0 >= LEAST_PIXELS, "{b:?}");
+        assert!(b.start <= b.most);
+        // A laptop at one: half its canvas at least, the whole at most.
+        let b = bounds((1920, 1080), 1.0);
+        assert_eq!((b.least, b.most, b.start), (0.5, 1.0, 1.0));
+        // The gallery's canvas.
+        assert_eq!(bounds((1280, 720), 1.0).most, 1.0);
     }
 
     #[test]
-    fn the_scale_is_bounded_and_stepped() {
-        let mut s = Scaler::default();
-        fly(&mut s, 50.0, 200.0, 20.0);
-        assert_eq!(s.scale, LEAST);
-        assert_eq!((s.scale / STEP).fract(), 0.0);
+    fn the_rates_of_displays() {
+        assert_eq!(rates(60.0), [60.0, 30.0]);
+        assert_eq!(rates(120.0), [120.0, 60.0, 40.0, 30.0]);
+        assert_eq!(rates(90.0), [90.0, 45.0, 30.0]);
+        assert_eq!(rates(30.0), [30.0]);
+        assert_eq!(rates(144.0), [144.0, 72.0, 48.0, 36.0]);
+    }
+
+    /// A light frame on a 60 Hz display: full size, 60, at once.
+    #[test]
+    fn a_light_frame_rises_to_full_size_at_sixty_and_holds() {
+        let d = device(60.0, 3.0, 1.0, 7.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 30.0, &[]);
+        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0 }, "{levels:?}");
+        holds(&levels, 30_000.0, 15.0);
+    }
+
+    /// Pixel-bound, as the user's Mac at its canvas: 3.5 times the
+    /// 3060's 14 ms at full size. 60 would ask a scale of 0.4, so it
+    /// holds 30, at the largest picture that keeps it.
+    #[test]
+    fn pixel_bound_holds_thirty_at_the_largest_picture_that_keeps_it() {
+        let d = device(60.0, 4.0, 4.0, 45.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
+        let ms = frame_ms(&s, &d);
+        println!("{levels:?}: {ms:.1} ms");
+        assert_eq!((s.level.rate, s.level.rung), (30.0, 0));
+        assert!(ms <= HIGH * 1000.0 / 30.0, "{:?} at {ms:.1} ms", s.level);
+        assert!(ms >= AIM * 1000.0 / 30.0 - 3.0, "{:?} at {ms:.1} ms: headroom left", s.level);
+        holds(&levels, 40_000.0, 20.0);
+        assert!(levels.len() <= 6, "{levels:?}");
+    }
+
+    /// A device just over 60's budget by the page's own time keeps 60 by
+    /// the ladder, not by halving its rate.
+    #[test]
+    fn just_over_sixty_by_its_own_time_keeps_sixty_by_the_ladder() {
+        let d = device(60.0, 15.5, 1.0, 5.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
+        println!("{levels:?}");
+        assert_eq!(s.level.rate, 60.0, "{levels:?}");
+        assert!(s.level.rung >= 1);
+        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 60.0);
+        holds(&levels, 40_000.0, 20.0);
+    }
+
+    /// A device that holds 60 at a scale over `FAVOURED` keeps 60.
+    #[test]
+    fn sixty_is_kept_where_a_favoured_scale_holds_it() {
+        let d = device(60.0, 4.0, 2.0, 16.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 30.0, &[]);
+        println!("{levels:?}");
+        assert_eq!(s.level.rate, 60.0);
+        assert!(s.level.scale >= 0.75 && frame_ms(&s, &d) <= HIGH * 1000.0 / 60.0, "{:?}", s.level);
+        holds(&levels, 30_000.0, 15.0);
+    }
+
+    /// CPU-bound: the page's own 40 ms a frame. No scale helps; the
+    /// ladder does, and the scale goes back to the most.
+    #[test]
+    fn cpu_bound_climbs_the_ladder_not_down_the_scale() {
+        let d = device(60.0, 40.0, 2.0, 6.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 60.0, &[]);
+        println!("{levels:?}");
+        assert!(s.level.rung >= 2, "{:?}", s.level);
+        assert_eq!(s.level.rate, 30.0);
+        assert_eq!(s.level.scale, MAC.most, "{levels:?}");
+        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 30.0);
+        holds(&levels, 60_000.0, 20.0);
+    }
+
+    /// Geometry-bound: the GPU's time hardly goes with the pixels. A step
+    /// of the scale shows it; the ladder carries the rest, and the scale
+    /// comes back up.
+    #[test]
+    fn geometry_bound_climbs_the_ladder() {
+        let d = device(60.0, 5.0, 38.0, 6.0);
+        let (s, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0 }), |_| d, 0.0, 60.0, &[]);
+        println!("{levels:?} share {}", s.share);
+        assert!(s.level.rung >= 1, "{:?}", s.level);
+        assert!(s.share < PIXEL_BOUND);
+        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 30.0, "{:?}", s.level);
+        assert!(s.level.scale > 0.5, "{:?}", s.level);
+        holds(&levels, 60_000.0, 20.0);
+    }
+
+    /// A phone growing hot: its frame grows from 20 to 45 ms over five
+    /// minutes. The level follows it down, a step at a time, and never
+    /// leaves the frame over its budget for long.
+    #[test]
+    fn a_thermal_ramp_is_followed_down() {
+        let phone = bounds((1170, 2532), 3.0);
+        let ramp = |now: f64| {
+            let heat = 1.0 + 1.25 * (now / 300_000.0).min(1.0);
+            device(60.0, 6.0, 4.0 * heat, 16.0 * heat)
+        };
+        let s = State::new(0.0, phone, None);
+        let (s, levels) = fly(s, ramp, 0.0, 360.0, &[]);
+        println!("{levels:?}");
+        let d = ramp(360_000.0);
+        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / s.level.rate, "{:?}: {} ms", s.level, frame_ms(&s, &d));
+        assert_eq!(s.level.rate, 30.0);
+        // Changes come down, with no more than one taken back between.
+        let ups = levels.windows(2).filter(|w| w[1].1.scale > w[0].1.scale || w[1].1.rung < w[0].1.rung).count();
+        assert!(ups <= levels.len() / 3, "{levels:?}");
+        holds(&levels, 360_000.0, 30.0);
+    }
+
+    /// One frame held up 400 ms by a tile's meshing: nothing changes.
+    #[test]
+    fn a_single_stall_moves_nothing() {
+        let d = device(60.0, 3.0, 2.0, 7.0);
+        let (s, _) = fly(start(MAC), |_| d, 0.0, 20.0, &[]);
+        let before = s.level;
+        let (s, levels) = fly(s, |_| d, 20_000.0, 20.0, &[(25_000.0, "stall")]);
+        assert_eq!(s.level, before, "{levels:?}");
+        assert_eq!(levels.len(), 1, "{levels:?}");
+    }
+
+    /// The tab hidden for five seconds: nothing measured across it, and
+    /// the level as it was.
+    #[test]
+    fn a_hidden_tab_moves_nothing() {
+        let d = device(60.0, 4.0, 4.0, 45.0);
+        let (s, _) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
+        let before = s.level;
+        let (s, levels) = fly(s, |_| d, 40_000.0, 30.0, &[(50_000.0, "pause")]);
+        assert_eq!(s.level, before, "{levels:?}");
+    }
+
+    /// A 120 Hz display: 120 where it holds, else 60, else lower; never
+    /// a rate it cannot pace evenly.
+    #[test]
+    fn a_120_hz_display() {
+        let (s, _) = fly(start(MAC), |_| device(120.0, 2.0, 1.0, 4.0), 0.0, 30.0, &[]);
+        assert_eq!((s.level.rate, s.level.scale), (120.0, 1.0));
+        assert_eq!(s.display, 120.0);
+        let (s, levels) = fly(start(MAC), |_| device(120.0, 3.0, 2.0, 11.0), 0.0, 30.0, &[]);
+        println!("{levels:?}");
+        assert_eq!(s.level.rate, 60.0);
+        assert!(s.level.scale >= 0.75);
+        let (s, levels) = fly(start(MAC), |_| device(120.0, 4.0, 4.0, 45.0), 0.0, 40.0, &[]);
+        println!("{levels:?}");
+        assert!(s.level.rate == 30.0 || s.level.rate == 40.0, "{:?}", s.level);
+    }
+
+    /// Without the GPU's timestamps (Firefox) the GPU's time is the
+    /// frame's work start to done: the same levels, about.
+    #[test]
+    fn without_timestamps() {
+        for (cpu, fixed, pixels) in [(4.0, 4.0, 45.0), (3.0, 1.0, 7.0), (40.0, 2.0, 6.0)] {
+            let timed = Device { timestamps: true, ..device(60.0, cpu, fixed, pixels) };
+            let untimed = Device { timestamps: false, ..timed };
+            let (a, _) = fly(start(MAC), |_| timed, 0.0, 60.0, &[]);
+            let (b, levels) = fly(start(MAC), |_| untimed, 0.0, 60.0, &[]);
+            println!("{levels:?}");
+            assert_eq!((a.level.rate, a.level.rung), (b.level.rate, b.level.rung), "{cpu} {fixed} {pixels}");
+            assert!((a.level.scale - b.level.scale).abs() <= 2.0 * STEP, "{:?} {:?}", a.level, b.level);
+            holds(&levels, 60_000.0, 20.0);
+        }
+    }
+
+    /// No GPU time at all: the frames' coming is enough to come down.
+    #[test]
+    fn without_any_gpu_time_the_cadence_brings_it_down() {
+        let d = Device { gpu_known: false, ..device(60.0, 4.0, 4.0, 45.0) };
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 120.0, &[]);
+        println!("{levels:?}");
+        assert!(frame_ms(&s, &d) <= 1000.0 / s.level.rate, "{:?}", s.level);
+        // Blind, it tries a step up now and then, less and less often:
+        // a browser always has the time to work done, and this is the
+        // fallback beyond it.
+        assert!(s.hold >= 8.0 * HOLD, "{}", s.hold);
+        let late_tries = levels.iter().filter(|(at, l)| *at > 60_000.0 && l.rate == 60.0).count();
+        assert!(levels.len() <= 14 && late_tries <= 2, "{levels:?}");
+    }
+
+    /// A level saved is where the page starts, within the bounds.
+    #[test]
+    fn the_saved_level_is_the_start() {
+        let saved = Level { scale: 0.8125, rung: 1, rate: 30.0 };
+        let s = State::new(0.0, MAC, Some(saved));
+        assert_eq!((s.level, s.why), (saved, Why::Saved));
+        let s = State::new(0.0, Bounds { least: 0.5, most: 0.75, start: 0.75 }, Some(saved));
+        assert_eq!(s.level.scale, 0.75);
+        // And a device that holds it stays there.
+        let d = device(60.0, 4.0, 4.0, 45.0);
+        let (s, _) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
+        let (t, levels) = fly(State::new(0.0, MAC, Some(s.level)), |_| d, 0.0, 30.0, &[]);
+        assert!(levels.len() <= 2, "{levels:?}");
+        assert_eq!(t.level.rate, s.level.rate);
+    }
+
+    /// A lighter scene after a heavy one: back to 60 and the full size.
+    #[test]
+    fn it_comes_back() {
+        let heavy = device(60.0, 4.0, 4.0, 45.0);
+        let (s, _) = fly(start(MAC), |_| heavy, 0.0, 40.0, &[]);
+        assert_eq!(s.level.rate, 30.0);
+        let light = device(60.0, 3.0, 1.0, 7.0);
+        let (s, levels) = fly(s, |_| light, 40_000.0, 60.0, &[]);
+        println!("{levels:?}");
+        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0 });
+    }
+
+    /// No hunting: on a device just over 60's budget at full size, a
+    /// few changes and then none.
+    #[test]
+    fn it_does_not_hunt_at_the_edge() {
+        for pixels in [13.0, 14.0, 15.0, 16.0, 17.0] {
+            let d = device(60.0, 3.0, 1.5, pixels);
+            let (_, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0 }), |_| d, 0.0, 120.0, &[]);
+            assert!(levels.len() <= 6, "{pixels}: {levels:?}");
+            holds(&levels, 120_000.0, 60.0);
+        }
+    }
+
+    /// Where nothing can hold 30: the least of everything, and said.
+    #[test]
+    fn where_thirty_cannot_be_held_it_says_so() {
+        let d = Device { rung_saves: 0.05, ..device(60.0, 50.0, 30.0, 60.0) };
+        let (s, _) = fly(start(MAC), |_| d, 0.0, 120.0, &[]);
+        assert_eq!(s.level.rate, 30.0);
+        assert!(s.short, "{:?}", s);
     }
 }

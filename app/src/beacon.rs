@@ -342,6 +342,7 @@ pub fn send_step(app: &mut App, tally: &Tally, seconds: f64) -> Option<Record> {
             stick: app.flight.state.stick.to_array(),
             fetches: Default::default(),
             scale,
+            fidelity: app.fidelity.as_ref().map(crate::fidelity::Fidelity::telemetry),
             said: Default::default(),
         },
     );
@@ -361,6 +362,7 @@ fn send_second(app: &mut App) -> Option<Record> {
     };
     let landmarks = app.landmarks.borrow().waited_for();
     let times = app.renderer.times_passes();
+    let fidelity = app.fidelity.as_ref().map(crate::fidelity::Fidelity::telemetry);
     let sender = app.telemetry.as_mut()?;
     if status != sender.status {
         if !status.is_empty() {
@@ -385,6 +387,7 @@ fn send_second(app: &mut App) -> Option<Record> {
             stick: app.flight.state.stick.to_array(),
             fetches: crate::gate::take(),
             scale: app.renderer.scale() as f64,
+            fidelity,
             said: take_said(),
         },
     );

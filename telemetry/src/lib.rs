@@ -253,6 +253,11 @@ pub struct Second {
     /// size the scene is drawn at (`render::scale`).
     #[serde(default = "full")]
     pub scale: f64,
+    /// The page's fidelity at the second's end (`render::scale`), where
+    /// it chooses one: what a device nobody here holds settles at, and
+    /// why.
+    #[serde(default)]
+    pub fidelity: Option<Fidelity>,
     /// The step of a survey every frame of the second timed (`survey` in
     /// app/src/lib.rs); None where it was none, or more than one.
     #[serde(default)]
@@ -327,6 +332,30 @@ fn full() -> f64 {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct End {
     pub messages: Vec<Message>,
+}
+
+/// The fidelity's level and what it last judged it by (`render::scale`,
+/// README "Render scale").
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Fidelity {
+    /// The rung of the detail ladder, by name, and the rate the page
+    /// paces itself to, frames a second.
+    pub rung: String,
+    pub rate: f64,
+    /// The display's rate as its ticks say, Hz.
+    pub display: f64,
+    /// The medians of the last window of frames: the page's own time,
+    /// the GPU's (from timestamps, or the frame's work start to done),
+    /// and between frames done, ms.
+    pub cpu_ms: Option<f64>,
+    pub gpu_ms: Option<f64>,
+    pub interval_ms: Option<f64>,
+    /// The share of the GPU's time taken to go with the pixels.
+    pub share: f64,
+    /// Why the level last changed, and whether even the least of every
+    /// lever cannot hold the lowest rate.
+    pub why: String,
+    pub short: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -463,6 +492,7 @@ pub struct Now {
     pub stick: [f64; 3],
     pub fetches: BTreeMap<String, Fetches>,
     pub scale: f64,
+    pub fidelity: Option<Fidelity>,
     pub said: Vec<(String, String)>,
 }
 
@@ -500,6 +530,7 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         interval_ms: spread(&intervals).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
         submit_to_done_ms: spread(&tally.done).map(|s| Spread { median: round(s.median, 2), worst: round(s.worst, 2) }),
         scale: round(now.scale, 4),
+        fidelity: now.fidelity,
         survey: tally.label.clone().filter(|_| !tally.mixed),
         laps,
         gpu: (now.timestamp_query && tally.gpu_frames > 0).then(|| mean(&tally.gpu, tally.gpu_frames)),
