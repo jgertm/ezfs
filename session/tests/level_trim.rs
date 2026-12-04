@@ -1,0 +1,176 @@
+//! Trim for level flight, end to end: each aircraft is put into a
+//! climb, a descent, slow with flaps, fast, gear down, through the
+//! page's own command (`Command::LevelTrim`, `flight::apply`), and then
+//! flown hands off, the wings alone held level (so that the spiral mode
+//! does not take it, and what is measured is the pitch). Its vertical
+//! speed, averaged over each period of its phugoid, comes to level and
+//! stays there; so does its height. Where the power cannot hold level
+//! flight, the command does nothing.
+use input::Command;
+use session::flight::{self, Flight};
+use session::level_trim;
+use sim::{Aircraft, Controls, DT, Earth, State};
+
+const FPM: f64 = 0.3048 / 60.0;
+
+fn aircraft(id: &str) -> Aircraft {
+    Aircraft::from_json(&std::fs::read_to_string(format!("assets/aircraft/{id}/flight.json")).unwrap()).unwrap()
+}
+
+fn site() -> session::airport::Site {
+    let airport = session::airport::Airport::from_json(&std::fs::read_to_string("assets/airports/kpao.runways.json").unwrap()).unwrap();
+    airport.site("31").unwrap()
+}
+
+/// Hands off but for the wings, held level by a pilot's hand on the
+/// wheel or stick.
+fn hands_off(ac: &Aircraft, state: &State, controls: Controls) -> Controls {
+    let t = sim::telemetry(ac, &Earth::SMOOTH, state);
+    let roll = (-1.0 * t.roll - 0.3 * state.omega.x).clamp(-0.3, 0.3);
+    Controls { pitch: 0.0, roll, yaw: 0.0, by_position: false, ..controls }
+}
+
+/// Flies `seconds`, recording vertical speed, m/s, and altitude, m,
+/// each tenth of a second.
+fn fly(ac: &Aircraft, state: State, controls: Controls, seconds: f64) -> (State, Vec<(f64, f64)>) {
+    let steps = (seconds / DT).round() as usize;
+    let every = (0.1 / DT).round() as usize;
+    let mut trace = Vec::new();
+    let mut s = state;
+    for n in 0..steps {
+        s = sim::step(ac, &Earth::SMOOTH, &s, &hands_off(ac, &s, controls), DT);
+        if n % every == 0 {
+            let t = sim::telemetry(ac, &Earth::SMOOTH, &s);
+            trace.push((t.vertical_speed, t.altitude));
+        }
+    }
+    (s, trace)
+}
+
+/// The start in the air (`Flight::in_air`), 1500 m higher.
+fn high(ac: &Aircraft, site: &session::airport::Site) -> Flight {
+    let low = Flight::in_air(ac, &Earth::SMOOTH, site);
+    let t = sim::telemetry(ac, &Earth::SMOOTH, &low.state);
+    let at = sim::Geodetic { lat: t.lat, lon: t.lon, height: t.altitude + 1500.0 };
+    Flight { state: State::at(at, t.heading, t.tas).airborne(ac, &low.controls), ..low }
+}
+
+struct Case {
+    name: &'static str,
+    aircraft: &'static str,
+    /// Set before the run-up, and flown hands off for `before` seconds
+    /// to put the aircraft where the case starts.
+    controls: Controls,
+    before: f64,
+    /// Flown after the trim, s.
+    after: f64,
+    /// From the start on final as it is, 300 m up; otherwise 1500 m
+    /// higher, out of the way of the phugoid.
+    low: bool,
+}
+
+fn base() -> Controls {
+    Controls { throttle: 0.5, ..Controls::default() }
+}
+
+fn cases() -> Vec<Case> {
+    let c172 = |name, controls, before| Case { name, aircraft: "c172sp", controls, before, after: 480.0, low: false };
+    let pc21 = |name, controls, before| Case { name, aircraft: "pc21", controls, before, after: 480.0, low: false };
+    vec![
+        Case { low: true, ..c172("172 in-air start", base(), 0.0) },
+        c172("172 climbing", Controls { throttle: 1.0, trim: 0.1, ..base() }, 20.0),
+        c172("172 descending", Controls { throttle: 0.65, trim: -0.1, ..base() }, 20.0),
+        c172("172 slow, flaps 10", Controls { throttle: 0.65, flaps: 1.0 / 3.0, trim: 0.2, ..base() }, 20.0),
+        pc21("PC-21 start in the air, higher", base(), 0.0),
+        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.4, ..base() }, 30.0),
+        pc21("PC-21 gear down, climbing", Controls { throttle: 0.6, trim: 0.1, ..base() }, 20.0),
+    ]
+}
+
+/// The mean of each `period` seconds of a trace, from its start.
+fn means(trace: &[(f64, f64)], period: f64) -> Vec<f64> {
+    let n = (period / 0.1).round() as usize;
+    trace.chunks_exact(n).map(|c| c.iter().map(|x| x.0).sum::<f64>() / n as f64).collect()
+}
+
+struct Outcome {
+    report: String,
+    failures: Vec<String>,
+}
+
+fn run(case: &Case) -> Outcome {
+    let ac = aircraft(case.aircraft);
+    let site = site();
+    let start = if case.low { Flight::in_air(&ac, &Earth::SMOOTH, &site) } else { high(&ac, &site) };
+    let controls = Controls { by_position: false, ..case.controls };
+    let (state, _) = fly(&ac, start.state, controls, case.before);
+    let set = Flight { state, controls, ..start };
+    let t = sim::telemetry(&ac, &Earth::SMOOTH, &state);
+    let clock = std::time::Instant::now();
+    let level = level_trim::level(&ac, &Earth::SMOOTH, &state, controls);
+    let solved = clock.elapsed().as_secs_f64();
+    let trimmed = flight::apply(&ac, &Earth::SMOOTH, &site, &set, Command::LevelTrim);
+    let mut report = format!(
+        "{}: at {:.0} KTAS, {:+.0} fpm, tab {:+.4}",
+        case.name,
+        t.tas / 0.514_444,
+        t.vertical_speed / FPM,
+        controls.trim
+    );
+    let mut failures = Vec::new();
+    let Some(level) = level else {
+        failures.push(format!("{}: no level flight found", case.name));
+        return Outcome { report, failures };
+    };
+    assert_eq!(trimmed.controls.trim, level.tab);
+    // The phugoid's period, Lanchester's: pi sqrt(2) V / g.
+    let period = std::f64::consts::PI * 2f64.sqrt() * level.speed / 9.81;
+    let (end, trace) = fly(&ac, state, trimmed.controls, case.after);
+    let m = means(&trace, period);
+    let e = sim::telemetry(&ac, &Earth::SMOOTH, &end);
+    report += &format!(
+        " -> tab {:+.4} for {:.1} KTAS (solved in {:.0} ms); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
+        level.tab,
+        level.speed / 0.514_444,
+        solved * 1000.0,
+        period,
+        m.iter().map(|v| format!("{:+.0}", v / FPM)).collect::<Vec<_>>().join(" "),
+        e.tas / 0.514_444
+    );
+    // After the transient (the first half), every period's mean within
+    // 50 fpm of level, and the height within 50 m.
+    let half = &m[m.len() / 2..];
+    if let Some(worst) = half.iter().map(|v| v.abs() / FPM).reduce(f64::max).filter(|&w| w > 50.0) {
+        failures.push(format!("{}: a period's mean {worst:.0} fpm off level", case.name));
+    }
+    let heights: Vec<f64> = trace[trace.len() / 2..].iter().map(|x| x.1).collect();
+    let (low, high) = heights.iter().fold((f64::MAX, f64::MIN), |(l, h), &x| (l.min(x), h.max(x)));
+    report += &format!("; height over the second half {:.0} to {:.0} m", low, high);
+    if high - low > 50.0 {
+        failures.push(format!("{}: the height wanders over {:.0} m in the second half", case.name, high - low));
+    }
+    Outcome { report, failures }
+}
+
+#[test]
+fn level_trim_levels_each_aircraft_from_each_state() {
+    let cases = cases();
+    let outcomes = laps::parallel::map(&cases, |_, case| run(case));
+    let mut failures = Vec::new();
+    for o in outcomes {
+        println!("{}", o.report);
+        failures.extend(o.failures);
+    }
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn where_the_power_cannot_hold_level_nothing_is_trimmed() {
+    let ac = aircraft("c172sp");
+    let site = site();
+    let start = Flight::in_air(&ac, &Earth::SMOOTH, &site);
+    let idle = Flight { controls: Controls { throttle: 0.0, trim: 0.05, ..start.controls }, ..start };
+    assert!(level_trim::level(&ac, &Earth::SMOOTH, &idle.state, idle.controls).is_none());
+    let after = flight::apply(&ac, &Earth::SMOOTH, &site, &idle, Command::LevelTrim);
+    assert_eq!(after.controls.trim, 0.05);
+}

@@ -96,3 +96,28 @@ rust_test(
     edition = "2024",
     deps = [":session", "//input", "//sim"],
 )
+
+# Trim for level flight, end to end: each aircraft from a climb, a
+# descent, slow with flaps, fast and gear down, trimmed through the
+# page's command and flown hands off, wings held level, to level flight;
+# and refused where the power cannot hold it.
+rust_test(
+    name = "level_trim_test",
+    size = "medium",
+    srcs = ["tests/level_trim.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"FLIGHTSIM_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//input",
+        "//laps",
+        "//sim",
+    ],
+)

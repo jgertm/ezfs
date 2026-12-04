@@ -68,7 +68,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | camera | C | top face button |
 | pause | P | start |
 | start afresh on runway | pause menu | View (Select) |
-| trim for level flight at current airspeed | | L3 |
+| trim for level flight at this power | | L3 |
 | start on final | pause menu | pause menu |
 | gear up, down | U | Aircraft Actions |
 | airbrake out, in | V | Aircraft Actions |
@@ -98,6 +98,34 @@ air holds it back, and a full pull gives about the same g at any speed.
 A key held builds to the pilot's full force in two thirds of a second.
 Let go, and the controls float where the trim holds them; trim off a
 force you are holding and the aircraft stays where it is.
+
+The trims move alike from the keys, the d-pad, Aircraft Actions' left
+and right and the touch controls (`input/src/trim.rs`): a tap moves a
+trim one step, 0.1% of its travel either way, and a hold moves it
+further the longer it is held, from 0.5% of the travel a second after
+0.3 s, growing e-fold every half second, up to the whole travel either
+way a second: 0.9% in a second held, 7% in two, end to end in 4.5 s.
+How far it has moved is a function of how long it is held, so it is
+the same at any frame rate. The step is what the aircraft need: at
+cruise, one step moves the steady vertical speed, power held, by 24 fpm
+in the 172S (118 KTAS, 2000 ft) and 46 fpm in the PC-21 (335 KTAS,
+10,000 ft), within the 50 fpm a pilot holds level to; each aircraft's
+`controls_test.rs` holds it there, and `bazelisk run
+//flightlab:trim_sensitivity` measures it speed by speed. The
+instruments and the list show the trims to a tenth of a percent.
+
+Trim for level flight (L3) sets the pitch trim at which the aircraft,
+at the power and in the configuration it has (flaps, gear, airbrake,
+loading, height, weather), settles hands off into level flight, the
+wings held level: `session/src/level_trim.rs`. That is the speed the
+power holds level, which is not in general the present speed: power
+sets the height, trim the speed. The aircraft then flies its phugoid
+to that speed, a long, slow swing of pitch, speed and height (20 s a
+swing in the 172S, 40 to 70 s in the PC-21) that dies away over three
+to ten swings: a few minutes in which the vertical speed swings about
+level before it holds within 50 fpm. Where the power cannot hold the
+aircraft level at any speed in that configuration (the 172S at idle,
+or at half throttle a few thousand feet up), it does nothing.
 
 A flight that starts on the runway starts with its parking brake set,
 and the instruments show BRAKES: a runway is not level (the first 80 m
@@ -5218,8 +5246,12 @@ of coefficients, so that an aircraft can be flown from its dimensions.
   feel and an actuator the air can blow back. Each aircraft's
   `[controls]` in `flight.toml` says what it has and where each number
   is from. Trimming takes the force off: hold a pull, trim until it is
-  gone, let go, and the aircraft stays at that speed. Flaps are a
-  control too. The page's `?telemetry` sends the force held about each
+  gone, let go, and the aircraft stays at that speed. At a fixed
+  power, the tab sets the speed, and the speed the climb: at cruise
+  1% of the tab's travel is 200 fpm in the 172S and 300 to 400 in the
+  PC-21 (`flightlab::trim_sensitivity`; Controls has the step this
+  asks for). Trim for level flight solves the steady flight for the
+  tab (Controls). Flaps are a control too. The page's `?telemetry` sends the force held about each
   axis, N, in each second's record (`stick`).
   Scripted pilots (the tests', `flightlab`) fly by position
   (`Controls::by_position`): where a control should be, from where it
