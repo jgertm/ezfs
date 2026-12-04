@@ -2348,9 +2348,14 @@ as long as the page flies, so a phone that grows hot comes down with
 it.
 
 **Not measured:** frames before the picture is first complete (the
-ground is still coming), and across a gap of over half a second between
-the display's ticks: a hidden tab, a stalled page. A resize sets the
-bounds again.
+ground is still coming); frames while the picture is incomplete within
+5 s of a level being applied, since a level chooses the terrain's,
+buildings' and landmarks' detail by the picture's pixels and the tiles
+that then come are meshed on the page's thread, the change's cost once
+and not the level's (judged as the level's, a step up on the loaded GPU
+worker was taken back again and again, 2026-12-04); and across a gap of
+over half a second between the display's ticks: a hidden tab, a stalled
+page. A resize sets the bounds again.
 
 **The ladder** (`scale::LADDER`), cheapest loss first; every rung draws
 the same world, and nothing of the flight depends on it:
@@ -2389,23 +2394,34 @@ is as if empty. The native program keeps none.
 the canvas, mixing the four pixels around each of the canvas's
 bilinearly in linear light, the clouds and the discs laid over each
 first and the glare read where the canvas's pixel falls
-(`composited_between`, tonemap.wgsl). `upscale=spline` uses the
-Catmull-Rom spline through the 4 by 4 around it, less the corners, held
-within the least and most of the four nearest so that it cannot ring:
-nearer the full size (`//app:scale_test` holds it so), but its pass took
-0.91 to 1.10 ms at a half on the 3060 at the user's canvas against the
-bilinear mix's 0.33 to 0.42, a tenth of that frame: not cheap enough to
-be the default, and a timing switch for the Mac to judge. A picture at
-the canvas's size is read pixel for pixel, as before, either way.
+(`composited_between`, tonemap.wgsl). A sharper Catmull-Rom spline
+through the 4 by 4 around it, held within the four nearest so as not to
+ring, was tried (2026-12-04): nearer the full size, but its pass took
+0.91 to 1.10 ms at a half on the bench's 3060 at the user's canvas
+against the bilinear mix's 0.33 to 0.42, a tenth of that frame, and it
+was not kept.
 
 `scale=0.75` holds a scale (0.25 to 1), `scale=off` the full size, both
 at full detail; a still picture (the gallery, the tests' pictures) and a
 page whose frames are asked for (`driven`: the clips, `/bench`) are
 drawn at the full size. `fidelity=slow:K` tells the controller the GPU
-is K times slower than it is: for a test, and for a timing of what it
-would choose on such a GPU. `data-fidelity` on the page's body, and
-telemetry's `fidelity` each second, say the level, why it last changed
-and the medians it was judged by.
+is K times slower than it is, for a timing of what it would choose on
+such a GPU. `data-fidelity` on the page's body, and telemetry's
+`fidelity` each second, say the level, why it last changed and the
+medians it was judged by; `data-picture`, the picture's size.
+
+**Tested** in two parts. What the controller does with frames is
+`//render:scale_test`, on synthetic traces of devices: pixel-, CPU- and
+geometry-bound, a thermal ramp, a stall, a hidden tab, 120 Hz, without
+timestamps. The page's wiring is `//app:scale_test`, with the controller
+fed inputs on the test's own clock (`fidelity=fed`,
+`window.flightsimFidelityFeed`), a second at a time from a device whose
+frame follows the level: the level drawn at (`data-picture`), the HUD's
+panels and the canvas where they were, the level held saved and read by
+the next flight, a light device back to 60 and the full size, and a
+page that holds its scale, or is still, with none. Nothing in it waits
+on the worker's frames. `//app:fidelity_trace_test` (manual,
+`--config=bench`) traces the real thing on the bench's 3060.
 
 ### Telemetry
 

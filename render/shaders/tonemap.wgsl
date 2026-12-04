@@ -13,8 +13,7 @@ struct Tone {
     exposure: vec4f,
     // The picture's size over the canvas's, across and down, and in z 1
     // where they differ (`Renderer::set_scale`): the scene drawn smaller
-    // and scaled up here; in w 1 by the Catmull-Rom spline, 0 bilinearly
-    // (`composited_between`).
+    // and scaled up here.
     picture: vec4f,
     // The rectangle the rotors' discs fall in, pixels of the picture:
     // min x, min y, max x, max y (`render::gpu::disc_rect`).
@@ -134,63 +133,10 @@ fn night_vision(exposed: vec3f) -> vec3f {
 // which is far beyond white.
 
 // The scene's exposed light at a point of a picture drawn smaller than
-// the canvas, `point` in the picture's pixels, the clouds and the discs
-// laid over each pixel first: by the Catmull-Rom spline through the
-// sixteen pixels around it (Catmull and Rom, "A class of local
-// interpolating splines", 1974; the cubic of Mitchell and Netravali's
-// family with B = 0, C = 1/2), less its four corners, whose weights are
-// under 0.6% each, the rest made whole again; and held within the
-// least and the most of the four nearest, so that its negative lobes
-// ring around nothing, a light 1000 times the sky's among them. Nearer
-// the full size than the bilinear mix, and 0.6 to 0.7 ms dearer on the
-// bench's 3060 at the user's canvas (2026-12-04): where `tone.picture.w`
-// is 1 (`upscale=spline`, `Tuning::upscale_spline`); bilinear otherwise,
-// as drawn. The glare, which is smooth, is read where the point is,
-// through the clouds of the four nearest mixed bilinearly.
+// the canvas, `point` in the picture's pixels: the clouds laid over each
+// of the four pixels around it, mixed bilinearly in linear light, and
+// the glare, which is smooth, where the point is.
 fn composited_between(point: vec2f) -> vec3f {
-    if tone.picture.w < 0.5 {
-        return composited_bilinear(point);
-    }
-    let u = point - 0.5;
-    let i = vec2i(floor(u));
-    let f = u - floor(u);
-    let f2 = f * f;
-    let f3 = f2 * f;
-    let wx = vec4f(-0.5 * f3.x + f2.x - 0.5 * f.x, 1.5 * f3.x - 2.5 * f2.x + 1.0, -1.5 * f3.x + 2.0 * f2.x + 0.5 * f.x, 0.5 * f3.x - 0.5 * f2.x);
-    let wy = vec4f(-0.5 * f3.y + f2.y - 0.5 * f.y, 1.5 * f3.y - 2.5 * f2.y + 1.0, -1.5 * f3.y + 2.0 * f2.y + 0.5 * f.y, 0.5 * f3.y - 0.5 * f2.y);
-    let last = vec2i(textureDimensions(scene)) - 1;
-    var light = vec3f(0.0);
-    var weights = 0.0;
-    var least = vec3f(1e30);
-    var most = vec3f(-1e30);
-    var through = 0.0;
-    for (var b = 0; b < 4; b++) {
-        for (var a = 0; a < 4; a++) {
-            let corner = (a == 0 || a == 3) && (b == 0 || b == 3);
-            if corner {
-                continue;
-            }
-            let pixel = clamp(i + vec2i(a - 1, b - 1), vec2i(0), last);
-            let c = clouds_at(pixel);
-            let over = disc_at(pixel);
-            let here = over.rgb + laid_over(textureLoad(scene, pixel, 0).rgb, c) * (1.0 - over.a);
-            let w = wx[a] * wy[b];
-            light += w * here;
-            weights += w;
-            let inner = (a == 1 || a == 2) && (b == 1 || b == 2);
-            if inner {
-                least = min(least, here);
-                most = max(most, here);
-                let bilinear = mix(1.0 - f.x, f.x, f32(a - 1)) * mix(1.0 - f.y, f.y, f32(b - 1));
-                through += bilinear * c.a * (1.0 - over.a);
-            }
-        }
-    }
-    return clamp(light / weights, least, most) + glare_at_point(point).rgb * through;
-}
-
-// The same, the four pixels around the point mixed bilinearly.
-fn composited_bilinear(point: vec2f) -> vec3f {
     let u = point - 0.5;
     let i = vec2i(floor(u));
     let f = u - floor(u);

@@ -547,7 +547,7 @@ struct InFlight {
 /// survey, or a scale the address holds.
 fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64) -> Option<fidelity::Fidelity> {
     (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none())
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow))
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed))
 }
 
 /// The adapter as WebGPU describes it, for what a level is saved under.
@@ -612,10 +612,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         let (ratio, adapter, measuring) = (platform::pixel_ratio(&app.window), adapter_name(&app.renderer), app.completed);
         let fidelity = app.fidelity.as_mut().expect("checked above");
         fidelity.tick(now, size, ratio, &adapter, measuring);
-        if let Some(level) = fidelity.changed() {
+        if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
             app.detail = fidelity.detail(&level);
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
+            let (width, height) = app.renderer.picture_size();
+            set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
         }
     }
 
@@ -878,6 +880,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.land.borrow().is_idle()
         && glowing.1
         && app.lights.borrow().is_idle();
+    if let Some(fidelity) = app.fidelity.as_mut() {
+        fidelity.incomplete = !complete;
+    }
     // The first frame of a scene set in the page lets go of what the
     // scene before loaded that this one neither draws nor needs, by the
     // same rule as below: until 2026-11-28 it was held until this one
@@ -2405,15 +2410,17 @@ fn hooks(app: &Shared) {
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimScene"), scene.as_ref());
     }
     scene.forget();
-    // The GPU's times as the fidelity is told them, times `k`, from now
-    // on (`fidelity=slow:K`): for a test that it steps down and back.
-    let slow = Closure::<dyn FnMut(f64) -> JsValue>::new({
+    // The fidelity's inputs, from a test (`fidelity=fed`): what it then
+    // says, or null where the page chooses no fidelity or the inputs are
+    // not inputs.
+    let feed = Closure::<dyn FnMut(String) -> JsValue>::new({
         let app = app.clone();
-        move |k: f64| {
+        move |json: String| {
             let mut app = app.borrow_mut();
-            match app.fidelity.as_mut() {
-                Some(fidelity) if k > 0.0 && k.is_finite() => {
-                    fidelity.slow = k;
+            let inputs: Result<Vec<fidelity::Fed>, _> = serde_json::from_str(&json);
+            match (app.fidelity.as_mut(), inputs) {
+                (Some(fidelity), Ok(inputs)) => {
+                    fidelity.feed(&inputs);
                     JsValue::from_str(&fidelity.describe())
                 }
                 _ => JsValue::NULL,
@@ -2421,9 +2428,9 @@ fn hooks(app: &Shared) {
         }
     });
     if let Some(window) = web_sys::window() {
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFidelity"), slow.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFidelityFeed"), feed.as_ref());
     }
-    slow.forget();
+    feed.forget();
     animate(app);
 }
 
@@ -2476,6 +2483,12 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let size = start.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
     app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window));
     app.renderer.set_scale(start.scale.unwrap_or(1.0));
+    // What draws it now: a fidelity's level is said on its first frame.
+    if app.fidelity.is_none() {
+        set_body(&app.window, "data-fidelity", None);
+    }
+    let (width, height) = app.renderer.picture_size();
+    set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
     // What the query switches off or changes to find where a GPU's time
     // goes (`render::Tuning`): a scene set in the page is drawn as its
     // address says, `/bench?steps=` and `//gallery:mac -- time --step`

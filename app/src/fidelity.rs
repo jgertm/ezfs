@@ -13,6 +13,19 @@
 //! GPU a frame no sooner than a frame of the level's rate after the
 //! last, half a tick early.
 //!
+//! **Not measured** either: frames while the picture is incomplete within
+//! `LOADING` of a level being applied. A level re-chooses the terrain's,
+//! the buildings' and the landmarks' detail by the picture's pixels, and
+//! the tiles that then come and are meshed on the page's thread are the
+//! change's cost once, not the level's: judged as the level's, a step up
+//! on a loaded GPU worker was taken back again and again (2026-12-04).
+//!
+//! **Fed** (`fidelity=fed`, for a test): the page's own ticks and frames
+//! are not given to the controller; `window.flightsimFidelityFeed(json)`
+//! gives it inputs whose times the test chose, and the page draws at the
+//! level they lead to. The controller's dynamics are the unit tests'
+//! (`render::scale`); this holds the page's wiring to it.
+//!
 //! **Saved.** The level the page settles at is kept in local storage,
 //! `flightsim.fidelity.v1`, with the adapter and the canvas's size it
 //! was found for; a page on the same adapter at the same size starts
@@ -22,6 +35,10 @@ use render::scale::{self, Input, Level, Sample, State};
 
 /// Versioned: a level saved under another meaning is not read.
 pub const KEY: &str = "flightsim.fidelity.v1";
+
+/// After a level is applied, how long an incomplete picture is the
+/// change's loading, ms.
+pub const LOADING: f64 = 5000.0;
 
 pub struct Fidelity {
     pub state: State,
@@ -44,6 +61,23 @@ pub struct Fidelity {
     pub gpu_timed: Option<f64>,
     /// The level the page started at, and whether it was the one saved.
     first: (Level, bool),
+    /// When a level was last applied, and whether the last frame's
+    /// picture was incomplete.
+    applied_at: f64,
+    pub incomplete: bool,
+    /// Whether only `feed` steps the controller (`fidelity=fed`).
+    fed: bool,
+}
+
+/// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
+/// `{"interrupt": ms}`, or `{"frame": [done ms, interval ms, cpu ms,
+/// gpu ms]}`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Fed {
+    Tick(f64),
+    Interrupt(f64),
+    Frame([f64; 4]),
 }
 
 /// The level saved, as stored.
@@ -62,13 +96,13 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 }
 
 impl Fidelity {
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64) -> Fidelity {
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
         let bounds = scale::bounds(size, ratio);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -81,16 +115,36 @@ impl Fidelity {
             self.step(Input::Resized(now, scale::bounds(size, ratio)));
             self.last_done = None;
         }
+        if self.fed {
+            return;
+        }
         self.step(Input::Tick(now));
-        if !measuring {
+        let loading = self.incomplete && now - self.applied_at < LOADING;
+        if !measuring || loading {
             self.step(Input::Interrupt(now));
             self.last_done = None;
         }
     }
 
+    /// Steps the controller with inputs a test chose (`fidelity=fed`),
+    /// and keeps the level it leads to as `done` would.
+    pub fn feed(&mut self, inputs: &[Fed]) {
+        for input in inputs {
+            self.step(match *input {
+                Fed::Tick(t) => Input::Tick(t),
+                Fed::Interrupt(t) => Input::Interrupt(t),
+                Fed::Frame([now, interval, cpu, gpu]) => Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }),
+            });
+        }
+        self.save();
+    }
+
     /// A frame given at `given`, its work done at `done`, which took the
     /// page `cpu` ms and the GPU `gpu` ms where that is measured.
     pub fn done(&mut self, given: f64, done: f64, cpu: f64, gpu: Option<f64>) {
+        if self.fed {
+            return;
+        }
         let started = self.last_done.map_or(given, |last| last.max(given));
         let gpu = gpu.unwrap_or(done - started).max(0.0) * self.slow;
         // A GPU told slower than it is would have held the frames up
@@ -114,11 +168,13 @@ impl Fidelity {
         now - given >= 1000.0 / self.state.level.rate - tick / 2.0
     }
 
-    /// The level to draw at, if it is not what was last applied.
-    pub fn changed(&mut self) -> Option<Level> {
+    /// The level to draw at, if it is not what was last applied, at
+    /// `now`.
+    pub fn changed(&mut self, now: f64) -> Option<Level> {
         let level = self.state.level;
         (self.applied != Some(level)).then(|| {
             self.applied = Some(level);
+            self.applied_at = now;
             level
         })
     }

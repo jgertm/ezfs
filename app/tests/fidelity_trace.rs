@@ -29,13 +29,12 @@ const VIEWS: [(&str, &str); 3] = [
 
 /// The rungs of `render::scale::LADDER` as settings of the address, and
 /// the two upscales.
-const SETTINGS: [(&str, &str); 6] = [
+const SETTINGS: [(&str, &str); 5] = [
     ("full", "scale=off"),
     ("onesample8", "scale=off&buildings=onesample:8"),
     ("detail0.7", "scale=off&detail=0.7"),
     ("detail0.5", "scale=off&detail=0.5"),
-    ("half-bilinear", "scale=0.5"),
-    ("half-spline", "scale=0.5&upscale=spline"),
+    ("half", "scale=0.5"),
 ];
 
 fn out(name: &str, value: &Value) -> io::Result<()> {
