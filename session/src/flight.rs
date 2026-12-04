@@ -32,6 +32,9 @@ pub struct Flight {
     pub captured: u32,
     #[serde(skip)]
     pub throttle_gesture: input::throttle::Throttle,
+    /// How long each trim's input has been held (`input::trim`).
+    #[serde(skip)]
+    pub trim_holds: input::trim::Holds,
     pub paused: bool,
     /// Heading the chase camera looks along; trails the aircraft's.
     pub chase_heading: f64,
@@ -125,6 +128,7 @@ impl Flight {
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0,
             throttle_gesture: Default::default(),
+            trim_holds: Default::default(),
             paused: false,
             chase_heading: site.heading,
             observer: None,
@@ -299,10 +303,10 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
 
 fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     let mut next = *flight;
-    let filtered = crate::actions::input(ac, &mut next, inputs);
+    let filtered = crate::actions::input(ac, &mut next, inputs, dt);
     let inputs = &Inputs::new(inputs.keys, &filtered);
     next.look.advance(next.camera, inputs.pad, dt);
-    let mut controls = input::controls(&next.controls, inputs, dt);
+    let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
@@ -329,6 +333,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         leftover: time - steps * DT,
         utc: flight.utc + simulated,
         parking_brake,
+        trim_holds,
         ..next
     }
 }

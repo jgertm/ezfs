@@ -45,10 +45,11 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool)
         ("vs", format!("{:+.0}", (t.vertical_speed * FEET_PER_MINUTE / 50.0).round() * 50.0)),
         ("g", format!("{load_factor:.1}")),
         ("thr", format!("{:.0}", c.throttle * 100.0)),
-        ("trim", format!("{:+.0}", c.trim * 100.0)),
+        // To the trim's step, a tenth of a percent (`input::trim::STEP`).
+        ("trim", format!("{:+.1}", c.trim * 100.0)),
         // Empty, and so hidden, for an aircraft without them in the cockpit.
-        ("aileron_trim", if t.aileron_trim { format!("{:+.0}", c.roll_trim * 100.0) } else { String::new() }),
-        ("rudder_trim", if t.rudder_trim { format!("{:+.0}", c.yaw_trim * 100.0) } else { String::new() }),
+        ("aileron_trim", if t.aileron_trim { format!("{:+.1}", c.roll_trim * 100.0) } else { String::new() }),
+        ("rudder_trim", if t.rudder_trim { format!("{:+.1}", c.yaw_trim * 100.0) } else { String::new() }),
         ("rpm", format!("{:.0}", (t.rpm / 10.0).round() * 10.0)),
         ("flaps", format!("{:.0}", t.flap_angle.to_degrees())),
         // Empty, and so hidden, for an aircraft whose gear does not retract.

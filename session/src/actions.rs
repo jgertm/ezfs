@@ -9,6 +9,10 @@ use sim::Aircraft;
 pub struct State {
     pub selected: usize,
     pub open: bool,
+    /// How long the list's left or right has been held on a trim
+    /// (`input::trim`).
+    #[serde(skip)]
+    pub held: input::trim::Held,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +39,8 @@ pub struct Row {
 pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
     let c = flight.controls;
     let on = |v| if v { "on" } else { "off" }.to_string();
-    let trim = |v: f64| format!("{:+.0}%", v * 100.0);
+    // To the step: a tenth of a percent (`input::trim::STEP`).
+    let trim = |v: f64| format!("{:+.1}%", v * 100.0);
     vec![
         Row {
             action: Action::Gear,
@@ -111,7 +116,8 @@ pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
 }
 
 /// A activates/toggles; left and right select the value explicitly for
-/// switches, or change one notch of flaps or 1% of a trim.
+/// switches, or change one notch of flaps or one step of a trim
+/// (`input::trim::STEP`).
 pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32) {
     if !rows(ac, flight)
         .iter()
@@ -120,7 +126,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         return;
     }
     let toggle = |v: bool| if direction == 0 { !v } else { direction > 0 };
-    let step = if direction < 0 { -0.01 } else { 0.01 };
+    let step = if direction < 0 { -input::trim::STEP } else { input::trim::STEP };
     let c = &mut flight.controls;
     match action {
         Action::Gear => c.gear = toggle(c.gear > 0.5) as u8 as f64,
@@ -153,9 +159,11 @@ fn rows_count(_: &Aircraft) -> usize {
 
 pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
 
-/// Actions reads edges, never held values. `captured` survives closing the
-/// panel until release, preventing A's apply press from becoming brakes.
-pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> input::Tracking {
+/// Actions reads edges, but for a trim's left and right, which move it
+/// as long as they are held (`input::trim`). `captured` survives closing
+/// the panel until release, preventing A's apply press from becoming
+/// brakes.
+pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64) -> input::Tracking {
     let mut pad = inputs.pad.cloned();
     let mut before = inputs.pad_before.cloned();
     let down = |p: Option<&input::Pad>, b| input::throttle::down(p, b);
@@ -174,18 +182,39 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs) -> inpu
             }
             let selection = flight.actions.selected;
             if let Some(row) = rows(ac, flight).get(selection) {
-                let action = row.action;
-                if pressed(14) {
-                    change(ac, flight, action, -1);
-                }
-                if pressed(15) {
-                    change(ac, flight, action, 1);
+                let (action, enabled) = (row.action, row.enabled);
+                if matches!(action, Action::PitchTrim | Action::RollTrim | Action::YawTrim) {
+                    // A trim moves as its keys do: a step on a tap,
+                    // faster the longer it is held.
+                    let held = |b| down(inputs.pad, b) as i32 as f64;
+                    let (hold, moved) = input::trim::advance(flight.actions.held, held(15) - held(14), dt);
+                    flight.actions.held = hold;
+                    let c = &mut flight.controls;
+                    let trim = match action {
+                        Action::PitchTrim => &mut c.trim,
+                        Action::RollTrim => &mut c.roll_trim,
+                        _ => &mut c.yaw_trim,
+                    };
+                    if enabled {
+                        *trim = (*trim + moved).clamp(-1.0, 1.0);
+                    }
+                } else {
+                    flight.actions.held = Default::default();
+                    if pressed(14) {
+                        change(ac, flight, action, -1);
+                    }
+                    if pressed(15) {
+                        change(ac, flight, action, 1);
+                    }
                 }
                 if pressed(0) {
                     change(ac, flight, action, 0);
                 }
             }
         }
+    }
+    if !flight.actions.open {
+        flight.actions.held = Default::default();
     }
     let mask = flight.captured;
     for b in 0..17 {

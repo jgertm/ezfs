@@ -11,6 +11,7 @@ pub mod layout;
 pub mod setup;
 pub mod throttle;
 pub mod touch;
+pub mod trim;
 
 use std::collections::HashSet;
 
@@ -37,9 +38,6 @@ const KEY_RETURN_RATE: f64 = 3.0;
 /// How fast a held key moves the throttle,
 /// per second: two seconds from idle to full.
 pub const THROTTLE_RATE: f64 = 0.5;
-
-/// How fast a trim moves, per second, of its travel either way.
-pub const TRIM_RATE: f64 = 0.1;
 
 /// Everything the pilot is doing in one frame.
 #[derive(Clone, Copy, Debug)]
@@ -120,10 +118,12 @@ fn toward(current: f64, target: f64, rate: f64, dt: f64) -> f64 {
 /// - A gamepad stick that was let go of since the last frame takes the
 ///   force off with it at once, not at the keys' rate.
 ///
-/// Keyboard throttle and trim move at a rate while held. Bumper throttle
-/// gestures are applied separately by the session using `throttle::Throttle`.
-/// The brakes take the harder of the two devices.
-pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
+/// Keyboard throttle moves at a rate while held, the trims by `trim`'s
+/// law for how long they have been held (`holds`, returned with the
+/// controls). Bumper throttle gestures are applied separately by the
+/// session using `throttle::Throttle`. The brakes take the harder of the
+/// two devices.
+pub fn controls(previous: &Controls, holds: &trim::Holds, inputs: &Inputs, dt: f64) -> (Controls, trim::Holds) {
     let keys = |action| from_keys(action, inputs.keys);
     let pad = |action| from_pad(action, inputs.pad);
     let stick = |current: f64, action| {
@@ -137,23 +137,27 @@ pub fn controls(previous: &Controls, inputs: &Inputs, dt: f64) -> Controls {
         toward(from, held, if held == 0.0 { KEY_RETURN_RATE } else { KEY_RATE }, dt)
     };
     let rate = |action| (keys(action) + pad(action)).clamp(-1.0, 1.0);
-    Controls {
+    let (pitch_hold, pitch_trim) = trim::advance(holds.pitch, rate(Action::Trim), dt);
+    let (roll_hold, roll_trim) = trim::advance(holds.roll, rate(Action::RollTrim), dt);
+    let (yaw_hold, yaw_trim) = trim::advance(holds.yaw, rate(Action::YawTrim), dt);
+    let controls = Controls {
         pitch: stick(previous.pitch, Action::Pitch),
         roll: stick(previous.roll, Action::Roll),
         yaw: stick(previous.yaw, Action::Yaw),
         throttle: (previous.throttle + THROTTLE_RATE * dt * keys(Action::Throttle)).clamp(0.0, 1.0),
-        trim: (previous.trim + TRIM_RATE * dt * rate(Action::Trim)).clamp(-TRIM_RANGE, TRIM_RANGE),
+        trim: (previous.trim + pitch_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
         brake: keys(Action::Brake).max(pad(Action::Brake)),
         // Moved by commands, not held inputs.
         flaps: previous.flaps,
         cutoff: previous.cutoff,
         gear: previous.gear,
         airbrake: previous.airbrake,
-        roll_trim: (previous.roll_trim + TRIM_RATE * dt * rate(Action::RollTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
-        yaw_trim: (previous.yaw_trim + TRIM_RATE * dt * rate(Action::YawTrim)).clamp(-TRIM_RANGE, TRIM_RANGE),
+        roll_trim: (previous.roll_trim + roll_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
+        yaw_trim: (previous.yaw_trim + yaw_trim).clamp(-TRIM_RANGE, TRIM_RANGE),
         // The pilot's hands and feet are forces.
         by_position: false,
-    }
+    };
+    (controls, trim::Holds { pitch: pitch_hold, roll: roll_hold, yaw: yaw_hold })
 }
 
 #[cfg(test)]
@@ -189,7 +193,8 @@ mod tests {
     /// The controls after holding the same inputs for `frames` frames.
     fn hold(start: Controls, keys: &Keys, pad: Option<&Pad>, frames: usize) -> Controls {
         let inputs = Inputs { keys, pad, pad_before: pad };
-        (0..frames).fold(start, |c, _| controls(&c, &inputs, FRAME))
+        let (c, _) = (0..frames).fold((start, trim::Holds::default()), |(c, h), _| controls(&c, &h, &inputs, FRAME));
+        c
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -276,10 +281,10 @@ mod tests {
         let c = hold(Controls::default(), &none, Some(&pulled), 10);
         let rest = resting();
         let inputs = Inputs { keys: &none, pad: Some(&rest), pad_before: Some(&pulled) };
-        assert_eq!(controls(&c, &inputs, FRAME).pitch, 0.0);
+        assert_eq!(controls(&c, &Default::default(), &inputs, FRAME).0.pitch, 0.0);
         // A pad unplugged while deflected leaves the control to spring back.
         let inputs = Inputs { keys: &none, pad: None, pad_before: None };
-        assert!(controls(&c, &inputs, FRAME).pitch < 1.0);
+        assert!(controls(&c, &Default::default(), &inputs, FRAME).0.pitch < 1.0);
     }
 
     #[test]
@@ -299,7 +304,7 @@ mod tests {
         // the centre, at its own rate.
         let rest = resting();
         let inputs = Inputs { keys: &forward, pad: Some(&rest), pad_before: Some(&a_little) };
-        assert!(close(controls(&c, &inputs, FRAME).pitch, -KEY_RATE * FRAME));
+        assert!(close(controls(&c, &Default::default(), &inputs, FRAME).0.pitch, -KEY_RATE * FRAME));
     }
 
     #[test]
@@ -337,10 +342,13 @@ mod tests {
     fn the_d_pad_trims_and_a_button_brakes() {
         let none = keys(&[]);
         // Up is nose down, like the stick.
+        // Held, it moves by `trim`'s law for how long it is held.
         let c = hold(Controls::default(), &none, Some(&pad(&[], &[(12, 1.0)])), 60);
-        assert!(close(c.trim, -TRIM_RATE));
+        assert!(close(c.trim, -trim::travel(1.0)));
         let c = hold(c, &none, Some(&pad(&[], &[(13, 1.0)])), 120);
-        assert!(close(c.trim, TRIM_RATE));
+        assert!(close(c.trim, trim::travel(2.0) - trim::travel(1.0)));
+        // A tap is one step, from the keys as from the pad.
+        assert!(close(hold(Controls::default(), &keys(&["KeyG"]), None, 1).trim, trim::STEP));
         assert_eq!(hold(c, &none, Some(&pad(&[], &[(13, 1.0)])), 6000).trim, TRIM_RANGE);
 
         let braking = hold(c, &none, Some(&pad(&[], &[(0, 1.0)])), 1);

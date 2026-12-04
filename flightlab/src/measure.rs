@@ -788,3 +788,19 @@ pub fn trim_out(ac: &Aircraft, earth: &Earth, t: &Trimmed, equivalent: f64, trim
     let ias = |s: &State| telemetry(ac, earth, s).ias;
     (force, ias(&held), ias(&end))
 }
+
+/// How far one `step` of the pitch trim moves a steady flight, the
+/// throttle held: the steady vertical speed, m/s, and true airspeed,
+/// m/s, a step of the tab up (nose up) from `t`, a trim of `p` with the
+/// stick free, less a step down, halved.
+pub fn per_trim_step(ac: &Aircraft, earth: &Earth, p: &Problem, t: &Trimmed, step: f64) -> (f64, f64) {
+    let at = |tab: f64| {
+        let held = Problem { given: [Variable::Throttle, Variable::Pitch], start: Steady { pitch: tab, ..t.steady }, ..*p };
+        let s = trim(ac, earth, &held);
+        assert!(s.converged, "no steady flight at tab {tab}");
+        s.steady
+    };
+    let (up, down) = (at(t.steady.pitch + step), at(t.steady.pitch - step));
+    let climb = |s: Steady| s.speed * s.gamma.sin();
+    ((climb(up) - climb(down)) / 2.0, (up.speed - down.speed) / 2.0)
+}

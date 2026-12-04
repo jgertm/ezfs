@@ -4,7 +4,7 @@ rust_library(
     name = "flightlab",
     srcs = glob(
         ["src/**/*.rs"],
-        exclude = ["src/bench.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs"],
+        exclude = ["src/bench.rs", "src/climb_sweep.rs", "src/controls_survey.rs", "src/derivatives.rs", "src/trim_sensitivity.rs"],
     ),
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -85,5 +85,23 @@ rust_binary(
         "//sim",
         "@crates//:clap",
         "@crates//:glam",
+    ],
+)
+
+# Steady vertical speed and airspeed per 1% of pitch trim, speed by speed:
+# bazelisk run //flightlab:trim_sensitivity -- --flight assets/aircraft/pc21/flight.json --from 120 --to 320 --step 20
+rust_binary(
+    name = "trim_sensitivity",
+    srcs = ["src/trim_sensitivity.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+    ],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":flightlab",
+        "//laps",
+        "@crates//:clap",
     ],
 )

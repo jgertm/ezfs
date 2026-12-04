@@ -250,12 +250,14 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             # harness's threads.
             tags = ["cpu:8"] if src.name.startswith("performance") else ["cpu:4"] if src.name.startswith("controls") else [],
             env = {"FLIGHTSIM_THREADS": "8"} if src.name.startswith("performance") else {},
+            # The controls' tests hold the cockpit's trim step
+            # (`input::trim`) to what the aircraft needs.
             deps = [
                 "//flightlab",
                 "//model",
                 "//sim",
                 "@crates//:glam",
-            ],
+            ] + (["//input"] if src.name.startswith("controls") else []),
         )
 
     if fit:

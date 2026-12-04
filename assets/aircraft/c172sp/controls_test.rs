@@ -147,7 +147,7 @@ fn a_held_force_trimmed_out_leaves_it_where_it_was() {
         let t = trim(&ac, earth, &Problem::level(ALTITUDE, speed));
         assert!(t.converged);
         // Slowed to 80 KEAS with a pull, trimmed nose up at the trim
-        // keys' rate (`input::TRIM_RATE`, 0.1 of the travel a second)
+        // steady rate of 0.1 of the travel a second
         // until it is gone, then let go.
         let (force, at, later) = measure::trim_out(&ac, earth, &t, 80.0 * KNOT, 0.1, 60.0, 20.0);
         println!("let go with {:.2} lbf held at {:.1} KEAS; {:.1} KEAS 20 s later", force / POUND_FORCE, at / KNOT, later / KNOT);
@@ -190,5 +190,24 @@ fn the_force_a_g_holds_at_the_limits_of_the_centre_of_gravity() {
         // loading; and the forward end heavier than the aft.
         assert!(gradients.iter().all(|&g| g > 9.1), "{gradients:?}");
         assert!(gradients[0] > gradients[1] && gradients[2] > gradients[3], "{gradients:?}");
+    });
+}
+
+/// One step of the cockpit's pitch trim (`input::trim::STEP`) moves the
+/// steady vertical speed at cruise, the throttle held, by less than the
+/// 50 fpm a pilot holds level to: at the handbook's fastest cruise at
+/// standard temperature, 118 KTAS at 2000 ft and 2550 rpm (figure 5-8).
+#[test]
+fn one_step_of_pitch_trim_moves_a_cruise_by_less_than_50_fpm() {
+    let ac = aircraft();
+    let altitude = 2000.0 * flightlab::FOOT;
+    Day::STANDARD.earth(|earth| {
+        let p = Problem::level(altitude, 118.0 * KNOT);
+        let t = trim(&ac, earth, &p);
+        assert!(t.converged);
+        let (climb, speed) = measure::per_trim_step(&ac, earth, &p, &t, input::trim::STEP);
+        let fpm = climb / flightlab::FEET_PER_MINUTE;
+        println!("one step: {fpm:+.1} fpm, {:+.2} kt", speed / KNOT);
+        assert!(fpm.abs() < 50.0, "{fpm} fpm");
     });
 }

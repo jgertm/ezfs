@@ -140,3 +140,69 @@ fn left_click_sets_only_pitch_trim_and_view_resets_on_the_runway() {
     assert!(reset.parking_brake);
     assert_eq!(flight::apply(&ac, &Earth::SMOOTH, &site(), &reset, command(10)).controls.trim, reset.controls.trim);
 }
+
+/// The pitch trim moves alike from the keys, the d-pad and Aircraft
+/// Actions' left and right (and so from the touch controls, which are a
+/// pad and the list): a tap is one step (`input::trim::STEP`), a hold
+/// moves it by `input::trim::travel` of how long it is held, whatever
+/// the frame rate.
+#[test]
+fn the_trim_moves_alike_from_every_device_at_any_frame_rate() {
+    let ac = aircraft("c172sp");
+    let pitch_trim = actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site()))
+        .iter()
+        .position(|r| r.action == actions::Action::PitchTrim)
+        .unwrap();
+    // Each device's way of holding nose-up trim, from a flight ready
+    // for it, and its way of letting go.
+    #[derive(Clone, Copy, Debug)]
+    enum Device {
+        Keys,
+        Pad,
+        List,
+    }
+    let fly = |device: Device, hz: f64, frames: usize| {
+        let dt = 1.0 / hz;
+        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+        let mut tracking = Tracking::default();
+        let mut frame = |f: Flight, keys: &[&str], buttons: &[usize]| {
+            let (next, commands) = input::gamepad::poll(&tracking, &[pad(buttons, &[])], &Saved::new());
+            let f = commands.into_iter().fold(f, |f, c| flight::apply(&ac, &Earth::SMOOTH, &site(), &f, c));
+            let keys: Keys = keys.iter().map(|k| k.to_string()).collect();
+            let f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &next), dt);
+            tracking = next;
+            f
+        };
+        f = frame(f, &[], &[]);
+        if let Device::List = device {
+            f = frame(f, &[], &[2]);
+            f = frame(f, &[], &[]);
+            for _ in 0..pitch_trim {
+                f = frame(f, &[], &[13]);
+                f = frame(f, &[], &[]);
+            }
+            assert_eq!(f.actions.selected, pitch_trim);
+        }
+        let from = f.controls.trim;
+        for _ in 0..frames {
+            f = match device {
+                Device::Keys => frame(f, &["KeyG"], &[]),
+                Device::Pad => frame(f, &[], &[13]),
+                Device::List => frame(f, &[], &[15]),
+            };
+        }
+        f = frame(f, &[], &[]);
+        f.controls.trim - from
+    };
+    for device in [Device::Keys, Device::Pad, Device::List] {
+        for hz in [30.0, 60.0, 120.0] {
+            let tap = fly(device, hz, 1);
+            assert!((tap - input::trim::STEP).abs() < 1e-12, "{device:?} at {hz} Hz: a tap moves {tap}");
+            for seconds in [1.0, 2.0, 3.0] {
+                let held = fly(device, hz, (seconds * hz) as usize);
+                let want = input::trim::travel(seconds);
+                assert!((held - want).abs() < 1e-9, "{device:?} at {hz} Hz, {seconds} s: {held}, not {want}");
+            }
+        }
+    }
+}

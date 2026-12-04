@@ -421,7 +421,7 @@ mod tests {
         let fly = |controls: Controls, frames: usize| {
             (0..frames).fold(controls, |now, _| {
                 let keys = hands(&want, &now);
-                input::controls(&now, &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME)
+                input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME).0
             })
         };
         let settled = fly(Controls::default(), 120);
@@ -435,7 +435,7 @@ mod tests {
         // The throttle's ends are reached exactly.
         let open = (0..200).fold(Controls::default(), |now, _| {
             let keys = hands(&wanted(0.0, 1.0), &now);
-            input::controls(&now, &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME)
+            input::controls(&now, &Default::default(), &Inputs { keys: &keys, pad: None, pad_before: None }, FRAME).0
         });
         assert_eq!(open.throttle, 1.0);
     }

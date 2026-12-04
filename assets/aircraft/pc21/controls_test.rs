@@ -128,7 +128,7 @@ fn a_held_force_trimmed_out_leaves_it_where_it_was() {
     Day::STANDARD.earth(|earth| {
         let t = steady(&ac, earth, 250.0);
         // Slowed to 200 KEAS with a pull, trimmed nose up at the trim
-        // keys' rate (`input::TRIM_RATE`, 0.1 of the travel a second)
+        // steady rate of 0.1 of the travel a second
         // until it is gone, then let go.
         let (force, at, later) = measure::trim_out(&ac, earth, &t, 200.0 * KNOT, 0.1, 60.0, 20.0);
         println!("let go with {:.2} lbf held at {:.1} KEAS; {:.1} KEAS 20 s later", force / POUND_FORCE, at / KNOT, later / KNOT);
@@ -167,5 +167,25 @@ fn the_force_a_g_holds_at_the_limits_of_the_centre_of_gravity() {
             println!("{kg} kg at {percent} %: {per_g:.1} lbf/g");
             assert!((5.0..8.6).contains(&per_g), "{per_g} lbf/g at {kg} kg, {percent} %");
         }
+    });
+}
+
+/// One step of the cockpit's pitch trim (`input::trim::STEP`) moves the
+/// steady vertical speed at cruise, the throttle held, by less than the
+/// 50 fpm a pilot holds level to: at the cruise Pilatus gives, 335 KTAS
+/// (performance.toml, web), at 10,000 ft, where the aircraft is fastest
+/// in level flight (337 KTAS, factsheet).
+#[test]
+fn one_step_of_pitch_trim_moves_a_cruise_by_less_than_50_fpm() {
+    let ac = aircraft();
+    let altitude = 10_000.0 * flightlab::FOOT;
+    Day::STANDARD.earth(|earth| {
+        let p = Problem::level(altitude, 335.0 * KNOT);
+        let t = trim(&ac, earth, &p);
+        assert!(t.converged);
+        let (climb, speed) = measure::per_trim_step(&ac, earth, &p, &t, input::trim::STEP);
+        let fpm = climb / flightlab::FEET_PER_MINUTE;
+        println!("one step: {fpm:+.1} fpm, {:+.2} kt", speed / KNOT);
+        assert!(fpm.abs() < 50.0, "{fpm} fpm");
     });
 }
