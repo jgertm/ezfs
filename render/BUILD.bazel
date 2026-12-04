@@ -3,7 +3,7 @@ load("//gallery:renderer.bzl", "browser_test")
 
 # The renderer, with naga: it reads its shaders as it starts, checks
 # them, sizes them up and puts the counts in their loops. What the
-# tests, the tools and a page with hot reload are built with.
+# tests and the tools are built with.
 rust_library(
     name = "render",
     srcs = glob(["src/**/*.rs"]),
@@ -25,7 +25,7 @@ rust_library(
     ],
 )
 
-# The renderer without naga, for the page as it is shipped: what naga
+# The renderer without naga, for the page and the native program: what naga
 # would work out of the shaders comes from the build (`:prepared`).
 # naga was 28% of the page's code and 0.6 s of every start.
 rust_library(

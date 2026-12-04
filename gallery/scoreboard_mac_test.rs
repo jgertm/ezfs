@@ -104,8 +104,7 @@ fn times_its_share_of_the_scoreboard() {
     }
     let frames = setting("FRAMES", "40");
     let saved = PathBuf::from(env::var("TEST_UNDECLARED_OUTPUTS_DIR").expect("run by bazel")).join("perf");
-    let server = gallery::serve(Path::new(&env::var("SERVER").expect("SERVER")), &["--perf-dir", saved.to_str().expect("a path")])
-        .expect("the server");
+    let server = gallery::serve(Path::new(&env::var("SERVER").expect("SERVER")), &[]).expect("the server");
     let (mut chrome, gpu) = gallery::launch(WIDTH, HEIGHT, browser::Renderer::of_test().expect("a renderer")).expect("Chrome on the Mac's GPU");
     chrome
         .devtools(
@@ -194,7 +193,7 @@ fn times_its_share_of_the_scoreboard() {
         Ok(()) => loop {
             std::thread::sleep(Duration::from_secs(2));
             let looked = chrome.evaluate(
-                "JSON.stringify([document.body?.dataset.saved ?? null, document.body?.dataset.failed ?? null, \
+                "JSON.stringify([document.body?.dataset.report ?? null, document.body?.dataset.failed ?? null, \
                  JSON.parse(document.body?.dataset.laps ?? '[]').length, document.body?.dataset.partial ?? null, \
                  document.getElementById('progress')?.textContent ?? ''])",
             );
@@ -224,8 +223,8 @@ fn times_its_share_of_the_scoreboard() {
             if let Some(report) = looked[3].as_str() {
                 partial = Some(report.to_string());
             }
-            if let Some(saved) = looked[0].as_str() {
-                break Ok(saved.to_string());
+            if let Some(report) = looked[0].as_str() {
+                break Ok(report.to_string());
             }
             if let Some(failed) = looked[1].as_str() {
                 break Err(format!("the page failed: {failed}"));
@@ -288,6 +287,12 @@ fn times_its_share_of_the_scoreboard() {
             panic!("not every view was timed: {why}");
         }
     };
+    // The report the page left, read as one and saved where the runner
+    // takes it from.
+    if let Ok(json) = &outcome {
+        let report = perf::parse(json.as_bytes()).unwrap_or_else(|e| panic!("the page's report: {e}"));
+        gallery::save_report(&saved, &report).expect("the report saved");
+    }
     if let Ok(laps) = chrome.evaluate("document.body?.dataset.laps") {
         for lap in serde_json::from_str::<Vec<Value>>(laps.as_str().unwrap_or("[]")).unwrap_or_default() {
             println!(

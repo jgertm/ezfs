@@ -8,18 +8,18 @@
 //!   same on every machine, so the build can hold them to a budget where
 //!   there is no GPU to time anything.
 //! - **Timings** (`Report`): what a real GPU took to draw the gallery's
-//!   scenes, measured by the page at `/bench` and sent to the dev server,
-//!   which keeps one file per graphics adapter in this directory.
+//!   scenes, measured by the page at `/bench`, which offers it as a file
+//!   to save: one file per graphics adapter in this directory.
 //! - **The model** (`model`): fitted to a report, it predicts a device's
 //!   GPU time from counts alone, so a scene that would be too slow on the
 //!   laptop is caught on a server that draws on the CPU.
 //!
 //! # The file format
 //!
-//! `perf/<adapter>.json` is a `Report` as JSON, and so is the body the
-//! page posts to `/perf`. Every field is required unless it is an
-//! `Option`, and a field that is not listed here is an error: the dev
-//! server writes nothing else to disk.
+//! `perf/<adapter>.json` is a `Report` as JSON, and so is what the page
+//! leaves in `data-report` when it is done. Every field is required
+//! unless it is an `Option`, and a field that is not listed here is an
+//! error: the timing tests write nothing else to disk.
 //!
 //! ```text
 //! { "time": "2026-11-24T10:00:00.000Z",        when the browser finished
@@ -423,8 +423,9 @@ pub struct Build {
     /// The level wasm-opt was run at on the page's wasm. None: it is not
     /// run.
     pub wasm_opt: Option<String>,
-    /// Whether the page is the dev server's, with hot reload and naga
-    /// (`tools/ibazel run //server`), or as shipped (`app/reload.bzl`).
+    /// Whether the page had hot reload, which it no longer has: always
+    /// false. Kept so that the format, and every report in `perf/`,
+    /// stays as it is (2026-12-04).
     pub hot_reload: bool,
     /// The build's id, stamped into the page (`web/stamp.py`): its code
     /// and its data. None in a report from before it was given.
@@ -527,8 +528,7 @@ pub fn slug(report: &Report) -> String {
     let name = if name.is_empty() { "unknown" } else { name };
     // One file for each build of the page on a device.
     let mode: String = report.build.compilation_mode.chars().filter(char::is_ascii_alphanumeric).collect();
-    let reload = if report.build.hot_reload { "-reload" } else { "" };
-    format!("{name}-{}{reload}", if mode.is_empty() { "unknown" } else { &mode })
+    format!("{name}-{}", if mode.is_empty() { "unknown" } else { &mode })
 }
 
 #[cfg(test)]
@@ -752,8 +752,6 @@ pub(crate) mod tests {
         // Each build its own file, whatever it says it is.
         let debug = Report { build: build("fast/../build"), ..report(adapter("apple", "M1"), vec![]) };
         assert_eq!(slug(&debug), "apple-m1-fastbuild");
-        let reloading = Report { build: Build { hot_reload: true, ..build("fastbuild") }, ..report(adapter("apple", "M1"), vec![]) };
-        assert_eq!(slug(&reloading), "apple-m1-fastbuild-reload");
         // A host is named by itself and its GPU, whatever the adapter.
         let hosted = Report {
             host: Some(Host {

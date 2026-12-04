@@ -130,13 +130,13 @@ slow.
   Chrome on the worker runs with `--no-sandbox`, deliberately
   (`browser/src/lib.rs`): it is in the worker's container, on our own
   page. Chrome on this machine never does.
-- `tools/ibazel run //server` is the dev server with hot reload, on port
-  8765. `//server` serves the page built with hot reload (and naga, to
-  check a shader just edited); `//server:packed`, which the gallery and
-  the browser tests start, the page as shipped, without either
-  (`app/reload.bzl`). A new shader goes in `render::SHADERS` and in the
-  list in `app/src/assets.rs`. Under ibazel the server's process survives rebuilds, and starts
-  itself again after one that changed the server or a tar it serves.
+- `bazelisk run //server` is the server, on port 8765: the page as
+  shipped, the one server for development and the public, serving the
+  site and taking telemetry, nothing else. `tools/ibazel run //server`
+  builds it and starts it again after each save; reload the tab.
+  `//server:packed`, which the gallery and the browser tests start, is
+  the same without `/bench`'s scenes. A new shader goes in
+  `render::SHADERS` and in the list in `app/src/assets.rs`.
 - The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
   page in a pinned headless Chrome, eight scenes to a cached build
   action, set one after another in one loaded page.
@@ -180,8 +180,9 @@ slow.
 - Cost is budgeted here, not timed: each scene's record of counts
   (`gallery/reference/<scene>.json`) is held to the budget in
   `gallery/BUILD.bazel` by its test. Real timings come from a device
-  with a GPU opening `/bench` on the dev server, which saves them to
-  `perf/`; never write a `perf/*.json` by hand. README, "Performance".
+  with a GPU opening `/bench` on the server, which offers the report to
+  save in `perf/` (the timing tests save it themselves); never write a
+  `perf/*.json` by hand. README, "Performance".
 - Under `software` each scene keeps several cores busy. On a machine
   busy with other builds a scene can time out taking its picture;
   `--local_resources=cpu=16` draws fewer at once.

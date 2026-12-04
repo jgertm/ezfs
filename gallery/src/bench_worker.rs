@@ -7,13 +7,13 @@
 //! and reads the page's build and the scenes from that build.
 //!
 //! The benchmark runs as a test on the worker (`bench_worker_test.rs`),
-//! where the dev server saves what the page posts, as it saves any
-//! device's: the bench worker, which runs one action at a time
+//! which saves the report the page leaves as `/bench` offers it to any
+//! device: the bench worker, which runs one action at a time
 //! (`--config=bench`). Every scene three times takes about an hour, so
 //! the test is sharded, a scene at a size to an action, and this runs it once
 //! for every scene still to time, which holds the machine's queue of
 //! builds once. It keeps each run's report, as the
-//! server wrote it, in a directory of parts, and times only the scenes
+//! test wrote it, in a directory of parts, and times only the scenes
 //! that no part there has: a run that stops goes on where it stopped.
 //! The parts are of one build of the page, by the id stamped into it
 //! (`web/stamp.py`), which every report says: a part of another build is

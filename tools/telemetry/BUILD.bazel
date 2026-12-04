@@ -1,6 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 
-# Reads the telemetry the dev server kept from a page opened with
+# Reads the telemetry the server kept from a page opened with
 # ?telemetry: `bazelisk run //tools/telemetry -- --last` or `--summary`
 # (README, "Telemetry").
 rust_binary(

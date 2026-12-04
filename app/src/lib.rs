@@ -46,8 +46,6 @@ mod menus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod platform;
-#[cfg(feature = "hot_reload")]
-mod reload;
 #[cfg(target_arch = "wasm32")]
 mod resume;
 #[cfg(not(target_arch = "wasm32"))]
@@ -333,9 +331,7 @@ const BUILD: &str = concat!(
     env!("FLIGHTSIM_COMPILATION_MODE"),
     r#"","opt_level":""#,
     env!("FLIGHTSIM_OPT_LEVEL"),
-    r#"","wasm_opt":null,"hot_reload":"#,
-    env!("FLIGHTSIM_HOT_RELOAD"),
-    "}"
+    r#"","wasm_opt":null,"hot_reload":false}"#
 );
 
 /// How many steps a flight that moves only on request has still to
@@ -1883,76 +1879,6 @@ fn watch_credits(app: &Shared) {
     }
 }
 
-/// Applies a hot reload notification from the dev server.
-#[cfg(feature = "hot_reload")]
-fn on_change(app: &Shared, paths: Vec<String>) {
-    let changed = move |suffix: &str| paths.iter().any(|p| p.ends_with(suffix));
-    if changed(".wasm") || changed(".js") || changed(".html") || changed(".runways.json") || changed("assets/airports/airports.json") || changed(".geoid") || changed("assets/sky/atmosphere.json") || changed("stars.bin") {
-        let app = app.borrow();
-        resume::save(&app);
-        reload::reload();
-        return;
-    }
-    let app = app.clone();
-    wasm_bindgen_futures::spawn_local(async move {
-        let mut notes = Vec::new();
-        if changed("flight.json") {
-            notes.push(match reload_aircraft(&app).await {
-                Ok(()) => "aircraft reloaded".to_string(),
-                Err(e) => e.as_string().unwrap_or_default(),
-            });
-        }
-        if changed(".glb") {
-            notes.push(match reload_model(&app).await {
-                Ok(()) => "model reloaded".to_string(),
-                Err(e) => e.as_string().unwrap_or_default(),
-            });
-        }
-        if changed(".wgsl") {
-            notes.push(match reload_shaders(&app).await {
-                Ok(()) => "shaders reloaded".to_string(),
-                Err(e) => e.as_string().unwrap_or_default(),
-            });
-        }
-        app.borrow_mut().hud.set("status", &notes.join("\n"));
-    });
-}
-
-#[cfg(feature = "hot_reload")]
-async fn reload_aircraft(app: &Shared) -> Result<(), JsValue> {
-    let path = { let app = app.borrow(); app.entries[app.entry].flight.clone() };
-    let text = assets::load_text(&path).await?;
-    let aircraft = Aircraft::from_json(&text).map_err(error)?;
-    let app = &mut *app.borrow_mut();
-    // Loaded as it was, if it still can be.
-    let loaded = app.flight.loads.and_then(|loads| aircraft.load(&loads));
-    app.flight.loads = app.flight.loads.filter(|_| loaded.is_some());
-    let flying = loaded.unwrap_or_else(|| aircraft.clone());
-    app.audio.set_aircraft(&aircraft, &text);
-    app.visual = Visual::new(app.visual.model.clone(), &flying);
-    app.base = aircraft;
-    app.aircraft = flying;
-    Ok(())
-}
-
-/// Swaps in the aircraft's model. A model the renderer cannot take
-/// leaves the current one in place.
-#[cfg(feature = "hot_reload")]
-async fn reload_model(app: &Shared) -> Result<(), JsValue> {
-    let path = { let app = app.borrow(); app.entries[app.entry].model.clone() };
-    let model = load_model(&path).await?;
-    let app = &mut *app.borrow_mut();
-    app.renderer.set_model(&model).map_err(error)?;
-    app.visual = Visual::new(model, &app.aircraft);
-    Ok(())
-}
-
-#[cfg(feature = "hot_reload")]
-async fn reload_shaders(app: &Shared) -> Result<(), JsValue> {
-    let shaders = assets::shaders().await?;
-    app.borrow_mut().renderer.set_shaders(&shaders).map_err(error)
-}
-
 async fn load_model(path: &str) -> Result<model::Model, platform::Error> {
     let file = assets::load_bytes(path).await?;
     model::load(&file).map_err(|e| error(format!("{path}: {e}")))
@@ -2395,11 +2321,6 @@ fn hooks(app: &Shared) {
                 let _ = window.location().reload();
             }
         }
-    });
-    #[cfg(feature = "hot_reload")]
-    reload::listen({
-        let app = app.clone();
-        move |paths| on_change(&app, paths)
     });
     // Another scene in the page that is loaded: `window.flightsimScene(
     // query)` is a promise of it, for the tests that look at several

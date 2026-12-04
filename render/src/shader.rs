@@ -282,8 +282,7 @@ pub fn insert(source: &str, counters: &[(usize, u32)]) -> String {
 /// loops' counts go. A page with naga reads all of that from the
 /// shaders itself, each time it starts, and checks them as it does;
 /// that is a megabyte of the page's code and half a second of its
-/// start, and what a page with hot reload needs, to say what is wrong
-/// with a shader just edited. The shaders a page is built with were
+/// start. The shaders a page is built with were
 /// checked when it was built (`gpu::tests`).
 ///
 /// As text, a line a shader, tabs between: its draw's name, `drawn` or `counted`, a

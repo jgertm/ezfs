@@ -22,7 +22,7 @@ enum Renderer {
 /// Draw scenes in headless Chrome and save their pictures.
 #[derive(Parser)]
 struct Cli {
-    /// The dev server's executable, with its runfiles beside it.
+    /// The server's executable, with its runfiles beside it.
     #[arg(long)]
     server: PathBuf,
 

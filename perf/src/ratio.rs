@@ -63,11 +63,10 @@ fn device(report: &perf::Report) -> String {
 fn timestamps(report: &perf::Report) -> String {
     let b = &report.build;
     let build = format!(
-        "page built {}, opt-level {}, {}, {}",
+        "page built {}, opt-level {}, {}",
         b.compilation_mode,
         b.opt_level,
-        b.wasm_opt.as_ref().map_or("no wasm-opt".to_string(), |level| format!("wasm-opt {level}")),
-        if b.hot_reload { "with hot reload" } else { "as shipped" }
+        b.wasm_opt.as_ref().map_or("no wasm-opt".to_string(), |level| format!("wasm-opt {level}"))
     );
     match report.timestamp_quantum_ms {
         Some(step) => format!("{build}, timestamps rounded to {step} ms"),

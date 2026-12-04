@@ -1,7 +1,7 @@
 //! The benchmark of `/bench` (`web/bench.html`) on the rented GPU
 //! worker's RTX 3060: the same page, scenes and sizes a device of one's
 //! own is benchmarked with, in the pinned Chrome on the worker, with
-//! the report saved by the dev server as it saves any device's. Run it
+//! the report the page leaves read out of it and saved. Run it
 //! with `bazelisk run //gallery:bench_worker`, which runs this test and
 //! puts the report in `perf/` (README, Performance); by itself it
 //! leaves the report in its undeclared outputs, `perf/<name>.json`.
@@ -19,7 +19,7 @@
 //! each: room for 250 pairs, 125 scenes at both sizes:
 //! `bench_worker_<part>_test` times the page as the build has it,
 //! `bench_worker_opt_<part>_test` the page built with -c opt (`/?opt`, served
-//! by `//server:packed_opt`); `BUILD` in the environment says which.
+//! by `//server:opt`); `BUILD` in the environment says which.
 //!
 //! `SIZES` (`picture,screen`, either or both), `EXTRA` (settings added to
 //! every scene's own, as `clouds=&marine=none`), `SCENES` (all of the
@@ -134,12 +134,11 @@ fn benchmarks_the_worker() {
     } else {
         (scenes, sizes)
     };
-    // The page's build: the build's own, or -c opt from //server:packed_opt.
+    // The page's build: the build's own, or -c opt from //server:opt.
     let build = input("BUILD");
 
     let saved = PathBuf::from(input("TEST_UNDECLARED_OUTPUTS_DIR")).join("perf");
-    let server = gallery::serve(Path::new(&input("SERVER")), &["--perf-dir", saved.to_str().expect("a path")])
-        .expect("the server");
+    let server = gallery::serve(Path::new(&input("SERVER")), &[]).expect("the server");
     let (mut chrome, gpu) = gallery::launch(width, height, renderer).expect("Chrome on the worker's GPU");
     let host = perf::Host {
         name: "rented GPU worker (vast.ai)".into(),
@@ -176,9 +175,7 @@ fn benchmarks_the_worker() {
         }
     });
     let began = Instant::now();
-    let outcome = chrome
-        .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(14_000))
-        .expect("the benchmark to finish");
+    let outcome = gallery::bench_report(&mut chrome, Duration::from_secs(14_000));
     over.store(true, Ordering::Relaxed);
     let (looks, shared, seen_mine) = watcher.join().expect("the watcher");
     // What looks for others' browsers sees this test's own, or it would
@@ -192,12 +189,9 @@ fn benchmarks_the_worker() {
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     let table = chrome.evaluate("document.querySelector('#results tbody')?.innerText").unwrap_or_default();
-    assert!(outcome.as_str().is_some_and(|o| o.starts_with("saved ")), "{outcome}\n{table}");
-
-    let files: Vec<PathBuf> = fs::read_dir(&saved).expect("the directory").map(|e| e.unwrap().path()).collect();
-    assert_eq!(files.len(), 1, "{files:?}");
-    let report = perf::parse(&fs::read(&files[0]).expect("the file")).expect("a report");
-    println!("{}: {:?}, {:?}", files[0].display(), report.host, report.adapter);
+    let report = outcome.unwrap_or_else(|e| panic!("{e}\n{table}"));
+    let file = gallery::save_report(&saved, &report).expect("the report saved");
+    println!("{}: {:?}, {:?}", file.display(), report.host, report.adapter);
     println!("the page: {:?}; timestamps rounded to: {:?} ms", report.build, report.timestamp_quantum_ms);
     if build == "opt" {
         assert_eq!(report.build.compilation_mode, "opt");

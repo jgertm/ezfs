@@ -69,7 +69,11 @@ rust_test(
     name = "gallery_test",
     size = "small",
     crate = ":gallery",
+    # The benchmarks in perf/, which `save_report` must name and write
+    # as they were written.
+    data = ["//perf:measurements"],
     edition = "2024",
+    env = {"MEASUREMENTS": "$(rootpaths //perf:measurements)"},
 )
 
 # Writes a scene's record from its counts and the benchmarks in //perf.
@@ -87,14 +91,14 @@ rust_binary(
 )
 
 # The benchmark page from end to end, in the pinned Chrome: one scene, a
-# few frames, and the report saved by the server into a temporary
+# few frames, and the report the page leaves saved into a temporary
 # directory. About two minutes.
 browser_test(
     name = "bench_test",
     srcs = ["bench_test.rs"],
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     tags = ["cpu:4"],
     deps = [
         ":gallery",
@@ -110,9 +114,9 @@ browser_test(
     pool = "bench",
     size = "large",
     srcs = ["sf_vegetation_test.rs"],
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser", "//perf"],
 )
@@ -120,9 +124,9 @@ browser_test(
 browser_test(
     name = "sf_trees_view_test",
     srcs = ["sf_trees_view_test.rs"],
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     size = "large",
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser"],
@@ -231,7 +235,7 @@ browser_test(
         ],
     )
     for suffix, server, build in [
-        ("", "bench", "own"),
+        ("", "server", "own"),
         ("_opt", "opt", "opt"),
     ]
     for part in range(5)
@@ -245,9 +249,9 @@ browser_test(
     apart = 2,
     srcs = ["bench_mac_test.rs"],
     crate_root = "bench_mac_test.rs",
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     pool = "mac",
     size = "large",
     deps = [
@@ -307,9 +311,9 @@ browser_test(
     name = "scoreboard_mac_test",
     srcs = ["scoreboard_mac_test.rs"],
     crate_root = "scoreboard_mac_test.rs",
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     pool = "mac",
     # Seven of three or four views, and one for each view marked alone.
     shard_count = 10,
@@ -328,9 +332,9 @@ browser_test(
     name = "time_mac_test",
     srcs = ["scoreboard_mac_test.rs"],
     crate_root = "scoreboard_mac_test.rs",
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     pool = "mac",
     size = "large",
     deps = [
@@ -347,9 +351,9 @@ browser_test(
     name = "shot_mac_test",
     srcs = ["shot_mac_test.rs"],
     crate_root = "shot_mac_test.rs",
-    data = ["//server:bench"],
+    data = ["//server"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:bench)"},
+    env = {"SERVER": "$(rootpath //server)"},
     pool = "mac",
     size = "large",
     deps = [

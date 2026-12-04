@@ -1,59 +1,35 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load(":defs.bzl", "DEPS", "server")
 
 # For //app:test_server, the same server with test files beside the site.
 exports_files(["src/main.rs"])
 
-# The dev server. Under ibazel it stays up across rebuilds and is told
-# about them on stdin: tools/ibazel run //server
-#
-# It serves the page built with hot reload (//app:reload.bzl), whatever
-# the command line says: its site is //web:hot_site. The server itself
-# and the site's data are built as for any other target, once. The
-# gallery and most browser tests start `:packed` below, with the page
-# as it is shipped.
-rust_binary(
+# The server: the page as it is shipped, the terrain's tiles served from
+# a tar for each tile set (//web:packed_site), and the scenes /bench goes
+# through (//web:bench_scenes). `bazelisk run //server`, or `tools/ibazel
+# run //server`, which builds it again and starts it again after each
+# save. What //gallery:bench_test and the bench worker's tests of the
+# build's own page start.
+server(
     name = "server",
-    srcs = ["src/main.rs"],
-    # The buildings' tiles are served from their blocks' tars: see TARS in
-    # src/main.rs.
-    compile_data = ["//web:buildings_tiles"],
-    data = ["//web:hot_site"],
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:buildings_tiles)"},
-    tags = ["ibazel_notify_changes"],
+    data = [
+        "//web:bench_scenes",
+        "//web:packed_site",
+    ],
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
     ],
-    edition = "2024",
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
-    ],
 )
 
-# The same server, serving the terrain's tiles from a tar for each tile
-# set (//web:packed_site) rather than from 56,000 files: what the gallery
-# and the browser tests start. An action with it as input has a few
-# hundred files, which matters most when the action runs on the GPU
-# worker, where each file is a call. The dev server serves the files
-# themselves, so that hot reload sees each one.
-rust_binary(
+# The server without /bench's scenes: what the gallery's draws and most
+# browser tests start. A scene added changes //web:bench_scenes, and
+# would change every draw's inputs with it (web/BUILD.bazel). An action
+# with it as input has a few hundred files, which matters most when the
+# action runs on the GPU worker, where each file is a call.
+server(
     name = "packed",
-    srcs = ["src/main.rs"],
-    # The tars' paths are compiled in: see TARS in src/main.rs.
-    compile_data = ["//web:terrain_tars"],
-    crate_root = "src/main.rs",
     data = ["//web:packed_site"],
-    edition = "2024",
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     visibility = [
         "//app:__pkg__",
         "//clouds:__pkg__",
@@ -61,83 +37,23 @@ rust_binary(
         "//noise:__pkg__",
         "//render:__pkg__",
     ],
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
-    ],
 )
 
-# //server:packed with the page as shipped built with -c opt as well, at
-# /?opt and /bench?opt: `bazelisk run //server:opt`, to fly or benchmark
-# the optimised page (README, Performance), what
+# //server with the page built with -c opt as well, at /?opt and
+# /bench?opt: `bazelisk run //server:opt`, to fly or benchmark the
+# optimised page (README, Performance), what
 # //gallery:bench_worker_opt_test starts, and the Steam Deck bundle's
 # server (//deck:bundle).
-rust_binary(
+server(
     name = "opt",
-    srcs = ["src/main.rs"],
-    compile_data = ["//web:terrain_tars"],
-    crate_root = "src/main.rs",
     data = [
         "//app:opt_page",
         "//web:bench_scenes",
         "//web:packed_site",
     ],
-    edition = "2024",
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
     visibility = [
         "//deck:__pkg__",
         "//gallery:__pkg__",
-    ],
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
-    ],
-)
-
-# //server:packed with the gallery's scenes, gallery/scenes.json, which
-# /bench goes through: what //gallery:bench_test and the bench worker's
-# tests of the page as shipped start. //server:packed itself has not
-# got them, so that a scene added does not change what every gallery
-# draw starts (web/BUILD.bazel, bench_scenes).
-rust_binary(
-    name = "bench",
-    srcs = ["src/main.rs"],
-    compile_data = ["//web:terrain_tars"],
-    crate_root = "src/main.rs",
-    data = [
-        "//web:bench_scenes",
-        "//web:packed_site",
-    ],
-    edition = "2024",
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
-    visibility = ["//gallery:__pkg__"],
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
     ],
 )
 
@@ -154,18 +70,7 @@ rust_binary(
         "//app:__pkg__",
         "//gallery:__pkg__",
     ],
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
-    ] + select({
+    deps = DEPS + select({
         "@platforms//os:macos": ["//tools/mac_worker/sdk:stubs"],
         "//conditions:default": [],
     }),
@@ -174,6 +79,6 @@ rust_binary(
 rust_test(
     name = "server_test",
     size = "small",
-    crate = ":server",
+    crate = ":portable",
     edition = "2024",
 )

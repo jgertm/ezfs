@@ -26,7 +26,7 @@ use browser::Chrome;
 use perf::{Counts, Report};
 use serde::{Deserialize, Serialize};
 
-/// The dev server, stopped when dropped.
+/// The server, stopped when dropped.
 pub struct Server {
     child: Child,
     pub port: u16,
@@ -39,7 +39,7 @@ impl Drop for Server {
     }
 }
 
-/// Starts the dev server at `executable` on a free port of the loopback
+/// Starts the server at `executable` on a free port of the loopback
 /// interface, with `options` on its command line, and waits until it
 /// listens. Nothing outside the machine can reach it. The server serves
 /// the directory it runs in, which is the root of its runfiles: the
@@ -601,6 +601,32 @@ pub struct Drawn {
     pub drawn_on: DrawnOn,
 }
 
+/// What `/bench` (web/bench.html) says when it stops: done, with its
+/// report, or failed, with why.
+pub const BENCH_OUTCOME: &str =
+    "document.body?.dataset.report !== undefined ? 'done' : document.body?.dataset.failed !== undefined ? 'failed: ' + document.body.dataset.failed : null";
+
+/// Waits up to `limit` for `/bench` in `chrome` to finish, and reads
+/// the report it left in the page (`data-report`), refusing anything
+/// that is not exactly one (`perf::parse`). Err says why there is none.
+pub fn bench_report(chrome: &mut Chrome, limit: Duration) -> io::Result<Report> {
+    let outcome = chrome.wait_for(BENCH_OUTCOME, limit)?;
+    if outcome.as_str() != Some("done") {
+        return Err(io::Error::other(format!("the benchmark did not finish: {outcome}")));
+    }
+    let json = chrome.evaluate("document.body.dataset.report")?;
+    perf::parse(json.as_str().unwrap_or_default().as_bytes()).map_err(io::Error::other)
+}
+
+/// Writes `report` into `dir` as `perf/` keeps it: `<perf::slug>.json`,
+/// pretty JSON with a newline after. Returns the file.
+pub fn save_report(dir: &Path, report: &Report) -> io::Result<std::path::PathBuf> {
+    std::fs::create_dir_all(dir)?;
+    let file = dir.join(format!("{}.json", perf::slug(report)));
+    std::fs::write(&file, serde_json::to_string_pretty(report).map_err(io::Error::other)? + "\n")?;
+    Ok(file)
+}
+
 /// What the page logged that should never be logged.
 pub fn problems(chrome: &Chrome) -> Vec<&String> {
     chrome
@@ -814,7 +840,7 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
     if !record.predicted.iter().any(|predicted| predicted.budgeted) {
         check.notes.push(
             "gpu_ms: not checked. No benchmark of a device in perf/ predicts this scene's GPU time: \
-             open /bench on the dev server from the device to budget for (README, \"Performance\")."
+             open /bench from the device to budget for and save its report in perf/ (README, \"Performance\")."
                 .into(),
         );
     }
@@ -965,6 +991,26 @@ pub fn side_by_side(left: &[u8], right: &[u8]) -> Result<Vec<u8>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each benchmark in perf/ reads, and is written back to the byte
+    /// as `bench_worker` wrote it; and a report saved as a timing test
+    /// saves one has the file's name and reads back as the same report.
+    /// The server wrote them so until 2026-12-04 (`save_benchmark`).
+    #[test]
+    fn a_saved_report_is_named_and_written_as_before() {
+        let dir = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("perf");
+        let files = std::env::var("MEASUREMENTS").expect("set by the build");
+        for file in files.split_whitespace() {
+            let bytes = std::fs::read(file).unwrap();
+            let report = perf::parse(&bytes).unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert_eq!(format!("{}\n", serde_json::to_string(&report).unwrap()).as_bytes(), bytes, "{file}");
+            let saved = save_report(&dir, &report).unwrap();
+            assert_eq!(saved.file_name(), Path::new(file).file_name(), "{file}");
+            // Pretty, a whole report can be over `perf::MAX_BYTES`, as
+            // the server's could: read back without the limit.
+            assert_eq!(serde_json::from_slice::<Report>(&std::fs::read(&saved).unwrap()).unwrap(), report, "{file}");
+        }
+    }
 
     fn counts(coverage: Option<f64>) -> Counts {
         let pass = |name: &str, triangles, draw_calls, bytes_written| perf::Pass {

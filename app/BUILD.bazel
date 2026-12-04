@@ -3,20 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_l
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:renderer.bzl", "browser_test")
 load(":optimised.bzl", "optimised")
-load(":reload.bzl", "hot_reload_flag")
-
-# Whether the page is built with hot reload: reload.bzl. Off unless
-# asked for; `//server`, the dev server, asks for it.
-hot_reload_flag(
-    name = "hot_reload",
-    build_setting_default = False,
-    visibility = ["//visibility:public"],
-)
-
-config_setting(
-    name = "reloading",
-    flag_values = {":hot_reload": "True"},
-)
+load("//server:defs.bzl", "server")
 
 config_setting(
     name = "opt",
@@ -77,28 +64,17 @@ _SHARED_DEPS = [
 rust_shared_library(
     name = "app_wasm",
     srcs = glob(["src/**/*.rs"]),
-    # Compiled in, with what the build prepared of them; with hot
-    # reload, fetched as the page runs.
-    compile_data = select({
-        ":reloading": [],
-        "//conditions:default": [
-            "//render:prepared",
-            "//render:shaders",
-        ],
-    }),
-    crate_features = select({
-        ":reloading": ["hot_reload"],
-        "//conditions:default": [],
-    }),
-    rustc_env = select({
-        ":reloading": {"FLIGHTSIM_HOT_RELOAD": "true"},
-        "//conditions:default": {
-            "FLIGHTSIM_HOT_RELOAD": "false",
-            "PREPARED_SHADERS": "$(execpath //render:prepared)",
-            # Where the shaders are, for `include_str!`.
-            "SHADERS": "$${pwd}/render/shaders",
-        },
-    }) | _BUILD_MODE,
+    # The shaders compiled in, with what the build prepared of them: the
+    # page has no naga (//render:render_lean).
+    compile_data = [
+        "//render:prepared",
+        "//render:shaders",
+    ],
+    rustc_env = {
+        "PREPARED_SHADERS": "$(execpath //render:prepared)",
+        # Where the shaders are, for `include_str!`.
+        "SHADERS": "$${pwd}/render/shaders",
+    } | _BUILD_MODE,
     crate_name = "app",
     # The landmarks' formats alone, under the name they have in
     # `//landmark`: the page reads lists, meshes and tiles of bridges.
@@ -108,22 +84,19 @@ rust_shared_library(
     edition = "2024",
     target_compatible_with = ["@platforms//cpu:wasm32"],
     deps = _SHARED_DEPS + [
+        "//render:render_lean",
         "@crates//:console_error_panic_hook",
         "@crates//:js-sys",
         "@crates//:wasm-bindgen",
         "@crates//:wasm-bindgen-futures",
         "@crates//:web-sys",
-    ] + select({
-        # With naga, to check a shader just edited; without, as shipped.
-        ":reloading": ["//render"],
-        "//conditions:default": ["//render:render_lean"],
-    }),
+    ],
 )
 
 # The same simulator for a native program (//native, README, "Native"):
 # the page's code, with what a browser gives it from
-# src/platform/native.rs and src/native/. Built as the page is shipped:
-# the shaders and what the build prepared of them compiled in, no naga.
+# src/platform/native.rs and src/native/. Built as the page is: the
+# shaders and what the build prepared of them compiled in, no naga.
 rust_library(
     name = "app_native",
     srcs = glob(["src/**/*.rs"]),
@@ -136,7 +109,6 @@ rust_library(
     crate_root = "src/lib.rs",
     edition = "2024",
     rustc_env = {
-        "FLIGHTSIM_HOT_RELOAD": "false",
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         "SHADERS": "$${pwd}/render/shaders",
     } | _BUILD_MODE,
@@ -227,31 +199,13 @@ genrule(
     tools = ["//tools/aircraft:manifest"],
 )
 
-# The packed server (//server:packed) with the test aircraft beside the site.
-rust_binary(
+# The server as //server:packed, with the test aircraft beside the site.
+server(
     name = "test_server",
-    srcs = ["//server:src/main.rs"],
-    crate_root = "//server:src/main.rs",
     data = [
         ":test_aircraft",
         ":test_aircraft_manifest",
         "//web:packed_site",
-    ],
-    edition = "2024",
-    # The tars' paths are compiled in: see TARS in src/main.rs.
-    compile_data = ["//web:terrain_tars"],
-    rustc_env = {"SITE_TARS": "$(rootpaths //web:terrain_tars)"},
-    deps = [
-        "//perf",
-        "//site",
-        "//telemetry",
-        "@crates//:axum",
-        "@crates//:clap",
-        "@crates//:serde_json",
-        "@crates//:tar",
-        "@crates//:tokio",
-        "@crates//:tokio-stream",
-        "@crates//:tower-http",
     ],
 )
 
@@ -289,7 +243,7 @@ rust_binary(
         ("weather", "//server:packed", 2),
         ("clouds", "//server:packed", 2),
         ("aircraft", ":test_server", 2),
-        ("pc21", "//server", None),
+        ("pc21", "//server:packed", None),
         ("keyboard", "//server:packed", None),
         ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
@@ -437,8 +391,7 @@ browser_test(
     ],
 )
 
-# Where the dev server's page starts a flight, opened as a pilot opens
-# it: on the centreline of runway 31 with the parking brake set, after
+# Where the page starts a flight, opened as a pilot opens it: on the centreline of runway 31 with the parking brake set, after
 # the 1 key and another aircraft too, and not where a flight carried
 # across reloads from a build with another runway was.
 browser_test(
@@ -454,10 +407,10 @@ browser_test(
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
-        "//server",
+        "//server:packed",
     ],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
+    env = {"SERVER": "$(rootpath //server:packed)"},
     deps = [
         "//browser",
         "//gallery",

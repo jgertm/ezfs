@@ -23,8 +23,8 @@ rust_test(
     edition = "2024",
 )
 
-# Benchmark results, one file per graphics adapter, as the dev server
-# saved them from a browser that ran /bench (see README, "Performance").
+# Benchmark results, one file per graphics adapter, as /bench offers
+# them to save or the timing tests save them (see README, "Performance").
 # They are inputs of the build: the gallery predicts each scene's GPU
 # time on these devices. There may be none.
 filegroup(

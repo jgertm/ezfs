@@ -31,8 +31,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 /// Files on the wire at once: one fewer than the browser's six, which
-/// leaves the dev server's event stream and telemetry's posts a
-/// connection of their own.
+/// leaves telemetry's posts a connection of their own.
 pub const SLOTS: u32 = 5;
 /// How many of them terrain may have while other kinds wait.
 pub const TERRAIN_SHARE: u32 = SLOTS - 1;

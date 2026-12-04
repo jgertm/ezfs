@@ -13,16 +13,29 @@ gets a message saying so, and nothing else: there is no fallback.
 The only prerequisite is [bazelisk](https://github.com/bazelbuild/bazelisk);
 the Rust and C toolchains are downloaded by Bazel.
 
-    tools/ibazel run //server     # dev server with hot reload, port 8765
+    bazelisk run //server         # the server, port 8765
+    tools/ibazel run //server     # the same, built and started again after each save
     bazelisk test //...           # scripted flights, data checks, pictures of the page in a browser
     bazelisk run -c opt //flightlab:bench                  # time the simulation step
     bazelisk run //assets/aircraft/c172sp:flight_fit       # fit the flight model to the handbook
 
-`tools/ibazel run //server -- 9000` picks another port. The server listens
+`bazelisk run //server -- 9000` picks another port. The server listens
 on all interfaces, so that another machine can reach it; `--address
 127.0.0.1` keeps it to this one, as the gallery and the browser tests do.
 With `--log-requests` it prints each file it is asked for, which shows
-what a page load costs in requests.
+what a page load costs in requests; `--latency-ms` answers each file
+late, as a farther network would; `--telemetry-dir` says where telemetry
+is kept (Telemetry).
+
+There is one server, the same for development and for the public: the
+page as it is shipped, from the site it was built with and nothing
+outside it (`//server:server_test` asks for files outside the site every
+way a path can climb out of it). It serves files and takes in telemetry
+(`POST /telemetry`), and nothing else. Under `tools/ibazel` a save
+rebuilds it and ibazel stops the server and starts the new one; reload
+the browser's tab to see the change. A tab left open finds the new build
+by itself at its next fetch of a file, and reloads, the flight resumed
+("One build at a time", "A reload resumes the flight").
 
 The pictures and the browser tests draw on a GPU rented from vast.ai by
 default, which needs a key (The GPU worker, below). Without one, or
@@ -298,7 +311,7 @@ launcher's switches.
   on Linux for AMD's GPUs, and its blocklist holds it back there.
   Everything written goes under `$XDG_DATA_HOME/flightsim` or
   `~/.local/share/flightsim`: Chrome's profile, `chrome.log`,
-  `server.log`, telemetry (`--telemetry`) and benchmarks.
+  `server.log` and telemetry (`--telemetry`).
 - **Libraries.** The bundle's libraries are a fallback: Chrome is given
   (on `LD_LIBRARY_PATH`) only those the system has none of by the same
   name. The Vulkan driver Chrome loads is the system's, and Mesa's
@@ -521,8 +534,8 @@ drawn again. Bazel draws batches side by side.
 
 A batch is drawn again only when its own scenes or the page change.
 The list of every scene, `gallery/scenes.json`, which `/bench` goes
-through, is served only by the servers that serve `/bench` (the dev
-server, `//server:opt`, `//server:bench`), not by `//server:packed`,
+through, is served only by the servers that serve `/bench` (`//server`
+and `//server:opt`), not by `//server:packed`,
 which the draws start: when it was, one scene added changed every
 draw's inputs, and all twelve batches were drawn again (109 s on the
 worker, 2026-11-28); now one is (34 s). Batches are the scenes in the
@@ -837,7 +850,7 @@ with the aircraft; a scene that needs it is a scene of its own.
 
 `//browser:capture` takes a picture of any page by hand:
 
-    tools/ibazel run //server
+    bazelisk run //server
     bazelisk run //browser:capture -- http://localhost:8765/ /tmp/kpao.png \
         --until "document.body.dataset.settled === 'true'"
 
@@ -851,9 +864,10 @@ browser would reject: shaders, limits, buffer and texture usage; it draws
 a frame in several seconds. Under `gpu` the same Chrome draws on the
 worker's GPU, a frame in a few milliseconds, with the driver a user has.
 
-The gallery and the browser tests start `//server:packed`: the dev server
-serving the terrain's tiles from a tar for each tile set (`pkg_tar`, in
-`web/BUILD.bazel`), read in place, rather than from 56,000 files. An
+The gallery and the browser tests start `//server:packed`: the server
+without `/bench`'s scenes. Every server serves the terrain's tiles from
+a tar for each tile set (`pkg_tar`, in `web/BUILD.bazel`), read in
+place, rather than from 56,000 files. An
 action that runs on the worker uploads what it has as input, and each
 file is a call.
 
@@ -1346,7 +1360,7 @@ about 45 s from the command to the table. What made it so:
 - An action's inputs are what it reads, once: 1,670 files, 2.33 GB, of
   which the site's tars are most, sent to the Mac once and kept there.
   Until 2026-11-30 they were 72,188 files, 3.93 GB, and took 26 s to
-  materialise: `as_shipped` (`app/reload.bzl`) put every block of tiles
+  materialise: `as_shipped` (now `files`, `web/files.bzl`) put every block of tiles
   into the runfiles of the packed site beside the tars that serve them
   (on the rented workers too). After a change to a shader or the wasm,
   only the page's few files travel.
@@ -1611,11 +1625,16 @@ The gallery's budget, in `gallery/BUILD.bazel`, puts a limit on each of
 these, and `//gallery:<scene>_test` fails for a scene over any of them. A
 comment there says how to raise one on purpose.
 
-**Timings**, on the device you fly on, from `/bench` on the dev server
+**Timings**, on the device you fly on, from `/bench` on the server
 (`web/bench.html`). It draws every scene of the gallery with the flight
 frozen, at the size of the gallery's pictures (1280 by 720) and at the
-size of the window when the run began, and posts the result to the
-server, which saves it as `perf/<adapter>-<build>.json`.
+size of the window when the run began, shows the result and offers it
+as a file to save, `<adapter>-<build>.json`, which goes in `perf/`. The
+server takes nothing in: the timing tests (`//gallery:bench_test`, the
+worker's and the Mac's) read the report the page leaves in its body,
+`data-report`, check it with `perf::parse` and write the file
+themselves (`gallery::save_report`). Until 2026-12-04 the page posted it
+to the server, which wrote it into `perf/`.
 
 **How it times.** Each scene is the page itself, opened `driven` (as the
 clips are, Clips above): it draws a frame only when the benchmark calls
@@ -1675,15 +1694,16 @@ as Apple's do, to run slower, and its timestamps with it. Its GPU times
 were per pass, and rounded to 0.1 ms in Chrome. A report from then does
 not read as one now: delete it and benchmark again.
 
-**The builds of the page.** Three can be timed, and each report says
+**The builds of the page.** Two can be timed, and each report says
 which it timed (`build`: Bazel's compilation mode, Rust's opt-level,
-wasm-opt's level, none, and whether the page has hot reload):
+wasm-opt's level, none, and `hot_reload`, always false: a page with hot
+reload is no more, and the field stays so that the reports in `perf/`
+read and are written as before):
 
-| Server | Page | Rust | Shaders |
-|---|---|---|---|
-| `tools/ibazel run //server`, the dev server | with hot reload, and naga | opt-level 1 (`fastbuild`) | fetched one by one |
-| `bazelisk run //server:packed`, what the gallery and the tests load | as shipped, no naga | opt-level 1 (`fastbuild`) | compiled in |
-| `bazelisk run //server:opt`, at `/?opt` and `/bench?opt` | as shipped, built with `-c opt` | opt-level 3 | compiled in |
+| Server | Page | Rust |
+|---|---|---|
+| `bazelisk run //server`, and `//server:packed`, what the gallery and the tests load | as shipped | opt-level 1 (`fastbuild`) |
+| `bazelisk run //server:opt`, at `/?opt` and `/bench?opt` | as shipped, built with `-c opt` | opt-level 3 |
 
 `//server:opt` serves the shipped page at `/` too. Its optimised page is
 built with `-c opt` by itself (`//app:opt_page`), so nothing else is
@@ -1709,14 +1729,11 @@ the 0.1 ms that `performance.now()` is rounded to: on 12 of the scenes
 timed three times each it had come to 0.91, a tenth less with `-c opt`,
 0.1 to 0.4 ms, which over all 58 timed once is not seen. Every scene is
 held up by the GPU and not by the page, so what is drawn in a second
-is the same. The dev server's page, with hot reload, was not timed; it
-is the shipped page at the same opt-level with naga besides, which is
-used when a shader is loaded and not in a frame. A device whose frame
-is slow at the dev server's page, a MacBook at 32 frames a second with
-29.9 ms of GPU time, is slow on its GPU, and no build of the page
-changes that.
+is the same. A device whose frame is slow at the page, a MacBook at 32
+frames a second with 29.9 ms of GPU time, is slow on its GPU, and no
+build of the page changes that.
 
-**On a MacBook**, or any device: the dev server runs on the machine with
+**On a MacBook**, or any device: the server runs on the machine with
 the checkout, here called `<server>`, and the Mac opens it over the
 network.
 
@@ -1750,9 +1767,9 @@ network.
    hidden, the benchmark waits, and times again a scene it was hidden
    for. Above the table it says whether the timestamps were exact; with
    the flag they should be.
-4. The server prints where it saved the report, and so does the page:
-   `perf/apple-…-opt.json`. On `<server>`, `git add perf/*.json`, commit
-   and push. One run is enough: the build of the page does not change
+4. Under the table the page offers the report to save,
+   `apple-…-opt.json`. Save it, copy it into `perf/` on `<server>`,
+   `git add perf/*.json`, commit and push. One run is enough: the build of the page does not change
    the GPU's time (above).
 5. The Mac against the worker, on the scenes both timed at 1280 by 720:
 
@@ -1775,8 +1792,8 @@ test on a server that has no GPU. With no file in `perf/` that part is
 skipped, and the test says so in its output.
 
 `//gallery:bench_test` runs the whole benchmark in the pinned Chrome,
-two scenes and three frames each, to keep the page, the timing and the
-saving working; its numbers are thrown away.
+two scenes and three frames each, to keep the page, the timing, the
+report it leaves and the saving working; its numbers are thrown away.
 
 What nothing measures yet: fragment shading is counted by sample, so the
 extra a GPU pays where many small triangles share a pixel is not in the
@@ -1789,8 +1806,8 @@ one flies on.
 
 **The rented worker** is benchmarked the same way, by the same page,
 from a manual browser test that runs on it (`gallery/bench_worker_test.rs`)
-and tells the page what it is (`host`). The report is the dev server's,
-saved on the worker as any device's, and copied into `perf/` unchanged:
+and tells the page what it is (`host`). The report is the page's, saved
+by the test on the worker, and copied into `perf/` unchanged:
 
     bazelisk run //gallery:bench_worker                 # the page as built: perf/rented-gpu-worker-…-fastbuild.json
     bazelisk run //gallery:bench_worker -- --opt        # the optimised page: …-opt.json
@@ -2191,7 +2208,7 @@ the tone curve reads each pixel as it was before the scale.
 ### Telemetry
 
 For seeing what a browser nobody here can look at does with the page.
-Open the dev server's page with `telemetry` in its address,
+Open the page with `telemetry` in its address,
 `http://<host>:8765/?telemetry` (other settings may follow it), and the
 page sends the server it was loaded from what it runs on, once, and how
 it runs, about every second; the panel at the top right says
@@ -2243,8 +2260,7 @@ it runs, about every second; the panel at the top right says
 - **Nothing else.** No address, no cookie, nothing of the person:
   only what is listed, to the page's own origin (`/telemetry`, with
   `navigator.sendBeacon`).
-- **Kept** by the server (`server/src/main.rs`; the dev server and
-  `//server:packed`, the same code) as a line of JSON a record in
+- **Kept** by the server (`server/src/main.rs`) as a line of JSON a record in
   `~/.local/state/flightsim/telemetry/<start>-<session>.jsonl`
   (`--telemetry-dir` elsewhere): the session named by a hash of its
   start record, nothing random. A session's file stops at 50 MB; a new
@@ -2482,31 +2498,9 @@ What the tools share for their own speed is in `laps/` (phase timings,
 map's ids) and `mapfile/` (passes over an OpenStreetMap file, block by
 block on every core, gathered in the file's order).
 
-## Hot reload
+## Reloading the page
 
-`tools/ibazel` rebuilds on every save and tells the server, which tells
-the browser what changed:
-
-| Change | Effect |
-|---|---|
-| an aircraft's `flight.toml`, `airframe.toml` or `.glb` | rebuilt and swapped into the running flight |
-| `render/shaders/*.wgsl` | pipelines rebuilt; errors shown on the page |
-| Rust code, `index.html` | page reloads and the flight resumes where it was |
-| the airport's runways (`kpao.runways.json`) | page reloads and the flight starts afresh on the runway |
-| the server itself, or a tar of tiles it serves from | the server starts itself again as the new program (`watch_builds`); ibazel keeps its process otherwise, and one left from before such a change served the new site with the old code |
-
-A reload of this kind resumes the flight as any reload of the page does
-("A reload resumes the flight", below). A snapshot
-names the airport it was flown at, the whole record of its runways, and
-is restored only at the same airport (`session::snapshot`): a flight
-standing where a runway used to be is not carried onto a build that has
-moved it. Before this, a tab open since the runway came from
-OurAirports went on starting the 172 on the grass 30 m beside the FAA's
-runway 31. 1 starts afresh on the runway in any case;
-`//app:start_test` opens the dev server's page as a pilot does and holds
-the start to the centreline.
-
-#### A reload resumes the flight
+### A reload resumes the flight
 
 Any reload of the page, the browser's own (F5, Cmd-R) or the page's
 when its build has been replaced, fetches the page's files afresh and
@@ -2539,7 +2533,13 @@ It resumes only the flight it was taken of (`session::snapshot`):
   `samples=`, `shadows=off`) resumes.
 - the same aircraft, with as many strips and wheels in its data: the
   state holds a value for each.
-- the same airport record.
+- the same airport record. A snapshot names the airport it was flown
+  at, the whole record of its runways, and is restored only at the same
+  airport: a flight standing where a runway used to be is not carried
+  onto a build that has moved it. Before this, a tab open since the
+  runway came from OurAirports went on starting the 172 on the grass
+  30 m beside the FAA's runway 31. `//app:start_test` opens the page as
+  a pilot does and holds the start to the centreline.
 
 A snapshot that is of another flight, or cannot be read, is dropped and
 the page starts as it would without one, saying nothing. A browser does
@@ -2560,17 +2560,16 @@ build and in another; and an address with another airport starts there.
 A page runs its code with the files of its own build and no other. Every
 file but the tiles is `no-cache` with an ETag, so a page loaded after a
 rebuild gets the new files. That is not enough. A tab left open across
-a rebuild keeps its code and goes on fetching tiles, indexes and
-aircraft from the new build. If the hot reload's event is missed (the
-server restarted, the connection dropped, a build without hot reload),
-nothing tells it. A page loaded during a rebuild can get one build's
+a rebuild or a new release keeps its code and goes on fetching tiles,
+indexes and aircraft from the new build, and nothing else tells it. A
+page loaded during a rebuild can get one build's
 page and another's wasm. A tab open since before Palo Alto's runway came
 from the FAA's record started the 172 on the grass beside it.
 
 So the build has an id: `//web:index` (`web/stamp.py`) takes a digest of
-the code and of every file of data the page loads, except what it swaps
-in while it runs (shaders, an aircraft's flight model and shape) and the
-tiles, whose digests are in the indexes. It writes the id into the page,
+the code (the shaders compiled into it) and of every file of data the
+page loads, except an aircraft's flight model and shape, and the tiles,
+whose digests are in the indexes. It writes the id into the page,
 `<meta name="flightsim-build">`, and beside it as `web/build.txt`.
 
 - The page asks for its code by the build: `app.js?build=<id>`,
@@ -2579,8 +2578,7 @@ tiles, whose digests are in the indexes. It writes the id into the page,
 - The server names its build in `x-flightsim-build` on every file. The
   page's code compares it with its own on every file it fetches by
   name (`app/src/assets.rs`). On a difference it reloads, carrying the
-  flight across with hot reload (`session::snapshot`), and that fetch
-  fails.
+  flight across (`session::snapshot`), and that fetch fails.
 - A file fetched by its digest (`?v=`: a tile, a page of an index, a
   mesh) is not compared. The browser keeps it for good, with the
   header of the build that first served it, and it is the same file
@@ -2591,24 +2589,20 @@ tiles, whose digests are in the indexes. It writes the id into the page,
 the build served, and serves the same site as another build to a
 browser that has flown the first, and sees it fly.
 
-The page is built two ways (`app/reload.bzl`). With hot reload, for
-the dev server: `//server` is built so whatever the command line says.
-And without, as it is shipped and as the gallery and the browser tests
-load it (`//server:packed`): the shaders compiled in, and no naga,
-which was 28% of the page's code (5.2 MB of wasm became 3.6 MB) and
-0.6 s of every start. What naga worked out of the shaders as the page
-started, how large each fragment shader is and where the counts of its
-loops go, the build works out instead (`//render:prepared`,
-`render::shader::Prepared`), and the page checks that it is of the
-very source it assembled. The shaders themselves are checked when they
-are built (`//render:render_test`). `//app:start_test` and
-`//app:pc21_test` open the dev server's page, with hot reload; every
-other test and every scene the page as shipped. Before this the tests
-and the gallery ran the hot-reload build alone, and the other, built
-only with `-c opt`, had stopped starting: its list of shaders was three
-short.
-`bazelisk run //server:opt` serves the page as shipped and, at `/?opt`,
-the same built with `-c opt` (Performance).
+The page is built one way, as it is shipped: the shaders compiled in,
+and no naga, which was 28% of the page's code (5.2 MB of wasm became
+3.6 MB) and 0.6 s of every start. What naga worked out of the shaders
+as the page started, how large each fragment shader is and where the
+counts of its loops go, the build works out instead
+(`//render:prepared`, `render::shader::Prepared`), and the page checks
+that it is of the very source it assembled. The shaders themselves are
+checked when they are built (`//render:render_test`). Until 2026-12-04
+the server had a second page, with hot reload: shaders, flight models
+and shapes fetched and swapped in as they changed, over an event stream
+from the server, and naga to check a shader just edited. It went when
+the server was made fit for the public internet.
+`bazelisk run //server:opt` serves the page and, at `/?opt`, the same
+built with `-c opt` (Performance).
 
 ## Rendering
 
@@ -5541,7 +5535,7 @@ them as they are needed, starting from the two tiles that cover the world.
   opens six connections to a host and queues the rest in an order the
   page cannot change, and browsers speak HTTP/2 only over TLS, which a
   server on a LAN has no certificate for. The gate holds five on the
-  wire (the sixth is the dev server's event stream's and telemetry's):
+  wire (the sixth is telemetry's):
   the files the page starts with first, then terrain, up to four, and
   the fifth for the other kinds in turn, so that none starves; a kind
   alone takes them all. Before it, a climb over a city on a LAN held
@@ -8814,9 +8808,9 @@ advice.
 | `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
 | `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
 | `sound/` | An aircraft's sound from its state: the model of what is heard at a listener, the synthesiser, the wasm module the page's AudioWorklet runs, and `listen`, which writes WAVs of the PC-21 |
-| `app/` | The simulator around one piece of state, for the page and for the native program: reads keys and gamepads, HUD, menus, sound, hot reload; what differs between the two in `app/src/platform/` |
+| `app/` | The simulator around one piece of state, for the page and for the native program: reads keys and gamepads, HUD, menus, sound; what differs between the two in `app/src/platform/` |
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
-| `server/` | Dev server: the site, hot reload, the benchmarks and the telemetry posted to it; for the tests, the terrain from tars |
+| `server/` | The server: the site as shipped, the terrain from tars, and the telemetry posted to it; nothing outside the site |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
 | `deck/` | The Steam Deck bundle: its launcher, what goes where, the tar, and its tests (Steam Deck) |
 | `native/` | The simulator as a native program, on Vulkan or Metal: flying, the bench, gamepads, the archives for the Deck and the Mac, and their tests (Native) |

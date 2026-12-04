@@ -1,11 +1,11 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
-load("//app:reload.bzl", "as_shipped", "hot")
+load(":files.bzl", "files")
 
-# The site's data, made once whichever page it is served with: as_shipped.
+# The site's data, its files alone: files.bzl.
 [
-    as_shipped(
+    files(
         name = name,
         src = src,
     )
@@ -37,8 +37,8 @@ load("//app:reload.bzl", "as_shipped", "hot")
 ]
 
 # The scenes the benchmark page, /bench, goes through:
-# gallery/scenes.json. Only the servers that serve /bench have it (the
-# dev server, //server:opt and //server:bench), not //server:packed,
+# gallery/scenes.json. Only the servers that serve /bench have it
+# (//server and //server:opt), not //server:packed,
 # which the gallery's draws start: it changes with every scene added,
 # and with it every draw's inputs, which redrew all the gallery's
 # batches for one new scene.
@@ -61,29 +61,7 @@ filegroup(
     ],
 )
 
-# Everything the browser loads, at its workspace-relative path.
-filegroup(
-    name = "site",
-    srcs = [
-        ":bench_scenes",
-        ":site_without_terrain",
-        ":shipped_assets_bridges",
-        ":shipped_assets_buildings_bay_area",
-        ":shipped_assets_land",
-        ":shipped_assets_roads",
-        ":shipped_assets_terrain",
-    ],
-    visibility = ["//visibility:public"],
-)
-
-# The site with the page built for hot reload: what //server serves.
-hot(
-    name = "hot_site",
-    srcs = [":site"],
-    visibility = ["//visibility:public"],
-)
-
-# The site as //server:packed serves it: the terrain's tiles in a tar
+# The site as the server serves it: the terrain's tiles in a tar
 # for each tile set, at their workspace paths, and the root of its index
 # beside them. An action with it as input has a few hundred files rather
 # than 56,000.
@@ -200,9 +178,8 @@ filegroup(
 
 # The page, stamped with the build it belongs to, and the build's id
 # for the server: stamp.py. The build is the code and every file of data
-# the page loads, but for what it swaps in while it runs (shaders, an
-# aircraft's flight model and shape: README, "Hot reload") and the tiles,
-# which the indexes hold the digests of. A page of one build never runs
+# the page loads, but for the aircraft's flight models and shapes and
+# the tiles, which the indexes hold the digests of. A page of one build never runs
 # against another's files: README, "One build at a time".
 py_binary(
     name = "stamp",

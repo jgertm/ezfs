@@ -14,7 +14,7 @@
 //! | `lib/` | the shared libraries Chrome links against, from Debian, each by its soname |
 //!
 //! Nothing is written into the bundle. Chrome's profile, the logs, the
-//! telemetry and benchmarks the server keeps, and the libraries Chrome
+//! telemetry the server keeps, and the libraries Chrome
 //! is given go under the data directory: `$XDG_DATA_HOME/flightsim`, or
 //! `~/.local/share/flightsim`.
 //!
@@ -67,7 +67,7 @@ struct Cli {
     #[arg(long = "chrome-arg", allow_hyphen_values = true, value_name = "SWITCH")]
     chrome_args: Vec<String>,
 
-    /// Where Chrome's profile, the logs, telemetry and benchmarks go:
+    /// Where Chrome's profile, the logs and telemetry go:
     /// $XDG_DATA_HOME/flightsim, or ~/.local/share/flightsim
     #[arg(long)]
     data_dir: Option<PathBuf>,
@@ -284,8 +284,6 @@ impl Server {
                 .args(["0", "--address", "127.0.0.1"])
                 .arg("--telemetry-dir")
                 .arg(data.join("telemetry"))
-                .arg("--perf-dir")
-                .arg(data.join("perf"))
                 // The server's root is its directory: its tars' paths
                 // are compiled in relative to it (SITE_TARS).
                 .current_dir(bundle.join("site/_main"))

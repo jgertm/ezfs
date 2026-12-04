@@ -1,6 +1,5 @@
-//! Where the page starts a flight, opened as a pilot opens it: the dev
-//! server's page (`//server`, with hot reload, as `tools/ibazel run
-//! //server` serves it), no settings in its address, a laptop's window.
+//! Where the page starts a flight, opened as a pilot opens it: no
+//! settings in its address, a laptop's window.
 //!
 //! The aircraft stands on the centreline of Palo Alto's runway 31, 30 m
 //! from its end, pointing down it, its parking brake set: when the page
@@ -165,8 +164,7 @@ fn ourairports() -> Airport {
     }
 }
 
-/// Reloads the page at its bare address, as the dev server's reload
-/// does, with `json` in the tab's session storage under `key`: put
+/// Reloads the page at its bare address, as a pilot does, with `json` in the tab's session storage under `key`: put
 /// there as the page goes, after the page has written its own flight
 /// there (`resume`), its listener being the later.
 fn reload_with(chrome: &mut Chrome, key: &str, json: &str) -> io::Result<()> {
@@ -422,7 +420,7 @@ fn failed_requests(chrome: &mut Chrome) -> io::Result<Value> {
     )
 }
 
-/// Switching aircraft on the dev server, as a pilot does from the
+/// Switching aircraft, as a pilot does from the
 /// chooser: the 172, the PC-21 and the 172 again. Every file the page
 /// asks for on the way is served, its pictures are the small ones the
 /// build makes, and each aircraft flies, on the runway.

@@ -100,7 +100,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     assert!(start.user_agent.contains("Chrome"), "{}", start.user_agent);
     assert!(start.settings.contains("telemetry"));
     assert!(start.canvas[0] > 0 && start.device_pixel_ratio > 0.0);
-    assert_eq!(start.build["hot_reload"], serde_json::Value::Bool(false), "{}", start.build);
+    assert!(start.build["compilation_mode"].is_string(), "{}", start.build);
     for (n, record) in records.iter().enumerate() {
         assert_eq!(record.n, n as u64, "every record, once");
         assert_eq!(record.session, records[0].session);

@@ -1,18 +1,8 @@
-//! Development server. Serves the files it was given as Bazel data and
-//! tells connected browsers which of them changed after each rebuild.
+//! The simulator's server. Serves the site it was given as Bazel data,
+//! from its directory and from the tars it was built with, and nothing
+//! outside it. It writes one thing: telemetry.
 //!
-//! Run through ibazel, which keeps this process alive across rebuilds and
-//! writes a line to stdin when a build completes.
-//!
-//! It also takes in benchmarks. The page at `/bench` times the gallery's
-//! scenes on whatever GPU the browser has and posts the result to
-//! `/perf`, and the server keeps it as `perf/<adapter>.json` in the
-//! workspace, where the build finds it. That is the one thing the server
-//! writes, so it is strict about it: the body must be a `perf::Report`
-//! and nothing else, of bounded size, and the file's name is made here
-//! from letters, digits and hyphens.
-//!
-//! And it takes in telemetry: a page opened with `telemetry` in its
+//! A page opened with `telemetry` in its
 //! address posts a record to `/telemetry` at its start and about every
 //! second (`telemetry::Record`, which documents the file). Each is
 //! appended as a line to its session's file in the telemetry directory,
@@ -23,10 +13,9 @@
 //! its session's name, which is hex digits only.
 
 use std::collections::BTreeMap;
-use std::convert::Infallible;
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::io::{self, BufRead};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -35,19 +24,14 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, StatusCode, Uri};
-use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
-use tokio::sync::broadcast;
-use tokio_stream::wrappers::BroadcastStream;
-use tokio_stream::{Stream, StreamExt};
 use clap::Parser;
 use tower_http::CompressionLevel;
 use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
 
 #[derive(Parser)]
-#[command(about = "Serves the simulator for development, with hot reload")]
+#[command(about = "Serves the simulator")]
 struct Cli {
     /// Port to listen on
     #[arg(default_value_t = 8765)]
@@ -58,12 +42,6 @@ struct Cli {
     /// browser tests give 127.0.0.1, the loopback interface alone
     #[arg(long, default_value = "0.0.0.0")]
     address: std::net::IpAddr,
-
-    /// Directory to save benchmarks posted to /perf in. By default perf/
-    /// in the workspace when started with `bazel run`; otherwise they
-    /// are kept in memory only
-    #[arg(long)]
-    perf_dir: Option<PathBuf>,
 
     /// Print a line for each file asked for: the status, the bytes sent and the address
     #[arg(long)]
@@ -117,8 +95,6 @@ const BUILD: &str = "web/build.txt";
 const BUILD_HEADER: &str = "x-flightsim-build";
 const BINARY: &str = "application/octet-stream";
 
-type Hashes = BTreeMap<String, u64>;
-
 use site::{Tarred, resolve, tarred};
 
 /// The content of a file served from a tar.
@@ -132,12 +108,6 @@ struct Site {
     root: Arc<PathBuf>,
     /// Files that are in tars rather than in `root`.
     tarred: Arc<Tarred>,
-    /// Carries the changed paths, as a JSON array, after each rebuild.
-    changes: broadcast::Sender<String>,
-    /// Where benchmarks are saved, if anywhere.
-    perf_dir: Option<Arc<PathBuf>>,
-    /// The last benchmark received, as it was or would have been saved.
-    last_benchmark: Arc<Mutex<Option<String>>>,
     /// Whether to print each request.
     log_requests: bool,
     /// How late each file is answered (`--latency-ms`).
@@ -168,48 +138,6 @@ fn hash(bytes: &[u8]) -> u64 {
     let mut hasher = DefaultHasher::new();
     bytes.hash(&mut hasher);
     hasher.finish()
-}
-
-/// Every file under `dir`, as slash-separated paths relative to `root`.
-fn files(root: &Path, dir: &Path) -> Vec<String> {
-    fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .flat_map(|entry| {
-            let path = entry.path();
-            if path.is_dir() {
-                files(root, &path)
-            } else {
-                path.strip_prefix(root)
-                    .ok()
-                    .and_then(Path::to_str)
-                    .map(|p| vec![p.replace('\\', "/")])
-                    .unwrap_or_default()
-            }
-        })
-        .collect()
-}
-
-/// Content hashes of the files a browser might need to reload for.
-/// Terrain tiles and the pages of their index are left out: there are
-/// tens of thousands, and a browser comes by changed ones through the
-/// root of the index, which is watched.
-fn hashes(root: &Path) -> Hashes {
-    files(root, root)
-        .into_iter()
-        .filter(|name| !name.ends_with(".ter") && !name.ends_with(".page") && !name.ends_with(".road") && !name.ends_with(".brg"))
-        .filter_map(|name| Some((name.clone(), hash(&fs::read(root.join(name)).ok()?))))
-        .collect()
-}
-
-/// Paths that are new or whose content differs.
-fn changed(before: &Hashes, after: &Hashes) -> Vec<String> {
-    after
-        .iter()
-        .filter(|(name, hash)| before.get(*name) != Some(hash))
-        .map(|(name, _)| name.clone())
-        .collect()
 }
 
 /// Serves a file.
@@ -289,43 +217,6 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
 /// Whether a request names a version of the file it asks for.
 fn versioned(uri: &Uri) -> bool {
     uri.query().is_some_and(|q| q.split('&').any(|pair| pair.starts_with("v=")))
-}
-
-/// Writes a benchmark into `dir` under a name made from its adapter, and
-/// returns the file. `json` is the report, already read and written out
-/// again, so nothing reaches the disk that is not one.
-fn save_benchmark(dir: &Path, report: &perf::Report, json: &str) -> io::Result<PathBuf> {
-    fs::create_dir_all(dir)?;
-    let file = dir.join(format!("{}.json", perf::slug(report)));
-    fs::write(&file, json)?;
-    Ok(file)
-}
-
-/// Takes in a benchmark from the page at /bench. Answers with one line
-/// saying what became of it.
-async fn receive_benchmark(State(site): State<Site>, body: Bytes) -> Response {
-    let report = match perf::parse(&body) {
-        Ok(report) => report,
-        Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
-    };
-    let Ok(json) = serde_json::to_string_pretty(&report).map(|json| json + "\n") else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
-    *site.last_benchmark.lock().unwrap_or_else(|e| e.into_inner()) = Some(json.clone());
-    let runs = report.runs.len();
-    let Some(dir) = &site.perf_dir else {
-        let kept = "kept in memory only: the server was not started with `bazel run` or --perf-dir, \
-                    so it has no workspace to save into. GET /perf returns it";
-        println!("benchmark: {runs} runs, {kept}");
-        return format!("{kept} ({runs} runs)").into_response();
-    };
-    match save_benchmark(dir, &report, &json) {
-        Ok(file) => {
-            println!("benchmark: {runs} runs, saved {}", file.display());
-            format!("saved {} ({runs} runs)", file.display()).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, format!("not saved: {e}")).into_response(),
-    }
 }
 
 /// A short line for a record: what a second of a session came to.
@@ -442,81 +333,6 @@ async fn receive_telemetry(State(site): State<Site>, body: Bytes) -> Response {
     }
 }
 
-/// The last benchmark received since the server started.
-async fn last_benchmark(State(site): State<Site>) -> Response {
-    match site.last_benchmark.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-        Some(json) => ([(CONTENT_TYPE, "application/json")], json).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
-/// Streams change notifications as server-sent events.
-async fn events(State(site): State<Site>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let changes = BroadcastStream::new(site.changes.subscribe())
-        .filter_map(|message| Some(Ok(Event::default().data(message.ok()?))));
-    Sse::new(changes).keep_alive(KeepAlive::default())
-}
-
-/// What tells one build of a file from the next without reading it:
-/// its length, when it was written, and which file on the disk it is
-/// (a build replaces a file, it does not write into it).
-fn identity(path: &Path) -> Option<(u64, std::time::SystemTime, u64)> {
-    use std::os::unix::fs::MetadataExt;
-    let metadata = fs::metadata(path).ok()?;
-    Some((metadata.len(), metadata.modified().ok()?, metadata.ino()))
-}
-
-/// The server's own program and the tars it serves from, each with its
-/// `identity`: what a running server holds of a build and cannot take
-/// from the disk again as it does every other file. The tars' places
-/// of their files are read once, at the start (`tarred`).
-fn held(root: &Path) -> Vec<(PathBuf, Option<(u64, std::time::SystemTime, u64)>)> {
-    let program = std::env::current_exe().ok();
-    let tars: Vec<PathBuf> = tars().split_whitespace().map(|tar| root.join(tar)).collect();
-    program.into_iter().chain(tars).map(|path| (path.clone(), identity(&path))).collect()
-}
-
-/// Watches stdin for ibazel's build notifications and broadcasts the
-/// changed paths to every connected browser.
-///
-/// ibazel keeps this process across rebuilds, so that it can tell the
-/// browsers what changed. A rebuild that changed the server itself, or
-/// a tar it has read the index of, would leave it serving the new site
-/// with the old program: a server started in the morning answered 404
-/// to an address added at noon, and read tiles at the places they had
-/// in a tar since rewritten. So after such a build the server starts
-/// itself again, as the new program, with the same command line; the
-/// browsers, told of the change first, find it when they ask again.
-fn watch_builds(site: Site) {
-    let mut known = hashes(&site.root);
-    let started = held(&site.root);
-    for line in io::stdin().lock().lines().map_while(Result::ok) {
-        if line.trim() != "IBAZEL_BUILD_COMPLETED SUCCESS" {
-            continue;
-        }
-        let current = hashes(&site.root);
-        let paths = changed(&known, &current);
-        known = current;
-        if !paths.is_empty() {
-            println!("changed: {}", paths.join(", "));
-            if let Ok(message) = serde_json::to_string(&paths) {
-                // Fails only when no browser is connected.
-                let _ = site.changes.send(message);
-            }
-        }
-        let stale = started.iter().find(|(path, was)| identity(path) != *was && path.exists());
-        if let (Some((changed, _)), Some((program, _))) = (stale, started.first()) {
-            use std::os::unix::process::CommandExt;
-            println!("{} was rebuilt: starting again as the new server", changed.display());
-            // Time for the browsers to be told, then this process is the
-            // new program: the port is free the moment it is.
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            let error = std::process::Command::new(program).args(std::env::args_os().skip(1)).exec();
-            eprintln!("could not start {} again: {error}", program.display());
-        }
-    }
-}
-
 /// The runtime's threads, fixed rather than one for each core as tokio
 /// has them by default: the server answers one browser on this machine,
 /// at most 24 requests at once (README, "Terrain in the simulator"), and
@@ -540,17 +356,10 @@ async fn serve() -> io::Result<()> {
     // `bazel run` starts us in the runfiles tree, which mirrors the
     // workspace layout.
     let cli = Cli::parse();
-    // `bazel run` says where the workspace is; a server started any
-    // other way, by a test for one, has none to write into.
-    let workspace = std::env::var_os("BUILD_WORKSPACE_DIRECTORY").map(PathBuf::from);
-    let perf_dir = cli.perf_dir.or(workspace.map(|workspace| workspace.join("perf")));
     let root = std::env::current_dir()?;
     let site = Site {
         tarred: Arc::new(tarred(&root, &tars())?),
         root: Arc::new(root),
-        changes: broadcast::channel(16).0,
-        perf_dir: perf_dir.map(Arc::new),
-        last_benchmark: Arc::default(),
         log_requests: cli.log_requests,
         latency: std::time::Duration::from_millis(cli.latency_ms),
         telemetry: Arc::new(Telemetry {
@@ -573,26 +382,24 @@ async fn serve() -> io::Result<()> {
         println!("flightsim at http://localhost:{port}/ (listening on {address} only)");
     }
 
-    std::thread::spawn({
-        let site = site.clone();
-        move || watch_builds(site)
-    });
-    let app = Router::new()
-        .route("/events", get(events))
+    axum::serve(listener, router(site)).await
+}
+
+/// What the server answers: telemetry posted, and the site's files.
+fn router(site: Site) -> Router {
+    Router::new()
         // A larger body is refused before it is read.
-        .route("/perf", get(last_benchmark).post(receive_benchmark).layer(DefaultBodyLimit::max(perf::MAX_BYTES)))
         .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
         .fallback(file)
         // Compresses text and wasm, at the fastest level, which already
-        // shrinks the wasm severalfold. The event stream and data that is
-        // compressed in the file are left alone.
+        // shrinks the wasm severalfold. Data that is compressed in the file
+        // is left alone.
         .layer(
             CompressionLayer::new()
                 .quality(CompressionLevel::Fastest)
                 .compress_when(DefaultPredicate::new().and(NotForContentType::new(BINARY))),
         )
-        .with_state(site);
-    axum::serve(listener, app).await
+        .with_state(site)
 }
 
 #[cfg(test)]
@@ -632,30 +439,71 @@ mod tests {
         assert!(!kept.contains(&telemetry::file_name(start.started, &id)), "the oldest is gone");
     }
 
-    /// Whatever a browser says its adapter is called, the benchmark
-    /// lands in the directory it is meant for.
-    #[test]
-    fn a_benchmark_is_saved_inside_its_directory() {
-        let dir = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("perf");
-        let report = perf::Report {
-            time: "2026-11-24T10:00:00.000Z".into(),
-            user_agent: "test".into(),
-            browser: "test".into(),
-            adapter: Some(perf::Adapter {
-                vendor: "../../outside".into(),
-                architecture: "/etc".into(),
-                device: "".into(),
-                description: "A GPU (TM) 9000".into(),
-            }),
-            device_pixel_ratio: 1.0,
-            host: None,
-            build: perf::Build { compilation_mode: "fastbuild".into(), opt_level: "1".into(), wasm_opt: None, hot_reload: false, id: None },
-            timestamp_quantum_ms: None,
-            runs: vec![],
+    /// Answers a request for `target`, sent as it is written, with
+    /// nothing normalised on the way, by a server of `root`: the status.
+    fn status(root: &Path, target: &str) -> u16 {
+        use std::io::{Read, Write};
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let site = Site {
+            root: Arc::new(root.to_path_buf()),
+            tarred: Arc::new(tarred(root, "").unwrap()),
+            log_requests: false,
+            latency: std::time::Duration::ZERO,
+            telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
         };
-        let file = save_benchmark(&dir, &report, "{}\n").unwrap();
-        assert_eq!(file, dir.join("outside-etc-a-gpu-tm-9000-fastbuild.json"));
-        assert_eq!(fs::read_to_string(&file).unwrap(), "{}\n");
-        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0))).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        runtime.spawn(async move { axum::serve(listener, router(site)).await });
+        let target = target.to_string();
+        let asked = std::thread::spawn(move || {
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            write!(stream, "GET {target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+            let mut answer = String::new();
+            stream.read_to_string(&mut answer).unwrap();
+            answer
+        });
+        let answer = runtime.block_on(async {
+            while !asked.is_finished() {
+                tokio::task::yield_now().await;
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            asked.join().unwrap()
+        });
+        answer.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or_else(|| panic!("no status in {answer:?}"))
+    }
+
+    /// The server serves its site and nothing beside it: whichever way
+    /// a path climbs out of the site, plainly, encoded or absolute, the
+    /// file outside it is not found, or the request is refused.
+    #[test]
+    fn nothing_outside_the_site_is_served() {
+        let dir = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("traversal");
+        let root = dir.join("site");
+        fs::create_dir_all(root.join("web")).unwrap();
+        fs::write(root.join("web/inside.txt"), "inside").unwrap();
+        fs::write(dir.join("secret.txt"), "secret").unwrap();
+        assert_eq!(status(&root, "/web/inside.txt"), 200);
+        let secret = dir.join("secret.txt");
+        let secret = secret.to_str().unwrap();
+        for target in [
+            "/../secret.txt",
+            "/web/../../secret.txt",
+            "/%2e%2e/secret.txt",
+            "/%2E%2E%2Fsecret.txt",
+            "/web/..%2f..%2fsecret.txt",
+            "/web/%2e%2e/%2e%2e/secret.txt",
+            "/..\\secret.txt",
+            &format!("/{secret}"),
+            &format!("/{}", secret.trim_start_matches('/')),
+            &format!("//{}", secret.trim_start_matches('/')),
+            &format!("/%2f{}", secret.trim_start_matches('/')),
+            "/../../../../../../../etc/passwd",
+            "/%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd",
+            "/etc/passwd",
+        ] {
+            // Not found, or refused as no request at all.
+            let status = status(&root, target);
+            assert!(status == 404 || status == 400, "{target}: {status}");
+        }
     }
 }

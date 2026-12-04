@@ -1,4 +1,4 @@
-//! Reads the telemetry the dev server kept from pages opened with
+//! Reads the telemetry the server kept from pages opened with
 //! `telemetry` (`telemetry::Record` has the file): the last session, or
 //! a file named, as its start and a table by second (`--last`), or as
 //! medians and worst cases (`--summary`), or a survey's steps
@@ -16,7 +16,7 @@ use clap::Parser;
 use telemetry::{Body, Phase, Record, Second};
 
 #[derive(Parser)]
-#[command(about = "Reads the telemetry the dev server kept from a page opened with ?telemetry")]
+#[command(about = "Reads the telemetry the server kept from a page opened with ?telemetry")]
 struct Args {
     /// The session's start, and a line for each second
     #[arg(long)]

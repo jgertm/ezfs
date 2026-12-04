@@ -41,8 +41,7 @@ fn bench(scale: f64) {
     let frames = setting("FRAMES", "300");
     let scenes = env::var("SCENES").expect("SCENES: which scenes to time (//gallery:mac -- bench --scenes)");
     let saved = PathBuf::from(env::var("TEST_UNDECLARED_OUTPUTS_DIR").expect("run by bazel")).join("perf");
-    let server = gallery::serve(Path::new(&env::var("SERVER").expect("SERVER")), &["--perf-dir", saved.to_str().expect("a path")])
-        .expect("the server");
+    let server = gallery::serve(Path::new(&env::var("SERVER").expect("SERVER")), &[]).expect("the server");
     let (mut chrome, gpu) = gallery::launch(WIDTH, HEIGHT, browser::Renderer::of_test().expect("a renderer")).expect("Chrome on the Mac's GPU");
     chrome
         .devtools(
@@ -66,9 +65,7 @@ fn bench(scale: f64) {
             escaped(&host)
         ))
         .expect("the page");
-    let outcome = chrome
-        .wait_for("document.body?.dataset.saved || document.body?.dataset.failed", Duration::from_secs(10_000))
-        .expect("the benchmark to finish");
+    let outcome = gallery::bench_report(&mut chrome, Duration::from_secs(10_000));
     browser::mac::say_measured();
     let after = browser::mac::Conditions::read().expect("the Mac's conditions");
     println!("mac conditions at end: {}", after.json());
@@ -76,10 +73,8 @@ fn bench(scale: f64) {
     println!("{}", table.as_str().unwrap_or(""));
     let problems = gallery::problems(&chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    assert!(outcome.as_str().is_some_and(|o| o.starts_with("saved ")), "{outcome}");
-    let files: Vec<PathBuf> = fs::read_dir(&saved).expect("the directory").map(|e| e.expect("an entry").path()).collect();
-    assert_eq!(files.len(), 1, "{files:?}");
-    let report = perf::parse(&fs::read(&files[0]).expect("the file")).expect("a report");
+    let report = outcome.expect("the benchmark's report");
+    gallery::save_report(&saved, &report).expect("the report saved");
     println!("build: {}", report.build.id.as_deref().unwrap_or("unknown"));
     for run in &report.runs {
         let r = &run.result;

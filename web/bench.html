@@ -7,7 +7,8 @@
 <link rel="icon" href="data:,">
 <!--
   The benchmark: draws the gallery's scenes on this browser's GPU, times
-  them, and sends the result to the dev server, which keeps it in perf/.
+  them, and shows the result, offering it as a file to save:
+  perf/<adapter>-<build>.json, which the build reads (README, Performance).
 
   Each scene is the simulator itself, loaded in a frame with the scene's
   address from gallery/scenes.json and `driven` added: it draws no frame
@@ -18,8 +19,10 @@
   The GPU's time for each frame comes from WebGPU's timestamp queries
   (`flightsimGpuTimes()`, the same the gallery's clips are timed with),
   and the throughput from when the GPU says each frame's work is done
-  (`flightsimBusy()`, queue.onSubmittedWorkDone). What is posted is a
-  `perf::Report`: see perf/src/lib.rs.
+  (`flightsimBusy()`, queue.onSubmittedWorkDone). The report is a
+  `perf::Report`: see perf/src/lib.rs. When it is done the page leaves it
+  in `data-report` on the body, as JSON, for whoever drives the page: the
+  gallery's timing tests read it there and write the file themselves.
 
   The address takes:
     frames=300            how many frames to time for each scene
@@ -64,6 +67,7 @@
   h1 { font-size: 18px; margin: 0 0 12px; }
   p { max-width: 80ch; color: #9db0c2; }
   p b, #outcome, #timestamps { color: #e8eef4; }
+  #outcome a { color: #7cc4ff; }
   #outcome.failed, #timestamps.rounded { color: #ffb02e; }
   .wide { overflow-x: auto; }
   table { border-collapse: collapse; margin: 16px 0; font-variant-numeric: tabular-nums; }
@@ -606,24 +610,33 @@
     } else {
       stamps.textContent = "The GPU times are exact: the timestamps are not rounded.";
     }
+    // The report as a file to save, under the name the build keeps it
+    // by in perf/, and as compact as the files there: pretty, a report
+    // of every scene is over the megabyte `perf::parse` reads.
+    const json = JSON.stringify(report);
+    const file = new Blob([json + "\n"], { type: "application/json" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = `${slug(report)}.json`;
+    link.textContent = `Save the report, ${link.download}`;
     const outcome = document.getElementById("outcome");
-    try {
-      const response = await fetch("/perf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(report),
-      });
-      const text = await response.text();
-      if (!response.ok) throw new Error(`the server answered ${response.status}: ${text}`);
-      outcome.textContent = `The server: ${text}.`;
-      // For whoever drives this page from outside: it is over, and how.
-      document.body.dataset.saved = text;
-    } catch (error) {
-      outcome.textContent = `Not saved: ${error.message}`;
-      outcome.className = "failed";
-      document.body.dataset.failed = error.message;
-    }
+    outcome.append(link, ": put it in perf/ for the build to predict this device's GPU times from (README, Performance).");
+    // For whoever drives this page from outside: it is over, and what it
+    // measured.
+    document.body.dataset.report = json;
     document.body.classList.add("done");
+  }
+
+  // The report's file name without `.json`, as `perf::slug` makes it:
+  // the host's name, then the adapter's, in lowercase words of letters
+  // and digits joined by hyphens, at most 80 characters, then the build.
+  function slug(report) {
+    const a = report.adapter;
+    const fields = [report.host?.name, a?.vendor, a?.architecture, a?.device, a?.description].filter((f) => f != null);
+    const words = fields.flatMap((f) => f.split(/[^A-Za-z0-9]/)).filter((w) => w.length > 0);
+    const name = words.join("-").toLowerCase().slice(0, 80).replace(/-+$/, "") || "unknown";
+    const mode = report.build.compilation_mode.replace(/[^A-Za-z0-9]/g, "");
+    return `${name}-${mode || "unknown"}`;
   }
 
   run().catch((error) => {

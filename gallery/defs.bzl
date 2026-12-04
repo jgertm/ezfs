@@ -1,7 +1,7 @@
 """The gallery: fixed views of the world, each drawn by a build action.
 
 A scene is a place, a height above the ground and a heading, with the
-flight paused there. Drawing one means starting the dev server and the
+flight paused there. Drawing one means starting the server and the
 pinned headless Chrome, loading the page at the scene's address and
 taking its picture. Scenes are drawn a batch to an action, in one
 loaded page (`gallery`, below): Bazel draws batches side by side, and

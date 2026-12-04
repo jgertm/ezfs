@@ -29,7 +29,7 @@ enum Latency {
 /// as fast as the frames can be drawn and encoded.
 #[derive(Parser)]
 struct Cli {
-    /// The dev server's executable, with its runfiles beside it.
+    /// The server's executable, with its runfiles beside it.
     #[arg(long)]
     server: PathBuf,
 

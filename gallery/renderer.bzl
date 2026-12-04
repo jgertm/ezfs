@@ -206,7 +206,7 @@ POOLS = ["shared", "bench", "mac"]
 # site it serves.
 _MAC_SERVERS = {
     "//server:packed": ["//web:packed_site", "//web:terrain_tars"],
-    "//server:bench": ["//web:packed_site", "//web:terrain_tars", "//web:bench_scenes"],
+    "//server": ["//web:packed_site", "//web:terrain_tars", "//web:bench_scenes"],
 }
 
 def _mac_browser_test(name, env, size, tags, shard_count, apart, data, **kwargs):

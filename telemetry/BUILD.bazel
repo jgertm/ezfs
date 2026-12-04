@@ -1,6 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
-# What a page with `telemetry` in its address tells the dev server: the
+# What a page with `telemetry` in its address tells the server: the
 # record's shape and the pure functions that make it, for the page
 # (//app), the server (//server) and the reader (//tools/telemetry).
 rust_library(

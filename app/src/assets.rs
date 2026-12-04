@@ -1,7 +1,6 @@
-//! Data files the app needs at startup. Shaders are fetched from the dev
-//! server with hot reload, so they can change without a rebuild, and
-//! compiled in otherwise. What the build makes (the aircraft's flight
-//! model and its shape among them) is always fetched.
+//! Data files the app needs at startup. Shaders are compiled in; what
+//! the build makes (the aircraft's flight model and its shape among
+//! them) is fetched.
 
 use serde::Deserialize;
 use crate::platform::Error;
@@ -154,17 +153,11 @@ pub async fn load_text(path: &str) -> Result<String, Error> {
     String::from_utf8(load_bytes(path).await?).map_err(|_| format!("{path}: not text"))
 }
 
-#[cfg(feature = "hot_reload")]
-pub async fn load(path: &str) -> Result<String, Error> {
-    load_text(path).await
-}
-
 /// The path a shader of `render::SHADERS` is served at.
 fn shader_path(name: &str) -> String {
     format!("render/shaders/{name}.wgsl")
 }
 
-#[cfg(not(feature = "hot_reload"))]
 pub async fn load(path: &str) -> Result<String, Error> {
     macro_rules! shaders {
         ($($name:literal),*) => {
@@ -194,9 +187,8 @@ pub async fn shaders() -> Result<render::Shaders, Error> {
     for (name, source) in render::SHADERS.iter().zip(sources) {
         shaders.insert(name, source);
     }
-    // Without naga (and so without hot reload) the page is given what
-    // the build worked out of the shaders it was built with.
-    #[cfg(not(feature = "hot_reload"))]
+    // Without naga the page is given what the build worked out of the
+    // shaders it was built with.
     shaders.prepare(render::shader::Prepared::from_text(include_str!(env!("PREPARED_SHADERS"))).map_err(Error::from)?);
     Ok(shaders)
 }

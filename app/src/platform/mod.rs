@@ -7,7 +7,7 @@
 //! them in a map and reads them itself.
 //!
 //! Menus and the HUD use shared Rust state and GPU drawing. Browser-only
-//! services include persisted flights, hot reload, telemetry and sound
+//! services include persisted flights, telemetry and sound
 //! (`native/` provides the native implementations or stand-ins).
 
 #[cfg(target_arch = "wasm32")]
