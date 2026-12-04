@@ -123,6 +123,7 @@ fn content_type(path: &Path) -> &'static str {
         Some("wasm") => "application/wasm",
         Some("svg") => "image/svg+xml",
         Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
         Some("glb") => "model/gltf-binary",
         Some("png") => "image/png",
         Some("webp") => "image/webp",

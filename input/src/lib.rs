@@ -10,6 +10,7 @@ pub mod gamepad;
 pub mod layout;
 pub mod setup;
 pub mod throttle;
+pub mod touch;
 
 use std::collections::HashSet;
 

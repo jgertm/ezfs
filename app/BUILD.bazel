@@ -445,6 +445,30 @@ browser_test(
     ],
 )
 
+# The touch controls on a phone's screen with touch emulated: a take-off
+# and a turn by thumbs alone; every control from each side alone, the
+# menus through to a nearby airport; what lets go of the thumbs; full
+# screen; the controls where input::touch lays them out. Two cases, each
+# a page and a Chrome of its own.
+browser_test(
+    name = "touch_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/touch.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/touch.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//input",
+        "@crates//:serde_json",
+    ],
+)
+
 # The order the page fetches in, end to end: over a city, from a server
 # that answers late as one across a LAN does, the ground reaches its full
 # detail first, and telemetry counts each kind's fetches.

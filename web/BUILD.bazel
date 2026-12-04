@@ -201,6 +201,10 @@ filegroup(
         "sound.js",
         "sound-worklet.js",
         "//sound:wasm",
+        # What a phone or tablet makes of the page added to its home
+        # screen: full screen, in landscape (app/src/fullscreen.rs).
+        "manifest.webmanifest",
+        "icon.svg",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
@@ -241,6 +245,10 @@ filegroup(
         "sound.js",
         "sound-worklet.js",
         "//sound:wasm",
+        # What a phone or tablet makes of the page added to its home
+        # screen: full screen, in landscape (app/src/fullscreen.rs).
+        "manifest.webmanifest",
+        "icon.svg",
         # The aircraft, and the list of them the page reads.
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp",

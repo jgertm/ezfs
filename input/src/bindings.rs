@@ -51,6 +51,12 @@ pub enum Command {
     ToggleLandingLights,
     /// Opens one of the page's menus, or closes it if it is open.
     Menu(Menu),
+    /// Puts the page full screen, or takes it out: the page's affair,
+    /// and only a browser's (`app/src/fullscreen.rs`).
+    ToggleFullscreen,
+    /// Sets the throttle, 0..1: from a lever that has a position of its
+    /// own, as a touch strip does (`touch.rs`). No key or button.
+    SetThrottle(f64),
 }
 
 /// The pop-up menus over the picture.
@@ -365,6 +371,14 @@ pub const BINDINGS: &[Binding] = &[
         keys_label: "M",
         pad: None,
         pad_label: "Start / Controls / Set up gamepad",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleFullscreen),
+        what: "full screen on, off",
+        keys: keys(&["KeyY"], &[]),
+        keys_label: "Y",
+        pad: None,
+        pad_label: "Start / Full screen",
     },
 ];
 

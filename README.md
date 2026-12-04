@@ -82,6 +82,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | sound off, on | J | Start / Controls / Toggle sound |
 | show, hide the keys | ? | pause menu |
 | set up a gamepad | M | Start / Controls / Set up gamepad |
+| full screen on, off (browser only) | Y | Start / Full screen |
 
 | persistent camera pan / orbit | | right stick |
 | recenter current camera | | R3 |
@@ -128,6 +129,90 @@ Bumpers step immediately by 5%, ramp after 0.3 seconds held, and a second
 press of the same bumper within 0.3 seconds sets idle/full immediately.
 A saved custom layout missing the right stick's vertical axis needs
 setting up again (M); existing mappings stay valid.
+
+### Touch
+
+On a phone or tablet held in landscape, the page is flown with two
+thumbs (`input/src/touch.rs`, `app/src/touch.rs`). The controls show
+from the start where the browser's pointer is a finger, and otherwise
+at the first touch; never on a desktop without one, in the native
+program, or on a page drawn for a picture. A gamepad picked up hides
+them until the next touch. They are the page's elements over the
+picture, placed in CSS pixels, so the render scale never moves or
+blurs them.
+
+Touch is one more gamepad: the controls make a `Pad` in the standard
+layout each frame, which goes in with the real pads
+(`input::gamepad::poll`). Everything a pad does in flight, in Aircraft
+Actions and in every menu, touch does through the same code.
+
+The two sides are mirror images, and there are no modes:
+
+- **Stick and pedals.** A thumb down on either side, away from its
+  buttons, is the stick (the left stick), centred where it landed:
+  12 mm to its stop, a 1.4 mm deadzone, centred when it lifts, the trim
+  kept. A thumb down on either side while the stick is held is the
+  pedals, 12 mm to full rudder, sprung to centre. With the stick alone,
+  its roll also steers on the ground, as the pedals would, so that one
+  thumb can taxi and take off; in the air the rudder is left alone. An
+  assist to the input, not a change to the flight model.
+- **Throttle.** A strip on each side's outer edge. Dragged, from where
+  the throttle is, 30 mm idle to full; it stays where it is left, and
+  its setting is shown in it. Both strips move the one throttle
+  (`Command::SetThrottle`).
+- **Brakes.** Low, under the thumb (the pad's bottom button); a thumb
+  that starts on it may slide sideways to steer while it brakes. In a
+  menu it is OK.
+- **Buttons.** The d-pad (TRIM, FLAP; in a menu ▲ ▼ ◀ ▶), ACT
+  (Aircraft Actions), VIEW, CTR (recentre the view), MENU (pause), FULL
+  (full screen), and in a menu BACK over the pad. The list in the
+  middle of a menu may also be tapped.
+- **Look.** A drag on the sky, away from both sides, turns the view as
+  the right stick does, 15 mm to full rate.
+- **A thumb keeps what it started on**, wherever it slides. A cancelled
+  touch, a turn of the screen, the page hidden or out of focus, and a
+  menu opening let go of the stick, the pedals and the brakes; the
+  throttle and the trims stay.
+
+Sizes are millimetres, from each lower corner of the safe area, the
+same on a tablet as on a phone, laid out on a grid of 8.4 mm with
+buttons of 7.6 mm (Material Design's least touch target, 48 dp). A page
+cannot ask how big its pixels are: it takes 160 CSS pixels to an inch
+(Android's dp, and an iPhone's 163 points), and 132 on a viewport whose
+short side is 768 or more (every iPad but the mini).
+
+**Reach.** `input::touch::reach` holds every control within each thumb's
+arc from the default two-handed landscape grip, on an iPhone SE (also
+with Safari's bar), an iPhone 15 Pro Max (also in Safari; its notches
+take 9.8 mm a side), a Pixel 8, an iPad mini, 11-inch and 13-inch iPad
+Pros and a Galaxy Tab S9: no farther than 70 mm from the thumb's base,
+15 mm outside the screen's edge and 10 mm above its bottom, and no
+nearer than 22 mm. 70 mm is the 5th percentile of women's thumb length
+in Coppola et al. (Applied Ergonomics 69, 2018, table 1: 9.7 ± 1.0
+cm), less a centimetre for pressing with the pad of a thumb not
+straight. The base's place and the nearest reach are this design's
+assumptions, not measurements: they want trying with real hands on
+real devices. `//app:touch_test` checks the page puts the controls where
+the layout says, on a phone, a tablet and full screen.
+
+### Full screen
+
+Y, the pause menu's "Full screen" row, or FULL on either side puts the
+page's root element full screen (the Fullscreen API, or Safari's
+prefixed one), with the instruments and the touch controls; Escape or
+the system's gesture takes it out as well, and the controls show which.
+In full screen the page asks to stay in landscape, where the browser
+allows it. A browser goes full screen only in answer to a key, a click
+or a touch, so a gamepad's button alone does not; there is no free
+button for it either.
+
+| Browser | Full screen |
+|---|---|
+| Chrome, Edge, Firefox on a desktop | the key, the menu row |
+| Chrome, Samsung Internet, Firefox on Android | FULL, the row; held in landscape |
+| Safari on an iPad (iPadOS 16.4 and later) | FULL, the row; no orientation lock |
+| Safari and every browser on an iPhone | none: the API is for video only, so the control and the row are not shown. Added to the home screen, the page opens without Safari's bars by its manifest (`web/manifest.webmanifest`, `display: fullscreen`, which iOS takes as `standalone`) |
+| The Steam Deck's kiosk, a browser's own full screen | none shown: the window is full screen already and the page could not take it out |
 
 ### Menus
 

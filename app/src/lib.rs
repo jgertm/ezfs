@@ -28,6 +28,16 @@ mod gamepad;
 mod gamepad;
 mod gate;
 mod fetch;
+#[cfg(target_arch = "wasm32")]
+mod fullscreen;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/fullscreen.rs"]
+mod fullscreen;
+#[cfg(target_arch = "wasm32")]
+mod touch;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/touch.rs"]
+mod touch;
 mod heightfield;
 mod hud;
 mod instruments;
@@ -148,6 +158,10 @@ struct App {
     this: std::rc::Weak<RefCell<App>>,
     flight: Flight,
     keys: Keys,
+    /// The touch controls, which make a gamepad of their own; none in
+    /// the native program.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    touch: touch::Page,
     /// The gamepad that flies, this frame and the one before.
     pads: input::Tracking,
     /// Every gamepad as the browser reported it this frame.
@@ -617,8 +631,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
     }
     // Meanwhile no pad flies: its sticks are being stirred for the setup.
-    let flying: &[input::Pad] = if app.setup.is_some() || setup_shortcut.is_some() { &[] } else { &raw };
-    let (pads, commands) = input::gamepad::poll(&app.pads, flying, &app.saved);
+    // The touch controls are one more pad (`touch`).
+    let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
+    let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).collect();
+    let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
     app.pads = pads;
     let pause_input = pause::pads(app);
     if !pause_input { for command in commands { obey(app, command); } }
@@ -966,6 +982,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch));
 
     app.flight = flight;
+    touch::after(app, telemetry.on_ground);
     // The control positions, for tests that drive the page: the
     // instruments show only some of them.
     if app.controls_shown != Some(flight.controls) {
@@ -975,6 +992,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
     }
     // What flies and how it is loaded, for tests that drive the page.
+    let look = flight.look.current(flight.camera);
     let shown = serde_json::json!({
         "aircraft": app.aircraft.name,
         "airport": app.code,
@@ -988,7 +1006,13 @@ fn frame(app: &mut App, now: f64) -> bool {
         "lat": (telemetry.lat.to_degrees() * 1e7).round() / 1e7,
         "lon": (telemetry.lon.to_degrees() * 1e7).round() / 1e7,
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
+        "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
         "parking_brake": flight.parking_brake,
+        // The camera, how far it is turned from straight ahead, and
+        // whether the Aircraft Actions list is open.
+        "camera": format!("{:?}", flight.camera),
+        "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
+        "actions": flight.actions.open,
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1807,6 +1831,7 @@ fn obey(app: &mut App, command: Command) {
         Command::TogglePause => return pause::back(app),
         Command::Menu(menu) => return pause::menu(app, menu),
         Command::ToggleHelp => return pause::open(app, pause::Screen::Help),
+        Command::ToggleFullscreen => return fullscreen::toggle(app),
         _ if app.pause.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
         Command::ToggleSound => return app.audio.toggle_mute(),
@@ -2191,6 +2216,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         flight_shown: String::new(),
         visual,
         keys: Keys::new(),
+        touch: touch::Page::default(),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
@@ -2299,6 +2325,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
 fn hooks(app: &Shared) {
     let app = app.clone();
     watch_keyboard(&app);
+    // Before the menus' own: a touch on a control is the controls'.
+    touch::install(&app);
+    fullscreen::install(&app);
     pause::watch_pointer(&app);
     if app.borrow().keeps_flight {
         resume::listen(&app);

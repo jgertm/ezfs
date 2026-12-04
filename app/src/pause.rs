@@ -108,6 +108,7 @@ enum Action {
     HelpPage(usize),
     Url(String),
     Sound,
+    Fullscreen,
     Discard,
     Aircraft(usize),
     Field(String),
@@ -441,18 +442,27 @@ fn rows(app: &App) -> Vec<Row> {
             .collect::<Vec<_>>()
     };
     let mut out = match p.screen {
-        Screen::Root => vec![
-            row("Resume / apply staged changes", Action::Resume),
-            row("Aircraft", Action::Screen(Screen::Aircraft)),
-            row("Airport / runway", Action::Screen(Screen::Airport)),
-            row("Weather", Action::Screen(Screen::Weather)),
-            row("Time of day", Action::Screen(Screen::Time)),
-            row("Weight & balance", Action::Screen(Screen::Loading)),
-            row("Controls / help", Action::Screen(Screen::Help)),
-            row("Credits", Action::Screen(Screen::Credits)),
-            row("Discard staged changes", Action::Discard),
-            row("Restart flight", Action::Screen(Screen::Restart)),
-        ],
+        Screen::Root => {
+            let mut rows = vec![
+                row("Resume / apply staged changes", Action::Resume),
+                row("Aircraft", Action::Screen(Screen::Aircraft)),
+                row("Airport / runway", Action::Screen(Screen::Airport)),
+                row("Weather", Action::Screen(Screen::Weather)),
+                row("Time of day", Action::Screen(Screen::Time)),
+                row("Weight & balance", Action::Screen(Screen::Loading)),
+                row("Controls / help", Action::Screen(Screen::Help)),
+                row("Credits", Action::Screen(Screen::Credits)),
+                row("Discard staged changes", Action::Discard),
+                row("Restart flight", Action::Screen(Screen::Restart)),
+            ];
+            // Only where the page can go full screen and out again
+            // (`fullscreen`): not natively, nor in the Deck's kiosk.
+            if crate::fullscreen::available(&app.window) {
+                let label = if crate::fullscreen::active(&app.window) { "Full screen: on" } else { "Full screen: off" };
+                rows.insert(7, row(label, Action::Fullscreen));
+            }
+            rows
+        }
         Screen::Aircraft => app
             .entries
             .iter()
@@ -765,6 +775,7 @@ fn activate(app: &mut App, action: Action) {
             }
         }
         Action::Sound => app.audio.toggle_mute(),
+        Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Back => back(app),
         Action::Discard => {
