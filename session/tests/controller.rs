@@ -35,8 +35,10 @@ fn pad(buttons: &[usize], axes: &[(usize, f64)]) -> Pad {
 }
 fn frame(ac: &Aircraft, f: Flight, previous: &mut Tracking, p: Pad) -> Flight {
     let (tracking, commands) = input::gamepad::poll(previous, &[p], &Saved::new());
+    let held = f;
     let f = commands
         .into_iter()
+        .filter(|&c| !held.captures(c))
         .fold(f, |f, c| flight::apply(ac, &Earth::SMOOTH, &site(), &f, c));
     let f = flight::tick(
         ac,
@@ -84,6 +86,28 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     assert!(f.actions.open);
     assert_eq!(f.actions.selected, 1);
 }
+/// A menu captures the pad's flap buttons until they are let go and the
+/// flight is flown; the keyboard's flap keys are not the pad's, and move
+/// the lever at once, flown or not (`//app:resume_test` presses X right
+/// after the pause menu closes).
+#[test]
+fn a_menu_s_capture_holds_the_pad_s_flaps_and_not_the_keys() {
+    let ac = aircraft("c172sp");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    f.reset_menu_input();
+    assert!(f.captures(input::Command::FlapsDown));
+    let keyed = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, input::Command::FlapsDown);
+    assert_eq!(keyed.controls.flaps, 1.0 / 3.0);
+    let mut tracking = Tracking::default();
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f.reset_menu_input();
+    f = frame(&ac, f, &mut tracking, pad(&[15], &[]));
+    assert_eq!(f.controls.flaps, 0.0);
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[15], &[]));
+    assert_eq!(f.controls.flaps, 1.0 / 3.0);
+}
+
 #[test]
 fn capability_gates_and_pause_camera_boundaries() {
     let ac = aircraft("c172sp");

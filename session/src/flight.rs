@@ -150,6 +150,21 @@ impl Flight {
         }
     }
 
+    /// Whether a command from a pad's button is held back: the button is
+    /// still captured from a menu or the Aircraft Actions list
+    /// (`actions::CAPTURE`) and has not been let go since. Only the pads'
+    /// commands: a key's command is the key's, whatever a pad's button
+    /// is doing, and the capture is cleared only as the flight is flown,
+    /// which a pause or terrain still arriving holds (`tick`).
+    pub fn captures(&self, command: Command) -> bool {
+        let button = match command {
+            Command::FlapsUp => 14,
+            Command::FlapsDown => 15,
+            _ => return false,
+        };
+        self.captured & (1 << button) != 0
+    }
+
     /// Require fresh flight input after a pause or a menu transition.
     pub fn reset_menu_input(&mut self) {
         self.actions.open = false;
@@ -185,8 +200,6 @@ pub fn apply(
     command: Command,
 ) -> Flight {
     if flight.paused && matches!(command, Command::ToggleActions | Command::RecenterLook) { return *flight; }
-    if matches!(command, Command::FlapsUp) && flight.captured & (1 << 14) != 0 { return *flight; }
-    if matches!(command, Command::FlapsDown) && flight.captured & (1 << 15) != 0 { return *flight; }
     // D-pad flap presses belong to the live list while it captures input.
     if flight.actions.open && matches!(command, Command::FlapsDown | Command::FlapsUp) { return *flight; }
     match command {

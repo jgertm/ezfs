@@ -666,7 +666,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
     app.pads = pads;
     let pause_input = pause::pads(app);
-    if !pause_input { for command in commands { obey(app, command); } }
+    // A button still held from a menu or the Actions list says nothing
+    // until let go (`Flight::captures`).
+    if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
     let setup = match &app.setup {
