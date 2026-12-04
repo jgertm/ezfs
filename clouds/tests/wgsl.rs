@@ -359,16 +359,25 @@ fn the_shader_is_the_crate() -> io::Result<()> {
         }
     }
 
-    let (mut worst, mut cloudy, mut marine) = (0.0f64, 0, 0);
+    let (mut worst, mut cloudy, mut marine, mut cirrus) = (0.0f64, 0, 0, 0);
     for ((offset, height), drawn) in places.iter().zip(&sigmas) {
         let want = extinction(&setup, Some(&map), *offset, *height);
         worst = worst.max((drawn - want).abs());
         cloudy += (want > 0.0) as usize;
         marine += (want > 0.0 && *height < 500.0) as usize;
-        assert!((drawn - want).abs() <= tolerance(want), "at {offset}, {height} m: drawn {drawn}, the crate {want}");
+        // Ice is optically thin enough that the water-cloud tolerance
+        // would permit most of a cirrus strand to disappear.
+        let limit = if *height >= 7500.0 {
+            cirrus += (want > 0.0) as usize;
+            3e-6
+        } else {
+            tolerance(want)
+        };
+        assert!((drawn - want).abs() <= limit, "at {offset}, {height} m: drawn {drawn}, the crate {want}");
     }
     // The places found cloud, in the layers and the marine deck both.
     assert!(cloudy > PLACES / 8 && marine > 20, "{cloudy} places in cloud, {marine} in the marine layer");
+    assert!((100..900).contains(&cirrus), "{cirrus} of 1024 places in cirrus");
     println!("cloud_extinction_shape: within {worst:.2e} per m of the crate on {}", chrome.gpu()?.device);
     Ok(())
 }

@@ -1,6 +1,26 @@
 load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("@rules_python//python:defs.bzl", "py_test")
 
 exports_files(["airframe.toml"])
+
+py_test(
+    name = "fuselage_test",
+    size = "small",
+    srcs = ["fuselage_test.py"],
+    args = ["$(rootpath :pc21)"],
+    data = [":pc21"],
+    legacy_create_init = 0,
+    deps = ["//tools/aircraft:lib"],
+)
+
+py_test(
+    name = "wingtip_test",
+    srcs = ["wingtip_test.py"],
+    args = ["$(rootpath :pc21)"],
+    data = [":pc21"],
+    legacy_create_init = 0,
+    deps = ["//tools/aircraft:lib"],
+)
 
 aircraft_model(
     name = "pc21",

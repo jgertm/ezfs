@@ -8,11 +8,13 @@ use std::collections::HashMap;
 const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
 const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+const NEARBY_AIRPORT_LIMIT: usize = 8;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Screen {
     Root,
     Aircraft,
     Airport,
+    NearbyAirports,
     Weather,
     Time,
     Loading,
@@ -26,6 +28,7 @@ impl Screen {
             Self::Root => "Paused",
             Self::Aircraft => "Aircraft",
             Self::Airport => "Airport / runway",
+            Self::NearbyAirports => "Nearby Airports",
             Self::Weather => "Weather",
             Self::Time => "Time of day",
             Self::Loading => "Weight & balance",
@@ -55,7 +58,48 @@ pub(crate) struct State {
     note: String,
     help_page: usize,
     previews: HashMap<usize, Option<(u32, u32)>>,
+    nearby_airports: Option<Vec<Row>>,
 }
+struct WeatherPreset {
+    name: &'static str,
+    fields: &'static [(&'static str, &'static str)],
+}
+
+const WEATHER_PRESETS: &[WeatherPreset] = &[
+    WeatherPreset {
+        name: "Clear and calm",
+        fields: &[
+            ("wind-from", "0"), ("wind-speed", "0"), ("temperature", "18"),
+            ("pressure", "1013"), ("visibility", "80"), ("aerosol", "continental-clean"),
+            ("haze-height", "1200"), ("clouds", ""), ("marine", "none"),
+        ],
+    },
+    WeatherPreset {
+        name: "Coastal marine layer",
+        fields: &[
+            ("wind-from", "280"), ("wind-speed", "12"), ("temperature", "14"),
+            ("pressure", "1016"), ("visibility", "12"), ("aerosol", "maritime-clean"),
+            ("haze-height", "600"), ("clouds", ""), ("marine", "427,300"),
+        ],
+    },
+    WeatherPreset {
+        name: "Scattered cumulus",
+        fields: &[
+            ("wind-from", "280"), ("wind-speed", "8"), ("temperature", "20"),
+            ("pressure", "1015"), ("visibility", "60"), ("aerosol", "continental-average"),
+            ("haze-height", "1200"), ("clouds", "SCT035CU/065"), ("marine", "none"),
+        ],
+    },
+    WeatherPreset {
+        name: "High scattered cirrus",
+        fields: &[
+            ("wind-from", "270"), ("wind-speed", "5"), ("temperature", "18"),
+            ("pressure", "1016"), ("visibility", "80"), ("aerosol", "continental-clean"),
+            ("haze-height", "1200"), ("clouds", "SCT250CI/300"), ("marine", "none"),
+        ],
+    },
+];
+
 #[derive(Clone)]
 enum Action {
     Screen(Screen),
@@ -69,7 +113,9 @@ enum Action {
     Field(String),
     Runway(String),
     Lookup,
+    NearbyAirport(String),
     Preset(&'static str),
+    WeatherPreset(&'static WeatherPreset),
     Restart(bool),
     Back,
     Char(char),
@@ -77,6 +123,7 @@ enum Action {
     Done,
     None,
 }
+#[derive(Clone)]
 struct Row {
     label: String,
     action: Action,
@@ -170,12 +217,16 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             note: String::new(),
             help_page: 0,
             previews: HashMap::new(),
+            nearby_airports: None,
         });
     } else if let Some(p) = &mut app.pause {
         if !p.busy {
             p.screen = screen;
             p.edit = None;
         }
+    }
+    if screen == Screen::NearbyAirports {
+        refresh_nearby_airports(app);
     }
     let options = rows(app);
     let p = app.pause.as_mut().unwrap();
@@ -187,7 +238,10 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
     app.keys.clear();
     app.rested = None;
     platform::set_body(&app.window, "data-menu", Some(screen.title()));
-    if screen == Screen::Airport && app.index.is_none() && !app.index_asked {
+    if matches!(screen, Screen::Airport | Screen::NearbyAirports)
+        && app.index.is_none()
+        && !app.index_asked
+    {
         app.index_asked = true;
         let weak = app.this.clone();
         platform::spawn(async move {
@@ -196,13 +250,24 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
                 let mut app = shared.borrow_mut();
                 app.index_asked = false;
                 match result {
-                    Ok(index) => app.index = Some(std::rc::Rc::new(index)),
+                    Ok(index) => {
+                        app.index = Some(std::rc::Rc::new(index));
+                        if let Some(p) = &mut app.pause {
+                            if p.screen == Screen::NearbyAirports {
+                                set_focus(p, 0);
+                                open(&mut app, Screen::NearbyAirports);
+                                return;
+                            }
+                        }
+                    }
                     Err(e) => {
                         if let Some(p) = &mut app.pause {
                             p.note = format!("Airport index: {e:?}");
                         }
                     }
                 }
+                app.rested = None;
+                publish(&app);
             }
         });
     }
@@ -210,6 +275,24 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
         thumbnails(app);
     }
     publish(app);
+}
+fn refresh_nearby_airports(app: &mut App) {
+    app.pause.as_mut().unwrap().nearby_airports = app.index.as_ref().map(|index| {
+        let position = sim::geodesy::from_ecef(app.flight.state.pos);
+        let airports = index.nearby(position, NEARBY_AIRPORT_LIMIT);
+        if airports.is_empty() {
+            return vec![row("No selectable airports", Action::None)];
+        }
+        airports
+            .into_iter()
+            .map(|(airport, nm)| {
+                row(
+                    format!("{}  {nm:.1} NM  {}", airport.icao, airport.name),
+                    Action::NearbyAirport(airport.icao.clone()),
+                )
+            })
+            .collect()
+    });
 }
 fn decode_thumbnail(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), platform::Error> {
     if bytes.starts_with(b"RIFF") {
@@ -310,10 +393,10 @@ pub(crate) fn back(app: &mut App) {
         if p.edit.take().is_some() {
             return;
         }
-        if p.screen != Screen::Root {
-            open(app, Screen::Root)
-        } else {
-            resume(app)
+        match p.screen {
+            Screen::Root => resume(app),
+            Screen::NearbyAirports => open(app, Screen::Airport),
+            _ => open(app, Screen::Root),
         }
     } else {
         open(app, Screen::Root)
@@ -410,6 +493,7 @@ fn rows(app: &App) -> Vec<Row> {
         Screen::Airport => {
             let mut r = fields(&[("airport-code", "Airport code")]);
             r.push(row("Find airport", Action::Lookup));
+            r.push(row("Nearby Airports", Action::Screen(Screen::NearbyAirports)));
             let (airport, chosen) = d
                 .airport
                 .as_ref()
@@ -430,6 +514,14 @@ fn rows(app: &App) -> Vec<Row> {
             }
             r
         }
+        Screen::NearbyAirports => p.nearby_airports.clone().unwrap_or_else(|| {
+            let status = if app.index_asked {
+                "Loading airports..."
+            } else {
+                "Airport list unavailable"
+            };
+            vec![row(status, Action::None)]
+        }),
         Screen::Weather => {
             let mut r = fields(&[
                 ("wind-from", "Wind from / deg true"),
@@ -442,6 +534,9 @@ fn rows(app: &App) -> Vec<Row> {
                 ("clouds", "Cloud groups / hundreds ft MSL"),
                 ("marine", "Marine inversion,thickness / m"),
             ]);
+            for preset in WEATHER_PRESETS {
+                r.push(row(format!("Preset / {}", preset.name), Action::WeatherPreset(preset)));
+            }
             let w = weather(d, &app.flight.weather);
             r.push(row(
                 format!(
@@ -753,8 +848,11 @@ fn activate(app: &mut App, action: Action) {
                 }
             });
         }
-        Action::Lookup => {
+        Action::Lookup | Action::NearbyAirport(_) => {
             let p = app.pause.as_mut().unwrap();
+            if let Action::NearbyAirport(code) = &action {
+                p.draft.fields.insert("airport-code".into(), code.clone());
+            }
             let code = session::index::code(&field(&p.draft, "airport-code"));
             p.draft.airport = None;
             match (code, app.index.as_ref()) {
@@ -772,6 +870,10 @@ fn activate(app: &mut App, action: Action) {
                 (None, _) => p.note = "Airport code must contain four letters".into(),
                 _ => p.note = "Airport index is still loading; try Find again".into(),
             }
+            if matches!(action, Action::NearbyAirport(_)) {
+                open(app, Screen::Airport);
+                return;
+            }
         }
         Action::Runway(end) => {
             let p = app.pause.as_mut().unwrap();
@@ -781,6 +883,13 @@ fn activate(app: &mut App, action: Action) {
                 p.draft.airport = Some((app.code.clone(), app.airport.clone(), end));
             }
             p.note = "Runway staged".into();
+        }
+        Action::WeatherPreset(preset) => {
+            let p = app.pause.as_mut().unwrap();
+            for &(key, value) in preset.fields {
+                p.draft.fields.insert(key.into(), value.into());
+            }
+            p.note = format!("{} staged; Resume to apply", preset.name);
         }
         Action::Preset(name) => {
             let p = app.pause.as_mut().unwrap();
@@ -1406,7 +1515,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             "Changes stay staged across screens. Resume applies them together.",
             DIM,
         );
-    } else if app.flight.camera == crate::flight::Camera::Chase {
+    } else if app.flight.camera != crate::flight::Camera::Cockpit {
         frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
         // Keep the established strip order, labels, units and optional entries.
         let strip = [
@@ -1549,8 +1658,11 @@ pub(crate) fn publish(app: &App) {
         let actions=rows(app).iter().map(|r| {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
+                Action::WeatherPreset(preset)=>("preset",preset.name.into()),
                 Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),
-                Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),_ =>("row",r.label.clone()),
+                Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
+                Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
+                _ => ("row", r.label.clone()),
             };serde_json::json!({"kind":kind,"value":value,"label":r.label})
         }).collect::<Vec<_>>();
         let loading=p.draft.base.description.loading.as_ref().map(|l| {

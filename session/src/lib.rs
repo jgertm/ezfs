@@ -17,3 +17,4 @@ pub mod sound;
 pub mod actions;
 mod level_trim;
 pub mod look;
+pub mod observer;

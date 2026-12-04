@@ -101,7 +101,15 @@ flight model below). The gear does not come up with weight on the wheels.
 Aircraft Actions keeps flying: it captures D-pad and A/B while pitch,
 roll, rudder, throttle and camera remain usable. Unavailable aircraft
 controls appear disabled. Cockpit pan rotates about the pilot's eye;
-chase view orbits its target. Each view keeps its own offset. Vertical
+chase view orbits its target. C / Deck Y cycles chase, cockpit and ground
+observer (`camera=observer`). It cycles a close crossing, a wide
+broadside with room for foreground, and a long approach, alternating
+sides of the aircraft's ground track. Each shot holds its lens and a
+fixed site 1.7 m above terrain while tracking the aircraft. Placement
+scales with ground speed, and the camera usually waits for the aircraft
+to recede before cutting. At very low speeds it holds the same shot.
+Pause freezes the shot. Restart and re-entry start the cycle again.
+Cockpit and chase each keep their own offset; observer tracking ignores look input. Vertical
 look inversion is in Aircraft Actions; R3 recenters only the current view.
 Bumpers step immediately by 5%, ramp after 0.3 seconds held, and a second
 press of the same bumper within 0.3 seconds sets idle/full immediately.
@@ -201,6 +209,11 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   aircraft stands on the world's relief, 600 m between samples, where
   the record puts the runway, with nothing drawn of it: the relief can
   tilt or lift a runway by metres.
+  **Nearby Airports** lists the eight closest catalog airports from the
+  aircraft's current position. It shows approximate great-circle
+  distances, in nautical miles, to the centre of each airport's runway ends.
+  Pick one to stage its default runway, then choose a different runway
+  if needed and Resume to start there.
 
 - **Connecting.** The browser's Gamepad API needs a secure context:
   HTTPS, or `localhost`. A browser shows a pad to a page only once a
@@ -2972,11 +2985,12 @@ they are free to change, and have not been yet.
     of the distance; a long step that finds cloud is made again in short
     ones from the last sample that found none, the surface found by
     halving three times, and the samples into the cloud go on from it.
-    Each span begins a share of its first step in that changes from
-    pixel to pixel and turn to turn (interleaved gradient noise moved on
-    by the golden ratio, Jimenez 2014: a fixed sequence, not
-    randomness), so that where the steps fall on a thin edge is averaged
-    by keeping the clouds, not a contour that stays. In cloud, a short
+    Distant spans offset their first step from pixel to pixel and turn
+    to turn (interleaved gradient noise moved on by the golden ratio,
+    Jimenez 2014), so the resolve averages where samples land on a thin
+    edge. Spans starting within 36 m begin at their entry with short
+    steps. This covers the fog between the eye and nearby geometry, even
+    when the scene clips the ray within its first step. In cloud, a short
     step grows up to three times as less of what is behind still shows.
     Inside a cloud,
     where the column is far enough past the threshold for the linear
@@ -3002,8 +3016,8 @@ they are free to change, and have not been yet.
     reflects and the ground. Hillaire's energy-conserving integral over
     each step.
   - *Kept from frame to frame* (`cloud_resolve.wgsl`). Each frame each
-    block of 4 by 4 pixels has one ray, through the pixel whose turn it
-    is in a 4 by 4 Bayer matrix, and through a place within that pixel
+    block of 8 by 8 pixels has one ray, through the pixel whose turn it
+    is in an 8 by 8 Bayer matrix, and through a place within that pixel
     of its own each turn (the R2 sequence). Every pixel is what the
     frames before found there, reprojected: the pixel's ray to the
     clouds' distance there in the frame before is a place, and where
@@ -3017,23 +3031,23 @@ they are free to change, and have not been yet.
     behind something nearer, or moves in front, is not ghosted. On its
     turn a pixel's own ray joins the mean of its rays, of all of them
     while the camera is still and of the last seven or so while it
-    moves; its distance is its own ray's. While the camera moves, how
-    much cloud is kept is held within 0.3 of what this frame's nine rays
-    around found, and its light with it: the light itself is not held
-    to them, which are 4 pixels apart and would make every cloud blocks
-    that blink. Moving more than a pixel a frame, as in a fast turn,
-    this frame's rays spread over the pixel take a share of it, 5% for
-    each pixel more, at most 30%: the clouds are then soft, not
-    streaked. Where nothing can be taken, this frame's rays around are
-    spread over the pixel, weighed as a bilinear filter would and by how
-    near the distance each stopped at is to the pixel's own, which keeps
-    an edge against something nearer sharp. The picture settles in 128
+    moves. The resolve weights history distances by how much cloud each
+    sample found. Near a moving foreground edge it discards history whose
+    transmittance differs substantially from the current compatible rays.
+    During a crossing, the current rays get more weight as the camera's
+    travel grows relative to the distance of the visible cloud. Fast
+    turns also give the current footprint a share of up to 30%.
+    The spatial filter weights rays by screen position and by the
+    scene distance they marched to. It rejects large depth jumps before
+    normalizing the weights and searches up to two blocks away when the
+    bilinear footprint has no compatible rays. An unsupported estimate
+    cannot seed history. The picture settles in 512
     turns, eight rays a pixel (`Renderer::clouds_settled`), which a
     still waits for. A still picture that is complete, with nothing
     moved since the frame before, has its turns marched back to back,
     sixteen to a frame, each with its own uniform and submit as a frame
-    of its own would have them, so that it settles in eight frames
-    rather than 128: the same rays, and the same clouds kept
+    of its own would have them, so that it settles in 32 frames
+    rather than 512: the same rays, and the same clouds kept
     (`View::clouds_back_to_back`). The clouds are kept as exposed light,
     so a still keeps none of them from before its picture is complete,
     nor across a change of its exposure: they are gathered again from
@@ -3535,16 +3549,19 @@ goes where the terrain lets the sea's air go. The page's `clouds=` and
   its edge and rounded over its middle, the strongest hundredth reaching
   the layer's top. Worley billows push its top and its sides out and in,
   more on a higher crown and not at all at its base; a finer Worley
-  detail erodes its edges in the renderer. A sheet, stratocumulus,
-  stratus or cirrus, fills its column from base to top, lumped by the
-  billows, and a sheet that covers the sky is full everywhere. All of it
-  is carried by the wind: the noise at a place is the noise at where
-  the wind has carried it from since 2024. The columns change as they go
-  in the two epochs of Randomness, below, mixed about the noise's mean:
-  a cloud lives about 20 minutes, a pattern of cover an hour. Seen from
-  straight above, a layer covers what its oktas say to within a tenth of
-  the sky, at an epoch and between two; seen at 30 degrees, scattered
-  and broken cumulus cover more, their sides showing, and leave gaps;
+  detail erodes its edges in the renderer. Stratocumulus and stratus
+  fill their columns from base to top, lumped by the billows. Cirrus
+  below overcast averages the shape noise along the local horizontal
+  wind (east in calm air), trailing the thinner lower parts downwind
+  and slightly across it. The strength threshold leaves gaps between
+  the strands, and their ice tapers towards the edges. Overcast sheets
+  are continuous. The wind carries the noise from each epoch's start.
+  The two epochs of the column noise are mixed about their mean as
+  described in Randomness below. A cloud lives about 20 minutes, a
+  pattern of cover an hour. Seen from straight above, a water-cloud
+  layer covers what its oktas say to within a tenth of the sky, at an
+  epoch and between two. Seen at 30 degrees, scattered and broken
+  cumulus cover more, their sides showing, and leave gaps;
   cumulus bases are within 40 m of the layer's base; and their tops
   spread over its depth (`field::tests`).
 - **Water and light.** Cloud is grey, and takes out σ = 3 W / (2 ρ_w r_e)
@@ -6053,8 +6070,9 @@ mapped cemetery grounds on the finest built terrain. Its source is the
 same checksum-pinned northern California OpenStreetMap snapshot as roads
 and buildings; the generated coverage reports retain its date, names,
 IDs and ODbL attribution. Disconnected multipolygon campuses stay separate
-and inner rings and mapped ponds remain holes. Existing regional
-buildings retain ownership.
+and inner rings and mapped ponds remain holes. At Mountain View, the
+[Crocker, Merritt and Delger mausoleums](assets/landmarks/mountain_view_tombs.md)
+have terrain-grounded meshes and own their mapped building footprints.
 
 The Colma extract represents Cypress Lawn Memorial Park, Italian Cemetery,
 Woodlawn Memorial Park, Holy Cross Catholic Cemetery, Chinese Cemetery,
@@ -8193,6 +8211,34 @@ as a floor, 825 the FAA's. No survey of the build's reaches downtown
 Sacramento, Walnut Creek, San Mateo or Redwood City: USGS's bucket has
 no county survey there, only state-wide ones whose boxes cover them.
 
+House roof inference runs during surveying (`building::house`), before
+height settlement. Only explicitly classified houses qualify: missing
+roof shapes on narrow deep plans remain flat row houses; compact plans
+get hips, other rectangular plans low bungalow or steeper cottage gables,
+and simple orthogonal L plans joined ranch wings. Narrow flat-roofed
+houses have a recessed roof deck behind a shallow parapet; its top and
+footprint remain unchanged. The parapet detail is limited to the finest
+LOD. These are design choices,
+not surveyed architectural styles. A 250 m ECEF noise cell shares a family
+preference; the stable source ID varies pitch through `HOUSE_FORM`.
+Mapped roof shapes (including unsupported shapes represented as flat),
+roof heights, building parts and measured total heights take precedence.
+Courtyard rings stay open and inferred courtyard roofs remain flat.
+The footprint file uses bit 7 of its roof byte for an absent roof tag;
+older records are treated conservatively as explicit.
+
+Joined L roofs use the upper envelope of the two overlapping rectangular
+wing roofs, clipping hidden facets and closing the exterior gable ends.
+They stay within the mapped footprint and the settled eave/ridge heights.
+They use the existing building batches and tile format. Coarser merged
+blocks remain flat as before. Street-facing ridge orientation, inset
+entries, bays, separate porch roofs and U-shaped pitched courtyard roofs
+remain unimplemented: the records do not retain reliable frontage or
+roof-direction evidence. The reproducible `gallery/house-views.patch` adds six `houses-*` gallery
+scenes for full neighbourhood blocks at low oblique and 609.6 m (2,000 ft)
+AGL. The views stay outside the normal gallery test list until GPU
+references can be reviewed; local software pictures are not GPU baselines.
+
 **The skyline**, against "List of tallest buildings in San Francisco"
 (Wikipedia, read 2026-11-28; architectural heights): the twenty tallest
 but the Salesforce Tower, a landmark, stand within 1% of it but four.
@@ -8239,7 +8285,14 @@ left out (`lod::LOW_LEFT_OUT`): its roof is within the tolerance of the
 ground, and by night the ground's points carry its light there. A flat
 roof-only block had hidden those points and sent nothing out itself:
 with them left out a city seen from high is as bright as the land's
-light makes it. A **block** is buildings no further apart than twice
+light makes it. Low buildings ease into the terrain with the existing
+coverage mask between 3.2 and 6.4 m per screen pixel, before level 12
+can remove them at its 9.6 m tolerance divided by the view's 1.5-pixel
+threshold. The fade applies fully through 9.6 m height and tapers away
+by 19.2 m; it uses height without the buried wall skirt, so narrow
+towers keep their silhouettes. Fading buildings use the coverage pass
+rather than the opaque pass; this fetches no extra tiles and uses the
+existing draw passes. A **block** is buildings no further apart than twice
 the tolerance with every top within the tolerance of the block's, the
 mean of its members' by area: their outlines filled onto cells of an
 eighth of the tolerance, closed by a disc of the tolerance (gaps up to
@@ -8248,6 +8301,23 @@ distances), traced, and simplified to 0.7 of it. A tower stands alone
 above the houses round it. A level's blocks are made from the level
 below's. Only levels 15 and 16, drawn within 1.1 km, cast shadows, into
 the three cascades the bridges cast into (to 900 m).
+
+Buildings replace a parent only once **all its children** are ready,
+including siblings outside the frustum (`scene::Refine::ReplaceAll`).
+Their readiness is independent of camera direction. Previously only
+visible children mattered: panning a missing sibling into view made the
+whole group revert to its parent, which can have no houses at coarse
+levels, even while the detailed children remained visible and on the GPU.
+Ready siblings are retained while waiting for the group.
+
+For a live visibility trace, add `trace-buildings` to the address. Each
+frame's `data-buildings-trace` body attribute records the chosen tile IDs,
+known nodes' camera culling and CPU readiness, actual GPU residency and
+its cache bookkeeping, in-flight requests and failures. This diagnostic
+is off by default; it allocates and serializes the tree every frame.
+`//app:building_pan_test` uses it while the right stick pans, reverses and
+returns over a neighborhood at 2,000 ft, stationary and moving, with cold
+and warm tiles. Its undeclared outputs include the frame traces and PNGs.
 
 **Tiles** (`building::tile` has the format, `BLD5`). Each field of every
 building is written before the next, as the roads' tables are: the

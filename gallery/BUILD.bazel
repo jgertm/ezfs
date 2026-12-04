@@ -103,7 +103,7 @@ browser_test(
     ],
 )
 
-exports_files(["sf-vegetation.json"])
+exports_files(["deck.json", "sf-vegetation.json"])
 
 browser_test(
     name = "sf_vegetation_test",
@@ -123,6 +123,17 @@ browser_test(
     data = ["//server:bench"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:bench)"},
+    size = "large",
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser"],
+)
+
+browser_test(
+    name = "habitat_view_test",
+    srcs = ["habitat_view_test.rs"],
+    data = ["//server:packed"],
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    edition = "2024",
     size = "large",
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser"],

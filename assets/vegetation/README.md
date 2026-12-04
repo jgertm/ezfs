@@ -59,6 +59,108 @@ The median GPU cost was 1.11 ms in this view. This is one stationary PC-21 view 
 
 ## Regional coverage
 
-Outside the surveyed San Francisco corridor, the regional build uses the pinned Northern California OpenStreetMap extract. Individual `natural=tree` nodes retain mapped coordinates and use species or genus where available. Wood and forest polygons supply sparse, representative crowns on a deterministic jittered grid. Polygon holes stay open. A park boundary alone supplies no evidence of canopy. Heights and forest trunk locations are estimates. Coverage varies with mapping density.
+Outside the surveyed San Francisco corridor, the regional build uses the pinned Northern California OpenStreetMap extract. Individual `natural=tree` nodes retain mapped coordinates and use species or genus where available. Wood and forest polygons supply sparse, representative crowns with independent, repeatable positions and a varying number of trees per sampling cell. Polygon holes stay open. A park boundary alone supplies no evidence of canopy. Heights and forest trunk locations are estimates. Coverage varies with mapping density.
 
 Trees are clipped to regional terrain and its water mask. Cells are 1/32 degree on a side, with local coordinates, separate model families, three detail levels, and at most 4,096 instances per batch. The original corridor keeps precedence. The same vegetation toggle and upload throttling apply to both populations.
+
+## Ground vegetation
+
+The build covers 37.0–38.125° N, 123.0625–121.6875° W. Inside San Mateo
+County it uses the 2018 Fine Scale Vegetation Map, release 2022-03-30.
+Elsewhere it uses explicit habitat tags in the same 2026-01-01 OpenStreetMap
+snapshot as the regional trees. Coverage outside the county follows mapping
+density. A park or waterway by itself contributes no habitat.
+
+- [San Mateo Fine Scale Vegetation Map, layer 0](https://services5.arcgis.com/tdQLEzq0fgVElWN3/ArcGIS/rest/services/san_mateo_fine_scale_veg_3_30_22/FeatureServer/0)
+  supplies 35,006 features. The pinned download, retrieved 2026-12-03,
+  `san_mateo_habitats.json.gz` has SHA-256
+  `9d9aa7159f63a8dcdd1c4cda3797077394e3b3726a12b564d0f159e13d068b96`.
+  The [publisher's item](https://www.arcgis.com/home/item.html?id=c1d1ea74e5014dcba6331e8ce01e7d49)
+  describes the survey and its terms. Credits go to the Golden Gate National
+  Parks Conservancy, Tukman Geospatial, Aerial Information Systems, National
+  Park Service, Midpeninsula Regional Open Space District, County of San
+  Mateo, San Francisco Public Utilities Commission, Peninsula Open Space
+  Trust, and San Mateo City/County Association of Governments.
+- The snapshot is an ordered ArcGIS `query` export in GeoJSON
+  (`outSR=4326`, `geometryPrecision=5`, `maxAllowableOffset=0.00002`,
+  `outFields=OBJECTID,LIFEFORM_18`, `orderByFields=OBJECTID`). The filter
+  selects Shrub, Herbaceous, Tidal Wetland, Freshwater Herbaceous Wetland and
+  Riparian Forest. The compact snapshot stores `[OBJECTID, class, polygons]`
+  with class IDs 1 through 5 in that order, polygon rings in longitude,
+  latitude order, and no feature metadata. Polygon holes are retained.
+- OpenStreetMap contributes mapped scrub, meadow, grassland, specified marsh,
+  swamp and reedbeds, plus managed grass and hedge lines. A planted median
+  needs a mapped grass polygon or hedge and ground clear of the carriageways.
+  Mudflats, tidal flats and salt ponds do not imply plants.
+  [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
+
+`//assets/vegetation:habitats` scan-converts the polygons to an approximately
+11 × 14 m WGS 84 grid. Survey classes take precedence over OSM in overlapping
+habitat, and OSM woodland suppresses the OSM-only grass and shrub fallback.
+Mapped pavement, buildings, industrial/commercial parcels, and roads mask
+cover and near roots. Road widths use the road renderer's rules. Closed ways
+supply developed footprints. The source resolution, incomplete mapping, and
+closed-way mask leave small gaps and occasional imperfect clipping.
+
+`//assets/land:bay_area` mixes class and seasonal reflectance into the
+existing monthly land-color tiles, using the same coordinates on adjacent
+tile edges. The detail tiles carry only RGB in the existing format. The water
+and road materials are unchanged. `//assets/landmarks:ground_vegetation`
+places selective jittered shrub masses, grass fans, low salt-marsh cover,
+emergent reeds, riparian shrubs and mapped hedge segments. It samples the
+flight terrain and drops roots in water. If the terrain treats a mapped
+intertidal patch as water, that patch shows water. Clumps share instanced
+meshes, have no shadow pass, and drop out at about two pixels of projected
+width. Their sizes and spacing are estimates. Near grass geometry has a dry
+palette year-round. The existing `vegetation=none` switch hides the meshes
+while the baked ground colors stay visible.
+
+```sh
+bazelisk test -c opt --renderer=software //land:convert_test //assets/land:land_test
+bazelisk test -c opt --renderer=software //gallery:habitat_view_test
+```
+
+### Coverage and local validation
+
+The built raster covers about 1,463 km² after mapped road and development
+exclusions, before the terrain's water material is applied. The resolved
+near geometry has 1,075,752 clumps in 11,219 streamed batches.
+
+| Habitat | Approximate raster area | Near clumps after terrain masking |
+|---|---:|---:|
+| Scrub / chaparral | 389 km² | 512,039 |
+| Grassland / meadow | 825 km² | 258,146 |
+| Salt marsh | 72 km² | 98,360 |
+| Freshwater marsh / reedbed | 125 km² | 120,546 |
+| Riparian | 32 km² | 38,206 |
+| Managed grass | 20 km² | 2,561 |
+| Mapped hedge | — | 45,894 |
+
+The encoded meshes total 33.4 MiB, streamed as needed. Habitat color appears
+in 2,121 land tiles. The whole regional land color set grows from 876 to
+2,904 tiles and adds 29.3 MiB of encoded color data against the release
+baseline. The landmark index adds 14.6 MiB uncompressed, or about 2.5 MiB
+when measured with gzip. The gallery check isolates the clump draws over
+the same baked colors, terrain, and trees.
+
+## Street-tree density outside the corridor
+
+`street_density.json` records a one-time estimate from the [San Francisco Public Works Street Tree Inventory](https://data.sf.gov/City-Infrastructure/San-Francisco-Street-Tree-Inventory/tkzw-k3nq) and the [City of San José Street Trees inventory](https://geo.sanjoseca.gov/server/rest/services/OPN/OPN_OpenDataService/MapServer/510), fetched on 2026-12-03. Eight windows fit two rates per profile, one for residential and living streets and one for primary, secondary, tertiary and unclassified streets. Three windows were held out. Survey snapshots, counts and measured lengths are distinguished by sample in the data file. Raw municipal tree positions do not enter the tile build.
+
+One kilometre of street with two usable sides contributes two curb kilometres. The survey estimate assigns street-side inventory points to the nearest plausible curb on the pinned OSM centreline geometry. It counts occupied sites, screens out identifiable medians, and clips curb length to the sample windows after a 7 m allowance near junctions and road ends. The pooled rates weight each window by its measured curb length. The build excludes whole areas, surveyed vacant stretches and median-side curb from the planting budget. It screens individual sites for footprints and pavement, allowing other sites on the same block to meet the target where space permits. A small set of San José stretches with at least three nearby vacant sites and no inventoried live tree within 25 m on the same way supplies observed bare curb. No-tree OSM records and gaps in inventory coverage supply no such evidence.
+
+The SF profile targets 44 residential and 54 arterial trees per usable curb kilometre. It covers the city end of the peninsula. The San José profile targets 55 residential and 26 arterial trees per usable curb kilometre and is the regional fallback across the Bay Area between 37.0–38.65° N and 123.0–121.55° W. Regional arterial placement also requires a residential street within 160 m. The estimates reflect public street trees in the sampled neighborhoods. Transferring the San José rate is an approximation in the North and East Bay and in lower-density or newer districts. Inventory coverage, sidewalk remodeling and historical tree removals all contribute uncertainty.
+
+For compact mesh files, the build rounds synthetic translations to 1/16 m, crown dimensions to 1/8 m and headings to one of 32 angles. Existing root transforms retain their precision. The build subtracts existing roots assigned to the local curb, keeps newly inferred trunks at least 6.5 m from existing and other inferred roots, and varies the target count, along-street spacing and offset from the paved edge deterministically. It places new roots before partitioning the existing regional streaming cells. Road offsets use the same California pavement width rules as the road tiles. The build excludes the surveyed corridor and a narrow edge buffer, and avoids mapped buildings, parking areas, woods, industrial sites, runways, water, and the interior of detected divided roads. Its exclusions are limited by OSM completeness, especially unmarked medians and building outlines tagged only as relations. Unmapped curb cuts and individual planting beds are beyond this model's resolution.
+
+Held-out inventory and baked level-zero roots were assigned to curbs with the same matching rule. Counts below use the survey's geometric curb length on both runs, so an area with blocked planting sites shows up as a shortfall.
+
+| Held-out curb | Surveyed trees/km | Baked trees/km |
+|---|---:|---:|
+| Market Street arterial | 58.0 | 24.7 |
+| Outer Richmond residential | 44.4 | 41.0 |
+| Outer Richmond arterial | 43.6 | 37.3 |
+| Rose Garden residential | 42.9 | 38.3 |
+| Rose Garden arterial | 39.3 | 19.6 |
+
+The holdouts show better agreement on residential streets. Market Street and the Rose Garden arterials still have fewer trees than the inventories show. Pavement and building exclusions, approximate street widths and the pooled arterial rate contribute to the shortfall. The December 3 bake kept all 1,045,165 pre-existing regional transforms and added 2,495,581 street trees. Across all three levels the regional payload grew from 115.7 MB to 225.8 MB. The final uncached Bazel action took about 91 seconds on this machine, above the repository's 45-second action budget.

@@ -1,3 +1,4 @@
+use super::street;
 use super::*;
 use osmpbf::Element;
 use std::collections::BTreeMap;
@@ -14,13 +15,26 @@ struct Region {
     entry: PathBuf,
     #[arg(long, value_delimiter = ',')]
     terrain: Vec<PathBuf>,
+    #[arg(long)]
+    street_density: Option<PathBuf>,
+    #[arg(long)]
+    street_roots: Option<PathBuf>,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    Mapped,
+    Woodland,
+    Street,
+}
+
+pub type Root = (f64, f64, String, Source);
 
 fn tree<'a>(
     lat: f64,
     lon: f64,
     tags: impl Iterator<Item = (&'a str, &'a str)>,
-    out: &mut Vec<(f64, f64, String, bool)>,
+    out: &mut Vec<Root>,
 ) {
     let mut trunk = false;
     let mut species = "";
@@ -33,19 +47,66 @@ fn tree<'a>(
         }
     }
     if trunk {
-        out.push((lat, lon, species.into(), false));
+        out.push((lat, lon, species.into(), Source::Mapped));
+    }
+}
+
+fn scatter(area: &map_areas::Area, roots: &mut Vec<Root>) {
+    // Cells address the random stream. Each can be empty or hold several
+    // trees, and every candidate has its own latitude and longitude. Shared
+    // addresses give overlapping polygons the same candidates at their seam.
+    // Mean four per cell, matching one per 0.0006-degree cell before.
+    const STEP: f64 = 0.0012;
+    let [south, west, north, east] = area.bounds;
+    for row in ((south.max(36.3) / STEP).floor() as i32)..=((north.min(39.) / STEP).floor() as i32)
+    {
+        let bottom = row as f64 * STEP;
+        // Only edges crossing this strip can change point-in-polygon
+        // parity. Check at the candidate's actual latitude to keep holes.
+        let edges: Vec<_> = area
+            .lines
+            .iter()
+            .flat_map(|line| line.windows(2))
+            .filter(|e| e[0].0.min(e[1].0) < bottom + STEP && e[0].0.max(e[1].0) >= bottom)
+            .collect();
+        if edges.is_empty() {
+            continue;
+        }
+        for col in
+            ((west.max(-123.1) / STEP).floor() as i32)..=((east.min(-120.8) / STEP).floor() as i32)
+        {
+            let key = noise::VEGETATION.key().0;
+            let count = noise::xxh32(key, &[row as u32, col as u32]) % 9;
+            for i in 0..count {
+                let seed = noise::xxh32(key, &[row as u32, col as u32, i]);
+                let lat = bottom + ((seed >> 16) as f64 + 0.5) * (STEP / 65536.);
+                let lon = (col as f64 + ((seed & 65535) as f64 + 0.5) / 65536.) * STEP;
+                let inside = edges.iter().fold(false, |inside, edge| {
+                    let ((a, b), (c, d)) = (edge[0], edge[1]);
+                    inside ^ ((a > lat) != (c > lat) && lon < b + (lat - a) * (d - b) / (c - a))
+                });
+                if inside {
+                    let family = match area.class {
+                        1 => "Pinus",
+                        2 if seed & 256 != 0 => "Pinus",
+                        _ => "",
+                    };
+                    roots.push((lat, lon, family.into(), Source::Woodland));
+                }
+            }
+        }
     }
 }
 
 pub fn run() -> Result<(), String> {
     let args = Region::parse_from(std::env::args().skip(1));
-    let mut ground = Ground::new(&args.terrain, 13)?;
     let mut roots = mapfile::gather(&args.map, |e, out| match e {
         Element::DenseNode(n) => tree(n.lat(), n.lon(), n.tags(), out),
         Element::Node(n) => tree(n.lat(), n.lon(), n.tags(), out),
         _ => (),
     })?;
-    let woods = map_areas::read(&args.map, |tags| {
+    let [woods, mut exclusions] = map_areas::read_groups(&args.map, |tags| {
+        let exclusion = args.street_density.is_some() && street::exclusion(tags.clone());
         let mut wood = false;
         let mut class = 0;
         for (k, v) in tags {
@@ -56,68 +117,68 @@ pub fn run() -> Result<(), String> {
                 _ => (),
             }
         }
-        wood.then_some(class)
+        [wood.then_some(class), exclusion.then_some(0)]
     })?;
-    // Scanline parity clips candidates to the mapped stand, including holes.
-    // Use a common lattice across outlines so overlapping stands deduplicate.
-    for area in woods {
-        let [south, west, north, east] = area.bounds;
-        let step = 0.0006;
-        for row in
-            ((south.max(36.3) / step).floor() as i32)..=((north.min(39.) / step).floor() as i32)
-        {
-            let row_seed = noise::xxh32(noise::VEGETATION.key().0, &[row as u32]);
-            let lat = (row as f64 + 0.15 + 0.7 * f64::from(row_seed & 255) / 255.) * step;
-            if east < -123.1 || west > -120.8 {
-                continue;
-            }
-            let mut cuts = Vec::new();
-            for edge in area.lines.iter().flat_map(|line| line.windows(2)) {
-                let ((a, b), (c, d)) = (edge[0], edge[1]);
-                if (a > lat) != (c > lat) {
-                    cuts.push(b + (lat - a) * (d - b) / (c - a));
-                }
-            }
-            cuts.sort_by(f64::total_cmp);
-            for span in cuts.chunks_exact(2) {
-                for col in ((span[0].max(-123.1) / step).floor() as i32)
-                    ..=((span[1].min(-120.8) / step).floor() as i32)
-                {
-                    let seed = noise::xxh32(noise::VEGETATION.key().0, &[row as u32, col as u32]);
-                    let lon = (col as f64 + 0.05 + 0.9 * f64::from(seed & 255) / 255.) * step;
-                    if lon >= span[0] && lon < span[1] {
-                        let family = match area.class {
-                            1 => "Pinus",
-                            2 if seed & 256 != 0 => "Pinus",
-                            _ => "",
-                        };
-                        roots.push((lat, lon, family.into(), true));
-                    }
-                }
-            }
-        }
+    for area in &woods {
+        scatter(area, &mut roots);
     }
-    roots.sort_by(|a, b| {
+    let order = |a: &Root, b: &Root| {
         a.0.total_cmp(&b.0)
             .then(a.1.total_cmp(&b.1))
             .then(a.2.cmp(&b.2))
-    });
+    };
+    roots.sort_by(order);
     roots.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+    let original = roots.len();
+    if let Some(density) = &args.street_density {
+        exclusions.extend(woods);
+        let added = street::infer(&args.map, density, &exclusions, &mut roots)?;
+        eprintln!("Street tree density: {added} roots before terrain clipping");
+        if let Some(path) = &args.street_roots {
+            let mut out = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
+            out.write_record(["lat", "lon"])
+                .map_err(|e| e.to_string())?;
+            for (lat, lon, _, _) in &roots[original..] {
+                out.serialize((lat, lon)).map_err(|e| e.to_string())?;
+            }
+            out.flush().map_err(|e| e.to_string())?;
+        }
+        roots.sort_by(order);
+    }
+    // Each latitude row has a bounded decoded terrain cache. Rows and the
+    // mesh compression they feed can run concurrently, with results in row order.
+    let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
+    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, roots));
+    let mut entries = Vec::new();
+    let mut count = 0;
+    for result in built {
+        let (batch, n) = result?;
+        entries.extend(batch);
+        count += n;
+    }
+    eprintln!(
+        "Regional trees: {count} roots in {} streaming batches",
+        entries.len()
+    );
+    if entries.is_empty() {
+        return Err("no regional vegetation found".into());
+    }
+    fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
+}
+
+fn row(lat: f64) -> i32 {
+    (lat * 32.).floor() as i32
+}
+
+fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
+    let ground = Ground::new(&args.terrain, 13)?;
     let mut cells = BTreeMap::new();
-    let mut ground_row = None;
-    for (lat, lon, species, inferred) in roots {
+    for &(lat, lon, ref species, source) in roots {
         if (37.755..=37.805).contains(&lat) && (-122.477..=-122.466).contains(&lon) {
             continue;
         }
         if !ground.covers(lat, lon) {
             continue;
-        }
-        // Roots are sorted south to north. Release decoded terrain behind the
-        // sweep rather than retaining every high-resolution tile in the region.
-        let y = (lat * 32.).floor() as i32;
-        if ground_row != Some(y) {
-            ground = Ground::new(&args.terrain, 13)?;
-            ground_row = Some(y);
         }
         let Some(z) = ground.height(lat, lon) else {
             continue;
@@ -125,7 +186,8 @@ pub fn run() -> Result<(), String> {
         if ground.water(lat, lon).unwrap_or(1.) > 0.5 {
             continue;
         }
-        let (group, h, r, base) = form(&species, 0);
+        let y = row(lat);
+        let (group, h, r, base) = form(species, 0);
         let x = (lon * 32.).floor() as i32;
         let (_, origin, trees) = cells.entry((y, x, group)).or_insert_with(|| {
             let plan = Plan::at(geodesy::Geodetic::from_degrees(
@@ -149,7 +211,8 @@ pub fn run() -> Result<(), String> {
             radius: height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.),
             base,
             seed,
-            inferred,
+            inferred: source == Source::Woodland,
+            street: source == Source::Street,
         });
     }
     let mut entries = Vec::new();
@@ -161,7 +224,7 @@ pub fn run() -> Result<(), String> {
             let out: Vec<_> = files.iter().map(|f| args.out.join(f)).collect();
             let paths: Vec<_> = files.iter().map(|f| format!("{}/{f}", args.path)).collect();
             count += trees.len();
-            entries.push(write_levels(
+            let mut entry = write_levels(
                 &trees,
                 plan,
                 origin,
@@ -170,15 +233,90 @@ pub fn run() -> Result<(), String> {
                 vec!["© OpenStreetMap contributors (ODbL)".into()],
                 &out,
                 &paths,
-            )?);
+            )?;
+            // Traverse until the widest crown spans one pixel. The generic
+            // landmark threshold otherwise keeps a tree to 1/16 px of height.
+            entry.thickness = trees.iter().map(|t| t.radius * 2.0).fold(0., f64::max) / 16.;
+            let mut entry = serde_json::to_value(entry).map_err(|e| e.to_string())?;
+            entry["shadow_level"] = 2.into();
+            entries.push(entry);
         }
     }
-    eprintln!(
-        "Regional trees: {count} roots in {} streaming batches",
-        entries.len()
-    );
-    if entries.is_empty() {
-        return Err("no regional vegetation found".into());
+    Ok((entries, count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rectangle([s, w, n, e]: [f64; 4]) -> map_areas::Area {
+        map_areas::Area {
+            class: 0,
+            bounds: [s, w, n, e],
+            lines: vec![vec![(s, w), (s, e), (n, e), (n, w), (s, w)]],
+        }
     }
-    fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
+
+    fn positions(areas: &[map_areas::Area]) -> Vec<(f64, f64)> {
+        let mut roots = Vec::new();
+        for area in areas {
+            scatter(area, &mut roots);
+        }
+        let mut points: Vec<_> = roots.into_iter().map(|t| (t.0, t.1)).collect();
+        points.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        points.dedup();
+        points
+    }
+
+    #[test]
+    fn polygon_splits_overlaps_and_holes_preserve_world_candidates() {
+        let bounds = [37.8, -122.2, 37.824, -122.176];
+        let whole = positions(&[rectangle(bounds)]);
+        assert_eq!(whole, positions(&[rectangle(bounds)]));
+        // A seam cuts through sampling cells; overlap must add no candidates.
+        assert_eq!(
+            whole,
+            positions(&[
+                rectangle([37.8, -122.2, 37.824, -122.1873]),
+                rectangle([37.8, -122.1901, 37.824, -122.176]),
+            ])
+        );
+        assert_eq!(
+            whole,
+            positions(&[
+                rectangle([37.8, -122.2, 37.8113, -122.176]),
+                rectangle([37.8113, -122.2, 37.824, -122.176]),
+            ])
+        );
+        let hole = [37.807, -122.195, 37.817, -122.181];
+        let mut stand = rectangle(bounds);
+        stand.lines.extend(rectangle(hole).lines);
+        let expected: Vec<_> = whole
+            .into_iter()
+            .filter(|&(lat, lon)| {
+                !(lat > hole[0] && lat < hole[2] && lon > hole[1] && lon < hole[3])
+            })
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(expected, positions(&[stand]));
+    }
+
+    #[test]
+    fn scatter_retains_density_and_mapped_trunks() {
+        // 100 by 100 cells, four expected crowns each: same density as the
+        // former one-crown grid with half this cell width.
+        let points = positions(&[rectangle([37.8, -122.28, 37.92, -122.16])]);
+        assert!((39000..41000).contains(&points.len()), "{}", points.len());
+        let mut mapped = Vec::new();
+        tree(
+            37.8312345,
+            -122.1834567,
+            [("natural", "tree"), ("genus", "Quercus")].into_iter(),
+            &mut mapped,
+        );
+        assert_eq!(
+            mapped,
+            vec![(37.8312345, -122.1834567, "Quercus".into(), Source::Mapped)]
+        );
+    }
 }

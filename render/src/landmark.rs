@@ -27,6 +27,74 @@
 
 use bytemuck::{Pod, Zeroable};
 use glam::DVec3;
+use wgpu::util::DeviceExt;
+
+/// One mipmapped image shared by every billboard face. The mesh files
+/// carry only their UVs and are independent of the artwork.
+pub(crate) fn billboard_art(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<(wgpu::TextureView, wgpu::Sampler), String> {
+    let png = include_bytes!("../artwork/billboard.png");
+    let error = |e: png::DecodingError| format!("billboard artwork: {e}");
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(error)?;
+    let mut pixels = vec![0; reader.output_buffer_size().ok_or("billboard image is too large")?];
+    let info = reader.next_frame(&mut pixels).map_err(error)?;
+    let channels = match info.color_type {
+        png::ColorType::Rgb => 3,
+        png::ColorType::Rgba => 4,
+        _ => return Err("billboard image must be RGB or RGBA".into()),
+    };
+    let (width, height) = (info.width, info.height);
+    if !width.is_power_of_two() || !height.is_power_of_two() {
+        return Err("billboard image dimensions must be powers of two".into());
+    }
+    let mut data: Vec<[u8; 4]> = pixels[..info.buffer_size()].chunks_exact(channels)
+        .map(|rgb| [rgb[0], rgb[1], rgb[2], 255])
+        .collect();
+    let mips = width.max(height).ilog2() + 1;
+    let (mut w, mut h, mut start) = (width as usize, height as usize, 0);
+    // The artwork's small mip chain is averaged in linear light.
+    let linear: [f32; 256] = std::array::from_fn(|i| {
+        let s = i as f32 / 255.0;
+        if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
+    });
+    for _ in 1..mips {
+        let next = data.len();
+        for y in (0..h).step_by(2) {
+            for x in (0..w).step_by(2) {
+                let x1 = (x + 1).min(w - 1);
+                let y1 = (y + 1).min(h - 1);
+                let samples = [y * w + x, y * w + x1, y1 * w + x, y1 * w + x1];
+                let channel = |c| {
+                    let l = samples.iter().map(|i| linear[data[start + i][c] as usize]).sum::<f32>() * 0.25;
+                    let s = if l <= 0.0031308 { 12.92 * l } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+                    (s * 255.0).round() as u8
+                };
+                data.push([channel(0), channel(1), channel(2), 255]);
+            }
+        }
+        (w, h, start) = ((w / 2).max(1), (h / 2).max(1), next);
+    }
+    let texture = device.create_texture_with_data(queue, &wgpu::TextureDescriptor {
+        label: Some("billboard artwork"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    }, wgpu::util::TextureDataOrder::MipMajor, bytemuck::cast_slice(&data));
+    let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("billboard artwork"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: 4,
+        ..Default::default()
+    });
+    Ok((texture.create_view(&wgpu::TextureViewDescriptor::default()), sampler))
+}
 
 /// The most lines a landmark's road surfaces may have painted on them.
 /// Mirrored in landmark.wgsl.

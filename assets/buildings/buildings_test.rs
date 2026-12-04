@@ -501,6 +501,52 @@ fn a_city_s_light_is_the_same_at_every_level() {
     }
 }
 
+/// Ordinary buildings in the commercial comparison views, exercised
+/// through the same packaged tiles and mesh builder the simulator uses.
+#[test]
+fn mapped_commercial_profiles_reach_the_renderer() {
+    let root = Root::from_json(&fs::read_to_string("assets/buildings/buildings.json").unwrap()).unwrap();
+    let tars: Vec<_> = fs::read_dir(&root.dir).unwrap().map(|p| p.unwrap().path()).collect();
+    for way in [260291408, 151980461, 376427454] {
+        let building = buildings().iter().find(|b| b.source == Source::Way(way)).unwrap();
+        assert!(building.commercial, "way {way}");
+        let [lat, lon] = middle(&building.rings);
+        let foot = building::look::foot_of(&building.rings, building.base);
+        let leaf = TileId::containing(root.leaf_level, lat, lon);
+        let mut parent = None;
+        for level in root.root_level..=root.leaf_level {
+            let id = leaf.ancestor(level);
+            let path = root.path(id);
+            let group = building::tile::block_dir(id.ancestor(root.block_level));
+            let bytes = tars.iter().filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(&group))
+                .find_map(|tar| {
+                    let mut archive = tar::Archive::new(fs::File::open(tar).unwrap());
+                    let mut entry = archive.entries().unwrap().map(Result::unwrap)
+                        .find(|entry| entry.path().unwrap().as_ref() == std::path::Path::new(&path))?;
+                    let mut bytes = Vec::new();
+                    std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+                    Some(bytes)
+                }).unwrap_or_else(|| panic!("missing {path}"));
+            let tile = Tile::decode(&bytes, id, parent.as_ref()).unwrap();
+            if level > building::lod::BLOCKS {
+                let part = tile.parts.iter().find(|p| p.commercial
+                    && (tile.origin + p.anchor.as_dvec3() - foot).length() < 0.5
+                    && (p.height as f64 - building.height).abs() < 0.06)
+                    .unwrap_or_else(|| panic!("missing way {way} at level {level}"));
+                let plain = building::tile::Part { commercial: false, ..part.clone() };
+                let mesh = building::mesh::mesh(part, tile.origin);
+                let reference = building::mesh::mesh(&plain, tile.origin);
+                assert_eq!(mesh.indices.len(), reference.indices.len() + 16 * 3, "way {way} at level {level}");
+                assert_eq!(mesh, building::mesh::mesh(part, tile.origin));
+                eprintln!("way {way}, level {level}, wall {}, {:.1} m, {} triangles", part.wall, part.height, mesh.indices.len() / 3);
+            } else {
+                assert!(tile.parts.iter().all(|p| !p.commercial));
+            }
+            parent = Some(tile);
+        }
+    }
+}
+
 /// The tree as the page reads it: every tile its parent names, under
 /// the digest named, within the budget of a tile, and the set within
 /// that of a region.

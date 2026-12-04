@@ -43,7 +43,9 @@
 //! An airport of the index is an `airport::Airport` (`Index::airport`),
 //! and flights start at it as at Palo Alto.
 
+use glam::DVec3;
 use serde::{Deserialize, Serialize};
+use sim::geodesy::{Geodetic, WGS84};
 
 use crate::airport::{self, Airport};
 
@@ -105,6 +107,38 @@ impl Index {
     pub fn airport(&self, code: &str) -> Option<Airport> {
         self.entry(code).map(Entry::airport)
     }
+
+    /// The closest airports and their horizontal distances in nautical miles.
+    /// The catalog has runway ends, so use their centre for each airport.
+    pub fn nearby(&self, from: Geodetic, limit: usize) -> Vec<(&Entry, f64)> {
+        let direction = |lat: f64, lon: f64| {
+            let (sin_lat, cos_lat) = lat.sin_cos();
+            let (sin_lon, cos_lon) = lon.sin_cos();
+            DVec3::new(cos_lat * cos_lon, cos_lat * sin_lon, sin_lat)
+        };
+        let origin = direction(from.lat, from.lon);
+        // Great-circle distance using the mean WGS 84 radius (2a + b) / 3.
+        let radius_nm = WGS84.a * (1.0 - WGS84.f / 3.0) / 1852.0;
+        let mut airports = self
+            .airports
+            .iter()
+            .filter(|entry| !entry.runways.is_empty())
+            .map(|entry| {
+                let centre: DVec3 = entry
+                    .runways
+                    .iter()
+                    .flat_map(|runway| &runway.ends)
+                    .map(|end| direction(end.lat.to_radians(), end.lon.to_radians()))
+                    .sum();
+                let angle = origin.cross(centre).length().atan2(origin.dot(centre));
+                (entry, angle * radius_nm)
+            })
+            .collect::<Vec<_>>();
+        // The index is in ICAO order, which the stable sort preserves on ties.
+        airports.sort_by(|a, b| a.1.total_cmp(&b.1));
+        airports.truncate(limit);
+        airports
+    }
 }
 
 impl Entry {
@@ -122,7 +156,6 @@ impl Entry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::DVec3;
     use sim::atmosphere::Weather;
 
     const KNOT: f64 = 1852.0 / 3600.0;

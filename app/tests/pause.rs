@@ -86,6 +86,17 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     assert_eq!(page::flight(&mut c)?["utc"], frozen);
     choose(&mut c, "Weather")?;
     assert_eq!(state(&mut c)?["fields"]["wind-speed"], "1");
+    choose(&mut c, "Preset / Coastal marine layer")?;
+    assert_eq!(state(&mut c)?["fields"]["marine"], "427,300");
+    choose(&mut c, "Preset / Scattered cumulus")?;
+    assert_eq!(state(&mut c)?["fields"]["clouds"], "SCT035CU/065");
+    assert_eq!(state(&mut c)?["fields"]["marine"], "none");
+    choose(&mut c, "Preset / High scattered cirrus")?;
+    assert_eq!(state(&mut c)?["fields"]["clouds"], "SCT250CI/300");
+    choose(&mut c, "Preset / Clear and calm")?;
+    assert_eq!(state(&mut c)?["fields"]["marine"], "none");
+    assert_eq!(state(&mut c)?["fields"]["wind-speed"], "0");
+    assert_eq!(c.evaluate("JSON.parse(document.body.dataset.weather)")?, before);
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Resume")?;
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;

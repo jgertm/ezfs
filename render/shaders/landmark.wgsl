@@ -34,6 +34,12 @@ fn landmark_shape(gamma: f32) -> f32 {
 // that a widened part is brought forward for: 1.1 degrees.
 const GRAZING = 0.02;
 
+#if BILLBOARD_ART
+const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
+@group(1) @binding(1) var billboard_art: texture_2d<f32>;
+@group(1) @binding(2) var billboard_sampler: sampler;
+#endif
+
 #if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
@@ -439,9 +445,33 @@ fn vs(in: VsIn) -> VsOut {
     // Gone with its road, by the size of a pixel on the ground as the
     // roads measure it: the square root of its footprint's area.
     let level = abs(dot(sight, landmark_up(middle)));
-    let cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+    var cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#if BATCH
+    if (in.material & 255u) == BUILDING_WALL {
+        // Level 12 drops blocks no taller than its 9.6 m tolerance
+        // (building::lod::LOW_LEFT_OUT). With buildings' SHARP = 1.5
+        // it can replace children from 6.4 m/pixel. Ease low roofs into
+        // the terrain before that switch, using the existing coverage
+        // mask. Use screen pixel size, as the LOD traversal does, rather
+        // than the grazing-angle ground footprint used by road decks.
+        // All low blocks finish fading; taper the effect on taller ones
+        // to avoid a new boundary between houses and larger buildings.
+        // The vertical reach includes the 4 m buried wall skirt
+        // (building::mesh::SINK). Height, rather than plan thickness,
+        // keeps a narrow tall building out of the suburb fade.
+        let height = 2.0 * in.place.z - 4.0;
+        let low = 1.0 - smoothstep(9.6, 19.2, height);
+        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
+    }
+#endif
     position += moved;
 
+#if PLACED
+    let crown_material = in.material & 255u;
+    if crown_material >= 84u && crown_material <= 87u {
+        cover *= smoothstep(1.0, 2.0, 2.0 * p.scale.x / max(pixel, 1e-6));
+    }
+#endif
     var clip = frame.view_proj * vec4f(position, 1.0);
     // A widened part reaches below itself by what it was widened by,
     // which near the ground is into the ground, and the ground would
@@ -600,7 +630,13 @@ fn fs(in: VsOut) -> FsOutCover {
 @fragment
 fn fs(in: VsOut) -> FsOut {
 #endif
+#if BILLBOARD_ART
+    let duv_dx = dpdx(in.texture);
+    let duv_dy = dpdy(in.texture);
+    let footprint = abs(duv_dx) + abs(duv_dy);
+#else
     let footprint = fwidth(in.texture);
+#endif
 #if BATCH
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
 #endif
@@ -657,6 +693,13 @@ fn fs(in: VsOut) -> FsOut {
         finish,
 #endif
         material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
+#if BILLBOARD_ART
+    if material == BILLBOARD_FACE {
+        // Sweeps carry (along, across). Image UVs run across, then down.
+        let uv = in.texture.yx;
+        surface.color = textureSampleGrad(billboard_art, billboard_sampler, uv, duv_dx.yx, duv_dy.yx).rgb;
+    }
+#endif
 #endif
 #if BATCH
     var glow = vec3f(0.0);

@@ -48,6 +48,7 @@ filegroup(
         ":shipped_gallery_gallery_scenes",
         # The scoreboard's views, /bench?set=scoreboard (README, "The Mac
         # worker").
+        "//gallery:deck.json",
         "//gallery:scoreboard.json",
         "//gallery:sf-vegetation.json",
     ],

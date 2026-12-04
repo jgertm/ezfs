@@ -147,6 +147,11 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     let on = page(&airport, &ac, "", "c172sp");
     let flight = started_at(&ac, &airport);
     let mut older: serde_json::Value = serde_json::from_str(&save(&flight, &on).expect("saved")).unwrap();
+    let old_eye = sim::geodesy::to_ecef(airport.site("31").unwrap().start()).to_array();
+    older["flight"]["camera"] = "Observer".into();
+    older["flight"]["observer"] = serde_json::json!({
+        "eye": old_eye, "along": [1.0, 0.0, 0.0], "since": 0.0
+    });
     for field in ["lights", "parking_brake", "loads", "turn", "carried"] {
         older["flight"].as_object_mut().unwrap().remove(field).expect(field);
     }
@@ -155,6 +160,9 @@ fn a_snapshot_of_an_older_build_resumes_and_another_format_does_not() {
     }
     let resumed = restore(&older.to_string(), &on).expect("an older snapshot resumes");
     assert_eq!(resumed.state.pos, flight.state.pos);
+    let shot = resumed.observer.unwrap();
+    assert_eq!(shot.eye, old_eye);
+    assert_eq!(shot.shot, session::observer::Shot::Crossing);
     assert!(!resumed.parking_brake && resumed.lights.exterior, "the fields' defaults");
     // Format 7: the airport and the flight, nothing else.
     let seven = serde_json::json!({"airport": older["airport"], "flight": older["flight"]}).to_string();

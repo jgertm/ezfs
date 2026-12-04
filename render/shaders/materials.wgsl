@@ -227,7 +227,8 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.36,.32,.25), 0, .92, .23, COURSES, vec4f(.20,.55,.008,.22), METRIC, CLOSED, OFF), // 74 Weathered cedar shingles
     Finish(vec3f(.38,.43,.37), .25, .65, .18, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 75 Patinated windmill copper cap
     Finish(vec3f(.24,.26,.27), 0, .90, .20, COURSES, vec4f(.25,.40,.008,.25), METRIC, CLOSED, OFF), // 76 Windmill slate shingles
-    UNUSED, UNUSED, UNUSED, // 77–79
+    UNUSED, // 77 Billboard artwork: landmark.wgsl supplies the color.
+    UNUSED, UNUSED, // 78–79
     Finish(vec3f(.27,.065,.035), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 80 Oxide container
     Finish(vec3f(.035,.10,.18), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 81 Blue container
     Finish(vec3f(.06,.14,.10), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 82 Green container
@@ -240,7 +241,10 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.035,.15,.28), .25, .35, 0, PLAIN, NONE, METRIC, CLOSED, FLOOD_WARM), // 89 Temple blue glass mosaic
     Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 90 Warm floodlit white granite
     Finish(vec3f(.12,.07,.02), 0, .7, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 91 Temple lattice interior
-    UNUSED, UNUSED, UNUSED, UNUSED, // 92–95
+    Finish(vec3f(.105,.142,.061), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 92 Coastal scrub
+    Finish(vec3f(.37,.28,.105), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 93 Dry grass
+    Finish(vec3f(.12,.14,.057), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 94 Salt marsh
+    Finish(vec3f(.15,.205,.073), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 95 Emergent reeds
 );
 
 fn finish_of(id: u32) -> Finish {

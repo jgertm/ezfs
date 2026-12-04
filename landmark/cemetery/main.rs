@@ -1,5 +1,7 @@
 //! Flight-distance cemetery scenery from the pinned OSM boundaries and avenues.
 //! Plot rows are illustrative, never a claim to individual grave locations.
+mod tombs;
+
 use clap::Parser;
 use glam::{DVec2, DVec3};
 use landmark_format::{
@@ -23,6 +25,10 @@ struct Args {
     entry: PathBuf,
     #[arg(long)]
     report: PathBuf,
+    #[arg(long)]
+    ownership: PathBuf,
+    #[arg(long)]
+    millionaires_row: bool,
     #[arg(long, value_delimiter = ',')]
     out: Vec<PathBuf>,
     #[arg(long, value_delimiter = ',')]
@@ -45,6 +51,22 @@ fn distance(line: &[[f64; 2]], p: DVec2) -> f64 {
         })
         .fold(f64::INFINITY, f64::min)
 }
+fn overlaps(a: [DVec2; 4], b: [DVec2; 4]) -> bool {
+    let axes = [a[1] - a[0], a[3] - a[0], b[1] - b[0], b[3] - b[0]];
+    let interval = |r: [DVec2; 4], axis: DVec2| {
+        r.into_iter()
+            .map(|p| p.dot(axis))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                (lo.min(p), hi.max(p))
+            })
+    };
+    axes.into_iter().all(|axis| {
+        let (a0, a1) = interval(a, axis);
+        let (b0, b1) = interval(b, axis);
+        a0 <= b1 && b0 <= a1
+    })
+}
+
 struct Skin<'a> {
     model: Model,
     plan: Plan,
@@ -253,6 +275,28 @@ fn main() -> Result<(), String> {
     if areas.is_empty() {
         return Err("no cemetery boundaries".into());
     }
+    let sites = if args.millionaires_row {
+        tombs::ROW
+            .iter()
+            .map(|&tomb| {
+                let way = map
+                    .way(tomb.way)
+                    .ok_or_else(|| format!("missing way for {}", tomb.name))?;
+                let site = tombs::Site::new(tomb, plan);
+                if !inside(&line(&way.nodes)?, site.centre)
+                    || !areas.iter().any(|area| {
+                        area.name == "Mountain View Cemetery"
+                            && site.keepout().iter().all(|&p| contains(&area.rings, p))
+                    })
+                {
+                    return Err(format!("invalid cemetery placement for {}", tomb.name));
+                }
+                Ok(site)
+            })
+            .collect::<Result<Vec<_>, String>>()?
+    } else {
+        Vec::new()
+    };
     let mut roads = Vec::new();
     let mut woods = Vec::new();
     let mut buildings = Vec::new();
@@ -321,6 +365,22 @@ fn main() -> Result<(), String> {
             plan,
             ground: &ground,
         };
+        let mut monuments = Vec::new();
+        for site in &sites {
+            let before = skin.model.sweeps.len();
+            let (deck_height, ground_relief) = site.draw(&mut skin, level)?;
+            let triangles: usize = skin.model.sweeps[before..]
+                .iter()
+                .map(|s| s.rings.iter().filter(|r| r.half != [0., 0.]).count())
+                .sum();
+            let tomb = site.tomb;
+            monuments.push(serde_json::json!({
+                "name": tomb.name, "osm_way": tomb.way,
+                "lat": tomb.lat, "lon": tomb.lon, "heading": tomb.heading,
+                "deck_height": deck_height, "ground_relief": ground_relief,
+                "triangles": triangles,
+            }));
+        }
         let mut rows = 0;
         let mut trees = 0;
         for area in &areas {
@@ -407,7 +467,9 @@ fn main() -> Result<(), String> {
                                 p + axis * 4. + across * 0.6,
                                 p - axis * 4. + across * 0.6,
                             ];
-                            if corners.iter().all(|&q| safe(q)) {
+                            if corners.iter().all(|&q| safe(q))
+                                && !sites.iter().any(|site| overlaps(corners, site.keepout()))
+                            {
                                 skin.patch(corners, 0.85, material::PALE_MASONRY)?;
                                 rows += 1;
                             }
@@ -487,6 +549,7 @@ fn main() -> Result<(), String> {
             hi,
             rows,
             trees,
+            monuments,
         ))
     })
     .into_iter()
@@ -519,6 +582,21 @@ fn main() -> Result<(), String> {
         lights: None,
     };
     fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
-    let report = serde_json::json!({"water_holes":water_holes,"snapshot":map.snapshot,"attribution":map.attribution,"cemeteries":areas.iter().map(|a|serde_json::json!({"osm_id":a.id,"name":a.name})).collect::<Vec<_>>(),"levels":results.iter().map(|r|serde_json::json!({"triangles":r.0.triangles,"bytes":r.0.bytes,"plot_rows":r.3,"mapped_wood_trees":r.4})).collect::<Vec<_>>()});
+    let ownership = serde_json::json!({
+        "osm_ways": sites.iter().map(|s| s.tomb.way).collect::<Vec<_>>(),
+        "osm_relations": [],
+    });
+    fs::write(args.ownership, serde_json::to_vec(&ownership).unwrap())
+        .map_err(|e| e.to_string())?;
+    let report = serde_json::json!({
+        "water_holes": water_holes, "snapshot": map.snapshot, "attribution": map.attribution,
+        "cemeteries": areas.iter().map(|a| serde_json::json!({
+            "osm_id": a.id, "name": a.name,
+        })).collect::<Vec<_>>(),
+        "levels": results.iter().map(|r| serde_json::json!({
+            "triangles": r.0.triangles, "bytes": r.0.bytes, "plot_rows": r.3,
+            "mapped_wood_trees": r.4, "monuments": r.5,
+        })).collect::<Vec<_>>(),
+    });
     fs::write(args.report, serde_json::to_vec_pretty(&report).unwrap()).map_err(|e| e.to_string())
 }

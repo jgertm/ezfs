@@ -58,9 +58,10 @@ impl Tiles {
 
     /// The finest loaded tile containing a point given in degrees.
     pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Rc<Tile>> {
-        (0..=self.index.deepest())
+        let leaf = TileId::containing(self.index.deepest(), lat, lon);
+        (0..=leaf.level)
             .rev()
-            .find_map(|level| self.loaded.get(&TileId::containing(level, lat, lon)))
+            .find_map(|level| self.loaded.get(&leaf.ancestor(level)))
     }
 
     /// Whether the finest tile there is at a point is loaded. It is not

@@ -7,7 +7,7 @@ load("//gallery:renderer.bzl", "browser_test")
 rust_library(
     name = "render",
     srcs = glob(["src/**/*.rs"]),
-    compile_data = ["font/glyphs.bin"],
+    compile_data = ["artwork/billboard.png", "font/glyphs.bin"],
     crate_features = ["naga"],
     edition = "2024",
     visibility = ["//visibility:public"],
@@ -20,6 +20,7 @@ rust_library(
         "@crates//:bytemuck",
         "@crates//:glam",
         "@crates//:naga",
+        "@crates//:png",
         "@crates//:wgpu",
     ],
 )
@@ -30,7 +31,7 @@ rust_library(
 rust_library(
     name = "render_lean",
     srcs = glob(["src/**/*.rs"]),
-    compile_data = ["font/glyphs.bin"],
+    compile_data = ["artwork/billboard.png", "font/glyphs.bin"],
     crate_name = "render",
     edition = "2024",
     visibility = [
@@ -45,6 +46,7 @@ rust_library(
         "//sky",
         "@crates//:bytemuck",
         "@crates//:glam",
+        "@crates//:png",
         "@crates//:wgpu",
     ],
 )

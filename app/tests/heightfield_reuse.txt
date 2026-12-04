@@ -1,0 +1,51 @@
+Exact heightfield reuse investigation (2026-12-03)
+
+Base 0f536ff0, exact ECEF solver ca6e83c3 applied as de378acb.
+No renderer, grid spacing, anchor selection, completion policy or worker changes.
+
+Decision: reject cross-anchor sample reuse on the existing moving grids.
+At a 1920m eastward move the fine/coarse projected footprint intersections
+contain 57344/64512 of their 65536 samples. Neither grid shares ANY exact
+ECEF or latitude/longitude key with the original grid. Tests also exercise
+60m east, 1920m north, diagonal motion and exact return to the original anchor.
+The frame and curvature change with the anchor: nominal cell-multiple motion
+is not an exact translation of this paraboloid. Snapping/holding its frame or
+interpolating old heights would change the synchronous oracle's sample points.
+These route tests are evidence, not an exhaustive theorem for every float input.
+
+Retained bounded alternative: sample height and initial fetch water together.
+Share exactly 65536 coarse geodetic conversions and finest-tile searches for
+non-calm wind within a synchronous build. Still sample all 131072 heights and
+65536 water fractions. Fetch ordering, recurrence and boundary marches remain
+unchanged. Cross-build sample reuse is zero. There is no deferred work, worker,
+changed rebuild cadence, retained terrain snapshot or revision validation cost.
+The additional temporary water mask holds 65536 bools. Calm/sub-threshold wind
+skips water sampling as before. A data update cannot occur inside the immutable
+borrow used by one synchronous build; each subsequent build samples live data.
+
+Validation:
+  bazelisk test -c opt //app:heightfield_test //geodesy:geodesy_test \
+    //terrain:terrain_test --renderer=software
+  bazelisk build -c opt //app:app_native //app:opt_page --renderer=software
+Both exit0. Independent oracle files preserve the original full synchronous
+sampler and fetch builder from 0f536ff0; do not refactor them to call the optimized
+implementation. Compare all height/fetch float bits and all frame components.
+Fixtures exercise actual height/water arrival, replacement and eviction, missing
+data, wind changes, sub-threshold calm and repeated movement reversals.
+
+Optional loaded ABBA (outside test sandbox, no GPU):
+  SITE_ROOT=<prepared runfiles/site root> TERRAIN_SNAPSHOT=<terrain path list> \
+    <optimized heightfield_test binary> --ignored --nocapture loaded_abba
+Set LD_LIBRARY_PATH to the native runtime libraries if required by this host.
+This loads actual site terrain, removes/replaces a selected tile, reverses the
+camera twice per phase and compares every build with the full oracle. I/O and
+oracle assertions are outside each measured build interval. 60 whole-field
+comparisons passed against the existing 304-tile snapshot. Reasons and actual
+shared-work counts are printed per build. These are CPU timings, never FPS.
+
+Busy-host local ABBA showed lower phase medians but a candidate outlier exceeded
+the control maximum. This does not establish physical Deck or moving-frame
+acceptance and does not claim to remove the remaining synchronous recenter hitch.
+Physical testing requires the parent's exclusive Deck allocation. No deployment,
+settings change or production-site write was performed during local validation.
+Raw local evidence: /tmp/heightfield-overlap-evidence/report.txt and adjacent logs.

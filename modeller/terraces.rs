@@ -172,11 +172,9 @@ fn prism(
                 template,
                 // Half the distance between the rings along the sweep axis.
                 // At a grazing view the width alone would fade a tall facade.
-                reach: if course.roof_material.is_some() {
-                    (0.25 * (c + d - a - b).dot(n.cross(right))).abs() as f32
-                } else {
-                    0.
-                },
+                // Capped prisms need the same extent as grounded buildings:
+                // otherwise their tall walls fade as short strips in `widened`.
+                reach: (0.25 * (c + d - a - b).dot(n.cross(right))).abs() as f32,
                 rings: vec![ring(a, b, 0.), ring(c, d, grid.map_or(0., |g| g[0] as f32))],
             });
         };

@@ -358,3 +358,29 @@ fn the_cost_follows_what_is_in_view_not_what_there_is() {
         }
     }
 }
+
+/// A warm view must not lose its detailed houses as an unloaded sibling
+/// crosses a frustum plane. The coarse parent may have no houses at all.
+#[test]
+fn whole_sibling_readiness_survives_pan_reversal_and_return() {
+    let (mut t, [sw, se, nw, ne], root) = quartered(Refine::ReplaceAll);
+    for id in [sw, se, nw] { t.set(id, 0, Status::Ready); }
+    let behind = sphere(1000.0, -3000.0, 500.0);
+    let ahead = t.nodes[ne].0.volume;
+    // It starts out of view. Still fetch it before showing its siblings.
+    t.nodes[ne].0.volume = behind;
+    let chosen = traverse(&t, &camera().view(), FLAT_ENOUGH, Limits::default());
+    assert_eq!(chosen.draws, vec![(root, 0, WHOLE)]);
+    assert_eq!(chosen.fetch, vec![Want {id: ne, level: 0, depth: 1}]);
+    for id in [root, sw, se, nw] { assert!(chosen.kept.contains(&id)); }
+    t.set(ne, 0, Status::Ready);
+    for volume in [behind, ahead, behind, ahead] {
+        t.nodes[ne].0.volume = volume;
+        let chosen = traverse(&t, &camera().view(), FLAT_ENOUGH, Limits::default());
+        assert!(!chosen.draws.iter().any(|d| d.0 == root));
+        for id in [sw, se, nw] { assert!(chosen.draws.iter().any(|d| d.0 == id)); }
+        for id in [root, sw, se, nw, ne] { assert!(chosen.kept.contains(&id)); }
+        assert!(chosen.fetch.is_empty());
+        assert!(chosen.complete);
+    }
+}

@@ -84,6 +84,7 @@ struct Crown {
     base: f64,
     seed: u32,
     inferred: bool,
+    street: bool,
 }
 
 /// Aggregate dense inferred stands on a 24 m parent grid. Measured street
@@ -336,6 +337,7 @@ fn corridor(args: Args) -> Result<(), String> {
             base,
             seed,
             inferred: inferred_crown,
+            street: false,
         });
     }
     if trees.is_empty() {
@@ -428,17 +430,27 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
         let orientation = glam::Quat::from_mat3(&basis);
         let placements = population
             .iter()
-            .map(|tree| Placement {
-                translation: tree.root.as_vec3(),
-                rotation: orientation
-                    * glam::Quat::from_rotation_z(
-                        tree.seed as f32 / u32::MAX as f32 * std::f32::consts::TAU,
-                    ),
-                scale: glam::Vec3::new(
+            .map(|tree| {
+                let mut translation = tree.root.as_vec3();
+                let mut turn = tree.seed as f32 / u32::MAX as f32;
+                let mut scale = glam::Vec3::new(
                     tree.radius as f32,
                     (0.76 + 0.24 * ((tree.seed >> 8) & 255) as f32 / 255.) * tree.radius as f32,
                     tree.height as f32,
-                ),
+                );
+                if tree.street {
+                    // Keep surveyed transforms exact. Synthetic trees need
+                    // only centimetre-scale offsets and a small set of
+                    // headings and crown sizes, which compress together.
+                    translation = (translation * 16.).round() / 16.;
+                    turn = (turn * 32.).floor() / 32.;
+                    scale = (scale * 8.).round() / 8.;
+                }
+                Placement {
+                    translation,
+                    rotation: orientation * glam::Quat::from_rotation_z(turn * std::f32::consts::TAU),
+                    scale,
+                }
             })
             .collect();
         let placed = PlacedLevel { model, placements };
@@ -500,6 +512,7 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
 }
 
 mod regional;
+mod street;
 fn main() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("regional") { regional::run() } else { corridor(Args::parse()) }
 }

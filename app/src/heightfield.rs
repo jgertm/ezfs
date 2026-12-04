@@ -11,7 +11,7 @@
 use glam::DVec3;
 use render::{HEIGHTFIELD_SIZE, HEIGHTFIELD_SPACING, Heightfield};
 use sim::geodesy;
-use terrain::{Geoid, Tiles};
+use terrain::{Geoid, Surface, Tiles};
 
 /// How far the camera may move from the heightfield's origin before it
 /// is made again, m.
@@ -26,17 +26,30 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Height
     let (north, east, up) = (frame * DVec3::X, frame * DVec3::Y, frame * DVec3::NEG_Z);
     let radius = (geodesy::meridian_radius(g.lat) * geodesy::normal_radius(g.lat)).sqrt();
     let mut heights = Vec::with_capacity(2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE);
+    let mut water = Vec::with_capacity(HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE);
+    let moving_air = !(wind.truncate().length() < 1e-6);
     for level in 0..2 {
         for j in 0..HEIGHTFIELD_SIZE {
             for i in 0..HEIGHTFIELD_SIZE {
                 let p = geodesy::from_ecef(Heightfield::position(origin, east, north, up, radius, level, i, j));
                 let (lat, lon) = (p.lat.to_degrees(), p.lon.to_degrees());
-                let height = tiles.height(lat, lon).unwrap_or_else(|| geoid.height(lat, lon));
+                let tile = tiles.finest_loaded(lat, lon);
+                let height = tile.map(|tile| tile.height(lat, lon)).unwrap_or_else(|| geoid.height(lat, lon));
                 heights.push(height as f32);
+                if level == 1 && moving_air {
+                    water.push(tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);
+                }
             }
         }
     }
-    let fetch = crate::fetch::build(tiles, wind, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j));
+    // These are the same coarse positions, tile lookups and conversions `wet`
+    // would repeat. Keep no cache across anchors, winds or terrain updates.
+    let fetch = crate::fetch::build_with_water(
+        tiles,
+        wind,
+        |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j),
+        |i, j| water[j * HEIGHTFIELD_SIZE + i],
+    );
     Heightfield {
         fetch,
         marine: Vec::new(),

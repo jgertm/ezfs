@@ -31,13 +31,14 @@ rust_test(
 # Makes the tiles from the Blue Marble: run by //assets/land.
 rust_binary(
     name = "convert",
-    srcs = ["src/main.rs", "src/beaches.rs"],
+    srcs = ["src/main.rs", "src/beaches.rs", "src/habitats.rs"],
     aliases = {"//terrain:format": "terrain"},
     edition = "2024",
     rustc_flags = ["-Copt-level=3"],
     visibility = ["//visibility:public"],
     deps = [
         ":land",
+        "//habitat",
         "//laps",
         "//mapfile",
         "//mapfile:areas",

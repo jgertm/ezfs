@@ -1,3 +1,5 @@
+load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
+load(":habitat.bzl", "habitat_clumps")
 load(":vegetation.bzl", "vegetation", "regional_vegetation")
 load(":cemeteries.bzl", "cemetery")
 
@@ -172,10 +174,13 @@ py_test(
     data = SF_TREE_BANDS + [":sf_tree_entries", ":sf_tree_coverage"],
 )
 
+highway_billboards()
+habitat_clumps(name = "ground_vegetation")
+
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = [":regional_trees"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
+    landmarks = BILLBOARDS + [":regional_trees", ":ground_vegetation"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
@@ -1426,16 +1431,17 @@ osm_extract(name = "colma_cemeteries_map")
 osm_extract(name = "mountain_view_cemetery_map")
 
 cemetery(name = "colma_cemeteries", title = "Colma cemetery district", map = ":colma_cemeteries_map", tags = ["cpu:8"])
-cemetery(name = "mountain_view_cemetery", title = "Mountain View Cemetery and adjoining grounds", map = ":mountain_view_cemetery_map", tags = ["cpu:8"])
+cemetery(name = "mountain_view_cemetery", title = "Mountain View Cemetery and adjoining grounds", map = ":mountain_view_cemetery_map", millionaires_row = True, tags = ["cpu:8"])
 
 filegroup(name = "cemetery_entries", srcs = [":colma_cemeteries", ":mountain_view_cemetery"], output_group = "entry")
+filegroup(name = "cemetery_ownership", srcs = [":colma_cemeteries", ":mountain_view_cemetery"], output_group = "ownership")
 filegroup(name = "cemetery_coverage", srcs = [":colma_cemeteries", ":mountain_view_cemetery"], output_group = "coverage")
 rust_test(
     name = "cemeteries_test",
     size = "small",
     srcs = ["cemeteries_test.rs"],
     edition = "2024",
-    data = [":cemetery_entries", ":cemetery_coverage", ":colma_cemeteries", ":mountain_view_cemetery", ":colma_cemeteries_map", ":mountain_view_cemetery_map"],
+    data = [":cemetery_entries", ":cemetery_coverage", ":cemetery_ownership", ":colma_cemeteries", ":mountain_view_cemetery", ":colma_cemeteries_map", ":mountain_view_cemetery_map"],
     deps = ["//landmark/format", "//landmark/records", "//geodesy", "@crates//:glam", "@crates//:serde_json"],
 )
 

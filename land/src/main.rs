@@ -16,6 +16,7 @@
 //! value in both its tiles.
 
 mod beaches;
+mod habitats;
 
 use std::collections::HashMap;
 use std::fs;
@@ -80,6 +81,9 @@ enum Command {
         /// Mapped sandy beach outlines; only their neighbourhood is refined
         #[arg(long)]
         beaches: Option<PathBuf>,
+        /// Baked polygon coverage for scrub, grass and wetland reflectance
+        #[arg(long)]
+        habitat: Option<PathBuf>,
         /// What was made, JSON
         #[arg(long)]
         report: PathBuf,
@@ -523,9 +527,10 @@ fn background(plane: &[[f64; 3]], id: TileId, lat: f64, lon: f64) -> [f64; 3] {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf], beaches_path: Option<&Path>, background_level: u8) -> Result<(), String> {
+fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, page_levels: &[u8], mask_levels: Vec<u8>, terrain_dirs: &[PathBuf], report: &Path, dirs: &[PathBuf], beaches_path: Option<&Path>, habitat_path: Option<&Path>, background_level: u8) -> Result<(), String> {
     let beaches = beaches_path.map(beaches::read).transpose()?.unwrap_or_default();
-    laps::lap("beaches");
+    let habitat = habitat_path.map(habitat::Cover::read).transpose()?.unwrap_or_default();
+    laps::lap("mapped cover");
     let window = Window::read(window)?;
     let read = |p: &Path| fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display())).and_then(|t| colour::read_csv(&t));
     let matrix = colour::band_matrix(&read(cmf)?, &read(d65)?);
@@ -558,17 +563,19 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     let background_level = if background_level == 0 { leaf_level } else { background_level };
     let ids: Vec<TileId> = (root_level..=leaf_level)
         .flat_map(|level| roots.iter().flat_map(move |(root, _)| root.descendants(level)))
-        .filter(|id| id.level <= background_level || beaches.reaches(*id))
+        .filter(|id| id.level <= background_level || beaches.reaches(*id) || habitats::reaches(&habitat, *id))
         .filter(|id| box_sum(&window, &all_land, id.west(), id.south(), id.west() + id.size(), id.south() + id.size())[3] > 0.0)
         .collect();
     drop(all_land);
     laps::lap("which tiles");
 
     let covers = laps::parallel::map(&ids, |_, id| beaches.tile_cover(*id));
-    laps::lap("sand coverage");
+    let habitats = laps::parallel::map(&ids, |_, id| habitats::tile_cover(&habitat, *id));
+    laps::lap("cover samples");
     let mut bytes = vec![vec![0u8; MONTHS * MONTH_BYTES]; ids.len()];
     let mut shadings = Vec::new();
     for m in 0..MONTHS {
+        let habitat_palette = habitats::reflectance(m);
         let shading = Shading::fit(&window, &land, &slope, m, &table);
         let sums = Sums::new(&window, &land, m, Some((&shading, &slope)), &matrix, &table);
         shadings.push(shading.c.map(|c| if c.is_finite() { serde_json::json!(c) } else { serde_json::Value::Null }));
@@ -590,6 +597,8 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
                         let parent = id.ancestor(background_level);
                         background(&coarse[&parent], parent, lat, lon)
                     };
+                    let base = habitats[n].get(j * SIDE + i)
+                        .map_or(base, |mix| habitats::blend(base, mix, &habitat_palette));
                     let sand = covers[n][j * SIDE + i];
                     // Dry quartz-rich coastal sand: a material reflectance,
                     // not an sRGB display colour. Water keeps its own draw.
@@ -622,6 +631,7 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     let summary = serde_json::json!({
         "tiles": ids.len(),
         "beaches": beaches.count(),
+        "habitat_tiles": habitats.iter().filter(|tile| tile.iter().any(|mix| mix.iter().any(|&weight| weight > 0.))).count(),
         "bytes": sizes,
         "matrix": matrix,
         "shading_c": shadings,
@@ -635,8 +645,8 @@ fn main() {
     let args = Args::parse();
     let result = match args.command {
         Command::Crop { extent, window, out, images } => crop(&extent, &window, &out, &images),
-        Command::Tiles { window, cmf, d65, root_level, leaf_level, background_level, page_levels, mask_levels, terrain, beaches, report, dirs } => {
-            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs, beaches.as_deref(), background_level)
+        Command::Tiles { window, cmf, d65, root_level, leaf_level, background_level, page_levels, mask_levels, terrain, beaches, habitat, report, dirs } => {
+            tiles(&window, &cmf, &d65, root_level, leaf_level, &page_levels, mask_levels, &terrain, &report, &dirs, beaches.as_deref(), habitat.as_deref(), background_level)
         }
         Command::Index { layout, out, dirs } => fs::read_to_string(&layout)
             .map_err(|e| format!("{}: {e}", layout.display()))

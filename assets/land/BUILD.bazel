@@ -49,11 +49,12 @@ land_set(
 # 10 (0.18 degrees a tile, 33 points a side: 490 m apart north to south,
 # about the Blue Marble's 15 arc-seconds), from its 500 m tile A1. The
 # terrain's Bay Area at level 10, and the world's at level 7 beyond it,
-# say where the land is. Mapped sand neighbourhoods alone continue
+# say where the land is. Mapped sand and habitat neighbourhoods continue
 # down to level 13, with another index page at level 10.
 land_set(
     name = "bay_area",
     beaches = "@openstreetmap//:norcal",
+    habitat = "//assets/vegetation:habitat_cover.bin",
     background_level = 10,
     extent = [
         "-180",

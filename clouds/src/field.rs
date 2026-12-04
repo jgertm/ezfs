@@ -113,7 +113,7 @@ pub fn scales(kind: Kind) -> Scales {
         Kind::Cumulus => Scales { texel: 40.0, billow: 12.0, detail: 3.0, map_cell: 8000.0, billows: 0.3, erosion: 0.45 },
         Kind::Stratocumulus => Scales { texel: 40.0, billow: 20.0, detail: 4.0, map_cell: 10_000.0, billows: 0.5, erosion: 0.4 },
         Kind::Stratus => Scales { texel: 80.0, billow: 40.0, detail: 6.0, map_cell: 20_000.0, billows: 0.3, erosion: 0.15 },
-        Kind::Cirrus => Scales { texel: 150.0, billow: 60.0, detail: 12.0, map_cell: 30_000.0, billows: 0.5, erosion: 0.5 },
+        Kind::Cirrus => Scales { texel: 100.0, billow: 60.0, detail: 12.0, map_cell: 30_000.0, billows: 0.5, erosion: 0.0 },
     }
 }
 
@@ -331,6 +331,8 @@ pub struct Setup {
     pub stats: ShapeStats,
     /// The wind that carries the clouds, ECEF axes, m/s.
     pub wind: DVec3,
+    /// Horizontal direction of cirrus strands at the camera, ECEF.
+    pub cirrus_along: DVec3,
 }
 
 /// The fractional part of `x / period`, times `period`: from 0 up to
@@ -387,7 +389,9 @@ impl Setup {
     /// with the sun `sun_elevation` radians above the horizon.
     pub fn new(clouds: &Clouds, wind: DVec3, utc: f64, camera: DVec3, sun_elevation: f64) -> Setup {
         let g = geodesy::from_ecef(camera);
-        let wind_ecef = geodesy::ned_frame(g.lat, g.lon) * wind;
+        let frame = geodesy::ned_frame(g.lat, g.lon);
+        let wind_ecef = frame * wind;
+        let cirrus_along = frame * DVec3::new(wind.x, wind.y, 0.0).try_normalize().unwrap_or(DVec3::Y);
         let mut layers = [None; MAX_LAYERS];
         for (slot, layer) in clouds.layers().enumerate().take(MAX_LAYERS) {
             let scales = scales(layer.kind);
@@ -416,12 +420,13 @@ impl Setup {
         });
         Setup {
             camera,
-            up: geodesy::ned_frame(g.lat, g.lon) * DVec3::NEG_Z,
+            up: frame * DVec3::NEG_Z,
             layers,
             marine,
             grid: WeatherGrid::about(camera),
             stats: stats(),
             wind: wind_ecef,
+            cirrus_along,
         }
     }
 }
@@ -700,6 +705,46 @@ pub fn detail_at(stats: &ShapeStats, shape: &[ShapeEpoch; 2], texel: f64, offset
     blend_about([shape[0].weight, shape[1].weight], values, stats.detail_mean as f64)
 }
 
+/// Seed clusters and finer strands share the same advected texture.
+fn cirrus_shape(setup: &Setup, l: &LayerSetup, below: DVec3, y: f64, cover: f64) -> (f64, f64) {
+    let turn = l.shape[0].carry.turn(below);
+    let along = setup.cirrus_along + turn.cross(setup.cirrus_along);
+    let across = setup.up_at(below).cross(along);
+    let fall = 1.0 - y;
+    // Height-dependent wind shear draws small ice clusters into long
+    // tails. Little sideways drift keeps the blue gaps between tails.
+    let trailing = below - fall * fall * (5800.0 * along + 240.0 * across);
+    let tap = (650.0 / l.scales.texel) * along;
+    let trailing_turn = l.shape[0].carry.turn(trailing);
+    let tables = tables::installed();
+    let red = |at: DVec3| tables::sample_red(&tables.low, LOW, at.to_array());
+    let coords = l.shape.map(|e| {
+        let drifted = trailing - trailing_turn.cross(e.carry.carry);
+        DVec3::from_array(e.column) + drifted / l.scales.texel
+    });
+    let weights = l.shape.map(|e| e.weight);
+    let mean = setup.stats.red_mean as f64;
+    let column = blend_about(weights, coords.map(|c| 0.5 * (red(c - tap) + red(c + tap))), mean);
+    let s = strength(&setup.stats, mean + 1.42 * (column - mean), cover);
+    let minimum_cut = 0.08 + 0.14 * fall;
+    if s <= minimum_cut {
+        return (0.0, s);
+    }
+    let profile = smoothstep(0.04, 0.64, y) * (1.0 - smoothstep(0.68, 0.98, y));
+    // Once even the widest gap is filled, these reads cannot change the core.
+    if s >= minimum_cut + 0.42 + 0.52 {
+        return (profile, s);
+    }
+    // Peel finer fallstreaks off the body. A late crosswind turn bends
+    // the ribs around the stronger heads that persist into the tail.
+    let curl = smoothstep(0.45, 1.11, s);
+    let rib_offset = (fall * fall / l.scales.texel) * (180.0 * along - 5900.0 * fall * fall * curl * across);
+    let ribs = blend_about(weights, coords.map(|c| red(3.0 * c + rib_offset)), mean);
+    let cut = minimum_cut + 0.42 * (1.0 - smoothstep(0.49, 0.83, ribs));
+    let filament = smoothstep(cut, cut + 0.52, s);
+    (filament * profile, s)
+}
+
 /// The extinction coefficient of one layer at `offset` from the camera
 /// (ECEF axes, m), `height` m above mean sea level, per m.
 pub fn layer_extinction(setup: &Setup, l: &LayerSetup, offset: DVec3, height: f64) -> f64 {
@@ -712,12 +757,17 @@ pub fn layer_extinction(setup: &Setup, l: &LayerSetup, offset: DVec3, height: f6
     if cover <= 0.0 {
         return 0.0;
     }
+    let below = offset - setup.up_at(offset) * (height - layer.base);
+    if layer.kind == Kind::Cirrus && cover < 1.0 {
+        return cirrus_shape(setup, l, below, y, cover).0
+            * optics::extinction(layer.kind, height - layer.base);
+    }
     // The column through the place, at the layer's base below it; none
     // for a sheet that covers the sky.
     let column = if layer.kind != Kind::Cumulus && cover >= 1.0 {
         0.0
     } else {
-        column_at(&setup.stats, &l.shape, l.scales.texel, offset - setup.up_at(offset) * (height - layer.base))
+        column_at(&setup.stats, &l.shape, l.scales.texel, below)
     };
     let billow = billow_at(&setup.stats, &l.shape, l.scales.billow, offset);
     let d = match layer.kind {
@@ -931,6 +981,34 @@ mod tests {
         let spread = (tops.iter().map(|t| (t - mean).powi(2)).sum::<f64>() / tops.len() as f64).sqrt();
         assert!(spread > 0.15 * depth, "the towers' tops spread by {spread} m about {mean} m");
         assert!(tops.iter().any(|t| *t > 0.8 * depth), "no tower near the layer's top");
+    }
+
+    #[test]
+    fn scattered_cirrus_is_longer_along_the_wind() {
+        install_for_tests();
+        let layer = Layer { kind: Kind::Cirrus, oktas: 4, base: 7600.0, top: 9400.0 };
+        let clouds = Clouds { layers: [Some(layer), None, None, None], marine: None };
+        let setup = Setup::new(&clouds, DVec3::new(4.0, 3.0, 0.0), 1.8e9 + 321.0, camera(), 0.5);
+        let l = setup.layers[0].unwrap();
+        let along = setup.cirrus_along;
+        let across = setup.up.cross(along);
+        let (mut lengthwise, mut crosswise, mut covered, mut visible) = (0.0, 0.0, 0, 0);
+        // Compare equal separations in the two directions at mid-layer,
+        // over many streaks at an otherwise fixed scattered coverage.
+        let shape_at = |p| cirrus_shape(&setup, &l, p, 0.6, 0.5);
+        for j in 0..60 {
+            for i in 0..60 {
+                let p = setup.up * layer.base + along * (371.0 * i as f64) + across * (307.0 * j as f64);
+                let (density, s) = shape_at(p);
+                covered += usize::from(s > 0.0);
+                visible += usize::from(density > 0.05);
+                lengthwise += (s - shape_at(p + 750.0 * along).1).powi(2);
+                crosswise += (s - shape_at(p + 750.0 * across).1).powi(2);
+            }
+        }
+        assert!((1440..2160).contains(&covered), "{covered} of 3600 points in cloud");
+        assert!(lengthwise < 0.7 * crosswise, "variation along {lengthwise}, across {crosswise}");
+        assert!((covered / 3..4 * covered / 5).contains(&visible), "{visible} visible strands among {covered} points under the envelope");
     }
 
     /// Two viewers at different places see the same cloud at the same

@@ -10,11 +10,13 @@ use sim::loading::Loads;
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, step};
 
 use crate::airport::Site;
+use crate::observer::Observer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Camera {
     Chase,
     Cockpit,
+    Observer,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -33,6 +35,8 @@ pub struct Flight {
     pub paused: bool,
     /// Heading the chase camera looks along; trails the aircraft's.
     pub chase_heading: f64,
+    #[serde(default)]
+    pub observer: Option<Observer>,
     /// Frame time not yet consumed by fixed simulation steps, s.
     pub leftover: f64,
     /// How far the wheels have rolled along the ground, m.
@@ -123,6 +127,7 @@ impl Flight {
             throttle_gesture: Default::default(),
             paused: false,
             chase_heading: site.heading,
+            observer: None,
             leftover: 0.0,
             rolled: 0.0,
             utc: 0.0,
@@ -204,9 +209,11 @@ pub fn apply(
             ..Flight::in_air(ac, earth, site)
         },
         Command::ToggleCamera => Flight {
+            observer: None,
             camera: match flight.camera {
                 Camera::Chase => Camera::Cockpit,
-                Camera::Cockpit => Camera::Chase,
+                Camera::Cockpit => Camera::Observer,
+                Camera::Observer => Camera::Chase,
             },
             ..*flight
         },
@@ -267,9 +274,21 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
     if flight.paused {
         return Flight { actions: crate::actions::State { open: false, ..flight.actions }, captured: crate::actions::CAPTURE, throttle_gesture: Default::default(), ..*flight };
     }
-    if flight.carried {
-        return carry(ac, earth, flight, dt);
+    let mut next = if flight.carried {
+        let mut next = carry(ac, earth, flight, dt);
+        next.look.advance(next.camera, inputs.pad, dt);
+        next
+    } else {
+        fly(ac, earth, flight, inputs, dt)
+    };
+    if next.camera == Camera::Observer {
+        let shot = flight.observer.unwrap_or_else(|| Observer::start(ac, earth, flight));
+        next.observer = Some(shot.advance(ac, earth, &next, dt));
     }
+    next
+}
+
+fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     let mut next = *flight;
     let filtered = crate::actions::input(ac, &mut next, inputs);
     let inputs = &Inputs::new(inputs.keys, &filtered);

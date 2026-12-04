@@ -40,6 +40,7 @@ pub struct Uniform {
     pub aircraft: [f32; 4],
     pub earth: [f32; 4],
     pub spin: [f32; 4],
+    pub cirrus_along: [f32; 4],
     pub grid_origin: [f32; 4],
     pub grid_east: [f32; 4],
     pub grid_north: [f32; 4],
@@ -127,6 +128,7 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
         aircraft: [aircraft, 0.5, 0.0, 0.5],
         earth: [0.0, 0.0, 1.0, 0.0],
         spin: [0.0; 4],
+        cirrus_along: [0.0; 4],
         grid_origin: [0.0, 0.0, 0.0, WEATHER_SPACING as f32],
         grid_east: [1.0, 0.0, 0.0, WEATHER_SIZE as f32],
         grid_north: [0.0, 1.0, 0.0, 0.0],
@@ -155,6 +157,7 @@ pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Optio
     let carry = clouds::field::Carry::at(glam::DVec3::ZERO, setup.camera);
     u.earth = [carry.up.x as f32, carry.up.y as f32, carry.up.z as f32, (1.0 / carry.radius) as f32];
     u.spin = v(carry.spin);
+    u.cirrus_along = v(setup.cirrus_along);
     for k in 0..33 {
         u.quantiles[k / 4][k % 4] = setup.stats.quantiles[k];
     }

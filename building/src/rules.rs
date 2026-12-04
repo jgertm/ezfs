@@ -223,7 +223,16 @@ pub fn part_window_lumens(p: &crate::tile::Part) -> f64 {
     if !p.walls {
         return 0.0;
     }
-    window_lumens(p.kind, p.wall, perimeter(p.rings.iter().map(|r| r.iter().map(|q| [q[0] as f64, q[1] as f64]).collect())), p.height as f64)
+    let outer = perimeter(p.rings.iter().map(|r| r.iter().map(|q| [q[0] as f64, q[1] as f64]).collect()));
+    let height = p.height as f64;
+    let area = if let Some(detail) = crate::commercial::Profile::of(p).and_then(|profile| profile.roof(p)).filter(|detail| !detail.parapet) {
+        let inner = perimeter([detail.inset.iter().map(|q| [q[0] as f64, q[1] as f64]).collect()]);
+        let shoulder = detail.shoulder as f64;
+        outer * shoulder + inner * (height - shoulder)
+    } else {
+        outer * height
+    };
+    window_lumens(p.kind, p.wall, area, 1.0)
 }
 
 #[cfg(test)]

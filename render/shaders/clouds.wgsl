@@ -76,6 +76,8 @@ struct Clouds {
     // that distance (`field::Carry`).
     earth: vec4f,
     spin: vec4f,
+    // The horizontal wind direction used by cirrus (east in calm air).
+    cirrus_along: vec4f,
     // The weather map's grid (`field::WeatherGrid`): its origin from the
     // camera, and its axes; w of the first, the size of a texel, m; of
     // the second, texels along a side.
@@ -477,6 +479,46 @@ fn cloud_detail_at(l: CloudLayer, p: vec3f, lod: f32) -> f32 {
     return cloud_blend_about(l, vec2f(a, b), clouds.aircraft.w);
 }
 
+// Density and conservative proximity of an ice filament
+// (`field::cirrus_shape`). Two texture reads per epoch locate the seed
+// clusters, with a finer read along their partially filled edges.
+fn cloud_cirrus_shape(l: CloudLayer, below: vec3f, y: f32, cover: f32) -> vec3f {
+    let turn = cloud_bend(below);
+    let along = clouds.cirrus_along.xyz + cross(turn, clouds.cirrus_along.xyz);
+    let across = cross(cloud_up_at(below), along);
+    let fall = 1.0 - y;
+    let trailing = below - fall * fall * (5800.0 * along + 240.0 * across);
+    let t = cloud_bend(trailing);
+    let c0 = l.column0.xyz + cloud_drifted(trailing, t, l.carry0.xyz) / l.scales.x;
+    let c1 = l.column1.xyz + cloud_drifted(trailing, t, l.carry1.xyz) / l.scales.x;
+    let tap = (650.0 / l.scales.x) * along;
+    let mean = clouds.aircraft.z;
+    let columns = 0.5 * vec2f(
+        cloud_low_at(c0 - tap, 0.0).r + cloud_low_at(c0 + tap, 0.0).r,
+        cloud_low_at(c1 - tap, 0.0).r + cloud_low_at(c1 + tap, 0.0).r,
+    );
+    let column = cloud_blend_about(l, columns, mean);
+    let s = cloud_strength(mean + 1.42 * (column - mean), cover);
+    let near = max(s, -1.0);
+    let minimum_cut = 0.08 + 0.14 * fall;
+    if s <= minimum_cut {
+        return vec3f(0.0, y, near);
+    }
+    let profile = smoothstep(0.04, 0.64, y) * (1.0 - smoothstep(0.68, 0.98, y));
+    if s >= minimum_cut + 0.42 + 0.52 {
+        return vec3f(profile, y, near);
+    }
+    let curl = smoothstep(0.45, 1.11, s);
+    let rib_offset = (fall * fall / l.scales.x) * (180.0 * along - 5900.0 * fall * fall * curl * across);
+    let ribs = cloud_blend_about(l, vec2f(
+        cloud_low_at(3.0 * c0 + rib_offset, 0.0).r,
+        cloud_low_at(3.0 * c1 + rib_offset, 0.0).r,
+    ), mean);
+    let cut = minimum_cut + 0.42 * (1.0 - smoothstep(0.49, 0.83, ribs));
+    let filament = smoothstep(cut, cut + 0.52, s);
+    return vec3f(filament * profile, y, near);
+}
+
 // How much of a layer's full extinction there is where its column has
 // `column` of the shapes' red: `cloud_cumulus` or `cloud_sheet`.
 fn cloud_layer_density(l: CloudLayer, column: f32, billow: f32, y: f32, cover: f32, soft: vec2f) -> f32 {
@@ -512,6 +554,9 @@ fn cloud_layer_near(i: u32, p: vec3f, z: f32, cover: f32, footprint: f32, read: 
         return vec3f(0.0, y, -1.0);
     }
     let below = p - cloud_up_at(p) * (z - l.heights.x);
+    if l.heights.w == KIND_CIRRUS && cover < 1.0 {
+        return cloud_cirrus_shape(l, below, y, cover);
+    }
     // None for a sheet that covers the sky (`field::sheet`).
     let full_sheet = l.heights.w != KIND_CUMULUS && cover >= 1.0;
     var column = 0.0;

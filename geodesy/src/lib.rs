@@ -98,9 +98,15 @@ impl Ellipsoid {
         // Fixed-point iteration on the latitude; each round shrinks the
         // error by a factor of about e^2, so a few are enough for
         // sub-millimetre accuracy anywhere near the surface.
-        let lat = (0..6).fold(p.z.atan2(r * (1.0 - e2)), |lat, _| {
-            (p.z + e2 * self.normal_radius(lat) * lat.sin()).atan2(r)
-        });
+        let mut lat = p.z.atan2(r * (1.0 - e2));
+        for _ in 0..6 {
+            let next = (p.z + e2 * self.normal_radius(lat) * lat.sin()).atan2(r);
+            // Once the iterate is bit-identical, every remaining round
+            // repeats it. Keep the six-round limit and exact result,
+            // including signed zero, without solving a fixed point again.
+            if next.to_bits() == lat.to_bits() { break; }
+            lat = next;
+        }
         let (sin_lat, cos_lat) = lat.sin_cos();
         let n = self.normal_radius(lat);
         Geodetic {
@@ -180,6 +186,58 @@ impl Local {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The original fixed six rounds, retained as an exact compatibility oracle.
+    fn fixed_six(ellipsoid: &Ellipsoid, p: DVec3) -> Geodetic {
+        let e2 = ellipsoid.e2();
+        let r = p.x.hypot(p.y);
+        // Fixed-point iteration on the latitude; each round shrinks the
+        // error by a factor of about e^2, so a few are enough for
+        // sub-millimetre accuracy anywhere near the surface.
+        let lat = (0..6).fold(p.z.atan2(r * (1.0 - e2)), |lat, _| {
+            (p.z + e2 * ellipsoid.normal_radius(lat) * lat.sin()).atan2(r)
+        });
+        let (sin_lat, cos_lat) = lat.sin_cos();
+        let n = ellipsoid.normal_radius(lat);
+        Geodetic {
+            lat,
+            lon: p.y.atan2(p.x),
+            // Either form works away from the pole or the equator; use
+            // whichever is well conditioned.
+            height: if cos_lat.abs() > sin_lat.abs() {
+                r / cos_lat - n
+            } else {
+                p.z / sin_lat - n * (1.0 - e2)
+            },
+        }
+    }
+
+    #[test]
+    fn converged_coordinates_match_all_six_rounds_bit_for_bit() {
+        for lat in (-90..=90).step_by(5) {
+            for lon in (-180..=180).step_by(5) {
+                for height in [-1_000_000.0, -100.0, 0.0, 100.0, 20_000.0, 1_000_000.0, 100_000_000.0] {
+                    let p = to_ecef(Geodetic::from_degrees(lat as f64, lon as f64, height));
+                    let expected = fixed_six(&WGS84, p);
+                    let got = from_ecef(p);
+                    assert_eq!([got.lat, got.lon, got.height].map(f64::to_bits),
+                               [expected.lat, expected.lon, expected.height].map(f64::to_bits),
+                               "{lat},{lon},{height}");
+                }
+            }
+        }
+        for x in [-0.0, 0.0, 1.0] {
+            for y in [-0.0, 0.0, 1.0] {
+                for z in [-0.0, 0.0, 1.0] {
+                    let p = DVec3::new(x, y, z);
+                    let expected = fixed_six(&WGS84, p);
+                    let got = from_ecef(p);
+                    assert_eq!([got.lat, got.lon, got.height].map(f64::to_bits),
+                               [expected.lat, expected.lon, expected.height].map(f64::to_bits));
+                }
+            }
+        }
+    }
 
     #[test]
     fn geodetic_coordinates_round_trip() {

@@ -67,6 +67,7 @@ pub fn readouts(flight: &Flight, t: &Telemetry, load_factor: f64, loading: bool)
         ("camera", match flight.camera {
             Camera::Chase => "chase",
             Camera::Cockpit => "cockpit",
+            Camera::Observer => "observer",
         }.into()),
         ("warning", warning.into()),
     ]

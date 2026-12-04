@@ -30,11 +30,9 @@
 //   or both are behind clouds that hid everything: whatever the camera
 //   has come to see past the edge of something nearer, or that has
 //   moved in front, is not ghosted from what was there.
-// - Clamping: how much cloud is taken is held within a margin of what
-//   this frame's nine rays around found, and its light with it, so
-//   that clouds that have changed, or moved otherwise than the camera
-//   thought, do not leave a trail. Not while the camera is still, when
-//   it is each pixel's own rays.
+// - Refresh: by a moving foreground edge, history must agree with the
+//   opacity of current depth-compatible rays. With large motion relative
+//   to cloud distance, prefer those rays to a reprojected point.
 // - Where nothing of the frame before can be taken, this frame's rays
 //   around are spread over the pixel, each weighted as a bilinear filter
 //   would and by how near the distance its ray stopped at is to the
@@ -50,21 +48,18 @@ const RESOLVE_DEPTH_SHARPNESS = 6.0;
 // How far a texel of the frame before may be from the pixel's own
 // distance, log2 of m, and still be the same thing behind the clouds.
 const RESOLVE_SAME = 0.05;
-// How many of the nine rays around must have gone as far as the pixel's
-// scene for the farther ones not to be asked (`fs`).
-const RESOLVE_MATCHED = 1.0;
+// Reject a ray that marched to a substantially different surface before
+// normalizing the spatial weights. Even a tiny weight can otherwise become
+// the whole result when the other candidates are also on the wrong surface.
+const RESOLVE_DEPTH_LIMIT = 1.0;
+const RESOLVE_MIN_SUPPORT = 1e-6;
+// Foreground within 64 m (log2), such as the aircraft in chase view.
+const RESOLVE_FOREGROUND = 6.0;
 // The least share of what is kept a pixel's own ray is, on its turn:
 // a pixel's rays are averaged, the n-th weighing 1/n, up to the last
 // seven or so (`Kept::rays`).
 const RESOLVE_LEAST = 0.15;
-// How far what is kept may be outside the extent of this frame's rays
-// around while the camera moves, in transmittance. What leaves a trail
-// is cloud kept where there is none now, which the transmittance
-// catches; the light is not held to the rays around: they are a handful
-// CLOUD_BLOCK pixels apart, and held to them a pixel's light would be theirs, the
-// same for each of a block's pixels, and every cloud would turn to
-// blocks and blink as the camera moves.
-const RESOLVE_COVER_MARGIN = 0.3;
+const RESOLVE_COVER_MARGIN = 0.12;
 // How much of what is kept this frame's rays around take the place of,
 // for each pixel it moved beyond the first, and at most (`fs`).
 const RESOLVE_FAST = 0.05;
@@ -73,7 +68,8 @@ const RESOLVE_FASTEST = 0.3;
 // A texel of the march or of the clouds kept: the light they add,
 // exposed, and their transmittance; log2 of the clouds' distance, and
 // of the scene's; and how many of the pixel's own rays it is the mean
-// of, none where it is this frame's rays around spread over it.
+// of, zero where it is this frame's rays around spread over it, and
+// negative where no current ray matched its surface.
 struct Kept {
     light: vec4f,
     depth: vec2f,
@@ -131,8 +127,27 @@ fn same_behind(h: Kept, own: f32) -> bool {
     let both_far = h.depth.y >= FARTHEST_LOG2 - 0.5 && own >= FARTHEST_LOG2 - 0.5;
     // Behind cloud that hid everything, then, before either scene, the
     // scene is not seen at all, and the clouds are the same.
-    let hidden = h.light.a <= 0.05 && min(h.depth.y, own) > h.depth.x;
-    return abs(h.depth.y - own) <= RESOLVE_SAME || both_far || hidden;
+    // The cloud depth is the mean scattering distance, not the end of
+    // the march. Keep this shortcut away from nearby, clipped rays.
+    let hidden = h.light.a <= 0.05 && min(h.depth.y, own) > max(RESOLVE_FOREGROUND, h.depth.x + 1.0);
+    return h.rays >= 0.0 && (abs(h.depth.y - own) <= RESOLVE_SAME || both_far || hidden);
+}
+
+fn depth_weight(gap: f32) -> f32 {
+    return select(0.0, exp2(-RESOLVE_DEPTH_SHARPNESS * gap), gap <= RESOLVE_DEPTH_LIMIT);
+}
+
+// A reprojected point approximates the integral along the ray. Inside
+// cloud the eye traverses an appreciable share of that integral each frame.
+fn volume_refresh(motion: f32, depth: f32) -> f32 {
+    return smoothstep(0.01, 0.06, motion * exp2(-depth));
+}
+
+fn blended_depth(old: Kept, fresh: Kept, share: f32) -> f32 {
+    // Clear air has no reprojectable position. Keep the distance of the
+    // sample that contributed more cloud to the blend.
+    let take_new = share >= 1.0 || share * (1.0 - fresh.light.a) > (1.0 - share) * (1.0 - old.light.a);
+    return select(old.depth.x, fresh.depth.x, take_new);
 }
 
 // The ray through pixel `p` of a picture `size` pixels across.
@@ -155,7 +170,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     // complete, and what is behind a pixel can change then.
     if clouds.count.w == 2u {
         let was = textureLoad(history, pixel, 0);
-        if abs(kept(was).depth.y - own) <= RESOLVE_SAME {
+        let h = kept(was);
+        if h.rays >= 0.0 && abs(h.depth.y - own) <= RESOLVE_SAME {
             return was;
         }
     }
@@ -165,47 +181,47 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let mine = all(pixel == min(block * CLOUD_BLOCK + turn, full - 1));
     // This frame's rays around: their extent, and their spread over the
     // pixel.
-    var low = vec4f(1e9);
-    var high = vec4f(-1e9);
+    var low = 1.0;
+    var high = 0.0;
     var spread = vec4f(0.0);
     var spread_depth = 0.0;
     var total = 0.0;
     var depth_total = 0.0;
-    var matched = 0.0;
-    var nearest_cloud = FARTHEST_LOG2;
+    var foreground_edge = false;
     for (var k = 0; k < 9; k++) {
         let q = clamp(block + vec2i(k % 3 - 1, k / 3 - 1), vec2i(0), quarter - 1);
         let r = marched_ray(textureLoad(marched, q, 0));
-        low = min(low, r.light);
-        high = max(high, r.light);
+        let gap = abs(r.depth.y - own);
+        foreground_edge = foreground_edge || (min(r.depth.y, own) < RESOLVE_FOREGROUND && gap > RESOLVE_DEPTH_LIMIT);
         // Where its ray went through, and how near.
-        let d = vec2f(pixel - (q * CLOUD_BLOCK + turn)) / f32(CLOUD_BLOCK);
-        let w = max(1.0 - abs(d.x), 0.0) * max(1.0 - abs(d.y), 0.0) * exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own));
+        let d = vec2f(pixel - min(q * CLOUD_BLOCK + turn, full - 1)) / f32(CLOUD_BLOCK);
+        let w = max(1.0 - abs(d.x), 0.0) * max(1.0 - abs(d.y), 0.0) * depth_weight(gap);
         spread += w * r.light;
-        matched += select(0.0, 1.0, abs(r.depth.y - own) <= RESOLVE_SAME);
+        if w > 0.0 {
+            low = min(low, r.light.a);
+            high = max(high, r.light.a);
+        }
         // The clouds' distance as much as each ray found cloud: one that
         // found none says nothing of where the clouds are.
         let found = w * (1.0 - r.light.a);
         spread_depth += found * r.depth.x;
         depth_total += found;
         total += w;
-        if k == 4 {
-            nearest_cloud = r.depth.x;
-        }
     }
-    // Where none of the nine went as far as this pixel's scene, as
-    // where something near, a propeller, has just moved off it: the rays
-    // of the blocks two further out that did, weighed by how near.
-    if matched < RESOLVE_MATCHED {
+    // The bilinear footprint can be entirely clipped by a foreground
+    // object even when some of the nine rays reached the background.
+    // Search both rings with a kernel that reaches those samples.
+    if total <= RESOLVE_MIN_SUPPORT {
         for (var k = 0; k < 25; k++) {
             let o = vec2i(k % 5 - 2, k / 5 - 2);
-            if max(abs(o.x), abs(o.y)) < 2 {
-                continue;
-            }
             let q = clamp(block + o, vec2i(0), quarter - 1);
             let r = marched_ray(textureLoad(marched, q, 0));
-            let d = vec2f(pixel - (q * CLOUD_BLOCK + turn)) / f32(CLOUD_BLOCK);
-            let w = exp2(-RESOLVE_DEPTH_SHARPNESS * abs(r.depth.y - own)) / (1.0 + dot(d, d));
+            let d = vec2f(pixel - min(q * CLOUD_BLOCK + turn, full - 1)) / f32(CLOUD_BLOCK);
+            let w = depth_weight(abs(r.depth.y - own)) / (1.0 + dot(d, d));
+            if w > 0.0 {
+                low = min(low, r.light.a);
+                high = max(high, r.light.a);
+            }
             spread += w * r.light;
             let found = w * (1.0 - r.light.a);
             spread_depth += found * r.depth.x;
@@ -213,14 +229,19 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             total += w;
         }
     }
-    var fresh = Kept(vec4f(0.0, 0.0, 0.0, 1.0), vec2f(nearest_cloud, own), 0.0);
-    if total > 1e-6 {
+    var fresh = Kept(vec4f(0.0, 0.0, 0.0, 1.0), vec2f(FARTHEST_LOG2, own), -1.0);
+    if total > RESOLVE_MIN_SUPPORT {
         fresh = Kept(spread / total, vec2f(select(FARTHEST_LOG2, spread_depth / depth_total, depth_total > 1e-4), own), 0.0);
     }
     if mine {
         fresh = marched_ray(textureLoad(marched, block, 0));
     }
     if clouds.count.w == 0u || tuned(TUNED_NO_CLOUD_HISTORY) {
+        return pack(fresh);
+    }
+    let travel = length(clouds.moved.xyz);
+    let fresh_volume = volume_refresh(travel, fresh.depth.x);
+    if fresh_volume >= 1.0 {
         return pack(fresh);
     }
     // Where the frame before saw what this pixel sees: at the clouds'
@@ -232,7 +253,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let size = vec2f(full);
     let dir = ray(vec2f(pixel) + 0.5, size);
     var distance = fresh.depth.x;
-    if !mine {
+    if !mine && fresh_volume == 0.0 {
         for (var k = 0; k < 2; k++) {
             let at_before = reprojected(dir, distance, own, size);
             if at_before.z <= 0.0 {
@@ -261,6 +282,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let wy = catmull_rom(t.y);
     var light = vec4f(0.0);
     var depth = 0.0;
+    var history_support = 0.0;
     var weight = 0.0;
     var near_weight = 0.0;
     var rays = 0.0;
@@ -274,7 +296,6 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
         let same = same_behind(h, own);
         let w = select(0.0, spline, same);
         light += w * h.light;
-        depth += w * h.depth.x;
         weight += w;
         // How much of the four nearest, as a bilinear filter weighs them,
         // was of the same thing.
@@ -282,6 +303,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
             let bilinear = select(1.0 - t.x, t.x, o.x == 1) * select(1.0 - t.y, t.y, o.y == 1);
             near_weight += bilinear;
             rays += bilinear * h.rays;
+            let found = bilinear * (1.0 - h.light.a);
+            depth += found * h.depth.x;
+            history_support += found;
             near_low = min(near_low, h.light);
             near_high = max(near_high, h.light);
         }
@@ -294,36 +318,30 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     light = clamp(light / weight, near_low, near_high);
     // The light was kept at the exposure of the frame before.
     light = vec4f(light.rgb * frame.exposure.x / max(clouds.previous_forward.w, 1e-30), light.a);
-    // Held within this frame's rays around, where the camera has moved
-    // by more than a twentieth of a pixel: still, the frames before are
-    // each pixel's own rays, finer than this frame's around, and are
-    // kept as they are.
-    if length(before + 0.5 - (vec2f(pixel) + 0.5)) > 1e9 {
-        let a = clamp(light.a, low.a - RESOLVE_COVER_MARGIN, high.a + RESOLVE_COVER_MARGIN);
-        // The light with it: as much less as there is less cloud.
-        let kept_cloud = max(1.0 - light.a, 1e-4);
-        light = vec4f(light.rgb * min((1.0 - a) / kept_cloud, 1.0), a);
+    let moving = length(before - vec2f(pixel));
+    let valid = fresh.rays >= 0.0;
+    if valid && foreground_edge && moving > 0.05 && (light.a < low - RESOLVE_COVER_MARGIN || light.a > high + RESOLVE_COVER_MARGIN) {
+        return pack(fresh);
     }
-    var kept_now = Kept(light, vec2f(depth / weight, own), rays / near_weight);
+    let history_depth = select(FARTHEST_LOG2, depth / history_support, history_support > 1e-4);
+    var kept_now = Kept(light, vec2f(history_depth, own), rays / near_weight);
     // Moving fast across the picture, what was kept is moved again every
     // frame until the pixel's own ray comes, and the seams between pixels
     // kept for different lengths of time are carried along and smeared:
     // this frame's rays around, spread over the pixel, take a share of
     // it for each pixel moved beyond the first.
-    let moving = length(before - vec2f(pixel));
     let fast = clamp((moving - 1.0) * RESOLVE_FAST, 0.0, RESOLVE_FASTEST);
-    if !mine && fast > 0.0 && total > 1e-6 {
-        kept_now = Kept(mix(kept_now.light, spread / total, fast), kept_now.depth, kept_now.rays * (1.0 - fast));
-    }
+    let volume = max(fresh_volume, volume_refresh(travel, history_depth));
     // On its turn, this frame's ray through it joins the mean of the
     // pixel's rays, each through a place in the pixel of its own: still,
     // the mean of all of them, the n-th weighing 1/n; moving, of the last
     // few, the newest never less than RESOLVE_LEAST.
     if mine {
-        let share = max(1.0 / (kept_now.rays + 1.0), RESOLVE_LEAST);
-        // Its distance is its own ray's: the clouds' distance is not
-        // averaged, a mean of one cloud's and none's being neither's.
-        kept_now = Kept(mix(kept_now.light, fresh.light, share), fresh.depth, min(kept_now.rays + 1.0, 255.0));
+        let share = max(max(1.0 / (kept_now.rays + 1.0), RESOLVE_LEAST), volume);
+        kept_now = Kept(mix(light, fresh.light, share), vec2f(blended_depth(kept_now, fresh, share), own), min(kept_now.rays + 1.0, 255.0));
+    } else if valid {
+        let share = max(fast, volume);
+        kept_now = Kept(mix(light, fresh.light, share), vec2f(blended_depth(kept_now, fresh, share), own), kept_now.rays * (1.0 - share));
     }
     return pack(kept_now);
 }

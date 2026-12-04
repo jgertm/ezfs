@@ -12,7 +12,7 @@
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
 //! | `speed` | true airspeed when airborne, m/s | 60 |
-//! | `camera` | `chase` or `cockpit` | `chase` |
+//! | `camera` | `chase`, `cockpit` or `observer` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
 //! | `bare` | present: no panels over the picture | absent |
 //! | `opt` | present: `index.html` loads the page's optimised build, `/app/opt/`, which `//server:opt` serves (README, Performance); nothing here | absent |
@@ -108,6 +108,8 @@ pub struct Start {
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
     pub still: bool,
+    /// Frame-by-frame building selection and residency diagnostics.
+    pub trace_buildings: bool,
     /// The flight moves only when the page is asked to step it, by this
     /// many seconds a step.
     pub stepped: Option<f64>,
@@ -205,6 +207,7 @@ impl Default for Start {
             paused: false,
             bare: false,
             still: false,
+            trace_buildings: false,
             stepped: None,
             carried: false,
             turn: 0.0,
@@ -364,13 +367,15 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.camera = match value {
                     "chase" => Camera::Chase,
                     "cockpit" => Camera::Cockpit,
-                    _ => return Err(format!("camera={value}: chase or cockpit")),
+                    "observer" => Camera::Observer,
+                    _ => return Err(format!("camera={value}: chase, cockpit or observer")),
                 }
             }
             "paused" => start.paused = true,
             "bare" => start.bare = true,
             "opt" => {}
             "still" => start.still = true,
+            "trace-buildings" => start.trace_buildings = true,
             "stepped" if value.is_empty() => start.stepped = Some(crate::MAX_FRAME),
             "stepped" => {
                 let rate = value.parse::<u32>().ok().filter(|rate| (MIN_STEP_RATE..=MAX_STEP_RATE).contains(rate));

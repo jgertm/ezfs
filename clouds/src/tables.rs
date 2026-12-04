@@ -293,6 +293,11 @@ pub fn sample(texels: &[[u8; 4]], size: u32, c: [f64; 3]) -> [f64; 4] {
     mixed(texels, size, c, |t| t)
 }
 
+/// The red channel by itself, for the cirrus field's directional reads.
+pub(crate) fn sample_red(texels: &[[u8; 4]], size: u32, c: [f64; 3]) -> f64 {
+    mixed::<1>(texels, size, c, |t| t)[0]
+}
+
 /// The same mixed smoothly: each way by the cubic 3t² - 2t³ of the way
 /// from one texel to the next, which has no crease at a texel as a
 /// straight line has (Quilez, "Texture repetition"/"Improved texture
@@ -340,24 +345,26 @@ pub fn sample_spline(texels: &[[u8; 4]], size: u32, c: [f64; 3]) -> [f64; 4] {
     sum
 }
 
-fn mixed(texels: &[[u8; 4]], size: u32, c: [f64; 3], shape: impl Fn(f64) -> f64) -> [f64; 4] {
+fn mixed<const CHANNELS: usize>(texels: &[[u8; 4]], size: u32, c: [f64; 3], shape: impl Fn(f64) -> f64) -> [f64; CHANNELS] {
     let at: [f64; 3] = c.map(|x| x - 0.5);
     let base = at.map(|x| x.floor());
-    let f: [f64; 3] = std::array::from_fn(|a| shape(at[a] - base[a]));
-    let n = size as f64;
-    let mut sum = [0.0; 4];
+    let s = size as usize;
+    let nodes: [[usize; 2]; 3] = base.map(|b| {
+        let lo = b.rem_euclid(size as f64) as usize;
+        [lo, (lo + 1) % s]
+    });
+    let weights: [[f64; 2]; 3] = std::array::from_fn(|a| {
+        let f = shape(at[a] - base[a]);
+        [1.0 - f, f]
+    });
+    let mut sum = [0.0; CHANNELS];
     for corner in 0..8usize {
-        let mut i = [0usize; 3];
-        let mut weight = 1.0;
-        for axis in 0..3 {
-            let further = (corner >> axis & 1) as f64;
-            i[axis] = (base[axis] + further).rem_euclid(n) as usize;
-            weight *= if further == 1.0 { f[axis] } else { 1.0 - f[axis] };
-        }
+        let (x, y, z) = (corner & 1, corner >> 1 & 1, corner >> 2);
+        let weight = weights[0][x] * weights[1][y] * weights[2][z];
         if weight > 0.0 {
-            let s = size as usize;
-            let t = texels[(i[2] * s + i[1]) * s + i[0]];
-            for ch in 0..4 {
+            let index = (nodes[2][z] * s + nodes[1][y]) * s + nodes[0][x];
+            let t = texels[index];
+            for ch in 0..CHANNELS {
                 sum[ch] += weight * t[ch] as f64 / 255.0;
             }
         }
