@@ -323,6 +323,10 @@ impl Entry {
                 || level.path.starts_with("assets/landmarks/regional_trees/"))
     }
 
+    pub fn is_wind_farm(&self) -> bool {
+        self.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/altamont/"))
+    }
+
     pub fn is_ground_vegetation(&self) -> bool {
         self.levels.first().is_some_and(|level|
             level.path.starts_with("assets/landmarks/ground_vegetation/"))

@@ -41,6 +41,14 @@ struct Cli {
     #[arg(long, hide = true)]
     rate: u32,
 
+    /// Film this many seconds instead of the standard three.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    seconds: Option<u32>,
+
+    /// Simulation and playback frames per second for this recording.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(10..=1000))]
+    fps: Option<u32>,
+
     /// Write this many frames of each clip as pictures, evenly spaced
     /// from the first to the last, and put them on one sheet.
     #[arg(long, conflicts_with = "at")]
@@ -81,7 +89,9 @@ fn main() -> io::Result<()> {
     } else {
         scenes.iter().map(|scene| format!("//gallery:{scene}.clip")).collect()
     };
-    let last = cli.clip_frames - 1;
+    let seconds = cli.seconds.unwrap_or(cli.clip_frames / cli.rate);
+    let rate = cli.fps.unwrap_or(cli.rate);
+    let last = seconds.checked_mul(rate).ok_or_else(|| io::Error::other("clip too long"))? - 1;
     let stills: Vec<u32> = match cli.frames {
         Some(0) => return Err(io::Error::other("--frames: at least one")),
         Some(1) => vec![0],
@@ -90,8 +100,8 @@ fn main() -> io::Result<()> {
             .at
             .iter()
             .map(|&t| {
-                let n = (t * cli.rate as f64).round();
-                (0.0..=last as f64).contains(&n).then_some(n as u32).ok_or_else(|| io::Error::other(format!("--at {t}: not within the clip's {} s", cli.clip_frames / cli.rate)))
+                let n = (t * rate as f64).round();
+                (0.0..=last as f64).contains(&n).then_some(n as u32).ok_or_else(|| io::Error::other(format!("--at {t}: not within the clip's {seconds} s")))
             })
             .collect::<io::Result<_>>()?,
     };
@@ -106,6 +116,7 @@ fn main() -> io::Result<()> {
         .env_remove("BAZELISK_SKIP_WRAPPER")
         .arg("build")
         .arg(format!("--//gallery:renderer={}", cli.renderer))
+        .arg(format!("--//gallery:clip_timing={seconds},{rate}"))
         .args(if stills.is_empty() {
             vec![]
         } else {
@@ -180,7 +191,7 @@ fn main() -> io::Result<()> {
         println!(
             "frames {} ({} s), left to right and down, each as <scene>.clip.<frame>.png beside its sheet:",
             stills.iter().map(|n| format!("{n}")).collect::<Vec<_>>().join(", "),
-            stills.iter().map(|&n| format!("{:.2}", n as f64 / cli.rate as f64)).collect::<Vec<_>>().join(", ")
+            stills.iter().map(|&n| format!("{:.2}", n as f64 / rate as f64)).collect::<Vec<_>>().join(", ")
         );
         for (scene, sheet) in &pictures {
             println!("  {scene}: {}", sheet.display());

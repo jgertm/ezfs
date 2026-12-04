@@ -4,6 +4,7 @@ use tiff::decoder::{Decoder, DecodingResult};
 
 pub struct Adjustment {
     grid: source::Grid,
+    samples: usize,
     decoder: Decoder<BufReader<File>>,
     chunks: HashMap<u32, Vec<f32>>,
 }
@@ -12,8 +13,11 @@ impl Adjustment {
     pub fn open(path: &Path) -> Result<Self, String> {
         let grid = source::open(path)?;
         let file = File::open(path).map_err(|e| e.to_string())?;
-        let decoder = Decoder::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+        let mut decoder = Decoder::new(BufReader::new(file)).map_err(|e| e.to_string())?;
+        let samples = usize::from(decoder.colortype().map_err(|e| e.to_string())?.num_samples());
+        if samples < 2 { return Err("NADCON5 grid lacks horizontal offsets".into()); }
         Ok(Self {
+            samples,
             grid,
             decoder,
             chunks: HashMap::new(),
@@ -44,7 +48,7 @@ impl Adjustment {
                     };
                     e.insert(values);
                 }
-                let k = 3 * ((y % ch) * stride + x % cw) as usize;
+                let k = self.samples * ((y % ch) * stride + x % cw) as usize;
                 for band in 0..2 {
                     offset[band] += wy * wx * self.chunks[&id][k + band] as f64;
                 }

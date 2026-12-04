@@ -1,0 +1,12 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+
+rust_binary(
+    name = "turbines",
+    srcs = ["main.rs"],
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = [
+        "//geodesy", "//landmark/format", "//landmark:ground", "//laps", "//lights/records", "//surveyor:nadcon",
+        "@crates//:clap", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json",
+    ],
+)

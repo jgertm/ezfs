@@ -33,6 +33,7 @@ credits(
         "@openstreetmap//:credits.toml",
         "@sky_data//:credits.toml",
         "@usgs_3dep//:credits.toml",
+        "@uswtdb//:credits.toml",
     ],
     visibility = ["//visibility:public"],
 )

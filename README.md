@@ -761,7 +761,9 @@ filming goes on, `film.js`), so they are the drawn RGB, not the clip's
 4:2:0 Y'CbCr, and nothing decodes the video. It is a build setting,
 `--//gallery:clip_frames=0,90,179`, which `:clips` sets; a clip filmed
 with frames is a different action from one without, so asking for
-frames films the scene again. The sheet is made here
+frames films the scene again. For a longer event, `--seconds N --fps R`
+sets the duration and the simulation and playback rate of the requested clips.
+The sheet is made here
 (`//gallery:sheet`, `gallery::sheet`), not on the worker.
 
 **What is filmed.** The scene as its still has it, in motion as it would
@@ -6512,6 +6514,76 @@ not measured architectural data. Its base samples the delivered terrain's
 ellipsoid height during the build. The mapped footprint is excluded from
 ordinary buildings. `pacifica-south` and `pacifica-north` are the coastal
 approach gallery views.
+
+**Altamont Pass wind turbines** (`//assets/landmarks:altamont`). Six projects
+line the ridges along the Vasco Road corridor southwest of Byron Airport.
+The US Wind Turbine Database v9.1, September 28, 2026, locates 194 turbines
+there. The project names delimit the landmark. Patterson Pass, Mulqueeney
+Ranch and the Tracy installations farther east are outside it.
+
+| Project | Year | Turbines | Type | Hub / rotor diameter (m) | Red beacons | Modelled flashes/min |
+|---|---:|---:|---|---:|---:|---:|
+| Diablo Winds | 2004 | 31 | Vestas V47-0.66 | 60 / 47 | 7 | 31 |
+| Buena Vista | 2006 | 38 | Mitsubishi MWT62/1.0 | 55 / 61.4 | 11 | 28 |
+| Vasco (repower) | 2011 | 34 | Siemens SWT-2.3-101 | 80 / 101 | 26 | 30 |
+| Golden Hills | 2015 | 48 | GE1.7-100 | 80 / 100 | 35 | 32 |
+| Golden Hills North | 2017 | 20 | GE2.3-116 | 80 / 116 | 20 | 29 |
+| Summit Wind Repowering | 2021 | 23 | GE2.7-116 | 90 / 116 | 18 | 33 |
+
+The CSV describes its coordinates as ArcMap GCS North American 1983.
+Four NADCON5 adjustments take these through HARN, FBN and NSRS2007
+to NAD83(2011), then the simulator’s Helmert transform takes them to
+ITRF2014 at 2010.0. Towers stand on the level-13 terrain.
+`//surveyor:altamont_test` compares three positions with FAA records and
+the Golden Hills nacelle at case 3054044 with Alameda County’s 2021 lidar.
+The built positions for cases 3036014, 3054044 and 3054021 are respectively
+17 m, 0.6 m and 0.2 m from their FAA obstacle coordinates. At 3054044
+(37.710641° N, 121.654550° W), the terrain puts the 80 m hub at 473.54 m
+ellipsoidal height. Over 40 lidar returns fall within 10 m horizontally and
+4 m vertically of that hub.
+The six LMK2 meshes instance tubular towers, nacelles and tapered blades.
+The enclosure and blade sections are representative. Project bounds enclose
+the complete swept discs. The tower’s apparent width limits streaming
+from both the camera and the shadow views. Each project casts resolved
+silhouettes in one instanced draw per cascade. Sub-texel shadows are omitted.
+[USWTDB release](https://doi.org/10.5066/F7TX3DN0)
+
+Each rotor starts at its own noise phase. The wind sets yaw and operating
+speed. The Mitsubishi runs at 19.8 rpm and the Vestas at 28.5 rpm.
+For variable-speed machines the display interpolates within the published
+ranges using a representative cut-in to rated-wind curve. The Siemens
+runs at 6–16 rpm, the GE 1.7 at 9.65–16.1 rpm, and the two 116 m families
+at 7.9–15.6 and 7.4–15.7 rpm. Changing wind immediately changes the pose.
+[Mitsubishi specification, §3.1](https://www.usedwindturbines.co.uk/wp-content/uploads/2011/06/Mitsubishi-Main-MWT100062A-Specification.pdf)
+[Vestas V47 specification](https://www.ledsjovind.se/ventosum/Vestas_V47.pdf)
+[Siemens SWT-2.3-101 specification](https://patternenergy.com/wp-content/uploads/2021/08/09_South_Kent_Wind_Turbine_Specification_Report.pdf)
+[GE 1.x-100 specification](https://www.livingstoncounty-il.org/wordpress/wp-content/uploads/2014/11/PR-Ex.-13-GE-1.79-100-specs.pdf)
+[GE 2.3-116 specification](https://documents.dps.ny.gov/public/Common/ViewDoc.aspx?DocRefId=%7B16846E85-3E3C-451B-AB23-CC3789412160%7D)
+[GE 2.0–2.7-116 specification](https://cerrogordo.gov/files/meeting_assets/kevinlyndon_sutcliffe_garydonna_sutcliffe_special_use_2019-05-28_96750.pdf)
+
+**The flash seen from the air.** FAA Digital Obstacle File cycle 260802
+identifies 110 lights as synchronized red (W) and seven as red (R).
+For 75 turbines the FAA specifies no lighting. Two Diablo units have
+no matching FAA ID and the model leaves them dark. Only the 117 lit nacelles
+get L-864 fixtures, replacing the regional obstacle-top lights.
+The FAA depicts 30 ± 3 flashes/min for turbines and recommends synchronizing
+a farm. The Vasco environmental report describes nighttime red flashing lights.
+[FAA AC 70/7460-1M, wind turbine lighting diagram](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_70-7460-1M_Change_1_POST.pdf#page=106)
+[FAA AIP, ENR 5.3](https://www.faa.gov/air_traffic/publications/atpubs/aip_html/part2_enr_section_5.3.html)
+[Vasco Winds environmental report](https://www.contracosta.ca.gov/DocumentCenter/View/5349/Vasco-Winds-Repowering-DEIR?bidId=)
+
+The pilot observation is of scattered flashes followed by a flash across
+the whole farm. The precise clock settings and controller interconnections
+are unverified. The simulation assumes one free-running clock per project,
+including the seven red-coded Diablo lights, and assigns the rates in the
+table. Each shows the simulator’s 0.5 s red pulse. Its phase offset is
+derived from the project’s first turbine through `noise`, within 0.08 turns.
+The clocks slip relative to one another and return to the same phase
+relationship every 60 seconds. The common flash follows from their periods.
+`//assets/landmarks:altamont_lights_test` samples the built light set.
+The gallery has `byron-wind-farm-day` and `byron-wind-farm-night`.
+To film a complete beat, run
+`bazelisk run //gallery:clips -- --seconds 62 --fps 10 --at 0.1,30.1,60.1 byron-wind-farm-night`.
 
 **Golden Gate Park windmills** (`landmark/windmill/`,
 `assets/landmarks/{dutch,murphy}_windmill.json`). Dutch stands at

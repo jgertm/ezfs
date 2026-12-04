@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -124,8 +124,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       turn: how fast the clip turns, degrees a second to the right,
         about the vertical, the view with it: for a clip of the camera
         turning. Straight on without it. The still does not turn.
-      shadow_draw_calls: a documented scene-specific shadow-draw limit; other
-        costs and every other scene retain the shared budget.
+      shadow_draw_calls: a scene-specific shadow-draw limit.
+      cost_limits: measured cost limits for this scene, keyed as in budget().
       rpm: the propeller's speed, rev/min, and in the clip how fast it
         grows, as the page's `rpm` takes them ("1995", "1,2.5"): for a
         scene of the propeller at a speed, or spooling up. The flight's
@@ -154,6 +154,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         turn = turn,
         native = native,
         rpm = rpm,
+        cost_limits = cost_limits,
         shadow_draw_calls = shadow_draw_calls,
     )
 
@@ -297,8 +298,8 @@ ClipFramesInfo = provider(doc = "Frames of a clip to write as pictures.", fields
 def _clip_frames_impl(ctx):
     frames = sorted({int(n): None for n in ctx.build_setting_value if n}.keys())
     for n in frames:
-        if n < 0 or n >= CLIP_SECONDS * CLIP_RATE:
-            fail("frame %d is not in a clip of %d frames" % (n, CLIP_SECONDS * CLIP_RATE))
+        if n < 0:
+            fail("negative clip frame %d" % n)
     return [ClipFramesInfo(frames = frames)]
 
 clip_frames_flag = rule(
@@ -306,22 +307,36 @@ clip_frames_flag = rule(
     build_setting = config.string_list(flag = True),
 )
 
+ClipTiming = provider(fields = ["seconds", "rate"])
+
+def _clip_timing_impl(ctx):
+    seconds, rate = [int(n) for n in ctx.build_setting_value.split(",")]
+    if seconds < 1 or rate < 10 or rate > 1000:
+        fail("clip timing requires positive seconds and 10 to 1000 frames per second")
+    return [ClipTiming(seconds = seconds, rate = rate)]
+
+clip_timing_flag = rule(implementation = _clip_timing_impl, build_setting = config.string(flag = True))
+
 def _clip_impl(ctx):
+    timing = ctx.attr._timing[ClipTiming]
+    count = timing.seconds * timing.rate
     stem = ctx.attr.scene + (ctx.attr.stem or ".clip")
     video = ctx.actions.declare_file(stem + ".webm")
     record = ctx.actions.declare_file(stem + ".json")
     frames = ctx.attr.frames or ctx.attr._frames[ClipFramesInfo].frames
-    stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:])) for n in frames]
+    if frames and max(frames) >= count:
+        fail("frame outside clip of %d frames" % count)
+    stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:] if n < 1000 else str(n))) for n in frames]
     server = ctx.attr._server[DefaultInfo].files_to_run
     renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
-    args.add("--query", ctx.attr.query)
+    args.add("--query", ctx.attr.query.replace("stepped=%d" % CLIP_RATE, "stepped=%d" % timing.rate))
     args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
-    args.add("--frames", CLIP_SECONDS * CLIP_RATE)
-    args.add("--rate", CLIP_RATE)
+    args.add("--frames", count)
+    args.add("--rate", timing.rate)
     args.add("--codec", CLIP_CODEC)
     args.add("--container", CLIP_CONTAINER)
     args.add("--quantizer", CLIP_QUANTIZER)
@@ -379,6 +394,7 @@ _clip = rule(
         # `--//gallery:clip_frames` says: for a test that reads them.
         "frames": attr.int_list(),
         "_film": attr.label(default = "//gallery:film", executable = True, cfg = "exec"),
+        "_timing": attr.label(default = "//gallery:clip_timing"),
         "_frames": attr.label(default = "//gallery:clip_frames"),
         "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
@@ -634,9 +650,11 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     for s in scenes:
         draw(s.name)
         limits = native_budget if s.native else budget
-        if s.shadow_draw_calls != None:
+        if s.shadow_draw_calls != None or s.cost_limits:
             values = {k: getattr(limits, k) for k in dir(limits) if k not in ("to_json", "to_proto")}
-            values["shadow_draw_calls"] = s.shadow_draw_calls
+            if s.shadow_draw_calls != None:
+                values["shadow_draw_calls"] = s.shadow_draw_calls
+            values.update(s.cost_limits or {})
             limits = struct(**values)
         check(s.name, references(s.name), limits)
 

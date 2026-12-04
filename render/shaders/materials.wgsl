@@ -228,7 +228,8 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.38,.43,.37), .25, .65, .18, PATCHES, vec4f(.20,0,0,0), METRIC, CLOSED, OFF), // 75 Patinated windmill copper cap
     Finish(vec3f(.24,.26,.27), 0, .90, .20, COURSES, vec4f(.25,.40,.008,.25), METRIC, CLOSED, OFF), // 76 Windmill slate shingles
     UNUSED, // 77 Billboard artwork: landmark.wgsl supplies the color.
-    UNUSED, UNUSED, // 78–79
+    Finish(vec3f(.78,.78,.76), 0, .5, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 78 Wind turbine nacelle
+    Finish(vec3f(.80,.80,.78), 0, .48, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 79 Wind turbine blade
     Finish(vec3f(.27,.065,.035), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 80 Oxide container
     Finish(vec3f(.035,.10,.18), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 81 Blue container
     Finish(vec3f(.06,.14,.10), 0, .78, .12, RIBS, vec4f(.28,.045/.28,-.15,1), METRIC, CLOSED, OFF), // 82 Green container

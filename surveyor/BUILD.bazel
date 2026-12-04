@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # Measures landmarks from source data: cuts OpenStreetMap down to a
 # place, finds a bridge in the National Bridge Inventory, and measures
@@ -448,4 +448,33 @@ rust_binary(
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
     deps = ["//geodesy", "//landmark/format", "//landmark:ground", "@crates//:clap", "@crates//:glam", "@crates//:serde_json"],
+)
+
+rust_library(
+    name = "nadcon",
+    srcs = ["src/nadcon.rs"],
+    edition = "2024",
+    visibility = ["//landmark/turbines:__pkg__"],
+    deps = ["//tiler:source", "@crates//:tiff"],
+)
+
+rust_test(
+    name = "altamont_test",
+    size = "small",
+    tags = ["cpu:8"],
+    srcs = ["altamont_test.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "altamont_test.rs",
+    aliases = {"//terrain:format": "terrain", LANDMARK["buildings"]: "landmark"},
+    data = [
+        "@geoids//:geoid18",
+        "//assets/landmarks:altamont_survey",
+        "@usgs_ept//:altamont_2021",
+    ],
+    edition = "2024",
+    env = {
+        "GEOID18": "$(rootpath @geoids//:geoid18)",
+        "TURBINES": "$(rootpath //assets/landmarks:altamont_survey)",
+        "USGS": "$(rootpaths @usgs_ept//:altamont_2021)",
+    },
+    deps = ALL_DEPS + [LANDMARK["buildings"]],
 )

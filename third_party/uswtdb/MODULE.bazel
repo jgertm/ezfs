@@ -1,0 +1,12 @@
+"""USWTDB v9.1, September 28, 2026, from the ScienceBase release's file store."""
+
+module(name = "uswtdb")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "turbines",
+    downloaded_file_path = "uswtdb_V9_1_20260928.csv",
+    url = "https://www.sciencebase.gov/catalog/file/get/6001e327d34e592d8671fae0?f=__disk__25%2F10%2Fe3%2F2510e355d126095e7edd605009caf81c7918ece0",
+    sha256 = "a77c72ca94e3882bd6995d6bb5a933c3f39b776b4afb127d2cd9ca591964c0ac",
+)

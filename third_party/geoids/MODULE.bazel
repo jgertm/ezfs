@@ -36,3 +36,24 @@ http_file(
     integrity = "sha256-Vg1l6HGv3P7T1zYHT1s7gssv100l+YjMVWgk7O6vzpY=",
     url = "https://cdn.proj.org/us_noaa_nadcon5_nad83_2007_nad83_2011_conus.tif",
 )
+
+http_file(
+    name = "nadcon5_1986_harn",
+    downloaded_file_path = "nadcon5_1986_harn.tif",
+    sha256 = "e12ac2e886edafe616e0994c610ad3daa01db17c00d0e9938145d956f249fc2f",
+    url = "https://cdn.proj.org/us_noaa_nadcon5_nad83_1986_nad83_harn_conus.tif",
+)
+
+http_file(
+    name = "nadcon5_harn_fbn",
+    downloaded_file_path = "nadcon5_harn_fbn.tif",
+    sha256 = "703434db8e87dd5c35579151410a9e5892d5769f4f2f9c6b0e2b700ae537e2ff",
+    url = "https://cdn.proj.org/us_noaa_nadcon5_nad83_harn_nad83_fbn_conus.tif",
+)
+
+http_file(
+    name = "nadcon5_fbn_2007",
+    downloaded_file_path = "nadcon5_fbn_2007.tif",
+    sha256 = "73ea6609fcdbc971771dc0481be19f4d6aa5118ddbd3e0734ff1cf0facf0f40a",
+    url = "https://cdn.proj.org/us_noaa_nadcon5_nad83_fbn_nad83_2007_conus.tif",
+)

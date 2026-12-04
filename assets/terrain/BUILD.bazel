@@ -266,3 +266,9 @@ filegroup(
     srcs = [":bay_area_ground_8_82_181"],
     visibility = ["//assets/landmarks:__pkg__"],
 )
+
+filegroup(
+    name = "altamont_ground",
+    srcs = [":bay_area_ground_8_82_181", ":bay_area_ground_8_83_181"],
+    visibility = ["//assets/landmarks:__pkg__"],
+)

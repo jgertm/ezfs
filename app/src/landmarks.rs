@@ -206,7 +206,8 @@ impl Landmarks {
         let shadow_tree = index::Tree {
             index: &self.index,
             status: |n: usize, level: usize| {
-                if self.index.landmarks[n].is_ground_vegetation() {
+                let entry = &self.index.landmarks[n];
+                if entry.is_ground_vegetation() || (entry.is_wind_farm() && !entry.visible(eye.pixels_per_metre(entry.centre(), entry.radius))) {
                     scene::Status::Absent
                 } else {
                     status(n, level)

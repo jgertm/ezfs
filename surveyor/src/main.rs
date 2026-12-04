@@ -629,6 +629,7 @@ fn run(command: Command) -> Result<(), String> {
             enum Position {
                 Tower([f64; 3]),
                 Installed { lighting: char, fixtures: Vec<(lights::Fixture, [f64; 3])> },
+                Turbine { turbine_hub: [f64; 3], rate: u8, phase: f32 },
                 Cable { on_cable: [f64; 3] },
                 Retired { retired: String },
             }
@@ -664,6 +665,20 @@ fn run(command: Command) -> Result<(), String> {
                                 what: format!("obstruction, {} {}", obstacle.number, obstacle.kind),
                                 at, ground: false, mount: 0., facing: 0., phase, fixture,
                             }));
+                            continue;
+                        }
+                        Position::Turbine { turbine_hub, rate, phase } => {
+                            // FAA AC 70/7460-1N, ch. 13: nacelle-level L-864
+                            // beacons throughout a project flash in unison.
+                            if matches!(obstacle.lighting, 'W' | 'R') {
+                                fixtures.push(lights::Light {
+                                    what: format!("obstruction, {} WINDMILL", obstacle.number),
+                                    at: turbine_hub, ground: false, mount: 0., facing: 0.,
+                                    fixture: lights::Fixture::TurbineL864 { rate }, phase,
+                                });
+                            } else if obstacle.lighting != 'N' {
+                                return Err(format!("unexpected turbine lighting {}", obstacle.lighting));
+                            }
                             continue;
                         }
                         Position::Tower(point) => point,

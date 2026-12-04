@@ -252,3 +252,20 @@ filegroup(
 )
 
 exports_files(["credits.toml"])
+
+filegroup(
+    name = "altamont_2021",
+    srcs = [
+        "@CA_AlamedaCo_1_2021_0_0_0_0//file",
+        "@CA_AlamedaCo_1_2021_1_1_1_1//file",
+        "@CA_AlamedaCo_1_2021_2_3_2_2//file",
+        "@CA_AlamedaCo_1_2021_3_6_4_4//file",
+        "@CA_AlamedaCo_1_2021_4_12_9_8//file",
+        "@CA_AlamedaCo_1_2021_5_24_18_16//file",
+        "@CA_AlamedaCo_1_2021_6_48_37_32//file",
+        "@CA_AlamedaCo_1_2021_7_97_75_65//file",
+        "@CA_AlamedaCo_1_2021_8_195_150_130//file",
+        "@CA_AlamedaCo_1_2021_9_390_301_261//file",
+    ],
+    visibility = ["//visibility:public"],
+)
