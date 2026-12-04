@@ -111,7 +111,7 @@ pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
 }
 
 /// A activates/toggles; left and right select the value explicitly for
-/// switches, or change one notch/5% for continuous controls.
+/// switches, or change one notch of flaps or 1% of a trim.
 pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32) {
     if !rows(ac, flight)
         .iter()
@@ -120,7 +120,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         return;
     }
     let toggle = |v: bool| if direction == 0 { !v } else { direction > 0 };
-    let step = if direction < 0 { -0.05 } else { 0.05 };
+    let step = if direction < 0 { -0.01 } else { 0.01 };
     let c = &mut flight.controls;
     match action {
         Action::Gear => c.gear = toggle(c.gear > 0.5) as u8 as f64,
