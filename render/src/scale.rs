@@ -273,6 +273,8 @@ pub struct State {
     /// The level, and its load, before the last change, until a window
     /// at the new level says what the change did.
     before: Option<(Level, Load, Why)>,
+    /// Whether a window after the last change was left out as a stall.
+    stalled: bool,
 }
 
 impl State {
@@ -302,6 +304,7 @@ impl State {
             changed: now,
             ladder_from: now,
             before: None,
+            stalled: false,
         }
     }
 }
@@ -455,6 +458,7 @@ fn change(mut s: State, now: f64, level: Level, load: Load, why: Why) -> State {
     s.changed = now;
     s.from = now + SETTLE;
     s.settled = false;
+    s.stalled = false;
     s
 }
 
@@ -462,6 +466,16 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
     s.load = Some(load);
     let budget = 1000.0 / s.level.rate;
     let frame = load.frame();
+    // A window after a change over twice as slow as the one before it,
+    // and over twice the budget, is the change's own stall (targets made
+    // again at a large canvas held a second's frames up, 2026-12-04),
+    // not what it costs: one such is left out.
+    if let Some((_, before, _)) = s.before {
+        if !s.stalled && frame > 2.0 * before.frame() && frame > 2.0 * budget {
+            s.stalled = true;
+            return s;
+        }
+    }
     // What the last change did.
     if let Some((was, before, why)) = s.before.take() {
         if was.scale != s.level.scale && was.rung == s.level.rung {
@@ -558,7 +572,7 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
     };
     if next == level {
         let mut s = s;
-        s.short = level.rate <= lowest + 0.5 && level.scale <= b.least && level.rung + 1 >= LADDER.len();
+        s.short = level.rate <= lowest + 0.5 && level.scale <= b.least && !ladder;
         s.settled = true;
         return s;
     }
@@ -579,7 +593,7 @@ fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
     let budget = 1000.0 / level.rate;
     // A rung back: what it saved comes back.
     if level.rung > 0 {
-        let saved = s.bought[level.rung].unwrap_or(0.25).clamp(0.0, 0.9);
+        let saved = s.bought[level.rung].unwrap_or(0.25).clamp(0.0, 0.5);
         if load.frame() / (1.0 - saved) <= AIM * budget {
             return Some((Level { rung: level.rung - 1, ..level }, Why::Up));
         }
@@ -600,8 +614,13 @@ fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
         // GPU's stays under it.
         let sc = if load.cpu > AIM * budget { scale_for(&Load { cpu: 0.0, ..*load }, level.scale, s.share, load.cpu).unwrap_or(0.0) } else { sc };
         let scale = down_to_step(sc).min(level.scale + 4.0 * STEP).min(b.most);
-        let after = load_at(load, level.scale, scale, s.share).frame();
-        if scale > level.scale && (after <= AIM * budget || after <= load.frame() * 1.01) {
+        let after = load_at(load, level.scale, scale, s.share);
+        // And within the budget with half the GPU's time after the
+        // page's, as it partly is: a page whose own time was near the
+        // budget lost its rate to a larger picture on the bench's 3060,
+        // its GPU's time still under its own (2026-12-04).
+        let fits = after.cpu + 0.5 * after.gpu <= budget;
+        if scale > level.scale && fits && (after.frame() <= AIM * budget || after.frame() <= load.frame() * 1.01) {
             return Some((Level { scale, ..level }, Why::Up));
         }
     }
@@ -796,7 +815,7 @@ mod tests {
     }
 
     /// CPU-bound: the page's own 40 ms a frame. No scale helps; the
-    /// ladder does, and the scale goes back to the most.
+    /// ladder does, and the scale does not come down.
     #[test]
     fn cpu_bound_climbs_the_ladder_not_down_the_scale() {
         let d = device(60.0, 40.0, 2.0, 6.0);
@@ -804,7 +823,7 @@ mod tests {
         println!("{levels:?}");
         assert!(s.level.rung >= 1, "{:?}", s.level);
         assert_eq!(s.level.rate, 30.0);
-        assert_eq!(s.level.scale, MAC.most, "{levels:?}");
+        assert!(s.level.scale >= MAC.start, "{levels:?}");
         // The rate held: its frames within its budget.
         assert!(frame_ms(&s, &d) <= 1000.0 / 30.0);
         holds(&levels, 60_000.0, 20.0);
