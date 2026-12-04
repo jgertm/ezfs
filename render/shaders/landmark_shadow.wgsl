@@ -1,5 +1,9 @@
 // The landmarks from the sun, into one cascade of their shadow maps
-// (render/src/shadow.rs): the cascade is the instance drawn.
+// (render/src/shadow.rs). The bridges' cascade is the instance drawn;
+// the landmarks' is given every instance alike (`cascade_numbers`), and
+// a placed landmark's instance says whose it is, its slot among the
+// arena's parts in `ordinal`, so that landmarks of one prototype are
+// drawn in one draw from the indices of one of them.
 //
 // A part thinner than a texel is widened to one, as landmark.wgsl widens
 // it to a pixel, so that it is drawn the same whatever the map's texels
@@ -24,9 +28,11 @@ const WHOLE = 0.999;
 
 @vertex
 #if PLACED
-fn vs(raw: VsIn, p: Placement, @builtin(instance_index) instance: u32) -> ShadowOut {
-    let in = placed_vertex(raw, p);
-    let cascade = instance - p.ordinal;
+fn vs(raw: VsIn, p: Placement, @location(11) cascade: u32) -> ShadowOut {
+    var in = placed_vertex(raw, p);
+    if p.scale.x != 0.0 {
+        in.material = (in.material & 255u) | (p.ordinal << 8u);
+    }
 #else
 fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
 #endif

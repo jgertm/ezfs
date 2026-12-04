@@ -3361,6 +3361,12 @@ fn pipelines(
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![7 => Float32x3, 8 => Uint32, 9 => Float32x4, 10 => Float32x3],
         };
+        // One number for every instance: a stride of 0.
+        let cascade_layout = wgpu::VertexBufferLayout {
+            array_stride: 0,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![11 => Uint32],
+        };
         let star_layout = wgpu::VertexBufferLayout {
             array_stride: size_of::<StarVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
@@ -3380,7 +3386,8 @@ fn pipelines(
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements)],
+            Draw::Landmark => vec![Some(landmark_layout), Some(placements)],
+            Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
@@ -4665,18 +4672,22 @@ fn aircraft(
     })
 }
 
-/// A landmark's mesh on the GPU.
-/// The same instance buffer serves colour and all shadow cascades. WebGPU
-/// indexes instance-rate attributes starting at first_instance. Prefixing
-/// four records lets cascade C draw instances C..C+N with the binding
-/// starting C records earlier. The shader recovers C as instance - ordinal.
+/// A landmark's instances on the GPU, drawn in colour from this buffer
+/// (after `INSTANCE_PREFIX` empty records, which nothing reads now) and
+/// copied from it into its cascades' shadows (`CasterBatch`). Each
+/// record's `ordinal` is the landmark's slot in the arena's parts, which
+/// the shadow's shader places the instance by (landmark_shadow.wgsl), so
+/// that landmarks of one prototype cast in one draw.
 struct Placed {
     buffer: wgpu::Buffer,
     count: u32,
+    /// The prototype's vertices and indices, hashed: placed landmarks
+    /// with the same one cast their shadows together.
+    prototype: u64,
 }
 
-// Small contiguous runs keep instance order (and the shader's ordinal),
-// while bounding shadow work independently of a whole streaming tile.
+// Small contiguous runs keep instance order, while bounding shadow work
+// independently of a whole streaming tile.
 const PLACED_RUN: usize = 32;
 
 const INSTANCE_PREFIX: usize = shadow::CASCADES - 1;
@@ -4697,9 +4708,18 @@ struct Landmark {
 
 /// Keys in original draw order. A single mesh uses its existing arena
 /// range. Multiple meshes copy only their indices when membership changes.
+/// The placed landmarks' instances that cast, run by run
+/// (`PLACED_RUN`), are copied together into `instances`, those of one
+/// prototype one after another in draw order, and each prototype is one
+/// draw (`placed`): copied again only when the runs change.
 #[derive(Default)]
 struct CasterBatch {
-    placed: Vec<(u64, std::ops::Range<u32>)>,
+    /// Each prototype's draw: the landmark whose indices it draws, where
+    /// its instances begin in `instances`, and how many.
+    placed: Vec<(u64, u32, u32)>,
+    /// The runs copied into `instances`, in their order there.
+    runs: Vec<(u64, std::ops::Range<u32>)>,
+    instances: Option<wgpu::Buffer>,
     keys: Vec<u64>,
     packed: Option<wgpu::Buffer>,
     first: u32,
@@ -5210,6 +5230,9 @@ pub struct Renderer {
     billboard_sampler: wgpu::Sampler,
     landmark_arena: crate::bridges::Bridges,
     identity_placements: wgpu::Buffer,
+    /// The numbers of the cascades, 0 to 4, each read as the cascade of
+    /// every instance of a landmark's shadow draw (landmark_shadow.wgsl).
+    cascade_numbers: wgpu::Buffer,
     caster_batches: [[CasterBatch; 2]; shadow::CASCADES],
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
@@ -5853,6 +5876,11 @@ impl Renderer {
             identity_placements: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("single landmark placement"),
                 contents: bytemuck::cast_slice(&[crate::landmark::Placement::zeroed(); shadow::CASCADES]),
+                usage: wgpu::BufferUsages::VERTEX,
+            }),
+            cascade_numbers: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("cascade numbers"),
+                contents: bytemuck::cast_slice(&std::array::from_fn::<u32, { shadow::CASCADES }, _>(|n| n as u32)),
                 usage: wgpu::BufferUsages::VERTEX,
             }),
             landmark_arena,
@@ -6870,15 +6898,35 @@ impl Renderer {
             bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
+        self.drop_landmark(key);
+        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
+        // The landmark's one part's slot (`upload_parts`), for its shadows.
+        let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
+        let buffer = |label, contents: &[u8], usage| {
+            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage,
+            })
+        };
         let prototype = caster_groups(mesh);
         let (placed, caster_groups) = if mesh.placements.is_empty() {
             (None, prototype)
         } else {
             let mut table = vec![crate::landmark::Placement::zeroed(); INSTANCE_PREFIX];
-            table.extend_from_slice(&mesh.placements);
+            table.extend(mesh.placements.iter().map(|p| crate::landmark::Placement { ordinal: slot, ..*p }));
+            let digest = {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                bytemuck::cast_slice::<_, u8>(&mesh.vertices).hash(&mut hasher);
+                mesh.indices.hash(&mut hasher);
+                hasher.finish()
+            };
             let placed = Placed {
-                buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX),
+                buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC),
                 count: mesh.placements.len() as u32,
+                prototype: digest,
             };
             let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
@@ -6899,9 +6947,6 @@ impl Renderer {
             lines: mesh.lines.clone(),
             caster_groups,
         };
-        self.drop_landmark(key);
-        Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
         self.landmarks.insert(key, landmark);
     }
 
@@ -7325,6 +7370,12 @@ impl Renderer {
             batch.keys.clear();
             batch.count = 0;
         }
+        // Its instances copied into a cascade's: copied again, from what
+        // is held then.
+        for batch in self.caster_batches.iter_mut().flatten().filter(|batch| batch.runs.iter().any(|(k, _)| *k == key)) {
+            batch.runs.clear();
+            batch.placed.clear();
+        }
     }
 
     pub fn has_landmark(&self, key: u64) -> bool {
@@ -7500,6 +7551,8 @@ impl Renderer {
                 + self.tiles.len() as u64 * tile_vertex_bytes
                 + self.landmark_arena.vertices.size()
                 + self.identity_placements.size()
+                + self.cascade_numbers.size()
+                + self.caster_batches.iter().flatten().filter_map(|b| b.instances.as_ref()).map(wgpu::Buffer::size).sum::<u64>()
                 + self.landmarks.values().filter_map(|l| l.placed.as_ref()).map(|p| p.buffer.size()).sum::<u64>()
                 + self.bridges.vertices.size()
                 + self.stars.size()
@@ -7726,6 +7779,8 @@ impl Renderer {
         laps.lap("render: casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
+        // And the placed landmarks' instances copied together for them.
+        stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|&(_, _, n)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
 
         // What the GPU has sent back since the last frame, and whether
         // there is room to measure this one.
@@ -8532,7 +8587,50 @@ impl Renderer {
                         keys.push(*key);
                     }
                 }
-                batch.placed = placed;
+                // The runs of each prototype one after another, each
+                // prototype's in the order they came, the prototypes in
+                // the order of their first.
+                let mut prototypes: Vec<(u64, Vec<(u64, std::ops::Range<u32>)>)> = Vec::new();
+                for (key, range) in placed {
+                    let prototype = self.landmarks[&key].placed.as_ref().unwrap().prototype;
+                    match prototypes.iter_mut().find(|(p, _)| *p == prototype) {
+                        Some((_, runs)) => runs.push((key, range)),
+                        None => prototypes.push((prototype, vec![(key, range)])),
+                    }
+                }
+                let runs: Vec<(u64, std::ops::Range<u32>)> = prototypes.iter().flat_map(|(_, runs)| runs.iter().cloned()).collect();
+                if batch.runs != runs {
+                    batch.placed.clear();
+                    let mut at = 0u32;
+                    for (_, runs) in &prototypes {
+                        let count: u32 = runs.iter().map(|(_, r)| r.end - r.start).sum();
+                        batch.placed.push((runs[0].0, at, count));
+                        at += count;
+                    }
+                    let bytes = u64::from(at) * INSTANCE_BYTES;
+                    if bytes > 0 {
+                        if batch.instances.as_ref().is_none_or(|b| b.size() < bytes) {
+                            if let Some(instances) = &batch.instances {
+                                destroy(instances);
+                            }
+                            batch.instances = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                                label: Some("landmark cascade instances"),
+                                size: bytes.next_multiple_of(65536),
+                                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
+                                mapped_at_creation: false,
+                            }));
+                        }
+                        let encoder = encoder.get_or_insert_with(|| self.device.create_command_encoder(&Default::default()));
+                        let mut to = 0;
+                        for (key, range) in &runs {
+                            let from = &self.landmarks[key].placed.as_ref().unwrap().buffer;
+                            let size = u64::from(range.end - range.start) * INSTANCE_BYTES;
+                            encoder.copy_buffer_to_buffer(from, (INSTANCE_PREFIX as u64 + u64::from(range.start)) * INSTANCE_BYTES, batch.instances.as_ref().unwrap(), to, size);
+                            to += size;
+                        }
+                    }
+                    batch.runs = runs;
+                }
                 if batch.keys == keys { continue; }
                 batch.keys = keys;
                 batch.first = 0;
@@ -8574,23 +8672,23 @@ impl Renderer {
         let arena = &self.landmark_arena;
         pass.set_bind_group(1, &arena.bind_group, &[]);
         pass.set_vertex_buffer(0, arena.vertices.slice(..));
+        // The cascade, the same for every instance (a stride of 0).
+        pass.set_vertex_buffer(2, self.cascade_numbers.slice(u64::from(layer) * 4..));
         let mut drawn = Drawn::default();
         if batch.count > 0 {
             let indices = if batch.keys.len() == 1 { &arena.indices } else { batch.packed.as_ref().unwrap() };
             pass.set_vertex_buffer(1, self.identity_placements.slice(..));
             pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(batch.first..batch.first + batch.count, 0, layer..layer + 1);
+            pass.draw_indexed(batch.first..batch.first + batch.count, 0, 0..1);
             drawn = Drawn { draw_calls: 1, triangles: u64::from(batch.count) / 3 };
         }
-        for (key, instances) in &batch.placed {
-            let placed = self.landmarks[key].placed.as_ref().unwrap();
-            let offset = (INSTANCE_PREFIX as u64 - u64::from(layer)) * INSTANCE_BYTES;
-            pass.set_vertex_buffer(1, placed.buffer.slice(offset..));
+        for &(key, at, instances) in &batch.placed {
+            pass.set_vertex_buffer(1, batch.instances.as_ref().unwrap().slice(u64::from(at) * INSTANCE_BYTES..));
             pass.set_index_buffer(arena.indices.slice(..), wgpu::IndexFormat::Uint32);
-            let (first, count) = arena.held[key].indices;
-            pass.draw_indexed(first..first + count, 0, layer + instances.start..layer + instances.end);
+            let (first, count) = arena.held[&key].indices;
+            pass.draw_indexed(first..first + count, 0, 0..instances);
             drawn.draw_calls += 1;
-            drawn.triangles += u64::from(count) * u64::from(instances.end - instances.start) / 3;
+            drawn.triangles += u64::from(count) * u64::from(instances) / 3;
         }
         drawn
     }

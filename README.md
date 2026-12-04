@@ -3418,7 +3418,14 @@ they are free to change, and have not been yet.
     When membership of a multi-caster pass changes, the GPU copies four
     bytes per index into draw order. The next frame with the same list
     reuses it. Changes to the camera position only update the offsets
-    while membership stays the same.
+    while membership stays the same. A landmark of many placed instances
+    (the trees) is bounded in runs of 32 instances, judged run by run;
+    the runs that cast are copied, when they change, into one buffer of
+    instances per cascade and kind of draw, and every landmark of the
+    same prototype (all the Bay Area's broadleaf tiles share one) is one
+    draw from it: each instance names its landmark's slot, which places
+    it. Before, each tile's runs were a draw of their own, 292 shadow
+    draws in `palo-alto-towers`; now 14.
   - *Not shading oneself.* What is in the maps, the landmarks, is pushed
     back from the sun as it slopes away from it when drawn, and looked
     up a texel out along its normal as far as it slopes from the
