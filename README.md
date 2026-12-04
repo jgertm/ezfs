@@ -2442,7 +2442,11 @@ it runs, about every second; the panel at the top right says
   rendered; calls held back for frames in flight and the most in flight;
   the median and longest delay from a frame's submission to the
   browser's report of its work done (`onSubmittedWorkDone`), which is
-  the GPU's time plus whatever the browser holds back; the render scale;
+  the GPU's time plus whatever the browser holds back; the render scale,
+and the fidelity's level where the page chooses one (its rung, the rate
+it paces to, the display's rate, the medians of the page's, the GPU's
+and the frames' times it last judged by, why it last changed and whether
+even its least cannot hold 30: Render scale);
   the page's own time a frame step by step (`render::Laps`); the GPU's
   time by pass where it is measured, and where it is not, why not;
   triangles, draws and bytes of the last frame; terrain tiles loaded,
