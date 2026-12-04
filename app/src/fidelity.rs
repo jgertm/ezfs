@@ -27,9 +27,8 @@ pub struct Fidelity {
     pub state: State,
     /// What the level was last applied as.
     applied: Option<Level>,
-    /// The tuning and detail the page's address asked for, which the
-    /// rungs are laid over.
-    base: render::Tuning,
+    /// The detail the page's address asked for, which the rungs are
+    /// laid over.
     base_detail: f64,
     /// What a level is saved under, and the level saved last.
     key: String,
@@ -63,13 +62,13 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 }
 
 impl Fidelity {
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base: render::Tuning, base_detail: f64, slow: f64) -> Fidelity {
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
         let bounds = scale::bounds(size, ratio);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -94,7 +93,10 @@ impl Fidelity {
     pub fn done(&mut self, given: f64, done: f64, cpu: f64, gpu: Option<f64>) {
         let started = self.last_done.map_or(given, |last| last.max(given));
         let gpu = gpu.unwrap_or(done - started).max(0.0) * self.slow;
+        // A GPU told slower than it is would have held the frames up
+        // as long.
         let interval = self.last_done.map_or(0.0, |last| done - last);
+        let interval = if self.slow != 1.0 { interval.max(gpu) } else { interval };
         self.last_done = Some(done);
         self.step(Input::Frame(Sample { now: done, interval, cpu, gpu: Some(gpu) }));
     }
@@ -121,15 +123,9 @@ impl Fidelity {
         })
     }
 
-    /// The tuning and the detail of a level.
-    pub fn drawn(&self, level: &Level) -> (render::Tuning, f64) {
-        let rung = level.rung();
-        let large_pixels = match (self.base.large_pixels, rung.large_pixels) {
-            (0, r) => r,
-            (b, 0) => b,
-            (b, r) => b.min(r),
-        };
-        (render::Tuning { large_pixels, ..self.base }, self.base_detail * rung.detail)
+    /// The detail of a level.
+    pub fn detail(&self, level: &Level) -> f64 {
+        self.base_detail * level.rung().detail
     }
 
     /// Keeps the level, where it has held and is not what is kept.

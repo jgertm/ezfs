@@ -65,7 +65,7 @@ fn a_picture_drawn_smaller_is_the_picture_scaled_up() -> io::Result<()> {
     // The mean difference from the full size, levels: what the upscale
     // loses, by the spline and bilinearly.
     let mut lost = Vec::new();
-    for scale in ["0.75", "0.5", "0.5&upscale=bilinear"] {
+    for scale in ["0.75", "0.5", "0.5&upscale=spline"] {
         let (mean, pixels, triangles) = picture(chrome, scale)?;
         println!("scale {scale}: {triangles:.0}k triangles of {CHOSEN:?} against {all:.0}k");
         if scale == "0.5" {
@@ -79,8 +79,9 @@ fn a_picture_drawn_smaller_is_the_picture_scaled_up() -> io::Result<()> {
         assert!((mean - full).abs() < MEAN, "scale {scale}: the mean {mean:.2} against {full:.2}");
         assert!(far < PIXELS, "scale {scale}: {:.2}% of pixels more than {LEVELS} levels off", far * 100.0);
     }
-    // The spline is nearer the full size than the bilinear mix.
-    assert!(lost[1] < lost[2], "at 0.5 the spline is {:.3} levels from the full size on the mean, bilinearly {:.3}", lost[1], lost[2]);
+    // The spline (`upscale=spline`) is nearer the full size than the
+    // bilinear mix.
+    assert!(lost[2] < lost[1], "at 0.5 the spline is {:.3} levels from the full size on the mean, bilinearly {:.3}", lost[2], lost[1]);
     Ok(())
 }
 

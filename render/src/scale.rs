@@ -87,8 +87,14 @@ pub const RUNG_HOPE: f64 = 0.15;
 pub const FIRST_SHARE: f64 = 0.85;
 
 /// After a change, how long frames are left out, ms: the frames in
-/// flight are of the level before.
-pub const SETTLE: f64 = 500.0;
+/// flight are of the level before, and targets made again at the user's
+/// canvas held a second's frames up on the bench's 3060 (2026-12-04).
+pub const SETTLE: f64 = 1000.0;
+/// Frames that come further apart than this share of the rate's
+/// budget, on the median, miss it. Only then does the level fall: a rate
+/// held is not given up for what its costs say, which a GPU that slows
+/// its clock when it has less to do inflates.
+pub const MISSED: f64 = 1.08;
 /// A window of frames judged: at least `SPAN` ms of them and at least
 /// `FEWEST`.
 pub const SPAN: f64 = 1000.0;
@@ -119,25 +125,15 @@ pub struct Rung {
     /// buildings and the trees that are too few pixels across to draw
     /// fade sooner with it, which is their draw distance.
     pub detail: f64,
-    /// How many pixels across a building must be to be drawn with one
-    /// sample in the hybrid scene's solid pass (`Tuning::large_pixels`),
-    /// 0 for the default, 16.
-    pub large_pixels: u32,
 }
 
-/// The ladder, cheapest loss first. Measured on the rented RTX 3060 at
-/// the user's canvas (README, "Render scale"): `onesample:8` saved 1.5
-/// to 2.5% of the frame at six views, moving the outlines of houses 8 to
-/// 16 pixels across on 0.1 to 1.7% of the pixels; the detail's share
-/// moves what most costs a geometry-bound frame, the triangles (a
-/// Steam Deck's thin pass rose 6 ms with 780,000 triangles of trees,
-/// 2026-12-03), and a CPU-bound one's selection and drawing.
-pub const LADDER: [Rung; 4] = [
-    Rung { name: "full", detail: 1.0, large_pixels: 0 },
-    Rung { name: "onesample8", detail: 1.0, large_pixels: 8 },
-    Rung { name: "detail0.7", detail: 0.7, large_pixels: 8 },
-    Rung { name: "detail0.5", detail: 0.5, large_pixels: 4 },
-];
+/// The ladder. Measured on the bench's RTX 3060 at the user's canvas,
+/// 3024 by 1724, at a clear, an urban and a cloudy view
+/// (`//app:fidelity_trace_test`, 2026-12-04): `detail=0.7` drew 30 to
+/// 40% fewer triangles and saved 5 to 10% of the GPU's frame, `0.5` 9 to
+/// 16%; the page's own time 0.1 to 0.7 ms. `buildings=onesample:8`, a
+/// candidate, saved nothing there (-0.5 to +0.5%) and is not a rung.
+pub const LADDER: [Rung; 3] = [Rung { name: "full", detail: 1.0 }, Rung { name: "detail0.7", detail: 0.7 }, Rung { name: "detail0.5", detail: 0.5 }];
 
 /// What the scale may be on a canvas: from `least` to `most`, and where
 /// a page with nothing saved starts.
@@ -481,7 +477,7 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
         if s.level.rung > was.rung {
             let saved = 1.0 - frame / before.frame().max(1e-6);
             s.bought[s.level.rung] = Some(saved);
-            if saved < RUNG_BOUGHT && frame > HIGH * budget {
+            if saved < RUNG_BOUGHT && missed(&load, budget, frame) {
                 // A rung that saved nothing is a loss for nothing: back,
                 // and no rung climbed for a while.
                 s.ladder_from = now + RUNG_RETRY;
@@ -489,9 +485,10 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
                 return change(s, now, back, load, Why::Futile);
             }
         }
-        let up = matches!(why, Why::Up | Why::Rate) && (s.level.scale > was.scale || s.level.rung < was.rung || s.level.rate > was.rate);
+        let up = matches!(why, Why::Up | Why::Rate)
+            && (s.level.rate > was.rate + 0.5 || (s.level.rate - was.rate).abs() < 0.5 && (s.level.scale > was.scale || s.level.rung < was.rung));
         if up {
-            if frame > HIGH * budget {
+            if missed(&load, budget, frame) {
                 s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
                 return change(s, now, was, load, Why::TakenBack);
             }
@@ -500,7 +497,7 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
     }
     let rates = rates(s.display);
     let lowest = *rates.last().unwrap_or(&30.0);
-    if frame > HIGH * budget {
+    if missed(&load, budget, frame) {
         return down(s, load, now, &rates, lowest);
     }
     if now - s.changed >= s.hold {
@@ -511,6 +508,12 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
     s.settled = true;
     s.short = false;
     s
+}
+
+/// Whether a window missed its rate: its frames further apart than
+/// `MISSED` of the budget, and its cost over `HIGH` of it.
+fn missed(load: &Load, budget: f64, frame: f64) -> bool {
+    load.interval > MISSED * budget && frame > HIGH * budget
 }
 
 /// The rate, scale and rung for a frame over its budget.
@@ -670,8 +673,9 @@ mod tests {
             let budget = 1000.0 / s.level.rate;
             let cpu = d.cpu(&s.level);
             // The page draws when a frame of its rate has passed, the
-            // GPU free, and its own work for the last done.
-            if now - given >= budget - tick / 2.0 && gpu_free <= now + tick && now - given >= cpu - tick / 2.0 {
+            // GPU free, and its own work for the last done: a call that
+            // comes while it is still at work waits for the next.
+            if now - given >= budget - tick / 2.0 && gpu_free <= now + tick && now - given >= cpu - 1e-6 {
                 let gpu = d.gpu(&s.level, s.bounds.most);
                 let start = gpu_free.max(now + cpu);
                 let done = start + gpu;
@@ -762,13 +766,22 @@ mod tests {
     /// the ladder, not by halving its rate.
     #[test]
     fn just_over_sixty_by_its_own_time_keeps_sixty_by_the_ladder() {
-        let d = device(60.0, 15.5, 1.0, 5.0);
+        let d = device(60.0, 17.5, 1.0, 5.0);
         let (s, levels) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
         println!("{levels:?}");
         assert_eq!(s.level.rate, 60.0, "{levels:?}");
         assert!(s.level.rung >= 1);
         assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 60.0);
         holds(&levels, 40_000.0, 20.0);
+    }
+
+    /// A frame that costs over 90% of 60's budget and still comes every
+    /// tick keeps its level: the rate is held.
+    #[test]
+    fn a_rate_held_is_kept_whatever_its_cost_says() {
+        let d = device(60.0, 16.0, 1.0, 5.0);
+        let (s, levels) = fly(start(MAC), |_| d, 0.0, 40.0, &[]);
+        assert_eq!((s.level.rate, s.level.rung), (60.0, 0), "{levels:?}");
     }
 
     /// A device that holds 60 at a scale over `FAVOURED` keeps 60.
@@ -789,10 +802,11 @@ mod tests {
         let d = device(60.0, 40.0, 2.0, 6.0);
         let (s, levels) = fly(start(MAC), |_| d, 0.0, 60.0, &[]);
         println!("{levels:?}");
-        assert!(s.level.rung >= 2, "{:?}", s.level);
+        assert!(s.level.rung >= 1, "{:?}", s.level);
         assert_eq!(s.level.rate, 30.0);
         assert_eq!(s.level.scale, MAC.most, "{levels:?}");
-        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 30.0);
+        // The rate held: its frames within its budget.
+        assert!(frame_ms(&s, &d) <= 1000.0 / 30.0);
         holds(&levels, 60_000.0, 20.0);
     }
 
@@ -806,7 +820,7 @@ mod tests {
         println!("{levels:?} share {}", s.share);
         assert!(s.level.rung >= 1, "{:?}", s.level);
         assert!(s.share < PIXEL_BOUND);
-        assert!(frame_ms(&s, &d) <= HIGH * 1000.0 / 30.0, "{:?}", s.level);
+        assert!(frame_ms(&s, &d) <= 1000.0 / 30.0, "{:?}", s.level);
         assert!(s.level.scale > 0.5, "{:?}", s.level);
         holds(&levels, 60_000.0, 20.0);
     }

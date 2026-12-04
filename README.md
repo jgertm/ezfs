@@ -2291,35 +2291,102 @@ the other way at their seam.
 
 ### Render scale
 
-A flight's scene and all its passes are drawn at a share of the canvas's
-size, from a half to all of it, and the tone curve's pass scales the
-picture up to the canvas, mixing the four pixels around each of the
-canvas's bilinearly in linear light, the clouds laid over each first
-and the glare read where the canvas's pixel falls (`tonemap.wgsl`,
-`composited_between`). The HUD is the page's, over the canvas, at its
-own size. The share is chosen from the GPU's time for a frame
-(`render::scale`), from the time the picture is first complete, when
-the tiles have come and the frames' times are the scene's: the median
-of a second's frames, or of twenty if they come sooner, over nine tenths
-of a sixtieth of a second or under 55% of it, sets the scale to what
-would make it three quarters, the time taken as going with the pixels,
-in sixteenths;
-where even a half cannot hold 60 frames a second it holds 30, and comes
-back to 60 when it can. Where the browser does not time the GPU
-(Firefox without `timestamp-query`) the time is the delay from a
-frame's submission to its work done, shared with the frames ahead of it.
-What is drawn is chosen by the picture's pixels, not the canvas's: the
-terrain, the landmarks and their pavement, the bridges, the buildings
-and the shadows' casters each at the detail a pixel of the picture
-shows, so that a smaller picture draws fewer triangles as well as
-fewer pixels. A step down is judged by what it bought: where the frame
-fell by less than half of what its pixels said it would, its time is
-not the pixels' (geometry, or a GPU held up by something else), and
-the scale goes back to 1 and stays there.
-`scale=0.75` holds a scale, `scale=off` the full size; a still picture
-(the gallery, the tests' pictures) and a page whose frames are asked
-for (`driven`: the clips, `/bench`) are drawn at the full size, where
-the tone curve reads each pixel as it was before the scale.
+A flight chooses its own fidelity as it flies (`render::scale`, the
+page's side in app/src/fidelity.rs): the share of the canvas's size the
+scene and all its passes are drawn at, the rung of a detail ladder, and
+the frame rate it holds. The HUD and the page's controls are the page's,
+over the canvas, at its own size and in its CSS coordinates, whatever
+the level.
+
+**The rate.** The display's own (60, 90, 120 Hz, from the gaps between
+its ticks) or a whole fraction of it down to 30 (`scale::rates`: 120,
+60, 40, 30 on a 120 Hz display). The page keeps the highest at which a
+scale of at least 3/4 of the most it may draw would hold it; where none
+does, the lowest, and it spends what is left on the picture's size. 30
+is the floor, not the aim: a device that holds 60 at 3/4 or more keeps
+60. The page gives the GPU a frame no sooner than a frame of its rate
+after the last, so 30 on a 60 Hz display is every other tick, evenly.
+
+**The bounds** are in CSS pixels, not shares of the canvas: at most two
+picture pixels to a CSS pixel across (a phone of three device pixels to
+a CSS pixel draws 1/16 under two thirds of them, never all), at least
+half of one, and never under 640 by 360 in all. A page with nothing
+saved starts at about 1080p's pixels, the user's Mac's 3024 by 1726 at
+10/16. Steps are sixteenths of the canvas.
+
+**The cost.** A window of frames, a second of them and at least five,
+is judged by its medians: the page's own time for a frame (its laps),
+the GPU's (from its timestamps where the browser has them, the latest to
+come back; in Firefox, which has no `timestamp-query`, from the frame's
+work starting, given or the frame before done, to its being done), and
+the time between frames done; where frames come further apart than all
+of that says, by more than a tick, the GPU's is taken as that. One slow
+frame moves no median. The GPU's time is modelled as a part that goes
+with the pixels and a part that does not; every step of the scale
+measures that share again from what it bought.
+
+**Down**, where the frame is over 90% of its budget: to where the model
+says it would be 80%. The scale, where the pixels are the cost; a rung
+of the ladder where they are not (the page's own time over the budget,
+the pixels' share under half, the scale at its least), before halving
+the rate where the ladder might keep it. A rung that saves under 4% of
+the frame is taken back, and no rung is climbed for 30 s. **Up**, where
+a level has held 3 s: one step (a rung back, then a higher rate, then up
+to four steps of scale) where the model says the frame would still be
+under 80%, or, for the scale, no longer than it is (a frame the page's
+own time bounds gets the full picture). A step up that proves over 90%
+is taken back and the wait doubled, to 64 s at most; one that holds
+halves it. It goes on for as long as the page flies, so a phone that
+grows hot comes down with it.
+
+**Not measured:** frames before the picture is first complete (the
+ground is still coming), and across a gap of over half a second between
+the display's ticks: a hidden tab, a stalled page. A resize sets the
+bounds again.
+
+**The ladder** (`scale::LADDER`), cheapest loss first; every rung draws
+the same world, and nothing of the flight depends on it:
+
+| rung | what | why |
+|---|---|---|
+| `full` | as drawn | |
+| `onesample8` | buildings 8 px across and over drawn with one sample in the hybrid's solid pass (`buildings=onesample:8`) | 1.5 to 2.5% of the frame on the 3060 at the user's canvas; the outlines of houses 8 to 16 px across on 0.1 to 1.7% of the pixels (Timing switches) |
+| `detail0.7` | and the terrain, landmarks (trees among them), bridges, buildings and shadow casters chosen as for a picture 0.7 as tall (`detail=0.7`) | what a geometry- or CPU-bound frame costs is its triangles and their selection: a Steam Deck's thin pass rose 6 ms with 780,000 triangles of trees (2026-12-03); a pixel error of 1.4 times its threshold |
+| `detail0.5` | `detail=0.5` and `buildings=onesample:4` | twice the threshold; houses that small fade sooner, which is their draw distance |
+
+Left out: the hybrid's four samples for everything thin, and the
+whole-scene `samples=1`, which make the pipelines again (some 4 s in
+Chrome, a stall at the moment the page can least afford one);
+`cloud-steps` halved (`cloud_half_steps`), which ends a ray's march
+early with no bound on what it loses, and the clouds' cost already
+goes with the pixels; the shadow maps' size, whose passes were 5 to 8%
+of a Steam Deck's frame and whose casters the detail already chooses.
+None has a measured saving against a bounded loss.
+
+**Saved.** The level the page settles at is kept in local storage
+(`flightsim.fidelity.v1`) with the adapter and the canvas's size; a page
+on the same adapter and canvas starts there. Storage that cannot be read
+is as if empty. The native program keeps none.
+
+**The upscale.** The tone curve's pass scales a smaller picture up to
+the canvas by the Catmull-Rom spline through the 4 by 4 pixels around
+each of the canvas's, less the corners, in linear light, the clouds and
+the discs laid over each first, and held within the least and most of
+the four nearest so that it cannot ring; the glare, smooth, is read
+where the canvas's pixel falls (`composited_between`, tonemap.wgsl).
+`upscale=bilinear` mixes the four nearest as before. A picture at the
+canvas's size is read pixel for pixel, as before, either way.
+`//app:scale_test` holds the spline at a half nearer the full size than
+the bilinear mix.
+
+`scale=0.75` holds a scale (0.25 to 1), `scale=off` the full size, both
+at full detail; a still picture (the gallery, the tests' pictures) and a
+page whose frames are asked for (`driven`: the clips, `/bench`) are
+drawn at the full size. `fidelity=slow:K` tells the controller the GPU
+is K times slower than it is: for a test, and for a timing of what it
+would choose on such a GPU. `data-fidelity` on the page's body, and
+telemetry's `fidelity` each second, say the level, why it last changed
+and the medians it was judged by.
 
 ### Telemetry
 

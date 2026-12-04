@@ -547,7 +547,7 @@ struct InFlight {
 /// survey, or a scale the address holds.
 fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64) -> Option<fidelity::Fidelity> {
     (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none())
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.tuning, start.detail, start.slow))
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow))
 }
 
 /// The adapter as WebGPU describes it, for what a level is saved under.
@@ -613,12 +613,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         let fidelity = app.fidelity.as_mut().expect("checked above");
         fidelity.tick(now, size, ratio, &adapter, measuring);
         if let Some(level) = fidelity.changed() {
-            let (tuning, detail) = fidelity.drawn(&level);
             app.renderer.set_scale(level.scale);
-            app.detail = detail;
-            if let Err(e) = app.renderer.set_tuning(tuning) {
-                app.hud.set("status", &e);
-            }
+            app.detail = fidelity.detail(&level);
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
         }
     }

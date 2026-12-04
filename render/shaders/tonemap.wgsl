@@ -141,11 +141,12 @@ fn night_vision(exposed: vec3f) -> vec3f {
 // family with B = 0, C = 1/2), less its four corners, whose weights are
 // under 0.6% each, the rest made whole again; and held within the
 // least and the most of the four nearest, so that its negative lobes
-// ring around nothing, a light 1000 times the sky's among them. Sharper
-// than the bilinear mix it replaces, which `tone.picture.w` 0 keeps
-// (`upscale=bilinear`, `Tuning::upscale_bilinear`). The glare, which is
-// smooth, is read where the point is, through the clouds of the four
-// nearest mixed bilinearly.
+// ring around nothing, a light 1000 times the sky's among them. Nearer
+// the full size than the bilinear mix, and 0.6 to 0.7 ms dearer on the
+// bench's 3060 at the user's canvas (2026-12-04): where `tone.picture.w`
+// is 1 (`upscale=spline`, `Tuning::upscale_spline`); bilinear otherwise,
+// as drawn. The glare, which is smooth, is read where the point is,
+// through the clouds of the four nearest mixed bilinearly.
 fn composited_between(point: vec2f) -> vec3f {
     if tone.picture.w < 0.5 {
         return composited_bilinear(point);

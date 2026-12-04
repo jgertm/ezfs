@@ -435,11 +435,13 @@ pub struct Tuning {
     /// The most samples the terrain's surface (its normals and water)
     /// is read with across a pixel seen edge-on: 1, 2, 4, 8 or 16.
     pub anisotropy: u16,
-    /// A picture drawn smaller than the canvas scaled up bilinearly, as
-    /// before 2026-12-04, not by the Catmull-Rom spline
-    /// (`composited_between`, tonemap.wgsl; `upscale=bilinear`): a timing
-    /// switch. A picture at the canvas's size is the same either way.
-    pub upscale_bilinear: bool,
+    /// A picture drawn smaller than the canvas scaled up by the
+    /// Catmull-Rom spline, not bilinearly (`composited_between`,
+    /// tonemap.wgsl; `upscale=spline`): a timing switch. Nearer the full
+    /// size, and 0.6 to 0.7 ms dearer on the bench's 3060 at the user's
+    /// canvas (2026-12-04). A picture at the canvas's size is the same
+    /// either way.
+    pub upscale_spline: bool,
 }
 
 impl Default for Tuning {
@@ -527,7 +529,7 @@ impl Default for Tuning {
             no_tables: false,
             no_meter: false,
             anisotropy: 16,
-            upscale_bilinear: false,
+            upscale_spline: false,
         }
     }
 }
@@ -7628,7 +7630,7 @@ impl Renderer {
                 self.picture.0 as f32 / self.config.width as f32,
                 self.picture.1 as f32 / self.config.height as f32,
                 if scaled { 1.0 } else { 0.0 },
-                if self.tuning.upscale_bilinear { 0.0 } else { 1.0 },
+                if self.tuning.upscale_spline { 1.0 } else { 0.0 },
             ],
             uniform.disc_rect,
         ];
@@ -9086,7 +9088,7 @@ mod tests {
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
             ("anisotropy", Tuning { anisotropy: 4, ..base }),
-            ("upscale_bilinear", Tuning { upscale_bilinear: !base.upscale_bilinear, ..base }),
+            ("upscale_spline", Tuning { upscale_spline: !base.upscale_spline, ..base }),
             ("water_counts", Tuning { water_counts: !base.water_counts, ..base }),
             ("water_counts_second", Tuning { water_counts_second: !base.water_counts_second, ..base }),
             ("water_no_terrain_shadow", Tuning { water_no_terrain_shadow: !base.water_no_terrain_shadow, ..base }),

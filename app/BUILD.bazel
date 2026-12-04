@@ -678,3 +678,28 @@ browser_test(
     env = {"SERVER": "$(rootpath //server:packed)"},
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
+
+# Traces of the page's fidelity (render::scale, README "Render scale") on
+# the bench worker at the user's canvas: a clear, an urban and a cloudy
+# view, with the GPU as it is and as one 3.5 times slower, and each
+# rung's GPU time. A timing, which nothing is built from: manual, with
+# --config=bench. Its outputs are trace-*.json and rungs-*.json.
+browser_test(
+    name = "fidelity_trace_test",
+    srcs = ["tests/fidelity_trace.rs"],
+    apart = 9,
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "bench",
+    size = "large",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
