@@ -1013,6 +1013,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
         "actions": flight.actions.open,
+        "actions_row": flight.actions.selected,
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1057,6 +1058,8 @@ fn frame(app: &mut App, now: f64) -> bool {
                     &spanning.draws,
                     &built.draws,
                     clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
+                    // The Aircraft Actions list, drawn over the picture.
+                    (app.flight.actions.open, app.flight.actions.selected),
                 )
             ),
         )
@@ -1161,7 +1164,10 @@ fn frame(app: &mut App, now: f64) -> bool {
             if app.flight.actions.open && app.pause.is_none() {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.enabled)).collect();
-                frame.actions(&labels, app.flight.actions.selected);
+                match pause::actions_place(app, labels.len()) {
+                    Some((x, y, width, scale)) => frame.actions_at(&labels, app.flight.actions.selected, x, y, width, scale),
+                    None => frame.actions(&labels, app.flight.actions.selected),
+                }
             }
             frame
         });

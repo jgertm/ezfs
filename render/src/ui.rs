@@ -136,11 +136,17 @@ impl Frame {
     /// Compact live Aircraft Actions panel. The caller adapts shared session
     /// rows to (label, value, enabled); pause screens always take precedence.
     pub fn actions(&mut self, rows: &[(&str, &str, bool)], selected: usize) {
+        let scale = (self.size.1 as f32 / 800.0).clamp(0.65, 1.5);
+        self.actions_at(rows, selected, 24.0 * scale, 66.0 * scale, 370.0 * scale, scale);
+    }
+
+    /// The Aircraft Actions list at a place, width and scale of the
+    /// caller's: the page's touch controls keep it between them.
+    pub fn actions_at(&mut self, rows: &[(&str, &str, bool)], selected: usize, x: f32, y: f32, width: f32, scale: f32) {
         if self.paused || rows.is_empty() {
             return;
         }
-        let scale = (self.size.1 as f32 / 800.0).clamp(0.65, 1.5);
-        let (x, y, width, line) = (24.0 * scale, 66.0 * scale, 370.0 * scale, 30.0 * scale);
+        let line = 30.0 * scale;
         self.rect(
             x,
             y,
@@ -166,11 +172,16 @@ impl Frame {
                     [0.4, 0.56, 0.68, 0.24],
                 );
             }
+            // A label that would run into its value is cut short: only in
+            // a list narrower than its 370 units.
+            let room = width - (32.0 + font::display_chars(value).count() as f32 * 9.0 + 9.0) * scale;
+            let fits = (room / (11.0 * scale * 7.0 / 8.0)).max(0.0) as usize;
+            let label: String = font::display_chars(label).take(fits).collect();
             self.text(
                 x + 16.0 * scale,
                 at,
                 11.0 * scale,
-                label,
+                &label,
                 if *enabled {
                     [0.91, 0.94, 0.97, 1.0]
                 } else {

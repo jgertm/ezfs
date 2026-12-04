@@ -51,20 +51,30 @@ impl Look {
         let Some(pad) = pad else { return };
         let x = input::gamepad::stick(pad, 2);
         let y = input::gamepad::stick(pad, 3) * if self.invert_vertical { 1.0 } else { -1.0 };
-        let offset = match camera {
-            Camera::Cockpit => &mut self.cockpit,
-            Camera::Chase => &mut self.chase,
-            Camera::Observer => return,
-        };
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)
         } else {
             0.0
         };
-        offset.yaw = (offset.yaw + x * 1.8 * dt + std::f64::consts::PI)
+        self.turn(camera, x * 1.8 * dt, y * 1.4 * dt);
+    }
+
+    /// Turns the view by an angle, radians: yaw to the right and pitch
+    /// up, as a drag on a touch screen asks (`input::touch::look`). The
+    /// ground observer tracks the aircraft and is not turned.
+    pub fn turn(&mut self, camera: Camera, yaw: f64, pitch: f64) {
+        let offset = match camera {
+            Camera::Cockpit => &mut self.cockpit,
+            Camera::Chase => &mut self.chase,
+            Camera::Observer => return,
+        };
+        if !(yaw.is_finite() && pitch.is_finite()) {
+            return;
+        }
+        offset.yaw = (offset.yaw + yaw + std::f64::consts::PI)
             .rem_euclid(std::f64::consts::TAU)
             - std::f64::consts::PI;
-        offset.pitch = (offset.pitch + y * 1.4 * dt).clamp(-80f64.to_radians(), 80f64.to_radians());
+        offset.pitch = (offset.pitch + pitch).clamp(-80f64.to_radians(), 80f64.to_radians());
     }
 }
 #[cfg(test)]

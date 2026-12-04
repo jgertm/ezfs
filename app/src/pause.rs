@@ -1264,12 +1264,43 @@ pub(crate) fn pads(app: &mut App) -> bool {
     publish(app);
     active || app.pause.is_some()
 }
+/// Where a menu is drawn, renderer pixels: the whole picture, or, with
+/// the touch controls shown, the column between them
+/// (`touch::column`), at a size read on a phone.
+struct Panel {
+    /// The scale of everything in it.
+    s: f32,
+    left: f32,
+    width: f32,
+    /// From the panel's edges to its rows.
+    margin: f32,
+    /// Where the rows begin, and how much below them is kept for the
+    /// note and the lines under it.
+    top: f32,
+    reserve: f32,
+    touch: bool,
+}
+fn panel(app: &App) -> Panel {
+    let (w, h) = app.renderer.size();
+    let (w, h) = (w as f32, h as f32);
+    let s = (h / 800.0).clamp(0.65, 1.5);
+    match crate::touch::column(app) {
+        Some((left, right, css)) => {
+            // Renderer pixels a CSS pixel.
+            let k = w / css as f32;
+            let s = s.max(1.15 * k);
+            Panel { s, left: left as f32 * k, width: (right - left) as f32 * k, margin: 6.0 * k, top: 72.0 * s, reserve: 40.0 * s, touch: true }
+        }
+        None => Panel { s, left: 0.0, width: w, margin: 40.0 * s, top: 104.0 * s, reserve: 120.0 * s, touch: false },
+    }
+}
 fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     let (_, h) = app.renderer.size();
-    let scale = (h as f32 / 800.0).clamp(0.65, 1.5);
-    let top = 104.0 * scale;
+    let p = panel(app);
+    let scale = p.s;
+    let top = p.top;
     let height = 36.0 * scale;
-    let mut capacity = ((h as f32 - top - 120.0 * scale) / height).max(1.0) as usize;
+    let mut capacity = ((h as f32 - top - p.reserve) / height).max(1.0) as usize;
     let r = rows(app);
     let f = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
     if app.pause.as_ref().unwrap().edit.is_some() {
@@ -1279,20 +1310,20 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     (scale, top, height, capacity, start)
 }
 fn row_bounds(app: &App, i: usize, start: usize, top: f32, height: f32) -> (f32, f32, f32) {
-    let s = (app.renderer.size().1 as f32 / 800.0).clamp(0.65, 1.5);
-    let w = app.renderer.size().0 as f32;
+    let p = panel(app);
+    let (left, width) = (p.left + p.margin, p.width - 2.0 * p.margin);
     if app.pause.as_ref().unwrap().edit.is_some() && i >= 3 {
-        let cell = (w - 80.0 * s) / 10.0;
+        let cell = width / 10.0;
         (
-            40.0 * s + ((i - 3) % 10) as f32 * cell,
+            left + ((i - 3) % 10) as f32 * cell,
             top + (2 + (i - 3) / 10) as f32 * height,
             cell,
         )
     } else if app.pause.as_ref().unwrap().edit.is_some() && i > 0 {
-        let cell = (w - 80.0 * s) / 2.0;
-        (40.0 * s + (i - 1) as f32 * cell, top + height, cell)
+        let cell = width / 2.0;
+        (left + (i - 1) as f32 * cell, top + height, cell)
     } else {
-        (40.0 * s, top + (i - start) as f32 * height, w - 80.0 * s)
+        (left, top + (i - start) as f32 * height, width)
     }
 }
 pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
@@ -1408,22 +1439,133 @@ fn chart(frame: &mut Frame, d: &Draft) {
 }
 const HUD_LABEL_HEIGHT: f32 = 8.0;
 
+/// Where the Aircraft Actions list goes with the touch controls shown,
+/// renderer pixels (left, top, width, scale): in the column between them,
+/// as tall as the screen allows. None: where it always is.
+pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f32)> {
+    let pn = panel(app);
+    if !pn.touch {
+        return None;
+    }
+    let h = app.renderer.size().1 as f32;
+    let scale = pn.s.min((h - 2.0 * pn.margin) / ((rows as f32 + 2.0) * 30.0));
+    Some((pn.left, pn.margin, pn.width, scale))
+}
+
+/// The instruments' strip with the touch controls shown: in rows within
+/// the column between them, at sizes read on a phone, above the notice
+/// at the foot. Renderer pixels: the backing (left, top, width,
+/// height), each readout's middle and baseline, and the sizes of value
+/// and label.
+struct Strip {
+    backing: [f32; 4],
+    cells: Vec<(f32, f32)>,
+    value: f32,
+    label: f32,
+}
+fn touch_strip(app: &App, n: usize) -> Strip {
+    let pn = panel(app);
+    let (w, h) = app.renderer.size();
+    let css = crate::touch::column(app).map_or(w as f64, |(_, _, c)| c) as f32;
+    let k = w as f32 / css;
+    let (value, label) = (14.0 * k, 7.5 * k);
+    let room = pn.width - 2.0 * pn.margin;
+    // As few rows as fit, as even as they can be.
+    let most = ((room / (60.0 * k)).floor() as usize).clamp(1, n.max(1));
+    let rows = n.div_ceil(most);
+    let per_row = n.div_ceil(rows.max(1)).max(1);
+    let cell = (room / per_row as f32).min(84.0 * k);
+    let row_height = value + label + 9.0 * k;
+    let height = rows as f32 * row_height + 6.0 * k;
+    let width = cell * per_row as f32 + 12.0 * k;
+    let left = pn.left + (pn.width - width) / 2.0;
+    let top = h as f32 - 18.0 * k - height;
+    let cells = (0..n)
+        .map(|i| {
+            let (row, column) = (i / per_row, i % per_row);
+            let in_row = (n - row * per_row).min(per_row);
+            let x = left + 6.0 * k + (column as f32 + 0.5 + (per_row - in_row) as f32 / 2.0) * cell;
+            (x, top + 6.0 * k + row as f32 * row_height)
+        })
+        .collect();
+    Strip { backing: [left, top, width, height], cells, value, label }
+}
+
+/// The instruments the strip shows, in its order, with their labels.
+const STRIP: [(&str, &str); 14] = [
+    ("ias", "IAS KT"),
+    ("alt", "ALT FT"),
+    ("hdg", "HDG"),
+    ("vs", "VS FPM"),
+    ("g", "G"),
+    ("ceiling", "CEILING FT"),
+    ("thr", "THR %"),
+    ("rpm", "RPM"),
+    ("trim", "TRIM"),
+    ("aileron_trim", "AIL TRIM"),
+    ("rudder_trim", "RUD TRIM"),
+    ("flaps", "FLAPS"),
+    ("gear", "GEAR"),
+    ("airbrake", "AIRBRAKE"),
+];
+
+/// Where the menu's rows and the instruments' strip are drawn with the
+/// touch controls shown, CSS pixels as [left, top, right, bottom], for
+/// the tests that hold them clear of the controls.
+pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
+    let w = app.renderer.size().0 as f32;
+    if css <= 0.0 || w <= 0.0 {
+        return serde_json::Value::Null;
+    }
+    let k = w / css as f32;
+    let css_rect = |l: f32, t: f32, width: f32, height: f32| [l / k, t / k, (l + width) / k, (t + height) / k];
+    let rows: Vec<[f32; 4]> = match &app.pause {
+        Some(p) => {
+            let r = rows(app);
+            let (s, top, height, capacity, start) = geometry(app);
+            let row_width = panel(app).width - 2.0 * panel(app).margin;
+            (start..r.len().min(start + capacity))
+                .map(|j| {
+                    let (left, y, cell) = row_bounds(app, j, start, top, height);
+                    let width = if p.edit.is_some() { cell } else { row_width };
+                    css_rect(left, y - 9.0 * s, width, height - 2.0 * s)
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+    let strip = (app.pause.is_none() && !app.flight.actions.open && app.flight.camera != crate::flight::Camera::Cockpit && panel(app).touch).then(|| {
+        let n = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).count();
+        let b = touch_strip(app, n).backing;
+        css_rect(b[0], b[1], b[2], b[3])
+    });
+    let list = (app.pause.is_none() && app.flight.actions.open).then(|| {
+        let n = session::actions::rows(&app.aircraft, &app.flight).len();
+        actions_place(app, n).map(|(x, y, width, scale)| css_rect(x, y, width, (n as f32 + 2.0) * 30.0 * scale))
+    }).flatten();
+    serde_json::json!({"rows": rows, "strip": strip, "list": list})
+}
+
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let size = app.renderer.size();
     let (w, h) = (size.0 as f32, size.1 as f32);
     let s = (h / 800.0).clamp(0.65, 1.5);
+    let pn = panel(app);
+    // With the touch controls, text starts at the column's edge.
+    let lx = |desktop: f32| if pn.touch { pn.left + pn.margin } else { desktop };
     if let Some(p) = &app.pause {
+        let s = pn.s;
         frame.rect(0.0, 0.0, w, h, [0.015, 0.025, 0.04, 0.80]);
         frame.text(
-            28.0 * s,
-            24.0 * s,
+            lx(28.0 * s),
+            if pn.touch { 14.0 * s } else { 24.0 * s },
             10.0 * s,
             &format!("FLIGHT / {}", p.screen.title()),
             DIM,
         );
         frame.text(
-            56.0 * s,
-            65.0 * s,
+            lx(56.0 * s),
+            if pn.touch { 32.0 * s } else { 65.0 * s },
             17.0 * s,
             &if p.edit.is_some() {
                 "EDIT VALUE".into()
@@ -1432,12 +1574,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             },
             INK,
         );
-        let chart_shown = p.screen == Screen::Loading && p.edit.is_none() && w > 700.0;
+        let chart_shown = p.screen == Screen::Loading && p.edit.is_none() && w > 700.0 && !pn.touch;
         let preview_shown = p.screen == Screen::Aircraft && p.edit.is_none();
         let row_width = if chart_shown || preview_shown {
-            w * 0.52
+            pn.width * 0.52
         } else {
-            w - 80.0 * s
+            pn.width - 2.0 * pn.margin
         };
         let r = rows(app);
         let f = focus(p).min(r.len() - 1);
@@ -1483,11 +1625,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 })
                 .unwrap_or(p.draft.entry);
             if let Some(Some((iw, ih))) = p.previews.get(&selected) {
-                let width = (w * 0.36).min(400.0 * s);
+                let width = (pn.width * 0.36).min(400.0 * s);
                 let height = width * (*ih as f32) / (*iw as f32);
-                frame.image(selected as u64, [w * 0.59, top, width, height]);
+                frame.image(selected as u64, [pn.left + pn.width * 0.59, top, width, height]);
                 frame.text(
-                    w * 0.59,
+                    pn.left + pn.width * 0.59,
                     top + height + 18.0 * s,
                     10.0 * s,
                     &app.entries[selected].name,
@@ -1499,14 +1641,19 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             chart(frame, &p.draft);
         }
         if r.len() > capacity {
+            // With the touch controls, at the foot, right of the note.
             frame.text(
-                w - 145.0 * s,
-                67.0 * s,
+                pn.left + pn.width - if pn.touch { pn.margin + 48.0 * s } else { 145.0 * s },
+                if pn.touch { h - 30.0 * s } else { 67.0 * s },
                 10.0 * s,
                 &format!("{} / {}", f + 1, r.len()),
                 DIM,
             );
         }
+        if pn.touch {
+            // The keys and buttons are not what a thumb works it by.
+            frame.text(lx(0.0), h - 30.0 * s, 10.0 * s, &p.note, GOLD);
+        } else {
         frame.text(56.0 * s, h - 86.0 * s, 10.0 * s, &p.note, GOLD);
         frame.text(
             56.0 * s,
@@ -1526,57 +1673,61 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             "Changes stay staged across screens. Resume applies them together.",
             DIM,
         );
+        }
     } else if app.flight.camera != crate::flight::Camera::Cockpit {
-        frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
+        if !pn.touch {
+            frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
+        }
         // Keep the established strip order, labels, units and optional entries.
-        let strip = [
-            ("ias", "IAS KT"),
-            ("alt", "ALT FT"),
-            ("hdg", "HDG"),
-            ("vs", "VS FPM"),
-            ("g", "G"),
-            ("ceiling", "CEILING FT"),
-            ("thr", "THR %"),
-            ("rpm", "RPM"),
-            ("trim", "TRIM"),
-            ("aileron_trim", "AIL TRIM"),
-            ("rudder_trim", "RUD TRIM"),
-            ("flaps", "FLAPS"),
-            ("gear", "GEAR"),
-            ("airbrake", "AIRBRAKE"),
-        ];
+        let strip = STRIP;
         let visible = strip
             .iter()
             .filter(|(id, _)| !app.hud.text(id).is_empty())
             .collect::<Vec<_>>();
-        let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
-        let left = (w - cell * visible.len() as f32) / 2.0;
-        frame.rect(
-            left - 12.0 * s,
-            h - 86.0 * s,
-            cell * visible.len() as f32 + 24.0 * s,
-            62.0 * s,
-            [0.02, 0.04, 0.07, 0.62],
-        );
-        for (i, (id, label)) in visible.iter().enumerate() {
-            let text = app.hud.text(id);
-            let x = left + cell * (i as f32 + 0.5);
-            let value_size = (17.0 * s).min(cell / 5.0);
-            let label_size = (HUD_LABEL_HEIGHT * s).min(cell / 9.0);
-            frame.text(
-                x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
-                h - 73.0 * s,
-                value_size,
-                text,
-                INK,
+        // With the touch controls the Aircraft Actions list has the
+        // column, the strip's place too, while it is open: it shows the
+        // trims and flaps it sets.
+        if pn.touch {
+            if !app.flight.actions.open {
+                let t = touch_strip(app, visible.len());
+                let [left, top, width, height] = t.backing;
+                frame.rect(left, top, width, height, [0.02, 0.04, 0.07, 0.62]);
+                for ((id, label), (x, y)) in visible.iter().zip(&t.cells) {
+                    let text = app.hud.text(id);
+                    frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
+                    frame.text(x - label.len() as f32 * t.label * 7.0 / 16.0, y + t.value + 3.0 * t.label / 7.5, t.label, label, DIM);
+                }
+            }
+        } else {
+            let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
+            let left = (w - cell * visible.len() as f32) / 2.0;
+            frame.rect(
+                left - 12.0 * s,
+                h - 86.0 * s,
+                cell * visible.len() as f32 + 24.0 * s,
+                62.0 * s,
+                [0.02, 0.04, 0.07, 0.62],
             );
-            frame.text(
-                x - label.len() as f32 * label_size * 7.0 / 16.0,
-                h - 44.0 * s,
-                label_size,
-                label,
-                DIM,
-            );
+            for (i, (id, label)) in visible.iter().enumerate() {
+                let text = app.hud.text(id);
+                let x = left + cell * (i as f32 + 0.5);
+                let value_size = (17.0 * s).min(cell / 5.0);
+                let label_size = (HUD_LABEL_HEIGHT * s).min(cell / 9.0);
+                frame.text(
+                    x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
+                    h - 73.0 * s,
+                    value_size,
+                    text,
+                    INK,
+                );
+                frame.text(
+                    x - label.len() as f32 * label_size * 7.0 / 16.0,
+                    h - 44.0 * s,
+                    label_size,
+                    label,
+                    DIM,
+                );
+            }
         }
         let warning = app.hud.text("warning");
         if !warning.is_empty() {
@@ -1589,9 +1740,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             );
         }
         frame.text(
-            24.0 * s,
-            h - 117.0 * s,
-            10.0 * s,
+            lx(24.0 * s),
+            if pn.touch { touch_strip(app, visible.len()).backing[1] - 16.0 * pn.s } else { h - 117.0 * s },
+            10.0 * pn.s.max(s),
             app.hud.text("brake"),
             GOLD,
         );
@@ -1599,7 +1750,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         for (i, id) in ["status", "setup", "pad-raw"].iter().enumerate() {
             for (j, line) in app.hud.text(id).lines().take(8).enumerate() {
                 frame.text(
-                    24.0 * s,
+                    lx(24.0 * s),
                     55.0 * s + (i * 8 + j) as f32 * 12.0 * s,
                     9.0 * s,
                     line,
@@ -1624,7 +1775,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         .filter_map(|c| c.attribution.as_deref())
         .collect::<Vec<_>>()
         .join(" / ");
-    frame.text(20.0 * s, h - 14.0 * s, 8.0 * s, &notice, DIM);
+    frame.text(lx(20.0 * s), h - 14.0 * s, 8.0 * s, &notice, DIM);
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -196,10 +196,21 @@ pub fn poll(previous: &Tracking, pads: &[Pad], saved: &Saved) -> (Tracking, Vec<
         .as_ref()
         .and_then(|pad| known.iter().find(|(known, _)| known.index == pad.index))
         .map(|(_, origin)| *origin);
+    // The touch controls' pad is no pad woken by a press meant for the
+    // browser: a touch is meant for the simulator. Taking over, it is
+    // taken to have been at rest a frame ago, so that its first tap
+    // counts (`touch.rs`).
     let before = previous
         .pad
         .clone()
-        .filter(|before| pad.as_ref().is_some_and(|pad| pad.index == before.index));
+        .filter(|before| pad.as_ref().is_some_and(|pad| pad.index == before.index))
+        .or_else(|| {
+            pad.as_ref().filter(|pad| pad.id == crate::touch::ID && previous.pad.is_some()).map(|pad| Pad {
+                axes: vec![0.0; pad.axes.len()],
+                buttons: vec![0.0; pad.buttons.len()],
+                ..pad.clone()
+            })
+        });
     let down = |pad: &Pad, index: usize| pad.buttons.get(index).is_some_and(|&b| b > PRESSED);
     let commands = match (&before, &pad) {
         (Some(before), Some(pad)) => BINDINGS
@@ -427,6 +438,29 @@ mod tests {
         assert_eq!(index(&tracking), Some(0));
         let (tracking, commands) = poll(&tracking, &[], &Saved::new());
         assert_eq!((tracking, commands), (Tracking::default(), vec![]));
+    }
+
+    #[test]
+    fn a_tap_on_the_touch_pad_counts_when_it_takes_over_from_an_idle_pad() {
+        let touch = |buttons: &[(usize, f64)]| {
+            let mut pad = Pad { index: 1 << 20, id: crate::touch::ID.into(), timestamp: 50.0, ..resting(0) };
+            for &(b, v) in buttons {
+                pad.buttons[b] = v;
+            }
+            pad
+        };
+        // A gamepad connected and flying, idle; the touch pad at rest.
+        let (tracking, _) = poll(&Tracking::default(), &[resting(0)], &Saved::new());
+        let (tracking, _) = poll(&tracking, &[resting(0)], &Saved::new());
+        assert_eq!(tracking.pad.as_ref().map(|p| p.index), Some(0));
+        // A tap on VIEW: the touch pad takes over, and the tap is the camera.
+        let (tracking, commands) = poll(&tracking, &[resting(0), touch(&[(3, 1.0)])], &Saved::new());
+        assert_eq!(tracking.pad.as_ref().map(|p| p.id.as_str()), Some(crate::touch::ID));
+        assert_eq!(commands, vec![Command::ToggleCamera]);
+        // A real pad taking over still swallows its waking press.
+        let (tracking, _) = poll(&tracking, &[resting(0), touch(&[])], &Saved::new());
+        let (_, commands) = poll(&tracking, &[Pad { timestamp: 90.0, ..with_button(resting(0), 3, 1.0) }, touch(&[])], &Saved::new());
+        assert!(commands.is_empty());
     }
 
     #[test]

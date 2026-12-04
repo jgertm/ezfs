@@ -146,9 +146,26 @@ layout each frame, which goes in with the real pads
 (`input::gamepad::poll`). Everything a pad does in flight, in Aircraft
 Actions and in every menu, touch does through the same code.
 
-The two sides are mirror images, and there are no modes:
+The two sides are mirror images. Roles go by order, not by a mode: what
+a thumb does is what it went down on, and what each side shows follows
+what is on the screen (`input::touch::Mode`): flying; flying with the
+Aircraft Actions list open; or a menu, which holds the flight.
 
-- **Stick and pedals.** A thumb down on either side, away from its
+- **Flying, on a phone**, a side is a throttle strip on its outer edge,
+  the brakes under the thumb, the pad above them, VIEW and CTR above
+  the pad, ACT, MENU and FULL above those: 24 mm wide, nothing over the
+  middle third of the screen. Trim, flaps, gear, lights and the rest are
+  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside the pad
+  as well: FLAP up and down below, TRIM above.
+- **With the Actions list open** the d-pad and OK work it (on a phone
+  the d-pad takes VIEW and CTR's place over the pad, and FULL's); ACT
+  closes it. The list has the column between the sides, the instruments'
+  strip's place too while it is open, and it shows the trims and flaps.
+- **In a menu** a side is OK, < >, ▼ and BACK, ▲, and MENU, in the
+  pad's place; the menu is drawn in the column between the sides, and
+  its rows may also be tapped. The keyboard's and gamepad's help line
+  is not shown.
+- **Stick and pedals.** A thumb down on either side's pad, away from its
   buttons, is the stick (the left stick), centred where it landed:
   12 mm to its stop, a 1.4 mm deadzone, centred when it lifts, the trim
   kept. A thumb down on either side while the stick is held is the
@@ -156,23 +173,31 @@ The two sides are mirror images, and there are no modes:
   its roll also steers on the ground, as the pedals would, so that one
   thumb can taxi and take off; in the air the rudder is left alone. An
   assist to the input, not a change to the flight model.
-- **Throttle.** A strip on each side's outer edge. Dragged, from where
-  the throttle is, 30 mm idle to full; it stays where it is left, and
-  its setting is shown in it. Both strips move the one throttle
+- **Throttle.** Dragged, from where the throttle is, 30 mm idle to
+  full; it stays where it is left. Held, its setting shows large just
+  above the thumb. Both strips move the one throttle
   (`Command::SetThrottle`).
-- **Brakes.** Low, under the thumb (the pad's bottom button); a thumb
-  that starts on it may slide sideways to steer while it brakes. In a
-  menu it is OK.
-- **Buttons.** The d-pad (TRIM, FLAP; in a menu ▲ ▼ ◀ ▶), ACT
-  (Aircraft Actions), VIEW, CTR (recentre the view), MENU (pause), FULL
-  (full screen), and in a menu BACK over the pad. The list in the
-  middle of a menu may also be tapped.
-- **Look.** A drag on the sky, away from both sides, turns the view as
-  the right stick does, 15 mm to full rate.
+- **Brakes.** A thumb that starts on them may slide sideways to steer
+  while it brakes. With a list or a menu open the button is OK.
+- **Look.** A drag on the sky, away from both sides, moves the view
+  with the thumb: 1.5 degrees a millimetre, the scene following the
+  thumb, and it stays where it is let go (`input::touch::look`,
+  `Command::Look`). CTR recentres it.
 - **A thumb keeps what it started on**, wherever it slides. A cancelled
   touch, a turn of the screen, the page hidden or out of focus, and a
   menu opening let go of the stick, the pedals and the brakes; the
   throttle and the trims stay.
+- **Quiet at rest.** A control at rest is a faint outline with a small
+  label; with a thumb on it or within 6 mm of it, it comes up at once
+  and fades back after. The pad is a faint ring until a thumb is on
+  it, then a ring where the thumb landed and a knob where it is.
+- **The instruments** are drawn, with the controls shown, in the column
+  between the sides, in as few rows as fit, values 14 CSS pixels high
+  (`pause::touch_strip`); the Esc-to-pause hint is not shown.
+- **First touch.** A touch taking over from a gamepad that is connected
+  and idle counts at once: unlike a pad, which a browser shows only once
+  a button on it has been pressed, a touch is meant for the simulator
+  (`input::gamepad::poll`).
 
 Sizes are millimetres, from each lower corner of the safe area, the
 same on a tablet as on a phone, laid out on a grid of 8.4 mm with
@@ -192,8 +217,14 @@ in Coppola et al. (Applied Ergonomics 69, 2018, table 1: 9.7 ± 1.0
 cm), less a centimetre for pressing with the pad of a thumb not
 straight. The base's place and the nearest reach are this design's
 assumptions, not measurements: they want trying with real hands on
-real devices. `//app:touch_test` checks the page puts the controls where
-the layout says, on a phone, a tablet and full screen.
+real devices. The same test holds, in every mode, nothing over the
+middle third of the screen flying, and a column of 320 CSS pixels at
+least between the sides. `//app:touch_test` checks the page puts the
+controls where the layout says, on a phone, a tablet and full screen,
+and that no control lies over a menu's row, the Actions list or the
+instruments, on a phone and a tablet; its `pictures` case leaves
+pictures of a phone and 11-inch and 13-inch tablets, flying and in the
+Airport menu, in its outputs.
 
 ### Full screen
 

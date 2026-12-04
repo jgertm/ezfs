@@ -11,3 +11,7 @@ pub(crate) fn pad(_: &mut App) -> Option<input::Pad> {
 }
 
 pub(crate) fn after(_: &mut App, _: bool) {}
+
+pub(crate) fn column(_: &App) -> Option<(f64, f64, f64)> {
+    None
+}

@@ -225,6 +225,11 @@ pub fn apply(
         },
         // The help panel, the menus and the gamepad setup belong to the page.
         Command::ToggleHelp | Command::SetUpPad | Command::ToggleSound | Command::Menu(_) | Command::ToggleFullscreen => *flight,
+        Command::Look { yaw, pitch } => {
+            let mut next = *flight;
+            next.look.turn(next.camera, yaw, pitch);
+            next
+        }
         Command::SetThrottle(throttle) => Flight {
             controls: Controls { throttle: throttle.clamp(0.0, 1.0), ..flight.controls },
             ..*flight

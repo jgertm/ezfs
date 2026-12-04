@@ -9,14 +9,19 @@
 //! finger, and are never on a page drawn for a picture (`bare`,
 //! `driven`). A gamepad that flies hides them until the next touch.
 //!
+//! At rest they are faint outlines; a control comes up to full strength
+//! with a thumb on it or near it (`input::touch::lit`), and fades back.
+//! The pad is a faint ring until a thumb is on it, then a ring and a
+//! knob where the thumb is.
+//!
 //! The events are taken at the window, before anything else on the page
 //! sees them: one on a control is the controls' alone. One the controls
-//! do not want, a tap on a menu over the sky, goes on to the menu.
+//! do not want, a tap on a menu, goes on to the menu.
 
 use std::rc::Rc;
 
 use input::Command;
-use input::touch::{self as touch, Context, Control, Insets, Layout, Role, Side, Touch};
+use input::touch::{self as touch, Context, Control, Insets, Layout, Mode, Role, Side, Touch};
 use js_sys::Reflect;
 use wasm_bindgen::{JsCast, JsValue, prelude::Closure};
 use web_sys::{Element, Event, Window};
@@ -29,11 +34,12 @@ const INDEX: u32 = 1 << 20;
 /// What the page keeps of the controls.
 pub(crate) struct Page {
     shown: bool,
-    /// Where everything is, for the viewport as it was last measured.
+    /// The viewport and its safe area as last measured, CSS pixels.
+    viewport: (f64, f64, Insets),
+    mode: Mode,
+    /// Where everything is, for the viewport and the mode.
     layout: Layout,
     state: Touch,
-    /// A menu was open last frame.
-    menu: bool,
     /// The aircraft was on its wheels last frame.
     ground: bool,
     /// When a thumb last did something, ms, the pad's timestamp.
@@ -41,6 +47,7 @@ pub(crate) struct Page {
     /// What was last written to the page, so that it is written again
     /// only when it changes.
     drawn: String,
+    placed: String,
     published: String,
 }
 
@@ -48,12 +55,14 @@ impl Default for Page {
     fn default() -> Self {
         Page {
             shown: false,
-            layout: Layout::new(0.0, 0.0, Insets::default()),
+            viewport: (0.0, 0.0, Insets::default()),
+            mode: Mode::Flight,
+            layout: Layout::new(0.0, 0.0, Insets::default(), Mode::Flight),
             state: Touch::default(),
-            menu: false,
             ground: true,
             stamp: 0.0,
             drawn: String::new(),
+            placed: String::new(),
             published: String::new(),
         }
     }
@@ -71,14 +80,22 @@ fn element(window: &Window, selector: &str) -> Option<Element> {
     window.document()?.query_selector(selector).ok()?
 }
 
+fn bounding(e: &Element) -> JsValue {
+    get(e.as_ref(), "getBoundingClientRect")
+        .dyn_into::<js_sys::Function>()
+        .ok()
+        .and_then(|f| f.call0(e.as_ref()).ok())
+        .unwrap_or(JsValue::UNDEFINED)
+}
+
 /// The viewport, CSS pixels, and the safe area's insets, measured from
 /// an element laid out by them (`#touch-safe`).
-fn measure(window: &Window) -> Layout {
+fn measure(window: &Window) -> (f64, f64, Insets) {
     let width = window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let height = window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
     let insets = element(window, "#touch-safe")
         .map(|safe| {
-            let r = safe.get_bounding_client_rect_js();
+            let r = bounding(&safe);
             Insets {
                 left: number(&r, "left").max(0.0),
                 top: number(&r, "top").max(0.0),
@@ -87,19 +104,23 @@ fn measure(window: &Window) -> Layout {
             }
         })
         .unwrap_or_default();
-    Layout::new(width, height, insets)
+    (width, height, insets)
 }
 
-trait BoundingRect {
-    fn get_bounding_client_rect_js(&self) -> JsValue;
+/// Lays the controls out again for the viewport and mode the page has.
+fn relayout(page: &mut Page) {
+    let (w, h, insets) = page.viewport;
+    page.layout = Layout::new(w, h, insets, page.mode);
 }
-impl BoundingRect for Element {
-    fn get_bounding_client_rect_js(&self) -> JsValue {
-        get(self.as_ref(), "getBoundingClientRect")
-            .dyn_into::<js_sys::Function>()
-            .ok()
-            .and_then(|f| f.call0(self.as_ref()).ok())
-            .unwrap_or(JsValue::UNDEFINED)
+
+/// What the controls are for now.
+fn mode_of(app: &App) -> Mode {
+    if app.pause.is_some() {
+        Mode::Menu
+    } else if app.flight.actions.open {
+        Mode::Actions
+    } else {
+        Mode::Flight
     }
 }
 
@@ -119,7 +140,12 @@ const CONTROLS: [Control; 12] = [
     Control::Fullscreen,
 ];
 
-/// The elements, once.
+fn side_name(side: Side) -> &'static str {
+    SIDES.iter().find(|(s, _)| *s == side).unwrap().1
+}
+
+/// The elements, once: every control of every mode, placed or hidden
+/// by `place`.
 fn build(window: &Window) {
     let Some(body) = window.document().and_then(|d| d.body()) else { return };
     let mut html = String::from("<div id=\"touch-safe\"></div><div id=\"touch\" hidden>");
@@ -127,11 +153,11 @@ fn build(window: &Window) {
         html += &format!("<div class=\"tpad\" data-side=\"{side}\"></div>");
         for control in CONTROLS {
             let name = control.name();
-            let inner = if control == Control::Throttle { "<i></i><b></b><span></span>" } else { "<span></span>" };
-            html += &format!("<div class=\"tc\" data-side=\"{side}\" data-control=\"{name}\">{inner}</div>");
+            let inner = if control == Control::Throttle { "<i></i><span></span>" } else { "<span></span>" };
+            html += &format!("<div class=\"tc\" data-side=\"{side}\" data-control=\"{name}\" hidden>{inner}</div>");
         }
     }
-    for role in ["stick", "pedals", "look"] {
+    for role in ["stick", "pedals"] {
         html += &format!("<div class=\"tknob\" data-role=\"{role}\" hidden><i></i></div>");
     }
     html += "</div>";
@@ -142,32 +168,60 @@ fn px(v: f64) -> String {
     format!("{:.1}px", v)
 }
 
-/// Places the elements where the layout says.
-fn place(window: &Window, page: &Page) {
+fn rect_style(r: &touch::Rect) -> String {
+    format!("left:{};top:{};width:{};height:{}", px(r.left), px(r.top), px(r.width()), px(r.height()))
+}
+
+/// Places the elements where the layout says, and hides the rest: when
+/// the viewport or the mode changes.
+fn place(window: &Window, page: &mut Page) {
     let l = &page.layout;
+    let signature = format!("{:?}", l);
+    if signature == page.placed {
+        return;
+    }
+    page.placed = signature;
     if let Some(root) = element(window, "#touch") {
-        let _ = root.set_attribute("style", &format!("font-size:{}", px(1.6 * l.mm)));
+        let _ = root.set_attribute("style", &format!("font-size:{}", px(1.7 * l.mm)));
+        let _ = root.set_attribute("data-mode", &format!("{:?}", l.mode).to_lowercase());
     }
-    for &(side, control, r) in &l.controls {
-        let name = SIDES.iter().find(|(s, _)| *s == side).unwrap().1;
-        if let Some(e) = element(window, &format!("#touch .tc[data-side={name}][data-control={}]", control.name())) {
-            let _ = e.set_attribute("style", &format!("left:{};top:{};width:{};height:{}", px(r.left), px(r.top), px(r.width()), px(r.height())));
+    for (side, name) in SIDES {
+        for control in CONTROLS {
+            let Some(e) = element(window, &format!("#touch .tc[data-side={name}][data-control={}]", control.name())) else { continue };
+            match l.controls.iter().find(|(s, c, _)| *s == side && *c == control) {
+                Some((_, _, r)) => {
+                    let _ = e.set_attribute("style", &rect_style(r));
+                    let _ = e.remove_attribute("data-unplaced");
+                }
+                None => {
+                    let _ = e.set_attribute("data-unplaced", "");
+                }
+            }
         }
-    }
-    for (side, r) in &l.pads {
-        let name = SIDES.iter().find(|(s, _)| s == side).unwrap().1;
         if let Some(e) = element(window, &format!("#touch .tpad[data-side={name}]")) {
-            let _ = e.set_attribute("style", &format!("left:{};top:{};width:{};height:{}", px(r.left), px(r.top), px(r.width()), px(r.height())));
+            match l.pad(side) {
+                Some(r) => {
+                    let _ = e.set_attribute("style", &rect_style(&r));
+                    let _ = e.remove_attribute("data-unplaced");
+                }
+                None => {
+                    let _ = e.set_attribute("data-unplaced", "");
+                }
+            }
         }
     }
+    page.drawn.clear();
 }
 
 /// Shows the controls, measured for the viewport as it is now.
 fn show(app: &mut App) {
+    let mode = mode_of(app);
     let page = &mut app.touch;
     page.shown = true;
-    page.layout = measure(&app.window);
-    page.drawn.clear();
+    page.viewport = measure(&app.window);
+    page.mode = mode;
+    relayout(page);
+    page.placed.clear();
     place(&app.window, page);
     if let Some(root) = element(&app.window, "#touch") {
         root.remove_attribute("hidden").ok();
@@ -226,7 +280,7 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
             if !app.touch.shown {
                 show(app);
             }
-            let context = Context { menu: app.pause.is_some(), throttle: app.flight.controls.throttle };
+            let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle };
             let available = crate::fullscreen::available(&app.window);
             let shown = move |c: Control| c != Control::Fullscreen || available;
             let page = &mut app.touch;
@@ -235,6 +289,7 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
             if page.state.fingers.iter().any(|f| f.id == id && f.role != Role::Nothing) {
                 take(event);
             }
+            draw(app);
         }
         Kind::Move => {
             let page = &mut app.touch;
@@ -308,14 +363,16 @@ pub(crate) fn install(shared: &Shared) {
             let Some(shared) = weak.upgrade() else { return };
             let Ok(mut app) = shared.try_borrow_mut() else { return };
             let app = &mut *app;
-            let layout = measure(&app.window);
-            let turned = (layout.width > layout.height) != (app.touch.layout.width > app.touch.layout.height);
+            let viewport = measure(&app.window);
+            let (w, h, _) = app.touch.viewport;
+            let turned = (viewport.0 > viewport.1) != (w > h);
             if event.type_() == "orientationchange" || turned {
                 release(app);
             }
-            if app.touch.shown && layout != app.touch.layout {
-                app.touch.layout = layout;
-                place(&app.window, &app.touch);
+            if app.touch.shown && viewport != app.touch.viewport {
+                app.touch.viewport = viewport;
+                relayout(&mut app.touch);
+                place(&app.window, &mut app.touch);
             }
         });
     }
@@ -329,16 +386,16 @@ pub(crate) fn install(shared: &Shared) {
     }
 }
 
-/// The pad the thumbs make this frame, if the controls are shown; and
-/// the throttle where a strip has put it.
+/// The pad the thumbs make this frame, if the controls are shown; the
+/// throttle where a strip has put it, and the view where a drag on the
+/// sky has turned it.
 pub(crate) fn pad(app: &mut App) -> Option<input::Pad> {
     if !app.touch.shown {
         return None;
     }
-    let menu = app.pause.is_some();
-    if menu != app.touch.menu {
-        app.touch.menu = menu;
-        if menu {
+    let mode = mode_of(app);
+    if mode != app.touch.mode {
+        if mode == Mode::Menu {
             // The flight is held behind the menu, so the pad's stick
             // going to centre is not seen as a release when it resumes:
             // the forces the thumbs held come off here.
@@ -360,6 +417,9 @@ pub(crate) fn pad(app: &mut App) -> Option<input::Pad> {
             }
             release(app);
         }
+        app.touch.mode = mode;
+        relayout(&mut app.touch);
+        place(&app.window, &mut app.touch);
     }
     if let Some(throttle) = app.touch.state.throttle {
         if throttle != app.flight.controls.throttle {
@@ -367,8 +427,11 @@ pub(crate) fn pad(app: &mut App) -> Option<input::Pad> {
         }
     }
     let page = &mut app.touch;
-    let (state, pad) = touch::sample(&page.state, &page.layout, page.ground, INDEX, page.stamp);
+    let (state, pad, (yaw, pitch)) = touch::sample(&page.state, &page.layout, page.ground, INDEX, page.stamp);
     page.state = state;
+    if yaw != 0.0 || pitch != 0.0 {
+        obey(app, Command::Look { yaw, pitch });
+    }
     Some(pad)
 }
 
@@ -387,15 +450,16 @@ pub(crate) fn after(app: &mut App, ground: bool) {
     publish(app);
 }
 
-/// The labels, which buttons are down, the throttle and the thumbs'
-/// knobs: written when they change.
+/// The labels, which controls are lit and down, the throttle and the
+/// thumbs' knobs: written when they change.
 fn draw(app: &mut App) {
     let window = app.window.clone();
     let page = &app.touch;
-    let menu = page.menu;
+    let mode = page.mode;
     let fullscreen = crate::fullscreen::available(&window);
     let on = crate::fullscreen::active(&window);
     let throttle = (app.flight.controls.throttle * 100.0).round();
+    let lit = touch::lit(&page.state, &page.layout);
     let down: Vec<String> = page
         .state
         .fingers
@@ -407,50 +471,67 @@ fn draw(app: &mut App) {
             _ => None,
         })
         .collect();
-    let knobs: Vec<(String, Option<((f64, f64), (f64, f64), f64)>)> = [("stick", touch::STICK_TRAVEL), ("pedals", touch::PEDAL_TRAVEL), ("look", touch::LOOK_TRAVEL)]
+    // A thumb on a pad: its ring where it landed, its knob where it is,
+    // and the side's resting ring gone.
+    let knobs: Vec<(&str, Option<((f64, f64), (f64, f64))>)> = ["stick", "pedals"]
         .iter()
-        .map(|&(role, travel)| {
+        .map(|&role| {
             let at = page.state.fingers.iter().find_map(|f| match (role, f.role) {
-                ("stick", Role::Stick { from }) | ("pedals", Role::Pedals { from }) | ("look", Role::Look { from }) => Some((from, f.at)),
+                ("stick", Role::Stick { from }) | ("pedals", Role::Pedals { from }) => Some((from, f.at)),
                 _ => None,
             });
-            (role.to_string(), at.map(|(from, at)| (from, at, travel * page.layout.mm)))
+            (role, at)
         })
         .collect();
-    let signature = format!("{menu}{fullscreen}{on}{throttle}{down:?}{knobs:?}{:?}", page.layout.mm);
+    let touched: Vec<Side> = knobs.iter().filter_map(|(_, k)| k.and_then(|(from, _)| page.layout.side_at(from))).collect();
+    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{lit:?}{down:?}{knobs:?}{touched:?}{}", page.placed.len());
     if signature == app.touch.drawn {
         return;
     }
     app.touch.drawn = signature;
-    for (_, side) in SIDES {
+    let page = &app.touch;
+    let travel = touch::STICK_TRAVEL * page.layout.mm;
+    for (side, name) in SIDES {
         for control in CONTROLS {
-            let Some(e) = element(&window, &format!("#touch .tc[data-side={side}][data-control={}]", control.name())) else { continue };
-            let shown = touch::visible(control, menu) && (control != Control::Fullscreen || fullscreen);
+            let Some(e) = element(&window, &format!("#touch .tc[data-side={name}][data-control={}]", control.name())) else { continue };
+            let shown = page.layout.controls.iter().any(|(s, c, _)| *s == side && *c == control) && (control != Control::Fullscreen || fullscreen);
             let _ = if shown { e.remove_attribute("hidden") } else { e.set_attribute("hidden", "") };
-            let _ = e.class_list().toggle_with_force("down", down.iter().any(|d| d == control.name()));
-            let _ = e.class_list().toggle_with_force("on", control == Control::Fullscreen && on);
+            let classes = e.class_list();
+            let _ = classes.toggle_with_force("lit", lit.contains(&(side, control)));
+            let _ = classes.toggle_with_force("down", down.iter().any(|d| d == control.name()) && lit.contains(&(side, control)));
+            let _ = classes.toggle_with_force("on", control == Control::Fullscreen && on);
             if let Ok(Some(label)) = e.query_selector("span") {
-                let text = if control == Control::Throttle { format!("{throttle:.0}") } else { control.label(menu).to_string() };
+                let text = if control == Control::Throttle { format!("{throttle:.0}") } else { control.label(mode).to_string() };
                 label.set_text_content(Some(&text));
             }
             if control == Control::Throttle {
                 if let Ok(Some(fill)) = e.query_selector("i") {
                     let _ = fill.set_attribute("style", &format!("height:{throttle:.0}%"));
                 }
-                if let Ok(Some(label)) = e.query_selector("b") {
-                    label.set_text_content(Some(control.label(menu)));
+                // Held, the setting just above the thumb.
+                let rect = page.layout.controls.iter().find(|(s, c, _)| *s == side && *c == control).map(|&(_, _, r)| r);
+                let thumb = page.state.fingers.iter().find_map(|f| matches!(f.role, Role::Throttle { .. }).then_some(f.at));
+                if let (Ok(Some(label)), Some(r)) = (e.query_selector("span"), rect) {
+                    let style = match thumb.filter(|(x, _)| (*x < page.layout.width / 2.0) == (side == Side::Left)) {
+                        Some((_, y)) => format!("top:{}", px((y - r.top).clamp(0.0, r.height()))),
+                        None => String::new(),
+                    };
+                    let _ = label.set_attribute("style", &style);
                 }
             }
+        }
+        if let Some(e) = element(&window, &format!("#touch .tpad[data-side={name}]")) {
+            let _ = e.class_list().toggle_with_force("touched", touched.contains(&side));
         }
     }
     for (role, knob) in knobs {
         let Some(e) = element(&window, &format!("#touch .tknob[data-role={role}]")) else { continue };
         match knob {
-            Some(((x0, y0), (x, y), travel)) => {
+            Some(((x0, y0), (x, y))) => {
                 let _ = e.remove_attribute("hidden");
                 let _ = e.set_attribute("style", &format!("left:{};top:{};width:{};height:{}", px(x0 - travel), px(y0 - travel), px(2.0 * travel), px(2.0 * travel)));
                 let (dx, dy) = (x - x0, y - y0);
-                let scale = (travel / dx.hypot(dy)).min(1.0);
+                let scale = if dx == 0.0 && dy == 0.0 { 1.0 } else { (travel / dx.hypot(dy)).min(1.0) };
                 if let Ok(Some(dot)) = e.query_selector("i") {
                     let _ = dot.set_attribute("style", &format!("left:{};top:{}", px(travel + dx * scale), px(travel + dy * scale)));
                 }
@@ -462,7 +543,19 @@ fn draw(app: &mut App) {
     }
 }
 
-/// What the controls are doing, for tests: `data-touch` on the body.
+/// The column between the sides, CSS pixels from the left, and the
+/// viewport's width: where the menus, the Aircraft Actions list and the
+/// instruments go while the controls are shown (`pause::draw`).
+pub(crate) fn column(app: &App) -> Option<(f64, f64, f64)> {
+    let page = &app.touch;
+    page.shown.then(|| {
+        let (left, right) = page.layout.column();
+        (left, right, page.layout.width)
+    })
+}
+
+/// What the controls are doing, for tests: `data-touch` on the body,
+/// with where the menu's rows and the instruments are drawn, CSS pixels.
 fn publish(app: &mut App) {
     let page = &app.touch;
     let roles: Vec<&str> = page
@@ -481,11 +574,13 @@ fn publish(app: &mut App) {
         .collect();
     let state = serde_json::json!({
         "shown": page.shown,
-        "menu": page.menu,
+        "mode": format!("{:?}", page.mode).to_lowercase(),
         "fingers": roles,
         "mm": page.layout.mm,
+        "column": page.layout.column(),
         "fullscreen": crate::fullscreen::active(&app.window),
         "fullscreen_available": crate::fullscreen::available(&app.window),
+        "drawn": crate::pause::drawn(app, page.layout.width),
     })
     .to_string();
     if state != app.touch.published {

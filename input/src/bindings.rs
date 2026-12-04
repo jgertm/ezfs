@@ -57,6 +57,9 @@ pub enum Command {
     /// Sets the throttle, 0..1: from a lever that has a position of its
     /// own, as a touch strip does (`touch.rs`). No key or button.
     SetThrottle(f64),
+    /// Turns the view by an angle, radians, yaw right and pitch up: a
+    /// drag on the sky (`touch.rs`). No key or button.
+    Look { yaw: f64, pitch: f64 },
 }
 
 /// The pop-up menus over the picture.
