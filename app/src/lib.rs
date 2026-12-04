@@ -814,7 +814,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades(eye.position, view.sun.direction);
-        let standing = landmarks.select(&eye, &casting, &cascades);
+        // Over the horizon the ground drawn makes: hidden by it.
+        let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
+        let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
         let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();

@@ -188,7 +188,9 @@ impl Landmarks {
     /// What to draw from `eye`, and what casts a shadow into the
     /// cascades seen from `casting` (`casters::views`), which are
     /// `cascades`.
-    pub fn select(&self, eye: &Eye, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
+    /// `ground` is the ground drawn this frame (`terrain_view::ground`),
+    /// whose horizon hides a landmark beyond it.
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
         let status = |n: usize, level: usize| {
             if self.held.contains_key(&(n, level)) {
                 scene::Status::Ready
@@ -199,7 +201,7 @@ impl Landmarks {
             }
         };
         let tree = index::Tree { index: &self.index, status };
-        let view = eye.view();
+        let view = scene::View { ground: Some(ground.clone()), ..eye.view() };
         let seen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
         // A low plant only matters in the camera's view. The light views
         // skip it even if the whole batch is still waiting to stream in.

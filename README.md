@@ -6608,6 +6608,18 @@ there. The page walks it with the scene's traversal (`scene/`), as it
 does the terrain and the bridges, so a region with no landmark near is
 passed over in one test however many landmarks there are.
 
+**Over the horizon.** The traversal's horizon otherwise takes the ground
+to be as low as the Dead Sea's shore, which from a runway puts it
+160 km off. For the landmarks it is the ground the frame draws
+(`terrain_view::ground`, `scene::Ground`): within 300 km, a sphere that
+touches the ellipsoid under the eye and curves as much as it does,
+lowered to the lowest ground drawn within reach (each quarter tile's
+lowest sample, less the sag of its chords and 10 m for the waves). A
+landmark whose box is under that horizon is behind the ground the
+picture draws, and is neither drawn nor fetched: from Palo Alto's runway
+the container yards, the San Francisco street trees and the cemeteries
+37 to 46 km off, 75,000 triangles and 39 draws.
+
 **On the ground.** Columns, footings and abutments go 4 m below the
 ground or water the survey saw beside the deck, more than the drawn
 ground differs between its levels of detail; `dumbarton_model_test`

@@ -52,6 +52,7 @@ pub fn views(eye: &Eye, sun: Vec3) -> [View; CASCADES] {
     cascades.map(|cascade| View {
         cull: Cull::cascade(cascade.centre, x, y, z, cascade.reach + TEXELS * cascade.texel + SLACK, sweep),
         horizon: None,
+        ground: None,
         eye: eye.position,
         focal: eye.focal(),
     })
