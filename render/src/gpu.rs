@@ -6881,6 +6881,7 @@ impl Renderer {
 
     /// Puts a landmark's mesh on the GPU under `key`.
     pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+        let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
         let buffer = |label, contents: &[u8], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -6893,16 +6894,7 @@ impl Renderer {
             bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
-        let mut prototype = caster_groups(mesh);
-        // A rotating blade can occupy any point on its disc, and the
-        // nacelle yaws. Enclose all orientations about the prototype hub.
-        let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
-        if turbine {
-            for group in &mut prototype {
-                group.radius += group.centre.length();
-                group.centre = Vec3::ZERO;
-            }
-        }
+        let prototype = caster_groups(mesh);
         let (placed, caster_groups) = if mesh.placements.is_empty() {
             (None, prototype)
         } else {
@@ -6912,6 +6904,15 @@ impl Renderer {
                 buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX),
                 count: mesh.placements.len() as u32,
             };
+            // A rotating blade can occupy any point on its disc, and the
+            // nacelle yaws. Enclose all orientations about the prototype hub.
+            let mut prototype = prototype;
+            if turbine {
+                for group in &mut prototype {
+                    group.radius += group.centre.length();
+                    group.centre = Vec3::ZERO;
+                }
+            }
             let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
         };
