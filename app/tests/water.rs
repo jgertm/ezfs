@@ -2,7 +2,10 @@
 //! render/src/water.rs.
 //!
 //! Over the open Pacific on a spring morning, 3 m up, looking west away
-//! from the sun, the page is loaded with `?probe` (app/src/measure.rs) and
+//! from the sun, from the pilot's eye with the aircraft not drawn
+//! (`hide-aircraft`): since the C172's eye moved to the left seat
+//! (687ae284) its panel and cowling stand over the right half of the
+//! water probed. The page is loaded with `?probe` (app/src/measure.rs) and
 //! reads, down one column of the picture, the sky above the horizon and
 //! the water below it. The water at each angle must be the sky that its
 //! waves mirror, worked out here by brute force over the slopes of the
@@ -112,12 +115,16 @@ fn holds(chrome: &mut Chrome, port: u16, wind: (f64, f64), places: &[f64], colum
             .flat_map(|&x| sky_rows.iter().chain(&water_rows).map(move |y| format!("{x},{y}")))
             .collect();
         let query = format!(
-            "camera=cockpit&lat=37.4&lon={lon}&agl=3&heading=270&date=2026-04-20&time=17:30&wind={},{}&probe={}",
+            "camera=cockpit&hide-aircraft&lat=37.4&lon={lon}&agl=3&heading=270&date=2026-04-20&time=17:30&wind={},{}&probe={}",
             wind.0,
             wind.1,
             pixels.join(";")
         );
         let points = probe(chrome, port, size, &query)?;
+        // The picture probed, to look at: the test's undeclared outputs.
+        if let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+            std::fs::write(Path::new(&out).join(format!("sea-{}kt-{lon}.png", wind.1)), chrome.screenshot()?)?;
+        }
         for column in points.chunks(sky_rows.len() + water_rows.len()) {
             let (sky, sea) = column.split_at(sky_rows.len());
             let mut sky: Vec<(f64, f64)> = sky.iter().filter(|p| p.direction[2] > 0.0).map(|p| (elevation(p.direction), p.luminance)).collect();
@@ -167,7 +174,7 @@ fn the_sea_mirrors_the_sky() -> io::Result<()> {
     let chrome = &mut Chrome::launch(640, 360, browser::Renderer::of_test()?)?;
     // A calm: the statistics alone, pixel by pixel.
     holds(chrome, server.port, (0.0, 0.0), &[-123.3], &[40], 0.07)?;
-    // 20 kt: the waves drawn, their mean, beside the propeller.
+    // 20 kt: the waves drawn, their mean, either side of the middle.
     let columns: Vec<u32> = (8..200).step_by(12).chain((448..632).step_by(12)).collect();
     holds(chrome, server.port, (270.0, 20.0), &[-123.3, -123.36, -123.42, -123.48, -123.54, -123.6], &columns, TOLERANCE)?;
     Ok(())
