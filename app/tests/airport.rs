@@ -156,8 +156,8 @@ fn found(chrome: &mut Chrome, name: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// For these local distances, use an independent tangent-plane estimate
-/// from the aircraft to the middle of each airport's surveyed runway ends.
+/// Check the spherical distances independently with the haversine formula.
+/// For these Bay Area airports, average the surveyed ends in latitude and longitude.
 fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
     assert_eq!(menu(chrome)?, "Nearby Airports");
     let shown = flight(chrome)?;
@@ -168,13 +168,15 @@ fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
         .iter()
         .filter(|airport| !airport.runways.is_empty())
         .map(|airport| {
-            let (north, east) = airport
-                .runways
-                .iter()
-                .flat_map(|runway| &runway.ends)
-                .map(|end| north_east(from, (end.lat, end.lon)))
-                .fold((0.0, 0.0), |(n, e), (dn, de)| (n + dn, e + de));
-            let nm = north.hypot(east) / (2.0 * airport.runways.len() as f64 * 1852.0);
+            let count = (2 * airport.runways.len()) as f64;
+            let (lat, lon) = airport.runways.iter().flat_map(|r| &r.ends)
+                .fold((0.0, 0.0), |(lat, lon), end| (lat + end.lat, lon + end.lon));
+            let phi = from.0.to_radians();
+            let target = (lat / count).to_radians();
+            let half_lon = 0.5 * (lon / count - from.1).to_radians();
+            let hav = ((target - phi) * 0.5).sin().powi(2)
+                + phi.cos() * target.cos() * half_lon.sin().powi(2);
+            let nm = 2.0 * 6_371_008.8 / 1852.0 * hav.sqrt().min(1.0).asin();
             (airport, nm)
         })
         .filter(|(_, nm)| *nm <= 25.0)
