@@ -52,6 +52,9 @@ rust_library(
         "//clouds:__pkg__",
         # The Steam Deck bundle's test of its server.
         "//deck:__pkg__",
+        # The public site's tests: what a flight fetches, and the site
+        # laid out for Cloudflare flown from a plain file server.
+        "//deploy:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
     ],

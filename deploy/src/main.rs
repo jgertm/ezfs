@@ -1,0 +1,441 @@
+//! `bazelisk run //deploy -- <command>`: the public site on Cloudflare
+//! (deploy/README.md).
+//!
+//!     publish [--dry-run]       the release up, checked, recorded
+//!     rollback [--dry-run]      the deployment before, live again
+//!     pull-telemetry [--dry-run] sessions into ~/.local/state/flightsim/telemetry
+//!     check-token               what the API token may do
+//!     release ...               the build step that lays the release out
+//!
+//! `--dry-run` does everything but the remote calls, against directories
+//! standing in for the bucket and the Worker (`--stand-in`).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use clap::{Args, Parser, Subcommand};
+use deploy::curl::{self, Transfer};
+use deploy::host::{Cloudflare, DirHost};
+use deploy::publish::{self, Publishing, Served, StandIn};
+use deploy::release::{self, Release, sha256_hex};
+use deploy::store::{Bucket, DirBucket, R2Bucket};
+
+#[derive(Parser)]
+#[command(about = "The public site on Cloudflare: publish, roll back, pull telemetry")]
+struct Cli {
+    #[command(subcommand)]
+    command: Commands,
+}
+
+#[derive(Subcommand)]
+enum Commands {
+    /// Lays the release out: a build step (deploy/release.bzl)
+    Release(ReleaseArgs),
+    /// Puts what the data bucket lacks, deploys the Worker, checks the
+    /// live site against the release (rolling back if it differs),
+    /// removes objects no kept build names, records the deployment and
+    /// tags the commit `web-deployed`
+    Publish(PublishArgs),
+    /// Makes the deployment before the live one live again
+    Rollback(Target),
+    /// Pulls telemetry's sessions down, in the server's files
+    PullTelemetry(PullArgs),
+    /// Says whether the API token has the permissions publishing needs
+    CheckToken(Target),
+}
+
+#[derive(Args)]
+struct ReleaseArgs {
+    /// The site's files and tars, JSON (deploy/release.bzl)
+    #[arg(long)]
+    inputs: PathBuf,
+    /// The page, stamped with the build of the -c opt code
+    #[arg(long)]
+    index: PathBuf,
+    /// That build's id
+    #[arg(long)]
+    build: PathBuf,
+    #[arg(long)]
+    robots: PathBuf,
+    /// Where the page fetches what it asks for by digest
+    #[arg(long)]
+    data_origin: String,
+    /// The Worker's static assets: a directory
+    #[arg(long)]
+    apex: PathBuf,
+    /// release.json
+    #[arg(long)]
+    out: PathBuf,
+    /// The most static assets the release may have
+    #[arg(long, default_value_t = release::FREE_ASSET_FILES)]
+    max_assets: usize,
+}
+
+#[derive(Args, Clone)]
+struct Target {
+    /// Everything but the remote calls, against directories standing in
+    /// for the bucket and the Worker
+    #[arg(long)]
+    dry_run: bool,
+    /// The stand-in's directory
+    #[arg(long, default_value = "~/.local/state/flightsim/deploy/stand-in")]
+    stand_in: String,
+    /// The site's origin, which is checked after a deployment
+    #[arg(long, default_value = "https://ezfs.fly")]
+    site_origin: String,
+    /// The Worker
+    #[arg(long, default_value = "ezfs")]
+    worker: String,
+    /// The bucket of the site's data, behind the data origin
+    #[arg(long, default_value = "ezfs-data")]
+    data_bucket: String,
+    /// The bucket telemetry is kept in
+    #[arg(long, default_value = "ezfs-telemetry")]
+    telemetry_bucket: String,
+    /// Where the account's id and API token are: `cloudflare_account_id`,
+    /// `cloudflare_api_token`
+    #[arg(long, default_value = "~/.config/flightsim")]
+    config: String,
+    /// Where deployments are recorded
+    #[arg(long, default_value = "~/.local/state/flightsim/deploy")]
+    state: String,
+}
+
+#[derive(Args)]
+struct PublishArgs {
+    #[command(flatten)]
+    target: Target,
+    /// release.json; by default the release built with this tool
+    #[arg(long)]
+    release: Option<PathBuf>,
+    /// How many builds' objects the bucket keeps, this one's among them:
+    /// a page of each still finds its files
+    #[arg(long, default_value_t = 3)]
+    keep: usize,
+    /// Check this many objects of the live site, spread over the list,
+    /// rather than every one
+    #[arg(long)]
+    check_objects: Option<usize>,
+    /// Publish from a tree with changes not committed
+    #[arg(long)]
+    allow_dirty: bool,
+}
+
+#[derive(Args)]
+struct PullArgs {
+    #[command(flatten)]
+    target: Target,
+    /// Where the sessions' files go
+    #[arg(long, default_value = "~/.local/state/flightsim/telemetry")]
+    dir: String,
+    /// Leave the records in the bucket
+    #[arg(long)]
+    keep_remote: bool,
+}
+
+fn home(path: &str) -> PathBuf {
+    match path.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+        None => PathBuf::from(path),
+    }
+}
+
+/// The account's id and API token. The token is never printed.
+struct Credentials {
+    account: String,
+    token: String,
+}
+
+fn credentials(config: &Path) -> Result<Credentials, String> {
+    let read = |name: &str| {
+        let path = config.join(name);
+        fs::read_to_string(&path).map(|s| s.trim().to_string()).map_err(|e| format!("{}: {e} (deploy/README.md, Credentials)", path.display()))
+    };
+    Ok(Credentials { account: read("cloudflare_account_id")?, token: read("cloudflare_api_token")? })
+}
+
+/// The permission groups publishing needs, by the API's names
+/// (https://developers.cloudflare.com/fundamentals/api/reference/permissions/),
+/// and what for.
+const NEEDED: [(&str, &str); 2] = [
+    ("Workers Scripts Write", "the Worker's script, static assets and deployments"),
+    ("Workers R2 Storage Write", "the buckets' objects, through R2's S3 API"),
+];
+
+fn scratch() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("flightsim-deploy-{}", std::process::id()));
+    let _ = fs::create_dir_all(&dir);
+    dir
+}
+
+/// Checks the token, and says what it lacks: its own permissions where
+/// it may read them (`Account API Tokens Read`), and otherwise a call
+/// each of the needed ones allows. Its id, which with the SHA-256 of
+/// the token is its S3 key pair
+/// (https://developers.cloudflare.com/r2/api/tokens/).
+fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
+    let api = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: String::new(), scratch: scratch() };
+    let verified = api.call("GET", &format!("/accounts/{}/tokens/verify", c.account), None, vec![], None)?;
+    let id = verified["result"]["id"].as_str().ok_or("the token has no id")?.to_string();
+    if verified["result"]["status"] != "active" {
+        return Err(format!("the token is {}", verified["result"]["status"]));
+    }
+    let mut missing = vec![];
+    match api.call("GET", &format!("/accounts/{}/tokens/{id}", c.account), None, vec![], None) {
+        Ok(token) => {
+            let has: Vec<String> = token["result"]["policies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|p| p["effect"] == "allow")
+                .flat_map(|p| p["permission_groups"].as_array().cloned().unwrap_or_default())
+                .filter_map(|g| g["name"].as_str().map(str::to_string))
+                .collect();
+            for (group, why) in NEEDED {
+                let edit = group.replace(" Write", " Edit");
+                if !has.iter().any(|h| h == group || *h == edit) {
+                    missing.push(format!("{group} ({why})"));
+                }
+            }
+        }
+        Err(_) => {
+            println!("the token may not read its own permissions (Account API Tokens Read): trying a call each needs instead, which can show only that it may read");
+            if api.call("GET", &format!("/accounts/{}/workers/scripts", c.account), None, vec![], None).is_err() {
+                missing.push(format!("{} ({})", NEEDED[0].0, NEEDED[0].1));
+            }
+            let bucket = r2(c, &id, data_bucket);
+            if bucket.list(publish::MANIFESTS).is_err() {
+                missing.push(format!("{} ({})", NEEDED[1].0, NEEDED[1].1));
+            }
+        }
+    }
+    if missing.is_empty() {
+        println!("the token has what publishing needs");
+        Ok(id)
+    } else {
+        Err(format!("the token lacks: {}", missing.join("; ")))
+    }
+}
+
+fn r2(c: &Credentials, token_id: &str, bucket: &str) -> R2Bucket {
+    R2Bucket { account: c.account.clone(), bucket: bucket.into(), access_key: token_id.into(), secret: sha256_hex(c.token.as_bytes()), scratch: scratch() }
+}
+
+/// The stand-in's bucket and Worker.
+fn stand_in(target: &Target, bucket: &str) -> (DirBucket, DirHost) {
+    let root = home(&target.stand_in);
+    (DirBucket { root: root.join("r2").join(bucket) }, DirHost { root: root.join("worker") })
+}
+
+/// The live site, over HTTPS as a browser asks for it.
+struct Live {
+    site: String,
+    data: String,
+}
+
+impl Live {
+    fn get(&self, urls: &[(String, Vec<(String, String)>)]) -> Result<Vec<(u16, Option<Vec<u8>>)>, String> {
+        let dir = scratch();
+        let transfers: Vec<Transfer> = urls
+            .iter()
+            .enumerate()
+            .map(|(n, (url, headers))| Transfer { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: None, form: vec![], output: dir.join(format!("got-{n}")) })
+            .collect();
+        let statuses = curl::run(&transfers)?;
+        Ok(statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect())
+    }
+
+    fn header(&self, url: &str, name: &str, headers: &[&str]) -> Result<Option<String>, String> {
+        let mut command = Command::new("curl");
+        command.args(["--silent", "--show-error", "--head", url]);
+        for h in headers {
+            command.args(["--header", h]);
+        }
+        let out = command.output().map_err(|e| format!("curl: {e}"))?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        Ok(text.lines().find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string())))
+    }
+}
+
+impl Served for Live {
+    fn describe(&self) -> String {
+        self.site.clone()
+    }
+
+    fn build(&self) -> Result<Option<String>, String> {
+        self.header(&format!("{}/", self.site), "x-flightsim-build", &[])
+    }
+
+    fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        Ok(self.get(&paths.iter().map(|p| (format!("{}/{p}", self.site), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
+    }
+
+    fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        Ok(self.get(&keys.iter().map(|k| (format!("{}/{k}", self.data), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
+    }
+
+    /// The page's first requests as a browser makes them: its code by
+    /// its build, and by another (409); the data origin's answer to the
+    /// page's origin (CORS); the headers; telemetry refusing what is not
+    /// a record.
+    fn smoke(&self, release: &Release) -> Result<Vec<String>, String> {
+        let mut wrong = vec![];
+        let code = |build: &str| (format!("{}/app/app/app.js?build={build}", self.site), vec![]);
+        let got = self.get(&[code(&release.build), code("0000000000000000")])?;
+        if got[0].0 != 200 {
+            wrong.push(format!("the page's code by its build: HTTP {}", got[0].0));
+        }
+        if got[1].0 != 409 {
+            wrong.push(format!("the page's code by another build: HTTP {}, not 409", got[1].0));
+        }
+        let csp = self.header(&format!("{}/", self.site), "content-security-policy", &[])?;
+        if csp.as_deref() != release.headers.iter().find(|(n, _)| n == "Content-Security-Policy").map(|(_, v)| v.as_str()) {
+            wrong.push(format!("/ has another Content-Security-Policy: {csp:?}"));
+        }
+        if let Some(object) = release.objects.iter().find(|o| o.path.ends_with(".ter")) {
+            let origin = format!("Origin: {}", self.site);
+            let allowed = self.header(&format!("{}/{}", self.data, object.path), "access-control-allow-origin", &[&origin])?;
+            if allowed.as_deref() != Some(self.site.as_str()) && allowed.as_deref() != Some("*") {
+                wrong.push(format!("the data origin does not allow the site's (CORS): {allowed:?}"));
+            }
+        }
+        let dir = scratch();
+        let body = dir.join("not-a-record.json");
+        fs::write(&body, "{}").map_err(|e| e.to_string())?;
+        let status = curl::run(&[Transfer {
+            method: "POST".into(),
+            url: format!("{}/telemetry", self.site),
+            headers: vec![("Content-Type".into(), "application/json".into())],
+            body: Some(body),
+            form: vec![],
+            output: dir.join("telemetry-answer"),
+        }])?[0];
+        if status != 400 {
+            wrong.push(format!("telemetry took what is not a record: HTTP {status}, not 400"));
+        }
+        Ok(wrong)
+    }
+}
+
+/// The checkout `bazel run` was started in: its commit, and whether its
+/// tree has changes.
+fn commit() -> Result<(PathBuf, String, bool), String> {
+    let dir = PathBuf::from(std::env::var_os("BUILD_WORKSPACE_DIRECTORY").ok_or("run me with `bazelisk run //deploy -- ...`")?);
+    let git = |args: &[&str]| -> Result<String, String> {
+        let out = Command::new("git").arg("-C").arg(&dir).args(args).output().map_err(|e| format!("git: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("git {}: {}", args.join(" "), String::from_utf8_lossy(&out.stderr)));
+        }
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    Ok((dir.clone(), git(&["rev-parse", "HEAD"])?, !git(&["status", "--porcelain"])?.is_empty()))
+}
+
+/// The release and its files, as this tool's runfiles have them.
+fn built_release(path: Option<&Path>) -> Result<(Release, PathBuf), String> {
+    let path = path.map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from(std::env::var("RELEASE").unwrap_or_else(|_| "deploy/release.json".into())));
+    let release: Release = serde_json::from_slice(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))?;
+    let apex = path.parent().unwrap_or(Path::new("")).join("apex");
+    Ok((release, apex))
+}
+
+fn script() -> Result<String, String> {
+    let path = std::env::var("WORKER").unwrap_or_else(|_| "deploy/worker/worker.js".into());
+    fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))
+}
+
+fn run(cli: Cli) -> Result<(), String> {
+    match cli.command {
+        Commands::Release(a) => {
+            let inputs: release::Inputs = serde_json::from_slice(&fs::read(&a.inputs).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+            let made = release::make(&inputs, &a.index, &a.build, &a.robots, &a.data_origin, &a.apex, a.max_assets)?;
+            println!("release {}: {} assets, {} objects", made.build, made.assets.len(), made.objects.len());
+            fs::write(&a.out, serde_json::to_vec(&made).expect("plain data")).map_err(|e| e.to_string())
+        }
+        Commands::Publish(a) => {
+            let (release, apex) = built_release(a.release.as_deref())?;
+            let (checkout, commit, dirty) = commit()?;
+            if dirty && !a.allow_dirty && !a.target.dry_run {
+                return Err("the tree has changes not committed: commit them, or --allow-dirty".into());
+            }
+            let script = script()?;
+            let site = std::env::current_dir().map_err(|e| e.to_string())?;
+            let state = if a.target.dry_run { home(&a.target.stand_in).join("state") } else { home(&a.target.state) };
+            let publishing = Publishing {
+                release: &release,
+                site: &site,
+                apex: &apex,
+                script: &script,
+                telemetry_bucket: &a.target.telemetry_bucket,
+                commit: commit.clone(),
+                dirty,
+                keep: a.keep,
+                check_objects: a.check_objects,
+                state: &state,
+            };
+            let deployment = if a.target.dry_run {
+                let (bucket, host) = stand_in(&a.target, &a.target.data_bucket);
+                publish::publish(&publishing, &bucket, &host, &StandIn { host: &host, bucket: &bucket })?
+            } else {
+                let c = credentials(&home(&a.target.config))?;
+                let id = check_token(&c, &a.target.data_bucket)?;
+                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: a.target.worker.clone(), scratch: scratch() };
+                let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
+                publish::publish(&publishing, &r2(&c, &id, &a.target.data_bucket), &host, &live)?
+            };
+            tag(&checkout, &deployment, a.target.dry_run)
+        }
+        Commands::Rollback(t) => {
+            let (checkout, _, _) = commit()?;
+            let deployment = if t.dry_run {
+                let (bucket, host) = stand_in(&t, &t.data_bucket);
+                publish::roll_back(&home(&t.stand_in).join("state"), &host, &StandIn { host: &host, bucket: &bucket })?
+            } else {
+                let c = credentials(&home(&t.config))?;
+                check_token(&c, &t.data_bucket)?;
+                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: t.worker.clone(), scratch: scratch() };
+                publish::roll_back(&home(&t.state), &host, &Live { site: t.site_origin.clone(), data: String::new() })?
+            };
+            tag(&checkout, &deployment, t.dry_run)
+        }
+        Commands::PullTelemetry(a) => {
+            let (kept, dropped) = if a.target.dry_run {
+                let (bucket, _) = stand_in(&a.target, &a.target.telemetry_bucket);
+                publish::pull_telemetry(&bucket, &home(&a.dir), a.keep_remote)?
+            } else {
+                let c = credentials(&home(&a.target.config))?;
+                let id = check_token(&c, &a.target.data_bucket)?;
+                publish::pull_telemetry(&r2(&c, &id, &a.target.telemetry_bucket), &home(&a.dir), a.keep_remote)?
+            };
+            println!("{kept} records kept, {dropped} dropped as not records");
+            Ok(())
+        }
+        Commands::CheckToken(t) => check_token(&credentials(&home(&t.config))?, &t.data_bucket).map(|_| ()),
+    }
+}
+
+/// Tags the deployed commit `web-deployed`; a dry run says what it would.
+fn tag(checkout: &Path, deployment: &publish::Deployment, dry_run: bool) -> Result<(), String> {
+    let args = ["tag", "-f", "-m", &format!("web: build {} (Worker version {})", deployment.build, deployment.version), "web-deployed", &deployment.commit];
+    if dry_run {
+        println!("dry run: would run git {}", args.join(" "));
+        return Ok(());
+    }
+    let status = Command::new("git").arg("-C").arg(checkout).args(args).status().map_err(|e| format!("git: {e}"))?;
+    if !status.success() {
+        return Err("git tag web-deployed failed".into());
+    }
+    if deployment.dirty {
+        println!("tagged web-deployed at {}, which the deployed tree had changes beside", deployment.commit);
+    }
+    Ok(())
+}
+
+fn main() {
+    if let Err(e) = run(Cli::parse()) {
+        eprintln!("deploy: {e}");
+        std::process::exit(1);
+    }
+}
+

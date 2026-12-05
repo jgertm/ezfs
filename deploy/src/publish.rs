@@ -1,0 +1,391 @@
+//! Publishing a release: the data bucket given what it lacks, the
+//! Worker deployed, the live site checked against the release, the
+//! deployment recorded; a roll back to the deployment before; and the
+//! telemetry pulled down. Every remote call is through a `Bucket` or a
+//! `Host`, which `--dry-run` makes directories (store.rs, host.rs).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::host::{DirHost, Host, Version};
+use crate::release::{Entry, Release, Source, sha256_hex};
+use crate::store::{Bucket, DirBucket, Meta, Put};
+
+/// What the Worker runs first for, before the static assets: telemetry,
+/// and what the page asks for by its build (worker/worker.js).
+pub const RUN_FIRST: [&str; 4] = ["/telemetry", "/app/*", "/web/*", "/sound/*"];
+/// Where the bucket keeps each deployed build's list of objects.
+pub const MANIFESTS: &str = "_manifests/";
+/// An object is the same bytes for good: it is named by them.
+pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
+
+/// Telemetry: the bucket's rate limits by the client's address.
+pub const RECORDS_A_MINUTE: u32 = 300;
+pub const SESSIONS_A_MINUTE: u32 = 6;
+
+/// How a release goes up: the Worker's bindings and the assets' settings.
+pub fn version<'a>(release: &'a Release, apex: &'a Path, script: &'a str, telemetry_bucket: &str) -> Version<'a> {
+    let bindings = json!([
+        {"type": "assets", "name": "ASSETS"},
+        {"type": "plain_text", "name": "BUILD", "text": release.build},
+        {"type": "plain_text", "name": "HEADERS", "text": serde_json::to_string(&release.headers).expect("plain data")},
+        {"type": "r2_bucket", "name": "TELEMETRY", "bucket_name": telemetry_bucket},
+        {"type": "ratelimit", "name": "RECORDS", "namespace_id": "1001", "simple": {"limit": RECORDS_A_MINUTE, "period": 60}},
+        {"type": "ratelimit", "name": "SESSIONS", "namespace_id": "1002", "simple": {"limit": SESSIONS_A_MINUTE, "period": 60}},
+    ]);
+    let assets_config = json!({
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "none",
+        "run_worker_first": RUN_FIRST,
+        "_headers": release.headers_file,
+    });
+    Version { release, apex, script, bindings, assets_config }
+}
+
+/// The bytes of a file of the release, from the runfiles (`site`) or
+/// the release's `apex/`.
+pub fn bytes(entry: &Entry, site: &Path, apex: &Path) -> Result<Vec<u8>, String> {
+    let read = |path: PathBuf| fs::read(&path).map_err(|e| format!("{}: {e}", path.display()));
+    match &entry.source {
+        Source::Apex(path) => read(apex.join(path)),
+        Source::File(path) => read(site.join(path)),
+        Source::Tar(tar, offset, length) => {
+            site::read_at(&(std::sync::Arc::new(site.join(tar)), *offset, *length as usize)).map_err(|e| format!("{tar} at {offset}: {e}"))
+        }
+    }
+}
+
+/// One deployment, as recorded here (`<state>/deployments/`) and named
+/// by the tag `web-deployed`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Deployment {
+    pub build: String,
+    /// The commit it was built from, and whether the tree had changes.
+    pub commit: String,
+    pub dirty: bool,
+    /// When, seconds since 1970.
+    pub time: u64,
+    /// The Worker's version.
+    pub version: String,
+    /// The version live before this one.
+    pub previous: Option<String>,
+    /// For a roll back, the deployment it went back to.
+    pub rolled_back_to: Option<String>,
+    /// The bucket's list of this build's objects.
+    pub manifest: String,
+    pub assets: Vec<(String, String)>,
+    pub objects: usize,
+}
+
+pub fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_secs()
+}
+
+/// What `publish` does besides the remote calls: where it records, and
+/// what it is told.
+pub struct Publishing<'a> {
+    pub release: &'a Release,
+    pub site: &'a Path,
+    pub apex: &'a Path,
+    pub script: &'a str,
+    pub telemetry_bucket: &'a str,
+    pub commit: String,
+    pub dirty: bool,
+    /// Builds whose objects are kept, this one among them.
+    pub keep: usize,
+    /// Every object's bytes checked, or this many of them.
+    pub check_objects: Option<usize>,
+    pub state: &'a Path,
+}
+
+/// Checks what is served: a file's bytes for each path, or none.
+pub trait Served: Sync {
+    fn describe(&self) -> String;
+    /// The build the site says it serves (`X-Flightsim-Build` of `/`).
+    fn build(&self) -> Result<Option<String>, String>;
+    fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
+    fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
+    /// What else a live site is checked for: its Worker's answers.
+    fn smoke(&self, _release: &Release) -> Result<Vec<String>, String> {
+        Ok(vec![])
+    }
+}
+
+/// What the stand-in serves: the live version's assets and the bucket's
+/// objects.
+pub struct StandIn<'a> {
+    pub host: &'a DirHost,
+    pub bucket: &'a DirBucket,
+}
+
+impl Served for StandIn<'_> {
+    fn describe(&self) -> String {
+        format!("the stand-in {}", self.host.root.parent().unwrap_or(Path::new("")).display())
+    }
+
+    fn build(&self) -> Result<Option<String>, String> {
+        let headers = fs::read_to_string(DirHost::live_assets(&self.host.root)?.join("_headers")).map_err(|e| e.to_string())?;
+        Ok(headers.lines().find_map(|l| l.trim().strip_prefix("X-Flightsim-Build: ")).map(str::to_string))
+    }
+
+    fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        let dir = DirHost::live_assets(&self.host.root)?;
+        Ok(paths.iter().map(|p| fs::read(dir.join(p)).ok()).collect())
+    }
+
+    fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        self.bucket.get(keys)
+    }
+}
+
+/// Compares what is served with the release: every asset, and every
+/// object or `check_objects` of them chosen across the list. The
+/// differences, none if it is the release.
+pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize>) -> Result<Vec<String>, String> {
+    let mut wrong = vec![];
+    match served.build()? {
+        Some(build) if build == release.build => {}
+        other => wrong.push(format!("/ says build {other:?}, the release is {}", release.build)),
+    }
+    let compare = |entries: &[&Entry], got: Vec<Option<Vec<u8>>>, wrong: &mut Vec<String>, what: &str| {
+        for (entry, got) in entries.iter().zip(got) {
+            match got {
+                None => wrong.push(format!("{what} {}: missing", entry.path)),
+                Some(bytes) if sha256_hex(&bytes) != entry.sha256 => wrong.push(format!("{what} {}: other bytes", entry.path)),
+                Some(_) => {}
+            }
+        }
+    };
+    let assets: Vec<&Entry> = release.assets.iter().collect();
+    for chunk in assets.chunks(200) {
+        let got = served.assets(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>())?;
+        compare(chunk, got, &mut wrong, "asset");
+    }
+    let step = check_objects.map_or(1, |n| (release.objects.len() / n.max(1)).max(1));
+    let objects: Vec<&Entry> = release.objects.iter().step_by(step).collect();
+    let results = laps::parallel::map(&objects.chunks(200).collect::<Vec<_>>(), |_, chunk| {
+        served.objects(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).map(|got| {
+            let mut wrong = vec![];
+            compare(chunk, got, &mut wrong, "object");
+            wrong
+        })
+    });
+    for result in results {
+        wrong.extend(result?);
+    }
+    wrong.extend(served.smoke(release)?);
+    Ok(wrong)
+}
+
+/// The deployments recorded, oldest first.
+pub fn deployments(state: &Path) -> Vec<(PathBuf, Deployment)> {
+    let mut found: Vec<(PathBuf, Deployment)> = fs::read_dir(state.join("deployments"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let deployment = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
+            Some((path, deployment))
+        })
+        .collect();
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found
+}
+
+fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
+    let dir = state.join("deployments");
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let n = deployments(state).len();
+    let path = dir.join(format!("{n:05}-{}-{}.json", deployment.time, deployment.build));
+    fs::write(&path, serde_json::to_vec_pretty(deployment).expect("plain data")).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Uploads what the bucket lacks, deploys the Worker, checks the site,
+/// rolls back if it is not the release, removes the objects no kept
+/// build names, and records the deployment.
+pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
+    let release = p.release;
+    // 1. The objects the bucket lacks.
+    let present: BTreeSet<String> = bucket.list("")?.into_iter().collect();
+    let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
+    let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
+    println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
+    let batches: Vec<&[&Entry]> = missing.chunks(64).collect();
+    let results = laps::parallel::map(&batches, |_, batch| -> Result<(), String> {
+        let puts = batch
+            .iter()
+            .map(|o| {
+                Ok(Put {
+                    key: o.path.clone(),
+                    bytes: bytes(o, p.site, p.apex)?,
+                    meta: Meta { content_type: o.content_type.clone(), cache_control: IMMUTABLE.into() },
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        bucket.put(&puts)
+    });
+    results.into_iter().collect::<Result<Vec<()>, String>>()?;
+    // This build's list of objects, which keeps them while it is kept.
+    let time = now();
+    let manifest = format!("{MANIFESTS}{time:012}-{}.json", release.build);
+    let keys: Vec<&str> = release.objects.iter().map(|o| o.path.as_str()).collect();
+    bucket.put(&[Put {
+        key: manifest.clone(),
+        bytes: serde_json::to_vec(&json!({"build": release.build, "time": time, "keys": keys})).expect("plain data"),
+        meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() },
+    }])?;
+
+    // 2. The Worker: live at once.
+    let previous = host.live()?;
+    let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
+    println!("{} is live: version {version}", host.describe());
+
+    // 3. What is served is the release, or the version before goes back.
+    let wrong = check(served, release, p.check_objects)?;
+    if !wrong.is_empty() {
+        let back = match &previous {
+            Some(previous) => {
+                host.roll_back(previous)?;
+                format!("rolled back to version {previous}")
+            }
+            None => "and there is no version before it to roll back to".into(),
+        };
+        return Err(format!("{} does not serve the release, {back}:\n  {}", served.describe(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
+    }
+    println!("{} serves the release: {} assets and {} objects checked", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
+
+    // 4. Objects no kept build names go.
+    collect(bucket, p.keep)?;
+
+    let deployment = Deployment {
+        build: release.build.clone(),
+        commit: p.commit.clone(),
+        dirty: p.dirty,
+        time,
+        version,
+        previous,
+        rolled_back_to: None,
+        manifest,
+        assets: release.assets.iter().map(|a| (a.path.clone(), a.sha256.clone())).collect(),
+        objects: release.objects.len(),
+    };
+    let path = record(p.state, &deployment)?;
+    println!("recorded in {}", path.display());
+    Ok(deployment)
+}
+
+/// Removes the objects that none of the newest `keep` builds' manifests
+/// names, and the older manifests: a page of a build kept finds every
+/// file it asks for by digest.
+pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
+    let mut manifests = bucket.list(MANIFESTS)?;
+    manifests.sort();
+    let kept: Vec<String> = manifests.iter().rev().take(keep.max(1)).cloned().collect();
+    let mut named: BTreeSet<String> = BTreeSet::new();
+    for (key, bytes) in kept.iter().zip(bucket.get(&kept)?) {
+        let bytes = bytes.ok_or_else(|| format!("{key}: gone"))?;
+        let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{key}: {e}"))?;
+        named.extend(manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)));
+    }
+    let gone: Vec<String> = bucket
+        .list("")?
+        .into_iter()
+        .filter(|key| if key.starts_with(MANIFESTS) { !kept.contains(key) } else { !named.contains(key) })
+        .collect();
+    for chunk in gone.chunks(200) {
+        bucket.delete(chunk)?;
+    }
+    if !gone.is_empty() {
+        println!("removed {} objects no kept build names (the newest {keep} builds are kept)", gone.len());
+    }
+    Ok(gone.len())
+}
+
+/// Makes the deployment before the last one live again, checks that the
+/// site says its build, and records the roll back. Its objects are still
+/// in the bucket while `keep` is 2 or more.
+pub fn roll_back(state: &Path, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
+    let all = deployments(state);
+    let live = host.live()?.ok_or("nothing is deployed")?;
+    let current = all.iter().rev().find(|(_, d)| d.version == live).ok_or_else(|| format!("version {live} is live, and no deployment recorded here made it"))?;
+    let before = all
+        .iter()
+        .rev()
+        .find(|(_, d)| d.version != live && d.time <= current.1.time && d.rolled_back_to.is_none())
+        .or_else(|| all.iter().rev().find(|(_, d)| d.version != live))
+        .ok_or("no deployment before the live one is recorded")?;
+    host.roll_back(&before.1.version)?;
+    match served.build()? {
+        Some(build) if build == before.1.build => {}
+        other => return Err(format!("rolled back to version {}, and / says build {other:?}, not {}", before.1.version, before.1.build)),
+    }
+    let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.display().to_string()), ..before.1.clone() };
+    record(state, &deployment)?;
+    println!("rolled back to build {} (version {}), from {}", deployment.build, deployment.version, before.0.display());
+    Ok(deployment)
+}
+
+/// The most a session's telemetry file grows to: the server's
+/// `TELEMETRY_CAP` (server/src/main.rs).
+pub const TELEMETRY_CAP: u64 = 50 << 20;
+
+/// Pulls every session's records from the telemetry bucket into `dir`,
+/// one file a session as the server writes them, so that
+/// `//tools/telemetry` reads them: each record checked as the server
+/// checks it, in the order of `n`, merged with what the file has. The
+/// records pulled are removed from the bucket unless `keep_remote`.
+pub fn pull_telemetry(bucket: &dyn Bucket, dir: &Path, keep_remote: bool) -> Result<(usize, usize), String> {
+    let keys = bucket.list("t/")?;
+    let mut sessions: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for key in keys {
+        if let Some(session) = key.split('/').nth(1) {
+            sessions.entry(session.to_string()).or_default().push(key);
+        }
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let (mut kept, mut dropped) = (0, 0);
+    for (session, keys) in &sessions {
+        let mut records: BTreeMap<u64, telemetry::Record> = BTreeMap::new();
+        for chunk in keys.chunks(200) {
+            for bytes in bucket.get(chunk)?.into_iter().flatten() {
+                match std::str::from_utf8(&bytes).map_err(|e| e.to_string()).and_then(telemetry::Record::from_json) {
+                    Ok(record) if record.session == *session => {
+                        records.insert(record.n, record);
+                    }
+                    _ => dropped += 1,
+                }
+            }
+        }
+        let Some(first) = records.values().next() else { continue };
+        let file = dir.join(telemetry::file_name(first.started, session));
+        for line in fs::read_to_string(&file).unwrap_or_default().lines() {
+            if let Ok(record) = telemetry::Record::from_json(line) {
+                records.entry(record.n).or_insert(record);
+            }
+        }
+        let mut text = String::new();
+        for record in records.values() {
+            let line = serde_json::to_string(record).map_err(|e| e.to_string())? + "\n";
+            if (text.len() + line.len()) as u64 > TELEMETRY_CAP {
+                break;
+            }
+            text += &line;
+            kept += 1;
+        }
+        fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+        println!("{}: {} records", file.display(), records.len());
+        if !keep_remote {
+            for chunk in keys.chunks(200) {
+                bucket.delete(chunk)?;
+            }
+        }
+    }
+    Ok((kept, dropped))
+}

@@ -6,11 +6,15 @@
      file of data it fetches against it (app/src/assets.rs). -->
 <meta name="flightsim-build" content="{{BUILD}}">
 <meta charset="utf-8">
+<!-- Where the files the page asks for by their digest (?v=) come from:
+     empty, this page's own server; on the public site another origin,
+     filled in by the release (deploy/README.md, What goes where). -->
+<meta name="flightsim-data" content="">
 <!-- viewport-fit=cover: the picture under a phone's notch too; the touch
      controls keep to the safe area (app/src/touch.rs). No zoom: a pinch
      is two thumbs flying. -->
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>FLIGHTSIM</title>
+<title>EZFS</title>
 <link rel="icon" href="data:,">
 <!-- Added to a home screen, the page opens full screen in landscape:
      the manifest, and Safari's own words for it (app/src/fullscreen.rs). -->

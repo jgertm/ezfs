@@ -1,6 +1,7 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load(":files.bzl", "files")
 
 # The site's data, its files alone: files.bzl.
@@ -205,6 +206,7 @@ filegroup(
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
         "icon.svg",
+        ":icons",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
@@ -234,6 +236,52 @@ genrule(
     visibility = ["//gallery:__pkg__"],
 )
 
+# The page stamped with the build of the code as the public site ships
+# it, the page built with -c opt (deploy/README.md): the same files as
+# :index's, the -c opt code in the place of the build's own.
+genrule(
+    name = "index_opt",
+    srcs = [
+        "page.html",
+        ":build_files_opt",
+    ],
+    outs = [
+        "opt/index.html",
+        "opt/build.txt",
+    ],
+    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) $(execpaths :build_files_opt)",
+    tools = [":stamp"],
+    visibility = ["//deploy:__pkg__"],
+)
+
+filegroup(
+    name = "build_files_opt",
+    srcs = [
+        ":bridges_root",
+        ":buildings_root",
+        ":land_index",
+        ":roads_index",
+        ":terrain_index",
+        "//app:opt_page",
+        "sound.js",
+        "sound-worklet.js",
+        "//sound:wasm",
+        "manifest.webmanifest",
+        "icon.svg",
+        ":icons",
+        ":shipped_assets_aircraft_manifest",
+        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
+        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
+        ":shipped_assets_airports_airports",
+        ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_geoid_egm2008",
+        ":shipped_assets_landmarks",
+        ":shipped_assets_sky_atmosphere",
+        ":shipped_assets_sky_stars",
+        ":shipped_credits",
+    ],
+)
+
 filegroup(
     name = "site_without_terrain",
     srcs = [
@@ -249,6 +297,7 @@ filegroup(
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
         "icon.svg",
+        ":icons",
         # The aircraft, and the list of them the page reads.
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp",
@@ -273,4 +322,42 @@ filegroup(
         ":shipped_render_shaders",
     ],
     visibility = ["//visibility:public"],
+)
+
+# The icon as PNGs for a phone's home screen: web/src/icons.rs.
+rust_binary(
+    name = "render_icon",
+    srcs = ["src/icons.rs"],
+    crate_name = "icons",
+    edition = "2024",
+    deps = [
+        "@crates//:clap",
+        "@crates//:resvg",
+    ],
+)
+
+rust_test(
+    name = "icons_test",
+    size = "small",
+    crate = ":render_icon",
+    edition = "2024",
+)
+
+[
+    genrule(
+        name = "icon_" + size,
+        srcs = ["icon.svg"],
+        outs = ["icon-%s.png" % size],
+        cmd = "$(execpath :render_icon) --svg $(execpath icon.svg) --size %s --out $@" % size,
+        tools = [":render_icon"],
+    )
+    for size in ["192", "512"]
+]
+
+filegroup(
+    name = "icons",
+    srcs = [
+        ":icon_192",
+        ":icon_512",
+    ],
 )

@@ -1,0 +1,12 @@
+[package]
+name = "web"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "icons"
+path = "src/icons.rs"
+
+[dependencies]
+clap = { workspace = true }
+resvg = { workspace = true }

@@ -54,6 +54,42 @@ fn versioned(path: &str) -> bool {
     path.split_once('?').is_some_and(|(_, query)| query.split('&').any(|pair| pair.starts_with("v=")))
 }
 
+/// Where the files asked for by their digest come from, as the page
+/// names it (`<meta name="flightsim-data">`): none on a page served
+/// with its data, as `//server` serves it; on the public site the data's
+/// own origin, which the release fills in (deploy/README.md).
+#[cfg(target_arch = "wasm32")]
+fn data_origin(window: &web_sys::Window) -> Option<String> {
+    thread_local! {
+        static ORIGIN: std::cell::OnceCell<Option<String>> = const { std::cell::OnceCell::new() };
+    }
+    ORIGIN.with(|origin| {
+        origin
+            .get_or_init(|| {
+                let meta = window.document()?.query_selector(r#"meta[name="flightsim-data"]"#).ok()??;
+                meta.get_attribute("content").map(|o| o.trim_end_matches('/').to_string()).filter(|o| !o.is_empty())
+            })
+            .clone()
+    })
+}
+
+/// The address of a file of the site, `path` as the page names it. A
+/// file named by its digest (`path?v=<digest>`) is, where the page has
+/// a data origin, `<origin>/<digest>/<path>` there: an object that is
+/// those bytes and no others, kept while any build still served names
+/// it, so that a page of the build before finds its own files while the
+/// next goes up (deploy/README.md, "Builds side by side"). Anything
+/// else is the page's own origin's.
+pub fn address(path: &str, data_origin: Option<&str>) -> String {
+    let digest = path.split_once('?').and_then(|(file, query)| {
+        query.split('&').find_map(|pair| pair.strip_prefix("v=")).map(|digest| (file, digest))
+    });
+    match (data_origin, digest) {
+        (Some(origin), Some((file, digest))) => format!("{origin}/{digest}/{file}"),
+        _ => format!("/{path}"),
+    }
+}
+
 /// Fetches a file of the site. Each asked for by name comes with the
 /// build the server serves now (`x-flightsim-build`); one of another
 /// build than the page's means the site has been rebuilt under a page
@@ -74,7 +110,7 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     use wasm_bindgen_futures::JsFuture;
 
     let window = web_sys::window().ok_or("no window")?;
-    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&format!("/{path}")))
+    let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&address(path, data_origin(&window).as_deref())))
         .await?
         .dyn_into()?;
     let served = response.headers().get("x-flightsim-build").ok().flatten();

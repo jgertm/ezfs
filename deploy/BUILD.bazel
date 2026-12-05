@@ -1,0 +1,207 @@
+# The public site on Cloudflare: deploy/README.md.
+#
+#   bazelisk run //deploy -- publish --dry-run   # everything but the remote calls
+#   bazelisk run //deploy -- publish             # the release, live
+#   bazelisk run //deploy -- rollback
+#   bazelisk run //deploy -- pull-telemetry
+#   bazelisk run //deploy -- check-token
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//gallery:renderer.bzl", "browser_test")
+load(":release.bzl", "release")
+
+rust_library(
+    name = "lib",
+    srcs = [
+        "src/curl.rs",
+        "src/host.rs",
+        "src/lib.rs",
+        "src/publish.rs",
+        "src/release.rs",
+        "src/sigv4.rs",
+        "src/store.rs",
+    ],
+    crate_name = "deploy",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    deps = [
+        "//laps",
+        "//site",
+        "//telemetry",
+        "//terrain:format",
+        "@crates//:base64",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:sha2",
+    ],
+)
+
+rust_test(
+    name = "lib_test",
+    size = "small",
+    crate = ":lib",
+    edition = "2024",
+)
+
+# The tool alone: what lays the release out (release.bzl).
+rust_binary(
+    name = "lay_out",
+    srcs = ["src/main.rs"],
+    crate_root = "src/main.rs",
+    edition = "2024",
+    deps = [
+        ":lib",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+# The public site: what //server:opt serves, the -c opt code at the
+# page's own address, its data fetched by digest from the data origin.
+release(
+    name = "release",
+    data_origin = "https://data.ezfs.fly",
+    index = "//web:index_opt",
+    robots = "robots.txt",
+    server = "//server:opt",
+    tags = ["manual"],
+    tars = "//web:terrain_tars",
+)
+
+# The same, its data from a port of this machine: what :served_test
+# serves with a plain file server and flies.
+release(
+    name = "release_loopback",
+    data_origin = "http://localhost:47912",
+    index = "//web:index_opt",
+    robots = "robots.txt",
+    server = "//server:opt",
+    tags = ["manual"],
+    tars = "//web:terrain_tars",
+)
+
+# `bazelisk run //deploy -- <command>`: the tool, with the release and
+# the site its objects' bytes come from.
+rust_binary(
+    name = "deploy",
+    srcs = ["src/main.rs"],
+    crate_root = "src/main.rs",
+    data = [
+        "worker/worker.js",
+        ":release",
+        "//server:opt",
+    ],
+    edition = "2024",
+    env = {
+        "RELEASE": "deploy/release/release.json",
+        "WORKER": "$(rootpath worker/worker.js)",
+    },
+    tags = ["manual"],
+    deps = [
+        ":lib",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+# The file server standing in for Cloudflare in the tests.
+rust_binary(
+    name = "serve",
+    srcs = ["src/serve.rs"],
+    edition = "2024",
+    deps = [
+        ":lib",
+        "//site",
+        "@crates//:axum",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+    ],
+)
+
+rust_test(
+    name = "serve_test",
+    size = "small",
+    crate = ":serve",
+    edition = "2024",
+)
+
+# Publishing, end to end, against the stand-in: a small site laid out,
+# published, published again with a change, checked, rolled back, its
+# old objects collected; telemetry pulled into the server's files.
+rust_test(
+    name = "publish_test",
+    size = "small",
+    srcs = ["tests/publish.rs"],
+    data = [":lay_out"],
+    edition = "2024",
+    env = {"LAY_OUT": "$(rootpath :lay_out)"},
+    deps = [
+        ":lib",
+        "//telemetry",
+        "@crates//:serde_json",
+        "@crates//:tar",
+    ],
+)
+
+# The public site as released, served by a plain file server with its
+# data from another origin, flown on a phone with touch, under its
+# Content-Security-Policy.
+browser_test(
+    name = "served_test",
+    srcs = ["tests/served.rs"],
+    data = [
+        ":release_loopback",
+        ":serve",
+        "//server:opt",
+    ],
+    edition = "2024",
+    env = {
+        # The release's two outputs: its apex/ is beside release.json.
+        "RELEASE": "deploy/release_loopback/release.json",
+        "SERVE": "$(rootpath :serve)",
+    },
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# The Worker's script in Chrome, with stand-ins for its bindings:
+# telemetry kept, refused (too large, not a record, a flood, too many
+# sessions, a session that never began), the build's code refused for
+# another build, every answer with the site's headers.
+browser_test(
+    name = "worker_test",
+    srcs = ["tests/worker.rs"],
+    data = ["worker/worker.js"],
+    edition = "2024",
+    env = {"WORKER": "$(rootpath worker/worker.js)"},
+    deps = [
+        "//browser",
+        "@crates//:base64",
+        "@crates//:serde_json",
+    ],
+)
+
+# What one player pulls, first load and ten minutes of flight, on a
+# desktop's screen and a phone's: the numbers deploy/README.md's design
+# is chosen by. A measurement, on the GPU worker.
+browser_test(
+    name = "fetches_test",
+    size = "large",
+    srcs = ["tests/fetches.rs"],
+    apart = 2,
+    crate_root = "tests/fetches.rs",
+    data = ["//server:opt"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:opt)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)

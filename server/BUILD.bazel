@@ -55,6 +55,7 @@ server(
         # //app:level_trim_timing_test times the page as it ships.
         "//app:__pkg__",
         "//deck:__pkg__",
+        "//deploy:__pkg__",
         "//gallery:__pkg__",
     ],
 )

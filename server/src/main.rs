@@ -93,9 +93,8 @@ fn tars() -> String {
 const BUILD: &str = "web/build.txt";
 /// The header every file is served with, naming the build it is of.
 const BUILD_HEADER: &str = "x-flightsim-build";
-const BINARY: &str = "application/octet-stream";
 
-use site::{Tarred, resolve, tarred};
+use site::{BINARY, Tarred, content_type, resolve, tarred};
 
 /// The content of a file served from a tar.
 async fn untar(files: &Tarred, path: &str) -> Option<Vec<u8>> {
@@ -113,26 +112,6 @@ struct Site {
     /// How late each file is answered (`--latency-ms`).
     latency: std::time::Duration,
     telemetry: Arc<Telemetry>,
-}
-
-fn content_type(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()) {
-        Some("html") => "text/html; charset=utf-8",
-        Some("js") => "text/javascript",
-        Some("woff") => "font/woff",
-        Some("wasm") => "application/wasm",
-        Some("svg") => "image/svg+xml",
-        Some("json") => "application/json",
-        Some("webmanifest") => "application/manifest+json",
-        Some("glb") => "model/gltf-binary",
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        // Terrain data and landmarks' meshes, already compressed, and
-        // pages of the terrain index, which are digests and do not
-        // compress.
-        Some("ter" | "geoid" | "page" | "lmk" | "road" | "brg") => BINARY,
-        _ => "text/plain; charset=utf-8",
-    }
 }
 
 fn hash(bytes: &[u8]) -> u64 {

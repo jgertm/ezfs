@@ -426,6 +426,19 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   or nothing. Throttle and trim take both, the brakes the harder of the
   two.
 
+## The public site
+
+`https://ezfs.fly` is the page as shipped, on Cloudflare: the page's
+files as a Worker's static assets, its data from an R2 bucket on
+`data.ezfs.fly` by digest, telemetry into R2. `bazelisk run //deploy --
+publish` puts a release up; `--dry-run` does everything but the remote
+calls. deploy/README.md has the design, its numbers, the costs and what
+to set up on Cloudflare. A page that names a data origin
+(`<meta name="flightsim-data">`, filled in by the release) asks it for
+what it fetches by digest, at `<origin>/<digest>/<path>`
+(`app/src/assets.rs`); the page `//server` serves names none, and asks
+its own.
+
 ## Steam Deck
 
 `bazelisk build //deck:bundle` makes `bazel-bin/deck/bundle.tar`, the
@@ -9070,6 +9083,8 @@ advice.
 | `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
 | `server/` | The server: the site as shipped, the terrain from tars, and the telemetry posted to it; nothing outside the site |
 | `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
+| `deploy/` | The public site on Cloudflare: the release laid out, the Worker's script, publishing, rolling back and pulling telemetry, and their tests (deploy/README.md) |
+| `web/` | The page's HTML, the sound's script and worklet, the manifest and its icons, and the stamp of the build |
 | `deck/` | The Steam Deck bundle: its launcher, what goes where, the tar, and its tests (Steam Deck) |
 | `native/` | The simulator as a native program, on Vulkan or Metal: flying, the bench, gamepads, the archives for the Deck and the Mac, and their tests (Native) |
 | `site/` | The site's files as the server serves them and the native program reads them: from the directory or its tars |
