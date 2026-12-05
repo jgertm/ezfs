@@ -2634,14 +2634,18 @@ it runs, about every second; the panel at the top right says
   window and canvas, the build and the settings. Then each stage of the
   start as it begins and as it ends, with how long it took, or fails,
   with why: `webgpu`, `assets`, `renderer` and inside it `adapter`,
-  `device` (the limits and features asked for) and `pipeline <name>`
-  for each of the renderer's pipelines, `first frame`, `ground`,
-  `complete`, `settled`; and `adapter info`, the adapter's details
-  asked for on the side. A start that never finishes says where it
-  stopped. The renderer makes every pipeline in WebGPU error scopes of
-  its own and waits on each in turn (`Renderer::new_observed`), so a
-  shader the browser cannot compile, or a pipeline it refuses, fails
-  the start by name, sent and shown, not as an error later.
+  `device` (the limits and features asked for), `pipelines` (begun
+  with how many are asked for, ended with how many were made, in how
+  long, and the five slowest), `pipelines made` every 5 s while any is
+  waited for (how many are made, and the four waited for longest, with
+  how long), `pipeline <name>` for one that took 2 s or more or was
+  refused, `first frame`, `ground`, `complete`, `settled`; and
+  `adapter info`, the adapter's details asked for on the side. A start
+  that never finishes says where it stopped. The renderer makes every
+  pipeline in error scopes of its own, aside ("Making the pipelines"),
+  so a shader the browser cannot compile, or a pipeline it refuses or
+  fails on, fails the start by name with the browser's words, sent and
+  shown, not as an error later.
 - **What is sent** (`telemetry::Record`, `telemetry/src/lib.rs`, which
   documents the file). When the renderer is up: the browser's user agent; the
   adapter as WebGPU describes it (vendor, architecture, device,
@@ -2747,7 +2751,9 @@ a second are not the same window, and a page whose rate swings, on a
 shared GPU, fails any comparison of them. `//app:starting_test` holds the start's
 timeline to its stages, in order, to `settled`; and with
 `break-shader=terrain`, a shader that does not compile, holds the start
-to failing at that pipeline, sent and shown as the fatal status.
+to failing at that pipeline, sent and shown as the fatal status; and
+with `break-shader=sky:internal`, an internal error of the browser's
+making it, the same, not a panic.
 
 **The loading screen**, with or without telemetry, is one bar from
 nothing to a flight that can begin, and a word for what the start is
@@ -3130,10 +3136,13 @@ ground at least 12.9% of the clear sky's light (`Renderer::day`,
 clear sky gives the ground 1,000 lx or more there, the switches turn
 on below 64.6 lx. `//app:day_test` draws the picture both ways at the
 last minutes before the bound, in a clear sky and under overcast, and
-finds it the same. The start makes both, the day's and the night's, the
-night's of these six costing the Mac's start 0.6 s: a pipeline made
-later holds the GPU up for a fraction of a second, a hitch at dusk, and
-wgpu has no way to make one aside. In the hybrid scene
+finds it the same. The start makes the variants of the time it starts
+at, and asks for the others at its end, made aside while the ground
+comes ("Making the pipelines"), so that dusk draws with them at once,
+with no hitch. Until they are made the scene is drawn with the variants
+it has, and a picture is neither complete nor settled
+(`Renderer::waiting_for_pipelines`). A native program makes both at the
+start, where a pipeline is made there and then. In the hybrid scene
 on the user's Mac they took user-4 from 50.9 to 47.4 ms, downtown-low
 from 45.3 to 44.4 and the runway from 19.5 to 18.2.
 
@@ -3924,6 +3933,61 @@ Not there yet: ambient occlusion but the landmarks' own, above: none on
 the ground, the water or the aircraft; the samples of the scene are averaged
 before the tone curve, so an edge against something far brighter, such
 as the sun's disc, is not smoothed.
+
+### Making the pipelines
+
+A start in a browser makes some fifty pipelines, each with a shader
+module of its own. On an iPhone, the first visit after the shaders
+changed spent 70 s on them, all of it on the first one awaited, and a
+start that took longer looked stuck at "1 of 66". Three things make it
+quicker and its progress true:
+
+- **Each shader carries only what it calls** (`shader::shake`). A draw's
+  shader is put together from whole files, `common.wgsl`, the
+  atmosphere's and the clouds' among them, and an entry point uses a
+  little of them: every top-level declaration its entry points do not
+  reach is left out, and the comments, the line breaks kept so that a
+  compiler's error points into the files as written. A start's WGSL
+  went from 6.5 MB, 130 to 230 kB a pipeline, to 1.5 MB (transmittance's
+  code from 122 kB to 2.9 kB; `gpu::tests::what_a_start_compiles`
+  prints them). What is kept is the same program: top-level names are
+  unique. Every variant the page is given is checked valid as it is
+  built (`gpu::prepare`), and `//gallery:compare` drew the same as
+  before. WebKit already writes Metal for one entry point's reach
+  (Source/WebGPU/WGSL/Metal/MetalFunctionWriter.cpp), but parses and
+  checks the whole module, once a module.
+- **Pipelines are made aside** (render/src/aside.rs). WebGPU's
+  `createRenderPipeline` returns at once but compiles before anything
+  after it on the device's queue. In WebKit
+  (Source/WebGPU/WebGPU/RenderPipeline.mm) the synchronous path
+  compiles each stage's Metal library in turn on the GPU process's
+  WebGPU thread and leaves the pipeline state's compile to the first
+  draw with it, and the answers to error scopes come only once that
+  queue is through; `createRenderPipelineAsync` compiles with Metal's
+  asynchronous calls, several pipelines at once, the pipeline state
+  with them, and answers each when it is done (WebKit 321042@main,
+  2026-09-14: which Safari release first has it is not published).
+  wgpu 30 does not call it, and has no way to take a pipeline it did not
+  make, so the page takes the descriptor wgpu builds (a
+  `createRenderPipeline` of its own on the device for that one call),
+  gives it to `createRenderPipelineAsync`, and hands the browser's
+  pipeline back to wgpu the same way. The start asks for the pipelines
+  in the order a frame draws with them (`frame_order`), only those the
+  scene draws, and the loading bar moves as each is made.
+- **The other of day and night's variants** are asked for at the end
+  of the start, not waited for (`Renderer::make_spare`).
+
+Errors are read from the browser itself (render/src/scopes.rs): wgpu 30
+panics on a `GPUInternalError` ("Unexpected error",
+backend/webgpu.rs), which Firefox on a Mac gave for one of these
+pipelines on 2026-12-05. Every refused pipeline is named, with the
+browser's first line and its compiler's error lines (`brief`).
+
+On the GPU worker's Chrome, which is shared and so a noisy proxy, a
+cold start's device-to-renderer time was 11.9 to 14.8 s on main and
+7.7 to 15.0 s with the above (three runs each; `//app:starting_test`),
+the pipelines alone 3.9 to 12.6 s. That proxy says little about a
+phone, whose Metal compiler is what took the time.
 
 ## World
 
