@@ -561,6 +561,28 @@ browser_test(
     ],
 )
 
+# Every target of a frame read back and summed up (`?telemetry&inspect`),
+# by day and by night at a quarter of the scale: finite, the tables
+# holding light, the exposure metered; and the values printed, the
+# reference for what a device nobody here holds sends.
+browser_test(
+    name = "inspect_test",
+    srcs = [
+        "tests/inspect.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/inspect.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
 # The page's start, observed: sent stage by stage with telemetry, to
 # settled; and a shader that does not compile stops the start, sent and
 # shown as the fatal status.

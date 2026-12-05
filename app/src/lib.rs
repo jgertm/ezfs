@@ -268,6 +268,11 @@ struct App {
     /// `Start::detail`.
     detail: f64,
     exposure_held: bool,
+    /// The exposure fixed by the page's address (`Start::exposure`).
+    fixed_exposure: Option<f32>,
+    /// When to read every target (`Start::inspect`): after the first
+    /// frame, at `complete` and at `settled`; how many are left.
+    inspect: u32,
     /// How many times the picture was started again (`redrawn`).
     redrawn: u64,
     /// The aircraft flown is not drawn.
@@ -944,6 +949,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         // the same memory, whichever scenes the page showed before.
         pruning |= app.still;
         mark(&app.window, "complete");
+        if app.inspect == 2 {
+            app.renderer.inspect();
+            app.inspect = 1;
+        }
     }
     drop(cache);
     survey(app, now);
@@ -972,8 +981,12 @@ fn frame(app: &mut App, now: f64) -> bool {
     roads::request(&app.roads, paved.fetch.iter().copied());
     land::request(&app.land, coloured.fetch.iter().copied());
     roads::request_known(&app.roads, glowing.0.iter().copied());
+    // An exposure fixed by the page's address stands, settled.
+    if let Some(ev100) = app.fixed_exposure {
+        app.exposure = render::metering::Exposure { ev100, metered: true, settled: true, ..app.exposure };
+    }
     if !complete && !app.exposure_held {
-        app.exposure.settled = false;
+        app.exposure.settled = app.fixed_exposure.is_some();
         app.picture_from = app.renderer.frame();
         // A still's clouds are kept from when its picture is complete:
         // frames drawn before, with less of the world behind them, would
@@ -1044,6 +1057,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
+        if app.inspect == 1 {
+            app.renderer.inspect();
+            app.inspect = 0;
+        }
         mark(&app.window, "settled");
         set_body(&app.window, "data-settled", Some("true"));
     } else if !settled && app.settled {
@@ -1254,7 +1271,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             frame
         });
         app.renderer.set_ui(ui);
-        let stats = app.renderer.render(&View {
+        let mut stats = app.renderer.render(&View {
             terrain: selection.draws,
             landmarks: standing.draws.iter().map(|&level| landmarks::key(level)).collect(),
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
@@ -1369,7 +1386,19 @@ fn frame(app: &mut App, now: f64) -> bool {
                 )),
             );
         }
-        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
+        // Where the exposure stands, for telemetry: the readings that
+        // came, and the last of them.
+        if let Some(sender) = app.telemetry.as_mut() {
+            sender.exposure(app.exposure, app.fixed_exposure.is_some() || app.exposure_held, stats.metered, app.renderer.meter_failures());
+            if let Some(summaries) = stats.inspected.take() {
+                sender.inspected(summaries);
+            }
+        }
+        if !stats.passes.is_empty() && app.inspect == 3 {
+            app.renderer.inspect();
+            app.inspect = 2;
+        }
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held && app.fixed_exposure.is_none()) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
             // A still whose exposure goes round for good is a fault: said
@@ -2435,6 +2464,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         redrawn: 0,
         detail: start.detail,
         exposure_held: false,
+        fixed_exposure: start.exposure,
+        inspect: if start.inspect && start.telemetry { 3 } else { 0 },
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
         telemetry,
