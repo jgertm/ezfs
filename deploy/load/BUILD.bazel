@@ -93,3 +93,20 @@ rust_test(
         "@crates//:tar",
     ],
 )
+
+# The hostile cases against the Worker's script in Chrome, with the
+# stand-ins for its bindings that //deploy:worker_test has: each holds,
+# and nothing is written to the bucket but what was kept.
+browser_test(
+    name = "cases_test",
+    srcs = ["tests/cases.rs"],
+    data = ["//deploy:worker/worker.js"],
+    edition = "2024",
+    env = {"WORKER": "$(rootpath //deploy:worker/worker.js)"},
+    deps = [
+        ":lib",
+        "//browser",
+        "@crates//:base64",
+        "@crates//:serde_json",
+    ],
+)
