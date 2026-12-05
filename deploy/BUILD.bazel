@@ -198,6 +198,23 @@ browser_test(
 # What one player pulls, first load and ten minutes of flight, on a
 # desktop's screen and a phone's: the numbers deploy/README.md's design
 # is chosen by. A measurement, on the GPU worker.
+# The live site's start, in the pinned Chrome, unthrottled, to the first
+# complete picture: deploy/README.md, "On the live site". A measurement
+# of the public site, on the GPU worker; read-only.
+browser_test(
+    name = "live_start_test",
+    size = "large",
+    srcs = ["tests/live_start.rs"],
+    crate_root = "tests/live_start.rs",
+    edition = "2024",
+    env = {},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "@crates//:serde_json",
+    ],
+)
+
 # What a new player waits for, at the start airport, on a throttled
 # connection, to the first complete picture: deploy/README.md's "The
 # first load". A measurement, on the GPU worker.

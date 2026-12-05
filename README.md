@@ -2793,13 +2793,33 @@ files 23 to 27 % of the time to the complete picture, the shaders 6 to
 19 %, the picture's files 57 to 67 % (deploy/README.md, "The first
 load").
 
-A picture that never completes does not keep the flight hidden: with
-nothing come and the bar still for 20 s, or 2 minutes after the shaders
-were made, the loading screen goes and the flight is shown as far as it
-is drawn, and the telemetry gets a stage `shown incomplete` saying how
-far the picture got (`progress::give_up`). A start that is a reload
-after a lost GPU device (`recover`) is a page load like any other, and
-shows the bar from its first moment.
+**Ready** is not the complete picture. The flight is ready to begin,
+the bar full and the loading screen gone, once the first frame is
+drawn, the ground under the aircraft is there, and everything the
+picture wants within 3 km of the camera (`READY_REACH` in lib.rs) is
+drawn as it should be: the terrain, the airport's pavement, the
+landmarks and the pages of their list (`ezfs:ready`; what still holds
+it back is `data-unready`). Until then the terrain and the landmarks
+ask only for what is within that reach, so that the runway's
+surroundings come first; what is farther streams in under the flight.
+On a server 100 ms away the flight was ready 5 s after the shaders and
+the picture complete 24 s after them; before, everything near waited
+behind the coarsest tiles of the whole view, and on the live site in
+Safari the bar sat full for a minute (`//app:ready_test`).
+
+A picture that never gets ready does not keep the flight hidden: with
+nothing come and the bar still for 20 s, or 2 minutes after the
+shaders were made, the loading screen goes and the flight is shown as
+far as it is drawn, and the telemetry gets a stage `shown incomplete`
+saying how far the picture got (`progress::give_up`). A start that is
+a reload after a lost GPU device (`recover`) is a page load like any
+other, and shows the bar from its first moment.
+
+**The watchdog** (web/page.html), outside the frame loop: the app notes
+each frame it draws (`window.ezfsBeat`); once it has drawn, a loop that
+stops for 15 s while the page is in sight is said as the page's fatal
+message, whatever the loading screen shows, and unsaid when it draws
+again. A cause the app gives (`fatal`) replaces it.
 
 The ground under the start is fetched while the renderer makes its
 shaders (`begin` in lib.rs): before, nothing was fetched for the

@@ -216,6 +216,52 @@ gone; the terrain's, roads' and land's roots list root tiles only.
   finest only near the runway) is a matter of the traversal's order,
   not of the files.
 
+### On the live site
+
+`//deploy:live_start_test` (manual, read-only) opens https://ezfs.fly in
+the pinned Chrome on the GPU worker, a window of 1512×397 at two device
+pixels to one as the user's Mac had it, unthrottled, with nothing
+cached, twice (2026-12-05, build `fadaadca2f733767`):
+
+| Run | `assets` | `renderer` | `complete` | Fetches | Data's fetch, median / 90th | On the wire at once, mean (most) |
+|---|---|---|---|---|---|---|
+| 1, the edge cold | 7.8 s | 43.9 s | 66.8 s | 939 | 84 / 104 ms | 1.6 (5) |
+| 2, the edge warm | 3.1 s | 16.7 s | 31.6 s | 936 | 22 / 42 ms | 1.1 (5) |
+
+- No fetch is preflighted: the page's are plain `GET`s with no header
+  of their own (`assets::fetch`), simple requests to CORS. The data's
+  objects send no `Timing-Allow-Origin`, so their sizes are hidden from
+  the page's resource timings; their times are not.
+- The page's own HTTP went over HTTP/3 (17) and HTTP/2 (3).
+- The link was idle most of the time: about one fetch of the gate's five
+  on the wire on the mean. The picture's minute was the page's own pace,
+  each level asked for once the one above it had come, and the farthest
+  coarsest tiles asked for before the nearest fine ones; not the
+  network. Hence "ready" (README, "The loading bar").
+- What only Safari can say: its shader compile (22.7 s on the Mac,
+  cold), its decoding and meshing beside drawing 3024×794 at 60 frames a
+  second, and its connection reuse to `data.ezfs.fly`. The Mac session
+  (`18adca376e62f50b`) went from `first frame` to `complete` in 62 s,
+  drawing at 60 frames a second throughout: loading, not hung.
+
+The iPhone sessions of 2026-12-05 (`a2a3607c2a30b681`,
+`1794a3830d2629c4`, `0c1a90cd4f799680`, `eb9b17e17444197a`) sent 17 to
+26 records each, numbered without a gap, the last `complete` began after
+`first frame` began and never ended, and no per-second record: the
+page's loop did not get past its first frame. Not the telemetry's
+limits: 300 records a minute and 6 new sessions an address are far
+above those counts, and a session's `left` record still came after.
+Such a page now says so (the watchdog, README, "The loading bar").
+
+**Cloudflare Web Analytics.** The zone injects Cloudflare's Web
+Analytics script (`static.cloudflareinsights.com/beacon.min.js`) into
+the page, and the page's Content-Security-Policy refuses it, an error
+on every load. The site has its own telemetry, opt-in, and keeps
+third-party script out; the policy is right and stays. The setting to
+switch off, by hand: zone `ezfs.fly` → Analytics & Logs → Web
+Analytics → the site → *Disable* (or turn off "Automatic setup" /
+Real User Monitoring for the zone). Nothing in the release changes.
+
 ## Compression and caching
 
 Read from the live site on 2026-12-05 (build `34b32fe3994b31d3`), two

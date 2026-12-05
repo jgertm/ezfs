@@ -633,6 +633,26 @@ browser_test(
     ],
 )
 
+# A start on a slow tile server is ready, the loading screen gone, long
+# before its picture is complete; and the page's watchdog says a loop
+# that stopped drawing (web/page.html).
+browser_test(
+    name = "ready_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/ready.rs",
+    ],
+    crate_root = "tests/ready.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # The page's start, observed: sent stage by stage with telemetry, to
 # settled; and a shader that does not compile stops the start, sent and
 # shown as the fatal status.

@@ -24,3 +24,7 @@ pub fn progress() {}
 /// The page's give-up on a picture that does not complete: a native
 /// program has no loading screen to take away.
 pub fn waiting(_: &Window) {}
+
+/// The page's loading screen goes when the flight is ready; a native
+/// program has none.
+pub fn ready(_: &Window) {}

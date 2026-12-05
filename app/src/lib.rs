@@ -221,6 +221,9 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// Whether the flight has been ready to begin: marked `ezfs:ready`,
+    /// when the loading screen goes (`READY_REACH`).
+    ready: bool,
     /// Whether the terrain has been complete since the page or the
     /// scene started: marked `ezfs:terrain` the first time.
     terrain_completed: bool,
@@ -618,7 +621,33 @@ impl InFlight {
 /// Draws a frame, and says whether its picture is one a film of the
 /// page would keep: complete and settled, with no step that was asked
 /// for still to take.
+/// How far from the camera everything the picture wants must be drawn
+/// for the flight to be ready to begin, m: the runway and what stands
+/// about it, the ground the aircraft first flies over.
+const READY_REACH: f64 = 3000.0;
+
+/// Whether a terrain tile comes within `READY_REACH` of the camera.
+fn tile_near(camera: glam::DVec3, t: &TileId) -> bool {
+    let at = sim::geodesy::from_ecef(camera);
+    let (lat, lon) = (at.lat.to_degrees().clamp(t.south(), t.south() + t.size()), at.lon.to_degrees().clamp(t.west(), t.west() + t.size()));
+    (sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, at.height)) - camera).length() < READY_REACH
+}
+
+/// Whether a landmark's box comes within `READY_REACH` of the camera.
+fn landmark_near(index: &landmark::index::Index, camera: glam::DVec3, n: usize) -> bool {
+    index.landmarks[n].distance(camera) < READY_REACH
+}
+
+/// Whether a cell of the landmarks' list comes within `READY_REACH`.
+fn cell_near(index: &landmark::index::Index, camera: glam::DVec3, c: u32) -> bool {
+    let cell = &index.cells[c as usize];
+    (glam::DVec3::from_array(cell.centre) - camera).length() - cell.radius < READY_REACH
+}
+
 fn frame(app: &mut App, now: f64) -> bool {
+    // The page's watchdog (web/page.html) hears that the loop runs.
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::Reflect::set(&app.window, &"ezfsBeat".into(), &now.into());
     // A renderer that has stopped drawing draws nothing more: the page
     // starts again with less, or ends (`recover`).
     if app.stopped {
@@ -963,6 +992,34 @@ fn frame(app: &mut App, now: f64) -> bool {
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
     }
+    // Ready to fly (README, "The loading bar"): the first frame drawn,
+    // the ground under the aircraft there, and everything the picture
+    // wants within `READY_REACH` of the camera drawn as it should be:
+    // the terrain, the airport's pavement and the landmarks, and the
+    // pages of their list. What is farther streams in under the flight.
+    if !app.ready && app.frame > 1 && !waiting {
+        let camera = view.camera_pos;
+        // What near the camera is still wanted, by kind: for tests and
+        // telemetry (`data-unready`).
+        let unready = {
+            let landmarks = app.landmarks.borrow();
+            let index = &landmarks.index;
+            [
+                selection.fetch.iter().filter(|t| tile_near(camera, t)).count(),
+                selection.mesh.iter().filter(|t| tile_near(camera, t)).count(),
+                standing.fetch.iter().filter(|&&(n, _)| landmark_near(index, camera, n)).count(),
+                paving.fetch.iter().filter(|&&(n, _)| landmark_near(index, camera, n)).count(),
+                standing.pages.iter().filter(|&&c| cell_near(index, camera, c)).count(),
+            ]
+        };
+        let near = unready.iter().any(|&n| n > 0);
+        set_body(&app.window, "data-unready", Some(&format!("{{\"tiles\":{},\"meshing\":{},\"landmarks\":{},\"pavement\":{},\"pages\":{}}}", unready[0], unready[1], unready[2], unready[3], unready[4])));
+        if complete || !near {
+            app.ready = true;
+            mark(&app.window, "ready");
+            loading::ready(&app.window);
+        }
+    }
     // The first frame of a scene set in the page lets go of what the
     // scene before loaded that this one neither draws nor needs, by the
     // same rule as below: until 2026-11-28 it was held until this one
@@ -1012,8 +1069,21 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
-    landmarks::request_pages(&app.landmarks, &standing.pages);
-    landmarks::request(&app.landmarks, standing.fetch.iter().chain(&paving.fetch).copied());
+    // Until the flight is ready, only what is near the camera is asked
+    // for: what is farther, asked for first in the traversal's order
+    // (coarsest first, everywhere in sight), held the runway's
+    // surroundings back for most of a minute on a slow server
+    // (//app:ready_test).
+    let (pages, levels): (Vec<u32>, Vec<landmarks::Level>) = {
+        let landmarks = app.landmarks.borrow();
+        let (index, camera, ready) = (&landmarks.index, view.camera_pos, app.ready);
+        (
+            standing.pages.iter().copied().filter(|&c| ready || cell_near(index, camera, c)).collect(),
+            standing.fetch.iter().chain(&paving.fetch).copied().filter(|&(n, _)| ready || landmark_near(index, camera, n)).collect(),
+        )
+    };
+    landmarks::request_pages(&app.landmarks, &pages);
+    landmarks::request(&app.landmarks, levels);
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
@@ -1111,7 +1181,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     forget_unused(app);
     // The ground under the aircraft comes first, then the view.
-    tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch));
+    let (camera, ready) = (view.camera_pos, app.ready);
+    tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch.into_iter().filter(|t| ready || tile_near(camera, t))));
 
     app.flight = flight;
     touch::after(app, telemetry.on_ground);
@@ -2503,6 +2574,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         most: plan.most,
         settled: false,
         completed: false,
+        ready: false,
         terrain_completed: false,
         rescened: false,
         rested: None,
@@ -2735,6 +2807,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.fixed_exposure = start.exposure;
     app.inspect = if start.inspect && app.telemetry.is_some() { 3 } else { 0 };
     app.completed = false;
+    app.ready = false;
     app.terrain_completed = false;
     app.rescened = true;
     app.field = None;
@@ -2792,9 +2865,12 @@ pub(crate) fn fatal(message: &str) {
             // The first reason it stopped, which is the cause: a panic
             // leaves what it had borrowed borrowed, and the next code to
             // borrow it panics too, saying nothing of the first.
-            if status.class_list().contains("fatal") {
+            // The watchdog's word that drawing stopped is not a cause:
+            // the cause replaces it.
+            if status.class_list().contains("fatal") && !status.has_attribute("data-watchdog") {
                 return;
             }
+            let _ = status.remove_attribute("data-watchdog");
             status.set_text_content(Some(message));
             // Nothing else is on the page to read.
             let _ = status.class_list().add_1("fatal");
