@@ -2692,6 +2692,28 @@ even its least cannot hold 30: Render scale);
   medians and worst cases, the page's steps and the GPU's passes by
   their medians, every message); `--file` for another session.
 
+**The exposure** is in every second's record: EV, the factor the
+scene's light is multiplied by, whether it is metered, settled or held,
+the meter's readings that came and failed in the second, and the last
+reading (log2 of the picture's luminance, the illuminance at the camera,
+the highlights and the lights' veil; the EV its frame was drawn at, and
+what it asks for). `exposure=<EV>` fixes it, the meter not heeded.
+
+**Every target** of a frame: `?telemetry&inspect` reads back each
+target the renderer can copy out (`COPY_SRC`, one sample, not depth:
+the atmosphere's tables, the hills' shadow, the cascades' cover, the
+solid and thin scenes, the composed scene, its distance, the clouds, the
+meter and its cells, the glare) after the first frame, again at
+`complete` and at `settled`, and sums each up on the CPU, where no
+shader of ours can change it (`render::inspect`): per channel the least,
+most and mean finite value, how many texels are NaN, infinite and zero,
+and an 8 by 8 thumbnail of means. They go four to a second's record;
+`bazelisk run //tools/telemetry -- --inspect [--thumbnails]` prints
+them. `//app:inspect_test` runs it on the worker by day and by night at
+a quarter of the scale and prints Chrome's values: the reference that a
+device nobody here holds is read against, the first target that differs
+being where its picture goes wrong.
+
 **A survey** of where a machine's frame goes: `?telemetry&survey`, once
 the picture is complete, holds the view and steps by itself through the
 settings that leave a part of the frame out (`SURVEY` in
