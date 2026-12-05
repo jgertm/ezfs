@@ -5,8 +5,8 @@
 //! winter sun over the bay, its glitter under the controls), the
 //! runway at Palo Alto by day, and the Bay Area at night. Beside each
 //! picture, where every control is and how its label is set (`.json`),
-//! and once a viewport and scene the picture with the controls hidden
-//! (`-under.png`), to measure the labels' contrast against what is
+//! and once a viewport and scene the picture alone, without the
+//! controls or the instruments (`-under.png`), to measure the labels' contrast against what is
 //! behind them.
 //!
 //! The viewports, in CSS pixels, and their safe areas: `DEVICES`, each
@@ -144,6 +144,12 @@ fn emulate(chrome: &mut Chrome, device: Device) -> io::Result<()> {
     )?;
     let (l, t, r, b) = device.insets;
     chrome.devtools("Emulation.setSafeAreaInsetsOverride", json!({"insets": {"left": l, "top": t, "right": r, "bottom": b}}))?;
+    Ok(())
+}
+
+/// Waits for the page to have the size emulated: a blank page before
+/// the first load does not take it.
+fn sized(chrome: &mut Chrome, device: Device) -> io::Result<()> {
     chrome.wait_for(&format!("innerWidth === {} && innerHeight === {}", device.width, device.height), chrome.patience())?;
     Ok(())
 }
@@ -215,15 +221,21 @@ fn mode(chrome: &mut Chrome, wanted: &str) -> io::Result<()> {
 /// One device: each scene, and in it each mode.
 fn device(chrome: &mut Chrome, shots: &Shots, device: Device) -> io::Result<()> {
     emulate(chrome, device)?;
+    sized(chrome, device)?;
     let (left, right) = ("left", "right");
     for (scene, query) in scenes() {
+        // What is behind the controls, for the contrast of their labels
+        // and to draw other layouts over: the picture alone (`bare`, no
+        // instruments), the controls hidden.
+        chrome.evaluate("document.getElementById('touch').style.visibility = 'hidden'")?;
+        chrome.evaluate(&format!("ezfsScene({:?})", format!("{query}&bare")))?;
+        chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+        page::present_ui(chrome)?;
+        shots.take(chrome, device, &format!("{scene}-under"))?;
+        chrome.evaluate("document.getElementById('touch').style.visibility = ''")?;
         chrome.evaluate(&format!("ezfsScene({query:?})"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         page::present_ui(chrome)?;
-        // What is behind the controls, for the contrast of their labels.
-        chrome.evaluate("document.getElementById('touch').style.visibility = 'hidden'")?;
-        shots.take(chrome, device, &format!("{scene}-under"))?;
-        chrome.evaluate("document.getElementById('touch').style.visibility = ''")?;
         page::frames(chrome, 40)?;
         shots.take(chrome, device, &format!("{scene}-rest"))?;
         // A thumb on the stick, pushed up and right, and one on the
@@ -274,6 +286,7 @@ fn family(devices: &[Device]) -> io::Result<()> {
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     page::fixed(query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
+    sized(chrome, first)?;
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     tap(chrome, (first.width as f64 / 2.0, first.height as f64 / 3.0))?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
