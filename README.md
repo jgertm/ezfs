@@ -3418,7 +3418,14 @@ they are free to change, and have not been yet.
     When membership of a multi-caster pass changes, the GPU copies four
     bytes per index into draw order. The next frame with the same list
     reuses it. Changes to the camera position only update the offsets
-    while membership stays the same.
+    while membership stays the same. A landmark of many placed instances
+    (the trees) is bounded in runs of 32 instances, judged run by run;
+    the runs that cast are copied, when they change, into one buffer of
+    instances per cascade and kind of draw, and every landmark of the
+    same prototype (all the Bay Area's broadleaf tiles share one) is one
+    draw from it: each instance names its landmark's slot, which places
+    it. Before, each tile's runs were a draw of their own, 292 shadow
+    draws in `palo-alto-towers`; now 14.
   - *Not shading oneself.* What is in the maps, the landmarks, is pushed
     back from the sun as it slopes away from it when drawn, and looked
     up a texel out along its normal as far as it slopes from the
@@ -6600,6 +6607,18 @@ sphere about everything under it and the thickness of the thickest thing
 there. The page walks it with the scene's traversal (`scene/`), as it
 does the terrain and the bridges, so a region with no landmark near is
 passed over in one test however many landmarks there are.
+
+**Over the horizon.** The traversal's horizon otherwise takes the ground
+to be as low as the Dead Sea's shore, which from a runway puts it
+160 km off. For the landmarks it is the ground the frame draws
+(`terrain_view::ground`, `scene::Ground`): within 300 km, a sphere that
+touches the ellipsoid under the eye and curves as much as it does,
+lowered to the lowest ground drawn within reach (each quarter tile's
+lowest sample, less the sag of its chords and 10 m for the waves). A
+landmark whose box is under that horizon is behind the ground the
+picture draws, and is neither drawn nor fetched: from Palo Alto's runway
+the container yards, the San Francisco street trees and the cemeteries
+37 to 46 km off, 75,000 triangles and 39 draws.
 
 **On the ground.** Columns, footings and abutments go 4 m below the
 ground or water the survey saw beside the deck, more than the drawn

@@ -54,6 +54,8 @@ pub struct Quadrant {
     pub shore: bool,
     /// Its highest sample above sea level, m.
     pub highest: f64,
+    /// Its lowest sample above the ellipsoid, m: `ground`.
+    pub lowest: f64,
     /// How far its samples stray from the parent tile's surface at most,
     /// m; infinite if the parent was not loaded when it was meshed.
     pub beyond_parent: f64,
@@ -196,6 +198,7 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
             .fold(0.0, f64::max)
             + drop;
         let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
+        let lowest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::INFINITY, f64::min);
         let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| {
             (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| b[j * GRID + i])).fold(0.0, f64::max)
         });
@@ -209,6 +212,7 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
                 water.any(|w| Some(w) != first)
             },
             highest,
+            lowest,
             beyond_parent,
         }
     });
@@ -224,6 +228,34 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
 }
 
 pub use scene::Eye;
+
+/// How far the waves move the water's surface down from its level at
+/// most, m, and a margin over it: the sea's state as drawn
+/// (render/src/waves.rs) stays well inside this.
+const WAVES_BELOW: f64 = 10.0;
+
+/// The ground drawn this frame, as the landmarks' horizon takes it
+/// (`scene::Ground`): each quarter of a tile drawn, how near the eye it
+/// comes and how low its surface as drawn goes. A triangle is no lower
+/// than its lowest corner, which is a sample, but for the sag of its
+/// chord under the earth's curve (an edge's square over eight times the
+/// earth's radius): the quarter's lowest sample less that and the
+/// waves.
+pub fn ground(draws: &[render::TileDraw], bounds: &HashMap<TileId, Bounds>, eye: DVec3) -> scene::Ground {
+    scene::Ground::new(eye, draws.iter().flat_map(|draw| {
+        let id = tile(draw.key);
+        let b = bounds.get(&id);
+        draw.strides.iter().enumerate().filter_map(move |(n, &stride)| {
+            let q = b?.quadrants.get(n)?;
+            (stride > 0).then_some(())?;
+            let spacing = id.size().to_radians() * WGS84.a / (GRID - 1) as f64;
+            let edge = std::f64::consts::SQRT_2 * stride as f64 * spacing;
+            let sag = edge * edge / (8.0 * WGS84.a * (1.0 - WGS84.f));
+            let low = q.lowest - sag - WAVES_BELOW;
+            Some(((q.centre.distance(eye) - q.radius).max(0.0), low))
+        })
+    }))
+}
 
 /// The stride to draw quadrant `n` at, or 0 if none of it can be seen
 /// (out of the view, or all of it over the horizon: `beyond_horizon`,

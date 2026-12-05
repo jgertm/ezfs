@@ -63,6 +63,7 @@ impl Eye {
         View {
             cull: Cull::Pyramid { position: self.position, inverse: self.rotation.conjugate(), sides: self.sides() },
             horizon: Some(self.position),
+            ground: None,
             eye: self.position,
             focal: self.focal(),
         }
@@ -143,6 +144,11 @@ pub struct View {
     /// cascade has none: a caster over the camera's horizon can shade
     /// what the camera sees.
     pub horizon: Option<DVec3>,
+    /// The ground drawn about the eye, if it is known: the horizon is
+    /// then where that ground puts it, not where the lowest ground on
+    /// earth would (`Ground`). Only for things drawn over the ground,
+    /// which it hides.
+    pub ground: Option<std::sync::Arc<Ground>>,
     /// Where sizes are measured from.
     pub eye: DVec3,
     /// Pixels a metre covers one metre from `eye`.
@@ -180,7 +186,7 @@ impl View {
             }
             Cull::Any(views) => views.iter().any(|view| view.sees(volume)),
         };
-        inside && self.horizon.is_none_or(|eye| this_side_of_the_horizon(eye, from_eye.unwrap_or_else(|| (centre - eye).length()), volume))
+        inside && self.horizon.is_none_or(|eye| this_side_of_the_horizon(eye, from_eye.unwrap_or_else(|| (centre - eye).length()), volume, self.ground.as_deref()))
     }
 
     /// How many pixels a metre covers at the nearest point of a volume.
@@ -208,11 +214,118 @@ impl View {
 /// where it is drawn its samples are a few pixels apart, which is
 /// centimetres of sag at the horizon, well inside the ground's depth
 /// below the ellipsoid that the ball allows for nearly everywhere.
-fn this_side_of_the_horizon(eye: DVec3, distance: f64, volume: &Volume) -> bool {
+///
+/// With the ground drawn known (`Ground`), near enough, the ground sets
+/// it instead: `over_the_ground_drawn`.
+fn this_side_of_the_horizon(eye: DVec3, distance: f64, volume: &Volume, ground: Option<&Ground>) -> bool {
+    if let Some(ground) = ground
+        && let Some(under) = &ground.under
+        && under.eye == eye
+        && distance + volume.radius <= Ground::FARTHEST
+    {
+        return over_the_ground_drawn(under, distance, volume, ground);
+    }
     let earth = smallest_radius(eye, volume.centre, volume.radius) + LOWEST;
     let reach = |from_centre: f64| (from_centre * from_centre - earth * earth).max(0.0).sqrt();
     let top = volume.centre.length() + volume.radius;
     distance - volume.radius <= reach(eye.length()) + reach(top)
+}
+
+/// `this_side_of_the_horizon` with the ground drawn known (`Ground`):
+/// the ball is the sphere `Under` about the eye, inside the ellipsoid
+/// for `Ground::FARTHEST` around, lowered by the lowest of the ground
+/// drawn within the line's reach, which stands as high over that sphere
+/// at least. The volume's top is its box's where it has one. Whatever is
+/// over that horizon is behind the ground the picture draws, and none of
+/// it would be seen.
+fn over_the_ground_drawn(under: &Under, distance: f64, volume: &Volume, ground: &Ground) -> bool {
+    let from = volume.centre - under.centre;
+    let length = from.length();
+    let up = from / length.max(1.0);
+    // A metre for a point of the box off the line through its middle,
+    // which stands higher by the square of its offset over twice the
+    // radius: 2.5 cm a kilometre off.
+    let top = (length + volume.extent(up) + 1.0).min(length + volume.radius);
+    // A point of the line is no farther from the eye than the volume's
+    // far side, and the ground under it no farther than that and its
+    // height over the lowest there is.
+    let eye = under.eye.distance(under.centre);
+    let height = |radius: f64| radius - under.radius - LOWEST;
+    let within = distance + volume.radius + height(eye).max(height(top)).max(0.0);
+    let ball = under.radius + ground.lowest_within(within);
+    let reach = |from_centre: f64| (from_centre * from_centre - ball * ball).max(0.0).sqrt();
+    distance - volume.radius <= reach(eye) + reach(top)
+}
+
+/// The sphere the ground drawn sets the horizon on, for one eye: it
+/// touches the ellipsoid under the eye and curves as much as the
+/// ellipsoid does where it curves most within `Ground::FARTHEST` (the
+/// meridian's radius of curvature at the latitude there nearest the
+/// equator), so that the ellipsoid stands on or above it all that way.
+#[derive(Clone, Debug)]
+struct Under {
+    eye: DVec3,
+    centre: DVec3,
+    radius: f64,
+}
+
+impl Under {
+    fn new(eye: DVec3) -> Under {
+        let at = geodesy::from_ecef(eye);
+        let normal = DVec3::new(at.lat.cos() * at.lon.cos(), at.lat.cos() * at.lon.sin(), at.lat.sin());
+        let spread = Ground::FARTHEST / (WGS84.a * (1.0 - WGS84.f));
+        let (south, north) = (at.lat - spread, at.lat + spread);
+        let flattest = if south <= 0.0 && north >= 0.0 { 0.0 } else { south.abs().min(north.abs()) };
+        let e2 = WGS84.f * (2.0 - WGS84.f);
+        let radius = WGS84.a * (1.0 - e2) / (1.0 - e2 * flattest.sin().powi(2)).powf(1.5);
+        Under { eye, centre: eye - normal * (at.height + radius), radius }
+    }
+}
+
+/// The ground the page draws about the eye, for the horizon
+/// (`View::ground`): how low it goes within each distance of the eye, as
+/// the drawn surface stands, below its samples by the chord of the
+/// earth's curve its triangles cut. A line from the eye that passes
+/// under the lowest of the ground within its length crosses that ground
+/// first, which is drawn, and hides what is beyond: the terrain, the
+/// water and their tiles' skirts are the picture's nearest surface along
+/// it.
+#[derive(Clone, Debug, Default)]
+pub struct Ground {
+    /// Distances from the eye, nearest first, each with the lowest of the
+    /// ground at most that far, m above the WGS 84 ellipsoid: never
+    /// rising.
+    within: Vec<(f64, f64)>,
+    under: Option<Under>,
+}
+
+impl Ground {
+    /// How far off a volume and all of it may be for the ground drawn
+    /// to set its horizon, m: within it the ellipsoid's curve is held by
+    /// `Under`'s; beyond it the lowest ground on earth sets it.
+    pub const FARTHEST: f64 = 300_000.0;
+
+    /// From the eye, and each piece of ground drawn: how near the eye it
+    /// comes, m, and the lowest of its surface as drawn, m above the
+    /// ellipsoid.
+    pub fn new(eye: DVec3, pieces: impl IntoIterator<Item = (f64, f64)>) -> Ground {
+        let mut pieces: Vec<(f64, f64)> = pieces.into_iter().collect();
+        pieces.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut within: Vec<(f64, f64)> = Vec::with_capacity(pieces.len());
+        for (near, low) in pieces {
+            let low = within.last().map_or(low, |&(_, before)| low.min(before));
+            within.push((near, low));
+        }
+        Ground { within, under: Some(Under::new(eye)) }
+    }
+
+    /// The lowest of the ground drawn within `distance` of the eye, m
+    /// above the ellipsoid; the lowest on earth (`LOWEST`) where none is
+    /// known to be drawn, or none is that near.
+    pub fn lowest_within(&self, distance: f64) -> f64 {
+        let n = self.within.partition_point(|&(near, _)| near <= distance);
+        if n == 0 { LOWEST } else { self.within[n - 1].1.max(LOWEST) }
+    }
 }
 
 /// The smallest the WGS 84 ellipsoid's radius is over the stretch of the
@@ -249,6 +362,7 @@ fn smallest_radius(eye: DVec3, centre: DVec3, radius: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::volume::Obb;
     use geodesy::Geodetic;
 
     fn at(lat: f64, lon: f64, height: f64) -> DVec3 {
@@ -280,6 +394,32 @@ mod tests {
         }
     }
 
+    /// With the ground drawn known, a container yard 10 m high and 1 km
+    /// across, 42 km off over the sea, is under the horizon of an eye 5 m
+    /// over the water, as the earth puts it; and 15 km off it is not. With
+    /// the lowest ground on earth taken instead, both are drawn.
+    #[test]
+    fn the_ground_drawn_puts_the_horizon_where_the_earth_does() {
+        let (lat, lon) = (37.46, -122.11);
+        let eye = at(lat, lon, 5.0);
+        let ground = std::sync::Arc::new(Ground::new(eye, [(0.0, 0.0)]));
+        let yard = |km: f64| {
+            let centre = at(lat + km / 111.0, lon, 5.0);
+            let up = centre.normalize();
+            let east = DVec3::Z.cross(up).normalize();
+            let north = up.cross(east);
+            Volume::obb(Obb { centre, half: [east * 500.0, north * 500.0, up * 5.0] }, 710.0)
+        };
+        let view = View { cull: Cull::All, horizon: Some(eye), ground: Some(ground), eye, focal: 1000.0 };
+        assert!(!view.sees(&yard(42.0)));
+        assert!(view.sees(&yard(15.0)));
+        let anywhere = View { ground: None, ..view.clone() };
+        assert!(anywhere.sees(&yard(42.0)));
+        // No ground known that near: the lowest on earth.
+        let far = View { ground: Some(std::sync::Arc::new(Ground::new(eye, [(60_000.0, 0.0)]))), ..view };
+        assert!(far.sees(&yard(42.0)));
+    }
+
     #[test]
     fn the_horizon_hides_what_is_beyond_it_from_the_ground_to_orbit() {
         // The ground is taken to be as low as the Dead Sea's shore: from
@@ -288,7 +428,7 @@ mod tests {
         // ellipsoid there stands higher than at the eye.
         for (lat, lon) in [(90.0, 0.0), (37.0, -122.0), (0.0, 179.9), (-60.0, 30.0)] {
             let from = at(lat, lon, 2.0);
-            let view = View { cull: Cull::All, horizon: Some(from), eye: from, focal: 1000.0 };
+            let view = View { cull: Cull::All, horizon: Some(from), ground: None, eye: from, focal: 1000.0 };
             // 150 km and 230 km along the earth, towards the equator or
             // east.
             let along = |km: f64, east: bool| {
@@ -315,7 +455,7 @@ mod tests {
         }
         // From 100 km up the horizon is 1130 km off, and more.
         let high = at(90.0, 0.0, 100_000.0);
-        let view = View { cull: Cull::All, horizon: Some(high), eye: high, focal: 1000.0 };
+        let view = View { cull: Cull::All, horizon: Some(high), ground: None, eye: high, focal: 1000.0 };
         assert!(view.sees(&Volume::sphere(at(81.0, 0.0, 0.0), 1.0)));
         assert!(!view.sees(&Volume::sphere(at(78.0, 0.0, 0.0), 1.0)));
         // From the moon's distance, the near side.
@@ -351,7 +491,7 @@ mod tests {
         let y = sun.cross(x);
         let sweep = Sweep { floor: -50.0, per_metre: 1.0 / elevation.sin() };
         let cull = Cull::cascade(centre, x, y, sun, 1000.0, Some(sweep));
-        let view = View { cull, horizon: None, eye: centre, focal: 1000.0 };
+        let view = View { cull, horizon: None, ground: None, eye: centre, focal: 1000.0 };
         let tower = |east_m: f64, north_m: f64, height: f64| {
             // A sphere about a tower `height` tall standing on the ground.
             let foot = centre + east * east_m + north * north_m;

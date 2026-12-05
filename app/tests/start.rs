@@ -302,10 +302,11 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     assert_eq!(refused, serde_json::json!([409, served]));
 
     // Left open while the site is rebuilt: the next file it fetches,
-    // here the PC-21's flight model, is of a build not the page's.
+    // here the aircraft's previews as their menu opens (app/src/pause.rs),
+    // is of a build not the page's, and the page reloads then and there.
+    // Nothing more is asked of the menu: the page that had it is gone.
     chrome.evaluate(r#"document.querySelector('meta[name="flightsim-build"]').content = 'old'; true"#)?;
     press(chrome, "KeyL")?;
-    page::pause_action(chrome,"aircraft","pc21")?;
     loaded(chrome, 3)?;
     assert_eq!(builds(chrome)?, (served.clone(), served));
     assert_at_the_start(chrome, "reloaded from a page left open across a rebuild")?;

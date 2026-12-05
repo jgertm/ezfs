@@ -163,7 +163,7 @@ impl Lights {
         laps.lap("lamps: grounded");
         // The groups that may hold a light near enough, and their lights
         // in the order they arrived in.
-        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, eye, focal: 1.0 };
+        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, ground: None, eye, focal: 1.0 };
         let filing = index::Filing { cells: &self.cells, filed: &self.filed };
         let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
         laps.lap("lamps: traverse");
@@ -231,7 +231,7 @@ pub fn open(index: &Index) -> Shared {
 pub fn request(shared: &Shared, eye: DVec3) {
     let wanted: Vec<usize> = {
         let lights = shared.borrow();
-        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, eye, focal: 1.0 };
+        let view = scene::View { cull: scene::Cull::Ball { centre: eye, reach: FARTHEST }, horizon: None, ground: None, eye, focal: 1.0 };
         let filing = index::Filing { cells: &lights.set_cells, filed: &lights.set_filed };
         let mut wanted = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default()).draws;
         // In the order of the list: the landmarks' first.

@@ -666,7 +666,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
     app.pads = pads;
     let pause_input = pause::pads(app);
-    if !pause_input { for command in commands { obey(app, command); } }
+    // A button still held from a menu or the Actions list says nothing
+    // until let go (`Flight::captures`).
+    if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
     app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
     let setup = match &app.setup {
@@ -812,7 +814,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades(eye.position, view.sun.direction);
-        let standing = landmarks.select(&eye, &casting, &cascades);
+        // Over the horizon the ground drawn makes: hidden by it.
+        let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
+        let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
         let kept: Vec<landmarks::Level> = standing.casters.iter().chain(&paving.used).copied().collect();

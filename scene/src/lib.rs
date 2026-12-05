@@ -56,7 +56,7 @@ mod view;
 mod volume;
 
 pub use traverse::{Chosen, Limits, Node, Refine, Status, Tree, WHOLE, Want, traverse};
-pub use view::{Cull, Eye, Plane, Sweep, View};
+pub use view::{Cull, Eye, Ground, Plane, Sweep, View};
 pub use volume::{Obb, Volume};
 
 /// A surface or a level drawn within this many pixels of the finest is
