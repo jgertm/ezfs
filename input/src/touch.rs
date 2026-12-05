@@ -285,14 +285,17 @@ const MENU_SHORT: &[(Control, [f64; 4])] = &[
 pub const PAD: [f64; 4] = [PITCH, PITCH, 2.0 * PITCH + BUTTON, 2.0 * PITCH + BUTTON];
 
 /// The controls of a mode, on a tablet or not, in a short safe area or
-/// not.
+/// not. With the list open there is no CTR: its button, R3, applies the
+/// list's row then, as a pad's right stick's click does
+/// (`session::actions::input`).
 pub fn design(mode: Mode, tablet: bool, short: bool) -> Vec<(Control, [f64; 4])> {
     match mode {
         Mode::Menu if short => MENU_SHORT.to_vec(),
         Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
         Mode::Flight if short && !tablet => FLIGHT_SHORT.to_vec(),
         Mode::Menu => MENU.to_vec(),
-        Mode::Actions | Mode::Flight if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
+        Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
+        Mode::Flight if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Actions => LIST.to_vec(),
         Mode::Flight => FLIGHT.to_vec(),
     }
@@ -910,6 +913,8 @@ mod tests {
                 for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Pause] {
                     assert!(has(Mode::Actions, c), "{w}: {side:?} {c:?} with the list open");
                 }
+                // R3 is the list's then.
+                assert!(!has(Mode::Actions, Control::Recenter), "{w}: {side:?} CTR with the list open");
                 for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Back, Control::Pause] {
                     assert!(has(Mode::Menu, c), "{w}: {side:?} {c:?} in a menu");
                 }

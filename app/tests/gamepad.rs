@@ -123,6 +123,8 @@ fn a_gamepad_flies_the_page() -> io::Result<()> {
     run(chrome, "press(0, 0); press(12, 0)")?;
     chrome.wait_for("document.getElementById('brake').textContent === ''", PATIENCE)?;
 
+    the_right_stick_works_the_list(chrome)?;
+
     // Start pauses, once for as long as it is held, and again resumes.
     run(chrome, "press(9, 1)")?;
     chrome.wait_for("document.body.dataset.menu === 'Paused'", PATIENCE)?;
@@ -316,5 +318,57 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
     run(chrome, "hold(11, true)")?;
     chrome.wait_for("document.body.dataset.menu === 'Paused'", PATIENCE)?;
     run(chrome, "hold(11, false)")?;
+    Ok(())
+}
+
+/// The Aircraft Actions list, opened by the left face button, worked by
+/// the right stick while the left stick flies: the stick moves the row,
+/// R3 applies it, and the view moves neither then nor after the list is
+/// closed with the stick still over, until the stick is let go.
+fn the_right_stick_works_the_list(chrome: &mut Chrome) -> io::Result<()> {
+    let flight = |chrome: &mut Chrome| page::flight(chrome);
+    run(chrome, "press(2, 1)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.flight).actions === true", PATIENCE)?;
+    run(chrome, "press(2, 0)")?;
+    let view = flight(chrome)?["look"].clone();
+    // The left stick held over: it flies the whole time.
+    run(chrome, "push(0, -1)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.controls).roll === -1", PATIENCE)?;
+    // Down a row at a time to the fuel's, the stick pushed and let go.
+    let fuel = 4;
+    for _ in 0..10 {
+        let row = flight(chrome)?["actions_row"].as_u64().expect("a row");
+        if row == fuel {
+            break;
+        }
+        run(chrome, "push(3, 1)")?;
+        chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).actions_row !== {row}"), PATIENCE)?;
+        run(chrome, "push(3, 0)")?;
+        frames(chrome, 2)?;
+    }
+    assert_eq!(flight(chrome)?["actions_row"].as_u64(), Some(fuel));
+    assert_eq!(controls(chrome)?["roll"].as_f64(), Some(-1.0));
+    // R3 on it: the fuel off.
+    assert_eq!(controls(chrome)?["cutoff"].as_bool(), Some(false));
+    run(chrome, "press(11, 1)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.controls).cutoff === true", PATIENCE)?;
+    run(chrome, "press(11, 0)")?;
+    // Right, on a switch: on, as it says.
+    run(chrome, "push(2, 1)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.controls).cutoff === false", PATIENCE)?;
+    assert_eq!(flight(chrome)?["look"], view, "the view moved with the list open");
+    // B closes it with the stick still over: the view waits.
+    run(chrome, "press(1, 1)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.flight).actions === false", PATIENCE)?;
+    run(chrome, "press(1, 0)")?;
+    frames(chrome, 5)?;
+    assert_eq!(flight(chrome)?["look"], view, "the view jumped as the list closed");
+    // Let go and pushed again, it looks.
+    run(chrome, "push(2, 0); push(0, 0)")?;
+    frames(chrome, 2)?;
+    run(chrome, "push(2, 1)")?;
+    chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).look[0] > {}", view[0]), PATIENCE)?;
+    run(chrome, "push(2, 0)")?;
+    frames(chrome, 2)?;
     Ok(())
 }

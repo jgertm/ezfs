@@ -625,6 +625,18 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     placed_as_laid_out(chrome, "a tablet")?;
     clear(chrome, "a tablet flying")?;
     assert!(at(chrome, Side::Left, "up").is_ok(), "a tablet keeps the d-pad");
+    // With the list open, no CTR: its R3 is the list's then.
+    let point = at(chrome, Side::Right, "actions")?;
+    hands.tap(chrome, 1, point)?;
+    chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
+    placed_as_laid_out(chrome, "a tablet with the list open")?;
+    for side in [Side::Left, Side::Right] {
+        assert!(at(chrome, side, "recenter").is_err(), "{side:?}: CTR with the list open");
+    }
+    let point = at(chrome, Side::Right, "actions")?;
+    hands.tap(chrome, 1, point)?;
+    chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
+    assert!(at(chrome, Side::Left, "recenter").is_ok(), "CTR back with the list shut");
     let point = at(chrome, Side::Left, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;
