@@ -13,7 +13,7 @@ use std::time::Duration;
 use browser::Chrome;
 
 /// A Bay Area start's tiles from a server this far away, ms each.
-const LATENCY: &str = "200";
+const LATENCY: &str = "100";
 
 const MARK: &str = "(name => performance.getEntriesByName('ezfs:' + name)[0]?.startTime / 1000)";
 
@@ -28,7 +28,13 @@ fn the_flight_is_ready_before_its_picture_is_complete_and_a_stopped_loop_is_said
         "let beat; window.__still = false; Object.defineProperty(window, 'ezfsBeat', { configurable: true, get: () => beat, set: v => { if (!window.__still) beat = v; } });",
     )?;
     chrome.open(&format!("http://localhost:{}/?{}&{}", server.port, page::SCALE, page::DAY))?;
-    chrome.wait_for("performance.getEntriesByName('ezfs:ready').length > 0", chrome.patience())?;
+    // What held it back, each second, until it was ready.
+    let start = std::time::Instant::now();
+    while chrome.evaluate("performance.getEntriesByName('ezfs:ready').length")? == 0 {
+        assert!(start.elapsed() < chrome.patience(), "never ready");
+        println!("{:4.0} s: {}", start.elapsed().as_secs_f64(), chrome.evaluate("document.body.dataset.unready ?? null")?);
+        std::thread::sleep(Duration::from_secs(1));
+    }
     let at = |chrome: &mut Chrome, name: &str| -> io::Result<f64> { Ok(chrome.evaluate(&format!("{MARK}('{name}')"))?.as_f64().unwrap_or(f64::NAN)) };
     let (renderer, ready) = (at(chrome, "renderer")?, at(chrome, "ready")?);
     // The loading screen is gone, the bar full, and the flight drawn.

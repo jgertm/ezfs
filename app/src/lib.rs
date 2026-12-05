@@ -621,6 +621,24 @@ impl InFlight {
 /// about it, the ground the aircraft first flies over.
 const READY_REACH: f64 = 3000.0;
 
+/// Whether a terrain tile comes within `READY_REACH` of the camera.
+fn tile_near(camera: glam::DVec3, t: &TileId) -> bool {
+    let at = sim::geodesy::from_ecef(camera);
+    let (lat, lon) = (at.lat.to_degrees().clamp(t.south(), t.south() + t.size()), at.lon.to_degrees().clamp(t.west(), t.west() + t.size()));
+    (sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, at.height)) - camera).length() < READY_REACH
+}
+
+/// Whether a landmark's box comes within `READY_REACH` of the camera.
+fn landmark_near(index: &landmark::index::Index, camera: glam::DVec3, n: usize) -> bool {
+    index.landmarks[n].distance(camera) < READY_REACH
+}
+
+/// Whether a cell of the landmarks' list comes within `READY_REACH`.
+fn cell_near(index: &landmark::index::Index, camera: glam::DVec3, c: u32) -> bool {
+    let cell = &index.cells[c as usize];
+    (glam::DVec3::from_array(cell.centre) - camera).length() - cell.radius < READY_REACH
+}
+
 fn frame(app: &mut App, now: f64) -> bool {
     // The page's watchdog (web/page.html) hears that the loop runs.
     #[cfg(target_arch = "wasm32")]
@@ -976,21 +994,21 @@ fn frame(app: &mut App, now: f64) -> bool {
     // pages of their list. What is farther streams in under the flight.
     if !app.ready && app.frame > 1 && !waiting {
         let camera = view.camera_pos;
-        let tile_near = |t: &TileId| {
-            let at = sim::geodesy::from_ecef(camera);
-            let (lat, lon) = (at.lat.to_degrees().clamp(t.south(), t.south() + t.size()), at.lon.to_degrees().clamp(t.west(), t.west() + t.size()));
-            (sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, at.height)) - camera).length() < READY_REACH
-        };
-        let near = {
+        // What near the camera is still wanted, by kind: for tests and
+        // telemetry (`data-unready`).
+        let unready = {
             let landmarks = app.landmarks.borrow();
             let index = &landmarks.index;
-            selection.fetch.iter().chain(&selection.mesh).any(tile_near)
-                || standing.fetch.iter().chain(&paving.fetch).any(|&(n, _)| index.landmarks[n].distance(camera) < READY_REACH)
-                || standing.pages.iter().any(|&c| {
-                    let cell = &index.cells[c as usize];
-                    (glam::DVec3::from_array(cell.centre) - camera).length() - cell.radius < READY_REACH
-                })
+            [
+                selection.fetch.iter().filter(|t| tile_near(camera, t)).count(),
+                selection.mesh.iter().filter(|t| tile_near(camera, t)).count(),
+                standing.fetch.iter().filter(|&&(n, _)| landmark_near(index, camera, n)).count(),
+                paving.fetch.iter().filter(|&&(n, _)| landmark_near(index, camera, n)).count(),
+                standing.pages.iter().filter(|&&c| cell_near(index, camera, c)).count(),
+            ]
         };
+        let near = unready.iter().any(|&n| n > 0);
+        set_body(&app.window, "data-unready", Some(&format!("{{\"tiles\":{},\"meshing\":{},\"landmarks\":{},\"pavement\":{},\"pages\":{}}}", unready[0], unready[1], unready[2], unready[3], unready[4])));
         if complete || !near {
             app.ready = true;
             mark(&app.window, "ready");
@@ -1042,8 +1060,21 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
-    landmarks::request_pages(&app.landmarks, &standing.pages);
-    landmarks::request(&app.landmarks, standing.fetch.iter().chain(&paving.fetch).copied());
+    // Until the flight is ready, only what is near the camera is asked
+    // for: what is farther, asked for first in the traversal's order
+    // (coarsest first, everywhere in sight), held the runway's
+    // surroundings back for most of a minute on a slow server
+    // (//app:ready_test).
+    let (pages, levels): (Vec<u32>, Vec<landmarks::Level>) = {
+        let landmarks = app.landmarks.borrow();
+        let (index, camera, ready) = (&landmarks.index, view.camera_pos, app.ready);
+        (
+            standing.pages.iter().copied().filter(|&c| ready || cell_near(index, camera, c)).collect(),
+            standing.fetch.iter().chain(&paving.fetch).copied().filter(|&(n, _)| ready || landmark_near(index, camera, n)).collect(),
+        )
+    };
+    landmarks::request_pages(&app.landmarks, &pages);
+    landmarks::request(&app.landmarks, levels);
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
@@ -1141,7 +1172,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     }
     forget_unused(app);
     // The ground under the aircraft comes first, then the view.
-    tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch));
+    let (camera, ready) = (view.camera_pos, app.ready);
+    tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch.into_iter().filter(|t| ready || tile_near(camera, t))));
 
     app.flight = flight;
     touch::after(app, telemetry.on_ground);
