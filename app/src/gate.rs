@@ -13,7 +13,10 @@
 //! So every file goes through this gate, which holds `SLOTS` on the wire
 //! and lets the rest wait here, where the page decides, in this order:
 //!
-//! 1. Files the page starts with (`Kind::Start`), first.
+//! 1. Files the page starts with (`Kind::Start`), first, then the
+//!    pages of the landmarks' list (`Kind::Pages`), small, and each the
+//!    way to every mesh under it: behind the meshes in the landmarks'
+//!    one slot, 76 pages took 20 s of a start at 10 Mbit/s.
 //! 2. Terrain, up to `TERRAIN_SHARE` on the wire.
 //! 3. Each other kind that is waiting and has nothing on the wire, the
 //!    one let through least lately first: no kind starves.
@@ -43,6 +46,7 @@ pub const SHARE: u32 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
     Start,
+    Pages,
     Terrain,
     Roads,
     Landmarks,
@@ -51,7 +55,7 @@ pub enum Kind {
     Lights,
 }
 
-pub const KINDS: [Kind; 7] = [Kind::Start, Kind::Terrain, Kind::Roads, Kind::Landmarks, Kind::Buildings, Kind::Bridges, Kind::Lights];
+pub const KINDS: [Kind; 8] = [Kind::Start, Kind::Pages, Kind::Terrain, Kind::Roads, Kind::Landmarks, Kind::Buildings, Kind::Bridges, Kind::Lights];
 
 impl Kind {
     /// The kind of a file by its path. A set of lights is a file of its
@@ -64,6 +68,8 @@ impl Kind {
         let indexes = ["terrain/terrain.json", "land/land.json", "roads/roads.json", "landmarks/index.json", "buildings/buildings.json", "bridges/bridges.json"];
         if indexes.iter().any(|index| path == format!("assets/{index}")) {
             Kind::Start
+        } else if path.starts_with("assets/landmarks/landmarks_pages/") {
+            Kind::Pages
         } else if path.ends_with(".lights.json") {
             Kind::Lights
         } else if path.starts_with("assets/terrain/") || path.starts_with("assets/land/") {
@@ -84,6 +90,7 @@ impl Kind {
     pub fn name(self) -> &'static str {
         match self {
             Kind::Start => "start",
+            Kind::Pages => "pages",
             Kind::Terrain => "terrain",
             Kind::Roads => "roads",
             Kind::Landmarks => "landmarks",
@@ -95,7 +102,7 @@ impl Kind {
 
     fn share(self) -> u32 {
         match self {
-            Kind::Start => SLOTS,
+            Kind::Start | Kind::Pages => SLOTS,
             Kind::Terrain => TERRAIN_SHARE,
             _ => SHARE,
         }
@@ -149,6 +156,7 @@ impl Gate {
         };
         let on = |kind: Kind| self.on_wire[kind as usize];
         first(&|k| k == Kind::Start)
+            .or_else(|| first(&|k| k == Kind::Pages))
             .or_else(|| first(&|k| k == Kind::Terrain && on(k) < TERRAIN_SHARE))
             .or_else(|| {
                 let idle = KINDS.iter().filter(|&&k| on(k) == 0 && first(&|w| w == k).is_some()).min_by_key(|&&k| self.last[k as usize]);
