@@ -368,6 +368,10 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: u64, tim
     let point = at(chrome, side, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
+    settle(chrome)?;
+    // Its way out says so, lit, on both sides.
+    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=actions]')].map(e => [e.textContent, e.classList.contains('lit')])")?;
+    assert_eq!(closing, json!([["CLOSE", true], ["CLOSE", true]]), "{side:?}: the list's way out");
     for _ in 0..12 {
         let selected = flight(chrome)?["actions_row"].as_u64().unwrap();
         if selected == row {
@@ -473,6 +477,9 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     hands.tap(chrome, 1, point)?;
     wait_menu(chrome, "Paused")?;
     assert!(at(chrome, side, "back").is_ok(), "{s}: Back shows in a menu");
+    settle(chrome)?;
+    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause], #touch .tc[data-control=back]')].map(e => [e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
+    assert_eq!(closing, json!([["back", "BACK", true], ["pause", "CLOSE", true], ["back", "BACK", true], ["pause", "CLOSE", true]]), "{s}: the menu's ways out");
     assert!(at(chrome, side, "throttle").is_err(), "{s}: the throttle hides in a menu");
     choose(chrome, hands, side, "Airport / runway")?;
     wait_menu(chrome, "Airport / runway")?;

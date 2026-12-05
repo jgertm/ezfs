@@ -528,7 +528,7 @@ fn draw(app: &mut App) {
             let shown = page.layout.controls.iter().any(|(s, c, _)| *s == side && *c == control) && (control != Control::Fullscreen || fullscreen);
             let _ = if shown { e.remove_attribute("hidden") } else { e.set_attribute("hidden", "") };
             let classes = e.class_list();
-            let _ = classes.toggle_with_force("lit", lit.contains(&(side, control)));
+            let _ = classes.toggle_with_force("lit", lit.contains(&(side, control)) || touch::closes(control, mode));
             let _ = classes.toggle_with_force("down", down.iter().any(|d| d == control.name()) && lit.contains(&(side, control)));
             let _ = classes.toggle_with_force("on", control == Control::Fullscreen && on);
             if let Ok(Some(label)) = e.query_selector("span") {

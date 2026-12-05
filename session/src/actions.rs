@@ -13,6 +13,14 @@ pub struct State {
     /// (`input::trim`).
     #[serde(skip)]
     pub held: input::trim::Held,
+    /// Trim for level flight asked for from the list, to be started by
+    /// the flight, which has the earth to solve it on (`flight::fly`).
+    #[serde(skip)]
+    pub asked: bool,
+    /// How the last trim for level flight came out: set, or unable (the
+    /// power holds no level flight at this weight and configuration).
+    #[serde(skip)]
+    pub level: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +32,7 @@ pub enum Action {
     Fuel,
     Flaps,
     PitchTrim,
+    LevelTrim,
     RollTrim,
     YawTrim,
     InvertLook,
@@ -95,6 +104,20 @@ pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
             enabled: true,
         },
         Row {
+            action: Action::LevelTrim,
+            label: "Trim for level flight",
+            // Solving, found, or none to be had: "unable", the word a
+            // pilot answers with what cannot be done.
+            value: match (flight.leveling.is_some(), flight.actions.level) {
+                (true, _) => "...",
+                (false, Some(true)) => "set",
+                (false, Some(false)) => "unable",
+                (false, None) => "",
+            }
+            .into(),
+            enabled: true,
+        },
+        Row {
             action: Action::RollTrim,
             label: "Aileron trim",
             value: trim(c.roll_trim),
@@ -140,6 +163,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
                 / 3.0
         }
         Action::PitchTrim => c.trim = (c.trim + step).clamp(-1.0, 1.0),
+        Action::LevelTrim => flight.actions.asked |= direction == 0,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
@@ -154,7 +178,7 @@ pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     }
 }
 fn rows_count(_: &Aircraft) -> usize {
-    10
+    11
 }
 
 pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
