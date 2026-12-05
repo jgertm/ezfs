@@ -2566,30 +2566,58 @@ and 140 MB at once and 115 besides, and its device was lost 100 ms into
 its first frame. Targets are now made at the scale they are first drawn
 at, and the old freed before the new are made.
 
-**A budget**, by the class of device the browser describes (never its
-user agent's name): a **phone**, its pointer a finger
-(`(pointer: coarse) and (hover: none)`) and its screen's shorter side at
-most 600 CSS pixels, 256 MiB; a **tablet**, larger, 512 MiB; half where
-`navigator.deviceMemory` says under 4 GB. Anything else, the Steam Deck
-and every computer among them, has none and draws as it did. Within a
-budget the page keeps the hybrid's samples at the largest picture down
-to the fidelity's least that fits, else one sample, chosen before any
-pipeline is made (`memory::plan`); the fidelity's bounds are kept within
-it. The address's own `scale` and `samples` are kept as asked. Every
-reduction draws the same world; nothing of the flight depends on it.
+**What the iPhone's sessions showed** (2026-12-05, Safari 27.2): its
+device was lost at very different sizes: before the first frame at 130
+MiB counted, after thirty seconds at 440 to 470 (350 of it the ground's
+tiles, 1.7 MB each), while an earlier start held 500 for five minutes
+and another at 130 ran at 54 frames a second. No size alone is the
+line: what Safari's GPU process holds is shared by the tab's pages and
+its other tabs, and a page reloaded quickly began its device while the
+last page's was still held. When that process is stopped every device
+is lost, "unknown", and the whole page (its HTML too) once showed a
+flat magenta: inferred, as nothing of Apple's says so.
+
+**A budget**, all of what the page holds, the ground among it, by the
+class of device the browser describes (never its user agent's name): a
+**phone**, its pointer a finger (`(pointer: coarse) and (hover: none)`)
+and its screen's shorter side at most 600 CSS pixels, 320 MiB; a
+**tablet**, larger, 640 MiB; half where `navigator.deviceMemory` says
+under 4 GB. Anything else, the Steam Deck and every computer among them,
+has none and draws as it did. Within a budget, chosen before any
+pipeline is made (`memory::plan`), each a rendering approximation of the
+same world, nothing of the flight depending on it:
+
+- what the start makes within half of it: the hybrid's samples at the
+  largest picture down to the fidelity's least that fits, else one
+  sample; the fidelity's bounds kept within it;
+- the landmarks' shadow maps 1024 texels square (16 MiB) from a budget
+  of 256 MiB, 512 (4 MiB) under it, the same reach in coarser texels
+  (their size a uniform, `Cascade::texel.y`, not the shaders');
+- the canvas at two pixels to a CSS pixel (`platform::cap_ratio`): a
+  phone's three made 28 MiB of the browser's textures, two 12.5;
+- the ground's tiles within what is left (`memory::tile_cap`, judged
+  each second from the frame's counts): no more drawn or held, the
+  longest unused let go of first, never one of the last three frames.
+
+The address's own `scale` and `samples` are kept as asked, but by a
+recovery; `budget=<MiB>` sets one on any device.
 
 **When the renderer stops** (`render::Failure`: its device lost, or an
-error nobody asked for), the page draws nothing more, says so to
-telemetry (what was lost, after how many frames, what it held, its
-picture and samples, the last eight things it made and frames it drew),
-and, where a new device might draw (a loss, an allocation refused) and
-the page keeps its flight, starts again once with half the memory it
-held, the flight kept (a reload: `resume`). A second failure within a
-minute, or an error a new device would make again, ends the page with
-its fatal message. The first four frames are drawn in error scopes of
-their own, so an error before a loss says its frame. `lose=device` and
-`lose=once` lose the device on purpose, three frames in:
-`//app:recover_test`.
+error nobody asked for), the page draws nothing more and says so to
+telemetry (`lost`: what was lost, after how many frames, all it held,
+its picture, samples and tiles, the last eight things it made and frames
+it drew, and the stages still open). Where a new device might draw (a
+loss, an allocation refused) and the page keeps its flight, it lets go
+of the device, waits a second and a half and starts again with half of
+what it held, the flight kept (a reload: `resume`), the loading screen
+saying "starting again". Once a tab: a second failure within ten
+minutes, or an error a new device would make again, ends the page with
+its fatal message, and a reload by hand starts within the halved budget.
+A page left (`pagehide`) lets go of its device at once and says so
+(`left`); brought back from the browser's cache it loads again. The
+first four frames are drawn in error scopes of their own, so an error
+before a loss says its frame. `lose=device` and `lose=once` lose the
+device on purpose, three frames in: `//app:recover_test`.
 
 ### Telemetry
 
