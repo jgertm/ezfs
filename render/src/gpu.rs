@@ -3206,6 +3206,16 @@ fn pipeline_key(tuning: Tuning) -> String {
 /// The pipelines that draw `draws` or, with `counting`, the ones that
 /// count how much of the picture they shade: the same in everything but
 /// what a fragment writes and how it is blended. See `Counting`.
+/// What matters of a browser's error at making a pipeline: Safari's is
+/// the whole of the Metal source it wrote, tens of thousands of
+/// characters, and then the compiler's errors. The first words and the
+/// errors' lines, kept short.
+pub fn brief(error: &str) -> String {
+    let first: String = error.lines().next().unwrap_or("").chars().take(160).collect();
+    let errors: Vec<String> = error.lines().skip(1).filter(|l| l.contains("error")).take(4).map(|l| l.trim().chars().take(300).collect()).collect();
+    if errors.is_empty() { error.chars().take(600).collect() } else { format!("{first}\n  {}", errors.join("\n  ")) }
+}
+
 fn pipelines(
     device: &wgpu::Device,
     layouts: &Layouts,
@@ -5843,15 +5853,24 @@ impl Renderer {
             })
             .collect();
         let (mut built, mut other) = (HashMap::new(), HashMap::new());
+        // Every pipeline the browser cannot make is said, not the first
+        // alone: a device nobody here has is asked once, not once a
+        // fault.
+        let mut refused: Vec<String> = vec![];
         for (n, (draw, variant, made, (memory, internal, validation))) in made.into_iter().enumerate() {
             let step = format!("pipeline {}{}", draw.name(), if variant != day { " (the other of day and night)" } else { "" });
             said(&step, true, &format!("{} of {}", n + 1, wanted.len()));
             let errors = [memory.await, internal.await, validation.await];
             if let Some(error) = errors.into_iter().flatten().next() {
-                return Err(format!("{}: {error}", draw.name()));
+                refused.push(format!("{}: {}", draw.name(), brief(&error.to_string())));
+                said(&step, false, "refused");
+                continue;
             }
             if variant == day { built.extend(made?.pipelines) } else { other.extend(made?.pipelines) }
             said(&step, false, "");
+        }
+        if !refused.is_empty() {
+            return Err(format!("{} of {} pipelines the browser cannot make:\n{}", refused.len(), wanted.len(), refused.join("\n")));
         }
         let pipelines = Pipelines { pipelines: built };
         let spare = Some((!day, Pipelines { pipelines: other }));

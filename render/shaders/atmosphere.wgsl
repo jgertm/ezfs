@@ -67,8 +67,16 @@ const DENSITY_SAMPLES = 64;
 // through in the right.
 @group(0) @binding(7) var aerial_lut: texture_2d<f32>;
 
+// Written out, not `Spectrum(vec4f(x), ...)`: Safari (27.2, iOS) turns a
+// value made by an alias of an array into Metal that Metal refuses
+// ("no matching constructor for initialization of 'array<vec<float, 4>,
+// 4>'").
 fn spectrum(x: f32) -> Spectrum {
-    return Spectrum(vec4f(x), vec4f(x), vec4f(x), vec4f(x));
+    var s: Spectrum;
+    for (var k = 0u; k < GROUPS; k++) {
+        s[k] = vec4f(x);
+    }
+    return s;
 }
 
 // The colour of light whose transfer at each wavelength is `s`, per
