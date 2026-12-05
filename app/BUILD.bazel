@@ -255,6 +255,9 @@ server(
         # The timing switches each take effect, the picture as each
         # says (README, "Timing switches").
         ("switches", "//server:packed", None),
+        # A phone's canvas under a phone's budget starts within it, and
+        # what the renderer made is what was accounted (README, "Memory").
+        ("memory", "//server:packed", None),
     ]
 ]
 
@@ -569,6 +572,27 @@ browser_test(
     ],
     apart = 2,
     crate_root = "tests/starting.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
+# A lost GPU device: the page starts again once with half the memory,
+# the flight kept, and draws; lost again, it ends in its message.
+browser_test(
+    name = "recover_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/recover.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/recover.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

@@ -230,10 +230,10 @@ pub fn account(canvas: (u32, u32), scale: f32, tuning: Tuning, clouded: bool) ->
             };
             let (format, samples) = (scene.format(desc), scene.samples(desc));
             let size = (width, height, desc.layers);
-            Item { name: desc.label, group: target_group(desc.target), format, size, samples, levels: 1, bytes: texture_bytes(format, size, samples, 1, false) }
+            Item { name: desc.label, group: target_group(desc.target), format, size, samples, levels: 1, bytes: texture_bytes(format, size, samples, 1, false), target: true }
         })
         .collect();
-    let mut add = |name, group, format, size, levels, volume| items.push(Item { name, group, format, size, samples: 1, levels, bytes: texture_bytes(format, size, 1, levels, volume) });
+    let mut add = |name, group, format, size, levels, volume| items.push(Item { name, group, format, size, samples: 1, levels, bytes: texture_bytes(format, size, 1, levels, volume), target: false });
     add("cloud shapes", Group::Tables, CLOUD_NOISE_FORMAT, (CLOUD_LOW, CLOUD_LOW, CLOUD_LOW), mip_levels(CLOUD_LOW), true);
     add("cloud detail", Group::Tables, CLOUD_NOISE_FORMAT, (CLOUD_HIGH, CLOUD_HIGH, CLOUD_HIGH), mip_levels(CLOUD_HIGH), true);
     add("water sky, by the light's angle", Group::Tables, TABLE_FORMAT, (WATER_SKY_AZIMUTHS, WATER_SKY_ZENITHS, WATER_SKY_LIGHTS * WATER_SKY_HEIGHTS), 1, true);
@@ -7913,6 +7913,11 @@ impl Renderer {
     /// The tuning it draws with.
     pub fn tuning(&self) -> Tuning {
         self.tuning
+    }
+
+    /// Whether its clouds' targets are the picture's size (`set_clouded`).
+    pub fn clouded(&self) -> bool {
+        self.clouded
     }
 
     fn render_frame(&mut self, view: &View) -> Stats {

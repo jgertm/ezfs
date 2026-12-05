@@ -204,6 +204,8 @@ struct App {
     /// recovery this start is, if it is one, the memory it keeps to, and
     /// the most its picture may be for that (`render::memory::Plan`).
     stopped: bool,
+    /// The target bytes last shown (`data-targets`).
+    targets_shown: u64,
     recovery: Option<recover::Recovery>,
     budget: Option<u64>,
     most: f32,
@@ -520,7 +522,7 @@ fn survey(app: &mut App, now: f64) {
         survey.done = true;
         survey.step = None;
         let _ = app.renderer.set_tuning(render::Tuning::default());
-        app.renderer.set_scale(1.0);
+        app.renderer.set_scale(app.most);
         word("telemetry · survey done");
         set_body(&app.window, "data-survey", Some("done"));
         return;
@@ -535,7 +537,7 @@ fn survey(app: &mut App, now: f64) {
             survey.settle
         }
     };
-    app.renderer.set_scale(settings.scale.unwrap_or(1.0));
+    app.renderer.set_scale(settings.scale.unwrap_or(app.most));
     // Timed from when it is set, after anything it remade.
     survey.step = Some((step, clock(&app.window)));
     survey.arrived = 0;
@@ -565,9 +567,10 @@ fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), rat
 /// The scale a flight is first drawn at, its targets made at it: the
 /// address's, or the fidelity's first level where it chooses, within the
 /// device's plan (a level saved for this adapter may move it at the
-/// first frame); else the full size.
+/// first frame); else the most the plan allows, the full size where
+/// there is no budget.
 fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) -> f32 {
-    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { 1.0 })
+    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { most })
 }
 
 /// Whether a flight started with `start` chooses its own fidelity.
@@ -1410,6 +1413,14 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.hud.set("triangles", &format!("{:.0}", stats.triangles() as f64 / 1000.0));
             app.hud.set("draws", &stats.draw_calls().to_string());
             app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
+            // The targets made, and as accounted (`render::account`):
+            // for `//app:memory_test` to hold the one to the other.
+            if stats.target_bytes != app.targets_shown {
+                app.targets_shown = stats.target_bytes;
+                let items = render::account(app.renderer.size(), app.renderer.scale(), app.renderer.tuning(), app.renderer.clouded());
+                let accounted: u64 = items.iter().filter(|item| item.target).map(|item| item.bytes).sum();
+                set_body(&app.window, "data-targets", Some(&format!("{{\"made\":{},\"accounted\":{accounted},\"all\":{}}}", stats.target_bytes, render::memory::sum(&items, None))));
+            }
             if let Some(ms) = stats.gpu_ms() {
                 if let Some(fidelity) = app.fidelity.as_mut() {
                     fidelity.gpu_timed = Some(ms);
@@ -2155,13 +2166,18 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let ratio = platform::pixel_ratio(&window);
     let recovery = recover::recovery();
     let device = recover::device(&window);
-    let budget = recover::budget(&device, recovery);
+    let budget = match (recovery, start.budget) {
+        (None, Some(mib)) => Some(mib << 20),
+        _ => recover::budget(&device, recovery),
+    };
     let bounds = render::scale::bounds((width, height), ratio);
     let plan = render::memory::plan(budget, bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
     let start = match start.samples_asked {
         true => start,
         false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
     };
+    // Without a budget nothing is held below what the page asks.
+    let plan = render::memory::Plan { most: if budget.is_some() { plan.most } else { 1.0 }, ..plan };
     let first_scale = first_scale(&start, (width, height), ratio, plan.most);
     {
         let class = render::memory::Class::of(&device);
@@ -2181,6 +2197,15 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             groups.join(", "),
         ));
         said("memory", false, "");
+        set_body(&window, "data-memory", Some(&format!(
+            "{{\"class\":\"{}\",\"budget\":{},\"most\":{},\"samples\":\"{}\",\"accounted\":{},\"recovering\":{}}}",
+            class.name(),
+            budget.map_or("null".into(), |b| b.to_string()),
+            plan.most,
+            start.tuning.scene_samples().name(),
+            render::memory::sum(&render::account((width, height), first_scale, start.tuning, true), None),
+            recovery.is_some(),
+        )));
     }
     #[cfg(target_arch = "wasm32")]
     let renderer = Renderer::new_observed(
@@ -2356,6 +2381,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         keeps_flight: resume::kept(&start),
         kept_at: 0.0,
         stopped: false,
+        targets_shown: 0,
         recovery,
         budget,
         most: plan.most,

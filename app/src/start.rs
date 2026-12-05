@@ -35,6 +35,7 @@
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
 //! | `cloud-history` | `off`: the clouds' resolve without what it kept from the frames before, one turn's rays alone (each a block apart, spread): with `cloud-truth`, the truth in motion | on |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
+//! | `budget` | MiB, as `256`: the memory the renderer keeps to at the start whatever the device, its picture's size and samples chosen to fit (`render::memory`; README, "Memory"); a recovery from a lost device halves it | the device's class's: none on a computer |
 //! | `lose` | `device`: the GPU device destroyed three frames into the flight, as a browser that takes it away would, on every start; `once`: on a start that is not the recovery from it: for tests of what the page does then (`recover`) | absent |
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
@@ -177,6 +178,10 @@ pub struct Start {
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
     pub break_shader: Option<String>,
+    /// The memory the page keeps to, MiB, whatever the device
+    /// (`render::memory`): to try a budget on a device, or a phone's on a
+    /// computer.
+    pub budget: Option<u64>,
     /// Whether the address says the scene's samples (`samples`): a
     /// device's memory then chooses none (`render::memory::plan`).
     pub samples_asked: bool,
@@ -251,6 +256,7 @@ impl Default for Start {
             telemetry: false,
             break_shader: None,
             samples_asked: false,
+            budget: None,
             lose: None,
             date: None,
             time: None,
@@ -614,6 +620,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "telemetry" => start.telemetry = true,
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
             "break-shader" => start.break_shader = Some(value.into()),
+            "budget" => start.budget = Some(value.parse::<u64>().ok().filter(|&mib| mib > 0).ok_or_else(|| format!("budget={value}: MiB, as 256"))?),
             "lose" if value == "device" => start.lose = Some(Lose::Always),
             "lose" if value == "once" => start.lose = Some(Lose::Once),
             "lose" => return Err(format!("lose={value}: device, or once")),

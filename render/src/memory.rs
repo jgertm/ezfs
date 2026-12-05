@@ -64,6 +64,9 @@ pub struct Item {
     pub samples: u32,
     pub levels: u32,
     pub bytes: u64,
+    /// Whether it is one of the renderer's render targets, the ones its
+    /// frame's `Stats::target_bytes` sums.
+    pub target: bool,
 }
 
 /// The bytes a texture of `format` takes: every sample of every level.
