@@ -341,11 +341,13 @@ today):
 | Firefox for Android | no: behind a flag (161) |
 | Older Android (11 or before), other GPUs | no |
 
-A browser without WebGPU gets the page's one message, centred, in place
-of the loading screen: "This browser does not offer WebGPU, which the
-simulator needs to draw. A current Chrome, Edge, Safari or Firefox has
-it; …" (`render::gpu::NO_WEBGPU`; `//app:no_webgpu_test`). It names
-Firefox, which on Android has not shipped it. WebGPU also needs a secure
+A browser without WebGPU gets the page's one message, centred and
+wrapped to the screen, in place of the loading screen: "This browser
+does not offer WebGPU, which the simulator needs to draw. A current
+Chrome, Edge or Safari has it, on a phone too, and Firefox on a
+computer; …" (`render::gpu::NO_WEBGPU`; `//app:no_webgpu_test` holds
+it, and any message a start fails with, wholly on the screen of a
+desktop and of a phone either way up). WebGPU also needs a secure
 context, which `https://ezfs.fly` is.
 
 What emulation cannot show (`//deploy:served_test` flies on Chrome with

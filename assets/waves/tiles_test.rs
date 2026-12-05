@@ -24,3 +24,12 @@ fn the_tiles_are_pinned() {
         }
     }
 }
+
+/// What the site ships, packed (`packed`), unpacks to the very file.
+#[test]
+fn the_packed_tiles_are_the_tiles() {
+    let read = |name: &str| std::fs::read(std::env::var(name).expect("set by the build")).expect("the file");
+    let (bytes, packed) = (read("WAVE_TILES"), read("WAVE_TILES_PACKED"));
+    assert_eq!(packed::unpack(&packed).expect("it unpacks"), bytes);
+    println!("waves' tiles: {} bytes, {} packed", bytes.len(), packed.len());
+}

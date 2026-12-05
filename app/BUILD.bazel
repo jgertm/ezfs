@@ -45,6 +45,7 @@ _SHARED_DEPS = [
     "//landmark/format",
     "//lights",
     "//model",
+    "//packed",
     "//perf",
     "//telemetry",
     "//road",

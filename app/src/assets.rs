@@ -12,10 +12,11 @@ use wasm_bindgen::JsValue;
 pub const MANIFEST: &str = "assets/aircraft.json";
 pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
-/// The clouds' noise textures: `clouds::tables`.
-pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin";
-/// The waves' tiles: `render::waves::tiles`.
-pub const WAVE_TILES: &str = "assets/waves/tiles.bin";
+/// The clouds' noise textures, `clouds::tables`, packed for the wire
+/// (`packed`, `load_packed`).
+pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin.fspk";
+/// The waves' tiles, `render::waves::tiles`, packed likewise.
+pub const WAVE_TILES: &str = "assets/waves/tiles.bin.fspk";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
@@ -181,6 +182,14 @@ pub async fn load_decoded<T: Send + 'static>(
     {
         decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
     }
+}
+
+/// A file the build packed for the wire (`packed`), as it was before:
+/// the clouds' noise and the waves' tiles, which arrive at under half
+/// their size and unpack to the same bytes.
+pub async fn load_packed(path: &str) -> Result<Vec<u8>, Error> {
+    let bytes = load_bytes(path).await?;
+    packed::unpack(&bytes).map_err(|e| Error::from(format!("{path}: {e}")))
 }
 
 /// A text file, likewise.

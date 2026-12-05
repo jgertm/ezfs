@@ -54,8 +54,29 @@ const RUN: &str = "
     const messages = (await module.getCompilationInfo()).messages.filter(m => m.type === 'error');
     if (messages.length) throw new Error(messages.map(m => `${m.lineNum}: ${m.message}`).join('; '));
     const pipeline = await device.createComputePipelineAsync({layout: 'auto', compute: {module, entryPoint: 'main'}});
-    // The waves' tiles, as the renderer uploads them (Renderer::set_wave_tiles).
-    const file = new Uint8Array(await (await fetch('/assets/waves/tiles.bin')).arrayBuffer());
+    // The waves' tiles, as the renderer uploads them (Renderer::set_wave_tiles):
+    // the site ships them packed (packed/src/lib.rs), unpacked here
+    // apart from the app's code. Each block is one layer deep, so the
+    // filter's prediction is a(x-1) + a(y-1) - a(x-1, y-1).
+    const packed = new Uint8Array(await (await fetch('/assets/waves/tiles.bin.fspk')).arrayBuffer());
+    const view = new DataView(packed.buffer);
+    const [length, prefix, count] = [view.getUint32(8, true), view.getUint32(16, true), view.getUint32(20, true)];
+    const deflated = new Blob([packed.subarray(24 + 16 * count)]).stream().pipeThrough(new DecompressionStream('deflate'));
+    const filtered = new Uint8Array(await new Response(deflated).arrayBuffer());
+    const file = new Uint8Array(length);
+    file.set(filtered.subarray(0, prefix));
+    let at = prefix;
+    for (let b = 0; b < count; b++) {
+        const [w, h, d, c] = [0, 4, 8, 12].map(o => view.getUint32(24 + 16 * b + o, true));
+        if (d !== 1) throw new Error('a block of depth ' + d);
+        const n = w * h;
+        for (let ch = 0; ch < c; ch++) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            const a = (dx, dy) => (x < dx || y < dy) ? 0 : file[at + ((y - dy) * w + x - dx) * c + ch];
+            file[at + (y * w + x) * c + ch] = (filtered[at + ch * n + y * w + x] + a(1, 0) + a(0, 1) - a(1, 1)) & 255;
+        }
+        at += n * c;
+    }
+    file.set(filtered.subarray(at), at);
     const tiles = device.createTexture({size: [TILE_SIDE, TILE_SIDE, TILE_LAYERS], format: 'rgba8snorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
     device.queue.writeTexture({texture: tiles}, file.subarray(8), {bytesPerRow: TILE_SIDE * 4, rowsPerImage: TILE_SIDE}, [TILE_SIDE, TILE_SIDE, TILE_LAYERS]);
     const sampler = device.createSampler({addressModeU: 'repeat', addressModeV: 'repeat', magFilter: 'linear', minFilter: 'linear'});

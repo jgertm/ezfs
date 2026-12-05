@@ -2076,7 +2076,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
-            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_bytes(assets::CLOUD_NOISE), assets::load_bytes(assets::WAVE_TILES)),
+            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
             tiles::open(),
         ),
         futures_util::future::try_join5(

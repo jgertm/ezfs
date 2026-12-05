@@ -1,0 +1,30 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# Texel files packed for the wire, and unpacked by the page: src/lib.rs.
+rust_library(
+    name = "packed",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["@crates//:miniz_oxide"],
+)
+
+rust_test(
+    name = "packed_test",
+    size = "small",
+    crate = ":packed",
+    edition = "2024",
+)
+
+# Packs a file in the build: //assets/clouds:noise_packed,
+# //assets/waves:tiles_packed.
+rust_binary(
+    name = "packer",
+    srcs = ["bin/packer.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":packed",
+        "@crates//:clap",
+    ],
+)
