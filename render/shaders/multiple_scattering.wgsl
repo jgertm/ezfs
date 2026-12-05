@@ -15,8 +15,17 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let sin_s = sqrt(max(1.0 - mu_s * mu_s, 0.0));
     var light = vec4f(0.0);
     var fraction = vec4f(0.0);
-    // Directions evenly over the sphere.
-    let n = 8u;
+    // Directions evenly over the sphere. With `ms=small` in the page's
+    // address (`StartOptions::multiple_scattering`), a sixteenth of them
+    // and a fifth of the steps: for finding what an iPhone's GPU cannot
+    // take; not the sky.
+    let small = u32(atmosphere.misc.w + 0.5) / 4u == 1u;
+    var n = 8u;
+    var steps = 20u;
+    if small {
+        n = 2u;
+        steps = 4u;
+    }
     for (var i = 0u; i < n; i++) {
         let mu = 1.0 - 2.0 * (f32(i) + 0.5) / f32(n);
         let sin_v = sqrt(max(1.0 - mu * mu, 0.0));
@@ -26,7 +35,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
             let sun = Light(mu_s, nu, 0.0);
             let path = through_air(r, mu, R_TABLES);
             let length = max(path.y - path.x, 0.0);
-            var g = march(r, mu, length, R_TABLES, sun, sun, 20u, true, false);
+            var g = march(r, mu, length, R_TABLES, sun, sun, steps, true, false);
             var once = g.first[tile];
             // Light the ground sends back up.
             if to_ground(r, mu, R_TABLES) >= 0.0 {

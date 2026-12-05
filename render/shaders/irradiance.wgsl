@@ -17,7 +17,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     // 0 as it is; 1 the march isotropic, without the multiple
     // scattering table and the phase functions; 2 a sixteenth of the
     // directions and a quarter of the steps. Not 0 is not the sky.
-    let mode = u32(atmosphere.misc.w + 0.5);
+    let mode = u32(atmosphere.misc.w + 0.5) % 4u;
     var rings = 8u;
     var segments = 16u;
     var steps = 16u;

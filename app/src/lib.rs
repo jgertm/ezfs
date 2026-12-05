@@ -2366,6 +2366,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         no_timestamps: start.no_timestamps,
         default_power: start.default_power,
         irradiance: start.irradiance,
+        multiple_scattering: start.multiple_scattering,
         pause: (start.bisect && start.telemetry).then(|| -> std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>> {
             std::rc::Rc::new(|| Box::pin(pause(500)))
         }),

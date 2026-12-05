@@ -2369,7 +2369,7 @@ fn atmosphere_uniform(atmosphere: &Atmosphere) -> AtmosphereUniform {
         mie_extinction: atmosphere.mie_extinction,
         ozone_absorption: atmosphere.ozone_absorption,
         to_rgb: atmosphere.to_rgb,
-        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, START.with(|o| o.borrow().irradiance) as f32],
+        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, START.with(|o| { let o = o.borrow(); o.irradiance + 4 * o.multiple_scattering }) as f32],
         density,
     }
 }
@@ -4397,6 +4397,9 @@ pub struct StartOptions {
     /// and a quarter of the steps. For finding what an iPhone's GPU
     /// cannot take (`irradiance=isotropic`, `irradiance=small`).
     pub irradiance: u32,
+    /// How the multiple scattering table is: 0 as it is, 1 with a
+    /// sixteenth of the directions and a fifth of the steps (`ms=small`).
+    pub multiple_scattering: u32,
     /// Waited on after each step of the start (`bisect`): half a
     /// second, so that a device lost by a step is said in it.
     pub pause: Option<std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>>,
