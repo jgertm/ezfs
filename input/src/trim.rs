@@ -5,14 +5,15 @@
 //! Where it has got to is a function of how long it has been held and
 //! nothing else, `travel`: a frame moves it by the travel at the end of
 //! the frame less the travel at its start. So a hold of the same length
-//! moves it as far at any frame rate, and a tap as short as one frame
-//! moves it one `STEP`.
+//! moves it as far at any frame rate, and a press moves it one `STEP`
+//! in the frame that sees it, however short: even one in which no time
+//! passes, as on a page that is held between steps (`stepped`).
 //!
 //! The law, for a hold of t seconds:
 //!
 //! ```text
-//! travel(t) = 0                                       t <= 0
-//!           = STEP                                    0 < t <= DELAY
+//! travel(t) = 0                                       not held
+//!           = STEP                                    0 <= t <= DELAY
 //!           = STEP + SLOW * TIME * (e^((t - DELAY) / TIME) - 1)
 //!                                                     until the rate is FAST
 //!           = ... + FAST * (t - DELAY - t_fast)       after
@@ -41,9 +42,10 @@ pub const SLOW: f64 = 0.005;
 pub const TIME: f64 = 0.5;
 pub const FAST: f64 = 1.0;
 
-/// How far a trim has moved after being held `seconds`.
+/// How far a trim has moved after being held `seconds`: a step as soon
+/// as it is pressed.
 pub fn travel(seconds: f64) -> f64 {
-    if seconds <= 0.0 {
+    if seconds < 0.0 {
         return 0.0;
     }
     let ramp = (seconds - DELAY).max(0.0);
@@ -68,9 +70,10 @@ pub fn advance(held: Held, input: f64, dt: f64) -> (Held, f64) {
     if direction == 0 {
         return (Held::default(), 0.0);
     }
-    let from = if held.direction == direction { held.seconds } else { 0.0 };
+    // Pressed in this frame, it had not moved at all before.
+    let (from, before) = if held.direction == direction { (held.seconds, travel(held.seconds)) } else { (0.0, 0.0) };
     let to = from + dt;
-    (Held { direction, seconds: to }, direction as f64 * (travel(to) - travel(from)))
+    (Held { direction, seconds: to }, direction as f64 * (travel(to) - before))
 }
 
 /// The three trims' holds: elevator, aileron, rudder.
@@ -103,6 +106,8 @@ mod tests {
             // Held as long as a tap lasts, still one step.
             assert!((held(0.25, hz) - STEP).abs() < 1e-12, "{hz} Hz");
         }
+        // A press in a frame in which no time passes, still one step.
+        assert_eq!(advance(Held::default(), 1.0, 0.0).1, STEP);
     }
 
     #[test]
