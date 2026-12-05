@@ -48,9 +48,10 @@ costs nothing: the browser keeps what it fetched by digest for good.
 The site as released (`//deploy:release`): 309,640 files, 2.3 GB
 (terrain 1.3 GB in 56,000 tiles, buildings 191 MB in 208,000, landmarks'
 meshes 275 MB in 20,000, roads 237 MB, the land's colour 137 MB, bridges
-45 MB), of which 201 files, 57 MB, are asked for by name. The largest
-file is 20.6 MB (`landmarks.json`); nothing comes near the cache's
-512 MB.
+45 MB), of which 201 files, 57 MB, are asked for by name (as measured before
+the landmarks' list was paged; "The first load" has the start now).
+The largest file was 20.6 MB (`landmarks.json`), which the site no
+longer serves; nothing comes near the cache's 512 MB.
 
 Cloudflare's limits that decide it: Workers static assets, at most
 20,000 files a version on the Free plan and 100,000 on the Paid, 25 MiB
@@ -148,6 +149,72 @@ its code asked for by its own build is refused with 409 by the Worker,
 as `//server` refuses it. A roll back makes the previous Worker version
 live again; its objects are still there.
 
+## The first load
+
+What a new player waits for, measured (`//deploy:first_load_test`,
+manual, on the GPU worker, 2026-12-05): the optimised page from
+`//server:opt` with nothing cached, at the start airport as a first
+visit starts (Palo Alto, runway 31), Chrome throttling its link, until
+the `complete` mark, when the loading bar ends and the flight can begin.
+Bytes on the wire as `//server` sends them (text and wasm gzipped at
+its fastest; Cloudflare's zstd is a little smaller). Before: `main` at
+`b996589f`; after: this branch.
+
+| | Fetches | Wire | `assets` | `renderer` | `complete` |
+|---|---|---|---|---|---|
+| Desktop 1280×720, 10 Mbit/s, 40 ms, before | 932 | 57.8 MB | 22.7 s | 32.2 s | **61.8 s** |
+| … after | 935 | 46.8 MB | 12.3 s | 22.6 s | **53.0 s** |
+| Phone 844×390 ×3, 10 Mbit/s, before | 980 | 59.6 MB | 22.6 s | 31.7 s | **63.0 s** |
+| … after | 970 | 48.2 MB | 11.9 s | 21.2 s | **52.8 s** |
+| Phone, 2 Mbit/s, 150 ms, before | 981 | 59.6 MB | 109.8 s | 119.2 s | **258 s** |
+| … after | 973 | 48.3 MB | 56.9 s | 69.6 s | **211 s** |
+
+Where the desktop's bytes went, before and after (fetches, MB):
+
+| | Before | After | Needed for the first picture? |
+|---|---|---|---|
+| terrain tiles | 233, 10.43 | 237, 10.61 | yes, by the traversal |
+| clouds' noise | 1, 8.94 | 1, 4.89 (packed) | yes: the sky's clouds |
+| roads | 63, 6.05 | 65, 6.27 | yes, by the traversal |
+| landmarks' meshes | 209, 5.18 | 185, 4.79 | yes, by the traversal |
+| waves' tiles | 1, 7.13 | 1, 2.15 (packed) | yes: the bay is in sight |
+| `landmarks.json` | 1, 4.30 | none | the whole region's list: replaced by |
+| landmarks' pages | none | 29, 2.26 | the pages in sight, by digest |
+| geoid | 1, 3.90 | 1, 3.90 | yes, but only where the aircraft is: the whole world's |
+| airports' pavement, far fields | 31, 4.63 | 27, 4.69 | yes, by the traversal |
+| code (wasm, JS) | 2, 2.26 | 2, 2.30 | yes |
+| bridges, land's colour, buildings | 213, 3.52 | 213, 3.52 | yes, by the traversal |
+| everything else (stars, credits, indexes' roots, lights, aircraft) | 1.45 | 1.48 | stars at night only; credits in a menu |
+
+What a phone's connection waits for: at 10 Mbit/s about 53 s, at
+2 Mbit/s about 3½ minutes, most of it the picture's own tiles; the
+start's named files take 12 s and 57 s of that. The other aircraft is
+not fetched (only the one flown); the engine's sound is synthesised by `sound.wasm`, 31 kB, and no recording is fetched.
+
+**What grows with the world**, of what is fetched by name at the start:
+the geoid (the whole earth's, 3.9 MB, fixed in size but almost all of
+it far away), the roots of the bridges' and buildings' indexes (68 and
+74 kB, a list of every root tile: they grow with the area covered),
+the airports' index (850 kB, fetched only when an airport is named),
+and the credits. `landmarks.json` grew with every landmark and is
+gone; the terrain's, roads' and land's roots list root tiles only.
+
+**What is left**, with what it would take:
+
+- The geoid, 3.9 MB: cut into tiles of 15 degrees (288 of about 25 kB,
+  packed as now), fetched under the aircraft and its neighbours before
+  the ground; the simulation's `Geoid::height` would answer from the
+  tiles it has, the build checking that every flight's place has its
+  tile. About 3.8 MB of every first load.
+- The bridges' and buildings' roots (140 kB): paged as the terrain's
+  index is (`terrain/src/index.rs`), their roots listing root tiles.
+- Stars (0.33 MB) only at night, credits (32 kB) when the menu opens:
+  deferred, small.
+- The picture's tiles are most of the wait: 41 MB of the desktop's
+  46.8 MB. Fewer of them at the start (the coarsest levels first, the
+  finest only near the runway) is a matter of the traversal's order,
+  not of the files.
+
 ## Compression and caching
 
 Read from the live site on 2026-12-05 (build `34b32fe3994b31d3`), two
@@ -184,7 +251,7 @@ not worth it. What was wrong, and is fixed in the release
 - The clouds' noise and the waves' tiles, 18.4 MB stored and 16.1 MB
   as Cloudflare sent them, are packed in the build (`packed`: a Lorenzo
   predictor and deflate, lossless): 4.89 and 2.15 MB, 7.0 MB in all.
-  The page unpacks them to the same bytes (on a desktop, 0.1 s).
+  The page unpacks them to the same bytes.
 - `landmarks.json`, 20.6 MB, near the 25 MiB a static asset may be,
   and not cached at the edge, is not served: the page reads the list in
   pages (README, "Landmarks"), a root of 56 kB (17 kB compressed) and a page of 1 to 940 kB

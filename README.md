@@ -2616,7 +2616,7 @@ One bar, filled once, to the first complete picture
 and `app/src/loading.rs`, which feeds it). A start is three kinds of
 work, each with its share of the bar (`progress::WEIGHTS`):
 
-- **Bytes**, 0.55: the files the start asks for by name, the code's
+- **Bytes**, 0.25: the files the start asks for by name, the code's
   among them. The build writes each one's size into the page, as stored
   and about as sent (`<meta name="ezfs-start">`, web/stamp.py: zlib's
   level 6 for what Cloudflare compresses, which comes within a tenth of
@@ -2624,19 +2624,20 @@ work, each with its share of the bar (`progress::WEIGHTS`):
   needs no `Content-Length`, which a compressed answer does not give.
   The page's script counts the wasm as it streams; the app counts every
   other file of the start piece by piece as it comes (`assets::body`).
-- **Shaders**, 0.15: the pipelines made, n of all.
-- **The picture**, 0.30: of the files the first frame asks for that are
+- **Shaders**, 0.12: the pipelines made, n of all.
+- **The picture**, 0.63: of the files the first frame asks for that are
   not the start's (tiles, pages of indexes, meshes, lights), the share
-  done, come or failed, of those asked for; to 0.97 of its share, the
+  done, come or failed, of those asked for; to 0.99 of its share, the
   rest when the picture is complete.
 
 The bar never goes back (`progress::Bar`): a share that falls, as more
 of the picture is asked for than was known, holds it. It ends at the
 `complete` mark, and only then does the loading screen go: the picture
 is drawn under it, unseen, as it fills in. The shares are the measured
-parts of a start on a phone's connection: of a start at Palo Alto at
-10 Mbit/s, the bytes took most of the time, the shaders a few seconds
-and the picture's files the rest (deploy/README.md, "The first load").
+parts of a start at Palo Alto (`//deploy:first_load_test`): the start's
+files 23 to 27 % of the time to the complete picture, the shaders 6 to
+19 %, the picture's files 57 to 67 % (deploy/README.md, "The first
+load").
 
 The ground under the start is fetched while the renderer makes its
 shaders (`begin` in lib.rs): before, nothing was fetched for the
