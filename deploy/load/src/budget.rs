@@ -141,6 +141,17 @@ pub fn spent(entries: &[Entry], day: &str) -> Cost {
     runs.values().fold(Cost::default(), |a, b| a + *b)
 }
 
+/// Until when nothing may be run from here: each run's last word (a
+/// run planned says the longest it could take, and when done, how long
+/// the limits it tripped hold).
+pub fn quiet_until(entries: &[Entry]) -> u64 {
+    let mut runs: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
+    for e in entries {
+        runs.insert(&e.run, e.quiet_until);
+    }
+    runs.values().copied().max().unwrap_or(0)
+}
+
 pub fn read(path: &Path) -> Result<Vec<Entry>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).map_err(|e| format!("{}: {e}", path.display()))).collect(),
@@ -200,6 +211,12 @@ mod tests {
         };
         let ledger = [e("a", "d", "planned", 100.0), e("a", "d", "done", 60.0), e("b", "d", "planned", 10.0), e("c", "other", "done", 1e6)];
         assert_eq!(spent(&ledger, "d").worker_requests, 70.0);
+        let mut planned = e("x", "d", "planned", 0.0);
+        planned.quiet_until = 600;
+        let mut done = e("x", "d", "done", 0.0);
+        done.quiet_until = 70;
+        assert_eq!(quiet_until(&[planned.clone(), done]), 70, "the run's last word");
+        assert_eq!(quiet_until(&[planned]), 600, "a run that never said it was done");
     }
 
     #[test]

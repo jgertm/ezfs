@@ -52,7 +52,7 @@ enum Command {
     Telemetry(Players),
     /// The hostile cases, once (a few hundred requests): trips this
     /// address's rate limits for a minute
-    Abuse(Common),
+    Abuse(AbuseArgs),
     /// What Cloudflare's analytics say was consumed in a run's window
     Quota(QuotaArgs),
     /// Removes the telemetry load tests wrote: sessions `10adbeef…` only
@@ -137,6 +137,15 @@ struct Players {
     /// Requests in flight at once for one player
     #[arg(long, default_value_t = 16)]
     player_inflight: usize,
+}
+
+#[derive(Args, Clone)]
+struct AbuseArgs {
+    #[command(flatten)]
+    common: Common,
+    /// Only these cases (src/cases.rs), by name
+    #[arg(long, value_delimiter = ',')]
+    only: Vec<String>,
 }
 
 #[derive(Args)]
@@ -579,7 +588,7 @@ fn guard(c: &Common, scenario: &str, estimate: &Cost) -> Result<Ledger, String> 
         return Ok(ledger);
     }
     let entries = budget::read(&ledger.path)?;
-    let quiet = entries.iter().map(|e| e.quiet_until).max().unwrap_or(0);
+    let quiet = budget::quiet_until(&entries);
     if quiet > now() {
         return Err(format!("a hostile run tripped this address's limits: nothing from here for {} s more", quiet - now()));
     }
@@ -746,10 +755,17 @@ async fn players_run(scenario: &str, a: Players) -> Result<(), String> {
     Ok(())
 }
 
-async fn abuse(c: Common) -> Result<(), String> {
+async fn abuse(a: AbuseArgs) -> Result<(), String> {
+    let c = a.common;
     let site = c.site.trim_end_matches('/').to_string();
     let run_id = ((now() / 60) % 65_536) as u16;
-    let all = cases::cases(run_id);
+    let mut all = cases::cases(run_id);
+    if !a.only.is_empty() {
+        if let Some(unknown) = a.only.iter().find(|n| !all.iter().any(|k| k.name == n.as_str())) {
+            return Err(format!("no case {unknown}"));
+        }
+        all.retain(|k| a.only.iter().any(|n| n == k.name));
+    }
     let estimate = budget::estimate(&[all.iter().flat_map(|k| k.requests.clone()).collect()]);
     println!("abuse: {} cases, {} requests, from this one address", all.len(), all.iter().map(|k| k.requests.len()).sum::<usize>());
     for k in &all {
@@ -875,7 +891,7 @@ async fn main_async(cli: Cli) -> Result<(), String> {
         Command::Start(a) => players_run("start", a).await,
         Command::Fly(a) => players_run("fly", a).await,
         Command::Telemetry(a) => players_run("telemetry", a).await,
-        Command::Abuse(c) => abuse(c).await,
+        Command::Abuse(a) => abuse(a).await,
         Command::Quota(a) => quota(a),
         Command::Clean(a) => clean(&a.config, a.dry_run).map(|_| ()),
     }

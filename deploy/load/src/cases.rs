@@ -132,13 +132,15 @@ pub fn cases(run: u16) -> Vec<Case> {
         requests: (0..8).map(|i| post(text(&record(&s(10 + i), 0, "boot", 1)), i as f64 * 0.25, "sessions")).collect(),
     });
     // At 8 a second, under the edge's 100 in 10 s: the Worker's own
-    // limit, 300 a minute, all the cases before counted in it.
+    // limit, 300 a minute, all the cases before counted in it. A kept
+    // record takes the Worker about a third of a second (a list and a
+    // put), so several are in flight to keep the pace.
     cases.push(Case {
         name: "flood",
         why: "records from one address faster than a page sends: 300 a minute",
         expect: Expect::Limit { ok: 200, at_most: 300, slack: 30, then: 429 },
         edge: false,
-        concurrency: 1,
+        concurrency: 6,
         requests: (1..=320).map(|n| post(text(&record(&s(2), n, "second", 1)), n as f64 / 8.0, "flood")).collect(),
     });
     // As fast as one client can: past the edge's rule.
