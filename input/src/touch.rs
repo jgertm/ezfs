@@ -96,6 +96,9 @@ impl Control {
             Control::Brake if flying => "BRAKE",
             Control::Brake => "OK",
             Control::Back => "BACK",
+            // What closes the list or the menu open says so.
+            Control::Actions if mode == Mode::Actions => "CLOSE",
+            Control::Pause if mode == Mode::Menu => "CLOSE",
             Control::Actions => "ACT",
             Control::View => "VIEW",
             Control::Recenter => "CTR",
@@ -113,6 +116,12 @@ impl Control {
             Control::Fullscreen => "FULL",
         }
     }
+}
+
+/// Whether a control is the way out of the list or menu open: drawn at
+/// full strength while it is, never faint (`lit`'s are besides).
+pub fn closes(control: Control, mode: Mode) -> bool {
+    matches!((control, mode), (Control::Actions, Mode::Actions) | (Control::Pause, Mode::Menu) | (Control::Back, Mode::Menu))
 }
 
 /// Which thumb.
@@ -1125,6 +1134,25 @@ mod tests {
         assert_eq!(pad.axes, vec![0.0; 4], "no stick moves");
         // Down turns it up.
         assert!(look((0.0, 0.0), (0.0, l.mm), l.mm).1 > 0.0);
+    }
+
+    #[test]
+    fn the_way_out_of_a_list_or_menu_says_so() {
+        assert_eq!(Control::Actions.label(Mode::Flight), "ACT");
+        assert_eq!(Control::Actions.label(Mode::Actions), "CLOSE");
+        assert_eq!(Control::Pause.label(Mode::Flight), "MENU");
+        assert_eq!(Control::Pause.label(Mode::Menu), "CLOSE");
+        assert!(closes(Control::Actions, Mode::Actions) && closes(Control::Pause, Mode::Menu) && closes(Control::Back, Mode::Menu));
+        assert!(!closes(Control::Actions, Mode::Flight) && !closes(Control::Pause, Mode::Flight));
+        // Every list and menu has its way out on both sides.
+        for (w, h) in [(667.0, 375.0), (844.0, 280.0), (390.0, 699.0), (1210.0, 834.0)] {
+            for mode in [Mode::Actions, Mode::Menu] {
+                let l = Layout::new(w, h, Insets::default(), mode);
+                for side in [Side::Left, Side::Right] {
+                    assert!(l.controls.iter().any(|&(s, c, _)| s == side && closes(c, mode) && c != Control::Back), "{w}x{h} {mode:?} {side:?}");
+                }
+            }
+        }
     }
 
     #[test]

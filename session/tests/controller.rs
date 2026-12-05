@@ -245,3 +245,53 @@ fn the_trim_moves_alike_from_every_device_at_any_frame_rate() {
         }
     }
 }
+
+/// Trim for level flight from the Aircraft Actions list: OK on its row
+/// asks for it as the command does; found, the trim is set and the row
+/// says "set"; with the engine at idle no level flight is to be had,
+/// and the row says "unable", the trim as it was.
+#[test]
+fn the_list_trims_for_level_flight_or_says_it_is_unable() {
+    let ac = aircraft("c172sp");
+    let row = |f: &Flight| actions::rows(&ac, f).into_iter().find(|r| r.action == actions::Action::LevelTrim).unwrap();
+    let index = actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site()))
+        .iter()
+        .position(|r| r.action == actions::Action::LevelTrim)
+        .unwrap();
+    let pitch = actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site())).iter().position(|r| r.action == actions::Action::PitchTrim).unwrap();
+    assert_eq!(index, pitch + 1, "with the pitch trim");
+    for (power, set) in [(None, true), (Some(0.0), false)] {
+        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+        if let Some(throttle) = power {
+            f.controls.throttle = throttle;
+        }
+        let mut tracking = Tracking::default();
+        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+        f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
+        f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+        for _ in 0..index {
+            f = frame(&ac, f, &mut tracking, pad(&[13], &[]));
+            f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+        }
+        assert_eq!(f.actions.selected, index);
+        let trim = f.controls.trim;
+        f = frame(&ac, f, &mut tracking, pad(&[0], &[]));
+        assert!(f.leveling.is_some(), "OK asks for it");
+        assert_eq!(row(&f).value, "...");
+        for _ in 0..600 {
+            if f.leveling.is_none() {
+                break;
+            }
+            f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+        }
+        assert!(f.leveling.is_none(), "solved within ten seconds");
+        if set {
+            assert_eq!(row(&f).value, "set");
+            assert_ne!(f.controls.trim, trim);
+        } else {
+            assert_eq!(row(&f).value, "unable");
+            assert_eq!(f.controls.trim, trim);
+        }
+        assert_eq!(f.controls.brake, 0.0, "OK applied nothing else");
+    }
+}

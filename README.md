@@ -68,7 +68,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | camera | C | top face button |
 | pause | P | start |
 | start afresh on runway | pause menu | View (Select) |
-| trim for level flight at this power | | L3 |
+| trim for level flight at this power | = | L3 / Aircraft Actions |
 | start on final | pause menu | pause menu |
 | gear up, down | U | Aircraft Actions |
 | airbrake out, in | V | Aircraft Actions |
@@ -191,10 +191,13 @@ Aircraft Actions list open; or a menu, which holds the flight.
   as well: FLAP up and down below, TRIM above.
 - **With the Actions list open** the d-pad and OK work it (on a phone
   the d-pad takes VIEW and CTR's place over the pad, and FULL's); ACT
-  closes it. The list has the column between the sides, the instruments'
+  reads CLOSE, at full strength, and closes it. Its "Trim for level
+  flight" row, with the pitch trim, asks for the trim as `=` and L3 do:
+  it reads `...` while the trim is solved, `set` when it is, and
+  `unable` where the power holds no level flight. The list has the column between the sides, the instruments'
   strip's place too while it is open, and it shows the trims and flaps.
 - **In a menu** a side is OK, < >, ▼ and BACK, ▲, and MENU, in the
-  pad's place; the menu is drawn in the column between the sides, and
+  pad's place, MENU reading CLOSE, it and BACK at full strength; the menu is drawn in the column between the sides, and
   its rows may also be tapped. The keyboard's and gamepad's help line
   is not shown.
 - **Stick and pedals.** A thumb down on either side's pad, away from its

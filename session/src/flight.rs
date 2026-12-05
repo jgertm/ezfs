@@ -208,6 +208,7 @@ pub fn apply(
         // Solved over the frames that follow, in `fly`.
         Command::LevelTrim => Flight {
             leveling: Some(crate::level_trim::start(ac, earth, &flight.state, flight.controls)),
+            actions: crate::actions::State { level: None, ..flight.actions },
             ..*flight
         },
         Command::StartOnRunway => Flight {
@@ -325,12 +326,18 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         next.leveling = Some(solve);
         if let Some(found) = solve.outcome() {
             next.leveling = None;
+            next.actions.level = Some(found.is_some());
             if let Some(level) = found.filter(|_| next.controls.trim == solve.trim()) {
                 next.controls.trim = level.tab;
             }
         }
     }
     let filtered = crate::actions::input(ac, &mut next, inputs, dt);
+    // Asked for from the Aircraft Actions list: as the command does.
+    if std::mem::take(&mut next.actions.asked) {
+        next.actions.level = None;
+        next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
+    }
     let inputs = &Inputs::new(inputs.keys, &filtered);
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
