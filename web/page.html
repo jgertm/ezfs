@@ -226,6 +226,30 @@
     return response;
   }
 
+  // The watchdog: the app notes each frame it draws (`window.ezfsBeat`,
+  // app/src/lib.rs). Once it has drawn, a loop that stops for 15 s
+  // while the page is in sight is said, whatever the loading screen
+  // shows, and unsaid when it draws again: a page that hangs is told
+  // from one that loads slowly (deploy/README.md, "The first load").
+  const STOPPED_MS = 15000;
+  let visibleSince = performance.now();
+  document.addEventListener("visibilitychange", () => { visibleSince = performance.now(); });
+  setInterval(() => {
+    const status = document.getElementById("status");
+    if (window.ezfsBeat === undefined || (status.classList.contains("fatal") && !status.dataset.watchdog)) return;
+    const still = performance.now() - Math.max(window.ezfsBeat, visibleSince);
+    const stopped = document.visibilityState === "visible" && still > STOPPED_MS;
+    if (stopped && !status.dataset.watchdog) {
+      status.dataset.watchdog = "1";
+      status.textContent = `The simulator stopped drawing ${Math.round(still / 1000)} s ago. Reload the page to start again.`;
+      status.classList.add("fatal");
+    } else if (!stopped && status.dataset.watchdog) {
+      delete status.dataset.watchdog;
+      status.textContent = "";
+      status.classList.remove("fatal");
+    }
+  }, 1000);
+
   // The engine's sound (web/sound.js), which the app feeds once it runs.
   // Loaded beside the app and never waited for: a page without it flies.
   import(`/web/sound.js?build=${build}`)

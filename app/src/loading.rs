@@ -220,3 +220,24 @@ pub fn waiting(window: &Window) {
         crate::platform::set_body_class(window, "loading", false);
     }
 }
+
+/// The flight is ready to begin (`READY_REACH` in lib.rs): the bar ends
+/// and the loading screen goes; what is farther streams in under the
+/// flight. Once.
+pub fn ready(window: &Window) {
+    let first = LOADING.with(|loading| {
+        let Ok(mut loading) = loading.try_borrow_mut() else { return false };
+        if loading.done {
+            return false;
+        }
+        loading.start.complete = true;
+        show(&mut loading);
+        loading.done = true;
+        true
+    });
+    if first {
+        crate::beacon::began("ready", "");
+        crate::beacon::ended("ready", "");
+        crate::platform::set_body_class(window, "loading", false);
+    }
+}

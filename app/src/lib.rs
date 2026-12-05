@@ -220,6 +220,9 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// Whether the flight has been ready to begin: marked `ezfs:ready`,
+    /// when the loading screen goes (`READY_REACH`).
+    ready: bool,
     /// Whether the terrain has been complete since the page or the
     /// scene started: marked `ezfs:terrain` the first time.
     terrain_completed: bool,
@@ -613,7 +616,15 @@ impl InFlight {
 /// Draws a frame, and says whether its picture is one a film of the
 /// page would keep: complete and settled, with no step that was asked
 /// for still to take.
+/// How far from the camera everything the picture wants must be drawn
+/// for the flight to be ready to begin, m: the runway and what stands
+/// about it, the ground the aircraft first flies over.
+const READY_REACH: f64 = 3000.0;
+
 fn frame(app: &mut App, now: f64) -> bool {
+    // The page's watchdog (web/page.html) hears that the loop runs.
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::Reflect::set(&app.window, &"ezfsBeat".into(), &now.into());
     // A renderer that has stopped drawing draws nothing more: the page
     // starts again with less, or ends (`recover`).
     if app.stopped {
@@ -957,6 +968,34 @@ fn frame(app: &mut App, now: f64) -> bool {
         && app.lights.borrow().is_idle();
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
+    }
+    // Ready to fly (README, "The loading bar"): the first frame drawn,
+    // the ground under the aircraft there, and everything the picture
+    // wants within `READY_REACH` of the camera drawn as it should be:
+    // the terrain, the airport's pavement and the landmarks, and the
+    // pages of their list. What is farther streams in under the flight.
+    if !app.ready && app.frame > 1 && !waiting {
+        let camera = view.camera_pos;
+        let tile_near = |t: &TileId| {
+            let at = sim::geodesy::from_ecef(camera);
+            let (lat, lon) = (at.lat.to_degrees().clamp(t.south(), t.south() + t.size()), at.lon.to_degrees().clamp(t.west(), t.west() + t.size()));
+            (sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, at.height)) - camera).length() < READY_REACH
+        };
+        let near = {
+            let landmarks = app.landmarks.borrow();
+            let index = &landmarks.index;
+            selection.fetch.iter().chain(&selection.mesh).any(tile_near)
+                || standing.fetch.iter().chain(&paving.fetch).any(|&(n, _)| index.landmarks[n].distance(camera) < READY_REACH)
+                || standing.pages.iter().any(|&c| {
+                    let cell = &index.cells[c as usize];
+                    (glam::DVec3::from_array(cell.centre) - camera).length() - cell.radius < READY_REACH
+                })
+        };
+        if complete || !near {
+            app.ready = true;
+            mark(&app.window, "ready");
+            loading::ready(&app.window);
+        }
     }
     // The first frame of a scene set in the page lets go of what the
     // scene before loaded that this one neither draws nor needs, by the
@@ -2481,6 +2520,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         most: plan.most,
         settled: false,
         completed: false,
+        ready: false,
         terrain_completed: false,
         rescened: false,
         rested: None,
@@ -2711,6 +2751,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.fixed_exposure = start.exposure;
     app.inspect = if start.inspect && app.telemetry.is_some() { 3 } else { 0 };
     app.completed = false;
+    app.ready = false;
     app.terrain_completed = false;
     app.rescened = true;
     app.field = None;
@@ -2768,9 +2809,12 @@ pub(crate) fn fatal(message: &str) {
             // The first reason it stopped, which is the cause: a panic
             // leaves what it had borrowed borrowed, and the next code to
             // borrow it panics too, saying nothing of the first.
-            if status.class_list().contains("fatal") {
+            // The watchdog's word that drawing stopped is not a cause:
+            // the cause replaces it.
+            if status.class_list().contains("fatal") && !status.has_attribute("data-watchdog") {
                 return;
             }
+            let _ = status.remove_attribute("data-watchdog");
             status.set_text_content(Some(message));
             // Nothing else is on the page to read.
             let _ = status.class_list().add_1("fatal");

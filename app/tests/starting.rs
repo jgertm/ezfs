@@ -156,6 +156,7 @@ setInterval(() => {
         word: document.getElementById('loading-stage').textContent,
         assets: marks.includes('ezfs:assets'),
         complete: marks.includes('ezfs:complete'),
+        ready: marks.includes('ezfs:ready'),
         come,
     });
 }, 20);
@@ -163,7 +164,7 @@ setInterval(() => {
 
 /// The loading bar is one bar from nothing to the flight: on a slow
 /// link it moves as the bytes come, never goes back, and is full only
-/// once the first picture is complete.
+/// once the flight is ready to begin (`ezfs:ready`).
 #[test]
 fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
     page::fixed(&format!("{}&{}", page::SCALE, page::DAY));
@@ -193,11 +194,11 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
     }
     for s in samples {
         assert!((at(s, "width") - 100.0 * at(s, "p")).abs() < 0.01, "the bar is not drawn as it stands: {s}");
-        // Full only with the complete picture.
+        // Full only when the flight is ready to begin.
         if at(s, "p") >= 1.0 {
-            assert_eq!(s["complete"], true, "the bar was full before the picture was complete: {s}");
+            assert_eq!(s["ready"], true, "the bar was full before the flight was ready: {s}");
         }
-        if s["complete"] == true {
+        if s["ready"] == true {
             break;
         }
     }
