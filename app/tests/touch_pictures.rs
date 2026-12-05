@@ -7,7 +7,7 @@
 //! picture, where every control is and how its label is set (`.json`),
 //! and once a viewport and scene the picture with the controls hidden
 //! (`-under.png`), to measure the labels' contrast against what is
-//! behind them (`tools/touch_contrast.py`).
+//! behind them.
 //!
 //! The viewports, in CSS pixels, and their safe areas: `DEVICES`, each
 //! with where its numbers come from. Nothing is built from the pictures
