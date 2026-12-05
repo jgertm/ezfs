@@ -16,3 +16,7 @@ pub fn marked(window: &Window, mark: &str) {
         began(window, next, "");
     }
 }
+
+/// The page's loading bar (`loading` in the page): a native program
+/// says its steps and has no bar.
+pub fn progress() {}

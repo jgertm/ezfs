@@ -148,7 +148,7 @@ pub fn unpack(packed: &[u8]) -> Result<Vec<u8>, String> {
     if word(4)? != FORMAT {
         return Err(format!("a packed file of format {}, and this reads {FORMAT}", word(4)?));
     }
-    let length = word(8)? as usize | (word(12)? as usize) << 32;
+    let length = usize::try_from(word(8)? as u64 | (word(12)? as u64) << 32).map_err(|_| "a packed file too large for this machine")?;
     let prefix = word(16)? as usize;
     let count = word(20)? as usize;
     let blocks = (0..count)

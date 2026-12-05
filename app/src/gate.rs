@@ -123,6 +123,8 @@ struct Gate {
     last: [u64; KINDS.len()],
     /// Each kind's files come since the page started.
     come: [u32; KINDS.len()],
+    /// And those that failed: neither is waited for any longer.
+    ended: [u32; KINDS.len()],
     counts: [telemetry::Fetches; KINDS.len()],
 }
 
@@ -198,6 +200,7 @@ impl Drop for Slot {
             let mut gate = gate.borrow_mut();
             let kind = self.kind as usize;
             gate.on_wire[kind] -= 1;
+            gate.ended[kind] += 1;
             if self.ok {
                 gate.come[kind] += 1;
                 gate.counts[kind].done += 1;
@@ -209,6 +212,7 @@ impl Drop for Slot {
             }
             gate.dispatch();
         });
+        crate::loading::progress();
     }
 }
 
@@ -236,9 +240,23 @@ pub async fn slot(path: &str) -> Slot {
         gate.dispatch();
         ticket
     });
+    crate::loading::progress();
     let asked = ticket.asked;
     Wait(ticket).await;
     Slot { kind, asked, bytes: 0, ok: false }
+}
+
+/// What the loading bar counts (`loading::progress`): of every kind but
+/// the files the page starts with, the files done with, come or failed,
+/// and those waiting or on the wire.
+pub fn tally() -> (u32, u32) {
+    GATE.with(|gate| {
+        let gate = gate.borrow();
+        let others = KINDS.iter().filter(|&&k| k != Kind::Start);
+        let ended = others.clone().map(|&k| gate.ended[k as usize]).sum();
+        let waiting = gate.waiting.iter().filter(|t| t.kind != Kind::Start).count() as u32 + others.map(|&k| gate.on_wire[k as usize]).sum::<u32>();
+        (ended, waiting)
+    })
 }
 
 /// How many files of the kinds other than terrain, and than those the

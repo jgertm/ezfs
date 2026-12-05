@@ -212,6 +212,8 @@ filegroup(
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_clouds_noise",
+        ":shipped_assets_waves_tiles",
         ":shipped_assets_geoid_egm2008",
         ":shipped_assets_landmarks",
         ":shipped_assets_sky_atmosphere",
@@ -220,17 +222,52 @@ filegroup(
     ],
 )
 
+# The files a start asks for by name, by their served paths, the code's
+# aside: the loading bar counts their bytes (web/stamp.py, `{{START}}`;
+# app/progress/src/lib.rs). The stamp fails on a path not among the
+# files it is given.
+START = [
+    "assets/aircraft.json",
+    "assets/aircraft/c172sp/c172sp.glb",
+    "assets/aircraft/c172sp/flight.json",
+    "assets/airports/kpao.runways.json",
+    "assets/bridges/bridges.json",
+    "assets/buildings/buildings.json",
+    "assets/clouds/noise.bin.fspk",
+    "assets/geoid/egm2008.geoid",
+    "assets/land/land.json",
+    "assets/landmarks/landmarks.json",
+    "assets/roads/roads.json",
+    "assets/sky/atmosphere.json",
+    "assets/sky/stars.bin",
+    "assets/terrain/terrain.json",
+    "assets/waves/tiles.bin.fspk",
+    "credits/credits.json",
+]
+
+# Files a start fetches that are not part of the build's id: the
+# default aircraft's flight model and shape.
+filegroup(
+    name = "start_sized",
+    srcs = [
+        ":shipped_assets_aircraft_c172sp",
+        ":shipped_assets_aircraft_c172sp_flight",
+    ],
+)
+
 genrule(
     name = "index",
     srcs = [
         "page.html",
         ":build_files",
+        ":start_sized",
     ],
     outs = [
         "index.html",
         "build.txt",
     ],
-    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) $(execpaths :build_files)",
+    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) " +
+          "--sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files)",
     tools = [":stamp"],
     # build.txt: what //gallery:bench_worker keeps its parts by.
     visibility = ["//gallery:__pkg__"],
@@ -244,12 +281,14 @@ genrule(
     srcs = [
         "page.html",
         ":build_files_opt",
+        ":start_sized",
     ],
     outs = [
         "opt/index.html",
         "opt/build.txt",
     ],
-    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) $(execpaths :build_files_opt)",
+    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) " +
+          "--sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files_opt)",
     tools = [":stamp"],
     visibility = ["//deploy:__pkg__"],
 )
@@ -274,6 +313,8 @@ filegroup(
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_clouds_noise",
+        ":shipped_assets_waves_tiles",
         ":shipped_assets_geoid_egm2008",
         ":shipped_assets_landmarks",
         ":shipped_assets_sky_atmosphere",
@@ -360,4 +401,11 @@ filegroup(
         ":icon_192",
         ":icon_512",
     ],
+)
+
+# For the loading bar's test, which holds the bytes' share the page's
+# script fills to the app's (app/progress).
+exports_files(
+    ["page.html"],
+    visibility = ["//app/progress:__pkg__"],
 )
