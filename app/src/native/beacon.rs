@@ -17,6 +17,11 @@ pub struct Sender {
     pub every: f64,
 }
 
+impl Sender {
+    pub fn exposure(&mut self, _: render::metering::Exposure, _: bool, _: Option<render::Metered>, _: u32) {}
+    pub fn inspected(&mut self, _: Vec<render::inspect::Summary>) {}
+}
+
 pub fn began(_: &str, _: &str) {}
 
 pub fn ended(_: &str, _: &str) {}
