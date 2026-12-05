@@ -2162,7 +2162,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // browser says of it, or half what it held when its device was
     // lost; and what the page draws within that: the most its picture
     // may be and its samples, chosen before anything is made. The
-    // address's own `scale` and `samples` are kept as asked.
+    // address's own `scale` and `samples` are kept as asked, but by a
+    // recovery, which has to hold less than the start that was lost.
     let ratio = platform::pixel_ratio(&window);
     let recovery = recover::recovery();
     let device = recover::device(&window);
@@ -2172,9 +2173,13 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     };
     let bounds = render::scale::bounds((width, height), ratio);
     let plan = render::memory::plan(budget, bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
-    let start = match start.samples_asked {
+    let start = match start.samples_asked && recovery.is_none() {
         true => start,
         false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
+    };
+    let start = match (recovery, start.scale) {
+        (Some(_), Some(scale)) => start::Start { scale: Some(scale.min(plan.most)), ..start },
+        _ => start,
     };
     // Without a budget nothing is held below what the page asks.
     let plan = render::memory::Plan { most: if budget.is_some() { plan.most } else { 1.0 }, ..plan };
