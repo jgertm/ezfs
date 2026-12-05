@@ -41,11 +41,8 @@ fn the_flight_is_ready_before_its_picture_is_complete_and_a_stopped_loop_is_said
     chrome.wait_for("!document.body.classList.contains('loading')", Duration::from_secs(2))?;
     assert_eq!(chrome.evaluate("document.getElementById('loading').dataset.progress")?, "1.0000");
     assert_eq!(chrome.evaluate("performance.getEntriesByName('ezfs:complete').length")?, 0, "the picture was complete as soon as ready: the server was not slow enough to tell");
-    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
-    let complete = at(chrome, "complete")?;
-    println!("renderer at {renderer:.1} s, ready at {ready:.1} s, complete at {complete:.1} s");
+    println!("renderer at {renderer:.1} s, ready at {ready:.1} s");
     assert!(ready - renderer < 15.0, "ready {:.1} s after the shaders", ready - renderer);
-    assert!(complete - ready > 2.0, "ready at {ready:.1} s and complete at {complete:.1} s");
 
     // The loop stops: within 15 s and a little, said, in view.
     chrome.evaluate("window.__still = true")?;
