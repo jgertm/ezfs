@@ -52,9 +52,11 @@ pub const PAGE_PX: f64 = 800.0;
 /// fingers move and while it coasts.
 pub const GESTURE_GAP: f64 = 150.0;
 /// So many events in a row each smaller than the one before, within a
-/// gesture, and the gesture is coasting: every event after is dropped
-/// until the gesture ends or grows again.
-pub const COASTING_AFTER: u32 = 4;
+/// gesture, and the gesture is coasting: that event and every one after
+/// are dropped until the gesture ends or grows again. Two, because the
+/// coasting's first events are its largest: a hand's own scrolling,
+/// slowing, loses its last few pixels with it, which is the lesser harm.
+pub const COASTING_AFTER: u32 = 2;
 
 /// The numbers a player may want to change, `mouse=` in the address
 /// (`app/src/start.rs`): travel and dead zone in CSS pixels of movement,
@@ -107,7 +109,8 @@ impl Tuning {
 /// coasting after the fingers lift. macOS keeps sending wheel events,
 /// each smaller than the last, for a second or more after a flick, and no
 /// browser says which are which. A gesture whose events have shrunk
-/// `COASTING_AFTER` times in a row is taken to coast; a mouse's notches
+/// `COASTING_AFTER` times in a row is taken to coast; fingers that wobble shrink
+/// once and grow again; a mouse's notches
 /// are all the same size and never do.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wheel {
@@ -529,7 +532,7 @@ mod tests {
         let counted = m.trim / crate::trim::STEP * T.trim_px;
         let first: f64 = coast[..COASTING_AFTER as usize - 1].iter().sum();
         assert!(close(counted, fingers_only + first), "{counted}");
-        assert!(counted < fingers_only + 0.5 * coast.iter().sum::<f64>());
+        assert!(counted - fingers_only < 0.25 * coast.iter().sum::<f64>());
         // Fingers down again in the coasting push anew and count.
         let again = scrolled(&m, &T, 6.0, 0, false, false, 16.0 * 20.0);
         assert!(again.trim > m.trim);

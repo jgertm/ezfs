@@ -2598,6 +2598,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     }
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let hud = Hud::new(&window);
+    let natural = natural_scrolling(&window);
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
@@ -2635,7 +2636,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
-        mouse: mouse::Page::new(start.mouse, natural_scrolling(&window)),
+        mouse: mouse::Page::new(start.mouse, natural),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),

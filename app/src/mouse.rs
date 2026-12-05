@@ -204,7 +204,9 @@ mod web {
             let again = Closure::once(move |_: JsValue| {
                 if let Some(promise) = call(&canvas, "requestPointerLock", &[]).and_then(|p| p.dyn_into::<Promise>().ok()) {
                     // Refused again (too soon after Escape): nothing to do.
-                    let _ = promise.catch(&Closure::once_into_js(|_: JsValue| {}).unchecked_into());
+                    let quiet = Closure::<dyn FnMut(JsValue)>::new(|_: JsValue| {});
+                    let _ = promise.catch(&quiet);
+                    quiet.forget();
                 }
             });
             let _ = promise.catch(&again);
