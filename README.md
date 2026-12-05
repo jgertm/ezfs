@@ -2609,7 +2609,8 @@ its picture, samples and tiles, the last eight things it made and frames
 it drew, and the stages still open). Where a new device might draw (a
 loss, an allocation refused) and the page keeps its flight, it lets go
 of the device, waits a second and a half and starts again with half of
-what it held, the flight kept (a reload: `resume`), the loading screen
+what it held, never under 64 MiB (`memory::FLOOR`, about the least start
+the page makes), the flight kept (a reload: `resume`), the loading screen
 saying "starting again". Once a tab: a second failure within ten
 minutes, or an error a new device would make again, ends the page with
 its fatal message, and a reload by hand starts within the halved budget.
@@ -2717,6 +2718,41 @@ them. `//app:inspect_test` runs it on the worker by day and by night at
 a quarter of the scale and prints Chrome's values: the reference that a
 device nobody here holds is read against, the first target that differs
 being where its picture goes wrong.
+
+**A frame a pass at a time**: `?telemetry&bisect` brings the first
+frames in by steps, for a device that loses the GPU or hangs at its
+first frame: the canvas alone, then each pass of the frame added
+(`Renderer::set_pass_limit`), then the whole frame with its readbacks.
+Each step is a stage, `step <k>: + <pass>`, sent before its first frame
+is drawn and ended once the GPU has really finished it, by a readback
+after it, mapped (`Renderer::finished`; an iPhone's
+`onSubmittedWorkDone` answered early); the next half a second later.
+The last step begun and not ended names what the device cannot take.
+The start's tables, a stage each (`table <name>`, drawn in bands of
+rows, a command buffer each: `band_rows` in render/src/gpu.rs), and the
+uploads of the clouds' noise and the waves' tiles are ended the same
+way, and each ends with a texel read back after it, in hex, or why the
+readback failed: a lost device's fails at once. Every pipeline and table
+of the start checks whether the device has been lost by then and stops
+the start there, naming the step; with `bisect` the start first
+presents a cleared canvas and waits half a second after each table and
+upload, so that a loss lands in the step that caused it. The first
+frame's call is said lap by lap (`first call: <lap>`), after `hooks`
+and `frame scheduled`. In the first four frames every pass is a
+command buffer of its own in error scopes of its own.
+`//app:bisect_test`. `fresh` forgets the tab's recovery and the flight
+a reload left; `timestamps=off`, `power=default` and `ratio=<n>` change
+how the device is asked for and the canvas's pixels.
+
+**The watchdog** (web/watchdog.js): with telemetry, a worker that the
+page's thread tells it is alive every half second, from a timer, with
+what it is doing (the innermost stage open, the last frame and when).
+After 5 s with no word it posts a stage `hung` of its own, numbered down
+from the last a session may have, and `hung` ended when the page speaks
+again; and says so in the status line if the page can still show it. A
+page whose thread is blocked (on a hung GPU process, an iPhone's Safari,
+2026-12-05) cannot say so itself. `freeze=<s>` holds the thread once the
+picture is complete, for `//app:watchdog_test`.
 
 **A survey** of where a machine's frame goes: `?telemetry&survey`, once
 the picture is complete, holds the view and steps by itself through the

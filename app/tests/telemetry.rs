@@ -91,7 +91,14 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
         }
     }
     assert_eq!(sessions.len(), 1, "one session");
-    let records = &sessions[0];
+    // The watchdog's own records (web/watchdog.js) are numbered down from
+    // the last a session may have: it says it listens, and nothing more.
+    let (watchdog, records): (Vec<Record>, Vec<Record>) = sessions[0].iter().cloned().partition(|r| r.n >= 8192);
+    assert!(
+        matches!(watchdog.as_slice(), [Record { body: Body::Stage(s), .. }] if s.name == "watchdog"),
+        "the watchdog's records: {watchdog:?}"
+    );
+    let records = &records;
     assert!(matches!(records[0].body, Body::Boot(_)), "the first record is not the boot: {:?}", records[0]);
     let start = records.iter().find_map(|r| if let Body::Start(s) = &r.body { Some(s) } else { None }).expect("a start record");
     let adapter = start.adapter.as_ref().expect("the start names the adapter");

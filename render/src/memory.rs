@@ -273,10 +273,19 @@ pub fn tile_cap(budget: Option<u64>, fixed: u64, others: u64, tile: u64, most: u
 pub const LEAST_TILES: usize = 32;
 
 /// The budget after a failure while holding `held` bytes under
-/// `budget`: half of the less.
+/// `budget`: half of the less, and never under `FLOOR`. A device lost
+/// for something else than memory (an iPhone at its first frame,
+/// holding 34 MiB, 2026-12-05) was otherwise started again within 17,
+/// under what the least start the page makes holds, and then within
+/// 8 after a reload.
 pub fn halved(budget: Option<u64>, held: u64) -> u64 {
-    budget.map_or(held, |b| b.min(held)) / 2
+    (budget.map_or(held, |b| b.min(held)) / 2).max(FLOOR)
 }
+
+/// The least a start again keeps to: about what the least start the page
+/// makes holds, its picture at the least size and one sample, shadow
+/// maps of 512 (59.5 MiB accounted on an iPhone, 2026-12-05).
+pub const FLOOR: u64 = 64 << 20;
 
 #[cfg(test)]
 mod tests {
@@ -305,9 +314,10 @@ mod tests {
 
     #[test]
     fn the_budget_after_a_failure_is_half_the_less() {
-        assert_eq!(halved(None, 600), 300);
-        assert_eq!(halved(Some(400), 600), 200);
-        assert_eq!(halved(Some(400), 100), 50);
+        let m = |n: u64| n << 20;
+        assert_eq!(halved(None, m(600)), m(300));
+        assert_eq!(halved(Some(m(400)), m(600)), m(200));
+        assert_eq!(halved(Some(m(400)), m(100)), FLOOR);
     }
 
     fn phone() -> Device {
