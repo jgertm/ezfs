@@ -6638,18 +6638,6 @@ impl Renderer {
     /// GPU has finished it, with how long it took: a device lost or a
     /// page hung while the tables are made names the table.
     async fn precompute_observed(&self, said: Said<'_>) -> Result<(), String> {
-        // Bisecting the start (`StartOptions::pause`): first the canvas
-        // alone, a clear presented.
-        if let Some(pause) = START.with(|o| o.borrow().pause.clone()) {
-            said("present a clear", true, "");
-            self.present_clear();
-            let read = said_of(&finished(&self.device, &self.queue, None).await);
-            pause().await;
-            said("present a clear", false, &self.lost_or(read));
-            if let Some(lost) = self.failure() {
-                return Err(format!("{}, by presenting a clear", lost.message));
-            }
-        }
         for (name, buffers) in self.precompute_bands() {
             let step = format!("table {name}");
             let bands = buffers.len();
@@ -6693,9 +6681,13 @@ impl Renderer {
         }
     }
 
-    /// The canvas cleared and presented, nothing else: the first step of
-    /// a bisected start.
-    fn present_clear(&self) {
+    /// The canvas cleared and presented, nothing else: a step of a
+    /// bisected start, after the tables and the uploads, so that a loss
+    /// that follows a first present is told from one the tables cause
+    /// (an iPhone lost its device 1.5 to 2.4 s after its first present
+    /// in each of three visits, in whichever table was being made then,
+    /// 2026-12-05).
+    pub fn present_clear(&self) {
         let Output::Surface(surface) = &self.output else { return };
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,

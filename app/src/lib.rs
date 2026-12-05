@@ -2542,6 +2542,16 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let read = render::said_of(&renderer.finished_reading("waves").await);
         settle_step(&renderer, bisecting, "upload wave tiles", read).await?;
     }
+    // Under a bisect, the canvas presented only now, everything made,
+    // and three seconds given for a loss to be said in this step.
+    #[cfg(target_arch = "wasm32")]
+    if bisecting {
+        beacon::began("present a clear", "");
+        renderer.present_clear();
+        let read = render::said_of(&renderer.finished().await);
+        pause(2500).await;
+        settle_step(&renderer, bisecting, "present a clear", read).await?;
+    }
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
