@@ -200,6 +200,7 @@ fn snapshot(chrome: &mut Chrome, name: &str) -> io::Result<()> {
 fn placed_as_laid_out(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let page = chrome.evaluate(
         "({width: innerWidth, height: innerHeight, mode: JSON.parse(document.body.dataset.touch).mode, \
+           safe: (r => [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom])(document.querySelector('#touch-safe').getBoundingClientRect()), \
            controls: [...document.querySelectorAll('#touch .tc:not([hidden])')].map(e => { \
            const r = e.getBoundingClientRect(); return [e.dataset.side, e.dataset.control, r.left, r.top, r.right, r.bottom]; })})",
     )?;
@@ -209,7 +210,9 @@ fn placed_as_laid_out(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         "actions" => Mode::Actions,
         _ => Mode::Flight,
     };
-    let layout = Layout::new(width, height, Insets::default(), mode);
+    let safe = &page["safe"];
+    let insets = Insets { left: safe[0].as_f64().unwrap(), top: safe[1].as_f64().unwrap(), right: safe[2].as_f64().unwrap(), bottom: safe[3].as_f64().unwrap() };
+    let layout = Layout::new(width, height, insets, mode);
     let controls = page["controls"].as_array().unwrap();
     assert_eq!(controls.len(), layout.controls.len(), "{when}: the page's controls: {controls:?}");
     for c in controls {
@@ -689,6 +692,73 @@ fn pictures() -> io::Result<()> {
         let point = at(chrome, Side::Left, "pause")?;
         hands.tap(chrome, 3, point)?;
         chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
+    }
+    Ok(())
+}
+
+/// An iPhone 14 in Safari and from the home screen, in landscape and
+/// upright: each orientation with Safari's toolbar shown and then hidden
+/// (the page only resized, as the toolbar does it), with the safe area
+/// iOS gives the page. The picture is the whole viewport; every control
+/// is inside it and its safe area, where the layout says, and clear of
+/// the instruments and the menu. Pictures of each in the outputs.
+#[test]
+fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
+    let query = format!("still&stepped&airport=KPAO&agl=120&speed=50&{}", page::DAY);
+    let (_server, mut chrome) = open(&query)?;
+    let chrome = &mut chrome;
+    let hands = &mut Hands::new();
+    hands.tap(chrome, 9, (PHONE.0 as f64 / 2.0, 40.0))?;
+    chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
+    // (name, viewport, safe area: left, top, right, bottom)
+    let landscape = [("landscape-safari", (844, 280), (47, 0, 47, 0)), ("landscape-home", (844, 390), (47, 0, 47, 21))];
+    let upright = [("portrait-safari", (390, 699), (0, 47, 0, 0)), ("portrait-home", (390, 844), (0, 47, 0, 34))];
+    for pair in [landscape, upright] {
+        // The first of a pair loads the scene; the second is the toolbar
+        // going, the page resized under the same flight.
+        for (i, (name, size, (l, t, r, b))) in pair.into_iter().enumerate() {
+            emulate(chrome, size)?;
+            chrome.devtools("Emulation.setSafeAreaInsetsOverride", json!({"insets": {"left": l, "top": t, "right": r, "bottom": b}}))?;
+            chrome.wait_for(&format!("innerWidth === {} && innerHeight === {}", size.0, size.1), chrome.patience())?;
+            if i == 0 {
+                chrome.evaluate(&format!("ezfsScene({query:?})"))?;
+                chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+            }
+            settle(chrome)?;
+            let canvas = chrome.evaluate("(r => [r.left, r.top, r.width, r.height])(document.getElementById('view').getBoundingClientRect())")?;
+            let canvas: Vec<f64> = canvas.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            assert_eq!(canvas, vec![0.0, 0.0, size.0 as f64, size.1 as f64], "{name}: the picture is the viewport");
+            let inside = chrome.evaluate(&format!(
+                "[...document.querySelectorAll('#touch .tc:not([hidden]), #touch .tpad:not([data-unplaced])')].every(e => {{ \
+                   const r = e.getBoundingClientRect(); return r.left >= {l} - 0.5 && r.top >= {t} - 0.5 && r.right <= innerWidth - {r} + 0.5 && r.bottom <= innerHeight - {b} + 0.5; }})"
+            ))?;
+            assert_eq!(inside, json!(true), "{name}: every control in the picture's safe area");
+            placed_as_laid_out(chrome, name)?;
+            clear(chrome, &format!("{name} flying"))?;
+            if i == 1 {
+                // The controls have followed the resize; a still page
+                // draws its picture again only once the scene is set again.
+                chrome.evaluate(&format!("ezfsScene({query:?})"))?;
+                chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+                settle(chrome)?;
+            }
+            snapshot(chrome, name)?;
+            let point = at(chrome, Side::Left, "pause")?;
+            hands.tap(chrome, 3, point)?;
+            wait_menu(chrome, "Paused")?;
+            choose(chrome, hands, Side::Right, "Airport / runway")?;
+            wait_menu(chrome, "Airport / runway")?;
+            settle(chrome)?;
+            placed_as_laid_out(chrome, &format!("{name}'s menu"))?;
+            clear(chrome, &format!("{name}'s Airport menu"))?;
+            snapshot(chrome, &format!("{name}-menu"))?;
+            let point = at(chrome, Side::Left, "back")?;
+            hands.tap(chrome, 3, point)?;
+            wait_menu(chrome, "Paused")?;
+            let point = at(chrome, Side::Left, "pause")?;
+            hands.tap(chrome, 3, point)?;
+            chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
+        }
     }
     Ok(())
 }

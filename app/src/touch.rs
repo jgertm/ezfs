@@ -88,23 +88,52 @@ fn bounding(e: &Element) -> JsValue {
         .unwrap_or(JsValue::UNDEFINED)
 }
 
-/// The viewport, CSS pixels, and the safe area's insets, measured from
-/// an element laid out by them (`#touch-safe`).
+/// The picture's box, CSS pixels, and the safe area's insets within it,
+/// measured from an element laid out by them (`#touch-safe`). The
+/// controls are laid out over the picture, so from the canvas's own box,
+/// not the window's: in Safari the two differ while its toolbar shows or
+/// hides, and the page is measured again every frame (`pad`), so that
+/// the controls follow the picture through the toolbar's animation, which
+/// sends no event until it ends.
 fn measure(window: &Window) -> (f64, f64, Insets) {
-    let width = window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let height = window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let picture = element(window, "#view").map(|c| bounding(&c));
+    let (x, y, width, height) = match &picture {
+        Some(r) if number(r, "width") > 0.0 => (number(r, "left"), number(r, "top"), number(r, "width"), number(r, "height")),
+        _ => (
+            0.0,
+            0.0,
+            window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(0.0),
+            window.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(0.0),
+        ),
+    };
     let insets = element(window, "#touch-safe")
         .map(|safe| {
             let r = bounding(&safe);
             Insets {
-                left: number(&r, "left").max(0.0),
-                top: number(&r, "top").max(0.0),
-                right: (width - number(&r, "right")).max(0.0),
-                bottom: (height - number(&r, "bottom")).max(0.0),
+                left: (number(&r, "left") - x).max(0.0),
+                top: (number(&r, "top") - y).max(0.0),
+                right: (x + width - number(&r, "right")).max(0.0),
+                bottom: (y + height - number(&r, "bottom")).max(0.0),
             }
         })
         .unwrap_or_default();
     (width, height, insets)
+}
+
+/// Lays the controls out again where the picture has changed size: a
+/// toolbar shown or hidden, the screen turned.
+fn follow(app: &mut App) {
+    let viewport = measure(&app.window);
+    if viewport == app.touch.viewport {
+        return;
+    }
+    let (w, h, _) = app.touch.viewport;
+    if (viewport.0 > viewport.1) != (w > h) {
+        release(app);
+    }
+    app.touch.viewport = viewport;
+    relayout(&mut app.touch);
+    place(&app.window, &mut app.touch);
 }
 
 /// Lays the controls out again for the viewport and mode the page has.
@@ -357,25 +386,26 @@ pub(crate) fn install(shared: &Shared) {
     }
     // A new viewport places the controls again; a turn of the screen
     // also lets go of the thumbs.
-    for name in ["resize", "orientationchange"] {
-        let weak = Rc::downgrade(shared);
-        listen(&window, name, false, move |event| {
-            let Some(shared) = weak.upgrade() else { return };
-            let Ok(mut app) = shared.try_borrow_mut() else { return };
-            let app = &mut *app;
-            let viewport = measure(&app.window);
-            let (w, h, _) = app.touch.viewport;
-            let turned = (viewport.0 > viewport.1) != (w > h);
-            if event.type_() == "orientationchange" || turned {
-                release(app);
+    // A turn of the screen lets go of the thumbs, whatever the size
+    // does; the size itself is followed every frame.
+    let weak = Rc::downgrade(shared);
+    listen(&window, "orientationchange", false, move |_| {
+        if let Some(shared) = weak.upgrade() {
+            if let Ok(mut app) = shared.try_borrow_mut() {
+                release(&mut app);
             }
-            if app.touch.shown && viewport != app.touch.viewport {
-                app.touch.viewport = viewport;
-                relayout(&mut app.touch);
-                place(&app.window, &mut app.touch);
+        }
+    });
+    let weak = Rc::downgrade(shared);
+    listen(&window, "resize", false, move |_| {
+        if let Some(shared) = weak.upgrade() {
+            if let Ok(mut app) = shared.try_borrow_mut() {
+                if app.touch.shown {
+                    follow(&mut app);
+                }
             }
-        });
-    }
+        }
+    });
     let coarse = get(window.as_ref(), "matchMedia")
         .dyn_into::<js_sys::Function>()
         .ok()
@@ -393,6 +423,7 @@ pub(crate) fn pad(app: &mut App) -> Option<input::Pad> {
     if !app.touch.shown {
         return None;
     }
+    follow(app);
     let mode = mode_of(app);
     if mode != app.touch.mode {
         if mode == Mode::Menu {
@@ -543,15 +574,12 @@ fn draw(app: &mut App) {
     }
 }
 
-/// The column between the sides, CSS pixels from the left, and the
-/// viewport's width: where the menus, the Aircraft Actions list and the
-/// instruments go while the controls are shown (`pause::draw`).
-pub(crate) fn column(app: &App) -> Option<(f64, f64, f64)> {
+/// Where the menus, the Aircraft Actions list and the instruments go
+/// while the controls are shown (`pause::draw`), CSS pixels, with the
+/// viewport's width and whether it is upright (`Layout::panel`).
+pub(crate) fn panel(app: &App) -> Option<(touch::Rect, f64, bool)> {
     let page = &app.touch;
-    page.shown.then(|| {
-        let (left, right) = page.layout.column();
-        (left, right, page.layout.width)
-    })
+    page.shown.then(|| (page.layout.panel(), page.layout.width, page.layout.portrait))
 }
 
 /// What the controls are doing, for tests: `data-touch` on the body,
@@ -572,12 +600,13 @@ fn publish(app: &mut App) {
             Role::Nothing => "nothing",
         })
         .collect();
+    let panel = page.layout.panel();
     let state = serde_json::json!({
         "shown": page.shown,
         "mode": format!("{:?}", page.mode).to_lowercase(),
         "fingers": roles,
         "mm": page.layout.mm,
-        "column": page.layout.column(),
+        "panel": [panel.left, panel.top, panel.right, panel.bottom],
         "fullscreen": crate::fullscreen::active(&app.window),
         "fullscreen_available": crate::fullscreen::available(&app.window),
         "drawn": crate::pause::drawn(app, page.layout.width),
