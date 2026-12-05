@@ -10503,8 +10503,9 @@ mod tests {
     }
 
     /// What a start makes of the shaders, day and night, in the default
-    /// scene: each pipeline's source after `#if`, how many sources are
-    /// distinct, and their bytes. Printed with `--nocapture`.
+    /// scene: each pipeline's source after `#if`, and what `shake` keeps
+    /// of it, how many sources are distinct, and their bytes. Printed
+    /// with `--nocapture`.
     #[test]
     fn what_a_start_compiles() {
         let shaders = shaders();
@@ -10531,6 +10532,9 @@ mod tests {
             }
             let distinct_bytes: usize = distinct.keys().map(String::len).sum();
             println!("day {day}: {made} pipelines of {}, {} distinct sources; {total_whole} bytes before shaking, {total} after, {distinct_bytes} distinct", DRAWS.len(), distinct.len());
+            // What `shake` leaves of them: a quarter (6.5 MB to 1.5 MB on
+            // 2026-12-05). More would be what no entry point calls.
+            assert!(total * 3 < total_whole, "{total} of {total_whole} bytes kept");
             for names in distinct.values().filter(|n| n.len() > 1) {
                 println!("  one source: {names:?}");
             }
