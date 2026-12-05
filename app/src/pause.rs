@@ -658,7 +658,7 @@ fn rows(app: &App) -> Vec<Row> {
                     row("Set up gamepad", Action::Setup),
                     row(if app.audio.on() { "Sound: on" } else { "Sound: off" }, Action::Sound),
                 ];
-                let bindings = input::help(app.pads.pad.is_some());
+                let bindings = input::help(crate::gamepad_flies(app));
                 let pages = bindings.chunks(5).collect::<Vec<_>>();
                 let page = p.help_page % pages.len();
                 r.push(row(format!("Bindings {}/{}  /  Next page", page + 1, pages.len()),
@@ -1834,6 +1834,10 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
             };
             let (x, y) = (get("clientX"), get("clientY"));
             let app = &mut *shared.borrow_mut();
+            // While the mouse flies its buttons are its own (`mouse`).
+            if app.mouse.state.captured {
+                return;
+            }
             let cw = app
                 .window
                 .inner_width()
@@ -1849,6 +1853,12 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
             let (w, h) = app.renderer.size();
             if pointer(app, x * w as f32 / cw, y * h as f32 / ch) {
                 event.prevent_default();
+            } else if js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("mouse")
+                && get("button") == 0.0
+                && event.target().is_some_and(|t| JsValue::from(t) == JsValue::from(app.canvas.clone()))
+            {
+                // A click on the picture: the mouse flies.
+                crate::mouse::request(app);
             }
         }
     });

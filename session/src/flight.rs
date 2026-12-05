@@ -251,6 +251,10 @@ pub fn apply(
             next.look.turn(next.camera, yaw, pitch);
             next
         }
+        Command::MoveTrim(by) => Flight {
+            controls: Controls { trim: (flight.controls.trim + by).clamp(-input::TRIM_RANGE, input::TRIM_RANGE), ..flight.controls },
+            ..*flight
+        },
         Command::SetThrottle(throttle) => Flight {
             controls: Controls { throttle: throttle.clamp(0.0, 1.0), ..flight.controls },
             ..*flight

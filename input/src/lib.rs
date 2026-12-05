@@ -8,6 +8,7 @@
 pub mod bindings;
 pub mod gamepad;
 pub mod layout;
+pub mod mouse;
 pub mod setup;
 pub mod throttle;
 pub mod touch;
@@ -57,6 +58,15 @@ impl<'a> Inputs<'a> {
             pad_before: tracking.before.as_ref(),
         }
     }
+}
+
+/// The stick or pedal axis a key moves, if it moves one: a key that
+/// goes down takes its axis from the mouse (`mouse::key_takes`).
+pub fn key_axis(code: &str) -> Option<Action> {
+    BINDINGS.iter().find_map(|binding| {
+        let bound = binding.keys.positive.iter().chain(binding.keys.negative).any(|k| *k == code);
+        (bound && matches!(binding.action, Action::Pitch | Action::Roll | Action::Yaw)).then_some(binding.action)
+    })
 }
 
 /// The command a key gives when it goes down, if any: by its code (the

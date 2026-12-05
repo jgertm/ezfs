@@ -60,6 +60,9 @@ pub enum Command {
     /// Turns the view by an angle, radians, yaw right and pitch up: a
     /// drag on the sky (`touch.rs`). No key or button.
     Look { yaw: f64, pitch: f64 },
+    /// Moves the pitch trim by a share of its travel, nose up positive:
+    /// a wheel (`mouse.rs`). No key or button.
+    MoveTrim(f64),
 }
 
 /// The pop-up menus over the picture.
@@ -388,14 +391,25 @@ pub const BINDINGS: &[Binding] = &[
 /// The help panel's rows, a cell at a time: keys, what they do, and
 /// between the two the gamepad's control when a pad is connected.
 pub fn help(with_pad: bool) -> Vec<Vec<&'static str>> {
-    BINDINGS
-        .iter()
-        .map(|b| {
-            let pad = with_pad.then_some(b.pad_label);
-            [Some(b.keys_label), pad, Some(b.what)].into_iter().flatten().collect()
-        })
+    let bindings = BINDINGS.iter().map(|b| (b.keys_label, b.pad_label, b.what));
+    let mouse = MOUSE.iter().map(|&(mouse, what)| (mouse, "", what));
+    bindings
+        .chain(mouse)
+        .map(|(keys, pad, what)| [Some(keys), with_pad.then_some(pad), Some(what)].into_iter().flatten().collect())
         .collect()
 }
+
+/// The mouse's bindings, for the help (`mouse.rs`): it has no gamepad
+/// column.
+pub const MOUSE: &[(&str, &str)] = &[
+    ("click the picture", "fly by mouse"),
+    ("mouse", "pitch, roll"),
+    ("click", "centre the stick"),
+    ("wheel", "trim (toward you: nose up)"),
+    ("Shift / right button + mouse", "look"),
+    ("Shift + wheel", "throttle"),
+    ("Esc", "let go of the mouse"),
+];
 
 #[cfg(test)]
 mod tests {
@@ -406,7 +420,7 @@ mod tests {
         let without = help(false);
         let with = help(true);
         assert!(BINDINGS.iter().all(|b| !b.pad_label.is_empty()), "every action needs a Deck button or menu route");
-        assert_eq!(without.len(), BINDINGS.len());
+        assert_eq!(without.len(), BINDINGS.len() + MOUSE.len());
         assert!(without.iter().all(|row| row.len() == 2));
         assert!(with.iter().all(|row| row.len() == 3));
         assert!(with.contains(&vec!["R F", "R1 L1 (tap/hold; double tap full/idle)", "throttle up, down"]));

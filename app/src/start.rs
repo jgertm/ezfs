@@ -74,6 +74,7 @@
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
+//! | `mouse` | the mouse yoke's tuning (`input::mouse::Tuning`), `travel,deadzone,wheel`: CSS pixels of movement from centre to the stop and still centre, and of wheel to one step of trim, negative to turn the wheel round; any may be left empty, as `600` or `,,-40` | `400,8,40` |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
@@ -170,6 +171,8 @@ pub struct Start {
     pub survey_part: (usize, usize),
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
+    /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
+    pub mouse: input::mouse::Tuning,
     /// Send the server telemetry (`beacon`).
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
@@ -240,6 +243,7 @@ impl Default for Start {
             survey: None,
             survey_part: (1, 1),
             pad: false,
+            mouse: input::mouse::Tuning::default(),
             telemetry: false,
             break_shader: None,
             samples_asked: false,
@@ -571,6 +575,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
+            "mouse" => {
+                start.mouse = input::mouse::Tuning::parse(value)
+                    .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
+            }
             "volume" => {
                 start.volume = value
                     .parse::<f64>()

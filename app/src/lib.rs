@@ -55,6 +55,7 @@ mod roads;
 mod measure;
 mod credits;
 mod menus;
+mod mouse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native;
 mod platform;
@@ -173,6 +174,8 @@ struct App {
     /// the native program.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     touch: touch::Page,
+    /// The mouse or trackpad as a yoke, which makes a gamepad of its own.
+    mouse: mouse::Page,
     /// The gamepad that flies, this frame and the one before.
     pads: input::Tracking,
     /// Every gamepad as the browser reported it this frame.
@@ -752,7 +755,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // Meanwhile no pad flies: its sticks are being stirred for the setup.
     // The touch controls are one more pad (`touch`).
     let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
-    let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).collect();
+    let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
     let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
     app.pads = pads;
     let pause_input = pause::pads(app);
@@ -760,7 +763,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
     app.hud.set("pad", &input::gamepad::describe(&app.pads));
-    app.hud.set_html("help-rows", &hud::help_table(&input::help(app.pads.pad.is_some())));
+    app.hud.set_html("help-rows", &hud::help_table(&input::help(gamepad_flies(app))));
     let setup = match &app.setup {
         Some(setup) => input::setup::panel(setup, app.saved.contains_key(&setup.id)),
         None => app.setup_note.to_string(),
@@ -1185,6 +1188,7 @@ fn frame(app: &mut App, now: f64) -> bool {
 
     app.flight = flight;
     touch::after(app, telemetry.on_ground);
+    mouse::after(app);
     // The control positions, for tests that drive the page: the
     // instruments show only some of them.
     if app.controls_shown != Some(flight.controls) {
@@ -1987,6 +1991,11 @@ fn watch_keyboard(app: &Shared) {
             }
             let (code, key) = (event.code(), event.key());
             let app = &mut *app.borrow_mut();
+            // The first Escape lets go of the mouse, and pauses nothing.
+            if mouse::key(app, &code, event.time_stamp()).is_some() {
+                event.prevent_default();
+                return;
+            }
             if pause::key(app, &code, &key, event.repeat()) {
                 event.prevent_default();
                 return;
@@ -2136,6 +2145,25 @@ fn place_again(app: &mut App) {
     app.flight = flight;
     app.placing = None;
     resume::save(app);
+}
+
+/// Whether a gamepad flies, real or the touch controls': the help then
+/// has a column for its buttons. The mouse's pad has none.
+fn gamepad_flies(app: &App) -> bool {
+    app.pads.pad.as_ref().is_some_and(|pad| pad.id != input::mouse::ID)
+}
+
+/// Whether the system scrolls the content with the fingers, as macOS
+/// does unless told not to: toward the player on a trackpad or a wheel is
+/// then up the page (`input::mouse::wheel`). A browser cannot ask.
+#[cfg(target_arch = "wasm32")]
+fn natural_scrolling(window: &Window) -> bool {
+    window.navigator().user_agent().is_ok_and(|agent| agent.contains("Macintosh"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn natural_scrolling(_: &Window) -> bool {
+    cfg!(target_os = "macos")
 }
 
 /// Carries out a command from a key or a gamepad button.
@@ -2607,6 +2635,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
+        mouse: mouse::Page::new(start.mouse, natural_scrolling(&window)),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
@@ -2727,6 +2756,7 @@ fn hooks(app: &Shared) {
     watch_keyboard(&app);
     // Before the menus' own: a touch on a control is the controls'.
     touch::install(&app);
+    mouse::install(&app);
     fullscreen::install(&app);
     pause::watch_pointer(&app);
     if app.borrow().keeps_flight {
