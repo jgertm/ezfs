@@ -40,13 +40,16 @@ const CODE: &str = "app/app/";
 /// its scenes.
 const LEFT_OUT: [&str; 3] = [CODE, "web/bench.html", "gallery/"];
 /// Files the page asks for only by their digest, which are objects of
-/// the data bucket and not static assets: the landmarks' meshes and the
-/// airports' pavement (`app/src/landmarks.rs`), 19,000 files, which as
-/// assets would pass the Free plan's 20,000.
-const BY_DIGEST_ONLY: [&str; 2] = ["lmk", "pav"];
+/// the data bucket and not static assets: the landmarks' meshes, the
+/// airports' pavement and far fields (`app/src/landmarks.rs`), 19,000
+/// files, which as assets would pass the Free plan's 20,000.
+const BY_DIGEST_ONLY: [&str; 3] = ["lmk", "pav", "far"];
+/// And the pages of the list of landmarks (landmark/src/index.rs, "The
+/// pages"), which its root names by digest.
+const PAGES_BY_DIGEST: &str = "assets/landmarks/landmarks_pages/";
 
 fn by_digest_only(path: &str) -> bool {
-    Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| BY_DIGEST_ONLY.contains(&e))
+    path.starts_with(PAGES_BY_DIGEST) || Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| BY_DIGEST_ONLY.contains(&e))
 }
 
 /// The indexes of tiles in the terrain's format (`terrain::Index`):

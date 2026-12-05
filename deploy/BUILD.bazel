@@ -189,6 +189,25 @@ browser_test(
 # What one player pulls, first load and ten minutes of flight, on a
 # desktop's screen and a phone's: the numbers deploy/README.md's design
 # is chosen by. A measurement, on the GPU worker.
+# What a new player waits for, at the start airport, on a throttled
+# connection, to the first complete picture: deploy/README.md's "The
+# first load". A measurement, on the GPU worker.
+browser_test(
+    name = "first_load_test",
+    size = "large",
+    srcs = ["tests/first_load.rs"],
+    crate_root = "tests/first_load.rs",
+    data = ["//server:opt"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:opt)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 browser_test(
     name = "fetches_test",
     size = "large",

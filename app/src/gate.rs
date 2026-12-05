@@ -61,7 +61,7 @@ impl Kind {
     /// terrain.
     pub fn of(path: &str) -> Kind {
         let path = path.split('?').next().unwrap_or(path);
-        let indexes = ["terrain/terrain.json", "land/land.json", "roads/roads.json", "landmarks/landmarks.json", "buildings/buildings.json", "bridges/bridges.json"];
+        let indexes = ["terrain/terrain.json", "land/land.json", "roads/roads.json", "landmarks/index.json", "buildings/buildings.json", "bridges/bridges.json"];
         if indexes.iter().any(|index| path == format!("assets/{index}")) {
             Kind::Start
         } else if path.ends_with(".lights.json") {

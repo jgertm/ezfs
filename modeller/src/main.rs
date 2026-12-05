@@ -342,6 +342,15 @@ enum Command {
         /// Where that directory is served, from the site's root.
         #[arg(long)]
         light_cells_path: String,
+        /// Where to write the root of the list as the page reads it, in
+        /// pages (`landmark::index`, "The pages").
+        #[arg(long)]
+        root: PathBuf,
+        /// The directory to write its pages into, and where it is served.
+        #[arg(long)]
+        pages: PathBuf,
+        #[arg(long)]
+        pages_path: String,
         #[arg(required = true)]
         entries: Vec<PathBuf>,
     },
@@ -785,7 +794,7 @@ fn run(command: Command) -> Result<(), String> {
             write(&report, &made)
         }
         #[cfg(tool_index)]
-        Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path } => {
+        Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path, root, pages, pages_path } => {
             let raw: Vec<serde_json::Value> = entries.iter().map(|path|
                 serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))
             ).collect::<Result<_, String>>()?;
@@ -825,6 +834,16 @@ fn run(command: Command) -> Result<(), String> {
                     index.shadow_max_texel.insert(entry.levels[0].path.clone(), texel);
                 }
             }
+            // The same list in pages, as the page reads it.
+            let (paged_root, paged) = index.paged(&pages_path);
+            for (name, json) in &paged {
+                let at = pages.join(name.strip_prefix(&format!("{pages_path}/")).ok_or_else(|| format!("{name}: not under {pages_path}"))?);
+                fs::create_dir_all(at.parent().expect("a page's directory")).map_err(|e| format!("{}: {e}", at.display()))?;
+                fs::write(&at, json).map_err(|e| format!("{}: {e}", at.display()))?;
+            }
+            fs::create_dir_all(&pages).map_err(|e| format!("{}: {e}", pages.display()))?;
+            fs::write(&root, serde_json::to_string(&paged_root).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", root.display()))?;
+            eprintln!("modeller index: {} landmarks; a root of {} cells and {} pages", index.landmarks.len(), paged_root.cells.len(), paged.len());
             write(&out, &index)
         }
     }

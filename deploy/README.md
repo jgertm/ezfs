@@ -148,6 +148,71 @@ its code asked for by its own build is refused with 409 by the Worker,
 as `//server` refuses it. A roll back makes the previous Worker version
 live again; its objects are still there.
 
+## Compression and caching
+
+Read from the live site on 2026-12-05 (build `34b32fe3994b31d3`), two
+GETs of each with `Accept-Encoding: br, gzip, zstd` and one with
+`identity` for the size as stored, a few files of each kind. Every
+answer came over HTTP/2 (curl's; `alt-svc` offers HTTP/3, which
+answers too), with an ETag (weak where Cloudflare compressed).
+
+| Kind | Served from | `content-type` | Encoding | Wire / stored | `cache-control` | `cf-cache-status`, 1st/2nd | Ranges |
+|---|---|---|---|---|---|---|---|
+| HTML, JS | asset | right | zstd | 4.8 of 12.3 kB; app.js 17.5 of 101 kB | `no-cache` | HIT/HIT | 200, whole |
+| wasm, the app | asset | `application/wasm` | zstd (Brotli to a browser without zstd: 1.67 MB) | 1.61 of 6.28 MB | `no-cache` | HIT/HIT | 200, whole |
+| WGSL, manifest, SVG, credits | asset | right | zstd | 30 to 45 % | `no-cache` | HIT/HIT | 200, whole |
+| `landmarks.json` | asset | JSON | zstd | 3.73 of 20.58 MB | `no-cache` | **MISS/MISS**: never cached at the edge | 200, whole |
+| `noise.bin`, `tiles.bin`, `stars.bin` | asset | **`text/plain`** | zstd | 92, 83, 93 % | `no-cache` | HIT/HIT | 200, whole |
+| geoid | asset | octet-stream | none | 3.90 MB as stored | `no-cache` | HIT/HIT | 200, whole |
+| glb, webp, woff, PNG | asset | right | none | as stored | `no-cache` | HIT/HIT | 200, whole |
+| `.ter`, `.page`, `.lmk`, `.brg`, `.road` | R2 | octet-stream | none | as stored | `immutable`, a year | MISS/HIT | 206 |
+| `.pav`, `.far`, `.bld`, `.land` | R2 | **`text/plain; charset=utf-8`** | zstd | 94 to 100 % | `immutable`, a year | MISS/HIT | 206 |
+| `.lights.json` | R2 | JSON | zstd | 15 to 19 % | `immutable`, a year | MISS/HIT | 206 |
+
+The tile formats are compressed inside already: zstd at level 19 takes
+nothing off a `.ter`, `.road`, `.land` or `.bld`, 1 to 3 % off a
+`.page` or `.lmk`, up to 5 % off a `.brg` and 6 % off a `.pav` or
+`.far`. Storing them compressed in R2 with a `Content-Encoding` would
+save at most 6 % of a few kinds, for a decode the browser does anyway;
+not worth it. What was wrong, and is fixed in the release
+(`site::content_type`, which types the assets and the objects alike):
+
+- The airports' pavements and far fields, the buildings, the land's
+  colour and the `.bin` files went as `text/plain; charset=utf-8`, and
+  Cloudflare compressed them again for 0 to 6 %. They are
+  `application/octet-stream` now, and go as they are.
+- The clouds' noise and the waves' tiles, 18.4 MB stored and 16.1 MB
+  as Cloudflare sent them, are packed in the build (`packed`: a Lorenzo
+  predictor and deflate, lossless): 4.89 and 2.15 MB, 7.0 MB in all.
+  The page unpacks them to the same bytes (on a desktop, 0.1 s).
+- `landmarks.json`, 20.6 MB, near the 25 MiB a static asset may be,
+  and not cached at the edge, is not served: the page reads the list in
+  pages (README, "Landmarks"), a root of 50 kB and a page of 1 to 830 kB
+  for each tile of level 10 that has landmarks, fetched as they come in
+  sight, by digest, from R2, `immutable`.
+
+**For a decision**, with numbers:
+
+- **wasm-opt**: the release's wasm is built without it
+  (`wasm_opt: null`). `wasm-opt -O2` (Binaryen 129) takes it from
+  6.28 to 4.65 MB as stored, which the browser compiles 26 % less of,
+  but from 1.60 to 1.57 MB on the wire under Cloudflare's zstd: 2 %. It
+  takes 15 s of the release build (`-Oz` 88 s, 4.51 MB, the same on
+  the wire). Worth it for a phone's compile time, which nothing here
+  measures yet; not for bytes.
+- **Brotli at its best for the wasm**: static assets are compressed by
+  Cloudflare as they are sent, at its own level; it does not serve a
+  file compressed beforehand. Brotli at level 11 makes the wasm 1.21 MB,
+  0.4 MB less than Cloudflare's zstd. The wasm would have to go to R2,
+  stored compressed with `Content-Encoding: br` (Cloudflare passes an
+  object's encoding through), and be asked for by digest; the page's
+  code stays on its own origin now so that nothing about loading it
+  changes. Not done.
+- **Cloudflare settings**: none needs changing for what the page
+  fetches now. The cache rule of step 7 below is what makes the R2
+  objects cache (MISS then HIT, above). Smart Tiered Cache (step 7) is
+  still the one to turn on, for fewer R2 reads on a miss.
+
 ## What `//server` did, and who does it now
 
 | `//server` | Public site |

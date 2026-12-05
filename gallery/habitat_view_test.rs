@@ -13,7 +13,8 @@ fn hillside_marsh_and_urban_hedges() {
             const fetchAsset = window.fetch.bind(window);
             window.fetch = async (resource, ...args) => {
                 const response = await fetchAsset(resource, ...args);
-                if (resource === '/assets/landmarks/landmarks.json' && response.ok) {
+                // The list's pages (landmark/src/index.rs, "The pages").
+                if (String(resource).startsWith('/assets/landmarks/landmarks_pages/') && response.ok) {
                     const index = await response.json();
                     for (const entry of index.landmarks) {
                         if (entry.levels[0]?.path.startsWith('assets/landmarks/ground_vegetation/')) {

@@ -761,19 +761,31 @@ def _landmark_index_impl(ctx):
     cells = ctx.actions.declare_directory(ctx.label.name + "_lights")
     args.add("--light-cells", cells.path)
     args.add("--light-cells-path", cells.short_path)
+    # The same list in pages, which is what the page reads: the root
+    # and a directory of pages (landmark/src/index.rs, "The pages").
+    root = ctx.actions.declare_file("index.json")
+    pages = ctx.actions.declare_directory(ctx.label.name + "_pages")
+    args.add("--root", root)
+    args.add("--pages", pages.path)
+    args.add("--pages-path", pages.short_path)
     args.add_all([landmark.entry for landmark in landmarks])
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
         inputs = [landmark.entry for landmark in landmarks] + ctx.files.lights,
-        outputs = [out, cells],
+        outputs = [out, cells, root, pages],
         mnemonic = "LandmarkIndex",
         progress_message = "Listing the landmarks of %{label}",
     )
     meshes = [mesh for landmark in landmarks for mesh in landmark.meshes]
     return [
-        DefaultInfo(files = depset([out, cells] + meshes)),
-        OutputGroupInfo(ownership = depset([landmark.ownership for landmark in landmarks])),
+        # The whole list, which the tests read, and everything else.
+        DefaultInfo(files = depset([out, cells, root, pages] + meshes)),
+        OutputGroupInfo(
+            ownership = depset([landmark.ownership for landmark in landmarks]),
+            # What the site serves: the paged list, not the whole.
+            site = depset([cells, root, pages] + meshes),
+        ),
     ]
 
 landmark_index = rule(

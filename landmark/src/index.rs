@@ -63,6 +63,33 @@
 //! Format 1 had no `cells`, served a region's lights as one set, and
 //! gave no set a sphere.
 //!
+//! # The pages
+//!
+//! The list is built whole, and the tests read it whole; the page reads
+//! it in pages (`Index::paged`), so that what it fetches to start is the
+//! part of the tree near it and not a list that grows with the world
+//! (it was 20.6 MB, 4.3 MB on the wire, for the Bay Area alone):
+//!
+//! - **The root**, `index.json`, `PAGED`: the tree down to the first
+//!   cell on each way down whose tile is of `PAGE_LEVEL` or finer, and
+//!   every set of lights, the landmarks' own among them, each naming its
+//!   landmark by its finest level's path (`Lights::landmark`), so that
+//!   lights far off are fetched by their spheres as before. Such a cell
+//!   has no `cells` or `landmarks` of its own here, and a `page`: where
+//!   the rest of it is served, its size and its digest. A cell above
+//!   that level with landmarks of its own has them in a page too.
+//! - **A page**, `pages/<level>/<x>/<y>.json` (`Page`): the landmarks
+//!   under its cell and the cells under it, numbered within the page,
+//!   the first being the cell itself; and the shadows' settings of its
+//!   landmarks. A landmark's lights are the root's, not repeated here.
+//!
+//! The page walks the root's tree; a cell whose page has not come is
+//! content of one level the traversal asks for (`Tree`), so a page is
+//! fetched when its cell's sphere is in sight and thick enough to see,
+//! and the picture is not complete until it has come; then it is put
+//! under its cell (`Index::merge`), the landmarks and cells numbered on
+//! from those already there.
+//!
 //! # Which level is drawn
 //!
 //! A level made to a tolerance of t metres is good while t comes to no
@@ -84,6 +111,14 @@ use sha2::{Digest, Sha256};
 use terrain::TileId;
 
 pub const FORMAT: u32 = 2;
+
+/// The root of the paged list, and its pages: see "The pages".
+pub const PAGED: u32 = 3;
+
+/// The level of the tiles the list is paged at: 0.35 by 0.18 degrees,
+/// about 20 km by 20 km at 37 degrees. At 9, the Bay Area's largest page
+/// was 1.8 MB; at 11, its 388 pages had a median of 7 kB.
+pub const PAGE_LEVEL: u32 = 10;
 
 /// A level is drawn while its tolerance is no more than `FLAT_ENOUGH`
 /// pixels, as the terrain's triangles are thinned; a part whose thickness
@@ -174,6 +209,10 @@ pub struct Lights {
     /// the set by (`RELIEF`).
     pub centre: [f64; 3],
     pub radius: f64,
+    /// In the paged list's root, the landmark whose lights these are, by
+    /// the path of its finest level: none for a region's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub landmark: Option<String>,
 }
 
 /// How far a light that stands on the ground may be from the ellipsoid
@@ -190,7 +229,7 @@ impl Lights {
     /// The entry of a set of lights, written as `json`, served at `path`.
     pub fn of(set: &lights::Set, json: &str, path: String) -> Lights {
         let (centre, radius) = bounds(&set.lights);
-        Lights { path, bytes: json.len() as u64, digest: digest(json.as_bytes()), count: set.lights.len() as u64, centre: centre.to_array(), radius }
+        Lights { path, bytes: json.len() as u64, digest: digest(json.as_bytes()), count: set.lights.len() as u64, centre: centre.to_array(), radius, landmark: None }
     }
 }
 
@@ -289,6 +328,121 @@ impl Index {
             }
         }
         Ok(index)
+    }
+}
+
+impl Index {
+    /// The root of the paged list: see "The pages".
+    pub fn from_root_json(json: &str) -> Result<Index, String> {
+        let index: Index = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if index.format != PAGED {
+            return Err(format!("landmark index root format {}, not {PAGED}", index.format));
+        }
+        if !index.landmarks.is_empty() || index.cells.iter().any(|c| !c.landmarks.is_empty()) {
+            return Err("a landmark index root with landmarks of its own".into());
+        }
+        Ok(index)
+    }
+
+    /// This list as the root of a paged list and its pages, each page its
+    /// path under `dir` and its JSON: see "The pages".
+    pub fn paged(&self, dir: &str) -> (Index, Vec<(String, String)>) {
+        let mut root = Index { format: PAGED, landmarks: Vec::new(), cells: Vec::new(), lights: self.lights.clone(), shadow_levels: Default::default(), shadow_max_texel: Default::default() };
+        root.lights.extend(self.landmarks.iter().filter_map(|e| {
+            let mut lights = e.lights.clone()?;
+            lights.landmark = Some(e.levels.first()?.path.clone());
+            Some(lights)
+        }));
+        let mut pages = Vec::new();
+        if !self.cells.is_empty() {
+            self.page_walk(0, &mut root, &mut pages, dir);
+        }
+        (root, pages)
+    }
+
+    /// Copies cell `n` into `root`, its number there returned, and what is
+    /// under it into pages where it is time to.
+    fn page_walk(&self, n: usize, root: &mut Index, pages: &mut Vec<(String, String)>, dir: &str) -> u32 {
+        let cell = &self.cells[n];
+        let at = root.cells.len();
+        root.cells.push(Cell { cells: Vec::new(), landmarks: Vec::new(), page: None, page_failed: false, ..cell.clone() });
+        let deep = cell.tile.is_some_and(|t| t[0] >= PAGE_LEVEL);
+        if deep || !cell.landmarks.is_empty() {
+            // The page: this cell's landmarks, and, if it is deep enough,
+            // everything under it.
+            let mut page = Page { format: PAGED, landmarks: Vec::new(), cells: Vec::new(), shadow_levels: Default::default(), shadow_max_texel: Default::default() };
+            self.page_copy(n, deep, &mut page);
+            let name = match cell.tile {
+                Some([level, x, y]) => format!("{dir}/{level}/{x}/{y}.json"),
+                None => format!("{dir}/root.json"),
+            };
+            let json = serde_json::to_string(&page).expect("a page serialises");
+            root.cells[at].page = Some(PageRef { path: name.clone(), bytes: json.len() as u64, digest: digest(json.as_bytes()) });
+            pages.push((name, json));
+        }
+        if !deep {
+            let children: Vec<u32> = cell.cells.iter().map(|&c| self.page_walk(c as usize, root, pages, dir)).collect();
+            root.cells[at].cells = children;
+        }
+        at as u32
+    }
+
+    /// Copies cell `n` into `page`, with its landmarks and, if `deep`, the
+    /// cells under it: its number in the page returned.
+    fn page_copy(&self, n: usize, deep: bool, page: &mut Page) -> u32 {
+        let cell = &self.cells[n];
+        let at = page.cells.len();
+        page.cells.push(Cell { cells: Vec::new(), landmarks: Vec::new(), page: None, page_failed: false, ..cell.clone() });
+        let landmarks: Vec<u32> = cell
+            .landmarks
+            .iter()
+            .map(|&l| {
+                let mut entry = self.landmarks[l as usize].clone();
+                let finest = entry.levels.first().map(|l| l.path.clone()).unwrap_or_default();
+                if let Some(&level) = self.shadow_levels.get(&finest) {
+                    page.shadow_levels.insert(finest.clone(), level);
+                }
+                if let Some(&texel) = self.shadow_max_texel.get(&finest) {
+                    page.shadow_max_texel.insert(finest, texel);
+                }
+                // The root lists its lights.
+                entry.lights = None;
+                page.landmarks.push(entry);
+                (page.landmarks.len() - 1) as u32
+            })
+            .collect();
+        let cells: Vec<u32> = if deep { cell.cells.iter().map(|&c| self.page_copy(c as usize, true, page)).collect() } else { Vec::new() };
+        page.cells[at].landmarks = landmarks;
+        page.cells[at].cells = cells;
+        at as u32
+    }
+
+    /// Puts a page that has come under cell `n`, with the landmarks `keep`
+    /// keeps: they and its cells are numbered on from those here.
+    pub fn merge(&mut self, n: usize, page: Page, keep: impl Fn(&Entry) -> bool) {
+        let (cells_before, mut landmarks) = (self.cells.len() as u32, Vec::with_capacity(page.landmarks.len()));
+        let mut number = vec![None; page.landmarks.len()];
+        for (i, entry) in page.landmarks.into_iter().enumerate() {
+            if keep(&entry) {
+                number[i] = Some((self.landmarks.len() + landmarks.len()) as u32);
+                landmarks.push(entry);
+            }
+        }
+        self.landmarks.extend(landmarks);
+        let renumber = |cell: &Cell| -> (Vec<u32>, Vec<u32>) {
+            (cell.cells.iter().map(|&c| cells_before + c - 1).collect(), cell.landmarks.iter().filter_map(|&l| number[l as usize]).collect())
+        };
+        let (cells, landmarks) = renumber(&page.cells[0]);
+        for cell in &page.cells[1..] {
+            let (cells, landmarks) = renumber(cell);
+            self.cells.push(Cell { cells, landmarks, page: None, page_failed: false, ..cell.clone() });
+        }
+        let cell = &mut self.cells[n];
+        cell.cells.extend(cells);
+        cell.landmarks.extend(landmarks);
+        cell.page = None;
+        self.shadow_levels.extend(page.shadow_levels);
+        self.shadow_max_texel.extend(page.shadow_max_texel);
     }
 }
 
@@ -391,6 +545,51 @@ pub struct Cell {
     /// The landmarks filed in it, by number.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub landmarks: Vec<u32>,
+    /// In the paged list's root, where the rest of it is: until it has
+    /// come and been put under it (`Index::merge`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<PageRef>,
+    /// The page could not be had: not asked for again, nor waited for.
+    #[serde(skip)]
+    pub page_failed: bool,
+}
+
+/// Where a page of the list is served, its size and its digest.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PageRef {
+    pub path: String,
+    pub bytes: u64,
+    pub digest: String,
+}
+
+/// A page of the list: see "The pages".
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Page {
+    pub format: u32,
+    pub landmarks: Vec<Entry>,
+    /// The page's cell first: what is under it, numbered in this page.
+    pub cells: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shadow_levels: std::collections::BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub shadow_max_texel: std::collections::BTreeMap<String, f64>,
+}
+
+impl Page {
+    pub fn from_json(json: &str) -> Result<Page, String> {
+        let page: Page = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if page.format != PAGED {
+            return Err(format!("landmark page format {}, not {PAGED}", page.format));
+        }
+        if page.cells.is_empty() {
+            return Err("a landmark page without its cell".into());
+        }
+        let (cells, landmarks) = (page.cells.len() as u32, page.landmarks.len() as u32);
+        if page.cells.iter().any(|c| c.cells.iter().any(|&n| n == 0 || n >= cells) || c.landmarks.iter().any(|&n| n >= landmarks)) {
+            return Err("a landmark page numbers a cell or a landmark it does not have".into());
+        }
+        Ok(page)
+    }
 }
 
 /// The cells of a list of landmarks, the root first.
@@ -455,7 +654,7 @@ pub fn cells_of(filed: &[Filed]) -> Vec<Cell> {
     // thickness from what is in it.
     fn flatten(built: &Built, landmarks: &[Filed], out: &mut Vec<Cell>) -> u32 {
         let at = out.len();
-        out.push(Cell { tile: None, centre: [0.0; 3], radius: 0.0, thickness: 0.0, cells: Vec::new(), landmarks: built.landmarks.clone() });
+        out.push(Cell { tile: None, centre: [0.0; 3], radius: 0.0, thickness: 0.0, cells: Vec::new(), landmarks: built.landmarks.clone(), page: None, page_failed: false });
         let cells: Vec<u32> = built.cells.iter().map(|c| flatten(c, landmarks, out)).collect();
         let members: Vec<(DVec3, f64, f64)> = built
             .landmarks
@@ -477,6 +676,8 @@ pub fn cells_of(filed: &[Filed]) -> Vec<Cell> {
             thickness: members.iter().map(|m| m.2).fold(0.0, f64::max),
             cells,
             landmarks: built.landmarks.clone(),
+            page: None,
+            page_failed: false,
         };
         at as u32
     }
@@ -522,7 +723,9 @@ impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
                     error: f64::INFINITY,
                     thickness: cell.thickness,
                     refine: scene::Refine::Add,
-                    levels: 0,
+                    // A page still to come is the cell's one level of
+                    // content: asked for, and waited for, as a mesh is.
+                    levels: cell.page.is_some() as usize,
                 }
             }
             Item::Landmark(n) => {
@@ -549,7 +752,14 @@ impl<S: Fn(usize, usize) -> scene::Status> scene::Tree for Tree<'_, S> {
 
     fn status(&self, item: Item, level: usize) -> scene::Status {
         match item {
-            Item::Cell(_) => scene::Status::Ready,
+            Item::Cell(n) => {
+                let cell = &self.index.cells[n as usize];
+                match (&cell.page, cell.page_failed) {
+                    (None, _) => scene::Status::Ready,
+                    (Some(_), false) => scene::Status::Missing,
+                    (Some(_), true) => scene::Status::Failed,
+                }
+            }
             Item::Landmark(n) => (self.status)(n as usize, level),
         }
     }
@@ -647,6 +857,114 @@ mod tests {
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0, pavement: None })
                 .collect(),
         }
+    }
+
+    /// Landmarks spread over the Bay Area, filed at levels either side of
+    /// `PAGE_LEVEL`, one with lights, one an aggregate caster.
+    fn spread() -> Index {
+        let mut landmarks = Vec::new();
+        for (i, (lat, lon, radius)) in [(37.46, -122.12, 20.0), (37.47, -122.13, 5.0), (37.8, -122.4, 400.0), (37.81, -122.41, 3.0), (37.5, -122.2, 9000.0), (38.0, -122.0, 1.0)].into_iter().enumerate() {
+            let centre = geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0));
+            let tile = owner(centre, radius);
+            let mut e = entry();
+            e.name = format!("landmark {i}");
+            e.centre = centre.to_array();
+            e.radius = radius;
+            e.tile = [tile.level as u32, tile.x, tile.y];
+            for level in &mut e.levels {
+                level.path = format!("assets/landmarks/{i}.{}.lmk", level.tolerance);
+            }
+            landmarks.push(e);
+        }
+        landmarks[2].lights = Some(Lights { path: "assets/landmarks/2.lights.json".into(), bytes: 1, digest: "00".into(), count: 1, centre: landmarks[2].centre, radius: 10.0, landmark: None });
+        let mut index = Index::new(landmarks, Vec::new());
+        index.shadow_levels.insert("assets/landmarks/3.0.1.lmk".into(), 2);
+        index
+    }
+
+    /// Each landmark by name, with the tiles of the cells it is under.
+    fn filed(index: &Index) -> std::collections::BTreeMap<String, Vec<Option<[u32; 3]>>> {
+        fn walk(index: &Index, n: usize, path: &mut Vec<Option<[u32; 3]>>, out: &mut std::collections::BTreeMap<String, Vec<Option<[u32; 3]>>>) {
+            let cell = &index.cells[n];
+            path.push(cell.tile);
+            for &l in &cell.landmarks {
+                out.insert(index.landmarks[l as usize].name.clone(), path.clone());
+            }
+            for &c in &cell.cells {
+                walk(index, c as usize, path, out);
+            }
+            path.pop();
+        }
+        let mut out = Default::default();
+        walk(index, 0, &mut Vec::new(), &mut out);
+        out
+    }
+
+    #[test]
+    fn a_paged_list_merged_is_the_list() {
+        let whole = spread();
+        let (mut root, pages) = whole.paged("assets/landmarks/pages");
+        let root_json = serde_json::to_string(&root).unwrap();
+        root = Index::from_root_json(&root_json).unwrap();
+        assert!(root.landmarks.is_empty());
+        // The landmark's lights are the root's, named by its landmark.
+        assert_eq!(root.lights.len(), 1);
+        assert_eq!(root.lights[0].landmark.as_deref(), Some("assets/landmarks/2.0.1.lmk"));
+        // Pages at or below the level, none above it but for landmarks of
+        // their own.
+        assert!(pages.len() >= 2, "{} pages", pages.len());
+        let served: std::collections::BTreeMap<String, String> = pages.into_iter().collect();
+        // Merged in any order, each as the traversal would ask for it.
+        while let Some(n) = root.cells.iter().position(|c| c.page.is_some()) {
+            let page = root.cells[n].page.clone().unwrap();
+            let json = &served[&page.path];
+            assert_eq!(page.digest, digest(json.as_bytes()));
+            assert_eq!(page.bytes, json.len() as u64);
+            root.merge(n, Page::from_json(json).unwrap(), |_| true);
+        }
+        assert_eq!(filed(&root), filed(&whole));
+        assert_eq!(root.shadow_levels, whole.shadow_levels);
+        for (n, e) in root.landmarks.iter().enumerate() {
+            let w = whole.landmarks.iter().find(|w| w.name == e.name).unwrap();
+            assert_eq!(Entry { lights: w.lights.clone(), ..e.clone() }, *w, "landmark {n}");
+        }
+        // And the traversal, which walks it as the page does, finds the
+        // same cells from one place as from the list whole.
+        let spheres = |index: &Index| -> Vec<(i64, i64)> {
+            let mut v: Vec<_> = index.cells.iter().map(|c| ((c.radius * 1000.0) as i64, (c.thickness * 1000.0) as i64)).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(spheres(&root), spheres(&whole));
+    }
+
+    #[test]
+    fn landmarks_left_out_of_a_page_are_left_out() {
+        let whole = spread();
+        let (mut root, pages) = whole.paged("p");
+        let served: std::collections::BTreeMap<String, String> = pages.into_iter().collect();
+        while let Some(n) = root.cells.iter().position(|c| c.page.is_some()) {
+            let page = root.cells[n].page.clone().unwrap();
+            root.merge(n, Page::from_json(&served[&page.path]).unwrap(), |e| e.name != "landmark 1");
+        }
+        let mut names: Vec<String> = filed(&root).into_keys().collect();
+        names.sort();
+        assert_eq!(names, ["landmark 0", "landmark 2", "landmark 3", "landmark 4", "landmark 5"]);
+        assert_eq!(root.landmarks.len(), 5);
+    }
+
+    #[test]
+    fn a_page_still_to_come_is_wanted_and_holds_the_picture_back() {
+        let (root, _) = spread().paged("p");
+        let tree = Tree { index: &root, status: |_: usize, _: usize| scene::Status::Ready };
+        let paged = root.cells.iter().position(|c| c.page.is_some()).unwrap() as u32;
+        use scene::Tree as _;
+        assert_eq!(tree.node(Item::Cell(paged)).levels, 1);
+        assert_eq!(tree.status(Item::Cell(paged), 0), scene::Status::Missing);
+        let mut failed = root.clone();
+        failed.cells[paged as usize].page_failed = true;
+        let tree = Tree { index: &failed, status: |_: usize, _: usize| scene::Status::Ready };
+        assert_eq!(tree.status(Item::Cell(paged), 0), scene::Status::Failed);
     }
 
     #[test]

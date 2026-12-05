@@ -709,8 +709,18 @@ fn frame(app: &mut App, now: f64) -> bool {
         laps.lap("flight: lights request");
         app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
         laps.lap("flight: lamps");
-        for (n, lamps) in app.lights.borrow_mut().decks.drain(..) {
-            app.renderer.set_landmark_lamps(n as u64, lamps);
+        // Each landmark's roadway lamps once its page of the list has
+        // come and its number is known.
+        if !app.lights.borrow().decks.is_empty() {
+            let landmarks = app.landmarks.borrow();
+            let number = |path: &str| landmarks.index.landmarks.iter().position(|e| e.levels.first().is_some_and(|l| l.path == path));
+            let decks = std::mem::take(&mut app.lights.borrow_mut().decks);
+            for (path, lamps) in decks {
+                match number(&path) {
+                    Some(n) => app.renderer.set_landmark_lamps(n as u64, lamps),
+                    None => app.lights.borrow_mut().decks.push((path, lamps)),
+                }
+            }
         }
         // How high the airframe's datum is above the ground, for tests:
         // the centre of gravity moves with the loading, the datum not.
@@ -926,6 +936,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
+    landmarks::request_pages(&app.landmarks, &standing.pages);
     landmarks::request(&app.landmarks, standing.fetch.iter().chain(&paving.fetch).copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
