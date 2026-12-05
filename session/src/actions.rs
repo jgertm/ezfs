@@ -21,6 +21,17 @@ pub struct State {
     /// power holds no level flight at this weight and configuration).
     #[serde(skip)]
     pub level: Option<bool>,
+    /// The right stick worked as the list's d-pad (`input::steps`).
+    #[serde(skip)]
+    pub stick: input::steps::Held,
+    /// The right stick is the list's, not the view's: from the list's
+    /// opening until the stick is back in its deadzone with the list shut.
+    #[serde(skip)]
+    pub stick_held: bool,
+    /// The right stick has been in its deadzone since the list opened:
+    /// one held over to look as the list opens moves nothing in it.
+    #[serde(skip)]
+    pub stick_armed: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,23 +192,33 @@ fn rows_count(_: &Aircraft) -> usize {
     11
 }
 
-pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
+pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
 
 /// Actions reads edges, but for a trim's left and right, which move it
 /// as long as they are held (`input::trim`). `captured` survives closing
 /// the panel until release, preventing A's apply press from becoming
-/// brakes.
+/// brakes. The right stick is the d-pad's twin (`input::steps`) and its
+/// click A's; the view does not see it until it is let go
+/// (`State::stick_held`).
 pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64) -> input::Tracking {
     let mut pad = inputs.pad.cloned();
     let mut before = inputs.pad_before.cloned();
     let down = |p: Option<&input::Pad>, b| input::throttle::down(p, b);
     let pressed =
         |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
+    let rest = |p: &input::Pad| input::gamepad::stick(p, 2) == 0.0 && input::gamepad::stick(p, 3) == 0.0;
+    let at_rest = inputs.pad.is_none_or(rest);
     if flight.actions.open {
         flight.captured |= CAPTURE;
+        flight.actions.stick_held = true;
         if pressed(1) {
             flight.actions.open = false;
         } else {
+            flight.actions.stick_armed |= at_rest;
+            let axis = |a| inputs.pad.and_then(|p| p.axes.get(a).copied()).filter(|_| flight.actions.stick_armed).unwrap_or(0.0);
+            let (stick, (across, along)) = input::steps::advance(flight.actions.stick, (axis(2), axis(3)), dt);
+            flight.actions.stick = stick;
+            navigate(ac, flight, along);
             if pressed(12) {
                 navigate(ac, flight, -1);
             }
@@ -211,7 +232,8 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                     // A trim moves as its keys do: a step on a tap,
                     // faster the longer it is held.
                     let held = |b| down(inputs.pad, b) as i32 as f64;
-                    let (hold, moved) = input::trim::advance(flight.actions.held, held(15) - held(14), dt);
+                    let way = held(15) - held(14) + stick.direction.0 as f64;
+                    let (hold, moved) = input::trim::advance(flight.actions.held, way, dt);
                     flight.actions.held = hold;
                     let c = &mut flight.controls;
                     let trim = match action {
@@ -230,8 +252,11 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                     if pressed(15) {
                         change(ac, flight, action, 1);
                     }
+                    for _ in 0..across.abs() {
+                        change(ac, flight, action, across.signum());
+                    }
                 }
-                if pressed(0) {
+                if pressed(0) || pressed(11) {
                     change(ac, flight, action, 0);
                 }
             }
@@ -239,6 +264,20 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
     }
     if !flight.actions.open {
         flight.actions.held = Default::default();
+        flight.actions.stick = Default::default();
+        flight.actions.stick_armed = false;
+        if at_rest {
+            flight.actions.stick_held = false;
+        }
+    }
+    if flight.actions.stick_held {
+        for p in [&mut pad, &mut before].into_iter().flatten() {
+            for a in [2, 3] {
+                if let Some(value) = p.axes.get_mut(a) {
+                    *value = 0.0;
+                }
+            }
+        }
     }
     let mask = flight.captured;
     for b in 0..17 {

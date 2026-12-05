@@ -34,6 +34,9 @@ fn pad(buttons: &[usize], axes: &[(usize, f64)]) -> Pad {
     p
 }
 fn frame(ac: &Aircraft, f: Flight, previous: &mut Tracking, p: Pad) -> Flight {
+    frame_at(ac, f, previous, p, 1.0 / 60.0)
+}
+fn frame_at(ac: &Aircraft, f: Flight, previous: &mut Tracking, p: Pad, dt: f64) -> Flight {
     let (tracking, commands) = input::gamepad::poll(previous, &[p], &Saved::new());
     let held = f;
     let f = commands
@@ -45,7 +48,7 @@ fn frame(ac: &Aircraft, f: Flight, previous: &mut Tracking, p: Pad) -> Flight {
         &Earth::SMOOTH,
         &f,
         &Inputs::new(&Keys::new(), &tracking),
-        1.0 / 60.0,
+        dt,
     );
     *previous = tracking;
     f
@@ -59,15 +62,14 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
     assert!(f.actions.open);
     let t = f.state.time;
-    // A toggles gear; the same input cannot apply the brake. Axes,
-    // camera and power remain usable while the list is open.
+    // A toggles gear; the same input cannot apply the brake. The left
+    // stick and power remain usable while the list is open.
     let power = f.controls.throttle;
-    f = frame(&ac, f, &mut tracking, pad(&[0, 5], &[(0, 1.0), (2, 1.0)]));
+    f = frame(&ac, f, &mut tracking, pad(&[0, 5], &[(0, 1.0)]));
     assert_eq!(f.controls.gear, 1.0);
     assert_eq!(f.controls.brake, 0.0);
     assert_eq!(f.controls.roll, 1.0);
     assert!(f.controls.throttle > power);
-    assert!(f.look.chase.yaw > 0.0);
     assert!(f.state.time > t && !f.paused);
     f = frame(&ac, f, &mut tracking, pad(&[13], &[]));
     assert_eq!(f.actions.selected, 1);
@@ -294,4 +296,119 @@ fn the_list_trims_for_level_flight_or_says_it_is_unable() {
         }
         assert_eq!(f.controls.brake, 0.0, "OK applied nothing else");
     }
+}
+
+/// With the list open the right stick works it, as the d-pad does
+/// (`input::steps`), and R3 applies, as A does, while the left stick
+/// flies; the view moves neither while the list is open nor after it
+/// closes, until the right stick has been let go. The same steps at 30,
+/// 60 and 120 frames a second.
+#[test]
+fn the_right_stick_works_the_list_while_the_left_stick_flies() {
+    let ac = aircraft("pc21");
+    let row = |action| actions::rows(&ac, &Flight::in_air(&ac, &Earth::SMOOTH, &site())).iter().position(|r| r.action == action).unwrap();
+    let (flaps, trim, lights) = (row(actions::Action::Flaps), row(actions::Action::PitchTrim), row(actions::Action::ExteriorLights));
+    let fly = |hz: f64| {
+        let dt = 1.0 / hz;
+        let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+        let mut tracking = Tracking::default();
+        let mut frame = |f: Flight, buttons: &[usize], axes: &[(usize, f64)]| frame_at(&ac, f, &mut tracking, pad(buttons, axes), dt);
+        // For `seconds`, as many frames as that is.
+        let frames = |seconds: f64| (seconds * hz).round() as usize;
+        f = frame(f, &[], &[]);
+        // Looked a little to the right, then the list opened.
+        f = frame(f, &[], &[(2, 1.0)]);
+        f = frame(f, &[], &[]);
+        let view = f.look.chase;
+        assert!(view.yaw > 0.0);
+        f = frame(f, &[2], &[]);
+        f = frame(f, &[], &[]);
+        assert!(f.actions.open);
+        let left = (0, -0.8);
+        // Pushed down and let go, a row at a time, the left stick held
+        // over: the aircraft rolls and the view stays.
+        for _ in 0..flaps {
+            for _ in 0..frames(0.1) {
+                f = frame(f, &[], &[left, (3, 1.0)]);
+            }
+            f = frame(f, &[], &[left]);
+            assert!(f.controls.roll < -0.5);
+        }
+        assert_eq!(f.actions.selected, flaps);
+        // To the right, a diagonal: one notch of flaps, the row kept.
+        for _ in 0..frames(0.1) {
+            f = frame(f, &[], &[left, (2, 0.7), (3, 0.6)]);
+        }
+        f = frame(f, &[], &[left]);
+        assert_eq!((f.actions.selected, f.controls.flaps), (flaps, 1.0 / 3.0));
+        // Down a row, and the pitch trim held nose up a second and a
+        // half: as far as its keys move it (`input::trim::travel`).
+        for _ in 0..trim - flaps {
+            f = frame(f, &[], &[left, (3, 1.0)]);
+            f = frame(f, &[], &[left]);
+        }
+        assert_eq!(f.actions.selected, trim);
+        let from = f.controls.trim;
+        for _ in 0..frames(1.5) {
+            f = frame(f, &[], &[left, (2, 1.0)]);
+        }
+        f = frame(f, &[], &[left]);
+        let trimmed = f.controls.trim - from;
+        let want = input::trim::travel(frames(1.5) as f64 * dt);
+        assert!((trimmed - want).abs() < 1e-9, "{hz} Hz: trimmed {trimmed}, not {want}");
+        // Held up a second: up the list by as many rows as the hold has
+        // steps, round past the top.
+        for _ in 0..frames(1.0) {
+            f = frame(f, &[], &[left, (3, -1.0)]);
+        }
+        f = frame(f, &[], &[left]);
+        let up = input::steps::count(frames(1.0) as f64 * dt) as usize;
+        let n = actions::rows(&ac, &f).len();
+        assert_eq!(f.actions.selected, (trim + n * up - up) % n, "{hz} Hz");
+        // To the lights' row; R3 switches them off, and recentres nothing.
+        while f.actions.selected != lights {
+            f = frame(f, &[], &[(3, 1.0)]);
+            f = frame(f, &[], &[]);
+        }
+        assert!(f.lights.exterior);
+        f = frame(f, &[11], &[]);
+        assert!(!f.lights.exterior);
+        f = frame(f, &[], &[]);
+        assert_eq!((f.look.chase.yaw, f.look.chase.pitch), (view.yaw, view.pitch), "{hz} Hz: the view moved");
+        // Closed with the stick held over: the view waits for it to come
+        // back, then looks again.
+        f = frame(f, &[], &[(2, -1.0)]);
+        f = frame(f, &[1], &[(2, -1.0)]);
+        assert!(!f.actions.open);
+        for _ in 0..frames(0.5) {
+            f = frame(f, &[], &[(2, -1.0)]);
+        }
+        assert_eq!(f.look.chase.yaw, view.yaw, "{hz} Hz: the view jumped as the list closed");
+        f = frame(f, &[], &[]);
+        f = frame(f, &[], &[(2, -1.0)]);
+        assert!(f.look.chase.yaw < view.yaw, "{hz} Hz: the view does not look again");
+        (f.actions.selected, f.controls.flaps, f.controls.trim, f.lights)
+    };
+    let at = [30.0, 60.0, 120.0].map(fly);
+    let alike = |a: &(usize, f64, f64, flight::Switches)| (a.0, a.1, a.3) == (at[0].0, at[0].1, at[0].3) && (a.2 - at[0].2).abs() < 1e-12;
+    assert!(at.iter().all(alike), "{at:?}");
+}
+
+/// A right stick held over as the list opens (looking) moves nothing in
+/// it until it has come back to its centre.
+#[test]
+fn a_stick_held_as_the_list_opens_waits_to_be_let_go() {
+    let ac = aircraft("c172sp");
+    let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
+    let mut tracking = Tracking::default();
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[2], &[(3, 1.0)]));
+    let view = f.look.chase;
+    for _ in 0..60 {
+        f = frame(&ac, f, &mut tracking, pad(&[], &[(3, 1.0)]));
+    }
+    assert_eq!((f.actions.selected, f.look.chase.pitch), (0, view.pitch));
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[], &[(3, 1.0)]));
+    assert_eq!(f.actions.selected, 1);
 }

@@ -160,6 +160,7 @@ impl Flight {
         let button = match command {
             Command::FlapsUp => 14,
             Command::FlapsDown => 15,
+            Command::RecenterLook => 11,
             _ => return false,
         };
         self.captured & (1 << button) != 0
@@ -200,8 +201,8 @@ pub fn apply(
     command: Command,
 ) -> Flight {
     if flight.paused && matches!(command, Command::ToggleActions | Command::RecenterLook) { return *flight; }
-    // D-pad flap presses belong to the live list while it captures input.
-    if flight.actions.open && matches!(command, Command::FlapsDown | Command::FlapsUp) { return *flight; }
+    // D-pad flap presses and R3 belong to the live list while it captures input.
+    if flight.actions.open && matches!(command, Command::FlapsDown | Command::FlapsUp | Command::RecenterLook) { return *flight; }
     match command {
         Command::ToggleActions => Flight { actions: crate::actions::State { open: !flight.actions.open, ..flight.actions }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
