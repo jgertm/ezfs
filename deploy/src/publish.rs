@@ -313,7 +313,14 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     println!("{} is live: version {version}", host.describe());
 
     // 3. What is served is the release, or the version before goes back.
-    println!("checking {}", served.describe());
+    // A new version takes a moment to be what every edge serves: the
+    // site is checked once it says this build, or as it is after a
+    // minute of saying another.
+    let began = Instant::now();
+    while served.build().ok().flatten().as_deref() != Some(release.build.as_str()) && began.elapsed() < Duration::from_secs(60) {
+        std::thread::sleep(Duration::from_secs(2));
+    }
+    println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
     let wrong = check(served, release, p.check_objects)?;
     if !wrong.is_empty() {
         let back = match &previous {
