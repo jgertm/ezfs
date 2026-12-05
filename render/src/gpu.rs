@@ -65,13 +65,7 @@ fn left_out(target: Target) -> bool {
 
 /// A target's format: its own, or narrowed (`SCENE_NARROW`).
 fn format_of(desc: &TargetDesc) -> wgpu::TextureFormat {
-    let narrow = SCENE_NARROW.load(std::sync::atomic::Ordering::Relaxed);
-    match desc.target {
-        Target::SceneColor | Target::Scene if narrow & 1 != 0 => wgpu::TextureFormat::Rgba8Unorm,
-        Target::SceneDistance | Target::SceneDistanceResolved if narrow & 2 != 0 => wgpu::TextureFormat::Rg16Float,
-        Target::SceneDepth if narrow & 4 != 0 => wgpu::TextureFormat::Depth16Unorm,
-        _ => desc.format,
-    }
+    Scene::now().format(desc)
 }
 
 /// Whether the scene is drawn in two passes (`Tuning::hybrid`): the
@@ -116,6 +110,155 @@ fn edge_mask() -> bool {
     hybrid() && SCENE_EDGE_MASK.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// What of the scene's targets a tuning chooses, as a value: what the
+/// statics above hold once it is set (`set_scene`), for working out
+/// what a tuning would make without making it (`account`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Scene {
+    samples: u32,
+    narrow: u32,
+    hybrid: bool,
+    depth_first: bool,
+    edge_mask: bool,
+}
+
+impl Scene {
+    fn of(tuning: Tuning) -> Scene {
+        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_first: tuning.hybrid && tuning.depth_first, edge_mask: tuning.hybrid && tuning.edge_mask }
+    }
+
+    fn now() -> Scene {
+        use std::sync::atomic::Ordering::Relaxed;
+        Scene {
+            samples: SCENE_SAMPLES.load(Relaxed),
+            narrow: SCENE_NARROW.load(Relaxed),
+            hybrid: hybrid(),
+            depth_first: depth_first(),
+            edge_mask: edge_mask(),
+        }
+    }
+
+    /// A target's format in this scene: its own, or narrowed.
+    fn format(&self, desc: &TargetDesc) -> wgpu::TextureFormat {
+        match desc.target {
+            Target::SceneColor | Target::Scene if self.narrow & 1 != 0 => wgpu::TextureFormat::Rgba8Unorm,
+            Target::SceneDistance | Target::SceneDistanceResolved if self.narrow & 2 != 0 => wgpu::TextureFormat::Rg16Float,
+            Target::SceneDepth if self.narrow & 4 != 0 => wgpu::TextureFormat::Depth16Unorm,
+            _ => desc.format,
+        }
+    }
+
+    fn samples(&self, desc: &TargetDesc) -> u32 {
+        if desc.samples > 1 { self.samples } else { 1 }
+    }
+
+    /// A target's size as made for a picture `width` by `height`: a
+    /// texel where this scene, or a sky without clouds, does not draw
+    /// into it.
+    fn size(&self, desc: &TargetDesc, width: u32, height: u32, clouded: bool) -> (u32, u32) {
+        let unused = (!clouded && CLOUD_TARGETS.contains(&desc.target))
+            || (!self.hybrid && HYBRID_TARGETS.contains(&desc.target))
+            || (!self.depth_first && DEPTH_FIRST_TARGETS.contains(&desc.target))
+            || (!self.edge_mask && desc.target == Target::EdgeJumps)
+            || (!self.hybrid && SEA_TARGETS.contains(&desc.target));
+        if unused { (1, 1) } else { target_size(desc.target, width, height) }
+    }
+}
+
+/// The samples of the scene, as a page or a budget chooses them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneSamples {
+    /// One a pixel for the solid surfaces, four for what is thin: the
+    /// default (`Tuning::hybrid`).
+    Hybrid,
+    /// Four for everything (`samples=4`).
+    Four,
+    /// One for everything (`samples=1`).
+    One,
+}
+
+impl SceneSamples {
+    /// `tuning` with these samples.
+    pub fn tuning(self, tuning: Tuning) -> Tuning {
+        match self {
+            SceneSamples::Hybrid => Tuning { samples: SAMPLES, hybrid: true, ..tuning },
+            SceneSamples::Four => Tuning { samples: 4, hybrid: false, ..tuning },
+            SceneSamples::One => Tuning { samples: 1, hybrid: false, ..tuning },
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SceneSamples::Hybrid => "hybrid",
+            SceneSamples::Four => "4",
+            SceneSamples::One => "1",
+        }
+    }
+}
+
+/// The group a target's bytes are summed in (`memory::Group`).
+fn target_group(target: Target) -> crate::memory::Group {
+    use crate::memory::Group;
+    match target {
+        Target::SunShadow | Target::AircraftShadow | Target::Cascades | Target::CascadeCover => Group::Shadows,
+        _ if CLOUD_TARGETS.contains(&target) => Group::Clouds,
+        _ if target_desc(target).is_some_and(|desc| desc.size.is_none()) => Group::Picture,
+        _ => Group::Tables,
+    }
+}
+
+/// Every texture the renderer makes at its start and as its picture is
+/// sized, for a canvas `canvas` drawn at `scale` with `tuning`, the sky
+/// `clouded` or not: the picture's targets (`TARGETS` the canvas's size),
+/// the tables, the shadows, the clouds' noise, the water's sky, the
+/// waves' tiles and the land's atlas, and the canvas the browser
+/// presents. The picture's and the tables' are made from the same table
+/// and functions as the renderer's (`create_targets`). Left out, each
+/// under a mebibyte: the stand-ins of a texel, the meter's, a tile's
+/// surface before any has come, the billboards' art (its size is its
+/// file's), the HUD's thumbnails.
+pub fn account(canvas: (u32, u32), scale: f32, tuning: Tuning, clouded: bool) -> Vec<crate::memory::Item> {
+    use crate::memory::{Group, Item, texture_bytes};
+    let scene = Scene::of(tuning);
+    let picture = scaled(canvas, scale.clamp(crate::scale::STEP, 1.0));
+    let mut items: Vec<Item> = TARGETS
+        .iter()
+        .map(|desc| {
+            let (width, height) = match desc.size {
+                Some(_) => scene.size(desc, 1, 1, true),
+                None => scene.size(desc, picture.0, picture.1, clouded),
+            };
+            let (format, samples) = (scene.format(desc), scene.samples(desc));
+            let size = (width, height, desc.layers);
+            Item { name: desc.label, group: target_group(desc.target), format, size, samples, levels: 1, bytes: texture_bytes(format, size, samples, 1, false) }
+        })
+        .collect();
+    let mut add = |name, group, format, size, levels, volume| items.push(Item { name, group, format, size, samples: 1, levels, bytes: texture_bytes(format, size, 1, levels, volume) });
+    add("cloud shapes", Group::Tables, CLOUD_NOISE_FORMAT, (CLOUD_LOW, CLOUD_LOW, CLOUD_LOW), mip_levels(CLOUD_LOW), true);
+    add("cloud detail", Group::Tables, CLOUD_NOISE_FORMAT, (CLOUD_HIGH, CLOUD_HIGH, CLOUD_HIGH), mip_levels(CLOUD_HIGH), true);
+    add("water sky, by the light's angle", Group::Tables, TABLE_FORMAT, (WATER_SKY_AZIMUTHS, WATER_SKY_ZENITHS, WATER_SKY_LIGHTS * WATER_SKY_HEIGHTS), 1, true);
+    add("wave tiles", Group::Tables, WAVE_TILES_FORMAT, (WAVE_TILE_SIDE, WAVE_TILE_SIDE, WAVE_TILE_LAYERS + LAND_LAYERS), 1, false);
+    // The canvas: what the browser presents, a texture a frame in
+    // flight and one shown. Metal's layer keeps three
+    // (`CAMetalLayer.maximumDrawableCount`, 3 by default: Apple's
+    // documentation); a browser may keep fewer.
+    add("canvas", Group::Canvas, wgpu::TextureFormat::Bgra8Unorm, (canvas.0.max(1), canvas.1.max(1), CANVAS_TEXTURES), 1, false);
+    items
+}
+
+/// The canvas's textures the browser keeps, as `account` counts them.
+const CANVAS_TEXTURES: u32 = 3;
+
+/// Sets what of the scene's targets a tuning chooses: their samples,
+/// formats and which are made.
+fn set_scene(tuning: Tuning) {
+    SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
+    SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
+    SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
+    SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
+    SCENE_EDGE_MASK.store(tuning.edge_mask, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// The targets only the depth-first hybrid scene draws into, a texel each
 /// otherwise.
 const DEPTH_FIRST_TARGETS: [Target; 2] = [Target::SolidUnder, Target::SceneSolidMasked];
@@ -132,7 +275,7 @@ const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth
 
 /// A target's samples: one, or the scene's now.
 fn samples_of(desc: &TargetDesc) -> u32 {
-    if desc.samples > 1 { SCENE_SAMPLES.load(std::sync::atomic::Ordering::Relaxed) } else { 1 }
+    Scene::now().samples(desc)
 }
 /// The scene's colour: linear light times the camera's exposure, which
 /// has no upper bound. See `exposed` in common.wgsl.
@@ -527,6 +670,15 @@ impl Default for Tuning {
 }
 
 impl Tuning {
+    /// Its scene's samples.
+    pub fn scene_samples(&self) -> SceneSamples {
+        match (self.hybrid, self.samples) {
+            (true, _) => SceneSamples::Hybrid,
+            (false, 1) => SceneSamples::One,
+            (false, _) => SceneSamples::Four,
+        }
+    }
+
     /// The water's shader's variant (`WATER_VARIANTS`), if any: the first
     /// of its parts left out.
     fn water_variant(&self) -> Option<&'static str> {
@@ -3498,11 +3650,7 @@ fn create_targets(device: &wgpu::Device, width: u32, height: u32, clouded: bool,
             } else {
                 wgpu::TextureUsages::empty()
             };
-            let (w, h) = if (!clouded && CLOUD_TARGETS.contains(&desc.target)) || (!hybrid() && HYBRID_TARGETS.contains(&desc.target)) || (!depth_first() && DEPTH_FIRST_TARGETS.contains(&desc.target)) || (!edge_mask() && desc.target == Target::EdgeJumps) || (!sea_split() && SEA_TARGETS.contains(&desc.target)) {
-                (1, 1)
-            } else {
-                target_size(desc.target, width, height)
-            };
+            let (w, h) = Scene::now().size(desc, width, height, clouded);
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(desc.label),
                 size: wgpu::Extent3d {
@@ -5244,6 +5392,12 @@ fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
 }
 
 pub struct Renderer {
+    /// Why it stopped drawing, if it has: see `Failure`.
+    failure: Arc<std::sync::Mutex<Option<Failure>>>,
+    /// The first frames' error scopes, by frame, not yet answered.
+    scopes: Vec<(u64, std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>)>,
+    /// The last things made and frames drawn (`note`).
+    made: std::sync::Mutex<VecDeque<String>>,
     ui: Option<crate::ui::Overlay>,
     /// What the frame is drawn into: the canvas's or a window's surface,
     /// or a texture of the surface's format, for a native program that
@@ -5481,6 +5635,51 @@ pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unor
 /// `adapter`, `device`, `pipeline <name>` for each draw.
 pub type Said<'a> = &'a dyn Fn(&str, bool, &str);
 
+/// The picture's size at `scale` of the canvas's.
+pub fn scaled((width, height): (u32, u32), scale: f32) -> (u32, u32) {
+    let of = |side: u32| ((side as f32 * scale).round() as u32).clamp(1, side.max(1));
+    (of(width), of(height))
+}
+
+/// Why the renderer stopped drawing: its device lost, or an error
+/// nobody asked for (`Renderer::failure`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub kind: FailureKind,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailureKind {
+    /// The device is gone: what the browser does when the GPU's process
+    /// is stopped, or a command buffer fails (out of memory, a fault, a
+    /// watchdog). A new device may draw.
+    Lost,
+    /// An allocation was refused: a new device asking for less may draw.
+    OutOfMemory,
+    /// A validation or internal error: the page's own fault, which a new
+    /// device would make again.
+    Error,
+}
+
+impl FailureKind {
+    /// Whether a new device, asking for less, may draw where this one
+    /// failed.
+    pub fn recoverable(self) -> bool {
+        matches!(self, FailureKind::Lost | FailureKind::OutOfMemory)
+    }
+}
+
+/// The frames drawn in error scopes of their own (`Renderer::render`).
+const SCOPED_FRAMES: u64 = 4;
+
+/// The things made and frames drawn a failure says came before it.
+const MADE_KEPT: usize = 8;
+
+/// Whether a device destroyed by the page (`Renderer::lose_device`, a
+/// test's switch) is taken as lost, as one the browser takes away is.
+static LOSE_ON_DESTROY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -5491,7 +5690,7 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
-        Renderer::new_observed(target, width, height, shaders, model, atmosphere, stars, &|_, _, _| {}, None, false).await
+        Renderer::new_observed(target, width, height, 1.0, shaders, model, atmosphere, stars, &|_, _, _| {}, None, Tuning::default()).await
     }
 
     /// `new`, saying each step of the start as it goes (`Said`). Each
@@ -5505,13 +5704,14 @@ impl Renderer {
         target: wgpu::SurfaceTarget<'static>,
         width: u32,
         height: u32,
+        scale: f32,
         shaders: &Shaders,
         model: &model::Model,
         atmosphere: &Atmosphere,
         stars: &[Star],
         said: Said<'_>,
         broken: Option<&str>,
-        day: bool,
+        tuning: Tuning,
     ) -> Result<Renderer, String> {
         // WebGPU, and nothing else: a browser without it is told so.
         if !webgpu().await {
@@ -5519,7 +5719,7 @@ impl Renderer {
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
-        Renderer::start(instance, Some(surface), None, width, height, shaders, model, atmosphere, stars, said, broken, day).await
+        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, model, atmosphere, stars, said, broken, tuning).await
     }
 
     /// The renderer of a native program (native/): the same as the
@@ -5533,12 +5733,13 @@ impl Renderer {
         present: wgpu::PresentMode,
         width: u32,
         height: u32,
+        scale: f32,
         shaders: &Shaders,
         model: &model::Model,
         atmosphere: &Atmosphere,
         stars: &[Star],
         said: Said<'_>,
-        day: bool,
+        tuning: Tuning,
     ) -> Result<Renderer, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::PRIMARY,
@@ -5548,7 +5749,7 @@ impl Renderer {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
             NativeTarget::Offscreen => None,
         };
-        Renderer::start(instance, surface, Some(present), width, height, shaders, model, atmosphere, stars, said, None, day).await
+        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, model, atmosphere, stars, said, None, tuning).await
     }
 
     /// The start that the page's renderer and a native program's share:
@@ -5561,14 +5762,21 @@ impl Renderer {
         present: Option<wgpu::PresentMode>,
         width: u32,
         height: u32,
+        scale: f32,
         shaders: &Shaders,
         model: &model::Model,
         atmosphere: &Atmosphere,
         stars: &[Star],
         said: Said<'_>,
         broken: Option<&str>,
-        day: bool,
+        tuning: Tuning,
     ) -> Result<Renderer, String> {
+        // The tuning is the start's, its samples and targets among it,
+        // so that a page that asks for one sample, or less, makes its
+        // pipelines and targets once, as it draws them: made by default
+        // and then again, a phone compiled every pipeline twice.
+        let day = tuning.day;
+        set_scene(tuning);
         said("adapter", true, "high-performance");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
@@ -5605,12 +5813,42 @@ impl Renderer {
         // A device that is lost draws nothing from then on, and says
         // nothing; nor does an error nobody asked for. Both are said, so
         // that a picture drawn after either is not taken for the scene.
-        device.set_device_lost_callback(|reason, message| {
-            if !matches!(reason, wgpu::DeviceLostReason::Destroyed) {
-                panic!("the GPU device was lost ({reason:?}): {message}");
+        // A device that is lost draws nothing from then on, and an
+        // error nobody asked for leaves the picture wrong: both are kept
+        // (`Renderer::failure`), and the page stops drawing and says so,
+        // or starts again with less (app/src/recover.rs). Neither panics
+        // here: a panic in the browser's callback stopped the page with
+        // what it had borrowed still borrowed, and every event after it
+        // panicked again (an iPhone, 2026-12-05). A native program has
+        // no page to start again: there they are panics, as before.
+        let failure: Arc<std::sync::Mutex<Option<Failure>>> = Arc::default();
+        device.set_device_lost_callback({
+            let failure = failure.clone();
+            move |reason, message| {
+                if matches!(reason, wgpu::DeviceLostReason::Destroyed) && !LOSE_ON_DESTROY.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                let lost = Failure { kind: FailureKind::Lost, message: format!("the GPU device was lost ({reason:?}): {message}") };
+                if cfg!(not(target_arch = "wasm32")) {
+                    panic!("{}", lost.message);
+                }
+                failure.lock().expect("the failure is only set").get_or_insert(lost);
             }
         });
-        device.on_uncaptured_error(std::sync::Arc::new(|error| panic!("the GPU reported: {error}")));
+        device.on_uncaptured_error({
+            let failure = failure.clone();
+            Arc::new(move |error| {
+                let kind = match error {
+                    wgpu::Error::OutOfMemory { .. } => FailureKind::OutOfMemory,
+                    _ => FailureKind::Error,
+                };
+                let error = Failure { kind, message: format!("the GPU reported: {error}") };
+                if cfg!(not(target_arch = "wasm32")) {
+                    panic!("{}", error.message);
+                }
+                failure.lock().expect("the failure is only set").get_or_insert(error);
+            })
+        });
         said("device", false, "");
         let timing = (!required_features.is_empty()).then(|| Timing::new(&device, &queue));
         let mut config = match &surface {
@@ -5710,7 +5948,7 @@ impl Renderer {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let surface_sampler = surface_sampler(&device, Tuning::default().anisotropy);
+        let surface_sampler = surface_sampler(&device, tuning.anisotropy);
         let (billboard_art, billboard_sampler) = crate::landmark::billboard_art(&device, &queue)?;
         // What an airport's pavement, drawn with the tile's layout, has
         // bound for a tile's surface: it has none of its own.
@@ -5845,7 +6083,7 @@ impl Renderer {
             .iter()
             .map(|&(draw, day)| {
                 let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
-                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..Tuning::default() }, broken);
+                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..tuning }, broken);
                 // Popped as they were pushed, the last first.
                 let [validation, internal, memory] = scopes;
                 let popped = (memory.pop(), internal.pop(), validation.pop());
@@ -5908,7 +6146,12 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer, &rotors_buffer);
-        let targets = targets(&device, &layouts, (config.width, config.height), &tone_buffer, &tables, false);
+        // The picture's targets at the scale it will first be drawn at:
+        // made at the canvas's size and then again at the scale, a
+        // phone's held both at once (`size_picture`).
+        let scale = scale.clamp(crate::scale::STEP, 1.0);
+        let picture = scaled((config.width, config.height), scale);
+        let targets = targets(&device, &layouts, picture, &tone_buffer, &tables, false);
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group);
         let bridges = bridges(&device, &layouts.bridges_group);
@@ -5927,6 +6170,9 @@ impl Renderer {
             }),
             landmark_arena,
             caster_batches: Default::default(),
+            failure,
+            scopes: Vec::new(),
+            made: Default::default(),
             output,
             adapter_info,
             stars: star_buffer(&device, stars),
@@ -5979,8 +6225,8 @@ impl Renderer {
             surface_said: "",
             sky_view_made: None,
             clouded: false,
-            picture: (width.max(1), height.max(1)),
-            scale: 1.0,
+            picture,
+            scale,
             probe_asked: None,
             probing: None,
             pipelines,
@@ -5989,7 +6235,7 @@ impl Renderer {
             aircraft,
             shaders: shaders.clone(),
             paint_cover: PaintShown::Lit,
-            tuning: Tuning { day, ..Tuning::default() },
+            tuning,
             rotor_turn: [0.0; MAX_ROTORS],
             spare,
             made_since: 0,
@@ -6043,6 +6289,20 @@ impl Renderer {
     }
 
     /// The graphics API in use, for display.
+    /// Why the renderer stopped drawing, if it has: its device lost, or
+    /// an error nobody asked for. The first; nothing is drawn after it.
+    pub fn failure(&self) -> Option<Failure> {
+        self.failure.lock().expect("the failure is only set").clone()
+    }
+
+    /// Destroys the device as a browser that takes it away does, and
+    /// has it taken as lost: for a test of what the page does then
+    /// (`lose=device`).
+    pub fn lose_device(&self) {
+        LOSE_ON_DESTROY.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.device.destroy();
+    }
+
     pub fn backend(&self) -> &'static str {
         match self.backend {
             wgpu::Backend::BrowserWebGpu => "WebGPU",
@@ -6150,14 +6410,22 @@ impl Renderer {
 
     /// Makes the targets the picture's size, if it has changed.
     fn size_picture(&mut self) {
-        let of = |side: u32| ((side as f32 * self.scale).round() as u32).clamp(1, side);
-        let picture = (of(self.config.width), of(self.config.height));
+        let picture = scaled((self.config.width, self.config.height), self.scale);
         if picture == self.picture && self.targets.held.iter().any(|h| h.target == Target::Scene && h.texture.width() == picture.0 && h.texture.height() == picture.1) {
             return;
         }
         self.picture = picture;
-        let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, picture, &self.tone_buffer, &self.tables, self.clouded));
-        old.held.iter().for_each(|held| held.texture.destroy());
+        self.remake_targets();
+    }
+
+    /// Makes the picture's targets again, at its size and the samples
+    /// now. The old are destroyed first: made before they were freed,
+    /// both sets were held at once, 360 MB and 140 on an iPhone's canvas
+    /// at the fidelity's first level (`memory`).
+    fn remake_targets(&mut self) {
+        self.targets.held.iter().for_each(|held| held.texture.destroy());
+        self.targets = targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded);
+        self.note(format!("targets {}x{}, samples {}", self.picture.0, self.picture.1, self.tuning.scene_samples().name()));
         // Nothing of the clouds is kept at another size.
         self.clouds_kept = None;
     }
@@ -6203,12 +6471,14 @@ impl Renderer {
     /// and ran a worker's card out of memory.
     fn set_clouded(&mut self, clouded: bool) {
         self.clouded = clouded;
+        self.note(format!("cloud targets, {}", if clouded { "clouded" } else { "clear" }));
+        // The old freed before the new are made.
+        self.targets.held.iter().filter(|h| CLOUD_TARGETS.contains(&h.target)).for_each(|h| h.texture.destroy());
         let made = create_targets(&self.device, self.picture.0, self.picture.1, clouded, |desc| CLOUD_TARGETS.contains(&desc.target));
         let mut held: Vec<Held> = std::mem::take(&mut self.targets.held);
         for new in made {
             let slot = held.iter_mut().find(|h| h.target == new.target).expect("every cloud target is held");
-            let old = std::mem::replace(slot, new);
-            old.texture.destroy();
+            *slot = new;
         }
         self.targets = bind_targets(&self.device, &self.layouts, held, &self.tone_buffer, &self.tables);
         self.drop_kept_clouds();
@@ -6312,14 +6582,8 @@ impl Renderer {
         }
         if resample {
             // The scene's targets made again with the new samples.
-            SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
-            SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
-            SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
-            SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
-            SCENE_EDGE_MASK.store(tuning.edge_mask, std::sync::atomic::Ordering::Relaxed);
-            let old = std::mem::replace(&mut self.targets, targets(&self.device, &self.layouts, self.picture, &self.tone_buffer, &self.tables, self.clouded));
-            old.held.iter().for_each(|held| held.texture.destroy());
-            self.clouds_kept = None;
+            set_scene(tuning);
+            self.remake_targets();
         }
         let shaders = self.shaders.clone();
         self.set_shaders(&shaders).map(|()| true)
@@ -6651,6 +6915,7 @@ impl Renderer {
 
     /// Puts a terrain tile's mesh on the GPU under `key`.
     pub fn upload_tile(&mut self, key: u64, mesh: &TileMesh) {
+        self.note(format!("tile {key:x}"));
         assert_eq!(mesh.vertices.len(), terrain::VERTICES, "a tile mesh has a fixed shape");
         let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("tile"),
@@ -6755,6 +7020,7 @@ impl Renderer {
     /// Puts a tile of roads on the GPU under `key`: its table, as
     /// `road::grid` lays it out.
     pub fn upload_roads(&mut self, key: u64, table: &[u32]) {
+        self.note(format!("roads {key:x}"));
         let roads = RoadTable::new(&self.device, &self.queue, "roads", table);
         self.drop_roads(key);
         self.roads.insert(key, roads);
@@ -6823,6 +7089,7 @@ impl Renderer {
     /// the landmark's level it is drawn with; it goes with it
     /// (`drop_landmark`).
     pub fn upload_pavement(&mut self, key: u64, mesh: &crate::pavement::Mesh) {
+        self.note(format!("pavement {key:x}"));
         let field = mesh.field.as_ref().map(|field| self.upload_field(field));
         let surface = field.as_ref().map_or(&self.no_surface_view, |f| &f.view);
         let chunks = mesh
@@ -6928,6 +7195,7 @@ impl Renderer {
 
     /// Puts a landmark's mesh on the GPU under `key`.
     pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+        self.note(format!("landmark {key:x}"));
         let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
         let buffer = |label, contents: &[u8], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -7006,6 +7274,7 @@ impl Renderer {
     /// Puts a tile of bridges on the GPU under `key`: into the arenas,
     /// each deck given a slot (`bridges`).
     pub fn upload_bridges(&mut self, key: u64, mesh: &crate::bridges::Mesh) {
+        self.note(format!("bridges {key:x}"));
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
             key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings, &mesh.cells);
@@ -7586,7 +7855,67 @@ impl Renderer {
         } else { self.ui = None; }
     }
 
+    /// Draws a frame of `view`; nothing, once the renderer has failed
+    /// (`failure`). The first `SCOPED_FRAMES` are drawn in error scopes
+    /// of their own, out of memory, validation and internal, so that an
+    /// error that comes before a lost device says which frame it was;
+    /// what they caught is the failure, as an uncaptured error would be.
     pub fn render(&mut self, view: &View) -> Stats {
+        self.poll_scopes();
+        if self.failure().is_some() {
+            return Stats::default();
+        }
+        let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
+        let scopes = scoped.then(|| [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| self.device.push_error_scope(filter)));
+        let stats = self.render_frame(view);
+        self.note(format!("frame {} at {}x{}", self.frame, self.picture.0, self.picture.1));
+        if let Some([validation, internal, memory]) = scopes {
+            let frame = self.frame;
+            for scope in [memory, internal, validation] {
+                self.scopes.push((frame, Box::pin(scope.pop())));
+            }
+        }
+        stats
+    }
+
+    /// Takes what the first frames' error scopes caught, as far as the
+    /// browser has said.
+    fn poll_scopes(&mut self) {
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let failure = self.failure.clone();
+        self.scopes.retain_mut(|(frame, scope)| match scope.as_mut().poll(&mut context) {
+            std::task::Poll::Pending => true,
+            std::task::Poll::Ready(None) => false,
+            std::task::Poll::Ready(Some(error)) => {
+                let kind = if matches!(error, wgpu::Error::OutOfMemory { .. }) { FailureKind::OutOfMemory } else { FailureKind::Error };
+                failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("the GPU reported, drawing frame {frame}: {error}") });
+                false
+            }
+        });
+    }
+
+    /// Notes something made, or a frame drawn, for a failure to say what
+    /// came just before it (`made`).
+    fn note(&self, what: String) {
+        let mut made = self.made.lock().expect("only noted");
+        if made.len() == MADE_KEPT {
+            made.pop_front();
+        }
+        made.push_back(what);
+    }
+
+    /// The last things the renderer made and the frames it drew, the
+    /// latest last.
+    pub fn made(&self) -> Vec<String> {
+        self.made.lock().expect("only noted").iter().cloned().collect()
+    }
+
+    /// The tuning it draws with.
+    pub fn tuning(&self) -> Tuning {
+        self.tuning
+    }
+
+    fn render_frame(&mut self, view: &View) -> Stats {
         self.set_day(self.day(view));
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
@@ -8977,6 +9306,48 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The accounting at the iPhone's canvas (1170 by 2097, three device
+    /// pixels to a CSS pixel), the gallery's 1280 by 720 and the user's
+    /// Mac (3024 by 1726), each at the scale the fidelity would start
+    /// at and at the canvas's size: printed with `--nocapture`.
+    #[test]
+    fn the_memory_of_three_canvases() {
+        use crate::memory::{Group, sum, table};
+        let canvases = [("iPhone", (1170, 2097), 3.0), ("gallery", (1280, 720), 1.0), ("Mac", (3024, 1726), 2.0)];
+        for (name, canvas, ratio) in canvases {
+            let start = crate::scale::bounds(canvas, ratio).start;
+            for (scale, samples, clouded) in [(1.0, SceneSamples::Hybrid, true), (start, SceneSamples::Hybrid, true), (start, SceneSamples::One, true), (start, SceneSamples::Four, true)] {
+                let items = account(canvas, scale, samples.tuning(Tuning::default()), clouded);
+                println!("{name} {}x{} at {scale}, samples {}, clouds:\n{}", canvas.0, canvas.1, samples.name(), table(&items));
+            }
+        }
+        // The picture's targets go with its pixels: at the hybrid's, 148
+        // bytes a pixel and 32 more with clouds; with one sample, under 70.
+        let per_pixel = |samples: SceneSamples, clouded: bool| {
+            let items = account((2000, 2000), 1.0, samples.tuning(Tuning::default()), clouded);
+            (sum(&items, Some(Group::Picture)) + sum(&items, Some(Group::Clouds))) as f64 / 4e6
+        };
+        let hybrid = per_pixel(SceneSamples::Hybrid, false);
+        assert!((147.0..149.0).contains(&hybrid), "{hybrid}");
+        // The clouds' and their history's 16 bytes each, and the march's
+        // a block of 64 pixels.
+        assert!((per_pixel(SceneSamples::Hybrid, true) - hybrid - 32.25).abs() < 0.01);
+        let one = per_pixel(SceneSamples::One, false);
+        assert!(one < 70.0, "{one}");
+        // What does not go with the pixels: the cascades are most of it.
+        let fixed = account((1, 1), 1.0, Tuning::default(), false);
+        assert_eq!(sum(&fixed, Some(Group::Shadows)), 2048 * 2048 * (5 * 2 + 6) + 512 * 512 * 4 + 256 * 512 * 8);
+    }
+
+    /// What `account` counts of the picture's targets is what the
+    /// renderer makes: both come of `TARGETS` and `Scene`; the scene a
+    /// tuning would set is the one the statics hold for the default
+    /// (the statics are not set here: other tests read them).
+    #[test]
+    fn the_default_tuning_s_scene_is_the_scene_held() {
+        assert_eq!(Scene::now(), Scene::of(Tuning::default()));
     }
 
     #[test]

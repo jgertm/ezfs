@@ -58,6 +58,11 @@ mod menus;
 pub mod native;
 mod platform;
 #[cfg(target_arch = "wasm32")]
+mod recover;
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "native/recover.rs"]
+mod recover;
+#[cfg(target_arch = "wasm32")]
 mod resume;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/resume.rs"]
@@ -195,6 +200,13 @@ struct App {
     /// it was last written (`resume`).
     keeps_flight: bool,
     kept_at: f64,
+    /// Whether the renderer has stopped drawing (`recover`), the
+    /// recovery this start is, if it is one, the memory it keeps to, and
+    /// the most its picture may be for that (`render::memory::Plan`).
+    stopped: bool,
+    recovery: Option<recover::Recovery>,
+    budget: Option<u64>,
+    most: f32,
     /// Whether the page has been told that the picture is complete.
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
@@ -545,9 +557,22 @@ struct InFlight {
 /// The page's fidelity for a flight started with `start` on `renderer`:
 /// none for a still picture, a page whose frames are asked for, a
 /// survey, or a scale the address holds.
-fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64) -> Option<fidelity::Fidelity> {
-    (start.scale.is_none() && !start.still && !start.driven && start.survey.is_none())
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed))
+fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32) -> Option<fidelity::Fidelity> {
+    chooses_fidelity(start)
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most))
+}
+
+/// The scale a flight is first drawn at, its targets made at it: the
+/// address's, or the fidelity's first level where it chooses, within the
+/// device's plan (a level saved for this adapter may move it at the
+/// first frame); else the full size.
+fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) -> f32 {
+    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { 1.0 })
+}
+
+/// Whether a flight started with `start` chooses its own fidelity.
+fn chooses_fidelity(start: &start::Start) -> bool {
+    start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()
 }
 
 /// The adapter as WebGPU describes it, for what a level is saved under.
@@ -567,6 +592,19 @@ impl InFlight {
 /// page would keep: complete and settled, with no step that was asked
 /// for still to take.
 fn frame(app: &mut App, now: f64) -> bool {
+    // A renderer that has stopped drawing draws nothing more: the page
+    // starts again with less, or ends (`recover`).
+    if app.stopped {
+        return false;
+    }
+    if let Some(failure) = app.renderer.failure() {
+        recover::stopped(app, failure);
+        return false;
+    }
+    // A test's lost device (`lose`): once three frames are drawn.
+    if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
+        app.renderer.lose_device();
+    }
     let window = app.window.clone();
     let clock_of = move || clock(&window);
     let mut laps = render::Laps::new(Some(&clock_of));
@@ -2109,18 +2147,54 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
     };
     let (render_atmosphere_now, render_stars_now) = (render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc));
+    // The memory the device may hold (`render::memory`), from what the
+    // browser says of it, or half what it held when its device was
+    // lost; and what the page draws within that: the most its picture
+    // may be and its samples, chosen before anything is made. The
+    // address's own `scale` and `samples` are kept as asked.
+    let ratio = platform::pixel_ratio(&window);
+    let recovery = recover::recovery();
+    let device = recover::device(&window);
+    let budget = recover::budget(&device, recovery);
+    let bounds = render::scale::bounds((width, height), ratio);
+    let plan = render::memory::plan(budget, bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
+    let start = match start.samples_asked {
+        true => start,
+        false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
+    };
+    let first_scale = first_scale(&start, (width, height), ratio, plan.most);
+    {
+        let class = render::memory::Class::of(&device);
+        let items = render::account((width, height), first_scale, start.tuning, false);
+        let groups: Vec<String> = render::memory::Group::ALL.iter().map(|&g| format!("{} {}", g.name(), render::memory::mib(render::memory::sum(&items, Some(g))))).collect();
+        let picture = render::scaled((width, height), first_scale);
+        said("memory", true, &format!(
+            "{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}; accounted {} MiB: {}",
+            class.name(),
+            if recovery.is_some() { ", recovering" } else { "" },
+            budget.map_or("none".into(), render::memory::mib),
+            picture.0,
+            picture.1,
+            plan.most,
+            start.tuning.scene_samples().name(),
+            render::memory::mib(render::memory::sum(&items, None)),
+            groups.join(", "),
+        ));
+        said("memory", false, "");
+    }
     #[cfg(target_arch = "wasm32")]
     let renderer = Renderer::new_observed(
         wgpu::SurfaceTarget::Canvas(canvas.clone()),
         width,
         height,
+        first_scale,
         &shaders,
         &model,
         &render_atmosphere_now,
         &render_stars_now,
         &said,
         start.break_shader.as_deref(),
-        day,
+        render::Tuning { day, ..start.tuning },
     )
     .await
     .map_err(error)?;
@@ -2130,12 +2204,13 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         window.present.get().unwrap_or(wgpu::PresentMode::Fifo),
         width,
         height,
+        first_scale,
         &shaders,
         &model,
         &render_atmosphere_now,
         &render_stars_now,
         &said,
-        day,
+        render::Tuning { day, ..start.tuning },
     )
     .await
     .map_err(error)?;
@@ -2170,7 +2245,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if let Some(scale) = start.scale {
         renderer.set_scale(scale);
     }
-    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window));
+    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window), plan.most);
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
@@ -2280,6 +2355,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         counted: 0,
         keeps_flight: resume::kept(&start),
         kept_at: 0.0,
+        stopped: false,
+        recovery,
+        budget,
+        most: plan.most,
         settled: false,
         completed: false,
         terrain_completed: false,
@@ -2485,8 +2564,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.pause = None;
     app.still = start.still;
     let size = start.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
-    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window));
-    app.renderer.set_scale(start.scale.unwrap_or(1.0));
+    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window), app.most);
+    app.renderer.set_scale(first_scale(&start, size, platform::pixel_ratio(&app.window), app.most));
     // What draws it now: a fidelity's level is said on its first frame.
     if app.fidelity.is_none() {
         set_body(&app.window, "data-fidelity", None);
@@ -2497,7 +2576,9 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     // goes (`render::Tuning`): a scene set in the page is drawn as its
     // address says, `/bench?steps=` and `//gallery:mac -- time --step`
     // among them.
-    app.renderer.set_tuning(start.tuning).map_err(error)?;
+    // The samples the device's memory chose, unless the address says.
+    let tuning = if start.samples_asked { start.tuning } else { app.renderer.tuning().scene_samples().tuning(start.tuning) };
+    app.renderer.set_tuning(tuning).map_err(error)?;
     app.stepped = start.stepped;
     app.shutter = start.shutter;
     app.hold_exposure = start.hold_exposure;
@@ -2556,7 +2637,7 @@ pub fn start() {
 
 /// Shows why the page stopped, alone, in place of the loading screen.
 #[cfg(target_arch = "wasm32")]
-fn fatal(message: &str) {
+pub(crate) fn fatal(message: &str) {
     if let Some(document) = web_sys::window().and_then(|w| w.document()) {
         show_page(&document);
         if let Some(status) = document.get_element_by_id("status") {

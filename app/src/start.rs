@@ -35,6 +35,7 @@
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
 //! | `cloud-history` | `off`: the clouds' resolve without what it kept from the frames before, one turn's rays alone (each a block apart, spread): with `cloud-truth`, the truth in motion | on |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
+//! | `lose` | `device`: the GPU device destroyed three frames into the flight, as a browser that takes it away would, on every start; `once`: on a start that is not the recovery from it: for tests of what the page does then (`recover`) | absent |
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
@@ -176,6 +177,12 @@ pub struct Start {
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
     pub break_shader: Option<String>,
+    /// Whether the address says the scene's samples (`samples`): a
+    /// device's memory then chooses none (`render::memory::plan`).
+    pub samples_asked: bool,
+    /// When the device is to be lost on purpose, for a test of what the
+    /// page does then (`recover`).
+    pub lose: Option<Lose>,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -243,6 +250,8 @@ impl Default for Start {
             pad: false,
             telemetry: false,
             break_shader: None,
+            samples_asked: false,
+            lose: None,
             date: None,
             time: None,
             wind: default_wind(),
@@ -432,10 +441,14 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "samples" if ["1", "4"].contains(&value) => {
                 start.tuning.samples = value.parse().expect("a number");
                 start.tuning.hybrid = false;
+                start.samples_asked = true;
             }
             // The solid surfaces with one sample a pixel, what is thin
             // with four, laid over them (`render::Tuning::hybrid`).
-            "samples" if value == "hybrid" => start.tuning.hybrid = true,
+            "samples" if value == "hybrid" => {
+                start.tuning.hybrid = true;
+                start.samples_asked = true;
+            }
             "edges" if value == "off" => start.tuning.no_edges = true,
             "edges" if value == "mask" => start.tuning.edge_mask = true,
             "edges" => return Err(format!("edges={value}: off, or mask (where the edges are found once, in a pass of their own)")),
@@ -601,6 +614,9 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "telemetry" => start.telemetry = true,
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
             "break-shader" => start.break_shader = Some(value.into()),
+            "lose" if value == "device" => start.lose = Some(Lose::Always),
+            "lose" if value == "once" => start.lose = Some(Lose::Once),
+            "lose" => return Err(format!("lose={value}: device, or once")),
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
             "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
             "wind" => {
@@ -768,5 +784,21 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         chase_heading: heading,
         lights: start.lights,
         ..placed
+    }
+}
+
+/// When a test loses the device on purpose (`lose`), three frames
+/// into the flight: `device`, on every start, so that the start after
+/// it loses it too; `once`, on a start that is not a recovery from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lose {
+    Always,
+    Once,
+}
+
+impl Lose {
+    /// Whether a start that is (or is not) a recovery loses it.
+    pub fn now(self, recovering: bool) -> bool {
+        self == Lose::Always || !recovering
     }
 }

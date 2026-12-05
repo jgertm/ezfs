@@ -18,6 +18,7 @@ pub mod glare;
 pub mod bridges;
 mod gpu;
 pub mod landmark;
+pub mod memory;
 pub mod metering;
 pub mod pavement;
 pub mod scale;
@@ -32,7 +33,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{DAY_ELEVATION, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, Tuning, webgpu};
+pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
 

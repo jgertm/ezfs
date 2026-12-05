@@ -2487,6 +2487,74 @@ page that holds its scale, or is still, with none. Nothing in it waits
 on the worker's frames. `//app:fidelity_trace_test` (manual,
 `--config=bench`) traces the real thing on the bench's 3060.
 
+### Memory
+
+What the renderer holds on the GPU is accounted before it is made
+(`render::account`, `render::memory`): every texture by name, format,
+size, samples and levels, for a canvas, a scale, the samples and whether
+the sky has clouds; what comes with the ground is the frame's
+`Stats` (vertex and index bytes). `bazelisk test //render:render_test
+--test_arg=the_memory --test_arg=--nocapture --test_output=all` prints
+the table for an iPhone's canvas, the gallery's and the user's Mac's.
+
+The picture's targets go with its pixels: 148 bytes a pixel with the
+hybrid's samples, 32 more with clouds (the clouds' three targets), 59
+with one sample. The rest is the same on every device, about 115
+MiB: the shadow cascades (5 layers of 2048² at 2 bytes and their cover,
+64 MiB), the clouds' noise (9 MiB), the waves' tiles and the land's
+atlas (8 MiB), the tables, and the canvas the browser presents (counted
+as three textures of it).
+
+| canvas | at | samples | picture | picture's targets | clouds' | all, with clouds |
+|---|---|---|---|---|---|---|
+| iPhone 1170 by 2097 | 1 | hybrid | 1170 by 2097 | 345 MiB | 76 | 544 |
+| iPhone | 10/16 | hybrid | 731 by 1311 | 135 | 30 | 288 |
+| iPhone | 10/16 | 1 | 731 by 1311 | 42 | 30 | 194 |
+| gallery 1280 by 720 | 1 | hybrid | 1280 by 720 | 130 | 28 | 264 |
+| Mac 3024 by 1726 | 10/16 | hybrid | 1890 by 1079 | 287 | 63 | 505 |
+| Mac | 1 | hybrid | 3024 by 1726 | 734 | 161 | 1050 |
+
+Besides the picture's: the shadows 66 MiB, the tables 29, the canvas
+28 on the iPhone (3 by its 9.8 MB).
+
+**A lost device.** WebKit loses a WebGPU device whenever a Metal command
+buffer fails (WebKit bug 279691, "Destroy the device when encountering
+command buffer error"): an allocation it cannot make resident, a fault,
+the GPU's watchdog. It says "unknown", with no message. Apple publishes
+no figure for what a web page may hold on the GPU on iOS; reports put
+the WebContent process's limit near 1.5 GB, all of WebGPU's buffers and
+textures charged to it (secondhand). Until 2026-12-05 the page made the
+picture's targets at the canvas's size and, at the fidelity's first
+frame, again at its scale before freeing the first: on the iPhone 360
+and 140 MB at once and 115 besides, and its device was lost 100 ms into
+its first frame. Targets are now made at the scale they are first drawn
+at, and the old freed before the new are made.
+
+**A budget**, by the class of device the browser describes (never its
+user agent's name): a **phone**, its pointer a finger
+(`(pointer: coarse) and (hover: none)`) and its screen's shorter side at
+most 600 CSS pixels, 256 MiB; a **tablet**, larger, 512 MiB; half where
+`navigator.deviceMemory` says under 4 GB. Anything else, the Steam Deck
+and every computer among them, has none and draws as it did. Within a
+budget the page keeps the hybrid's samples at the largest picture down
+to the fidelity's least that fits, else one sample, chosen before any
+pipeline is made (`memory::plan`); the fidelity's bounds are kept within
+it. The address's own `scale` and `samples` are kept as asked. Every
+reduction draws the same world; nothing of the flight depends on it.
+
+**When the renderer stops** (`render::Failure`: its device lost, or an
+error nobody asked for), the page draws nothing more, says so to
+telemetry (what was lost, after how many frames, what it held, its
+picture and samples, the last eight things it made and frames it drew),
+and, where a new device might draw (a loss, an allocation refused) and
+the page keeps its flight, starts again once with half the memory it
+held, the flight kept (a reload: `resume`). A second failure within a
+minute, or an error a new device would make again, ends the page with
+its fatal message. The first four frames are drawn in error scopes of
+their own, so an error before a loss says its frame. `lose=device` and
+`lose=once` lose the device on purpose, three frames in:
+`//app:recover_test`.
+
 ### Telemetry
 
 For seeing what a browser nobody here can look at does with the page.
