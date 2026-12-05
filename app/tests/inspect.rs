@@ -36,9 +36,16 @@ fn last_inspection(records: &[Record]) -> Vec<Inspected> {
     all.into_iter().filter(|t| t.frame == last).cloned().collect()
 }
 
-fn check(name: &str, query: &str, dir: &Path, server: &gallery::Server, chrome: &mut Chrome) -> io::Result<()> {
-    chrome.open(&format!("http://localhost:{}/?telemetry&inspect&scale=0.25&{query}", server.port))?;
-    chrome.wait_for("performance.getEntriesByName('ezfs:settled').length > 0", chrome.patience())?;
+/// Sets a scene in the page (the first opens it), waits for it to
+/// settle and for its last inspection, and checks it.
+fn check(name: &str, query: &str, dir: &Path, server: &gallery::Server, chrome: &mut Chrome, first: bool) -> io::Result<()> {
+    let query = format!("?telemetry&inspect&scale=0.25&{query}");
+    if first {
+        chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
+    } else {
+        chrome.evaluate(&format!("window.ezfsScene('{query}'); true"))?;
+    }
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     // The last inspection, asked for at `settled`, comes back some
     // frames later; then three of some forty targets each, a few to a
     // record, sent at once rather than waited for a second each.
@@ -79,14 +86,13 @@ fn check(name: &str, query: &str, dir: &Path, server: &gallery::Server, chrome: 
 
 #[test]
 fn every_target_is_read_back_finite() -> io::Result<()> {
-    let tmp = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel"));
+    let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let served = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
     let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
-    for (name, query) in [("day", page::DAY), ("night", page::NIGHT)] {
-        let dir = tmp.join(name);
-        let served = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-        check(name, query, &dir, &served, chrome)?;
-    }
+    // One page: the night set in it after the day.
+    check("day", page::DAY, &dir, &served, chrome, true)?;
+    check("night", page::NIGHT, &dir, &served, chrome, false)?;
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())

@@ -2708,6 +2708,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;
+    app.fixed_exposure = start.exposure;
+    app.inspect = if start.inspect && app.telemetry.is_some() { 3 } else { 0 };
     app.completed = false;
     app.terrain_completed = false;
     app.rescened = true;
