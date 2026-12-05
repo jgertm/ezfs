@@ -15,6 +15,32 @@ pub const INDEX: &str = "web/index.html";
 /// The benchmark page, served at `/bench`.
 pub const BENCH: &str = "web/bench.html";
 
+/// The type of a file that is not text: compressed already, or data
+/// that does not compress. The server leaves it uncompressed.
+pub const BINARY: &str = "application/octet-stream";
+
+/// The type a file of the site is served as, by its name's extension:
+/// by the server, and by the public site (deploy/).
+pub fn content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("js") => "text/javascript",
+        Some("woff") => "font/woff",
+        Some("wasm") => "application/wasm",
+        Some("svg") => "image/svg+xml",
+        Some("json") => "application/json",
+        Some("webmanifest") => "application/manifest+json",
+        Some("glb") => "model/gltf-binary",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        // Terrain data and landmarks' meshes, already compressed, and
+        // pages of the terrain index, which are digests and do not
+        // compress.
+        Some("ter" | "geoid" | "page" | "lmk" | "road" | "brg") => BINARY,
+        _ => "text/plain; charset=utf-8",
+    }
+}
+
 /// Files served from tars: each path as the page asks for it, with the
 /// tar, the offset and the length of its content.
 pub type Tarred = BTreeMap<String, (Arc<PathBuf>, u64, usize)>;
