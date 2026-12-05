@@ -246,7 +246,7 @@ pub fn request(shared: &Shared, eye: DVec3) {
             lights.in_flight += 1;
             let known = &mut lights.sets[number];
             known.asked = true;
-            (known.landmark, known.file.clone())
+            (known.landmark.clone(), known.file.clone())
         };
         let shared = shared.clone();
         crate::platform::spawn(async move {

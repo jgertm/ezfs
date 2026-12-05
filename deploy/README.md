@@ -187,7 +187,7 @@ not worth it. What was wrong, and is fixed in the release
   The page unpacks them to the same bytes (on a desktop, 0.1 s).
 - `landmarks.json`, 20.6 MB, near the 25 MiB a static asset may be,
   and not cached at the edge, is not served: the page reads the list in
-  pages (README, "Landmarks"), a root of 50 kB and a page of 1 to 830 kB
+  pages (README, "Landmarks"), a root of 56 kB (17 kB compressed) and a page of 1 to 940 kB
   for each tile of level 10 that has landmarks, fetched as they come in
   sight, by digest, from R2, `immutable`.
 

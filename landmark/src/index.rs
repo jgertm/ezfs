@@ -861,7 +861,7 @@ mod tests {
 
     /// Landmarks spread over the Bay Area, filed at levels either side of
     /// `PAGE_LEVEL`, one with lights, one an aggregate caster.
-    fn spread() -> Index {
+    fn bay_list() -> Index {
         let mut landmarks = Vec::new();
         for (i, (lat, lon, radius)) in [(37.46, -122.12, 20.0), (37.47, -122.13, 5.0), (37.8, -122.4, 400.0), (37.81, -122.41, 3.0), (37.5, -122.2, 9000.0), (38.0, -122.0, 1.0)].into_iter().enumerate() {
             let centre = geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0));
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn a_paged_list_merged_is_the_list() {
-        let whole = spread();
+        let whole = bay_list();
         let (mut root, pages) = whole.paged("assets/landmarks/pages");
         let root_json = serde_json::to_string(&root).unwrap();
         root = Index::from_root_json(&root_json).unwrap();
@@ -940,7 +940,7 @@ mod tests {
 
     #[test]
     fn landmarks_left_out_of_a_page_are_left_out() {
-        let whole = spread();
+        let whole = bay_list();
         let (mut root, pages) = whole.paged("p");
         let served: std::collections::BTreeMap<String, String> = pages.into_iter().collect();
         while let Some(n) = root.cells.iter().position(|c| c.page.is_some()) {
@@ -955,7 +955,7 @@ mod tests {
 
     #[test]
     fn a_page_still_to_come_is_wanted_and_holds_the_picture_back() {
-        let (root, _) = spread().paged("p");
+        let (root, _) = bay_list().paged("p");
         let tree = Tree { index: &root, status: |_: usize, _: usize| scene::Status::Ready };
         let paged = root.cells.iter().position(|c| c.page.is_some()).unwrap() as u32;
         use scene::Tree as _;
