@@ -2727,8 +2727,18 @@ The last step begun and not ended names what the device cannot take.
 The start's tables, a stage each (`table <name>`, drawn in bands of
 rows, a command buffer each: `band_rows` in render/src/gpu.rs), and the
 uploads of the clouds' noise and the waves' tiles are ended the same
-way. In the first four frames every pass is a command buffer of its
-own in error scopes of its own. `//app:bisect_test`.
+way, and each ends with a texel read back after it, in hex, or why the
+readback failed: a lost device's fails at once. Every pipeline and table
+of the start checks whether the device has been lost by then and stops
+the start there, naming the step; with `bisect` the start first
+presents a cleared canvas and waits half a second after each table and
+upload, so that a loss lands in the step that caused it. The first
+frame's call is said lap by lap (`first call: <lap>`), after `hooks`
+and `frame scheduled`. In the first four frames every pass is a
+command buffer of its own in error scopes of its own.
+`//app:bisect_test`. `fresh` forgets the tab's recovery and the flight
+a reload left; `timestamps=off`, `power=default` and `ratio=<n>` change
+how the device is asked for and the canvas's pixels.
 
 **The watchdog** (web/watchdog.js): with telemetry, a worker that the
 page's thread tells it is alive every half second, from a timer, with
