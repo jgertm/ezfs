@@ -67,6 +67,15 @@ pub struct Fidelity {
     pub incomplete: bool,
     /// Whether only `feed` steps the controller (`fidelity=fed`).
     fed: bool,
+    /// The most the picture may be, as a share of the canvas across: a
+    /// device's memory's (`render::memory::plan`); 1 for none.
+    most: f32,
+}
+
+/// The fidelity's bounds kept within `most` (`render::memory::Plan`).
+pub fn capped(bounds: scale::Bounds, most: f32) -> scale::Bounds {
+    let most = bounds.most.min(most);
+    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most) }
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
@@ -96,13 +105,14 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 }
 
 impl Fidelity {
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool) -> Fidelity {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
-        let bounds = scale::bounds(size, ratio);
+        let bounds = capped(scale::bounds(size, ratio), most);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -112,7 +122,7 @@ impl Fidelity {
             self.size = size;
             self.key = key(adapter, size);
             self.saved = load(&self.key);
-            self.step(Input::Resized(now, scale::bounds(size, ratio)));
+            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most)));
             self.last_done = None;
         }
         if self.fed {

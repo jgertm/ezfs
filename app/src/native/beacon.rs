@@ -21,6 +21,8 @@ pub fn began(_: &str, _: &str) {}
 
 pub fn ended(_: &str, _: &str) {}
 
+pub fn lost(_: &str) {}
+
 pub fn send_step(_: &mut App, _: &Tally, _: f64) -> Option<()> {
     None
 }

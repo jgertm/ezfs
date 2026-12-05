@@ -144,6 +144,14 @@ pub fn stopped(text: String) {
     send(Body::End(End { messages: telemetry::messages(&said) }));
 }
 
+/// Sends why the renderer stopped drawing (`recover`), at once, as the
+/// session's end: a new start, if there is one, is a session of its own.
+pub fn lost(text: &str) {
+    let mut said = take_said();
+    said.push(("lost".into(), text.into()));
+    send(Body::End(End { messages: telemetry::messages(&said) }));
+}
+
 /// Begins the session, as soon as the page's code runs: what it knows
 /// then, and the adapter asked for on the side, as `adapter info`.
 pub fn boot(window: &Window, build: &str, canvas: (u32, u32)) {

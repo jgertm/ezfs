@@ -368,8 +368,9 @@ pub struct Spread {
 pub struct Message {
     /// `error` (a script error or a promise rejected unhandled), `status`
     /// (what the page put in its status line), `panic` (the page's code
-    /// stopped: an uncaptured WebGPU error and a lost device are among
-    /// them).
+    /// stopped), `lost` (the renderer stopped drawing: its GPU device
+    /// lost, or an error nobody asked for; with what it held, its last
+    /// things made, and whether the page starts again: app/src/recover.rs).
     pub level: String,
     /// In full, up to `MAX_TEXT` characters.
     pub text: String,
