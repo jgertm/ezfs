@@ -54,7 +54,7 @@ fn other(message: impl Into<String>) -> io::Error {
 /// copied, the rest linked.
 fn lay_out(manifest: &Path, root: &Path) -> io::Result<()> {
     let manifest: Value = serde_json::from_slice(&fs::read(manifest)?).map_err(io::Error::other)?;
-    let top = Path::new("flightsim-deck");
+    let top = Path::new("ezfs-deck");
     for file in manifest["files"].as_array().ok_or_else(|| other("no files"))? {
         let path = Path::new(file["path"].as_str().ok_or_else(|| other("no path"))?).strip_prefix(top).map_err(io::Error::other)?;
         // The test runs in its runfiles' _main, where a short path is
@@ -62,7 +62,7 @@ fn lay_out(manifest: &Path, root: &Path) -> io::Result<()> {
         let source = Path::new(file["short"].as_str().ok_or_else(|| other("no short"))?).canonicalize()?;
         let target = root.join(path);
         fs::create_dir_all(target.parent().expect("in a directory"))?;
-        if ["flightsim", "server/flightsim-server"].contains(&path.to_str().unwrap_or("")) {
+        if ["ezfs", "server/ezfs-server"].contains(&path.to_str().unwrap_or("")) {
             fs::copy(&source, &target)?;
         } else {
             std::os::unix::fs::symlink(&source, &target)?;
@@ -85,7 +85,7 @@ impl Drop for Launched {
 }
 
 fn launch(root: &Path, data: &Path) -> io::Result<Launched> {
-    let mut command = Command::new(root.join("flightsim"));
+    let mut command = Command::new(root.join("ezfs"));
     command
         .arg("--no-browser")
         .arg("--data-dir")
@@ -106,7 +106,7 @@ fn launch(root: &Path, data: &Path) -> io::Result<Launched> {
         let mut found = Some(found);
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             println!("launcher: {line}");
-            if let (Some(url), Some(sender)) = (line.strip_prefix("flightsim at http://127.0.0.1:"), found.as_ref()) {
+            if let (Some(url), Some(sender)) = (line.strip_prefix("ezfs at http://127.0.0.1:"), found.as_ref()) {
                 let _ = sender.send(format!("http://127.0.0.1:{url}"));
                 found = None;
             }
@@ -143,7 +143,7 @@ fn flight(chrome: &mut Chrome) -> io::Result<Value> {
 fn the_bundles_server_draws_and_a_deck_flies_it() -> io::Result<()> {
     let manifest = PathBuf::from(env::var("LAYOUT").expect("LAYOUT is set by the build"));
     let scratch = PathBuf::from(env::var_os("TEST_TMPDIR").expect("run by bazel"));
-    let root = scratch.join("unpacked/flightsim-deck");
+    let root = scratch.join("unpacked/ezfs-deck");
     lay_out(&manifest, &root)?;
     let data = scratch.join("data");
     fs::create_dir_all(&data)?;
@@ -167,11 +167,11 @@ fn the_bundles_server_draws_and_a_deck_flies_it() -> io::Result<()> {
     // when Chrome fires `gamepadconnected`, which the stand-in pad does
     // not, so it is fired here: the engine's sound starts with it, with
     // no key or touch before (web/sound.js).
-    assert_eq!(chrome.evaluate("window.flightsimSound.state().context")?, Value::Null, "sound before any gesture");
+    assert_eq!(chrome.evaluate("window.ezfsSound.state().context")?, Value::Null, "sound before any gesture");
     chrome.evaluate(DECK_PAD)?;
     run(chrome, "window.dispatchEvent(new Event('gamepadconnected'))")?;
     chrome.wait_for("document.getElementById('pad').textContent === 'Steam Virtual Gamepad'", PATIENCE)?;
-    chrome.wait_for("window.flightsimSound.state().context !== null", PATIENCE)?;
+    chrome.wait_for("window.ezfsSound.state().context !== null", PATIENCE)?;
 
     // Left stick back and left, right stick right, R2 held: pitch, roll,
     // rudder and throttle; L2 closes the throttle.

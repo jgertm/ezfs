@@ -64,7 +64,7 @@ impl Program {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let mut attributes = Window::default_attributes().with_title("FLIGHTSIM");
+        let mut attributes = Window::default_attributes().with_title("EZFS");
         // A size asked for is a window of that size, in pixels; with
         // none, the whole screen unless a window is asked for.
         match (self.cli.size, self.cli.windowed) {
@@ -89,7 +89,7 @@ impl Program {
         };
         let sim = Sim::start(options, &query)?;
         let backend = sim.renderer().backend();
-        eprintln!("flightsim: {} on {backend}, {}x{}, {:?}", sim.renderer().adapter_info().name, size.0, size.1, sim.renderer().output().0);
+        eprintln!("ezfs: {} on {backend}, {}x{}, {:?}", sim.renderer().adapter_info().name, size.0, size.1, sim.renderer().output().0);
         if let Mode::Bench { scenes, bench, .. } = &mut self.mode {
             *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout)));
         }
@@ -138,7 +138,7 @@ impl ApplicationHandler for Program {
                             self.titled = Instant::now();
                             let fps = sim.text("fps").unwrap_or_default();
                             let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
-                            window.set_title(&format!("FLIGHTSIM: {fps} FPS{gpu}"));
+                            window.set_title(&format!("EZFS: {fps} FPS{gpu}"));
                         }
                         window.request_redraw();
                     }

@@ -8,12 +8,12 @@
 # goes to Bazel unchanged: no keeper, no network.
 #
 # The keeper is built by Bazel, once for each version of its sources, and
-# kept in ~/.cache/flightsim/keeper/. It runs as a systemd user service of
-# its own (a transient unit, flightsim-keeper-*), so that it outlives the
+# kept in ~/.cache/ezfs/keeper/. It runs as a systemd user service of
+# its own (a transient unit, ezfs-keeper-*), so that it outlives the
 # session that started it: started from an agent's shell it would be in
 # that agent's cgroup, and stop when the agent's session does. Settings
 # for it, such as the GPU model or the idle time, go in
-# $FLIGHTSIM_KEEPER_FLAGS: see `keeper --help`, or README, "The GPU worker".
+# $EZFS_KEEPER_FLAGS: see `keeper --help`, or README, "The GPU worker".
 set -euo pipefail
 
 real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
@@ -32,12 +32,12 @@ command=${args[i]:-}
 rest=("${args[@]:i+1}")
 
 # Every build, test and run leaves its profile, Bazel's JSON trace, in
-# ~/.local/state/flightsim/profiles/, named for the time, the checkout and
+# ~/.local/state/ezfs/profiles/, named for the time, the checkout and
 # the command: `tools/agents/slow_actions.py` lists the actions in them
 # that took over half a minute. Profiles over a week old go.
 case $command in
   build | test | run | coverage)
-    profiles=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/profiles
+    profiles=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/profiles
     mkdir -p "$profiles"
     find "$profiles" \( -name '*.profile.gz' -o -name '*.profile.ok' \) -mtime +7 -delete 2>/dev/null || true
     rest=("--profile=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$.profile.gz" "${rest[@]}")
@@ -45,7 +45,7 @@ case $command in
 esac
 
 # Two builds or tests at a time on this machine, whichever checkouts or
-# agents start them ($FLIGHTSIM_BUILD_SLOTS says another number): the
+# agents start them ($EZFS_BUILD_SLOTS says another number): the
 # tools and the tests use every core they find, so many at once each
 # take as many times longer, and tests time out; one alone left three
 # agents waiting twice as long as they built. A build, test or coverage
@@ -53,7 +53,7 @@ esac
 # builds it waits for; a checkout has one place at most. A `run` waits likewise for the building of what
 # it runs and then runs it outside the queue: it may be a server that
 # never ends. Queries and everything else do not wait.
-# FLIGHTSIM_NO_QUEUE=1 skips the queue: for a run whose work is on the
+# EZFS_NO_QUEUE=1 skips the queue: for a run whose work is on the
 # GPU worker and whose targets a queued build has already built here (a
 # gallery draw, a browser test), which would hold a place for minutes
 # while using none of the machine. So does a timing run
@@ -61,18 +61,18 @@ esac
 # to a worker of its own, one at a time, and waits there.
 queued=0
 case $command in
-  build | test | coverage | run) [[ -n ${FLIGHTSIM_NO_QUEUE:-} ]] || queued=1 ;;
+  build | test | coverage | run) [[ -n ${EZFS_NO_QUEUE:-} ]] || queued=1 ;;
 esac
 if [[ $command == test ]]; then
   for arg in "${rest[@]}"; do
     [[ $arg == --config=bench || $arg == --config=mac ]] && queued=0
   done
 fi
-slots=${FLIGHTSIM_BUILD_SLOTS:-2}
+slots=${EZFS_BUILD_SLOTS:-2}
 
 # Runs Bazel in the queue and returns its exit status.
 in_queue() {
-  local queue=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/queue
+  local queue=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/queue
   mkdir -p "$queue"
   # One place at most for a checkout, so that the other stays free for
   # someone else: two calls from one checkout (a build and a run of the
@@ -217,8 +217,8 @@ if (( ! gpu )); then
   run_bazel "${startup[@]}" "$command" "${rest[@]}"
 fi
 
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/keeper
-state=${XDG_STATE_HOME:-$HOME/.local/state}/flightsim/keeper
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/ezfs/keeper
+state=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/keeper
 mkdir -p "$cache" "$state"
 
 # Two hashes and a number. The build's hash: everything the keeper is built
@@ -283,15 +283,15 @@ if [[ -n $r_pid ]] && answers; then
 fi
 if ! answers; then
   # shellcheck disable=SC2086 # the flags are words
-  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" ${FLIGHTSIM_KEEPER_FLAGS:-})
+  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" ${EZFS_KEEPER_FLAGS:-})
   # A transient user service: its own cgroup, outside the session's. Only
   # the keeper is told to stop (KillMode=mixed), so its SSH tunnels stay
   # up while it finishes the calls in flight; systemd waits 30 minutes for
   # that before it kills it. Where there is no user manager, a process of
   # its own session, as before.
   if ! command -v systemd-run >/dev/null 2>&1 ||
-    ! systemd-run --user --quiet --collect --unit="flightsim-keeper-$version-$$" \
-      --description="flightsim keeper $version (generation $generation)" \
+    ! systemd-run --user --quiet --collect --unit="ezfs-keeper-$version-$$" \
+      --description="ezfs keeper $version (generation $generation)" \
       --setenv=PATH="$PATH" --setenv=HOME="$HOME" \
       -p KillMode=mixed -p TimeoutStopSec=30min \
       -p StandardOutput=append:"$state/log" -p StandardError=append:"$state/log" \
@@ -303,4 +303,4 @@ if ! answers; then
 fi
 
 # The checkout, for the keeper's journal: whose action waited and ran.
-run_bazel "${startup[@]}" "$command" --config=gpu_worker "--remote_header=x-flightsim-checkout=$(basename "$workspace")" "${rest[@]}"
+run_bazel "${startup[@]}" "$command" --config=gpu_worker "--remote_header=x-ezfs-checkout=$(basename "$workspace")" "${rest[@]}"

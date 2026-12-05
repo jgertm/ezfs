@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flightsim benchmark</title>
+<title>ezfs benchmark</title>
 <link rel="icon" href="data:,">
 <!--
   The benchmark: draws the gallery's scenes on this browser's GPU, times
@@ -12,14 +12,14 @@
 
   Each scene is the simulator itself, loaded in a frame with the scene's
   address from gallery/scenes.json and `driven` added: it draws no frame
-  of its own accord, only when this page calls `flightsimFrame()` (see
+  of its own accord, only when this page calls `ezfsFrame()` (see
   `animate` in app/src/lib.rs). So frames are drawn one after another as
   fast as the GPU takes them, and nothing waits for the display, its
   refresh or requestAnimationFrame: a 60 Hz display caps nothing here.
   The GPU's time for each frame comes from WebGPU's timestamp queries
-  (`flightsimGpuTimes()`, the same the gallery's clips are timed with),
+  (`ezfsGpuTimes()`, the same the gallery's clips are timed with),
   and the throughput from when the GPU says each frame's work is done
-  (`flightsimBusy()`, queue.onSubmittedWorkDone). The report is a
+  (`ezfsBusy()`, queue.onSubmittedWorkDone). The report is a
   `perf::Report`: see perf/src/lib.rs. When it is done the page leaves it
   in `data-report` on the body, as JSON, for whoever drives the page: the
   gallery's timing tests read it there and write the file themselves.
@@ -28,7 +28,7 @@
     frames=300            how many frames to time for each scene
     scenes=a,b            only these scenes, by name
     samepage              set each scene after the first in the page that is
-                          loaded (window.flightsimScene), as the gallery does,
+                          loaded (window.ezfsScene), as the gallery does,
                           rather than loading the page again: the pipelines
                           and the terrain loaded stay
     steps=a;b             each scene also with each of these settings after
@@ -83,7 +83,7 @@
 <div id="progress">Starting</div>
 
 <div id="report">
-  <h1>flightsim benchmark</h1>
+  <h1>ezfs benchmark</h1>
   <div id="device"></div>
   <p id="timestamps"></p>
   <p id="outcome"></p>
@@ -229,10 +229,10 @@
     const address = new URL(`/${scene.query}${extra}&driven${opt ? "&opt" : ""}&pixels=${pixels[0]}x${pixels[1]}`, location.href);
     const loaded = view.contentWindow;
     // A page that has failed is not given another scene: loaded anew.
-    if (samePage && typeof loaded?.flightsimScene === "function" && !(loaded.flightsimFailures?.length > 0)) {
+    if (samePage && typeof loaded?.ezfsScene === "function" && !(loaded.ezfsFailures?.length > 0)) {
       const start = performance.now();
       // Refused (another aircraft, another way of drawing): loaded anew.
-      const set = await loaded.flightsimScene(address.search).then(() => true, () => false);
+      const set = await loaded.ezfsScene(address.search).then(() => true, () => false);
       if (set) return { page: loaded, body: view.contentDocument.body, start, fresh: false };
     }
     // A new frame for every scene. A frame that is given a new address
@@ -248,7 +248,7 @@
       const page = view.contentWindow;
       const body = page?.location.search === address.search && view.contentDocument?.body;
       if (!body) continue;
-      if (typeof page.flightsimFrame === "function") {
+      if (typeof page.ezfsFrame === "function") {
         const said = body.dataset.build;
         if (!said) throw new Error("the page does not say which build it is");
         if (build !== null && said !== JSON.stringify(build)) throw new Error(`another build of the page: ${said}`);
@@ -257,10 +257,10 @@
         // errors, come to its console. A page that has failed goes on
         // answering, drawing nothing, with the last GPU times it had:
         // on 2026-11-30 two views were timed so at 5 ms a frame.
-        page.flightsimFailures = [];
+        page.ezfsFailures = [];
         const report = page.console.error.bind(page.console);
         page.console.error = (...said) => {
-          page.flightsimFailures.push(said.map(String).join(" ").slice(0, 400));
+          page.ezfsFailures.push(said.map(String).join(" ").slice(0, 400));
           report(...said);
         };
         return { page, body, start, fresh: true };
@@ -280,14 +280,14 @@
     let kept = 0;
     for (;;) {
       if (performance.now() - start > timeout) throw new Error(`not settled after ${timeout / 1000} s`);
-      const keep = page.flightsimFrame();
+      const keep = page.ezfsFrame();
       kept += keep ? 1 : 0;
       if (keep && body.dataset.stats) return kept;
       // At the lowest priority (`pass`): turn after turn at the page's
       // own, for as long as a scene settles, held back DevTools' every
       // question to the page behind them, past the 20 s the Mac's runner
       // gives one at 512 frames (2026-12-01).
-      do { await pass(); } while (page.flightsimBusy());
+      do { await pass(); } while (page.ezfsBusy());
     }
   }
 
@@ -319,7 +319,7 @@
     const lap = { scene: scene.name, load_s: (driven - began) / 1000, complete_s: (settled - driven) / 1000 };
     laps.push(lap);
     const counts = JSON.parse(body.dataset.stats);
-    const timed = page.flightsimGpuTimes() === null ? null : [];
+    const timed = page.ezfsGpuTimes() === null ? null : [];
     let kept = first;
     const cpu = [], done = [];
     // For each time in `done`, how many times the page looked before the
@@ -343,7 +343,7 @@
     let hidden = false;
     const gather = () => {
       if (!timed) return;
-      for (const [n, ms, passes] of page.flightsimGpuTimes()) {
+      for (const [n, ms, passes] of page.ezfsGpuTimes()) {
         // Of the frames kept from the warm-up's end: numbered from 0.
         if (n >= base + first + warmUp && n < base + first + warmUp + frames) {
           timed.push(ms);
@@ -356,7 +356,7 @@
     const wait = async (step) => {
       let count = 0, longest = 0;
       for (;;) {
-        const busy = page.flightsimBusy();
+        const busy = page.ezfsBusy();
         if (!busy) return { count, longest };
         const away = performance.now();
         await step();
@@ -370,7 +370,7 @@
     const long = [];
     const watch = new PerformanceObserver((list) => long.push(...list.getEntries()));
     try { watch.observe({ type: "longtask", buffered: false }); } catch { /* not every browser */ }
-    page.flightsimBusy();
+    page.ezfsBusy();
     let warm = null, timedFrames = frames;
     // The warm-up: WARM_UP frames, or with `seconds` (a few seconds
     // timed, the scoreboard's and `-- time`'s) no more than 1 s of them
@@ -390,11 +390,11 @@
         break;
       }
       const begun = performance.now();
-      const keep = page.flightsimFrame();
+      const keep = page.ezfsFrame();
       const after = performance.now();
       if (!keep) throw new Error(`the picture changed after ${k} frames: not complete and settled`);
-      if (k >= warmUp && typeof page.flightsimCpuLaps === "function") {
-        for (const [name, ms] of Object.entries(page.flightsimCpuLaps())) add(cpuLaps, name, ms);
+      if (k >= warmUp && typeof page.ezfsCpuLaps === "function") {
+        for (const [name, ms] of Object.entries(page.ezfsCpuLaps())) add(cpuLaps, name, ms);
       }
       kept += 1;
       const how = await wait(pass);
@@ -405,13 +405,13 @@
         looks.push(how);
       }
       // From here, the wait is for this frame.
-      page.flightsimBusy();
+      page.ezfsBusy();
       gather();
       hidden ||= document.visibilityState !== "visible";
     }
     looks.push(await wait(turn));
     lap.timed_s = (performance.now() - settled) / 1000;
-    const failures = (page.flightsimFailures ?? []).filter((said) => /panicked|GPU reported|invalid due to a previous error|Error while parsing WGSL/.test(said));
+    const failures = (page.ezfsFailures ?? []).filter((said) => /panicked|GPU reported|invalid due to a previous error|Error while parsing WGSL/.test(said));
     if (failures.length > 0) throw new Error(`the page failed while it was timed: ${failures[0]}`);
     before = base + kept;
     document.body.dataset.laps = JSON.stringify(laps);

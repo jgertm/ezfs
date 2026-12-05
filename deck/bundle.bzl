@@ -3,7 +3,7 @@
 README, "Steam Deck"; the layout is in deck/src/launcher.rs.
 """
 
-TOP = "flightsim-deck"
+TOP = "ezfs-deck"
 
 DeckLayoutInfo = provider(
     doc = "A bundle's manifest, and every file it names.",
@@ -29,14 +29,14 @@ def _deck_layout_impl(ctx):
         srcs.append(file)
 
     launcher = ctx.attr.launcher[DefaultInfo].files_to_run.executable
-    put("flightsim", launcher)
+    put("ezfs", launcher)
     put("README.txt", ctx.file.readme)
 
     # The server, and its runfiles as `bazel run` lays them out, the
     # server's root at site/_main.
     server = ctx.attr.server[DefaultInfo]
     executable = server.files_to_run.executable
-    put("server/flightsim-server", executable)
+    put("server/ezfs-server", executable)
     for file in server.default_runfiles.files.to_list():
         if file == executable:
             continue
@@ -93,7 +93,7 @@ def _deck_tar_impl(ctx):
 
 deck_tar = rule(
     implementation = _deck_tar_impl,
-    doc = "The bundle as one plain tar, everything in flightsim-deck/.",
+    doc = "The bundle as one plain tar, everything in ezfs-deck/.",
     attrs = {
         "layout": attr.label(mandatory = True, providers = [DeckLayoutInfo]),
         "_pack": attr.label(default = "//deck:pack", executable = True, cfg = "exec"),

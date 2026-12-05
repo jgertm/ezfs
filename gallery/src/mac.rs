@@ -656,7 +656,7 @@ fn view_query(workspace: &Path, name: &str) -> io::Result<String> {
 /// How long this run's actions waited for the Mac, and what ran there
 /// meanwhile, from the keeper's journal: its lines since `began`.
 fn queue(began: u64, mine: &str) -> String {
-    let journal = PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/keeper/journal");
+    let journal = PathBuf::from(env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/keeper/journal");
     let text = fs::read_to_string(&journal).unwrap_or_default();
     let (mut waits, mut others) = (Vec::new(), std::collections::BTreeMap::<String, usize>::new());
     for line in text.lines() {

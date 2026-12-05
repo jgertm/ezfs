@@ -98,7 +98,7 @@ def _native_layout_impl(ctx):
         entries.append({"path": top + "/" + path, "src": file.path, "short": file.short_path})
         srcs.append(file)
 
-    put("flightsim-native", ctx.file.program)
+    put("ezfs-native", ctx.file.program)
     put("README.txt", ctx.file.readme)
 
     # The site, as the program's runfiles lay it out under `bazel run`:

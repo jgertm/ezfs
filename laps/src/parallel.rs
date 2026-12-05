@@ -2,7 +2,7 @@
 //! build gave the tool.
 //!
 //! Every pool of every build tool is this one: rayon's, of `threads()`
-//! threads, made once: `FLIGHTSIM_THREADS` (a test that tells Bazel
+//! threads, made once: `EZFS_THREADS` (a test that tells Bazel
 //! `cpu:N` sets it to N), or every core without it. Work shared out from
 //! work already shared out starts no threads of its own: it goes on the
 //! same threads, which take it as they come free. README, "Threads".
@@ -18,10 +18,10 @@ use rayon::prelude::*;
 use std::sync::OnceLock;
 
 /// The variable a build rule gives a tool its number of threads in.
-pub const VARIABLE: &str = "FLIGHTSIM_THREADS";
+pub const VARIABLE: &str = "EZFS_THREADS";
 
 /// How many threads the tool's work is shared out over:
-/// `FLIGHTSIM_THREADS`, or every core of the machine without it.
+/// `EZFS_THREADS`, or every core of the machine without it.
 pub fn threads() -> usize {
     static GIVEN: OnceLock<usize> = OnceLock::new();
     *GIVEN.get_or_init(|| match std::env::var(VARIABLE) {

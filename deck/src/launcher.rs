@@ -7,16 +7,16 @@
 //!
 //! | Path | What |
 //! |---|---|
-//! | `flightsim` | this program |
-//! | `server/flightsim-server` | `//server:opt` |
+//! | `ezfs` | this program |
+//! | `server/ezfs-server` | `//server:opt` |
 //! | `site/_main/` | the server's runfiles: the page as shipped, built with -c opt (`?opt`), and all its data; the server's root |
 //! | `chrome/` | Chrome for Testing, the full one, of the gallery's version (`@chrome//:full`) |
 //! | `lib/` | the shared libraries Chrome links against, from Debian, each by its soname |
 //!
 //! Nothing is written into the bundle. Chrome's profile, the logs, the
 //! telemetry the server keeps, and the libraries Chrome
-//! is given go under the data directory: `$XDG_DATA_HOME/flightsim`, or
-//! `~/.local/share/flightsim`.
+//! is given go under the data directory: `$XDG_DATA_HOME/ezfs`, or
+//! `~/.local/share/ezfs`.
 //!
 //! The bundle's libraries are a fallback: Chrome is given only those
 //! the machine has none of by the same name (`fallback`). The machine's
@@ -36,7 +36,7 @@ use std::{env, fs, thread};
 use clap::Parser;
 
 #[derive(Parser, Debug)]
-#[command(about = "Starts flightsim: its server on this machine alone, and Chrome full screen on it")]
+#[command(about = "Starts ezfs: its server on this machine alone, and Chrome full screen on it")]
 struct Cli {
     /// A window of 1280 by 800 instead of the whole screen
     #[arg(long)]
@@ -68,7 +68,7 @@ struct Cli {
     chrome_args: Vec<String>,
 
     /// Where Chrome's profile, the logs and telemetry go:
-    /// $XDG_DATA_HOME/flightsim, or ~/.local/share/flightsim
+    /// $XDG_DATA_HOME/ezfs, or ~/.local/share/ezfs
     #[arg(long)]
     data_dir: Option<PathBuf>,
 
@@ -157,18 +157,18 @@ fn other(message: impl Into<String>) -> io::Error {
     io::Error::other(message.into())
 }
 
-/// The data directory: `--data-dir`, `$XDG_DATA_HOME/flightsim` (an
+/// The data directory: `--data-dir`, `$XDG_DATA_HOME/ezfs` (an
 /// absolute path only, as the XDG Base Directory Specification says),
-/// or `~/.local/share/flightsim`.
+/// or `~/.local/share/ezfs`.
 fn data_dir(given: Option<PathBuf>, xdg: Option<PathBuf>, home: Option<PathBuf>) -> io::Result<PathBuf> {
     if let Some(dir) = given {
         return Ok(dir);
     }
     if let Some(xdg) = xdg.filter(|dir| dir.is_absolute()) {
-        return Ok(xdg.join("flightsim"));
+        return Ok(xdg.join("ezfs"));
     }
     let home = home.filter(|home| home.is_absolute()).ok_or_else(|| other("neither XDG_DATA_HOME nor HOME is set: give --data-dir"))?;
-    Ok(home.join(".local/share/flightsim"))
+    Ok(home.join(".local/share/ezfs"))
 }
 
 /// The bundle's libraries, by soname, that the system has none of in
@@ -277,7 +277,7 @@ impl Server {
     /// it picks, and waits until it answers. Its output goes to this
     /// program's and to `log`.
     fn start(bundle: &Path, data: &Path, log: &Path) -> io::Result<Server> {
-        let program = bundle.join("server/flightsim-server");
+        let program = bundle.join("server/ezfs-server");
         let mut child = dies_with_us(
             Command::new(&program)
                 // Port 0: any free one, which the server says.
@@ -302,7 +302,7 @@ impl Server {
                 println!("{line}");
                 let _ = writeln!(log, "{line}");
                 let listening = line
-                    .strip_prefix("flightsim at http://localhost:")
+                    .strip_prefix("ezfs at http://localhost:")
                     .and_then(|rest| rest.split('/').next())
                     .and_then(|port| port.parse::<u16>().ok());
                 if let (Some(port), Some(sender)) = (listening, found.take()) {
@@ -378,7 +378,7 @@ fn run(cli: Cli) -> io::Result<ExitCode> {
 
     let server = Server::start(&bundle, &data, &data.join("server.log"))?;
     let url = cli.open.clone().unwrap_or_else(|| address(server.port, cli.telemetry));
-    println!("flightsim at {url}");
+    println!("ezfs at {url}");
     if cli.no_browser {
         let mut child = server.child;
         let status = child.wait()?;
@@ -411,7 +411,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(code) => code,
         Err(e) => {
-            eprintln!("flightsim: {e}");
+            eprintln!("ezfs: {e}");
             ExitCode::FAILURE
         }
     }
@@ -431,10 +431,10 @@ mod tests {
     #[test]
     fn the_data_directory_is_the_users() {
         let home = Some(PathBuf::from("/home/deck"));
-        assert_eq!(data_dir(None, None, home.clone()).unwrap(), PathBuf::from("/home/deck/.local/share/flightsim"));
-        assert_eq!(data_dir(None, Some("/data".into()), home.clone()).unwrap(), PathBuf::from("/data/flightsim"));
+        assert_eq!(data_dir(None, None, home.clone()).unwrap(), PathBuf::from("/home/deck/.local/share/ezfs"));
+        assert_eq!(data_dir(None, Some("/data".into()), home.clone()).unwrap(), PathBuf::from("/data/ezfs"));
         // A relative XDG_DATA_HOME is to be ignored.
-        assert_eq!(data_dir(None, Some("data".into()), home.clone()).unwrap(), PathBuf::from("/home/deck/.local/share/flightsim"));
+        assert_eq!(data_dir(None, Some("data".into()), home.clone()).unwrap(), PathBuf::from("/home/deck/.local/share/ezfs"));
         assert_eq!(data_dir(Some("/x".into()), Some("/data".into()), home).unwrap(), PathBuf::from("/x"));
         assert!(data_dir(None, None, None).is_err());
     }
@@ -464,18 +464,18 @@ mod tests {
 
     #[test]
     fn chrome_keeps_its_sandbox_and_opens_the_page_in_an_app_window() {
-        let cli = Cli::parse_from(["flightsim", "--chrome-arg=--force-device-scale-factor=1.25"]);
+        let cli = Cli::parse_from(["ezfs", "--chrome-arg=--force-device-scale-factor=1.25"]);
         let args = chrome_args(&cli, Path::new("/d/chrome"), &address(4242, false)).unwrap();
         assert!(args.contains(&"--app=http://127.0.0.1:4242/?opt".to_string()), "{args:?}");
         assert!(args.contains(&"--kiosk".to_string()));
         assert!(args.contains(&"--user-data-dir=/d/chrome".to_string()));
         assert_eq!(args.last().unwrap(), "--force-device-scale-factor=1.25");
         assert!(!args.iter().any(|a| a.contains("sandbox")), "{args:?}");
-        let windowed = chrome_args(&Cli::parse_from(["flightsim", "--windowed", "--telemetry"]), Path::new("/p"), &address(1, true)).unwrap();
+        let windowed = chrome_args(&Cli::parse_from(["ezfs", "--windowed", "--telemetry"]), Path::new("/p"), &address(1, true)).unwrap();
         assert!(!windowed.contains(&"--kiosk".to_string()) && windowed.contains(&"--window-size=1280,800".to_string()));
         assert!(windowed.contains(&"--app=http://127.0.0.1:1/?opt&telemetry".to_string()));
         for bad in ["--no-sandbox", "--disable-setuid-sandbox"] {
-            let cli = Cli::parse_from(["flightsim", "--chrome-arg", bad]);
+            let cli = Cli::parse_from(["ezfs", "--chrome-arg", bad]);
             assert!(chrome_args(&cli, Path::new("/p"), "x").is_err(), "{bad}");
         }
     }

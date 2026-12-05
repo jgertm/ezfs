@@ -36,7 +36,7 @@ fn count_loads(chrome: &mut Chrome) -> io::Result<()> {
 /// be no page to ask: an evaluation that fails then is asked again.
 fn loaded(chrome: &mut Chrome, loads: u32) -> io::Result<()> {
     let limit = std::time::Instant::now() + chrome.patience();
-    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && performance.getEntriesByName('flightsim:complete').length > 0");
+    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && performance.getEntriesByName('ezfs:complete').length > 0");
     while std::time::Instant::now() < limit {
         if matches!(chrome.evaluate(&expression), Ok(Value::Bool(true))) {
             return Ok(());
@@ -175,7 +175,7 @@ fn a_reload_into_another_build_resumes_the_flight() -> io::Result<()> {
     count_loads(chrome)?;
     chrome.open(&address(port, ""))?;
     loaded(chrome, 1)?;
-    let was = chrome.evaluate("document.querySelector('meta[name=\"flightsim-build\"]').content")?;
+    let was = chrome.evaluate("document.querySelector('meta[name=\"ezfs-build\"]').content")?;
     fly_off(chrome)?;
     let before = reported(chrome)?;
     let wind_before = wind(chrome)?;
@@ -200,7 +200,7 @@ fn a_reload_into_another_build_resumes_the_flight() -> io::Result<()> {
     let resumed = (|| -> io::Result<()> {
         reload(chrome)?;
         loaded(chrome, 2)?;
-        let now = chrome.evaluate("document.querySelector('meta[name=\"flightsim-build\"]').content")?;
+        let now = chrome.evaluate("document.querySelector('meta[name=\"ezfs-build\"]').content")?;
         assert_eq!(now, next, "the page was of build {was}");
         as_before(chrome, &before, &wind_before, "reloaded into another build")
     })();

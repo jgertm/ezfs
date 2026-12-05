@@ -36,9 +36,9 @@ fn vector(value: &Value) -> [f64; 3] {
 
 fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Probe> {
     let search = format!("?paused&bare&still&hide-aircraft&pixels=320x180&{query}");
-    let loaded = chrome.evaluate(&format!("location.port === '{port}' && typeof window.flightsimScene === 'function'"))?;
+    let loaded = chrome.evaluate(&format!("location.port === '{port}' && typeof window.ezfsScene === 'function'"))?;
     if loaded.as_bool() == Some(true) {
-        chrome.evaluate(&format!("window.flightsimScene({search:?})"))?;
+        chrome.evaluate(&format!("window.ezfsScene({search:?})"))?;
     } else {
         chrome.open(&format!("http://localhost:{port}/{search}"))?;
     }

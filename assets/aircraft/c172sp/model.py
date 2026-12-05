@@ -1,7 +1,7 @@
 """The Cessna 172S as a model description.
 
 `build(airframe)` is a pure function from the parsed airframe.toml to the
-plain-data description documented in tools/blender/flightsim_blender/
+plain-data description documented in tools/blender/ezfs_blender/
 description.py. Everything is in the station frame, in the airframe file's
 units (inches): x is the fuselage station (aft), y the butt line (right),
 z the waterline (up).
@@ -12,7 +12,7 @@ is left in this file is shape: how many points, how round a tip is.
 
 import math
 
-from flightsim_blender import geometry as g
+from ezfs_blender import geometry as g
 
 FORWARD = (-1.0, 0.0, 0.0)
 AFT = (1.0, 0.0, 0.0)

@@ -206,7 +206,7 @@ mod sink_test {
     #[test]
     #[ignore = "requires deliberately unavailable audio devices"]
     fn unavailable_device_leaves_flying_available() {
-        assert!(std::env::var_os("FLIGHTSIM_AUDIO_NO_DEVICE").is_some());
+        assert!(std::env::var_os("EZFS_AUDIO_NO_DEVICE").is_some());
         let mut audio = Audio::start(true, 0.5);
         assert!(audio._stream.is_none());
         audio.toggle_mute();

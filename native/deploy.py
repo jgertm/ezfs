@@ -13,7 +13,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("host", help="SSH destination, for example deck@steamdeck")
     parser.add_argument("--port", type=int, default=22)
-    parser.add_argument("--directory", default="Games/flightsim-native",
+    parser.add_argument("--directory", default="Games/ezfs-native",
                         help="install directory on the Deck, relative to home or absolute")
     parser.add_argument("--jobs", type=int, default=4, help="parallel SSH connections")
     parser.add_argument("--dry-run", action="store_true")
@@ -31,7 +31,7 @@ def main():
         files = []
         for entry in layout["files"]:
             source = repo / entry["short"]
-            relative = Path(entry["path"]).relative_to("flightsim-native")
+            relative = Path(entry["path"]).relative_to("ezfs-native")
             link = root / relative
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(source)

@@ -149,7 +149,7 @@ impl Bench {
                 self.kept += u32::from(keep);
                 if let (true, Some(stats)) = (keep, sim.body("data-stats")) {
                     let counts = serde_json::from_str(&stats).map_err(|e| format!("{scene}: its counts: {e}"))?;
-                    eprintln!("flightsim: {scene}: complete after {:.1} s; timing {} frames", (now() - *since) / 1000.0, self.frames);
+                    eprintln!("ezfs: {scene}: complete after {:.1} s; timing {} frames", (now() - *since) / 1000.0, self.frames);
                     // From here, the wait is for the next frame given.
                     sim.busy();
                     self.phase = Phase::Time(Box::new(Timing { first: self.kept, counts: Some(counts), ..Timing::default() }));
@@ -202,7 +202,7 @@ impl Bench {
                 }
                 let result = measured(&timing, self.frames, sim.renderer().times_passes());
                 let gpu = result.gpu_ms.map_or_else(|| "no GPU times".to_string(), |d| format!("GPU {:.2} ms median, {:.2} p95", d.median, d.p95));
-                eprintln!("flightsim: {scene}: {gpu}; {:.1} frames a second", 1000.0 / result.throughput_ms.median);
+                eprintln!("ezfs: {scene}: {gpu}; {:.1} frames a second", 1000.0 / result.throughput_ms.median);
                 let size = if self.size == (1280, 720) { perf::Size::Picture } else { perf::Size::Screen };
                 self.runs.push(perf::Run { scene, size, result });
                 self.at += 1;
@@ -286,7 +286,7 @@ pub fn report(sim: &Sim, runs: Vec<perf::Run>, windowed: bool) -> perf::Report {
     let info = renderer.adapter_info();
     let (present, format, surface) = renderer.output();
     let backend = renderer.backend();
-    let program = format!("flightsim-native {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    let program = format!("ezfs-native {} ({} {})", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
     let times: Vec<f64> = runs.iter().filter_map(|r| r.result.gpu_ms.map(|d| d.median)).collect();
     let all_times: Vec<f64> = runs.iter().flat_map(|r| r.result.pass_gpu_ms.iter().flat_map(|p| p.values().copied())).chain(times).collect();
     perf::Report {
@@ -410,7 +410,7 @@ pub fn trace(cli: &Cli, root: &Path, query: &str, frames: u32) -> Result<(), Str
     let query = if query.starts_with('?') { query.to_string() } else { format!("?{query}") };
     let mut sim = Sim::start(options, &format!("{query}&pixels={}x{}", size.0, size.1))?;
     let info = sim.renderer().adapter_info().clone();
-    eprintln!("flightsim: trace {:?}; {} {}; query {query}", info.backend, info.name, info.driver);
+    eprintln!("ezfs: trace {:?}; {} {}; query {query}", info.backend, info.name, info.driver);
     println!("frame,elapsed_ms,ev100,mean_srgb_luma,black_fraction,settled,held,exposure_reading");
     let start = Instant::now();
     for frame in 0..frames {
@@ -444,7 +444,7 @@ fn settle_and_write(sim: &mut Sim, timeout: u64, out: &Path) -> Result<(), Strin
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().and_then(|mut w| w.write_image_data(&rgba)).map_err(|e| format!("{}: {e}", out.display()))?;
-    eprintln!("flightsim: {width}x{height} after {:.1} s: {}", began.elapsed().as_secs_f64(), out.display());
+    eprintln!("ezfs: {width}x{height} after {:.1} s: {}", began.elapsed().as_secs_f64(), out.display());
     Ok(())
 }
 

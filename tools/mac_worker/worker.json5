@@ -72,8 +72,8 @@
         // `browser` holds each test to (browser/src/lib.rs, check_pool).
         // On the Mac Chrome keeps its sandbox: browser/src/lib.rs.
         additional_environment: {
-          FLIGHTSIM_GPU_WORKER: { value: "1" },
-          FLIGHTSIM_POOL: { value: "mac" },
+          EZFS_GPU_WORKER: { value: "1" },
+          EZFS_POOL: { value: "mac" },
         },
         platform_properties: {},
       },

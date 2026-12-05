@@ -57,7 +57,7 @@ pub struct Pads {
 impl Pads {
     /// Pads, or none where the system gives none (no udev, say).
     pub fn new() -> Pads {
-        let gilrs = Gilrs::new().map_err(|e| eprintln!("flightsim: no gamepads: {e}")).ok();
+        let gilrs = Gilrs::new().map_err(|e| eprintln!("ezfs: no gamepads: {e}")).ok();
         Pads { gilrs }
     }
 

@@ -97,18 +97,18 @@ const WORKER_CPUS: usize = 8;
 
 /// Set in the environment of every action on the GPU worker by its
 /// configuration (`tools/keeper/src/nativelink.json5`), and nowhere else.
-pub const WORKER_MARK: &str = "FLIGHTSIM_GPU_WORKER";
+pub const WORKER_MARK: &str = "EZFS_GPU_WORKER";
 
 /// The pool of the GPU worker an action runs on, set beside
 /// `WORKER_MARK`: `shared` or `bench` (`tools/keeper/src/pool.rs`), or
 /// `mac`, the user's Mac (`tools/mac_worker/worker.json5`).
-pub const POOL: &str = "FLIGHTSIM_POOL";
+pub const POOL: &str = "EZFS_POOL";
 
 /// More switches for Chrome, as a JSON array of strings, for a
 /// diagnostic run on the Mac only (`//gallery:mac -- time --chrome-arg`):
 /// Dawn's toggles, say. Refused in any other pool, and for anything
 /// touching the sandbox or how the test drives Chrome.
-pub const EXTRA_ARGS: &str = "FLIGHTSIM_CHROME_ARGS";
+pub const EXTRA_ARGS: &str = "EZFS_CHROME_ARGS";
 
 /// The switches of `EXTRA_ARGS` in `pool`, checked: none where it is
 /// unset or empty.
@@ -130,7 +130,7 @@ pub fn extra_args(given: Option<&str>, pool: &str) -> io::Result<Vec<String>> {
 /// The pool a test is for, which `browser_test(pool = ...)` sets:
 /// `bench` for timing runs, which run alone on a worker of their own;
 /// `shared`, when not set, for everything else.
-pub const POOL_WANTED: &str = "FLIGHTSIM_POOL_WANTED";
+pub const POOL_WANTED: &str = "EZFS_POOL_WANTED";
 
 /// Whether an action on the GPU worker is on the pool it is for, from
 /// the two variables: a timing run on the shared worker would time other
@@ -293,12 +293,12 @@ pub struct Chrome {
     _awake: Option<mac::Awake>,
 }
 
-/// Set in a test's environment (`--test_env=FLIGHTSIM_GPU_PEAK=1`), each
+/// Set in a test's environment (`--test_env=EZFS_GPU_PEAK=1`), each
 /// Chrome on the worker follows its GPU process's memory as it runs and
 /// says the most it held as it ends: what the worker's rule of memory
 /// for an action (tools/keeper/src/setup.sh) is measured by. Off
 /// otherwise: it runs `nvidia-smi` ten times a second.
-pub const PEAK_MARK: &str = "FLIGHTSIM_GPU_PEAK";
+pub const PEAK_MARK: &str = "EZFS_GPU_PEAK";
 
 /// Follows the GPU memory of process `pid`, as `nvidia-smi` gives it,
 /// from a thread of its own, until the counter returned is dropped.
@@ -417,7 +417,7 @@ impl Chrome {
         let scratch = env::var_os("TEST_TMPDIR")
             .map(PathBuf::from)
             .unwrap_or_else(env::temp_dir)
-            .join(format!("flightsim-chrome-{}-{}", std::process::id(), LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+            .join(format!("ezfs-chrome-{}-{}", std::process::id(), LAUNCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         fs::create_dir_all(scratch.join("profile"))?;
         // On the worker a new Chrome starts with what Chromes before it
         // compiled for the GPU.
@@ -782,7 +782,7 @@ impl Chrome {
                     // marks it left, seconds after navigation.
                     let marks = self
                         .evaluate(
-                            "performance.getEntriesByType('mark').map(m => `${m.name.replace('flightsim:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ')",
+                            "performance.getEntriesByType('mark').map(m => `${m.name.replace('ezfs:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ')",
                         )
                         .ok()
                         .and_then(|v| v.as_str().map(str::to_string))
@@ -813,7 +813,7 @@ impl Chrome {
                 // loaded or set, and the body's short flags.
                 let state = self
                     .evaluate(
-                        "performance.getEntriesByType('mark').map(m => `${m.name.replace('flightsim:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ') + \
+                        "performance.getEntriesByType('mark').map(m => `${m.name.replace('ezfs:', '')} ${(m.startTime / 1000).toFixed(1)}`).join(', ') + \
                          ' | ' + Object.entries(document.body?.dataset ?? {}).filter(([, v]) => v.length < 200).map(([k, v]) => `${k}=${v}`).join(' ')",
                     )
                     .ok()
@@ -895,8 +895,8 @@ mod kept {
     use std::path::Path;
 
     /// The store, and the lock beside it.
-    const STORE: &str = "/var/cache/flightsim/chrome-gpu";
-    const LOCK: &str = "/var/cache/flightsim/chrome-gpu.lock";
+    const STORE: &str = "/var/cache/ezfs/chrome-gpu";
+    const LOCK: &str = "/var/cache/ezfs/chrome-gpu.lock";
 
     /// The directories of a profile that hold what was compiled for the
     /// GPU: Dawn's own cache of translated shaders and pipelines, and
@@ -1013,7 +1013,7 @@ mod kept {
 }
 
 /// Where the NVIDIA driver keeps compiled pipelines on the worker.
-const DRIVER_CACHE: &str = "/var/cache/flightsim/nvidia";
+const DRIVER_CACHE: &str = "/var/cache/ezfs/nvidia";
 
 impl Drop for Chrome {
     fn drop(&mut self) {

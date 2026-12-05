@@ -11,7 +11,7 @@ counts by its path and its content, in order of path.
 
 It is written to `build.txt`, which the server reads to say what build
 it serves (server/src/main.rs), and into the page in place of every
-`{{BUILD}}`: the page's `<meta name="flightsim-build">`, and the
+`{{BUILD}}`: the page's `<meta name="ezfs-build">`, and the
 addresses it loads its code from. README, "One build at a time".
 """
 

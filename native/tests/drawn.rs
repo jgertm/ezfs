@@ -83,8 +83,8 @@ fn program() -> Command {
         command.env("VK_ICD_FILENAMES", fs::canonicalize(chrome.join("vk_swiftshader_icd.json")).unwrap());
         libraries.push(fs::canonicalize(&chrome).unwrap());
     } else {
-        assert!(env::var_os("FLIGHTSIM_GPU_WORKER").is_some(), "the gpu renderer draws only on the GPU worker: build through bazelisk, or add --renderer=software");
-        assert_eq!(env::var("FLIGHTSIM_POOL").as_deref().unwrap_or("shared"), "shared", "the native program's test runs on the shared worker only");
+        assert!(env::var_os("EZFS_GPU_WORKER").is_some(), "the gpu renderer draws only on the GPU worker: build through bazelisk, or add --renderer=software");
+        assert_eq!(env::var("EZFS_POOL").as_deref().unwrap_or("shared"), "shared", "the native program's test runs on the shared worker only");
     }
     // Each by its soname, which its file may not be called.
     let dir = env::var_os("TEST_TMPDIR").map_or_else(env::temp_dir, PathBuf::from).join("lib");

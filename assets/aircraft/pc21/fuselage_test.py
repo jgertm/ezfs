@@ -4,7 +4,7 @@ from collections import defaultdict
 import sys
 
 import glb
-from flightsim_blender import geometry as g
+from ezfs_blender import geometry as g
 
 
 def exterior_normals(model, name, origin):

@@ -111,10 +111,10 @@ impl Presence {
 /// The message of a call for the pool when the Mac's worker is not there.
 pub fn not_connected(presence: &Presence) -> String {
     format!(
-        "flightsim keeper: the Mac's worker is not connected ({}). It connects by itself while the Mac is awake, \
-         on the network and switched on. On the Mac: `flightsim-mac-worker on`, or \
-         `launchctl kickstart -k gui/$(id -u)/org.nix-community.home.flightsim-mac-worker`, starts it, and \
-         `flightsim-mac-worker status` says what it is doing (README, \"The Mac worker\"). Nothing that asks for the mac pool runs anywhere else.",
+        "ezfs keeper: the Mac's worker is not connected ({}). It connects by itself while the Mac is awake, \
+         on the network and switched on. On the Mac: `ezfs-mac-worker on`, or \
+         `launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ezfs-mac-worker`, starts it, and \
+         `ezfs-mac-worker status` says what it is doing (README, \"The Mac worker\"). Nothing that asks for the mac pool runs anywhere else.",
         presence.last()
     )
 }
@@ -231,7 +231,7 @@ impl Backend for MacBackend {
                 let handing_over = self.handing_over.load(Ordering::SeqCst);
                 if handing_over && began.elapsed() >= HANDOVER {
                     return Err(format!(
-                        "flightsim keeper: the keeper before this one still holds the Mac after {} s, finishing its Mac action \
+                        "ezfs keeper: the keeper before this one still holds the Mac after {} s, finishing its Mac action \
                          (its port 127.0.0.1:{} is taken): the Mac comes to this keeper when it is done; ask again then",
                         HANDOVER.as_secs(),
                         self.config.mac_worker_port
@@ -324,7 +324,7 @@ impl Lease for MacLease {
 /// The NativeLink binary for this machine, fetched once into the
 /// keeper's cache and checked against its pin.
 fn fetch_nativelink() -> io::Result<PathBuf> {
-    let cache = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache/flightsim/keeper");
+    let cache = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".cache/ezfs/keeper");
     let binary = cache.join(format!("nativelink-{}", &NATIVELINK_SHA256[..16]));
     if binary.exists() {
         return Ok(binary);
@@ -560,7 +560,7 @@ mod tests {
         let Err(why) = backend.rent(&settings).await else { panic!("the Mac is not there") };
         assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
         assert!(why.contains("the Mac's worker is not connected"), "{why}");
-        assert!(why.contains("flightsim-mac-worker on"), "{why}");
+        assert!(why.contains("ezfs-mac-worker on"), "{why}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

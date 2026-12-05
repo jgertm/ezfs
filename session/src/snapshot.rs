@@ -46,7 +46,7 @@ use crate::airport::Airport;
 use crate::flight::Flight;
 
 /// Where in session storage the snapshot is kept.
-pub const KEY: &str = "flightsim.flight";
+pub const KEY: &str = "ezfs.flight";
 
 /// The format: 8, the first with the settings and the aircraft. Raised
 /// for a change to what the state means.

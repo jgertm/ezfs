@@ -353,7 +353,7 @@ fn survey(records: &[Record]) -> String {
 
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    let dir = args.dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry"));
+    let dir = args.dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/telemetry"));
     let file = match args.file {
         // `bazel run` starts in the runfiles: a relative path is the
         // caller's.

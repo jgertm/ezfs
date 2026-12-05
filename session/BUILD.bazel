@@ -37,7 +37,7 @@ rust_test(
     ],
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
-    env = {"FLIGHTSIM_THREADS": "8"},
+    env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
     deps = [
         ":session",
@@ -112,7 +112,7 @@ rust_test(
     ],
     edition = "2024",
     # Its pools have the threads its tag gives it (laps::parallel).
-    env = {"FLIGHTSIM_THREADS": "8"},
+    env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
     deps = [
         ":session",

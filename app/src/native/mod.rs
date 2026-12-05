@@ -1,6 +1,6 @@
 //! The simulator driven by a native program (native/): what the page's
-//! `animate` and `flightsimFrame`, `flightsimBusy`, `flightsimGpuTimes`,
-//! `flightsimCpuLaps` and `flightsimScene` do in a browser, as calls. The
+//! `animate` and `ezfsFrame`, `ezfsBusy`, `ezfsGpuTimes`,
+//! `ezfsCpuLaps` and `ezfsScene` do in a browser, as calls. The
 //! program gives it a window or none, its keys and pads, and asks for
 //! frames; everything between is the page's own code (`frame`).
 
@@ -16,8 +16,8 @@ pub use crate::platform::{block_on, now, utc_ms};
 
 /// The build, as `perf::Build` has it: Bazel's compilation mode and
 /// Rust's opt-level, as //app:app_native was built.
-pub const COMPILATION_MODE: &str = env!("FLIGHTSIM_COMPILATION_MODE");
-pub const OPT_LEVEL: &str = env!("FLIGHTSIM_OPT_LEVEL");
+pub const COMPILATION_MODE: &str = env!("EZFS_COMPILATION_MODE");
+pub const OPT_LEVEL: &str = env!("EZFS_OPT_LEVEL");
 
 /// wgpu's major version, as the workspace's Cargo.toml asks for it.
 pub const WGPU_VERSION: &str = "30";
@@ -35,7 +35,7 @@ pub struct Options {
     pub site: site::Site,
 }
 
-/// A GPU time a frame took, as `flightsimGpuTimes` gives it: its place
+/// A GPU time a frame took, as `ezfsGpuTimes` gives it: its place
 /// among the frames kept, ms, and each pass's own, ms.
 pub type GpuTime = (u32, f64, Vec<(&'static str, f64)>);
 
@@ -82,7 +82,7 @@ impl Sim {
     }
 
     /// Draws one frame of a page that is `driven`, and says whether its
-    /// picture is one to keep: `flightsimFrame`.
+    /// picture is one to keep: `ezfsFrame`.
     pub fn frame(&mut self) -> bool {
         self.tend();
         let mut app = self.app.borrow_mut();
@@ -97,7 +97,7 @@ impl Sim {
 
     /// Whether the GPU is still drawing what it had been asked for when
     /// this was first called, or first called after it last said no:
-    /// `flightsimBusy`.
+    /// `ezfsBusy`.
     pub fn busy(&mut self) -> bool {
         self.tend();
         let drawn = self.watched.take().unwrap_or_else(|| self.app.borrow().renderer.when_drawn());
@@ -108,7 +108,7 @@ impl Sim {
 
     /// The GPU times of the frames kept that have arrived since this was
     /// last called; None where the GPU's time is not measured:
-    /// `flightsimGpuTimes`.
+    /// `ezfsGpuTimes`.
     pub fn gpu_times(&mut self) -> Option<Vec<GpuTime>> {
         self.tend();
         let mut app = self.app.borrow_mut();
@@ -120,7 +120,7 @@ impl Sim {
     }
 
     /// What the last frame drawn took of the simulator's own time, ms,
-    /// step by step: `flightsimCpuLaps`.
+    /// step by step: `ezfsCpuLaps`.
     pub fn cpu_laps(&self) -> Vec<(&'static str, f64)> {
         self.app.borrow().cpu_laps.clone()
     }
@@ -139,7 +139,7 @@ impl Sim {
         let app = &mut *self.app.borrow_mut();
         app.counts_drawn = true;
         crate::frame(app, now);
-        if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+        if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
             let end = platform::now();
             eprintln!("stream-frame,{began:.3},{:.3},{:.3},{}", now - began, end - now, app.completed);
             for (name, ms) in &app.cpu_laps {
@@ -160,7 +160,7 @@ impl Sim {
     }
 
     /// Sets another scene in the simulator that is running, as
-    /// `flightsimScene` does: the query as an address's.
+    /// `ezfsScene` does: the query as an address's.
     pub fn set_scene(&mut self, query: &str) -> Result<(), String> {
         platform::block_on(crate::rescene(&self.app, query))
     }

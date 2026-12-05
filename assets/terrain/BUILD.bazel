@@ -164,7 +164,7 @@ rust_test(
     size = "small",
     # Its tiles are read on every core.
     # Its pools have the threads its tag gives it (laps::parallel).
-    env = {"FLIGHTSIM_THREADS": "8"},
+    env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
     srcs = ["shore_test.rs"],
     data = [
@@ -250,7 +250,7 @@ rust_test(
     srcs = ["grade_table.rs"],
     data = [":bay_area_ground", ":world"],
     edition = "2024",
-    env = {"FLIGHTSIM_THREADS": "8"},
+    env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8", "manual"],
     deps = ["//laps", "//terrain"],
 )

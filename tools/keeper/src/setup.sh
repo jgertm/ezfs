@@ -8,7 +8,7 @@
 MIN_INFLIGHT=@MIN_INFLIGHT@
 MAX_INFLIGHT=@MAX_INFLIGHT@
 set -eu
-mkdir -p /etc/flightsim /root/nativelink
+mkdir -p /etc/ezfs /root/nativelink
 
 # The CPUs the container may use: its cores, or fewer if its CPU quota
 # says so, in cgroup v2's cpu.max or v1's cpu.cfs_quota_us (-1 for
@@ -39,7 +39,7 @@ inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
 # (1,280 MiB). Since the renderer frees what it drops and an action is
 # one Chrome, the worst action, a shard of //app:start_test, holds 988
 # MiB and the driver 43 MiB for it besides (measured 2026-11-28 with
-# FLIGHTSIM_GPU_PEAK, browser/src/lib.rs); a fifth over that for other
+# EZFS_GPU_PEAK, browser/src/lib.rs); a fifth over that for other
 # hosts' drivers and a world that grows. Before then it was 1.5 GiB:
 # A Chrome that draws a batch of the gallery holds 0.8 to 1.5 GiB of the
 # GPU's memory by nvidia-smi, which browser/src/lib.rs prints as each
@@ -85,12 +85,12 @@ if [ "$MAX_INFLIGHT" -gt 0 ]; then
   inflight=$MAX_INFLIGHT
   [ -n "${fits:-}" ] && [ "$fits" -lt "$inflight" ] && inflight=$fits
 fi
-sed "s/@INFLIGHT@/$inflight/" >/etc/flightsim/nativelink.json5 <<'CONFIG'
+sed "s/@INFLIGHT@/$inflight/" >/etc/ezfs/nativelink.json5 <<'CONFIG'
 @CONFIG@
 CONFIG
 if ! pgrep -x nativelink >/dev/null; then
   # At INFO it logs every call, which is 56,000 calls on a cold worker.
-  RUST_LOG=warn setsid nohup /usr/local/bin/nativelink /etc/flightsim/nativelink.json5 \
+  RUST_LOG=warn setsid nohup /usr/local/bin/nativelink /etc/ezfs/nativelink.json5 \
     >>/var/log/nativelink.log 2>&1 </dev/null &
 fi
 echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores), a GPU of $vram MiB, with $allowed threads allowed, $ACTION an action and $RESERVED besides"

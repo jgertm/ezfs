@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# flightsim
+# ezfs
 
 A flight simulator that runs in the browser. Rust compiled to WebAssembly,
 drawn with wgpu on WebGPU, built with Bazel.
@@ -399,8 +399,8 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   left its place and came back: an axis or a button, a trigger that
   rests at -1, a d-pad that is a hat on one axis. Enter skips a control,
   which is then not bound; Esc or M abandons the setup. The layout is
-  saved in the browser (local storage, by the pad's id) and used on
-  every later visit. To do it again press M again; M and then Backspace
+  saved in the browser (local storage, `ezfs.pad.v1:` and the pad's
+  id) and used on every later visit. To do it again press M again; M and then Backspace
   forgets the saved layout.
 - **Reading a pad back.** With `?pad` in the address a panel shows every
   pad as the browser reports it: id, mapping, every axis, the buttons
@@ -434,7 +434,7 @@ files as a Worker's static assets, its data from an R2 bucket on
 publish` puts a release up; `--dry-run` does everything but the remote
 calls. deploy/README.md has the design, its numbers, the costs and what
 to set up on Cloudflare. A page that names a data origin
-(`<meta name="flightsim-data">`, filled in by the release) asks it for
+(`<meta name="ezfs-data">`, filled in by the release) asks it for
 what it fetches by digest, at `<origin>/<digest>/<path>`
 (`app/src/assets.rs`); the page `//server` serves names none, and asks
 its own.
@@ -443,7 +443,7 @@ its own.
 
 `bazelisk build //deck:bundle` makes `bazel-bin/deck/bundle.tar`, the
 simulator for a Steam Deck (or any x86-64 Linux with a GPU), whole: the
-user unpacks it anywhere and runs `flightsim-deck/flightsim`, from
+user unpacks it anywhere and runs `ezfs-deck/ezfs`, from
 Desktop Mode or added to Steam as a non-Steam game. Nothing is
 downloaded or installed. Its `README.txt` (`deck/README.txt`) says how
 to start it, add it to Steam, and the controls; `--help` lists the
@@ -470,8 +470,8 @@ launcher's switches.
   --enable-features=Vulkan,VulkanFromANGLE --ozone-platform=x11`, and
   why each, are `WEBGPU` in the launcher: Chrome has not shipped WebGPU
   on Linux for AMD's GPUs, and its blocklist holds it back there.
-  Everything written goes under `$XDG_DATA_HOME/flightsim` or
-  `~/.local/share/flightsim`: Chrome's profile, `chrome.log`,
+  Everything written goes under `$XDG_DATA_HOME/ezfs` or
+  `~/.local/share/ezfs`: Chrome's profile, `chrome.log`,
   `server.log` and telemetry (`--telemetry`).
 - **Libraries.** The bundle's libraries are a fallback: Chrome is given
   (on `LD_LIBRARY_PATH`) only those the system has none of by the same
@@ -494,9 +494,18 @@ launcher's switches.
 - **Not tested** anywhere here: a real Deck. WebGPU on RADV in this
   Chrome, its sandbox on SteamOS, Steam Input's mapping and the frame
   rate are first seen on the Deck. On a black screen,
-  `./flightsim --telemetry` prints the adapter and what the page did,
-  and `./flightsim --windowed --open chrome://gpu` shows what Chrome
+  `./ezfs --telemetry` prints the adapter and what the page did,
+  and `./ezfs --windowed --open chrome://gpu` shows what Chrome
   makes of the GPU.
+- **From before the name ezfs.** Until 2026-12-05 the project was
+  called flightsim: the bundle was `flightsim-deck/flightsim`, it wrote
+  under `~/.local/share/flightsim`, and `//native:deploy` installed to
+  `~/Games/flightsim-native`. The next install uses the new names
+  beside the old, which nothing reads any more: on a Deck that has
+  them, remove `~/Games/flightsim-native`, the unpacked
+  `flightsim-deck/` and `~/.local/share/flightsim` (copy out
+  `benchmarks/` first if wanted), and add the new program to Steam in
+  place of the old.
 
 ## Native
 
@@ -527,10 +536,10 @@ map. `app/src/native/` stands in for what only the page has: sound,
 telemetry, the flight kept across a reload, the loading screen (lines
 on standard error) and the gamepads (read by the program, below). The
 page's start is `begin()`, shared, and the page's own hooks (keys,
-menus, credits, `flightsimScene`, `animate`), behind
+menus, credits, `ezfsScene`, `animate`), behind
 `cfg(target_arch = "wasm32")`. `app::native::Sim` is what a page's
-`flightsimFrame`, `flightsimBusy`, `flightsimGpuTimes`,
-`flightsimCpuLaps` and `flightsimScene` are, as calls. The renderer
+`ezfsFrame`, `ezfsBusy`, `ezfsGpuTimes`,
+`ezfsCpuLaps` and `ezfsScene` are, as calls. The renderer
 starts natively with `Renderer::new_native`: a window's surface or none
 (a texture, read back with `read_picture`), a present mode, and
 `poll()`, which a browser does by itself. No shader changed.
@@ -553,7 +562,7 @@ GPU ms from timestamp queries, first pass to last; throughput from one
 frame's work done to the next's; CPU ms of `frame()`. The report is a
 `perf::Report`, as the page posts it: `browser` says "none: native, wgpu
 30 on Vulkan", `host` the adapter, its driver, and the present mode and
-surface format; it goes to `~/.local/share/flightsim/benchmarks/` (or
+surface format; it goes to `~/.local/share/ezfs/benchmarks/` (or
 `--out`), and a table is printed. The bench draws with no vsync
 (`AutoNoVsync`: immediate, else mailbox), in a window of `--size` or
 full screen; `--headless` draws into a texture with no window.
@@ -626,15 +635,15 @@ conversion, callback contention and volume ramps at 44.1/48/96 kHz;
 `controlled_sink` probe can be run with `PULSE_SERVER` pointing at a private
 PulseAudio null sink, with its monitor recorded to check audible, silent,
 and resumed intervals. The ignored `unavailable_device` probe needs
-`FLIGHTSIM_AUDIO_NO_DEVICE=1`, an unavailable `PULSE_SERVER` and
+`EZFS_AUDIO_NO_DEVICE=1`, an unavailable `PULSE_SERVER` and
 `ALSA_CONFIG_PATH=/dev/null`. Do not run the sink probe on speakers.
 
 **The archives**, both `manual`, laid out by `native/defs.bzl` and packed
 by the Deck bundle's packer (`deck/src/pack.rs`), 2.1 GB each, nearly
 all the site, which they share: `//native:deck`,
-`bazel-bin/native/deck.tar`, `flightsim-native/` with the program for
+`bazel-bin/native/deck.tar`, `ezfs-native/` with the program for
 x86-64 Linux; `//native:mac`, `bazel-bin/native/mac.tar`,
-`flightsim-native-mac/` with the program for Apple silicon. Each program
+`ezfs-native-mac/` with the program for Apple silicon. Each program
 is built with `-c opt` by a transition on the program alone (`shipped`),
 so that the site is built once, in the build's own configuration.
 
@@ -650,7 +659,7 @@ so that the site is built once, in the build's own configuration.
   that on macOS, is not run (`MODULE.bazel`). Copied with scp the program
   runs as it is; downloaded or sent with AirDrop it is quarantined, and
   Gatekeeper refuses a program signed ad hoc: `xattr -dr
-  com.apple.quarantine flightsim-native-mac`, or Control-click, Open, once.
+  com.apple.quarantine ezfs-native-mac`, or Control-click, Open, once.
 - **Tests**, all `manual`. `//native:archives_test` reads both archives
   without unpacking them: the Deck's program for SteamOS as the bundle's
   are (`deck/src/steamos.rs`: x86-64, the standard loader, no Nix store,
@@ -682,7 +691,7 @@ with the flight paused there, listed in `gallery/BUILD.bazel`. Scenes
 are drawn by build actions: the real page, in a real browser, on WebGPU,
 eight scenes to an action (`BATCH` in `gallery/defs.bzl`). The first
 scene of a batch loads the page; each one after it is set in the page
-that is loaded (`window.flightsimScene`), which keeps Chrome, the wasm
+that is loaded (`window.ezfsScene`), which keeps Chrome, the wasm
 and the renderer and, on the scene's first frame and again once it is
 complete, lets go of whatever the scene before it loaded that this one
 does not use. A scene so set
@@ -830,7 +839,7 @@ a second or so; a clip does not show that.)
 
 **How, and how fast.** Nothing in filming waits for the clock. The page
 is opened `driven`: it draws no frame of its own accord, only when
-`window.flightsimFrame()` is called, so there is no
+`window.ezfsFrame()` is called, so there is no
 `requestAnimationFrame`, no display's refresh and no timer between
 frames. `gallery/src/film.js`, which `gallery::film` runs in the page,
 calls it for each frame and gives the canvas, in the same task, to the
@@ -878,7 +887,7 @@ fetching and meshing the terrain of a scene takes as long for a clip
 as for a still. (Two things that were paced, and are not now: frames
 drawn in a loop while waiting for the meter's reading queued up on the
 GPU ahead of the reading itself, which made loading 13 s; the page now
-waits for the GPU to have drawn what it has, `flightsimBusy`. And
+waits for the GPU to have drawn what it has, `ezfsBusy`. And
 reading frames back to the page and sending them out, over DevTools or
 a socket, took 50 to 240 ms a frame however it was done.)
 
@@ -939,7 +948,7 @@ the canvas, encoding it and everything else the page and the browser
 do are outside it, so it is the same whether the encoder keeps up or
 not. The driven page keeps every frame's time as it comes back from
 the GPU, a few frames late, and gives those of the frames the clip
-kept (`flightsimGpuTimes`, `animate` in `app/src/lib.rs`). The frames
+kept (`ezfsGpuTimes`, `animate` in `app/src/lib.rs`). The frames
 drawn while the terrain came in and the exposure settled are not timed,
 and the clip's first ten are timed but not counted (`WARM_UP` in
 `gallery/src/lib.rs`, as many as `/bench` leaves out): the GPU comes
@@ -1106,13 +1115,13 @@ with, and the libraries the driver loads that the container lacks.
 **How.** Bazelisk runs `tools/bazel` instead of Bazel. For a build, test,
 run or coverage under `gpu`, it makes sure the keeper is running
 (`tools/keeper/`, built by Bazel once for each version of its sources and
-kept in `~/.cache/flightsim/keeper/`) and adds `--config=gpu_worker`
+kept in `~/.cache/ezfs/keeper/`) and adds `--config=gpu_worker`
 (`.bazelrc`), which makes the keeper, on 127.0.0.1:47811, Bazel's remote
 executor. Under `--renderer=software` it adds nothing and starts nothing.
 
 - **One keeper for every checkout, outliving them.** `tools/bazel`
   starts the keeper as a systemd user service of its own, a transient
-  unit `flightsim-keeper-<version>-<pid>` (`systemd-run --user`), not as
+  unit `ezfs-keeper-<version>-<pid>` (`systemd-run --user`), not as
   a child of the build. Until 2026-11-27 it was a child, in the cgroup
   of whatever started it, and when that was an agent's session the
   keeper stopped with it: when the session ended (06:32 that day) and
@@ -1122,7 +1131,7 @@ executor. Under `--renderer=software` it adds nothing and starts nothing.
   that found none running; the user manager lingers, so it outlives
   logins too. Where there is no user manager it falls back to a process
   of its own session, as before. `systemctl --user list-units
-  'flightsim-keeper-*'` shows it.
+  'ezfs-keeper-*'` shows it.
 - **Replaced only by a later generation.** The keeper's generation is
   `GENERATION` in `tools/keeper/src/main.rs`; `tools/bazel` reads it, and
   the running keeper's from `serving` in the state directory, and
@@ -1137,9 +1146,11 @@ executor. Under `--renderer=software` it adds nothing and starts nothing.
   flight finish, for as long as a timing run may take (`--drain-minutes`),
   and only then gives its workers back. A second SIGTERM stops it at
   once. Each instance's label names its pool and its keeper's process
-  (`flightsim-gpu-worker:shared:<pid>`), so a keeper starting leaves a
+  (`ezfs-gpu-worker:shared:<pid>`), so a keeper starting leaves a
   draining one's instances alone, and destroys only those of keepers
-  that are gone. (Keepers before generation 1 destroyed every instance
+  that are gone. Keepers before generation 11 labelled theirs
+  `flightsim-gpu-worker`, the project's former name; those are a
+  keeper's too (`FORMER_LABELS`, `tools/keeper/src/worker.rs`). (Keepers before generation 1 destroyed every instance
   at once when told to stop, and checkouts whose keeper sources differed
   replaced each other's keeper, back and forth.)
 What it adds to a command, measured: about 35 ms under `gpu`, where it
@@ -1199,11 +1210,11 @@ about 13 ms otherwise.
   one action for every 1.25 GiB the GPU has, and the page reports a GPU
   error or a lost device as a panic, which fails the scene or the test.
 - **GPU memory.** Each Chrome on the worker prints the GPU's memory,
-  used and by process, as it ends; with `FLIGHTSIM_GPU_PEAK` set it
+  used and by process, as it ends; with `EZFS_GPU_PEAK` set it
   also follows its GPU process as it runs and prints the most that
   process held (`browser/src/lib.rs`):
 
-      bazelisk test //app/... --test_env=FLIGHTSIM_GPU_PEAK=1 --test_env=RUST_TEST_NOCAPTURE=1 --test_output=all
+      bazelisk test //app/... --test_env=EZFS_GPU_PEAK=1 --test_env=RUST_TEST_NOCAPTURE=1 --test_output=all
 
   Measured on an RTX 3080 of 10 GiB, driver 595.91, 2026-11-28, by
   `nvidia-smi` and by a tally of every buffer and texture the page
@@ -1242,7 +1253,7 @@ about 13 ms otherwise.
 - **The driver's cache.** Every scene and test starts a Chrome with a
   new home directory, and so with no compiled pipelines: compiling the
   page's took about 4 s of each. Chrome on the worker now has the
-  NVIDIA driver keep them in `/var/cache/flightsim/nvidia`
+  NVIDIA driver keep them in `/var/cache/ezfs/nvidia`
   (`browser/src/lib.rs`, `DRIVER_CACHE`), which outlives the action; the
   driver keys them by what they were compiled from, so no picture
   changes. A scene at Palo Alto loaded in 13.0 s without it and 9.0 s
@@ -1251,7 +1262,7 @@ about 13 ms otherwise.
   compiles every shader and pipeline of the page for each new profile:
   1.1 to 1.9 s of a load. The caches of a Chrome that compiled something
   it was not given are kept on the worker, in
-  `/var/cache/flightsim/chrome-gpu`, and copied into each new Chrome's
+  `/var/cache/ezfs/chrome-gpu`, and copied into each new Chrome's
   profile (`browser/src/lib.rs`, `kept`). They too are keyed by what
   was compiled; the gallery's pictures are the same with them. A
   build action that made the caches would be on every scene's critical
@@ -1298,7 +1309,7 @@ about 13 ms otherwise.
   day, because a good worker is hard to find and costs about $2 a day
   to keep.
 - On start the keeper destroys every instance with its label,
-  `flightsim-gpu-worker`, so a keeper that died leaves nothing billing.
+  `ezfs-gpu-worker`, so a keeper that died leaves nothing billing.
   Each instance has a dead man's switch as well: the keeper's SSH session
   touches a file every 30 s, and an instance that has not heard from it
   for 25 minutes destroys itself with the key vast.ai gives each
@@ -1359,9 +1370,9 @@ about 13 ms otherwise.
   next start or the next rental.
 
 **The key.** The keeper reads the vast.ai API key from
-`~/.config/flightsim/vast_api_key` (mode 0600; `--key-file` for another),
+`~/.config/ezfs/vast_api_key` (mode 0600; `--key-file` for another),
 and keeps its SSH key, log, journal and state in
-`~/.local/state/flightsim/keeper/`, never in the repository. The key goes
+`~/.local/state/ezfs/keeper/`, never in the repository. The key goes
 to `curl` on its standard input, not its command line.
 
 **Timing runs.** A timing run needs the GPU to itself, and the shared
@@ -1372,13 +1383,13 @@ time, and its times were not clean. So there is a second pool, `bench`
 rented when the first timing run comes and destroyed after 10 idle
 minutes (`--bench-idle-minutes`), that runs one action at a time.
 `--config=bench` sends a build's remote work there: `.bazelrc` makes
-every remote call carry the header `x-flightsim-pool: bench`, which the
+every remote call carry the header `x-ezfs-pool: bench`, which the
 keeper routes by. Only timing runs may go there, `browser_test`s that
 say `pool = "bench"`, today the `//gallery:bench_worker_*_test`s; one without the flag
 fails at once on the shared worker and says to add it, and anything
 else under the flag fails at once on the bench worker
-(`browser::check_pool`, from `FLIGHTSIM_POOL`, which each worker's
-NativeLink sets, and `FLIGHTSIM_POOL_WANTED`, which the test's build
+(`browser::check_pool`, from `EZFS_POOL`, which each worker's
+NativeLink sets, and `EZFS_POOL_WANTED`, which the test's build
 sets). The pool is the build's and not the action's because Bazel sends
 all of a build's remote work to one executor and shows it an action's
 execution properties only inside the action itself, uploaded to the
@@ -1412,17 +1423,17 @@ found, is kept for a day. `keeper offers` counts the
 offers by branch (`--pool bench` for the bench pool's). Changing the
 branch means redrawing every reference.
 
-**Settings.** Put keeper flags in `$FLIGHTSIM_KEEPER_FLAGS`, for example
+**Settings.** Put keeper flags in `$EZFS_KEEPER_FLAGS`, for example
 `--idle-minutes 5` or `--gpu "RTX 3060" --max-price 0.10`; `keeper --help`
 lists them. A different GPU model needs its own references. Settings
 reach a keeper when it starts: one already serving keeps its own.
 
-    ~/.cache/flightsim/keeper/keeper-* status   # each pool's worker and actions, the instances, what they cost, the credit
-    ~/.cache/flightsim/keeper/keeper-* offers   # what it would rent, in order, and the driver branches
-    ~/.cache/flightsim/keeper/keeper-* down     # refused while a keeper serves; --force destroys every instance
-    tail -f ~/.local/state/flightsim/keeper/log
+    ~/.cache/ezfs/keeper/keeper-* status   # each pool's worker and actions, the instances, what they cost, the credit
+    ~/.cache/ezfs/keeper/keeper-* offers   # what it would rent, in order, and the driver branches
+    ~/.cache/ezfs/keeper/keeper-* down     # refused while a keeper serves; --force destroys every instance
+    tail -f ~/.local/state/ezfs/keeper/log
 
-`~/.local/state/flightsim/keeper/journal` lists every call Bazel made to
+`~/.local/state/ezfs/keeper/journal` lists every call Bazel made to
 the keeper, and every action's course: a build that draws nothing shows
 only `GetCapabilities`.
 
@@ -1481,7 +1492,7 @@ A timing is never answered from Bazel's cache of test results: on
 2026-11-30 a run without the flag printed the tables of the run before
 as its own. Over each size's tables is one line: when it was measured
 (UTC), the page's build id (`web/build.txt`, the page's
-`flightsim-build`), the checkout's commit, and whether the Mac was fit to
+`ezfs-build`), the checkout's commit, and whether the Mac was fit to
 time; a table measured before the run began is called `STALE`. Running
 the tests by hand, add `--nocache_test_results` yourself.
 
@@ -1503,7 +1514,7 @@ not the gallery's cockpit view without it, `overdraw` (a count that
 costs) or `still`. `/bench?set=scoreboard` times them in any browser.
 Seven shards of three or four views, one at a time on the Mac, 40 frames
 a view: a page load each, a few minutes a shard. Each board is kept in
-`~/.local/state/flightsim/mac/scoreboard/<time>-<commit>.json`, and the
+`~/.local/state/ezfs/mac/scoreboard/<time>-<commit>.json`, and the
 next printed beside it, so a fix has its before and after.
 `-- survey --scene <view>` runs the survey at any view of the board or
 scene of the gallery. Each run says how long its actions waited for the
@@ -1530,7 +1541,7 @@ about 45 s from the command to the table. What made it so:
 - One action, not two: Bazel makes a test's XML in a second action,
   which went to the Mac and waited there behind other checkouts' work;
   a Mac test writes its XML itself (`tools/mac_worker/defs.bzl`).
-- Views in one loaded page (`/bench?samepage`, `flightsimScene`): the
+- Views in one loaded page (`/bench?samepage`, `ezfsScene`): the
   wasm, the pipelines and the terrain loaded stay; timing for a few
   seconds once warm (`?seconds=`), not 300 frames.
 - The program and the server are not built again for a change to the
@@ -1627,7 +1638,7 @@ Mac's GPU beside a timing changes what it measures. So the cheapest
 answer wins: `-- time` and `--step` (a minute) before a full survey
 (3–4 minutes a size). The keeper's journal says, for every action of
 every pool, who asked (the checkout, from `tools/bazel`'s header
-`x-flightsim-checkout`), how long it waited and ran, and for each
+`x-ezfs-checkout`), how long it waited and ran, and for each
 finished one what its worker says it spent fetching its inputs, running
 and uploading its outputs.
 
@@ -1662,7 +1673,7 @@ sleeps and travels), so the `mac` pool is the other way round
   any test and go beside the program, unchanged: built for the Mac they
   would be built twice. The Mac's worker keeps what it fetched, so a build of the page crosses
   the network once: up to 5 GB in
-  `~/Library/Caches/flightsim/mac-worker/nativelink/cas`, and as much
+  `~/Library/Caches/ezfs/mac-worker/nativelink/cas`, and as much
   again in `cas.exec` beside it, NativeLink's executable copies of what
   actions need as executables, which with Bazel is nearly everything:
   10 GB of the user's laptop at most, plus one action's outputs. It is a
@@ -1695,31 +1706,35 @@ and the time since the last input (`HIDIdleTime`): `browser::mac`. It
 prints them, `mac conditions at start: {...}`, and refuses to start
 when any of them spoils a timing (input in the last 2 minutes counts as
 the user at the machine), unless `--anyway`
-(`--test_env=FLIGHTSIM_MAC_ANYWAY=1`), which then marks its results.
+(`--test_env=EZFS_MAC_ANYWAY=1`), which then marks its results.
 While the test runs it holds the Mac awake with `caffeinate -d -i -m -w
 <the test>`, which lets go when the test ends. Nothing changes a setting
 of the Mac's.
 
 **The user's switch**, on the Mac, without an agent:
 
-    flightsim-mac-worker off       # stops it; it stays off until
-    flightsim-mac-worker on
-    flightsim-mac-worker status    # on or off, and what it last did
-    launchctl kickstart -k gui/$(id -u)/org.nix-community.home.flightsim-mac-worker   # start it again now
-    launchctl bootout gui/$(id -u)/org.nix-community.home.flightsim-mac-worker        # unload it until the next login or ./bootstrap
+    ezfs-mac-worker off       # stops it; it stays off until
+    ezfs-mac-worker on
+    ezfs-mac-worker status    # on or off, and what it last did
+    launchctl kickstart -k gui/$(id -u)/org.nix-community.home.ezfs-mac-worker   # start it again now
+    launchctl bootout gui/$(id -u)/org.nix-community.home.ezfs-mac-worker        # unload it until the next login or ./bootstrap
 
-The LaunchAgent comes from the user's dotfiles (`modules/flightsim.nix`):
+The LaunchAgent comes from the user's dotfiles (`modules/ezfs.nix`):
 it runs `mac_worker.py run` from a clone of this repository in the GUI
 session, where Chrome has the GPU, and starts it again when it ends.
 `mac_worker.py` pulls the clone before it starts. Its log is
-`~/Library/Logs/flightsim/mac-worker.log`; its NativeLink, store and work
-are in `~/Library/Caches/flightsim/mac-worker/`.
+`~/Library/Logs/ezfs/mac-worker.log`; its NativeLink, store and work
+are in `~/Library/Caches/ezfs/mac-worker/`. Where the keeper runs, for
+`ssh` as `<user>@<build-host>`, is `--server` or the one line of
+`~/.config/ezfs/mac-worker-server` on the Mac: it is the user's machine,
+and not in the repository.
 
 **Adding a machine like it.** Any Mac on the tailnet that can `ssh` to
 this machine without a password: clone this repository to
-`~/.local/share/flightsim/repo`
-(`git clone tim.jaeger@server.faun-rankine.ts.net:/home/tim.jaeger/.t3/projects/flightsim ~/.local/share/flightsim/repo`),
-enable the dotfiles' `modules/flightsim.nix` for it and `./bootstrap`. Two
+`~/.local/share/ezfs/repo`
+(`git clone <user>@<build-host>:<path of the checkout> ~/.local/share/ezfs/repo`),
+write `<user>@<build-host>` to `~/.config/ezfs/mac-worker-server`,
+enable the dotfiles' `modules/ezfs.nix` for it and `./bootstrap`. Two
 Macs at once would share the pool and its timings would mix: a second
 one needs a pool of its own (`Kind` in `tools/keeper/src/pool.rs`, its
 own ports, and a pool name in `worker.json5`).
@@ -1801,7 +1816,7 @@ to the server, which wrote it into `perf/`.
 
 **How it times.** Each scene is the page itself, opened `driven` (as the
 clips are, Clips above): it draws a frame only when the benchmark calls
-`flightsimFrame()`, so nothing waits for the display, its refresh or
+`ezfsFrame()`, so nothing waits for the display, its refresh or
 `requestAnimationFrame`, and a 60 Hz display caps nothing. Once the
 picture is complete and settled, ten frames are drawn and not timed,
 then 300 are timed (`?frames=`), one after another: each frame is given
@@ -1814,19 +1829,19 @@ What the table and the file hold, for each scene and size (`perf::Measured`):
 
 - **GPU ms**, the measure: the GPU's time for each frame, from WebGPU's
   timestamp queries, from the start of its first pass to the end of its
-  last: the same timing the clips have (`flightsimGpuTimes`,
+  last: the same timing the clips have (`ezfsGpuTimes`,
   `render::Stats::gpu_ms`). Median, 95th percentile and longest. It
   leaves out the browser's compositor and the page's own code. Not the
   sum of the passes: a GPU that puts off a pass's work until it has the
   whole frame, as Apple's do, stamps passes that overlap.
 - **Throughput ms**: the time from one frame's work being done on the
   GPU to the next's (`queue.onSubmittedWorkDone`, through
-  `flightsimBusy`), and **fps**, 1000 over its median, uncapped. Every
+  `ezfsBusy`), and **fps**, 1000 over its median, uncapped. Every
   browser with WebGPU has it, timestamp queries or not. It is the GPU's
   time where the GPU is slower than the page, and the page's where the
   page is.
 - **Page ms**: what the page's own code took for a frame, in
-  `flightsimFrame()`: the terrain's and the landmarks' choice of what to
+  `ezfsFrame()`: the terrain's and the landmarks' choice of what to
   draw, the clouds' setup and the renderer's encoding and submitting of
   the passes. The flight is frozen, so the flight model's step is in it
   only as the step of a paused flight.
@@ -1913,7 +1928,7 @@ network.
    Terminal:
 
        open -na "Google Chrome" --args \
-           --user-data-dir="$HOME/.flightsim-bench-chrome" \
+           --user-data-dir="$HOME/.ezfs-bench-chrome" \
            --enable-webgpu-developer-features \
            --unsafely-treat-insecure-origin-as-secure=http://<server>:8765 \
            --start-fullscreen \
@@ -2000,7 +2015,7 @@ final took 48 s), in five tests for each build since Bazel allows a
 test 50 shards: room for 125 scenes at both sizes; the tool runs it once, one Bazel run
 that waits in the machine's queue of builds once, with every scene
 still to time, keeps each shard's report as the server wrote it as a
-part (`~/.local/state/flightsim/bench_worker/`), so that a run that
+part (`~/.local/state/ezfs/bench_worker/`), so that a run that
 stops goes on where it stopped, and joins the parts into one
 (`perf::join`; `--fresh` starts again). The parts are of one build of
 the page: kept under its id (`web/build.txt`, which every report names
@@ -2066,7 +2081,7 @@ carries theirs, as before there were any).
 Each run says where its time went: the median GPU time of each pass
 (`pass_gpu_ms`, from the timestamps the frame's total is taken from)
 and of each step of the page's own work in a frame (`cpu_laps_ms`,
-`flightsimCpuLaps`, the renderer's steps as `render: ...` within
+`ezfsCpuLaps`, the renderer's steps as `render: ...` within
 `render: view`). Read `cpu_ms` before `gpu_ms`: a page slower than its
 GPU leaves the GPU idle between frames, and an idle GPU's clocks fall,
 so that its times grow too. On 2026-11-28 every scene took 27 to 36 ms
@@ -2433,9 +2448,11 @@ of a Steam Deck's frame and whose casters the detail already chooses.
 None has a measured saving against a bounded loss.
 
 **Saved.** The level the page settles at is kept in local storage
-(`flightsim.fidelity.v1`) with the adapter and the canvas's size; a page
+(`ezfs.fidelity.v1`) with the adapter and the canvas's size; a page
 on the same adapter and canvas starts there. Storage that cannot be read
-is as if empty. The native program keeps none.
+is as if empty. The keys were `flightsim.*` until the rename to ezfs
+(2026-12-05); there were no public players yet, so nothing saved under
+them is carried over: a browser that had them starts afresh. The native program keeps none.
 
 **The upscale.** The tone curve's pass scales a smaller picture up to
 the canvas, mixing the four pixels around each of the canvas's
@@ -2462,7 +2479,7 @@ medians it was judged by; `data-picture`, the picture's size.
 geometry-bound, a thermal ramp, a stall, a hidden tab, 120 Hz, without
 timestamps. The page's wiring is `//app:scale_test`, with the controller
 fed inputs on the test's own clock (`fidelity=fed`,
-`window.flightsimFidelityFeed`), a second at a time from a device whose
+`window.ezfsFidelityFeed`), a second at a time from a device whose
 frame follows the level: the level drawn at (`data-picture`), the HUD's
 panels and the canvas where they were, the level held saved and read by
 the next flight, a light device back to 60 and the full size, and a
@@ -2530,7 +2547,7 @@ even its least cannot hold 30: Render scale);
   only what is listed, to the page's own origin (`/telemetry`, with
   `navigator.sendBeacon`).
 - **Kept** by the server (`server/src/main.rs`) as a line of JSON a record in
-  `~/.local/state/flightsim/telemetry/<start>-<session>.jsonl`
+  `~/.local/state/ezfs/telemetry/<start>-<session>.jsonl`
   (`--telemetry-dir` elsewhere): the session named by a hash of its
   start record, nothing random. A session's file stops at 50 MB; a new
   session removes the oldest beyond twenty. The server prints a line a
@@ -2568,7 +2585,7 @@ and holds every step to having seconds of its own.
 `//app:telemetry_test` opens the page on the GPU worker without the
 setting, and nothing is posted, and with it, and holds the server's
 file to what the page shows: in one task of the page it reads the panel
-and has a record sent at once (`window.flightsimTelemetry()`, there
+and has a record sent at once (`window.ezfsTelemetry()`, there
 only with the setting), and holds the record's draws and triangles to
 the panel's, and the frames drawn in all the records to the frames the
 panel's rate counted, all told; a rate over a half second and one over
@@ -2595,9 +2612,9 @@ the buildings' and the landmarks'), and the first frame 1.3 to 1.6 s.
 
 `tools/bazel` runs two `build`s, `test`s or `coverage`s at a time on
 the machine, across every checkout and every agent
-(`FLIGHTSIM_BUILD_SLOTS` says another number): each takes a ticket and
+(`EZFS_BUILD_SLOTS` says another number): each takes a ticket and
 waits in the order it came for one of the places
-(`~/.local/state/flightsim/queue/lock`, `lock.1`), saying every 15 s
+(`~/.local/state/ezfs/queue/lock`, `lock.1`), saying every 15 s
 whose builds it waits for (`holder`, `holder.1`). The tools and the
 tests use every core there is, so many builds at once each take as
 many times longer and tests time out; but one at a time left three
@@ -2610,7 +2627,7 @@ the queue, since it may be a server that never ends: before that a
 A checkout has one place at most: a second call from it waits for
 the first, so the other place stays free for someone else. Queries do
 not wait. A `timeout` around a build covers its wait in the queue.
-`FLIGHTSIM_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
+`EZFS_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
 worker and whose targets a queued build has just built in the same
 checkout (a gallery draw, a browser test), which would otherwise hold
 a place for minutes while using none of the machine; three agents lost
@@ -2621,7 +2638,7 @@ the queue by itself: it waits on a worker of its own.
 ## Threads
 
 Every pool of every build tool is one, `laps::parallel`: rayon's pool,
-made once, of `FLIGHTSIM_THREADS` threads, or of every core when the
+made once, of `EZFS_THREADS` threads, or of every core when the
 variable is not set, as it is not for the build's actions. Work shared
 out from inside work already shared out (the lidar's chunks inside its
 files, the occlusion baker inside a bridge's decks, a block's buildings
@@ -2634,7 +2651,7 @@ many threads there are: every regional file was the same, byte for
 byte, at 4, 8, 16 and 40 threads, and before and after the change.
 
 A test that tells Bazel it takes N cores (`tags = ["cpu:N"]`) gives its
-pool as many: `env = {"FLIGHTSIM_THREADS": "N"}`.
+pool as many: `env = {"EZFS_THREADS": "N"}`.
 
 On 2026-11-29 the survey and measuring actions were timed together in
 two checkouts with warm tools and inputs, cold survey outputs and the
@@ -2680,15 +2697,15 @@ wall seconds:
 What is slow in a build or a test run is found, not guessed at.
 
 - **Which action.** Every `bazelisk build`, `test` and `run` leaves
-  Bazel's trace profile in `~/.local/state/flightsim/profiles/`
+  Bazel's trace profile in `~/.local/state/ezfs/profiles/`
   (`tools/bazel`). `python3 tools/agents/slow_actions.py` lists the
   actions that ran or waited over 30 s in the last day, slowest first,
   with how often each ran and in which checkouts.
 - **Which phase.** The build's tools (`surveyor`, `paver`) say how long
-  each phase took when `FLIGHTSIM_LAPS` is set (`laps::lap`): run the
+  each phase took when `EZFS_LAPS` is set (`laps::lap`): run the
   action's command by hand from Bazel's execution root
   (`bazelisk aquery '<target>'` prints it; `bazelisk info
-  execution_root`) with `FLIGHTSIM_LAPS=1`. A handbook check that takes
+  execution_root`) with `EZFS_LAPS=1`. A handbook check that takes
   over 2 s says so in its test's log (`flightlab::fitting`), and a
   browser test's wait of over a second prints the page's own marks
   (`browser::Chrome::wait_for`).
@@ -2839,12 +2856,12 @@ So the build has an id: `//web:index` (`web/stamp.py`) takes a digest of
 the code (the shaders compiled into it) and of every file of data the
 page loads, except an aircraft's flight model and shape, and the tiles,
 whose digests are in the indexes. It writes the id into the page,
-`<meta name="flightsim-build">`, and beside it as `web/build.txt`.
+`<meta name="ezfs-build">`, and beside it as `web/build.txt`.
 
 - The page asks for its code by the build: `app.js?build=<id>`,
   `app_bg.wasm?build=<id>`. The server answers a request that names
   another build than its own with 409, and the page reloads.
-- The server names its build in `x-flightsim-build` on every file. The
+- The server names its build in `x-ezfs-build` on every file. The
   page's code compares it with its own on every file it fetches by
   name (`app/src/assets.rs`). On a difference it reloads, carrying the
   flight across (`session::snapshot`), and that fetch fails.

@@ -54,7 +54,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
     let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
-    let complete = "performance.getEntriesByName('flightsim:complete').length > 0";
+    let complete = "performance.getEntriesByName('ezfs:complete').length > 0";
 
     // Without the setting: nothing is posted, nothing is kept, and the
     // panel says nothing of it.
@@ -76,7 +76,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     // server has the record a moment later.
     let now = chrome.evaluate(
         "(() => { const panel = ['draws', 'triangles'].map(id => document.getElementById(id).textContent); \
-         return [panel, JSON.parse(window.flightsimTelemetry())]; })()",
+         return [panel, JSON.parse(window.ezfsTelemetry())]; })()",
     )?;
     let (panel, sent) = (&now[0], &now[1]);
     let sent_record: Record = serde_json::from_value(sent["record"].clone()).expect("the record sent");

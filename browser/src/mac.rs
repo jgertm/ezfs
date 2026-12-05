@@ -13,10 +13,10 @@ use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
 
-/// Set in a test's environment (`--test_env=FLIGHTSIM_MAC_ANYWAY=1`, or
+/// Set in a test's environment (`--test_env=EZFS_MAC_ANYWAY=1`, or
 /// the runner's `--anyway`), a test on the Mac times even when the
 /// conditions spoil it, and marks its result so.
-pub const ANYWAY: &str = "FLIGHTSIM_MAC_ANYWAY";
+pub const ANYWAY: &str = "EZFS_MAC_ANYWAY";
 
 /// Less time than this since the last key press or mouse movement counts
 /// as the user at the machine.

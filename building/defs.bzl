@@ -104,7 +104,7 @@ def _buildings_impl(ctx):
 
     # Each block's heights, then its tiles, each on `threads` threads.
     threads = ctx.attr.threads
-    env = {"FLIGHTSIM_THREADS": str(threads)} if threads else {}
+    env = {"EZFS_THREADS": str(threads)} if threads else {}
     cores = _CORES[threads] if threads else None
     dirs, nodes, reports, settled_all = [], [], [], []
     light = {f.basename: f for f in ctx.files.road_light}

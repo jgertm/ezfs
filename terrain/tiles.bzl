@@ -77,7 +77,7 @@ def _block_impl(ctx):
         arguments = [args],
         inputs = inputs,
         outputs = [out],
-        env = {"FLIGHTSIM_THREADS": str(ctx.attr.threads)} if ctx.attr.threads else {},
+        env = {"EZFS_THREADS": str(ctx.attr.threads)} if ctx.attr.threads else {},
         execution_requirements = {"cpu:%d" % ctx.attr.cores: ""} if ctx.attr.cores else {},
         mnemonic = "TerrainBlock",
         progress_message = "Cutting terrain tiles for %{label}",
@@ -88,7 +88,7 @@ _block = rule(
     implementation = _block_impl,
     doc = "One quadtree tile and everything below it, as a directory of tile files and their index pages.",
     attrs = {
-        "threads": attr.int(default = _BLOCK_THREADS, doc = "Threads to cut on (`FLIGHTSIM_THREADS`); every core if 0."),
+        "threads": attr.int(default = _BLOCK_THREADS, doc = "Threads to cut on (`EZFS_THREADS`); every core if 0."),
         "cores": attr.int(default = _BLOCK_CORES, doc = "Cores declared to Bazel (`cpu:N`); none if 0."),
         "level": attr.int(mandatory = True),
         "x": attr.int(mandatory = True),

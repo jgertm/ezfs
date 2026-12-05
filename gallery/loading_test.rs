@@ -39,7 +39,7 @@ fn what_each_scene_fetches() {
         let query = scene["query"].as_str().expect("a query");
         gallery::draw(&mut chrome, &server, query).expect("the picture");
         let complete = chrome
-            .evaluate("performance.getEntriesByName('flightsim:complete')[0]?.startTime / 1000")
+            .evaluate("performance.getEntriesByName('ezfs:complete')[0]?.startTime / 1000")
             .expect("the mark");
         let paths = chrome
             .evaluate("performance.getEntriesByType('resource').map(e => new URL(e.name).pathname)")

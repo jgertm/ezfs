@@ -11,7 +11,7 @@
 //! The server appends each record it takes as one line of JSON to
 //! `<started>-<session>.jsonl`, the session's file (`file_name`), in
 //! its telemetry directory (by default
-//! `~/.local/state/flightsim/telemetry/`). Every line is a `Record`:
+//! `~/.local/state/ezfs/telemetry/`). Every line is a `Record`:
 //!
 //! ```json
 //! {"format":1,"session":"9f86d081884c7d65","started":1795958495123.0,"n":0,"time":0.0,

@@ -106,7 +106,7 @@ pub struct Publishing<'a> {
 /// Checks what is served: a file's bytes for each path, or none.
 pub trait Served: Sync {
     fn describe(&self) -> String;
-    /// The build the site says it serves (`X-Flightsim-Build` of `/`).
+    /// The build the site says it serves (`X-Ezfs-Build` of `/`).
     fn build(&self) -> Result<Option<String>, String>;
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
     fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
@@ -130,7 +130,7 @@ impl Served for StandIn<'_> {
 
     fn build(&self) -> Result<Option<String>, String> {
         let headers = fs::read_to_string(DirHost::live_assets(&self.host.root)?.join("_headers")).map_err(|e| e.to_string())?;
-        Ok(headers.lines().find_map(|l| l.trim().strip_prefix("X-Flightsim-Build: ")).map(str::to_string))
+        Ok(headers.lines().find_map(|l| l.trim().strip_prefix("X-Ezfs-Build: ")).map(str::to_string))
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {

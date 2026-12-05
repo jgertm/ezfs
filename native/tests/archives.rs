@@ -1,7 +1,7 @@
 //! The native program's archives as the user gets them (README,
 //! "Native"), read without unpacking.
 //!
-//! - The Deck's: everything in flightsim-native/; the program, its
+//! - The Deck's: everything in ezfs-native/; the program, its
 //!   README and the site; every ELF file in it for SteamOS, as the
 //!   bundle's are (`steamos`), the libraries beyond glibc
 //!   being the system's libudev and libasound.
@@ -46,7 +46,7 @@ fn read(var: &str, magic: &[&[u8]]) -> (BTreeSet<String>, Vec<(String, Vec<u8>)>
 
 fn laid_out(paths: &BTreeSet<String>, top: &str) {
     assert!(paths.iter().all(|p| p.starts_with(&format!("{top}/"))), "everything is in {top}/");
-    for file in ["flightsim-native", "README.txt", "site/_main/native/site_tars.txt", "site/_main/gallery/scenes.json", "site/_main/gallery/deck.json", "site/_main/web/terrain_world.tar"] {
+    for file in ["ezfs-native", "README.txt", "site/_main/native/site_tars.txt", "site/_main/gallery/scenes.json", "site/_main/gallery/deck.json", "site/_main/web/terrain_world.tar"] {
         assert!(paths.contains(&format!("{top}/{file}")), "{file} is missing");
     }
 }
@@ -54,7 +54,7 @@ fn laid_out(paths: &BTreeSet<String>, top: &str) {
 #[test]
 fn the_deck_s_archive_runs_on_steamos() {
     let (paths, elves) = read("DECK", &[b"\x7fELF"]);
-    laid_out(&paths, "flightsim-native");
+    laid_out(&paths, "ezfs-native");
     let mut wrong = Vec::new();
     let mut newest = (0, 0);
     for (name, bytes) in &elves {
@@ -63,7 +63,7 @@ fn the_deck_s_archive_runs_on_steamos() {
         newest = newest.max(needs.last().copied().unwrap_or_default());
     }
     assert!(wrong.is_empty(), "not for SteamOS:\n{}", wrong.join("\n"));
-    assert_eq!(elves.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["flightsim-native/flightsim-native"]);
+    assert_eq!(elves.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["ezfs-native/ezfs-native"]);
     println!("the newest glibc symbol needed is GLIBC_{}.{}", newest.0, newest.1);
 }
 
@@ -114,7 +114,7 @@ fn signature(file: &[u8], offset: usize, size: usize) -> u32 {
 #[test]
 fn the_mac_s_archive_is_for_apple_silicon_and_signed() {
     let (paths, programs) = read("MAC", &[&[0xcf, 0xfa, 0xed, 0xfe]]);
-    laid_out(&paths, "flightsim-native-mac");
+    laid_out(&paths, "ezfs-native-mac");
     assert_eq!(programs.len(), 1, "one Mach-O: the program");
     let (_, bytes) = &programs[0];
     let Mach::Binary(macho) = Mach::parse(bytes).unwrap() else { panic!("not a fat binary") };

@@ -63,11 +63,11 @@ pub fn utc_ms() -> f64 {
 }
 
 /// Notes a moment of the page's start on the browser's own timeline, as
-/// `flightsim:<name>`, where its tools and the tools that time the page
+/// `ezfs:<name>`, where its tools and the tools that time the page
 /// read it (`performance.getEntriesByType('mark')`).
 pub fn mark(window: &Window, name: &str) {
     if let Some(performance) = window.performance() {
-        let _ = performance.mark(&format!("flightsim:{name}"));
+        let _ = performance.mark(&format!("ezfs:{name}"));
     }
     crate::loading::marked(window, name);
 }

@@ -25,7 +25,7 @@ use crate::capabilities::frame;
 use crate::pool::{Backend, BoxFuture, Disk, Journal, Kind, Lease, Probe, Settings};
 use crate::track::tests::encode_operation;
 use crate::track::{self, Outcome, Stage};
-use crate::{Cli, Keeper};
+use crate::{Cli, Keeper, worker};
 
 /// What a fake worker does with an `Execute`.
 #[derive(Clone, Copy, Debug)]
@@ -421,4 +421,18 @@ fn the_store_and_its_twin_fit_the_disk_rented() {
     }
     let refused = store_bytes(20).unwrap_err();
     assert!(refused.contains("at least 22 GB"), "{refused}");
+}
+
+/// An instance labelled as keepers labelled theirs before the rename to
+/// ezfs is still a keeper's: one left running by a keeper of an older
+/// generation is cleaned up, not left billing.
+#[test]
+fn former_labels_are_ours() {
+    let config = Cli::parse_from(["keeper", "status"]).config;
+    assert_eq!(config.label, "ezfs-gpu-worker");
+    assert_eq!(worker::owner(&config, "ezfs-gpu-worker:shared:12"), Some(Some(12)));
+    assert_eq!(worker::owner(&config, "flightsim-gpu-worker:bench:34"), Some(Some(34)));
+    assert_eq!(worker::owner(&config, "flightsim-gpu-worker"), Some(None));
+    assert_eq!(worker::owner(&config, "someone-else:shared:12"), None);
+    assert_eq!(worker::owner(&config, "flightsim-gpu-workers:shared:12"), None);
 }

@@ -22,7 +22,7 @@ from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flightsim_blender import description as desc  # noqa: E402
+from ezfs_blender import description as desc  # noqa: E402
 
 # View name -> (direction the camera looks, image up, orthographic).
 # Blender axes: x right, y forward, z up. Side, top and front match the

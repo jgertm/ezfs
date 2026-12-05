@@ -76,12 +76,12 @@ fn rungs(name: &str) -> io::Result<()> {
     let (_server, mut chrome) = open(&format!("paused&telemetry&{place}&scale=off"))?;
     let mut measured = Vec::new();
     for (setting, query) in SETTINGS {
-        chrome.evaluate(&format!("window.flightsimScene('?paused&telemetry&{place}&{query}')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?paused&telemetry&{place}&{query}')"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         std::thread::sleep(Duration::from_millis(1500));
-        chrome.evaluate("window.flightsimTelemetry()")?;
+        chrome.evaluate("window.ezfsTelemetry()")?;
         std::thread::sleep(Duration::from_secs(4));
-        let record = chrome.evaluate("window.flightsimTelemetry()")?;
+        let record = chrome.evaluate("window.ezfsTelemetry()")?;
         let record: Value = serde_json::from_str(record.as_str().unwrap_or("null")).map_err(io::Error::other)?;
         println!("{view} {setting}: {}", record["record"]);
         measured.push(json!({"setting": setting, "query": query, "record": record["record"]}));

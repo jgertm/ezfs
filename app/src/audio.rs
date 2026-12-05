@@ -47,7 +47,7 @@ impl Audio {
         if !self.enabled {
             return;
         }
-        let Some(sound) = Reflect::get(&self.window, &JsValue::from_str("flightsimSound")).ok().filter(|s| s.is_object()) else {
+        let Some(sound) = Reflect::get(&self.window, &JsValue::from_str("ezfsSound")).ok().filter(|s| s.is_object()) else {
             return;
         };
         if !self.told {

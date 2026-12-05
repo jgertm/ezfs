@@ -4,7 +4,7 @@
         --model model.py --airframe airframe.toml --out model.glb
 
 `model.py` defines `build(airframe) -> description` (see
-flightsim_blender/description.py). This script is the only place the
+ezfs_blender/description.py). This script is the only place the
 description meets Blender: it makes one object per part, parents them,
 attaches the articulation records and exports.
 """
@@ -21,7 +21,7 @@ import bpy
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flightsim_blender import description as desc  # noqa: E402
+from ezfs_blender import description as desc  # noqa: E402
 
 
 def parse_args(argv):

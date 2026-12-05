@@ -99,7 +99,7 @@ blender_model = rule(
 `model` is a Python file defining `build(airframe) -> dict`, a pure
 function from the parsed `airframe` TOML to the plain-data description
 documented in tools/blender/README.md. It may import the modules in
-`srcs` and the shared `flightsim_blender` library.""",
+`srcs` and the shared `ezfs_blender` library.""",
     attrs = _BLENDER_ATTRS | {
         "model": attr.label(mandatory = True, allow_single_file = [".py"]),
         "airframe": attr.label(mandatory = True, allow_single_file = [".toml"]),

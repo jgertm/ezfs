@@ -175,11 +175,11 @@ fn served(short: &str) -> Option<String> {
 
 /// The page as the public gets it: the data origin filled in.
 pub fn public_page(page: &str, data_origin: &str) -> Result<String, String> {
-    const EMPTY: &str = r#"<meta name="flightsim-data" content="">"#;
+    const EMPTY: &str = r#"<meta name="ezfs-data" content="">"#;
     if !page.contains(EMPTY) {
         return Err(format!("the page has no {EMPTY} to fill"));
     }
-    Ok(page.replace(EMPTY, &format!(r#"<meta name="flightsim-data" content="{data_origin}">"#)))
+    Ok(page.replace(EMPTY, &format!(r#"<meta name="ezfs-data" content="{data_origin}">"#)))
 }
 
 /// The page's inline scripts' hashes, as a Content-Security-Policy names
@@ -235,7 +235,7 @@ pub fn content_security_policy(page: &str, data_origin: &str) -> String {
 ///   with the origin each time, and comes again only if it changed (an
 ///   ETag), as `//server` serves it. What is asked for by digest comes
 ///   from the data origin, immutable.
-/// - `X-Flightsim-Build`: the build, which the page compares with its
+/// - `X-Ezfs-Build`: the build, which the page compares with its
 ///   own on every file it asks for by name (README, "One build at a
 ///   time"). A deployment replaces all the assets at once, so every
 ///   file of it is of the same build.
@@ -252,7 +252,7 @@ pub fn content_security_policy(page: &str, data_origin: &str) -> String {
 pub fn headers(page: &str, build: &str, data_origin: &str, wasm_size: Option<u64>) -> (String, Vec<(String, String)>) {
     let every: Vec<(String, String)> = vec![
         ("Cache-Control".into(), "no-cache".into()),
-        ("X-Flightsim-Build".into(), build.into()),
+        ("X-Ezfs-Build".into(), build.into()),
         ("X-Content-Type-Options".into(), "nosniff".into()),
         ("Referrer-Policy".into(), "no-referrer".into()),
         ("Cross-Origin-Opener-Policy".into(), "same-origin".into()),
@@ -462,7 +462,7 @@ mod tests {
 
     #[test]
     fn the_page_is_told_its_data_origin_and_its_script_is_hashed() {
-        let page = "<meta name=\"flightsim-data\" content=\"\">\n<script type=\"module\">run();</script><script src=\"/x.js\"></script>";
+        let page = "<meta name=\"ezfs-data\" content=\"\">\n<script type=\"module\">run();</script><script src=\"/x.js\"></script>";
         let public = public_page(page, "https://data.ezfs.fly").unwrap();
         assert!(public.contains(r#"content="https://data.ezfs.fly""#));
         // Python: base64.b64encode(hashlib.sha256(b'run();').digest())

@@ -37,7 +37,7 @@ fn a_picture_drawn_smaller_is_the_picture_scaled_up() -> io::Result<()> {
     // Each picture, the full size's too, from a scene set in the page,
     // and kept with the test's outputs to look at.
     let mut picture = |chrome: &mut browser::Chrome, scale: &str| -> io::Result<(f64, Vec<[u8; 3]>, f64)> {
-        chrome.evaluate(&format!("window.flightsimScene('?{place}&scale={scale}&{DAY}')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?{place}&scale={scale}&{DAY}')"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         let png = chrome.screenshot()?;
         if let Ok(out) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
@@ -134,7 +134,7 @@ mod fed {
                 }
                 *t += TICK;
             }
-            let answer = chrome.evaluate(&format!("window.flightsimFidelityFeed({:?})", serde_json::to_string(&inputs)?))?;
+            let answer = chrome.evaluate(&format!("window.ezfsFidelityFeed({:?})", serde_json::to_string(&inputs)?))?;
             said = serde_json::from_str(answer.as_str().ok_or_else(|| io::Error::other(format!("fed nothing: {answer}")))?).map_err(io::Error::other)?;
         }
         Ok(said)
@@ -179,13 +179,13 @@ mod fed {
         assert_eq!(down["saved"]["scale"].as_f64(), Some(scale), "the level held is saved: {down}");
         drawn_at(&mut chrome, scale)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
-        let stored = chrome.evaluate("localStorage.getItem('flightsim.fidelity.v1')")?;
+        let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v1')")?;
         let stored: Value = serde_json::from_str(stored.as_str().unwrap_or("null")).map_err(io::Error::other)?;
         println!("stored: {stored}");
         assert_eq!(stored["scale"].as_f64(), Some(scale), "{stored}");
 
         // The next flight on this adapter and canvas starts there.
-        chrome.evaluate(&format!("window.flightsimScene('?{query}')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?{query}')"))?;
         chrome.wait_for("(f => f && f.first && f.first.saved)(JSON.parse(document.body.dataset.fidelity ?? 'null'))", patience)?;
         let again = fidelity(&mut chrome)?;
         println!("the next flight: {again}");
@@ -204,10 +204,10 @@ mod fed {
 
         // A scale held by the address, and a still picture: no fidelity,
         // whatever is saved, and the picture at what they say.
-        chrome.evaluate(&format!("window.flightsimScene('?{PLACE}&{DAY}&scale=0.75')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?{PLACE}&{DAY}&scale=0.75')"))?;
         drawn_at(&mut chrome, 0.75)?;
         assert_eq!(fidelity(&mut chrome)?, Value::Null, "a page whose address holds its scale chose a fidelity");
-        chrome.evaluate(&format!("window.flightsimScene('?{PLACE}&{DAY}&still')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?{PLACE}&{DAY}&still')"))?;
         drawn_at(&mut chrome, 1.0)?;
         assert_eq!(fidelity(&mut chrome)?, Value::Null, "a still page chose a fidelity");
         Ok(())

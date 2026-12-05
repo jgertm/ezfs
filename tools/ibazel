@@ -19,7 +19,7 @@ check() {
   fi
 }
 
-bin="${XDG_CACHE_HOME:-$HOME/.cache}/flightsim/ibazel-$version"
+bin="${XDG_CACHE_HOME:-$HOME/.cache}/ezfs/ibazel-$version"
 if [[ ! -x "$bin" ]]; then
   mkdir -p "$(dirname "$bin")"
   tmp="$(mktemp "$bin.XXXXXX")"

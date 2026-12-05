@@ -66,7 +66,7 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("settles");
     let (_server, mut chrome) = open(&format!("telemetry&{}&{}", page::SCALE, page::DAY), &dir)?;
     let chrome = &mut chrome;
-    chrome.wait_for("performance.getEntriesByName('flightsim:settled').length > 0", chrome.patience())?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:settled').length > 0", chrome.patience())?;
     // The loading screen's line said what the start was at, not
     // "Starting" for ever: by now, its last stage.
     assert_eq!(chrome.evaluate("document.getElementById('loading-stage').textContent")?, "drawing");

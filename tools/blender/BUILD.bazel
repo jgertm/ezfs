@@ -6,6 +6,6 @@ exports_files([
 # Python the Blender scripts import. Runs inside Blender's own interpreter.
 filegroup(
     name = "library",
-    srcs = glob(["flightsim_blender/*.py"]),
+    srcs = glob(["ezfs_blender/*.py"]),
     visibility = ["//visibility:public"],
 )

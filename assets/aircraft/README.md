@@ -444,7 +444,7 @@ shaft is not along the fuselage.
 ### 3. `model.py`
 
 Defines `build(airframe) -> description`, a pure function; the shape of
-a description is documented in `tools/blender/flightsim_blender/
+a description is documented in `tools/blender/ezfs_blender/
 description.py`. It must not import `bpy` and must not contain dimensions
 of its own: only how many points, how round a tip. Its `unit_scale` is
 the airframe's `length_m`, and its `metadata` is the root record listed

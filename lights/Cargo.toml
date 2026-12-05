@@ -2,6 +2,7 @@
 name = "lights"
 version = "0.1.0"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 light_records = { path = "records" }

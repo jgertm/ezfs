@@ -176,7 +176,7 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
     button(&mut c, 9, false)?;
     // A calibrated layout maps physical buttons to the same menu actions.
-    c.evaluate("(() => { const buttons=Array.from({length:17},(_,i)=>({Button:i})); buttons[9]={Button:8}; buttons[0]={Button:2}; buttons[1]={Button:3}; buttons[12]={Button:13}; buttons[13]={Button:12}; localStorage.setItem('flightsim.pad.v1:remapped',JSON.stringify({axes:[],buttons})); pad.id='remapped';pad.mapping='';pad.timestamp++; return true; })()")?;
+    c.evaluate("(() => { const buttons=Array.from({length:17},(_,i)=>({Button:i})); buttons[9]={Button:8}; buttons[0]={Button:2}; buttons[1]={Button:3}; buttons[12]={Button:13}; buttons[13]={Button:12}; localStorage.setItem('ezfs.pad.v1:remapped',JSON.stringify({axes:[],buttons})); pad.id='remapped';pad.mapping='';pad.timestamp++; return true; })()")?;
     button(&mut c, 8, true)?;
     button(&mut c, 8, false)?;
     assert_eq!(page::menu(&mut c)?, "Paused");

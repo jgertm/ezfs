@@ -39,9 +39,9 @@ REPO = HERE.parent.parent
 PINS = REPO / "third_party" / "nativelink" / "nativelink.json"
 TARGET = "aarch64-apple-darwin"
 HOME = Path.home()
-CACHE = HOME / "Library" / "Caches" / "flightsim" / "mac-worker"
-LOG = HOME / "Library" / "Logs" / "flightsim" / "mac-worker.log"
-OFF = HOME / ".config" / "flightsim" / "mac-worker-off"
+CACHE = HOME / "Library" / "Caches" / "ezfs" / "mac-worker"
+LOG = HOME / "Library" / "Logs" / "ezfs" / "mac-worker.log"
+OFF = HOME / ".config" / "ezfs" / "mac-worker-off"
 STATE = CACHE / "state.json"
 # The keeper's ports (tools/keeper/src/main.rs: --mac-cas-port,
 # --mac-worker-port), the same on both ends of the tunnel.
@@ -49,7 +49,10 @@ CAS_PORT = 47812
 WORKER_PORT = 47813
 # The keeper's --mac-max-action-minutes.
 MAX_ACTION_MINUTES = 180
-SERVER = "tim.jaeger@server.faun-rankine.ts.net"
+# Where the keeper runs, for ssh (`user@host`): `--server`, or the one
+# line of this file on the Mac. Not in the repository: it names the
+# user's machine.
+SERVER_FILE = HOME / ".config" / "ezfs" / "mac-worker-server"
 # Between a failed start and the next.
 PAUSE = 5.0
 
@@ -224,7 +227,7 @@ def main():
     parser = argparse.ArgumentParser(description="The Mac worker: NativeLink's worker for the keeper's mac pool.")
     commands = parser.add_subparsers(dest="command", required=True)
     run_parser = commands.add_parser("run", help="keep the worker up (what the LaunchAgent runs)")
-    run_parser.add_argument("--server", default=SERVER, help="where the keeper runs, for ssh (default %(default)s)")
+    run_parser.add_argument("--server", help=f"where the keeper runs, for ssh, as user@host (default: the line in {SERVER_FILE})")
     run_parser.add_argument("--cas-port", type=int, default=CAS_PORT, help="the keeper's --mac-cas-port")
     run_parser.add_argument("--worker-port", type=int, default=WORKER_PORT, help="the keeper's --mac-worker-port")
     run_parser.add_argument(
@@ -235,6 +238,13 @@ def main():
     commands.add_parser("status", help="whether it is on and what it last did")
     args = parser.parse_args()
     if args.command == "run":
+        if not args.server:
+            try:
+                args.server = SERVER_FILE.read_text().strip()
+            except FileNotFoundError:
+                args.server = ""
+        if not args.server:
+            parser.error(f"no server: pass --server user@host, or write it in {SERVER_FILE}")
         run(args)
     elif args.command in ("on", "off"):
         switch(args.command == "on")

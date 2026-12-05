@@ -116,7 +116,7 @@ rust_test(
     edition = "2024",
     env = {
         "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
-        "FLIGHTSIM_THREADS": "16",
+        "EZFS_THREADS": "16",
     },
     rustc_flags = ["-Copt-level=3"],
     tags = ["cpu:16"],

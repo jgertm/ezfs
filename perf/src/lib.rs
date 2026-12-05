@@ -299,7 +299,7 @@ pub struct Measured {
     /// slower than the page, and the page's where the page is slower.
     pub throughput_ms: Distribution,
     /// The time the page's own code took to prepare and submit a frame,
-    /// ms (`flightsimFrame`).
+    /// ms (`ezfsFrame`).
     pub cpu_ms: Distribution,
     /// Each round's median, ms, of `gpu_ms` or, where there is none, of
     /// `throughput_ms`, in the order they ran: the scene is timed once
@@ -316,7 +316,7 @@ pub struct Measured {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pass_gpu_ms: Option<std::collections::BTreeMap<String, f64>>,
     /// The median time of each step of the page's own work in a frame,
-    /// ms, over the frames timed (`flightsimCpuLaps`): where `cpu_ms`
+    /// ms, over the frames timed (`ezfsCpuLaps`): where `cpu_ms`
     /// goes. The renderer's steps are `render: ...`, and are within
     /// `render: view`. Absent from reports older than it.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -26,9 +26,9 @@ fn count() -> io::Result<()> {
     let points: Vec<String> = (0..h / 32).flat_map(|y| (0..w / 32).map(move |x| format!("{},{}", 16 + 32 * x, 16 + 32 * y))).collect();
     for (name, query, which) in VIEWS.iter().flat_map(|&(n, q)| [(n, q, "counts"), (n, q, "counts2")]) {
         let search = format!("?paused&bare&still&hide-aircraft&water={which}&pixels={w}x{h}&{query}&probe={}", points.join(";"));
-        let loaded = chrome.evaluate(&format!("location.port === '{}' && typeof window.flightsimScene === 'function'", server.port))?;
+        let loaded = chrome.evaluate(&format!("location.port === '{}' && typeof window.ezfsScene === 'function'", server.port))?;
         if loaded.as_bool() == Some(true) {
-            chrome.evaluate(&format!("window.flightsimScene({search:?})"))?;
+            chrome.evaluate(&format!("window.ezfsScene({search:?})"))?;
         } else {
             chrome.open(&format!("http://localhost:{}/{search}", server.port))?;
         }

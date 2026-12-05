@@ -217,7 +217,7 @@ const ANSWERS: &[(&str, &str, &str)] = &[
 ];
 
 /// The odd pad's layout as the page has saved it, or null.
-const SAVED: &str = "localStorage.getItem('flightsim.pad.v1:Odd Pad (Vendor: 1234 Product: abcd)')";
+const SAVED: &str = "localStorage.getItem('ezfs.pad.v1:Odd Pad (Vendor: 1234 Product: abcd)')";
 
 /// Presses and lets go of a key.
 fn key(chrome: &mut Chrome, code: &str) -> io::Result<()> {

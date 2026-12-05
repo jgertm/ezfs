@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 10;
+pub const GENERATION: u32 = 11;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -106,7 +106,7 @@ pub enum DriverPolicy {
 }
 
 /// What to rent and how long to keep it. `tools/bazel` passes what is in
-/// `$FLIGHTSIM_KEEPER_FLAGS` on to the keeper.
+/// `$EZFS_KEEPER_FLAGS` on to the keeper.
 #[derive(Args, Clone, Debug)]
 pub struct Config {
     /// The port to serve Bazel on, on the loopback interface. .bazelrc
@@ -138,12 +138,12 @@ pub struct Config {
     mac_max_action_minutes: u64,
 
     /// The vast.ai API key, alone in a file. Default:
-    /// ~/.config/flightsim/vast_api_key.
+    /// ~/.config/ezfs/vast_api_key.
     #[arg(long, global = true)]
     key_file: Option<PathBuf>,
 
     /// Where the keeper keeps its SSH key, log and state. Default:
-    /// ~/.local/state/flightsim/keeper.
+    /// ~/.local/state/ezfs/keeper.
     #[arg(long, global = true)]
     state: Option<PathBuf>,
 
@@ -311,7 +311,7 @@ pub struct Config {
 
     /// The label of the keeper's instances, which each gets with its pool
     /// and the keeper's process after it. Generic: the host sees it.
-    #[arg(long, global = true, default_value = "flightsim-gpu-worker")]
+    #[arg(long, global = true, default_value = "ezfs-gpu-worker")]
     label: String,
 }
 
@@ -321,11 +321,11 @@ impl Config {
     }
 
     pub fn key_file(&self) -> PathBuf {
-        self.key_file.clone().unwrap_or_else(|| Config::home().join(".config/flightsim/vast_api_key"))
+        self.key_file.clone().unwrap_or_else(|| Config::home().join(".config/ezfs/vast_api_key"))
     }
 
     pub fn state_dir(&self) -> PathBuf {
-        self.state.clone().unwrap_or_else(|| Config::home().join(".local/state/flightsim/keeper"))
+        self.state.clone().unwrap_or_else(|| Config::home().join(".local/state/ezfs/keeper"))
     }
 
     /// What each pool rents and how it runs it.

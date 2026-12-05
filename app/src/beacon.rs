@@ -286,7 +286,7 @@ pub fn tick(app: &mut App, _frame: f64) {
     }
 }
 
-/// Has `window.flightsimTelemetry()` send a second's record at once,
+/// Has `window.ezfsTelemetry()` send a second's record at once,
 /// covering the time since the last, and give it back with the frames
 /// the panel's rate has counted since the page began
 /// (`{"record": .., "counted": ..}`). Called in the same task as the
@@ -304,7 +304,7 @@ pub fn expose(app: &crate::Shared) {
         }
     });
     if let Some(window) = web_sys::window() {
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimTelemetry"), send.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsTelemetry"), send.as_ref());
     }
     send.forget();
 }

@@ -27,7 +27,7 @@ def _land_set_impl(ctx):
         mnemonic = "LandCrop",
         progress_message = "Land: the window of %{label}",
         # Four of the images decoded at a time (1.4 GB each at 500 m).
-        env = {"FLIGHTSIM_THREADS": "4"},
+        env = {"EZFS_THREADS": "4"},
         resource_set = _four,
     )
     report = ctx.actions.declare_file(name + ".report.json")
@@ -56,7 +56,7 @@ def _land_set_impl(ctx):
         outputs = dirs + [report],
         mnemonic = "LandTiles",
         progress_message = "Land: the tiles of %{label}",
-        env = {"FLIGHTSIM_THREADS": "8"},
+        env = {"EZFS_THREADS": "8"},
         resource_set = _eight,
     )
     return [

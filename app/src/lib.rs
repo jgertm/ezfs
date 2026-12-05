@@ -200,7 +200,7 @@ struct App {
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
     /// Whether the terrain has been complete since the page or the
-    /// scene started: marked `flightsim:terrain` the first time.
+    /// scene started: marked `ezfs:terrain` the first time.
     terrain_completed: bool,
     /// Whether a scene has just been set in the page (`rescene`) and
     /// not yet drawn: its first frame lets go of the scene before's.
@@ -259,7 +259,7 @@ struct App {
     /// The aircraft flown is not drawn.
     hide_aircraft: bool,
     /// What the last frame drawn took on the page's clock, ms, step by
-    /// step, the renderer's own among them (`flightsimCpuLaps`).
+    /// step, the renderer's own among them (`ezfsCpuLaps`).
     cpu_laps: Vec<(&'static str, f64)>,
     /// With `telemetry`, what is sent to the server (`beacon`).
     telemetry: Option<beacon::Sender>,
@@ -344,9 +344,9 @@ fn error(e: impl ToString) -> platform::Error {
 /// The build of this page as `perf::Build` has it, from //app:app_wasm.
 const BUILD: &str = concat!(
     r#"{"compilation_mode":""#,
-    env!("FLIGHTSIM_COMPILATION_MODE"),
+    env!("EZFS_COMPILATION_MODE"),
     r#"","opt_level":""#,
-    env!("FLIGHTSIM_OPT_LEVEL"),
+    env!("EZFS_OPT_LEVEL"),
     r#"","wasm_opt":null,"hot_reload":false}"#
 );
 
@@ -1599,18 +1599,18 @@ fn forget_unused(app: &mut App) {
 /// one, or, for a page that is `driven`, only when asked, by two
 /// functions of the window:
 ///
-/// - `flightsimFrame()` draws one frame before it returns, and says
+/// - `ezfsFrame()` draws one frame before it returns, and says
 ///   whether its picture is one to keep: complete and settled, with no
 ///   step still to take. The picture is on the canvas until the task
 ///   that called ends, for the caller to take (`new VideoFrame(canvas)`).
-/// - `flightsimBusy()` says whether the GPU is still drawing what it
+/// - `ezfsBusy()` says whether the GPU is still drawing what it
 ///   had been asked for when this was first called, or first called
 ///   after it last said no (`Renderer::when_drawn`). Calling it until
 ///   it says no is what to wait for between frames, when there is
 ///   something to wait for, in place of the display's next frame.
 ///
-/// - `flightsimGpuTimes()` gives the GPU time, ms, of each frame kept
-///   (one for which `flightsimFrame()` said so) whose time has arrived
+/// - `ezfsGpuTimes()` gives the GPU time, ms, of each frame kept
+///   (one for which `ezfsFrame()` said so) whose time has arrived
 ///   since it was last called, in the order they were drawn, as an
 ///   array of `[n, ms, passes]`, n counting the frames kept from 0 and
 ///   `passes` each pass's own time by name; or null where the GPU's time is not measured (WebGPU
@@ -1620,13 +1620,13 @@ fn forget_unused(app: &mut App) {
 ///   frames after the frame is drawn, and a frame drawn while four
 ///   others' are on their way is not timed (`gpu::TIMED_AT_ONCE`).
 ///
-/// - `flightsimCpuLaps()` gives what the last frame drawn took of the
+/// - `ezfsCpuLaps()` gives what the last frame drawn took of the
 ///   page's own time, ms, step by step, as an object by the steps'
 ///   names, the renderer's as `render: ...` (`render::Laps`).
 ///
 /// A driven page is paced by whoever calls, not by the display: a tool
 /// that films it takes frames as fast as they are drawn.
-/// `flightsim-driven` on the document says the functions are there.
+/// `ezfs-driven` on the document says the functions are there.
 #[cfg(target_arch = "wasm32")]
 fn animate(app: Shared) {
     if app.borrow().driven {
@@ -1689,16 +1689,16 @@ fn animate(app: Shared) {
                 busy
             }
         });
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFrame"), draw.as_ref());
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimGpuTimes"), gpu_times.as_ref());
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimCpuLaps"), cpu_laps.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsFrame"), draw.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsBusy"), busy.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsGpuTimes"), gpu_times.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsCpuLaps"), cpu_laps.as_ref());
         cpu_laps.forget();
         draw.forget();
         busy.forget();
         gpu_times.forget();
         mark(&window, "driven");
-        if let (Some(document), Ok(event)) = (window.document(), web_sys::Event::new("flightsim-driven")) {
+        if let (Some(document), Ok(event)) = (window.document(), web_sys::Event::new("ezfs-driven")) {
             let _ = document.dispatch_event(&event);
         }
         return;
@@ -1718,7 +1718,7 @@ fn animate(app: Shared) {
             busy
         }
     });
-    let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimBusy"), busy.as_ref());
+    let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsBusy"), busy.as_ref());
     busy.forget();
     let request = move |window: &Window, callback: &Closure<dyn FnMut(f64)>| {
         let _ = window.request_animation_frame(callback.as_ref().unchecked_ref());
@@ -2397,7 +2397,7 @@ fn hooks(app: &Shared) {
             }
         }
     });
-    // Another scene in the page that is loaded: `window.flightsimScene(
+    // Another scene in the page that is loaded: `window.ezfsScene(
     // query)` is a promise of it, for the tests that look at several
     // (app/tests/sky.rs) and need not load the page for each.
     let scene = Closure::<dyn FnMut(String) -> js_sys::Promise>::new({
@@ -2411,7 +2411,7 @@ fn hooks(app: &Shared) {
         }
     });
     if let Some(window) = web_sys::window() {
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimScene"), scene.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsScene"), scene.as_ref());
     }
     scene.forget();
     // The fidelity's inputs, from a test (`fidelity=fed`): what it then
@@ -2432,7 +2432,7 @@ fn hooks(app: &Shared) {
         }
     });
     if let Some(window) = web_sys::window() {
-        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("flightsimFidelityFeed"), feed.as_ref());
+        let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsFidelityFeed"), feed.as_ref());
     }
     feed.forget();
     animate(app);

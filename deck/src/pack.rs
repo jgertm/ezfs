@@ -3,14 +3,14 @@
 //!
 //! ```json
 //! {
-//!   "files": [{"path": "flightsim-deck/flightsim", "src": "bazel-out/…/launcher", "short": "deck/launcher"}, …],
+//!   "files": [{"path": "ezfs-deck/ezfs", "src": "bazel-out/…/launcher", "short": "deck/launcher"}, …],
 //!   "libs": ["external/…/usr/lib/x86_64-linux-gnu/libnss3.so", …]
 //! }
 //! ```
 //!
 //! Each of `files` goes to its `path`, a directory's files under it.
 //! Each of `libs` that is a shared
-//! object goes to `flightsim-deck/lib/<its soname>`, once: Debian's
+//! object goes to `ezfs-deck/lib/<its soname>`, once: Debian's
 //! packages hold a library under its full version and a link to it by
 //! its soname, which Bazel gives as two files. A file is executable in
 //! the tar if it is executable here.
@@ -44,7 +44,7 @@ struct Cli {
 const MTIME: u64 = 1_767_225_600;
 
 /// The directory every entry is in.
-const TOP: &str = "flightsim-deck";
+const TOP: &str = "ezfs-deck";
 
 /// A shared object's soname: none for a file that is not one.
 fn soname(bytes: &[u8]) -> Option<String> {

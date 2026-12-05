@@ -1,4 +1,4 @@
-module(name = "flightsim")
+module(name = "ezfs")
 
 bazel_dep(name = "platforms", version = "1.1.0")
 # For tools/mac_worker/sdk's cc_library. At the version the module graph

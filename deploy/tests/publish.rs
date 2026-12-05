@@ -35,7 +35,7 @@ fn tar(path: &str, content: &[u8]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
-const PAGE: &str = "<!doctype html><meta name=\"flightsim-data\" content=\"\"><script type=\"module\">start();</script>";
+const PAGE: &str = "<!doctype html><meta name=\"ezfs-data\" content=\"\"><script type=\"module\">start();</script>";
 
 /// Lays out version `n` of a small site, with the tool as the build
 /// runs it: the page's -c opt code, an index, a tile in a tar.
@@ -109,7 +109,7 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_eq!(fs::read(apex.join("app/app/app.js")).unwrap(), b"code");
     assert!(fs::read_to_string(apex.join("index.html")).unwrap().contains("content=\"https://data.example\""));
     let headers = fs::read_to_string(apex.join("_headers")).unwrap();
-    assert!(headers.contains("X-Flightsim-Build: build00000000001"), "{headers}");
+    assert!(headers.contains("X-Ezfs-Build: build00000000001"), "{headers}");
     assert!(headers.contains("connect-src 'self' https://data.example"), "{headers}");
     assert!(headers.contains("/app/app/app_bg.wasm\n  X-Uncompressed-Length: 4\n"), "{headers}");
     let tile = object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 1"));

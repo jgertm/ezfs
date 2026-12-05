@@ -70,7 +70,7 @@ pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
             let Ok(line) = line else { break };
             println!("{line}");
             let listening = line
-                .strip_prefix("flightsim at http://localhost:")
+                .strip_prefix("ezfs at http://localhost:")
                 .and_then(|rest| rest.split('/').next())
                 .and_then(|port| port.parse::<u16>().ok());
             if let (Some(port), Some(sender)) = (listening, found.take()) {
@@ -159,7 +159,7 @@ pub fn draw(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Pic
 /// as a page of its own.
 pub fn draw_next(chrome: &mut Chrome, server: &Server, query: &str) -> io::Result<Picture> {
     let start = Instant::now();
-    match chrome.evaluate(&format!("window.flightsimScene({query:?})")) {
+    match chrome.evaluate(&format!("window.ezfsScene({query:?})")) {
         Ok(_) => {}
         Err(e) if e.to_string().contains("another aircraft") || e.to_string().contains("another way of drawing") => return draw(chrome, server, query),
         Err(e) => return Err(e),
@@ -181,8 +181,8 @@ pub fn draw_next(chrome: &mut Chrome, server: &Server, query: &str) -> io::Resul
 /// Run before the page's own scripts: a promise that the page keeps
 /// when it says its frames are there to be asked for (`driven`,
 /// app/src/start.rs).
-const DRIVEN: &str = "window.flightsimDriven = new Promise(done => \
-    document.addEventListener('flightsim-driven', () => done(true), { once: true }));";
+const DRIVEN: &str = "window.ezfsDriven = new Promise(done => \
+    document.addEventListener('ezfs-driven', () => done(true), { once: true }));";
 
 /// What films a clip in the page: see the file.
 const FILM: &str = include_str!("film.js");
@@ -244,7 +244,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
     let start = Instant::now();
     chrome.before_every_page(DRIVEN)?;
     chrome.open(&format!("http://localhost:{}/{query}", server.port))?;
-    chrome.evaluate("window.flightsimDriven")?;
+    chrome.evaluate("window.ezfsDriven")?;
     chrome.evaluate(FILM)?;
     let opened = start.elapsed().as_secs_f64();
     let options = serde_json::json!({
@@ -256,7 +256,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         "latency": encoding.latency,
         "stills": stills,
     });
-    let said = chrome.evaluate(&format!("window.flightsimFilm({options})"))?;
+    let said = chrome.evaluate(&format!("window.ezfsFilm({options})"))?;
     let filmed = start.elapsed().as_secs_f64() - opened;
     let said: serde_json::Value = serde_json::from_str(said.as_str().unwrap_or("")).map_err(io::Error::other)?;
 
@@ -274,7 +274,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         }
         Ok(taken)
     };
-    let video = take("window.flightsimClip", bytes)?;
+    let video = take("window.ezfsClip", bytes)?;
     let sizes: Vec<(u32, usize)> = serde_json::from_value(said["stills"].clone()).map_err(io::Error::other)?;
     if sizes.iter().map(|(n, _)| *n).ne(stills.iter().copied()) {
         return Err(io::Error::other(format!("asked for frames {stills:?} as pictures, the page made {sizes:?}")));
@@ -282,10 +282,10 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
     let pictures = sizes
         .iter()
         .enumerate()
-        .map(|(k, &(n, bytes))| Ok((n, take(&format!("window.flightsimStills[{k}][1]"), bytes)?)))
+        .map(|(k, &(n, bytes))| Ok((n, take(&format!("window.ezfsStills[{k}][1]"), bytes)?)))
         .collect::<io::Result<Vec<_>>>()?;
     let taken = taking.elapsed().as_secs_f64();
-    let encoders = chrome.evaluate(&format!("window.flightsimEncoders(1280, 720, {rate})"))?.as_str().unwrap_or("").to_string();
+    let encoders = chrome.evaluate(&format!("window.ezfsEncoders(1280, 720, {rate})"))?.as_str().unwrap_or("").to_string();
     let encoders = format!("{encoders}; the clip's colours as its encoder has them: {}, {} key frames", said["colour"], said["key_frames"]);
 
     let record = temporal(&serde_json::from_value(said["counts"].clone()).map_err(io::Error::other)?, rate);
@@ -330,7 +330,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         seconds(&spent["measuring"]),
     ));
     // Each kept frame's number, GPU time and its passes' times
-    // (`flightsimGpuTimes`): the clip keeps the first two.
+    // (`ezfsGpuTimes`): the clip keeps the first two.
     let timed: Option<Vec<(usize, f64, serde_json::Value)>> = serde_json::from_value(said["gpu_ms"].clone()).map_err(io::Error::other)?;
     let gpu_ms = timed.map(|times| times.into_iter().map(|(n, ms, _)| (n, ms)).collect());
     let canvas = serde_json::from_value(said["canvas"].clone()).map_err(io::Error::other)?;

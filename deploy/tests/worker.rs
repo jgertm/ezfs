@@ -20,7 +20,7 @@ const HARNESS: &str = r#"
     const c = (counts.get(key) ?? 0) + 1; counts.set(key, c); return { success: c <= n }; } }; };
   const env = {
     BUILD: "b1",
-    HEADERS: JSON.stringify([["X-Flightsim-Build", "b1"], ["Content-Security-Policy", "default-src 'none'"]]),
+    HEADERS: JSON.stringify([["X-Ezfs-Build", "b1"], ["Content-Security-Policy", "default-src 'none'"]]),
     ASSETS: { fetch: async (r) => new Response("asset " + new URL(r.url).pathname) },
     TELEMETRY: {
       put: async (k, v) => { objects.set(k, v); },
@@ -39,7 +39,7 @@ const HARNESS: &str = r#"
     const headers = new Headers(init.headers ?? {});
     headers.set("cf-connecting-ip", ip);
     const r = await worker.default.fetch(new Request("https://ezfs.fly" + path, { ...init, headers }), env);
-    return { status: r.status, text: await r.text(), build: r.headers.get("x-flightsim-build"), csp: r.headers.get("content-security-policy") };
+    return { status: r.status, text: await r.text(), build: r.headers.get("x-ezfs-build"), csp: r.headers.get("content-security-policy") };
   };
   const session = (n) => n.toString(16).padStart(16, "0");
   const record = (s, n, extra = {}) => JSON.stringify({ format: 1, session: s, started: 1795958495123, n, time: 0, kind: n ? "second" : "boot", ...extra });

@@ -18,7 +18,7 @@ import pathlib
 import re
 import time
 
-DIR = pathlib.Path.home() / ".local/state/flightsim/agents"
+DIR = pathlib.Path.home() / ".local/state/ezfs/agents"
 TASK = re.compile(r"^\s*[-*]\s*\[( |x|X)\]\s*(.+)$")
 
 
@@ -64,7 +64,7 @@ PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60">
-<title>Flightsim agents</title>
+<title>ezfs agents</title>
 <style>
 :root {{ --bg:#f6f6f3; --card:#fff; --text:#1c1c1a; --dim:#6b6b66; --line:#deded8; --go:#2f7d4f; --stop:#b3541e; }}
 @media (prefers-color-scheme: dark) {{
@@ -90,7 +90,7 @@ li.done::before {{ content:"✓"; color:var(--go); }}
 li.todo::before {{ content:"○"; color:var(--dim); }}
 li.done {{ color:var(--dim); }}
 </style></head><body><main>
-<h1>Flightsim agents</h1>
+<h1>ezfs agents</h1>
 <p class="stamp">{stamp}</p>
 <h2>At work ({n_active})</h2>
 {active}

@@ -6,7 +6,7 @@
 //! pressed while the page is in front.
 //!
 //! Layouts the user set up (`input::setup`) are kept in the browser's
-//! local storage, one entry for each pad: `flightsim.pad.v1:` and the
+//! local storage, one entry for each pad: `ezfs.pad.v1:` and the
 //! pad's id, holding the `input::Layout` as JSON.
 
 use wasm_bindgen::{JsCast, JsValue};
@@ -16,7 +16,7 @@ use input::{Layout, Pad};
 
 /// Versioned: a layout from before a change to its meaning must not be
 /// read as if it were current.
-const LAYOUT_KEY: &str = "flightsim.pad.v1:";
+const LAYOUT_KEY: &str = "ezfs.pad.v1:";
 
 fn storage(window: &Window) -> Option<Storage> {
     window.local_storage().ok()?

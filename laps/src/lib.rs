@@ -1,7 +1,7 @@
 //! For the build's tools: where a run's time went, and work shared out
 //! over the machine's cores.
 //!
-//! With `FLIGHTSIM_LAPS` set, a tool says each phase's wall time on
+//! With `EZFS_LAPS` set, a tool says each phase's wall time on
 //! standard error as it ends (`lap`): for finding what is slow in a
 //! build step. It changes no output. README, "Profiling".
 
@@ -16,7 +16,7 @@ static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 /// Ends the phase `name`: says how long it took since the last was
 /// ended, or since the first call.
 pub fn lap(name: &str) {
-    if std::env::var_os("FLIGHTSIM_LAPS").is_none() {
+    if std::env::var_os("EZFS_LAPS").is_none() {
         return;
     }
     let mut last = LAST.lock().expect("nothing panics holding it");

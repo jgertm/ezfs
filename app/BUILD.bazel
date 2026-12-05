@@ -20,16 +20,16 @@ config_setting(
 # MODULE.bazel, which no build setting gives a rule.
 _BUILD_MODE = select({
     ":opt": {
-        "FLIGHTSIM_COMPILATION_MODE": "opt",
-        "FLIGHTSIM_OPT_LEVEL": "3",
+        "EZFS_COMPILATION_MODE": "opt",
+        "EZFS_OPT_LEVEL": "3",
     },
     ":dbg": {
-        "FLIGHTSIM_COMPILATION_MODE": "dbg",
-        "FLIGHTSIM_OPT_LEVEL": "0",
+        "EZFS_COMPILATION_MODE": "dbg",
+        "EZFS_OPT_LEVEL": "0",
     },
     "//conditions:default": {
-        "FLIGHTSIM_COMPILATION_MODE": "fastbuild",
-        "FLIGHTSIM_OPT_LEVEL": "1",
+        "EZFS_COMPILATION_MODE": "fastbuild",
+        "EZFS_OPT_LEVEL": "1",
     },
 })
 

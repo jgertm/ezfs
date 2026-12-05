@@ -2,7 +2,7 @@
 //! TLS, on the loopback interface.
 //!
 //! `GetCapabilities` is answered here (`capabilities.rs`). Every other
-//! call is real remote work, for the pool its `x-flightsim-pool` header
+//! call is real remote work, for the pool its `x-ezfs-pool` header
 //! names (`pool.rs`), `shared` without one: the keeper rents that pool's
 //! worker if it has none, and passes the call through the tunnel to its
 //! NativeLink unchanged, request and response streamed, trailers and
@@ -34,7 +34,7 @@ type Body = BoxBody<Bytes, hyper::Error>;
 
 const GET_CAPABILITIES: &str = "/build.bazel.remote.execution.v2.Capabilities/GetCapabilities";
 /// The header tools/bazel adds: the checkout a build is of, for the journal.
-const CHECKOUT: &str = "x-flightsim-checkout";
+const CHECKOUT: &str = "x-ezfs-checkout";
 /// The calls whose responses are the operations of an action.
 const EXECUTE: [&str; 2] =
     ["/build.bazel.remote.execution.v2.Execution/Execute", "/build.bazel.remote.execution.v2.Execution/WaitExecution"];
@@ -100,7 +100,7 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
         Some(None) => {
             return Ok(status(
                 INVALID_ARGUMENT,
-                &format!("flightsim keeper: no pool is called {:?}: shared, bench or mac", named.unwrap_or_default()),
+                &format!("ezfs keeper: no pool is called {:?}: shared, bench or mac", named.unwrap_or_default()),
             ));
         }
     };
@@ -125,7 +125,7 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
         }
         Err(e) => {
             pool.lost(&e);
-            Ok(status(UNAVAILABLE, &format!("flightsim keeper: the GPU worker did not answer: {e}")))
+            Ok(status(UNAVAILABLE, &format!("ezfs keeper: the GPU worker did not answer: {e}")))
         }
     }
 }

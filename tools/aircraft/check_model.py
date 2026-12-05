@@ -16,8 +16,8 @@ import tomllib
 
 import airframe as af
 import glb
-from flightsim_blender import description as desc
-from flightsim_blender import geometry as g
+from ezfs_blender import description as desc
+from ezfs_blender import geometry as g
 
 X, Y, Z = 0, 1, 2  # model axes: right, up, aft
 

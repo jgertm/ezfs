@@ -287,7 +287,7 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         _mac_browser_test(name, env, size, tags, shard_count, apart, kwargs.pop("data", []), **kwargs)
         return
     if pool != "shared":
-        env = dict(env, FLIGHTSIM_POOL_WANTED = pool)
+        env = dict(env, EZFS_POOL_WANTED = pool)
     rust_test(
         name = name + "_binary",
         env = renderer_env(env),

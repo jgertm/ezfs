@@ -83,7 +83,7 @@ struct Cli {
     opt: bool,
 
     /// Where the parts are kept, one report each. By default a
-    /// directory of ~/.local/state/flightsim/bench_worker/ for the
+    /// directory of ~/.local/state/ezfs/bench_worker/ for the
     /// settings and the page's build.
     #[arg(long)]
     parts: Option<PathBuf>,
@@ -294,7 +294,7 @@ fn main() -> io::Result<()> {
             let home = env::var_os("HOME").map(PathBuf::from).ok_or_else(|| io::Error::other("no HOME"))?;
             let extra: String = cli.extra.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
             let settings = format!("{build}-f{}-r{}-{}x{}-{}-{extra}", cli.frames, cli.rounds, cli.width, cli.height, cli.sizes.replace(',', "+"));
-            home.join(".local/state/flightsim/bench_worker").join(settings).join(&build_id)
+            home.join(".local/state/ezfs/bench_worker").join(settings).join(&build_id)
         }
     };
     if cli.fresh && parts.exists() {
@@ -349,13 +349,13 @@ fn main() -> io::Result<()> {
         let started = SystemTime::now();
         println!("{} scenes at a size left; timing them on the bench worker, one to a shard", left.len());
         // Then the timing: one Bazel run for all of them, out of the
-        // queue (FLIGHTSIM_NO_QUEUE), which a --config=bench test whose
+        // queue (EZFS_NO_QUEUE), which a --config=bench test whose
         // targets are built and whose every action goes to the bench
         // worker may be: it would hold the queue for an hour with
         // nothing to do on this machine. Its shards run one at a time
         // on the bench worker, each its part of SCENES.
         let tested = bazel()
-            .env("FLIGHTSIM_NO_QUEUE", "1")
+            .env("EZFS_NO_QUEUE", "1")
             .arg("test")
             .args(flags)
             .args(["--nocache_test_results", "--test_output=all"])

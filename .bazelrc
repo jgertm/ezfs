@@ -20,7 +20,7 @@ test --test_env=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 # Share built outputs between checkouts of this repository. A new worktree
 # then reuses the terrain tiles, the aircraft models and compiled crates
 # instead of building them again.
-build --disk_cache=~/.cache/flightsim-bazel-disk
+build --disk_cache=~/.cache/ezfs-bazel-disk
 # Kept under this size: the least recently used outputs go first.
 build --experimental_disk_cache_gc_max_size=100G
 
@@ -61,10 +61,10 @@ build:gpu_worker --remote_timeout=1800
 # routes by this header. Only `browser_test(pool = "bench")` targets may
 # run there; anything else fails at once, and so does a timing run
 # without this.
-build:bench --remote_header=x-flightsim-pool=bench
+build:bench --remote_header=x-ezfs-pool=bench
 
 # The Mac worker (README, "The Mac worker"): the user's MacBook, in the
 # keeper's pool `mac`, for timings that mean what the user sees. Only
 # tests that are built for it ask for it (tools/mac_worker/defs.bzl);
 # anything else under the flag fails there at once.
-build:mac --remote_header=x-flightsim-pool=mac
+build:mac --remote_header=x-ezfs-pool=mac

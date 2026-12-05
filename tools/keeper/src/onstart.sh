@@ -3,10 +3,10 @@
 # script"), from the keeper's src/onstart.sh. It readies the GPU worker
 # and arms its dead man's switch; the keeper then starts NativeLink over
 # SSH (src/setup.sh). Placeholders in @...@ are filled in by the keeper.
-mkdir -p /run/flightsim
-exec >>/var/log/flightsim-onstart.log 2>&1
+mkdir -p /run/ezfs
+exec >>/var/log/ezfs-onstart.log 2>&1
 set -u
-fail() { echo "$*" >/run/flightsim/failed; echo "$*"; exit 1; }
+fail() { echo "$*" >/run/ezfs/failed; echo "$*"; exit 1; }
 
 # The dead man's switch. The keeper's SSH session touches the heartbeat
 # every 30 s. If nothing has for @DEADMAN@ s, because the keeper or its
@@ -14,13 +14,13 @@ fail() { echo "$*" >/run/flightsim/failed; echo "$*"; exit 1; }
 # every container for that, so that it cannot bill on with nobody to use
 # it. It runs from the start: an instance the keeper never reaches goes
 # the same way.
-touch /run/flightsim/heartbeat
+touch /run/ezfs/heartbeat
 key=${CONTAINER_API_KEY:-$(tr '\0' '\n' </proc/1/environ | sed -n 's/^CONTAINER_API_KEY=//p')}
 id=${CONTAINER_ID:-$(tr '\0' '\n' </proc/1/environ | sed -n 's/^CONTAINER_ID=//p')}
-cat >/run/flightsim/deadman <<DEADMAN
+cat >/run/ezfs/deadman <<DEADMAN
 #!/bin/bash
 while sleep 60; do
-  age=\$(( \$(date +%s) - \$(stat -c %Y /run/flightsim/heartbeat) ))
+  age=\$(( \$(date +%s) - \$(stat -c %Y /run/ezfs/heartbeat) ))
   if [ "\$age" -gt @DEADMAN@ ]; then
     echo "\$(date) no heartbeat for \$age s: destroying instance $id"
     curl -sS -X DELETE -H "Authorization: Bearer $key" "https://console.vast.ai/api/v0/instances/$id/"
@@ -28,7 +28,7 @@ while sleep 60; do
   fi
 done
 DEADMAN
-chmod 700 /run/flightsim/deadman
+chmod 700 /run/ezfs/deadman
 
 export DEBIAN_FRONTEND=noninteractive
 # libegl1: without it the NVIDIA Vulkan driver does not load and Chrome
@@ -41,7 +41,7 @@ for attempt in 1 2 3; do
   sleep 5
 done
 command -v curl >/dev/null && command -v file >/dev/null || fail "apt-get could not install curl, file and libegl1"
-setsid nohup /run/flightsim/deadman >>/var/log/flightsim-deadman.log 2>&1 </dev/null &
+setsid nohup /run/ezfs/deadman >>/var/log/ezfs-deadman.log 2>&1 </dev/null &
 
 # Chrome's libraries are Debian 12's and want glibc 2.36 or later; the
 # glibc is the host's image's, ubuntu:24.04's 2.39.
@@ -54,5 +54,5 @@ ls /dev/nvidia[0-9]* >/dev/null 2>&1 || fail "no GPU in the container"
 curl -fsSL --retry 3 -o /tmp/nativelink.tar.gz "@NATIVELINK_URL@" || fail "could not download NativeLink"
 echo "@NATIVELINK_SHA256@  /tmp/nativelink.tar.gz" | sha256sum --check --quiet || fail "NativeLink's checksum does not match"
 tar -xzf /tmp/nativelink.tar.gz -C /usr/local/bin nativelink || fail "could not unpack NativeLink"
-touch /run/flightsim/ready
+touch /run/ezfs/ready
 echo "ready after $SECONDS s"

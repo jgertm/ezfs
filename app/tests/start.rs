@@ -127,7 +127,7 @@ fn run_for(chrome: &mut Chrome, seconds: f64) -> io::Result<()> {
 /// way. Not for its exposure to have settled too, which says nothing of
 /// where the aircraft is and, opened at night, takes the eye's time.
 fn settled(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.wait_for("performance.getEntriesByName('flightsim:complete').length > 0", chrome.patience())?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     Ok(())
 }
 
@@ -177,7 +177,7 @@ fn reload_with(chrome: &mut Chrome, key: &str, json: &str) -> io::Result<()> {
     // while one replaces the other there may be no page to ask.
     let limit = std::time::Instant::now() + chrome.patience();
     while std::time::Instant::now() < limit {
-        let new = chrome.evaluate("window.before_reload === undefined && performance.getEntriesByName('flightsim:complete').length > 0");
+        let new = chrome.evaluate("window.before_reload === undefined && performance.getEntriesByName('ezfs:complete').length > 0");
         if matches!(new, Ok(Value::Bool(true))) {
             return Ok(());
         }
@@ -200,7 +200,7 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     settled(chrome)?;
     assert_eq!(chrome.evaluate("location.search")?, format!("?{}&{}", page::SCALE, page::NIGHT));
     chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
-    chrome.evaluate(&format!("window.flightsimScene('?{}&{}')", page::SCALE, page::DAY))?;
+    chrome.evaluate(&format!("window.ezfsScene('?{}&{}')", page::SCALE, page::DAY))?;
     chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
     assert_eq!(chrome.evaluate("document.getElementById('camera').textContent")?, "chase");
     assert_at_the_start(chrome, "loaded")?;
@@ -232,7 +232,7 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
     // was OurAirports': as the page saved it then, the flight alone, and
     // as it saves it now, with the airport it was flown at.
     let old = started_at(&ourairports());
-    reload_with(chrome, "flightsim.flight.v6", &serde_json::to_string(&old)?)?;
+    reload_with(chrome, "ezfs.flight.v6", &serde_json::to_string(&old)?)?;
     assert_at_the_start(chrome, "reloaded with a snapshot of the old start")?;
     // A snapshot of the page at its bare address, as the reload has it,
     // of the same aircraft: of the same flight but for the runway.
@@ -251,7 +251,7 @@ fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
 /// the script `count_loads` counts them, and to have drawn its picture.
 fn loaded(chrome: &mut Chrome, loads: u32) -> io::Result<()> {
     let limit = std::time::Instant::now() + chrome.patience();
-    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && performance.getEntriesByName('flightsim:complete').length > 0");
+    let expression = format!("sessionStorage.getItem('loads') === '{loads}' && performance.getEntriesByName('ezfs:complete').length > 0");
     while std::time::Instant::now() < limit {
         if matches!(chrome.evaluate(&expression), Ok(Value::Bool(true))) {
             return Ok(());
@@ -263,8 +263,8 @@ fn loaded(chrome: &mut Chrome, loads: u32) -> io::Result<()> {
 
 /// The build the page is, and the build the server serves.
 fn builds(chrome: &mut Chrome) -> io::Result<(Value, Value)> {
-    let page = chrome.evaluate(r#"document.querySelector('meta[name="flightsim-build"]').content"#)?;
-    let served = chrome.evaluate("fetch('/', {method: 'HEAD', cache: 'no-store'}).then(r => r.headers.get('x-flightsim-build'))")?;
+    let page = chrome.evaluate(r#"document.querySelector('meta[name="ezfs-build"]').content"#)?;
+    let served = chrome.evaluate("fetch('/', {method: 'HEAD', cache: 'no-store'}).then(r => r.headers.get('x-ezfs-build'))")?;
     Ok((page, served))
 }
 
@@ -285,7 +285,7 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
         "sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));
          if (sessionStorage.getItem('loads') === '1') {
            new MutationObserver((_, observer) => {
-             const meta = document.querySelector('meta[name=\"flightsim-build\"]');
+             const meta = document.querySelector('meta[name=\"ezfs-build\"]');
              if (meta) { meta.content = 'old'; observer.disconnect(); }
            }).observe(document, { childList: true, subtree: true });
          }",
@@ -298,14 +298,14 @@ fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     assert_at_the_start(chrome, "reloaded from an old page")?;
 
     // The server refuses another build's code, and says which it serves.
-    let refused = chrome.evaluate("fetch('/app/app/app.js?build=old').then(r => [r.status, r.headers.get('x-flightsim-build')])")?;
+    let refused = chrome.evaluate("fetch('/app/app/app.js?build=old').then(r => [r.status, r.headers.get('x-ezfs-build')])")?;
     assert_eq!(refused, serde_json::json!([409, served]));
 
     // Left open while the site is rebuilt: the next file it fetches,
     // here the aircraft's previews as their menu opens (app/src/pause.rs),
     // is of a build not the page's, and the page reloads then and there.
     // Nothing more is asked of the menu: the page that had it is gone.
-    chrome.evaluate(r#"document.querySelector('meta[name="flightsim-build"]').content = 'old'; true"#)?;
+    chrome.evaluate(r#"document.querySelector('meta[name="ezfs-build"]').content = 'old'; true"#)?;
     press(chrome, "KeyL")?;
     loaded(chrome, 3)?;
     assert_eq!(builds(chrome)?, (served.clone(), served));
@@ -396,7 +396,7 @@ fn a_page_of_the_next_build_flies_with_the_tiles_the_browser_kept() -> io::Resul
         let kept = chrome.evaluate(
             "Promise.all(performance.getEntriesByType('resource')
                .filter(e => e.name.includes('?v=') && e.transferSize === 0).slice(0, 8)
-               .map(e => fetch(e.name).then(r => r.headers.get('x-flightsim-build'))))",
+               .map(e => fetch(e.name).then(r => r.headers.get('x-ezfs-build'))))",
         )?;
         let kept: Vec<String> = serde_json::from_value(kept).map_err(io::Error::other)?;
         assert!(!kept.is_empty(), "no tile came from the browser's cache");

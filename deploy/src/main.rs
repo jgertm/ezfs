@@ -3,7 +3,7 @@
 //!
 //!     publish [--dry-run]       the release up, checked, recorded
 //!     rollback [--dry-run]      the deployment before, live again
-//!     pull-telemetry [--dry-run] sessions into ~/.local/state/flightsim/telemetry
+//!     pull-telemetry [--dry-run] sessions into ~/.local/state/ezfs/telemetry
 //!     check-token               what the API token may do
 //!     release ...               the build step that lays the release out
 //!
@@ -79,7 +79,7 @@ struct Target {
     #[arg(long)]
     dry_run: bool,
     /// The stand-in's directory
-    #[arg(long, default_value = "~/.local/state/flightsim/deploy/stand-in")]
+    #[arg(long, default_value = "~/.local/state/ezfs/deploy/stand-in")]
     stand_in: String,
     /// The site's origin, which is checked after a deployment
     #[arg(long, default_value = "https://ezfs.fly")]
@@ -95,10 +95,10 @@ struct Target {
     telemetry_bucket: String,
     /// Where the account's id and API token are: `cloudflare_account_id`,
     /// `cloudflare_api_token`
-    #[arg(long, default_value = "~/.config/flightsim")]
+    #[arg(long, default_value = "~/.config/ezfs")]
     config: String,
     /// Where deployments are recorded
-    #[arg(long, default_value = "~/.local/state/flightsim/deploy")]
+    #[arg(long, default_value = "~/.local/state/ezfs/deploy")]
     state: String,
 }
 
@@ -127,7 +127,7 @@ struct PullArgs {
     #[command(flatten)]
     target: Target,
     /// Where the sessions' files go
-    #[arg(long, default_value = "~/.local/state/flightsim/telemetry")]
+    #[arg(long, default_value = "~/.local/state/ezfs/telemetry")]
     dir: String,
     /// Leave the records in the bucket
     #[arg(long)]
@@ -164,7 +164,7 @@ const NEEDED: [(&str, &str); 2] = [
 ];
 
 fn scratch() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("flightsim-deploy-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("ezfs-deploy-{}", std::process::id()));
     let _ = fs::create_dir_all(&dir);
     dir
 }
@@ -264,7 +264,7 @@ impl Served for Live {
     }
 
     fn build(&self) -> Result<Option<String>, String> {
-        self.header(&format!("{}/", self.site), "x-flightsim-build", &[])
+        self.header(&format!("{}/", self.site), "x-ezfs-build", &[])
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {

@@ -96,7 +96,7 @@ fn house_tiles_survive_live_pan_reversal_and_return() -> io::Result<()> {
         }
         if state == "moving" {
             let moving = stationary.replace("speed=0", "speed=60");
-            chrome.evaluate(&format!("window.flightsimScene('{moving}'); true"))?;
+            chrome.evaluate(&format!("window.ezfsScene('{moving}'); true"))?;
         }
         chrome.evaluate("traces = []; window.collecting = true; collect(); true")?;
         for pan in [1.0, -1.0, 1.0, -1.0, 0.0] {

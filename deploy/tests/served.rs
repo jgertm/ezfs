@@ -21,8 +21,8 @@ const PHONE: (u32, u32, u32) = (844, 390, 3);
 const DATA_PORT: &str = "47912";
 
 /// Before the page's scripts: every violation of the policy, kept.
-const WATCH: &str = "window.flightsimViolations = [];
-    document.addEventListener('securitypolicyviolation', e => flightsimViolations.push(`${e.violatedDirective} ${e.blockedURI}`));
+const WATCH: &str = "window.ezfsViolations = [];
+    document.addEventListener('securitypolicyviolation', e => ezfsViolations.push(`${e.violatedDirective} ${e.blockedURI}`));
     performance.setResourceTimingBufferSize(100000);";
 
 fn touch(chrome: &mut Chrome, kind: &str, at: Option<(f64, f64)>) -> io::Result<()> {
@@ -54,7 +54,7 @@ fn the_release_flies_from_a_plain_file_server_on_a_phone() -> io::Result<()> {
     let query = "lat=37.62&lon=-122.30&agl=600&heading=300&speed=55&date=2026-04-20&time=17:30";
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     if let Err(e) = chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience()) {
-        let seen = chrome.evaluate("[flightsimViolations, performance.getEntriesByType('resource').filter(e => !(e.responseStatus >= 200 && e.responseStatus < 400)).map(e => [e.name, e.responseStatus]).slice(0, 10)]");
+        let seen = chrome.evaluate("[ezfsViolations, performance.getEntriesByType('resource').filter(e => !(e.responseStatus >= 200 && e.responseStatus < 400)).map(e => [e.name, e.responseStatus]).slice(0, 10)]");
         return Err(io::Error::other(format!("{e}\nviolations and failed fetches: {seen:?}")));
     }
 
@@ -84,10 +84,10 @@ fn the_release_flies_from_a_plain_file_server_on_a_phone() -> io::Result<()> {
     assert!(data > 100, "the data comes from the data origin: {data} files");
 
     // The policy held, and the page served with it.
-    let violations = chrome.evaluate("flightsimViolations")?;
+    let violations = chrome.evaluate("ezfsViolations")?;
     assert_eq!(violations, json!([]), "Content-Security-Policy violations");
     let headers = chrome.evaluate(
-        "fetch('/', { method: 'HEAD', cache: 'no-store' }).then(r => [r.headers.get('content-security-policy'), r.headers.get('x-flightsim-build'), r.headers.get('x-content-type-options')])",
+        "fetch('/', { method: 'HEAD', cache: 'no-store' }).then(r => [r.headers.get('content-security-policy'), r.headers.get('x-ezfs-build'), r.headers.get('x-content-type-options')])",
     )?;
     assert!(headers[0].as_str().is_some_and(|csp| csp.contains("connect-src 'self' http://localhost:47912")), "{headers}");
     assert!(headers[1].as_str().is_some_and(|b| b.len() == 16), "{headers}");

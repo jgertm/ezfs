@@ -5,7 +5,7 @@
 
 #[test]
 fn it_runs_on_the_mac() {
-    println!("{} {} on pool {:?}", std::env::consts::OS, std::env::consts::ARCH, std::env::var("FLIGHTSIM_POOL"));
+    println!("{} {} on pool {:?}", std::env::consts::OS, std::env::consts::ARCH, std::env::var("EZFS_POOL"));
     assert_eq!((std::env::consts::OS, std::env::consts::ARCH), ("macos", "aarch64"));
-    assert_eq!(std::env::var("FLIGHTSIM_POOL").as_deref(), Ok("mac"));
+    assert_eq!(std::env::var("EZFS_POOL").as_deref(), Ok("mac"));
 }

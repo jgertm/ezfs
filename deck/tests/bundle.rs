@@ -50,10 +50,10 @@ fn the_unpacked_bundle_runs_on_steamos() {
     let tar = PathBuf::from(env::var("BUNDLE").expect("BUNDLE is set by the build"));
     let unpacked = scratch("unpacked");
     tar::Archive::new(fs::File::open(&tar).unwrap()).unpack(&unpacked).unwrap();
-    let root = unpacked.join("flightsim-deck");
+    let root = unpacked.join("ezfs-deck");
     let all = files(&unpacked);
-    assert!(all.iter().all(|f| f.starts_with(&root)), "everything is in flightsim-deck/");
-    for program in ["flightsim", "server/flightsim-server", "chrome/chrome", "README.txt"] {
+    assert!(all.iter().all(|f| f.starts_with(&root)), "everything is in ezfs-deck/");
+    for program in ["ezfs", "server/ezfs-server", "chrome/chrome", "README.txt"] {
         assert!(root.join(program).is_file(), "{program} is missing");
     }
     let bundled: BTreeSet<String> = fs::read_dir(root.join("lib")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
@@ -88,7 +88,7 @@ fn the_unpacked_bundle_runs_on_steamos() {
     let data = scratch("data");
     let out = data.join("fake-chrome.json");
     let fake = fs::canonicalize(env::var("FAKE_CHROME").unwrap()).unwrap();
-    let status = Command::new(root.join("flightsim"))
+    let status = Command::new(root.join("ezfs"))
         .args(["--data-dir"])
         .arg(&data)
         .arg("--chrome")
@@ -117,7 +117,7 @@ fn the_unpacked_bundle_runs_on_steamos() {
     assert_eq!(files(&unpacked).len(), before, "the launcher wrote into the bundle");
 
     // The bundle's own Chrome starts, on the bundle's libraries.
-    let check = Command::new(root.join("flightsim")).arg("--check").arg("--data-dir").arg(&data).output().unwrap();
+    let check = Command::new(root.join("ezfs")).arg("--check").arg("--data-dir").arg(&data).output().unwrap();
     let said = String::from_utf8_lossy(&check.stdout);
     println!("{said}{}", String::from_utf8_lossy(&check.stderr));
     assert!(check.status.success(), "--check: {}", check.status);

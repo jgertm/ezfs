@@ -46,9 +46,9 @@ const TERRAIN_FRAMES: f64 = 600.0;
 
 /// Counts the frames the browser calls for, and notes the count when
 /// the page marks its renderer's start and its ground complete.
-const FRAMES: &str = "window.flightsimFrames = { n: 0, at: {} };
-    (function count() { flightsimFrames.n++; requestAnimationFrame(count); })();
-    new PerformanceObserver(list => { for (const e of list.getEntries()) flightsimFrames.at[e.name] = flightsimFrames.n; })
+const FRAMES: &str = "window.ezfsFrames = { n: 0, at: {} };
+    (function count() { ezfsFrames.n++; requestAnimationFrame(count); })();
+    new PerformanceObserver(list => { for (const e of list.getEntries()) ezfsFrames.at[e.name] = ezfsFrames.n; })
         .observe({ entryTypes: ['mark'] });";
 /// The most a terrain tile may take from being asked for to coming on
 /// the mean, as a share of the other kinds' files' mean.
@@ -67,14 +67,14 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     let query = format!("telemetry&lat=37.8162&lon=-122.372&agl=300&heading=219&camera=cockpit&{}&{}", page::SCALE, page::DAY);
     page::fixed(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
-    chrome.wait_for("performance.getEntriesByName('flightsim:terrain').length > 0", chrome.patience())?;
-    let mark = |name: &str| format!("performance.getEntriesByName('flightsim:{name}')[0].startTime / 1000");
+    chrome.wait_for("performance.getEntriesByName('ezfs:terrain').length > 0", chrome.patience())?;
+    let mark = |name: &str| format!("performance.getEntriesByName('ezfs:{name}')[0].startTime / 1000");
     let terrain = number(chrome, &mark("terrain"))?;
     let renderer = number(chrome, &mark("renderer"))?;
-    chrome.wait_for("performance.getEntriesByName('flightsim:complete').length > 0", chrome.patience())?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     let complete = number(chrome, &mark("complete"))?;
     let before = number(chrome, "Number(document.body.dataset.othersBeforeTerrain)")?;
-    let frames = number(chrome, "flightsimFrames.at['flightsim:terrain'] - flightsimFrames.at['flightsim:renderer']")?;
+    let frames = number(chrome, "ezfsFrames.at['ezfs:terrain'] - ezfsFrames.at['ezfs:renderer']")?;
     // A record of a second or two more.
     chrome.evaluate("new Promise(done => setTimeout(() => done(true), 2500))")?;
     println!("the renderer started at {renderer:.1} s, the ground complete at {terrain:.1} s ({frames:.0} frames on), everything at {complete:.1} s");

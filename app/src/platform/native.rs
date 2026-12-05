@@ -106,7 +106,7 @@ pub async fn read_decoded<T: Send + 'static>(
 ) -> Result<(usize, T), Error> {
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
     let path = path.to_owned();
-    if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+    if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
         eprintln!("stream-request,{:.3},{path}", now());
     }
     worker::run(move || {
@@ -115,7 +115,7 @@ pub async fn read_decoded<T: Send + 'static>(
         let size = bytes.len();
         let read = start.elapsed();
         let result = decode(bytes);
-        if std::env::var_os("FLIGHTSIM_STREAM_TRACE").is_some() {
+        if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
             eprintln!("stream,{:.3},{path},{size},{:.3},{:.3}", now(), read.as_secs_f64() * 1000.0, (start.elapsed() - read).as_secs_f64() * 1000.0);
         }
         result.map(|value| (size, value))

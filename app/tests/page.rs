@@ -276,8 +276,8 @@ pub fn restart(chrome: &mut Chrome, in_air: bool) -> io::Result<()> {
 /// Wait for the previous GPU work, give the updated menu a frame, then
 /// wait for that work too. State updates precede surface presentation.
 pub fn present_ui(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.wait_for("!window.flightsimBusy()", chrome.patience())?;
+    chrome.wait_for("!window.ezfsBusy()", chrome.patience())?;
     frames(chrome, 2)?;
-    chrome.wait_for("!window.flightsimBusy()", chrome.patience())?;
+    chrome.wait_for("!window.ezfsBusy()", chrome.patience())?;
     frames(chrome, 1)
 }

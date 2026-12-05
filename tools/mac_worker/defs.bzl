@@ -59,7 +59,7 @@ def _mac_test_impl(ctx):
         runfiles = runfiles.merge(data[DefaultInfo].data_runfiles)
     env = dict(test[RunEnvironmentInfo].environment) if RunEnvironmentInfo in test else {}
     env.update({key: ctx.expand_location(value, ctx.attr.programs + ctx.attr.data) for key, value in ctx.attr.env.items()})
-    env["FLIGHTSIM_POOL_WANTED"] = "mac"
+    env["EZFS_POOL_WANTED"] = "mac"
     # What a Mac test prints (its GPU, the Mac's conditions) is what it is
     # for, passing or not; Rust's harness would hide it.
     env["RUST_TEST_NOCAPTURE"] = "1"
@@ -80,7 +80,7 @@ mac_test = rule(
 with it, and `env` may name them with $(rootpath)s. With `apart_script`,
 the test is run through it (gallery/renderer.bzl, `apart`). Only with `--config=mac`, which sends the build's remote
 work to the Mac: on any other worker it fails at once
-(`browser::check_pool`, `FLIGHTSIM_POOL_WANTED`).""",
+(`browser::check_pool`, `EZFS_POOL_WANTED`).""",
     attrs = {
         "test": attr.label(mandatory = True, executable = True, cfg = to_mac),
         "programs": attr.label_list(cfg = to_mac),

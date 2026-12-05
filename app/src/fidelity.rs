@@ -21,20 +21,20 @@
 //! on a loaded GPU worker was taken back again and again (2026-12-04).
 //!
 //! **Fed** (`fidelity=fed`, for a test): the page's own ticks and frames
-//! are not given to the controller; `window.flightsimFidelityFeed(json)`
+//! are not given to the controller; `window.ezfsFidelityFeed(json)`
 //! gives it inputs whose times the test chose, and the page draws at the
 //! level they lead to. The controller's dynamics are the unit tests'
 //! (`render::scale`); this holds the page's wiring to it.
 //!
 //! **Saved.** The level the page settles at is kept in local storage,
-//! `flightsim.fidelity.v1`, with the adapter and the canvas's size it
+//! `ezfs.fidelity.v1`, with the adapter and the canvas's size it
 //! was found for; a page on the same adapter at the same size starts
 //! there. Storage that cannot be read or written is as if empty.
 
 use render::scale::{self, Input, Level, Sample, State};
 
 /// Versioned: a level saved under another meaning is not read.
-pub const KEY: &str = "flightsim.fidelity.v1";
+pub const KEY: &str = "ezfs.fidelity.v1";
 
 /// After a level is applied, how long an incomplete picture is the
 /// change's loading, ms.

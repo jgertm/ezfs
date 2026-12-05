@@ -54,10 +54,10 @@
         // Marks every action as running on the GPU worker: the one
         // place where Chrome may draw on the GPU, without its sandbox
         // (browser/src/lib.rs, WORKER_MARK); and names the pool, which
-        // `browser` holds each test to (FLIGHTSIM_POOL_WANTED).
+        // `browser` holds each test to (EZFS_POOL_WANTED).
         additional_environment: {
-          FLIGHTSIM_GPU_WORKER: { value: "1" },
-          FLIGHTSIM_POOL: { value: "@POOL@" },
+          EZFS_GPU_WORKER: { value: "1" },
+          EZFS_POOL: { value: "@POOL@" },
         },
         platform_properties: {},
       },

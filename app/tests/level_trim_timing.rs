@@ -1,7 +1,7 @@
 //! How long one press of trim for level flight (L3) takes in the page as
 //! it ships (`//server:opt`, `?opt`), in the worker's Chrome: the page
 //! driven a frame at a time (`driven`), a made-up pad's L3 pressed for
-//! one frame, and the time of each frame (in `flightsimFrame`) from then
+//! one frame, and the time of each frame (in `ezfsFrame`) from then
 //! until the trim is set, the solve spread over them
 //! (`session::level_trim::Solve`), beside the frames before. A number to
 //! read: `manual`.
@@ -34,15 +34,15 @@ const FAKE_PAD: &str = "
             channel.port2.postMessage(0);
         });
         const start = performance.now();
-        window.flightsimFrame();
+        window.ezfsFrame();
         const ms = performance.now() - start;
-        const lap = window.flightsimCpuLaps()['flight: tick'] ?? NaN;
-        do { await turn(); } while (window.flightsimBusy());
+        const lap = window.ezfsCpuLaps()['flight: tick'] ?? NaN;
+        do { await turn(); } while (window.ezfsBusy());
         return [ms, lap, JSON.parse(document.body.dataset.controls ?? '{}').trim ?? NaN];
     };
     true";
 
-/// One frame: its time in `flightsimFrame`, ms, its input lap, ms, and
+/// One frame: its time in `ezfsFrame`, ms, its input lap, ms, and
 /// the pitch trim after it.
 fn frame(chrome: &mut Chrome) -> io::Result<(f64, f64, f64)> {
     let v = chrome.evaluate("window.frame()")?;
@@ -64,7 +64,7 @@ fn a_press_of_level_trim_takes() -> io::Result<()> {
         let query = format!("opt&driven&aircraft={aircraft}&agl=1500&speed={speed}&heading=300&{}", page::DAY);
         page::fixed(&query);
         chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
-        chrome.wait_for("typeof window.flightsimFrame === 'function'", chrome.patience())?;
+        chrome.wait_for("typeof window.ezfsFrame === 'function'", chrome.patience())?;
         chrome.evaluate(FAKE_PAD)?;
         // The pad woken, and the page past its first frames.
         for _ in 0..60 {

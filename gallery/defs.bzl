@@ -461,7 +461,7 @@ def _escape(text):
 _PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>flightsim gallery</title>
+<title>ezfs gallery</title>
 <style>
   body { margin: 0 auto; padding: 24px 16px; max-width: 1280px; background: #14181d; color: #dfe5ea; font: 15px/1.5 system-ui, sans-serif; }
   figure { margin: 0 0 40px; }
@@ -470,7 +470,7 @@ _PAGE = """<!doctype html>
   figcaption b { color: #fff; }
   code { color: #7d8a96; }
 </style>
-<h1>flightsim gallery</h1>
+<h1>ezfs gallery</h1>
 <p>The scenes of <code>gallery/BUILD.bazel</code>, as accepted with <code>bazelisk run //gallery:accept</code>.</p>
 """
 

@@ -66,7 +66,7 @@ pub fn ssh_key(state: &Path) -> io::Result<(PathBuf, String)> {
     if !key.exists() {
         std::fs::create_dir_all(key.parent().expect("a directory"))?;
         let status = std::process::Command::new("ssh-keygen")
-            .args(["-q", "-t", "ed25519", "-N", "", "-C", "flightsim-gpu-worker", "-f"])
+            .args(["-q", "-t", "ed25519", "-N", "", "-C", "ezfs-gpu-worker", "-f"])
             .arg(&key)
             .status()?;
         if !status.success() {
@@ -133,7 +133,7 @@ const RESERVED_THREADS: u32 = 40;
 /// image and what onstart.sh installs (3), the actions' work directories,
 /// whose inputs are hard links into the store but whose outputs and
 /// Chrome profiles are not (a gallery batch's was 4 GB), Chrome's and the
-/// driver's caches in /var/cache/flightsim (1), NativeLink's temp_path
+/// driver's caches in /var/cache/ezfs (1), NativeLink's temp_path
 /// for uploads in flight (2), and a floor of free space (2, `--disk-floor-gb`).
 pub const DISK_RESERVED_GB: u32 = 12;
 
@@ -183,16 +183,24 @@ pub fn label(config: &Config, kind: Kind) -> String {
     format!("{}:{}:{}", config.label, kind.name(), std::process::id())
 }
 
+/// The labels keepers gave their instances before the project was
+/// renamed ezfs (generation 11, 2026-12-05): an instance a keeper of
+/// those rented is still a keeper's, left alone while its keeper lives
+/// and destroyed when it is gone, like one of this label.
+pub const FORMER_LABELS: [&str; 1] = ["flightsim-gpu-worker"];
+
 /// Whose an instance is, by its label: `None` if not a keeper's,
 /// `Some(None)` if a keeper's from before labels named their keeper,
 /// else the keeper's process.
 pub fn owner(config: &Config, label: &str) -> Option<Option<u32>> {
-    if label == config.label {
-        return Some(None);
-    }
-    let rest = label.strip_prefix(&config.label)?.strip_prefix(':')?;
-    let (_pool, pid) = rest.split_once(':')?;
-    Some(pid.parse().ok())
+    std::iter::once(config.label.as_str()).chain(FORMER_LABELS).find_map(|ours| {
+        if label == ours {
+            return Some(None);
+        }
+        let rest = label.strip_prefix(ours)?.strip_prefix(':')?;
+        let (_pool, pid) = rest.split_once(':')?;
+        Some(pid.parse().ok())
+    })
 }
 
 /// Whether `pid` is a keeper serving.
@@ -317,7 +325,7 @@ async fn tunnel(config: &Config, key: &Path, ssh: &Ssh) -> io::Result<(Child, u1
     command
         .args(["-o", "ExitOnForwardFailure=yes", "-L"])
         .arg(format!("127.0.0.1:{port}:127.0.0.1:{NATIVELINK_PORT}"))
-        .arg("while touch /run/flightsim/heartbeat; do sleep 30; done")
+        .arg("while touch /run/ezfs/heartbeat; do sleep 30; done")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let child = command.spawn()?;
@@ -352,7 +360,7 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
     crate::log(&format!("  running after {:.0} s, SSH at {}:{}", started.elapsed().as_secs_f64(), ssh.host, ssh.port));
     loop {
         // SSH may not answer yet, or the directory not be there yet.
-        if let Ok(answer) = run(config, &key, &ssh, "cat /run/flightsim/failed 2>/dev/null || ls /run/flightsim").await {
+        if let Ok(answer) = run(config, &key, &ssh, "cat /run/ezfs/failed 2>/dev/null || ls /run/ezfs").await {
             if answer.lines().any(|line| line == "ready") {
                 break;
             }

@@ -249,7 +249,7 @@ def _aircraft_flight_impl(name, visibility, airframe, flight, model, reference, 
             # controls' tests are a few flights each, in the test
             # harness's threads.
             tags = ["cpu:8"] if src.name.startswith("performance") else ["cpu:4"] if src.name.startswith("controls") else [],
-            env = {"FLIGHTSIM_THREADS": "8"} if src.name.startswith("performance") else {},
+            env = {"EZFS_THREADS": "8"} if src.name.startswith("performance") else {},
             # The controls' tests hold the cockpit's trim step
             # (`input::trim`) to what the aircraft needs.
             deps = [

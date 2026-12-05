@@ -50,7 +50,7 @@ fn at_the_bound(weather: &str) -> io::Result<()> {
     let first = format!("{place}&date={DATE}&time={}", TIMES[0]);
     let (_server, chrome) = &mut page::open(&first)?;
     let mut draw = |chrome: &mut browser::Chrome, query: &str| -> io::Result<(bool, Vec<[u8; 3]>)> {
-        chrome.evaluate(&format!("window.flightsimScene('?{query}')"))?;
+        chrome.evaluate(&format!("window.ezfsScene('?{query}')"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         let png = chrome.screenshot()?;
         let day = chrome.evaluate("document.body.dataset.day")?.as_str() == Some("true");

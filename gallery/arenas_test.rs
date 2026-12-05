@@ -1,7 +1,7 @@
 //! The bridges' and buildings' arenas over a flight of several places in
 //! one page: the views of the board's shard that failed on the Mac on
 //! 2026-11-30, set one after another in one loaded page as the board sets
-//! them (`window.flightsimScene`). There the page panicked: the arena of
+//! them (`window.ezfsScene`). There the page panicked: the arena of
 //! the bridges' and buildings' vertices had grown past WebGPU's largest
 //! buffer, 256 MiB ("Buffer size (272552512) exceeds the max buffer size
 //! limit", `CreateBuffer "bridges"`). A user flying from San Francisco to

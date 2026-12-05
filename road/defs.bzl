@@ -109,7 +109,7 @@ def _road_tiles_impl(ctx):
             outputs = outputs,
             mnemonic = "Road" + phase.capitalize(),
             progress_message = "Roads: " + phase + " of %{label}" + (" in " + key(block) if block else ""),
-            env = {"FLIGHTSIM_THREADS": str(cores)},
+            env = {"EZFS_THREADS": str(cores)},
             resource_set = _CORES[cores],
         )
 

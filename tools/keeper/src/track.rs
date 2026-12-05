@@ -229,7 +229,7 @@ pub struct Metadata {
     pub mnemonic: String,
     /// `target_id` (6): the label.
     pub target: String,
-    /// The checkout that asked, from the header `x-flightsim-checkout`
+    /// The checkout that asked, from the header `x-ezfs-checkout`
     /// that tools/bazel adds.
     pub checkout: String,
 }

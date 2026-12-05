@@ -1,4 +1,4 @@
-# flightsim
+# ezfs
 
 A browser flight simulator: Rust compiled to WebAssembly, drawn with wgpu,
 built with Bazel. `README.md` describes the layout, the world model and how
@@ -61,7 +61,7 @@ slow.
   (`tags = ["cpu:8"]`); a build tool says where its time goes
   (`laps::lap`).
 - A browser test loads the page once and sets further scenes in it
-  (`window.flightsimScene`); it waits with `chrome.patience()`, never
+  (`window.ezfsScene`); it waits with `chrome.patience()`, never
   for minutes, and never for the picture to settle when it is not the
   picture it tests.
 - What nothing is built from (a picture to look at, a count to read)
@@ -85,7 +85,7 @@ slow.
   came, and says whose builds it waits for; a checkout has one place
   at most, so call Bazel one at a time. Give a
   `timeout` room for the wait. Only a run whose work is on the GPU
-  worker goes round it, with `FLIGHTSIM_NO_QUEUE=1`: a gallery draw or
+  worker goes round it, with `EZFS_NO_QUEUE=1`: a gallery draw or
   a browser test whose targets a queued build has just built in the
   same checkout, so that nothing is compiled or made here outside the
   queue. A timing run (`test --config=bench`) skips it by itself.
@@ -96,8 +96,8 @@ slow.
   `gallery/reference/<renderer>/`. `tools/bazel`, which bazelisk runs,
   starts the keeper (`tools/keeper/`) for `gpu`; it rents a worker on the
   first remote action and keeps it until it has been idle for a day. The API key
-  is `~/.config/flightsim/vast_api_key`; the keeper's log, journal and
-  state are in `~/.local/state/flightsim/keeper/`. Without a key, offline,
+  is `~/.config/ezfs/vast_api_key`; the keeper's log, journal and
+  state are in `~/.local/state/ezfs/keeper/`. Without a key, offline,
   or to draw here, add `--renderer=software`. README, "The GPU worker".
 - When the worker seems stuck (Bazel shows actions waiting, none
   running), do nothing to it: the keeper replaces a stalled worker

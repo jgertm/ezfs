@@ -9,7 +9,7 @@ fn camera_round_trip() -> io::Result<()> {
     for (aircraft, pitch) in [("c172sp", 12), ("pc21", -8)] {
         chrome.open(&format!("http://localhost:{}/?paused&camera=cockpit&aircraft={aircraft}&agl=450&pitch={pitch}&scale=0.6&meter=off&{}", server.port, page::DAY))?;
         chrome.wait_for(
-            "typeof window.flightsimBusy === 'function'",
+            "typeof window.ezfsBusy === 'function'",
             chrome.patience(),
         )?;
         for (n, camera) in ["cockpit", "observer", "chase", "cockpit"].into_iter().enumerate() {
@@ -60,7 +60,7 @@ fn camera_round_trip() -> io::Result<()> {
     }
     // A deterministic moving pass, through the public observer query, with
     // before/closest/after/cut pictures kept as visual evidence.
-    chrome.evaluate(&format!("window.flightsimScene('?stepped&carried&camera=observer&aircraft=pc21&lat=37.5&lon=-122.2&agl=150&heading=318&speed=90&scale=0.6&meter=off&{}')", page::DAY))?;
+    chrome.evaluate(&format!("window.ezfsScene('?stepped&carried&camera=observer&aircraft=pc21&lat=37.5&lon=-122.2&agl=150&heading=318&speed=90&scale=0.6&meter=off&{}')", page::DAY))?;
     chrome.wait_for("document.getElementById('camera').textContent === 'observer'", chrome.patience())?;
     let start = page::flight(&mut chrome)?;
     for n in 0..71 {

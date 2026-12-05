@@ -129,7 +129,7 @@ fn arrived(chrome: &mut Chrome, code: &str) -> io::Result<()> {
 /// the ground is in and the flight under way.
 fn complete(chrome: &mut Chrome) -> io::Result<()> {
     chrome.wait_for(
-        "performance.getEntriesByName('flightsim:complete').length > 0",
+        "performance.getEntriesByName('ezfs:complete').length > 0",
         chrome.patience(),
     )?;
     Ok(())
@@ -319,7 +319,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
 
     // A scene of the page loaded: Oakland, from 28L.
     chrome.evaluate(&format!(
-        "window.flightsimScene('?airport=KOAK&runway=28L&{}&{}')",
+        "window.ezfsScene('?airport=KOAK&runway=28L&{}&{}')",
         page::SCALE,
         page::DAY
     ))?;
@@ -341,7 +341,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     // Move the aircraft near San Carlos while its start airport is Palo
     // Alto. Drive the same menu entirely through the standard pad path.
     chrome.evaluate(&format!(
-        "window.flightsimScene('?lat=37.512&lon=-122.25&agl=750&paused&{}&{}')",
+        "window.ezfsScene('?lat=37.512&lon=-122.25&agl=750&paused&{}&{}')",
         page::SCALE,
         page::DAY
     ))?;

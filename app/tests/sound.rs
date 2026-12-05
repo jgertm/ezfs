@@ -15,7 +15,7 @@ use page::{open, press, readout};
 
 /// What web/sound.js says of itself.
 fn state(chrome: &mut browser::Chrome) -> io::Result<serde_json::Value> {
-    chrome.evaluate("window.flightsimSound?.state() ?? null")
+    chrome.evaluate("window.ezfsSound?.state() ?? null")
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn the_engine_is_heard() -> io::Result<()> {
     // The first key: C, into the cockpit.
     press(chrome, "KeyC")?;
     chrome.wait_for(
-        "(() => { const s = window.flightsimSound.state(); return s.failed !== null || (s.running && (s.heard?.received ?? 0) > 10); })()",
+        "(() => { const s = window.ezfsSound.state(); return s.failed !== null || (s.running && (s.heard?.received ?? 0) > 10); })()",
         chrome.patience(),
     )?;
     let live = state(chrome)?;
@@ -49,14 +49,14 @@ fn the_engine_is_heard() -> io::Result<()> {
 
     // J mutes, and J again brings it back.
     press(chrome, "KeyJ")?;
-    chrome.wait_for("window.flightsimSound.state().volume === 0", chrome.patience())?;
+    chrome.wait_for("window.ezfsSound.state().volume === 0", chrome.patience())?;
     press(chrome, "KeyJ")?;
-    chrome.wait_for("window.flightsimSound.state().volume === 1", chrome.patience())?;
+    chrome.wait_for("window.ezfsSound.state().volume === 1", chrome.patience())?;
 
     // Offline, in the propeller's plane 20 m to the right, outside.
     let rendered = chrome.evaluate(
         "(async () => {
-            const s = window.flightsimSound;
+            const s = window.ezfsSound;
             const context = new OfflineAudioContext(1, 65536, 48000);
             await context.audioWorklet.addModule(`/web/sound-worklet.js?build=${s.build}`);
             const wasm = await (await fetch(`/sound/sound.wasm?build=${s.build}`)).arrayBuffer();

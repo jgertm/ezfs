@@ -9,7 +9,7 @@ only the built site goes up.
     bazelisk run //deploy -- check-token         # what the API token may do
     bazelisk run //deploy -- publish             # the release, live, checked, tagged web-deployed
     bazelisk run //deploy -- rollback            # the deployment before, live again
-    bazelisk run //deploy -- pull-telemetry      # sessions into ~/.local/state/flightsim/telemetry
+    bazelisk run //deploy -- pull-telemetry      # sessions into ~/.local/state/ezfs/telemetry
 
 Prices and limits below are Cloudflare's documentation as read on
 2026-12-05 (sources at the end).
@@ -79,7 +79,7 @@ rule says otherwise, files to 512 MB.
   mesh) at `https://data.ezfs.fly/<digest>/<path>`
   (`app/src/assets.rs`, `address`), and for anything else at its own
   origin, as before. The page learns the data origin from
-  `<meta name="flightsim-data">`, which the release fills in
+  `<meta name="ezfs-data">`, which the release fills in
   (`data_origin` of `//deploy:release`); empty, as `//server` serves
   it, nothing changes.
 
@@ -142,7 +142,7 @@ atomically. A page loaded before it goes on asking for files by digest
 at the data origin, which keeps every object the last `--keep` builds
 (default 3) name: objects are added before the Worker changes and
 removed only after, and only those no kept build names. When that page
-next asks for something by name, the header `X-Flightsim-Build` is the
+next asks for something by name, the header `X-Ezfs-Build` is the
 new build's, and it reloads into it (README, "One build at a time");
 its code asked for by its own build is refused with 409 by the Worker,
 as `//server` refuses it. A roll back makes the previous Worker version
@@ -155,7 +155,7 @@ live again; its objects are still there.
 | Files from the site's directory | Workers static assets |
 | Files from the tars | R2 objects by digest, on `data.ezfs.fly` |
 | `?build=` of another build: 409 | the Worker (`worker/worker.js`) |
-| `X-Flightsim-Build` on every file | `_headers` for the assets; the Worker on what it answers; not on objects (the page never compares a file it asks for by digest) |
+| `X-Ezfs-Build` on every file | `_headers` for the assets; the Worker on what it answers; not on objects (the page never compares a file it asks for by digest) |
 | `no-cache` and an ETag for what is asked for by name | `_headers` `Cache-Control: no-cache`; static assets send ETags |
 | `immutable` for `?v=` | objects are put with `Cache-Control: public, max-age=31536000, immutable` |
 | Compressing text and wasm (gzip) | Cloudflare compresses what it serves (`application/wasm` is on its list; zstd or Brotli to browsers that take them). Nothing is stored compressed: the data's tiles are compressed already and are sent as they are. |
@@ -165,7 +165,7 @@ live again; its objects are still there.
 | Content types by extension | the same table (`site::content_type`), stored with each object; static assets type by extension |
 
 Headers every page file has (`release::headers`): `Cache-Control:
-no-cache`, `X-Flightsim-Build`, `X-Content-Type-Options: nosniff`,
+no-cache`, `X-Ezfs-Build`, `X-Content-Type-Options: nosniff`,
 `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy:
 same-origin`, a `Permissions-Policy` refusing camera, microphone,
 location, payment, USB, serial, Bluetooth and HID, and this
@@ -211,7 +211,7 @@ per-address limits and the WAF rule below bound the rate.
     bazelisk run //deploy -- pull-telemetry          # then: bazelisk run //tools/telemetry -- --last
 
 writes each session as `//server` writes it
-(`~/.local/state/flightsim/telemetry/<start>-<session>.jsonl`, the
+(`~/.local/state/ezfs/telemetry/<start>-<session>.jsonl`, the
 records in order of `n`, at most 50 MB) and removes what it pulled
 (`--keep-remote` to leave it). The Worker is plain JavaScript, tested in
 Chrome with stand-ins for its bindings (`//deploy:worker_test`): no
@@ -237,13 +237,13 @@ and then:
    the data origin, telemetry refusing a non-record. Anything wrong
    rolls the Worker back to the version before and fails;
 5. removes the objects no kept build names;
-6. records the deployment in `~/.local/state/flightsim/deploy/deployments/`
+6. records the deployment in `~/.local/state/ezfs/deploy/deployments/`
    and tags the commit `web-deployed` (a tree with changes is refused
    without `--allow-dirty`).
 
 `rollback` makes the deployment before the live one live again, checks
 `/` says its build, records it and moves the tag. `--dry-run` does all
-of it against directories (`~/.local/state/flightsim/deploy/stand-in`):
+of it against directories (`~/.local/state/ezfs/deploy/stand-in`):
 the bucket's objects, the Worker's versions; it prints the tag it would
 make. HTTPS goes through `curl` with the token and signatures on its
 standard input, never on a command line; R2 through its S3 API, signed
@@ -255,8 +255,8 @@ script upload are two REST calls each.
 
 Files, never printed, never in the repository:
 
-- `~/.config/flightsim/cloudflare_account_id`
-- `~/.config/flightsim/cloudflare_api_token`: an account-owned API
+- `~/.config/ezfs/cloudflare_account_id`
+- `~/.config/ezfs/cloudflare_api_token`: an account-owned API
   token (`cfat_…`). Its S3 key pair for R2 is derived from it (access
   key: the token's id; secret: the SHA-256 of the token), so no
   separate R2 keys are kept.
@@ -291,7 +291,7 @@ API's names; the dashboard says "Edit" where the API says "Write"):
 4. **API token**: Manage account → Account API Tokens → Create: Account
    permissions *Workers Scripts: Edit*, *Workers R2 Storage: Edit*,
    (optional) *Account API Tokens: Read*; this account only. Save the
-   value to `~/.config/flightsim/cloudflare_api_token` (`chmod 600`) and
+   value to `~/.config/ezfs/cloudflare_api_token` (`chmod 600`) and
    the account id (the dashboard's Account home, right column) to
    `cloudflare_account_id`. Then `bazelisk run //deploy -- check-token`.
 5. **First publish**: `bazelisk run //deploy -- publish`. It creates
@@ -315,7 +315,7 @@ API's names; the dashboard says "Edit" where the API says "Write"):
    domains; Edge Certificates → Always Use HTTPS on, HSTS on
    (max-age 6 months; include subdomains).
 10. **Check afterwards**: `https://ezfs.fly/` loads on a phone;
-    `curl -sI https://ezfs.fly/` shows `x-flightsim-build` and the
+    `curl -sI https://ezfs.fly/` shows `x-ezfs-build` and the
     policy; `curl -sI -H 'Origin: https://ezfs.fly'
     https://data.ezfs.fly/<a key from release.json>` shows
     `access-control-allow-origin` and, the second time, `cf-cache-status:

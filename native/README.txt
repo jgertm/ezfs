@@ -1,4 +1,4 @@
-flightsim, native
+ezfs, native
 =================
 
 The simulator outside the browser: the same renderer, shaders, flight
@@ -12,9 +12,9 @@ written but the benchmark reports.
 Fly
 ---
 
-    ./flightsim-native                         full screen, from Palo Alto
-    ./flightsim-native --windowed              in a window
-    ./flightsim-native --scene golden-gate     from a scene of the gallery
+    ./ezfs-native                         full screen, from Palo Alto
+    ./ezfs-native --windowed              in a window
+    ./ezfs-native --scene golden-gate     from a scene of the gallery
 
 The native and browser builds share the GPU HUD, menus and flight controls.
 On the Deck, Start pauses, View resets to the runway, and L3 trims for level
@@ -29,14 +29,14 @@ device. Benchmarks and headless renders are silent.
 Time it
 -------
 
-    ./flightsim-native --bench --scenes kpao-runway,downtown-san-francisco --size 3024x1724
-    ./flightsim-native --bench --set scoreboard --frames 40 --size 3024x1724
+    ./ezfs-native --bench --scenes kpao-runway,downtown-san-francisco --size 3024x1724
+    ./ezfs-native --bench --set scoreboard --frames 40 --size 3024x1724
 
 Each scene is drawn as /bench draws it in the browser: until its picture
 is complete, then 10 frames not timed and 300 (--frames) timed, each
 given to the GPU while it draws the one before, frames never waiting for
 the display. It prints a table and writes the report, the browser's
-/bench report format, to ~/.local/share/flightsim/benchmarks/ (or --out).
+/bench report format, to ~/.local/share/ezfs/benchmarks/ (or --out).
 --size draws in a window of that size, in pixels; without it, full
 screen. --present-mode immediate, mailbox or fifo (by default the
 fastest the display has: immediate, else mailbox).
@@ -77,10 +77,10 @@ separate actions to keep repeated cold starts out of a single test.
 Steam Deck
 ----------
 
-In Desktop Mode, run it from Konsole, or add flightsim-native to Steam
+In Desktop Mode, run it from Konsole, or add ezfs-native to Steam
 as a non-Steam game (Games, Add a Non-Steam Game, Browse) and start it
 from Gaming Mode, with launch options such as `--bench --scenes
-kpao-runway`; the report lands in /home/deck/.local/share/flightsim/
+kpao-runway`; the report lands in /home/deck/.local/share/ezfs/
 benchmarks/. Steam presents the Deck's controls as a gamepad.
 
 Mac
@@ -88,14 +88,14 @@ Mac
 
 From Terminal:
 
-    cd flightsim-native-mac && ./flightsim-native --bench --size 3024x1724
+    cd ezfs-native-mac && ./ezfs-native --bench --size 3024x1724
 
 Copied with scp it runs at once. Downloaded, or sent with AirDrop, macOS
 marks it as from the internet, and refuses it ("cannot be opened because
 Apple cannot check it"): it is signed ad hoc, not by a known developer.
 Clear the mark once:
 
-    xattr -dr com.apple.quarantine flightsim-native-mac
+    xattr -dr com.apple.quarantine ezfs-native-mac
 
 or open it once from Finder with Control-click, Open, or allow it in
 System Settings, Privacy & Security. Double-clicking the program opens a
@@ -114,7 +114,8 @@ Through a tunnel, use the forwarded port:
 
     bazelisk run //native:deploy -- deck@127.0.0.1 --port 22126
 
-The default destination is ~/Games/flightsim-native. Use --directory to
+The default destination is ~/Games/ezfs-native (until 2026-12-05,
+~/Games/flightsim-native: remove that one). Use --directory to
 choose another directory, --jobs to change the four parallel connections,
 or --dry-run to preview changes. The target reads the unpacked native build
 and compares file contents, including files from an initial tar install.
@@ -128,9 +129,9 @@ write one CSV row per live frame. Keep the terminal's stderr as well: it
 identifies the GPU and driver. Run each separately from a fresh start.
 
     query='?paused&bare&camera=chase&aircraft=pc21&lat=37.7974&lon=-122.3609&agl=225&heading=285&date=2026-06-15&time=07:00&scale=off'
-    ./flightsim-native --headless --query "$query" --size 640x360 --trace-frames 300 > baseline.csv 2> baseline.log
-    ./flightsim-native --headless --query "$query&hold-exposure" --size 640x360 --trace-frames 300 > held.csv 2> held.log
-    ./flightsim-native --headless --query "$query&lights=off" --size 640x360 --trace-frames 300 > lights-off.csv 2> lights-off.log
+    ./ezfs-native --headless --query "$query" --size 640x360 --trace-frames 300 > baseline.csv 2> baseline.log
+    ./ezfs-native --headless --query "$query&hold-exposure" --size 640x360 --trace-frames 300 > held.csv 2> held.log
+    ./ezfs-native --headless --query "$query&lights=off" --size 640x360 --trace-frames 300 > lights-off.csv 2> lights-off.log
 
 The last condition disables all aircraft lights, including strobes. The
 held exposure takes effect only after the scene and meter have settled;
@@ -147,7 +148,7 @@ will not necessarily appear in it.
 Deck test scenes live in gallery/deck.json. Open /bench?set=deck in the
 browser gallery, or launch a named route with the native simulator:
 
-    ./flightsim-native --set deck --scene neighborhood-dawn --size 1280x800
+    ./ezfs-native --set deck --scene neighborhood-dawn --size 1280x800
 
 The gallery supplies the starting conditions. Physical timing runs fly live.
 The Deck campaign applies its own timing windows and right-stick input for
@@ -156,7 +157,7 @@ standalone runs, or pass --catalog SITE/gallery/deck.json to the selector.
 Native streaming profile
 ------------------------
 
-FLIGHTSIM_STREAM_TRACE=1 writes landmark request and completion rows to
+EZFS_STREAM_TRACE=1 writes landmark request and completion rows to
 stderr, including file bytes, disk-read ms and CPU preparation ms. Each
 stream-frame row gives start ms, scheduler ms, frame CPU ms and loading
 completion; stream-lap rows retain the existing frame CPU breakdown.
@@ -166,20 +167,20 @@ Workers
 prepare CPU meshes; the frame thread still owns caches, scene changes and
 GPU uploads. At most two workers run, and the five-slot fetch gate remains
 held through preparation. The queue holds at most five jobs. No asset
-cache is added. FLIGHTSIM_STREAM_INLINE=1 prepares the same assets on the
+cache is added. EZFS_STREAM_INLINE=1 prepares the same assets on the
 frame thread for a same-binary A/B control.
 
 Record the normal moving flight with --size 1280x800 --present-mode fifo.
 The extraction script is in the source checkout (native/profile_stream.py):
 
     query='?aircraft=pc21&carried&lat=37.801&lon=-122.4715&heading=180&agl=90&pitch=-5&speed=125&date=2026-09-18&time=22:00&camera=cockpit&pixels=1280x800&scale=off'
-    FLIGHTSIM_STREAM_TRACE=1 ./flightsim-native --query "$query" --size 1280x800 --present-mode fifo 2> stream.log
+    EZFS_STREAM_TRACE=1 ./ezfs-native --query "$query" --size 1280x800 --present-mode fifo 2> stream.log
     python3 native/profile_stream.py stream.log --out requests.txt > requests.json
 
 Replay that exact request order locally, without initializing a GPU:
 
-    FLIGHTSIM_STREAM_INLINE=1 ./flightsim-native --site SITE --profile-stream requests.txt > inline.json
-    ./flightsim-native --site SITE --profile-stream requests.txt > workers.json
+    EZFS_STREAM_INLINE=1 ./ezfs-native --site SITE --profile-stream requests.txt > inline.json
+    ./ezfs-native --site SITE --profile-stream requests.txt > workers.json
 
 Both reports give elapsed_ms, longest_turn_ms (one executor drain), and
 vertex/index/placement counts in input order. Repeat in ABBA order with

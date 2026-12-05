@@ -133,7 +133,7 @@ async fn main() -> std::io::Result<()> {
         allow: cli.allow_origin.unwrap_or_else(|| format!("http://localhost:{port}")),
     });
     // What gallery::serve waits for.
-    println!("flightsim at http://localhost:{port}/ (the release {}, its data on port {})", release.build, cli.data_port);
+    println!("ezfs at http://localhost:{port}/ (the release {}, its data on port {})", release.build, cli.data_port);
     let assets = axum::serve(listener, Router::new().fallback(asset).with_state(site.clone()));
     let objects = axum::serve(data, Router::new().fallback(object).with_state(site));
     tokio::try_join!(async { assets.await }, async { objects.await })?;

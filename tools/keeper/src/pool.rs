@@ -5,7 +5,7 @@
 //! - `bench`, which runs timing runs, one at a time and nothing else, so
 //!   that what they time is the GPU alone. A build asks for it with
 //!   `--config=bench` (`.bazelrc`), which sends every remote call with
-//!   the header `x-flightsim-pool: bench`.
+//!   the header `x-ezfs-pool: bench`.
 //! - `mac`, the user's MacBook (`mac.rs`), with `--config=mac`: not
 //!   rented but there while its worker is connected, one action at a
 //!   time.
@@ -37,7 +37,7 @@ use crate::track::{self, Frames, Metadata, Stage};
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// The header that names the pool a call is for. Without it, `shared`.
-pub const HEADER: &str = "x-flightsim-pool";
+pub const HEADER: &str = "x-ezfs-pool";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, clap::ValueEnum)]
 pub enum Kind {
@@ -267,8 +267,8 @@ fn no_worker(kind: Kind, why: &str) -> String {
         return why.to_string();
     }
     format!(
-        "flightsim keeper: no {} GPU worker could be had: {why}. The gpu renderer draws only on a rented \
-         GPU worker (README, \"The GPU worker\"; the keeper's log is ~/.local/state/flightsim/keeper/log). \
+        "ezfs keeper: no {} GPU worker could be had: {why}. The gpu renderer draws only on a rented \
+         GPU worker (README, \"The GPU worker\"; the keeper's log is ~/.local/state/ezfs/keeper/log). \
          To draw on this machine instead, with the software renderer: add --//gallery:renderer=software",
         kind.name()
     )
@@ -706,7 +706,7 @@ impl Body for Watched {
         if this.closed.get_mut().expect("not poisoned").as_mut().poll(cx).is_ready() {
             this.ended = true;
             return Poll::Ready(Some(Ok(Frame::trailers(unavailable_trailers(
-                "flightsim keeper: the worker went away during the call, and the keeper gave it back",
+                "ezfs keeper: the worker went away during the call, and the keeper gave it back",
             )))));
         }
         match Pin::new(&mut this.inner).poll_frame(cx) {
@@ -723,7 +723,7 @@ impl Body for Watched {
                     tracked.pool.lost(&e.to_string());
                 }
                 Poll::Ready(Some(Ok(Frame::trailers(unavailable_trailers(&format!(
-                    "flightsim keeper: the GPU worker went away during the call ({e}); the keeper rents another"
+                    "ezfs keeper: the GPU worker went away during the call ({e}); the keeper rents another"
                 ))))))
             }
             Poll::Ready(None) => {

@@ -41,7 +41,7 @@ pub fn on_stale(reload: impl Fn() + 'static) {
 /// The build this page is, as stamped into it (web/stamp.py).
 #[cfg(target_arch = "wasm32")]
 pub fn page_build(window: &web_sys::Window) -> Option<String> {
-    let meta = window.document()?.query_selector(r#"meta[name="flightsim-build"]"#).ok()??;
+    let meta = window.document()?.query_selector(r#"meta[name="ezfs-build"]"#).ok()??;
     meta.get_attribute("content").filter(|b| !b.is_empty())
 }
 
@@ -55,7 +55,7 @@ fn versioned(path: &str) -> bool {
 }
 
 /// Where the files asked for by their digest come from, as the page
-/// names it (`<meta name="flightsim-data">`): none on a page served
+/// names it (`<meta name="ezfs-data">`): none on a page served
 /// with its data, as `//server` serves it; on the public site the data's
 /// own origin, which the release fills in (deploy/README.md).
 #[cfg(target_arch = "wasm32")]
@@ -66,7 +66,7 @@ fn data_origin(window: &web_sys::Window) -> Option<String> {
     ORIGIN.with(|origin| {
         origin
             .get_or_init(|| {
-                let meta = window.document()?.query_selector(r#"meta[name="flightsim-data"]"#).ok()??;
+                let meta = window.document()?.query_selector(r#"meta[name="ezfs-data"]"#).ok()??;
                 meta.get_attribute("content").map(|o| o.trim_end_matches('/').to_string()).filter(|o| !o.is_empty())
             })
             .clone()
@@ -91,7 +91,7 @@ pub fn address(path: &str, data_origin: Option<&str>) -> String {
 }
 
 /// Fetches a file of the site. Each asked for by name comes with the
-/// build the server serves now (`x-flightsim-build`); one of another
+/// build the server serves now (`x-ezfs-build`); one of another
 /// build than the page's means the site has been rebuilt under a page
 /// left open, and this page's code must not go on with its files. The
 /// page reloads, and the fetch fails meanwhile. README, "One build at
@@ -113,7 +113,7 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
     let response: web_sys::Response = JsFuture::from(window.fetch_with_str(&address(path, data_origin(&window).as_deref())))
         .await?
         .dyn_into()?;
-    let served = response.headers().get("x-flightsim-build").ok().flatten();
+    let served = response.headers().get("x-ezfs-build").ok().flatten();
     if let (Some(served), Some(page), false) = (served, page_build(&window), versioned(path)) {
         if served != page {
             let reloaded = ON_STALE.with(|on| on.borrow().as_ref().map(|reload| reload()).is_some());

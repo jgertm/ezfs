@@ -514,7 +514,7 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     for side in [Side::Left, Side::Right] {
         one_side(chrome, side)?;
         // Back at Palo Alto, on its parking brake, for the other side.
-        chrome.evaluate(&format!("flightsimScene({:?})", format!("airport=KPAO&{query}")))?;
+        chrome.evaluate(&format!("ezfsScene({:?})", format!("airport=KPAO&{query}")))?;
         chrome.wait_for("JSON.parse(document.body.dataset.flight ?? '{}').airport === 'KPAO'", chrome.patience())?;
     }
 
@@ -645,7 +645,7 @@ fn pictures() -> io::Result<()> {
     for (name, size) in [("phone", PHONE), ("tablet-11", TABLET), ("tablet-13", (1376, 1032))] {
         emulate(chrome, size)?;
         chrome.wait_for(&format!("innerWidth === {}", size.0), chrome.patience())?;
-        chrome.evaluate(&format!("flightsimScene({query:?})"))?;
+        chrome.evaluate(&format!("ezfsScene({query:?})"))?;
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         settle(chrome)?;
         clear(chrome, &format!("{name} flying"))?;

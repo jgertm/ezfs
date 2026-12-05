@@ -4,12 +4,12 @@
 <!-- The build this page belongs to, stamped by web/stamp.py: the page
      loads its code at addresses that name it, and the code checks every
      file of data it fetches against it (app/src/assets.rs). -->
-<meta name="flightsim-build" content="{{BUILD}}">
+<meta name="ezfs-build" content="{{BUILD}}">
 <meta charset="utf-8">
 <!-- Where the files the page asks for by their digest (?v=) come from:
      empty, this page's own server; on the public site another origin,
      filled in by the release (deploy/README.md, What goes where). -->
-<meta name="flightsim-data" content="">
+<meta name="ezfs-data" content="">
 <!-- viewport-fit=cover: the picture under a phone's notch too; the touch
      controls keep to the safe area (app/src/touch.rs). No zoom: a pinch
      is two thumbs flying. -->
@@ -157,11 +157,11 @@
   // of one build never runs another's code: its code is asked for by the
   // build, and a server with another refuses it (409). A page whose
   // build has gone reloads, and gets the server's.
-  const build = document.querySelector('meta[name="flightsim-build"]').content;
+  const build = document.querySelector('meta[name="ezfs-build"]').content;
   async function served() {
     try {
       const response = await fetch("/", { method: "HEAD", cache: "no-store" });
-      return response.headers.get("X-Flightsim-Build");
+      return response.headers.get("X-Ezfs-Build");
     } catch {
       return null;
     }
@@ -203,7 +203,7 @@
   // The engine's sound (web/sound.js), which the app feeds once it runs.
   // Loaded beside the app and never waited for: a page without it flies.
   import(`/web/sound.js?build=${build}`)
-    .then(({ Sound }) => { window.flightsimSound = new Sound(build); })
+    .then(({ Sound }) => { window.ezfsSound = new Sound(build); })
     .catch(() => {});
 
   // The app clears the body's loading class once it is ready to draw.

@@ -2,7 +2,7 @@
 """Lists the slow actions in the profiles Bazel leaves.
 
 `tools/bazel` has every build, test and run write its JSON trace profile
-to ~/.local/state/flightsim/profiles/. This reads them and prints each
+to ~/.local/state/ezfs/profiles/. This reads them and prints each
 action that took longer than --over seconds, slowest first, with how
 often it ran and in which checkouts: the things worth making faster, or
 worth making run less often.
@@ -31,7 +31,7 @@ import re
 import sys
 import time
 
-DIR = pathlib.Path.home() / ".local/state/flightsim/profiles"
+DIR = pathlib.Path.home() / ".local/state/ezfs/profiles"
 
 
 def actions(path):

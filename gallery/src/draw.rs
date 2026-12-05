@@ -2,7 +2,7 @@
 //! `defs.bzl`, and by hand to look at a view that is not in the gallery.
 //!
 //! The first scene loads the page. Each one after it is set in the
-//! page that is loaded (`window.flightsimScene`, app/src/lib.rs), which
+//! page that is loaded (`window.ezfsScene`, app/src/lib.rs), which
 //! keeps Chrome, the wasm and the renderer and lets go of everything
 //! the scene before it loaded that this one does not use: a quarter of
 //! the time, and the same picture and counts as in a page of its own.

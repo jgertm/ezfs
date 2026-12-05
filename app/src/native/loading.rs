@@ -5,7 +5,7 @@ use crate::platform::Window;
 
 pub fn began(_: &Window, step: &str, detail: &str) {
     if let Some(text) = crate::loading_lines::line(step, detail) {
-        eprintln!("flightsim: {text}");
+        eprintln!("ezfs: {text}");
     }
 }
 

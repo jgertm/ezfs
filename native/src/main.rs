@@ -1,4 +1,4 @@
-//! flightsim as a native program: the page's simulator and renderer,
+//! ezfs as a native program: the page's simulator and renderer,
 //! on Vulkan, Metal or DirectX 12 through wgpu rather than a browser's
 //! WebGPU, in a window of its own or with none. For timing the same
 //! renderer outside the browser (`--bench`), and for flying it.
@@ -24,7 +24,7 @@ use clap::{Parser, ValueEnum};
 const SITE_TARS: &str = "native/site_tars.txt";
 
 #[derive(Parser, Debug)]
-#[command(about = "flightsim outside the browser: fly it, or time its renderer (--bench)")]
+#[command(about = "ezfs outside the browser: fly it, or time its renderer (--bench)")]
 pub struct Cli {
     /// Time the gallery's scenes, as /bench does, and write the report
     #[arg(long)]
@@ -76,7 +76,7 @@ pub struct Cli {
     site: Option<PathBuf>,
 
     /// Where the --bench report goes; by default
-    /// ~/.local/share/flightsim/benchmarks/ (or $XDG_DATA_HOME's)
+    /// ~/.local/share/ezfs/benchmarks/ (or $XDG_DATA_HOME's)
     #[arg(long)]
     out: Option<PathBuf>,
 
@@ -153,7 +153,7 @@ fn benchmarks_dir() -> PathBuf {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
-    data.join("flightsim/benchmarks")
+    data.join("ezfs/benchmarks")
 }
 
 pub fn open_site(root: &Path) -> Result<site::Site, String> {
@@ -229,7 +229,7 @@ fn main() -> ExitCode {
     match run(Cli::parse()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("flightsim: {e}");
+            eprintln!("ezfs: {e}");
             ExitCode::FAILURE
         }
     }
@@ -249,11 +249,11 @@ mod tests {
 
     #[test]
     fn every_flag_parses() {
-        let cli = Cli::try_parse_from(["flightsim", "--bench", "--scenes", "a,b", "--size", "3024x1724", "--frames", "40", "--present-mode", "immediate", "--headless"]).unwrap();
+        let cli = Cli::try_parse_from(["ezfs", "--bench", "--scenes", "a,b", "--size", "3024x1724", "--frames", "40", "--present-mode", "immediate", "--headless"]).unwrap();
         assert!(cli.bench && cli.headless);
         assert_eq!(cli.scenes, ["a", "b"]);
         assert_eq!(cli.size, Some((3024, 1724)));
         assert_eq!(cli.present_mode, Some(Present::Immediate));
-        assert!(Cli::try_parse_from(["flightsim", "--present-mode", "vsync"]).is_err());
+        assert!(Cli::try_parse_from(["ezfs", "--present-mode", "vsync"]).is_err());
     }
 }

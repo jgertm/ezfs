@@ -69,7 +69,7 @@ impl Row {
     }
 }
 
-/// One run of the board, as kept in `~/.local/state/flightsim/mac/scoreboard/`.
+/// One run of the board, as kept in `~/.local/state/ezfs/mac/scoreboard/`.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Board {
     /// UTC, when the runner began.
@@ -138,7 +138,7 @@ pub fn table(board: &Board, before: Option<&Board>) -> String {
 
 /// Where the boards are kept.
 pub fn dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/mac/scoreboard")
+    PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/mac/scoreboard")
 }
 
 /// The newest board kept in `dir` before this one, by name (the names

@@ -54,7 +54,7 @@ struct Cli {
     latency_ms: u64,
 
     /// Directory to keep telemetry from pages opened with `telemetry`
-    /// in: by default ~/.local/state/flightsim/telemetry
+    /// in: by default ~/.local/state/ezfs/telemetry
     #[arg(long)]
     telemetry_dir: Option<PathBuf>,
 }
@@ -92,7 +92,7 @@ fn tars() -> String {
 /// web/stamp.py: README, "One build at a time".
 const BUILD: &str = "web/build.txt";
 /// The header every file is served with, naming the build it is of.
-const BUILD_HEADER: &str = "x-flightsim-build";
+const BUILD_HEADER: &str = "x-ezfs-build";
 
 use site::{BINARY, Tarred, content_type, resolve, tarred};
 
@@ -130,7 +130,7 @@ fn hash(bytes: &[u8]) -> u64 {
 /// reuse its compiled wasm, when the file is unchanged.
 ///
 /// Every file is served with the id of the build the site is now, in
-/// `x-flightsim-build`, read for each request so that it changes the
+/// `x-ezfs-build`, read for each request so that it changes the
 /// moment a rebuild writes it. A page compares it with its own and
 /// reloads when they differ (app/src/assets.rs). A request that names a
 /// build (`?build=<id>`, as the page asks for its code) is answered only
@@ -344,7 +344,7 @@ async fn serve() -> io::Result<()> {
         latency: std::time::Duration::from_millis(cli.latency_ms),
         telemetry: Arc::new(Telemetry {
             dir: cli.telemetry_dir.unwrap_or_else(|| {
-                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/flightsim/telemetry")
+                PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/telemetry")
             }),
             written: Mutex::default(),
         }),
@@ -357,9 +357,9 @@ async fn serve() -> io::Result<()> {
     // the server so (`gallery::serve`) and read it from this line.
     let port = listener.local_addr()?.port();
     if address.is_unspecified() {
-        println!("flightsim at http://localhost:{port}/ (listening on all interfaces)");
+        println!("ezfs at http://localhost:{port}/ (listening on all interfaces)");
     } else {
-        println!("flightsim at http://localhost:{port}/ (listening on {address} only)");
+        println!("ezfs at http://localhost:{port}/ (listening on {address} only)");
     }
 
     axum::serve(listener, router(site)).await

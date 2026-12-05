@@ -47,7 +47,7 @@ struct Completion<T> {
 
 pub async fn run<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     // Diagnostic control: same asset preparation on the frame thread for A/B.
-    if std::env::var_os("FLIGHTSIM_STREAM_INLINE").is_some() {
+    if std::env::var_os("EZFS_STREAM_INLINE").is_some() {
         return work();
     }
     let completion = Arc::new(Mutex::new(Completion { result: None, waker: None }));

@@ -1,4 +1,4 @@
-flightsim for the Steam Deck
+ezfs for the Steam Deck
 ============================
 
 Everything is in this folder: the simulator, its scenery, and a Chrome
@@ -8,9 +8,9 @@ Starting it
 -----------
 
 In Desktop Mode, unpack the archive anywhere (Dolphin: right-click,
-Extract, or in Konsole: tar xf flightsim-deck.tar) and run
+Extract, or in Konsole: tar xf ezfs-deck.tar) and run
 
-    flightsim-deck/flightsim
+    ezfs-deck/ezfs
 
 It starts full screen. Steam's button and Quit, or Alt+F4 in Desktop
 Mode, end it. With --windowed it opens a 1280x800 window instead.
@@ -20,7 +20,7 @@ Adding it to Steam
 
 1. In Desktop Mode open Steam, then Games > Add a Non-Steam Game to My
    Library > Browse. Set the file type to All Files, pick the
-   flightsim program in the unpacked folder, and Add Selected Programs.
+   ezfs program in the unpacked folder, and Add Selected Programs.
 2. In Gaming Mode it is under Library > Non-Steam.
 3. Its controller layout should be Steam's "Gamepad" template: if the
    trackpads or sticks move a mouse, open the controller settings
@@ -57,18 +57,18 @@ When the screen stays black
 
 In Desktop Mode, in Konsole, in the unpacked folder:
 
-    ./flightsim --telemetry     the GPU and what the page did, printed
+    ./ezfs --telemetry     the GPU and what the page did, printed
                                 each second
-    ./flightsim --windowed --open chrome://gpu
+    ./ezfs --windowed --open chrome://gpu
                                 what Chrome makes of the GPU: look for
                                 WebGPU and Vulkan
-    ./flightsim --check         which libraries come from this folder,
+    ./ezfs --check         which libraries come from this folder,
                                 and Chrome's version
 
-Chrome's output is in ~/.local/share/flightsim/chrome.log and the
-server's in ~/.local/share/flightsim/server.log. If it works in Desktop
+Chrome's output is in ~/.local/share/ezfs/chrome.log and the
+server's in ~/.local/share/ezfs/server.log. If it works in Desktop
 Mode but not in Gaming Mode, turn the Steam overlay off for it
-(Properties > General). ./flightsim --help lists the rest.
+(Properties > General). ./ezfs --help lists the rest.
 
 Everything it keeps (Chrome's profile, the logs, telemetry) is in
-~/.local/share/flightsim; nothing is written into this folder.
+~/.local/share/ezfs; nothing is written into this folder.

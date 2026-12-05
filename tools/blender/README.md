@@ -47,9 +47,9 @@ with argparse; run either with `--help` to see them.
 ## Model descriptions
 
 A model script is a pure function from data to data. It never touches
-`bpy`: it returns a description (`flightsim_blender/description.py`
+`bpy`: it returns a description (`ezfs_blender/description.py`
 documents the shape) made of named parts, each with a pivot, meshes,
-and for a moving part an articulation record. `flightsim_blender/
+and for a moving part an articulation record. `ezfs_blender/
 geometry.py` has the building blocks, also pure: aerofoil sections,
 lifting surfaces that can be cut into a fixed part and a control surface
 that meet exactly, lofted bodies with rows of points pinned to given

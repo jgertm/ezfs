@@ -2,7 +2,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 
 # The keeper: Bazel's remote executor on this machine, renting a GPU
 # worker from vast.ai while there is work for it (src/main.rs). Not run
-# by Bazel: tools/bazel builds it once, keeps it in ~/.cache/flightsim,
+# by Bazel: tools/bazel builds it once, keeps it in ~/.cache/ezfs,
 # and starts it before builds under --//gallery:renderer=gpu.
 rust_binary(
     name = "keeper",
