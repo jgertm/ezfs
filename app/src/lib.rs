@@ -863,14 +863,15 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     laps.lap("land");
     // What can cast a shadow into each cascade of the shadow maps.
-    let casting = casters::views(&eye, view.sun.direction);
+    let cascade_size = app.renderer.tuning().cascade_size;
+    let casting = casters::views(&eye, view.sun.direction, cascade_size);
     // The landmarks in sight, each at the level its distance asks for,
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
     // the terrain under it is drawn with.
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
-        let cascades = render::shadow::cascades(eye.position, view.sun.direction);
+        let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
         // Over the horizon the ground drawn makes: hidden by it.
         let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
@@ -2249,6 +2250,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         true => start,
         false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
     };
+    let start = start::Start { tuning: render::Tuning { cascade_size: plan.cascades, ..start.tuning }, ..start };
     let start = match (recovery, start.scale) {
         (Some(_), Some(scale)) => start::Start { scale: Some(scale.min(plan.most)), ..start },
         _ => start,
@@ -2262,7 +2264,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let groups: Vec<String> = render::memory::Group::ALL.iter().map(|&g| format!("{} {}", g.name(), render::memory::mib(render::memory::sum(&items, Some(g))))).collect();
         let picture = render::scaled((width, height), first_scale);
         said("memory", true, &format!(
-            "{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}; accounted {} MiB: {}",
+            "{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}, shadow maps {}; accounted {} MiB: {}",
             class.name(),
             if recovery.is_some() { ", recovering" } else { "" },
             budget.map_or("none".into(), render::memory::mib),
@@ -2270,6 +2272,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             picture.1,
             plan.most,
             start.tuning.scene_samples().name(),
+            start.tuning.cascade_size,
             render::memory::mib(render::memory::sum(&items, None)),
             groups.join(", "),
         ));

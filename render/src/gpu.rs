@@ -120,11 +120,12 @@ struct Scene {
     hybrid: bool,
     depth_first: bool,
     edge_mask: bool,
+    cascade: u32,
 }
 
 impl Scene {
     fn of(tuning: Tuning) -> Scene {
-        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_first: tuning.hybrid && tuning.depth_first, edge_mask: tuning.hybrid && tuning.edge_mask }
+        Scene { samples: tuning.samples, narrow: tuning.narrow, hybrid: tuning.hybrid, depth_first: tuning.hybrid && tuning.depth_first, edge_mask: tuning.hybrid && tuning.edge_mask, cascade: tuning.cascade_size }
     }
 
     fn now() -> Scene {
@@ -135,6 +136,7 @@ impl Scene {
             hybrid: hybrid(),
             depth_first: depth_first(),
             edge_mask: edge_mask(),
+            cascade: SCENE_CASCADE.load(Relaxed),
         }
     }
 
@@ -161,7 +163,13 @@ impl Scene {
             || (!self.depth_first && DEPTH_FIRST_TARGETS.contains(&desc.target))
             || (!self.edge_mask && desc.target == Target::EdgeJumps)
             || (!self.hybrid && SEA_TARGETS.contains(&desc.target));
-        if unused { (1, 1) } else { target_size(desc.target, width, height) }
+        if unused {
+            (1, 1)
+        } else if matches!(desc.target, Target::Cascades | Target::CascadeCover) {
+            (self.cascade, self.cascade)
+        } else {
+            target_size(desc.target, width, height)
+        }
     }
 }
 
@@ -252,12 +260,16 @@ const CANVAS_TEXTURES: u32 = 3;
 /// Sets what of the scene's targets a tuning chooses: their samples,
 /// formats and which are made.
 fn set_scene(tuning: Tuning) {
+    SCENE_CASCADE.store(tuning.cascade_size, std::sync::atomic::Ordering::Relaxed);
     SCENE_SAMPLES.store(tuning.samples, std::sync::atomic::Ordering::Relaxed);
     SCENE_NARROW.store(tuning.narrow, std::sync::atomic::Ordering::Relaxed);
     SCENE_HYBRID.store(tuning.hybrid, std::sync::atomic::Ordering::Relaxed);
     SCENE_DEPTH_FIRST.store(tuning.depth_first, std::sync::atomic::Ordering::Relaxed);
     SCENE_EDGE_MASK.store(tuning.edge_mask, std::sync::atomic::Ordering::Relaxed);
 }
+
+/// The shadow maps' size now (`Tuning::cascade_size`).
+static SCENE_CASCADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(shadow::CASCADE_SIZE);
 
 /// The targets only the depth-first hybrid scene draws into, a texel each
 /// otherwise.
@@ -578,6 +590,11 @@ pub struct Tuning {
     /// The most samples the terrain's surface (its normals and water)
     /// is read with across a pixel seen edge-on: 1, 2, 4, 8 or 16.
     pub anisotropy: u16,
+    /// The landmarks' shadow maps, texels square: `shadow::CASCADE_SIZE`,
+    /// or 1024 or 512 on a device with little memory
+    /// (`memory::Plan::cascades`). Chosen at the start, as the maps are
+    /// made: a tuning set later keeps the start's.
+    pub cascade_size: u32,
 }
 
 impl Default for Tuning {
@@ -627,6 +644,7 @@ impl Default for Tuning {
             no_cloud_shadow: false,
             roads_matt: false,
             mirror_samples: 8,
+            cascade_size: shadow::CASCADE_SIZE,
             mirror_even: false,
             no_foam: false,
             water_no_clouds: false,
@@ -3997,7 +4015,8 @@ struct CascadesUniform {
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct CascadeUniform {
     light: [[f32; 4]; 4],
-    /// The size of a texel, m; the rest is padding.
+    /// The size of a texel, m, and a texel's share of the map (one over
+    /// its size); the rest is padding.
     texel: [f32; 4],
 }
 
@@ -6279,7 +6298,10 @@ impl Renderer {
                 reading: None,
             },
         };
+        renderer.note(format!("device, {} pipelines", renderer.pipelines.pipelines.len()));
+        renderer.note(format!("targets {}x{}, samples {}; canvas {}x{}", renderer.picture.0, renderer.picture.1, renderer.tuning.scene_samples().name(), renderer.config.width, renderer.config.height));
         renderer.precompute();
+        renderer.note("tables computed".into());
         renderer.write_coarse();
         Ok(renderer)
     }
@@ -6331,6 +6353,17 @@ impl Renderer {
     /// (`lose=device`).
     pub fn lose_device(&self) {
         LOSE_ON_DESTROY.store(true, std::sync::atomic::Ordering::Relaxed);
+        self.device.destroy();
+    }
+
+    /// Lets go of everything on the GPU at once, as the page is left or
+    /// started again: a browser frees a page's device when it gets to
+    /// it, and Safari's GPU process, shared by the tab's next page, held
+    /// an iPhone's last device still as the next one began (2026-12-05).
+    /// Nothing is drawn after it, and it is not taken as lost.
+    pub fn release(&self) {
+        LOSE_ON_DESTROY.store(false, std::sync::atomic::Ordering::Relaxed);
+        self.note("released".into());
         self.device.destroy();
     }
 
@@ -6463,6 +6496,7 @@ impl Renderer {
 
     /// Gives the waves their tiles: the file `waves::tiles` describes.
     pub fn set_wave_tiles(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.note("wave tiles".into());
         let tiles = crate::waves::tiles::Tiles::decode(bytes)?;
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo { texture: &self.wave_tiles, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
@@ -6476,6 +6510,7 @@ impl Renderer {
     /// Gives the clouds their noise textures: the file `clouds::tables`
     /// describes, every level of each.
     pub fn set_cloud_noise(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.note("cloud noise".into());
         clouds::tables::Tables::decode(bytes)?;
         let mut at = 8;
         for (texture, size) in [(&self.tables.cloud_low, CLOUD_LOW), (&self.tables.cloud_high, CLOUD_HIGH)] {
@@ -6592,8 +6627,9 @@ impl Renderer {
     }
 
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
-        // The day's variants are the renderer's to choose.
-        let tuning = Tuning { day: self.tuning.day, ..tuning };
+        // The day's variants are the renderer's to choose, and the
+        // shadow maps' size the start's.
+        let tuning = Tuning { day: self.tuning.day, cascade_size: self.tuning.cascade_size, ..tuning };
         let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.edge_mask != self.tuning.edge_mask;
         // Every variant of a shader the tuning chooses, and what else of
         // a pipeline it sets (`pipeline_key`): a scene set in the page
@@ -6648,6 +6684,7 @@ impl Renderer {
     /// Replaces what the atmosphere is made of, as the weather changes,
     /// and fills its tables again.
     pub fn set_atmosphere(&mut self, atmosphere: &Atmosphere) {
+        self.note("atmosphere".into());
         self.atmosphere = Some(atmosphere.clone());
         self.sky_view_made = None;
         self.queue.write_buffer(&self.atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
@@ -6657,6 +6694,7 @@ impl Renderer {
     /// Replaces the heightfield the terrain's shadows are worked out
     /// from.
     pub fn set_heightfield(&mut self, field: &Heightfield) {
+        self.note("heightfield".into());
         let size = HEIGHTFIELD_SIZE as u32;
         assert_eq!(field.heights.len(), 2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE, "two levels of heights");
         let texture = &self.tables.held.iter().find(|h| h.target == Target::Heightfield).expect("the heightfield").texture;
@@ -6736,6 +6774,7 @@ impl Renderer {
     /// (`GLOW_FIELD_TEXELS`); lumens a square metre, which 16-bit floats
     /// hold to a thousandth.
     pub fn set_glow_field(&mut self, glow: &[f32]) {
+        self.note("glow field".into());
         let n = crate::GLOW_FIELD_SIZE;
         assert_eq!(glow.len(), n * n, "a glow field is GLOW_FIELD_SIZE square");
         let (width, height) = GLOW_FIELD_TEXELS;
@@ -7118,6 +7157,7 @@ impl Renderer {
     /// points as `land::LandTile::blend` gives them, or writes them
     /// again where it is held. False where the atlas is full.
     pub fn upload_land(&mut self, key: u64, texels: &[[i8; 4]]) -> bool {
+        self.note(format!("land {key:x}"));
         assert_eq!(texels.len(), land::SIDE * land::SIDE);
         let cell = match self.land.cells.get(&key) {
             Some(cell) => *cell,
@@ -7993,8 +8033,9 @@ impl Renderer {
         }
         let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
         let scopes = scoped.then(|| [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| self.device.push_error_scope(filter)));
+        self.note(format!("frame {} begun at {}x{}", self.frame + 1, self.picture.0, self.picture.1));
         let stats = self.render_frame(view);
-        self.note(format!("frame {} at {}x{}", self.frame, self.picture.0, self.picture.1));
+        self.note(format!("frame {} given", self.frame));
         if let Some([validation, internal, memory]) = scopes {
             let frame = self.frame;
             for scope in [memory, internal, validation] {
@@ -8268,11 +8309,11 @@ impl Renderer {
             .write_buffer(&self.aircraft.uniform, 0, bytemuck::cast_slice(&nodes));
         // The landmarks' shadow maps, and where each landmark drawn or
         // casting a shadow is: once, for every draw of it.
-        let cascades = shadow::cascades(view.camera_pos, view.sun.direction);
+        let cascades = shadow::cascades_of(view.camera_pos, view.sun.direction, self.tuning.cascade_size);
         let cascades_uniform = CascadesUniform {
             cascades: cascades.map(|c| CascadeUniform {
                 light: c.light.to_cols_array_2d(),
-                texel: [c.texel as f32, 0.0, 0.0, 0.0],
+                texel: [c.texel as f32, 1.0 / self.tuning.cascade_size as f32, 0.0, 0.0],
             }),
         };
         self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
@@ -9755,6 +9796,8 @@ mod tests {
             ("no_tables", Tuning { no_tables: !base.no_tables, ..base }),
             ("no_meter", Tuning { no_meter: !base.no_meter, ..base }),
             ("anisotropy", Tuning { anisotropy: 4, ..base }),
+            // The maps' size is a uniform's, and the start's alone.
+            ("cascade_size", Tuning { cascade_size: 1024, ..base }),
             ("water_counts", Tuning { water_counts: !base.water_counts, ..base }),
             ("water_counts_second", Tuning { water_counts_second: !base.water_counts_second, ..base }),
             ("water_no_terrain_shadow", Tuning { water_no_terrain_shadow: !base.water_no_terrain_shadow, ..base }),

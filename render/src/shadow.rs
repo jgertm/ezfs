@@ -79,12 +79,19 @@ pub fn axes(sun: DVec3) -> (DVec3, DVec3, DVec3) {
 }
 
 /// The cascades for a camera at `camera`, ECEF, with the sun towards
-/// `sun`.
+/// `sun`, of `CASCADE_SIZE` texels square.
 pub fn cascades(camera: DVec3, sun: Vec3) -> [Cascade; CASCADES] {
+    cascades_of(camera, sun, CASCADE_SIZE)
+}
+
+/// The cascades of `size` texels square: a device with little memory
+/// has maps of 1024 or 512 (`render::memory::Plan`), the same reach in
+/// coarser texels.
+pub fn cascades_of(camera: DVec3, sun: Vec3, size: u32) -> [Cascade; CASCADES] {
     let (x, y, z) = axes(sun.as_dvec3());
     std::array::from_fn(|k| {
         let reach = CASCADE_REACH[k];
-        let texel = 2.0 * reach / CASCADE_SIZE as f64;
+        let texel = 2.0 * reach / size as f64;
         // The camera's place along each axis, moved to a whole number of
         // texels: worked out in the earth's axes, in f64, so that the
         // grid does not depend on where the camera is.

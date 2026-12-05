@@ -189,8 +189,22 @@ pub struct Plan {
     /// within it.
     pub most: f32,
     pub samples: SceneSamples,
+    /// The landmarks' shadow maps, texels square (`Tuning::cascade_size`):
+    /// 64 MiB of maps at 2048, 16 at 1024, 4 at 512.
+    pub cascades: u32,
     /// What `account` counts at `most` with clouds, bytes.
     pub bytes: u64,
+}
+
+/// The shadow maps' size within `budget`, the share of it for what the
+/// start makes: 2048 from 512 MiB, 1024 from 128, else 512.
+pub fn cascades_within(budget: Option<u64>) -> u32 {
+    match budget {
+        None => crate::shadow::CASCADE_SIZE,
+        Some(b) if b >= 512 << 20 => crate::shadow::CASCADE_SIZE,
+        Some(b) if b >= 128 << 20 => 1024,
+        Some(_) => 512,
+    }
 }
 
 /// The plan for `budget` on a canvas whose fidelity would draw at most
@@ -200,8 +214,10 @@ pub struct Plan {
 /// sky may come to have them. None for no budget: `most`, as asked.
 pub fn plan(budget: Option<u64>, least: f32, most: f32, tuning: Tuning, account: impl Fn(f32, Tuning) -> u64) -> Plan {
     let asked = tuning.scene_samples();
+    let cascades = if budget.is_some() { cascades_within(budget) } else { tuning.cascade_size };
+    let tuning = Tuning { cascade_size: cascades, ..tuning };
     let Some(budget) = budget else {
-        return Plan { most, samples: asked, bytes: account(most, tuning) };
+        return Plan { most, samples: asked, cascades, bytes: account(most, tuning) };
     };
     let steps = |from: f32| {
         let mut scale = from;
@@ -219,11 +235,11 @@ pub fn plan(budget: Option<u64>, least: f32, most: f32, tuning: Tuning, account:
     for samples in &modes {
         let tuning = samples.tuning(tuning);
         if let Some(scale) = steps(most).find(|&scale| account(scale, tuning) <= budget) {
-            return Plan { most: scale, samples: *samples, bytes: account(scale, tuning) };
+            return Plan { most: scale, samples: *samples, cascades, bytes: account(scale, tuning) };
         }
     }
     let one = SceneSamples::One.tuning(tuning);
-    Plan { most: least.min(most), samples: SceneSamples::One, bytes: account(least.min(most), one) }
+    Plan { most: least.min(most), samples: SceneSamples::One, cascades, bytes: account(least.min(most), one) }
 }
 
 /// How long a recovery's budget is kept for the tab's next starts, ms
@@ -353,6 +369,8 @@ mod tests {
         assert!(tighter.bytes <= 130_000_000);
         // Nothing fits: one sample at the least.
         let none_fits = plan(Some(1), 0.375, 0.625, tuning, account);
-        assert_eq!((none_fits.most, none_fits.samples), (0.375, SceneSamples::One));
+        assert_eq!((none_fits.most, none_fits.samples, none_fits.cascades), (0.375, SceneSamples::One, 512));
+        assert_eq!(none.cascades, 2048);
+        assert_eq!(roomy.cascades, 1024);
     }
 }

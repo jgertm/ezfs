@@ -76,13 +76,28 @@ pub fn tick(app: &mut App, now: f64) {
 /// Writes the flight when the tab is hidden or left: `pagehide` and
 /// `visibilitychange`, which a browser sends where it may not send
 /// `beforeunload`.
+///
+/// Left (`pagehide`), the page also lets go of its GPU device at once
+/// (`Renderer::release`), and says so to telemetry: Safari's GPU process
+/// held a page's device into the next page's start. A page brought back
+/// from the browser's cache after that has no device: it is loaded
+/// again.
 pub fn listen(app: &Shared) {
     let Some(window) = web_sys::window() else { return };
     let write = Closure::<dyn Fn(web_sys::Event)>::new({
         let app = app.clone();
-        move |_: web_sys::Event| {
+        move |event: web_sys::Event| {
             if let Ok(app) = app.try_borrow() {
                 save(&app);
+                let hidden = web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden());
+                match event.type_().as_str() {
+                    "pagehide" => {
+                        crate::beacon::left("pagehide");
+                        app.renderer.release();
+                    }
+                    _ if hidden => crate::beacon::left("hidden"),
+                    _ => {}
+                }
             }
         }
     });
@@ -91,4 +106,14 @@ pub fn listen(app: &Shared) {
         let _ = document.add_event_listener_with_callback("visibilitychange", write.as_ref().unchecked_ref());
     }
     write.forget();
+    let shown = Closure::<dyn Fn(web_sys::Event)>::new(|event: web_sys::Event| {
+        let persisted = js_sys::Reflect::get(&event, &JsValue::from_str("persisted")).ok().and_then(|p| p.as_bool()).unwrap_or(false);
+        if persisted
+            && let Some(window) = web_sys::window()
+        {
+            let _ = window.location().reload();
+        }
+    });
+    let _ = window.add_event_listener_with_callback("pageshow", shown.as_ref().unchecked_ref());
+    shown.forget();
 }

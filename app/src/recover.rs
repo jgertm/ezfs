@@ -19,7 +19,7 @@
 
 use render::memory::{Class, Device};
 use render::{Failure, Renderer};
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 
 use crate::App;
 
@@ -86,6 +86,19 @@ pub fn held(renderer: &Renderer, counted: u64) -> u64 {
     counted + items.iter().filter(|item| !item.target).map(|item| item.bytes).sum::<u64>()
 }
 
+/// How long a start again waits after letting go of the device, ms.
+const RELOAD_AFTER: i32 = 1500;
+
+/// Reloads the page after `ms`.
+fn reload_after(window: &web_sys::Window, ms: i32) {
+    let reload = wasm_bindgen::closure::Closure::once_into_js(|| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.location().reload();
+        }
+    });
+    let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(reload.unchecked_ref(), ms);
+}
+
 /// The renderer has stopped drawing: said, and the page started again,
 /// once, or ended with its message.
 pub fn stopped(app: &mut App, failure: Failure) {
@@ -114,7 +127,10 @@ pub fn stopped(app: &mut App, failure: Failure) {
         crate::beacon::lost(&format!("{detail}; starting again within {} MiB", render::memory::mib(budget)));
         crate::resume::save(app);
         keep(tries + 1);
-        let _ = app.window.location().reload();
+        // What the device held let go of first, and a moment for the
+        // browser to free it, before the next page asks for its own.
+        app.renderer.release();
+        reload_after(&app.window, RELOAD_AFTER);
         return;
     }
     crate::beacon::lost(&detail);

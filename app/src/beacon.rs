@@ -158,8 +158,19 @@ pub fn stopped(text: String) {
 /// session's end: a new start, if there is one, is a session of its own.
 pub fn lost(text: &str) {
     let mut said = take_said();
-    said.push(("lost".into(), text.into()));
+    // And what the start was at, if it had not finished.
+    let open: Vec<String> = BEGUN.with(|b| b.borrow().keys().cloned().collect());
+    let text = if open.is_empty() { text.to_string() } else { format!("{text}; during: {}", open.join(", ")) };
+    said.push(("lost".into(), text));
     send(Body::End(End { messages: telemetry::messages(&said) }));
+}
+
+/// Says the page was hidden or left (`resume::listen`): a session whose
+/// records stop after this was closed, put away or reloaded, not lost.
+pub fn left(why: &str) {
+    if on() {
+        send(Body::Stage(Stage { name: "left".into(), phase: Phase::Began, detail: why.into(), ..Stage::default() }));
+    }
 }
 
 /// Begins the session, as soon as the page's code runs: what it knows

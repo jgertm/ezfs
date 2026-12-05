@@ -233,7 +233,8 @@ struct Cascade {
     // From a point relative to the camera to the map: x and y from -1
     // to 1 across it, depth from 0 towards the sun to 1 away from it.
     light: mat4x4f,
-    // x: the size of a texel, m.
+    // x: the size of a texel, m; y: a texel's share of the map, one over
+    // its size.
     texel: vec4f,
 }
 
@@ -260,9 +261,9 @@ fn buildings_near(distance: f32) -> f32 {
     return 1.0 - smoothstep(BUILDINGS_NEAR, 1.5 * BUILDINGS_NEAR, distance);
 }
 
-// Mirrored in render/src/shadow.rs.
+// Mirrored in render/src/shadow.rs. The maps' size is the frame's: a
+// texel's share of a map is each cascade's `texel.y`.
 const CASCADES = 5u;
-const CASCADE_SIZE = 2048.0;
 
 // The heightfield's levels: HEIGHTFIELD_SIZE heights square, this many
 // metres apart. Mirrored in render/src/lib.rs.
@@ -540,7 +541,7 @@ fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
         let texel = cascades.cascades[n].texel.x;
         let here = (along + out * texel) * (finest / texel) + cascades.cascades[n].light[3].xyz;
         let e = max(abs(here.x), abs(here.y));
-        let holds = e < 1.0 - 2.0 / CASCADE_SIZE && here.z > 0.0 && here.z < 1.0;
+        let holds = e < 1.0 - 2.0 * cascades.cascades[n].texel.y && here.z > 0.0 && here.z < 1.0;
         k = select(k, n, holds);
         at = select(at, here, holds);
         edge = select(edge, e, holds);
@@ -571,7 +572,7 @@ fn cascade_at(k: u32, p: vec3f) -> vec3f {
 // times the share the faint parts let through.
 fn cascade_lit(k: u32, at: vec3f, own: f32) -> f32 {
     let uv = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
-    let texel = 1.0 / CASCADE_SIZE;
+    let texel = cascades.cascades[k].texel.y;
     var lit = 0.0;
     for (var i = 0; i < 9; i++) {
         let o = vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0) * texel;
