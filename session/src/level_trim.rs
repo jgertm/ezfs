@@ -28,7 +28,17 @@
 //! configuration at any speed it can trim to), nothing is trimmed.
 //!
 //! Everything is solved on copies of the state; the flight is not
-//! stepped.
+//! stepped. The aerodynamic states are run to their steady values in
+//! rounds of a second (`RELAX`), not of a simulation step: what they
+//! settle to does not depend on the length of a round, and in a second
+//! the wake, the separation, the inflow and the gas generator are at
+//! theirs; only the circulation is held to a quarter of the way a round
+//! (`sim::dynamics::relaxed`).
+//!
+//! Solved at once it takes up to 2000 evaluations of the simulation's
+//! rates, 50 ms in the page, so the page solves it a speed a frame
+//! (`Solve`, `advance`): 4 to 8 frames, none of them more than 600
+//! evaluations.
 use glam::{DQuat, DVec3};
 use sim::{Aircraft, Controls, Earth, State};
 
@@ -43,26 +53,60 @@ pub struct Level {
     pub beta: f64,
 }
 
-/// The tab for level flight, if there is one: see the module.
+/// The tab for level flight, if there is one, solved at once: see the
+/// module.
 pub fn tab(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Option<f64> {
     level(ac, earth, state, controls).map(|l| l.tab)
 }
 
-/// The level flight the present power holds, nearest the present speed.
+/// The level flight the present power holds, nearest the present speed,
+/// solved at once.
 pub fn level(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Option<Level> {
-    let t = sim::telemetry(ac, earth, state);
-    if t.on_ground || t.stalled || state.crashed || t.tas < 5.0 {
-        return None;
+    let mut solve = start(ac, earth, state, controls);
+    loop {
+        if let Some(found) = solve.outcome() {
+            return found;
+        }
+        solve = advance(ac, earth, &solve);
     }
-    let problem = Problem {
-        ac,
-        earth,
-        controls: Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, by_position: false, ..controls },
-        ned: sim::geodesy::ned_frame(t.lat, t.lon),
-        heading: DQuat::from_rotation_z(t.heading),
-    };
+}
+
+/// A level trim being solved, one speed at a time: plain data, so that
+/// the page can carry it from frame to frame and spend one speed's
+/// solving on each (`advance`), never so long on one frame that it is
+/// seen. Everything is of the moment it was asked for: the state, the
+/// power, the configuration.
+#[derive(Clone, Copy, Debug)]
+pub struct Solve {
+    controls: Controls,
+    ned: DQuat,
+    heading: DQuat,
+    stage: Stage,
+    /// How many times the last `advance` evaluated the simulation's
+    /// rates (`sim::rates`): what it cost.
+    spent: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Stage {
+    /// The present speed is next, from the flight as it is.
+    Here(Point),
+    /// Marching from `here`, a step at a time in `direction` (1 faster,
+    /// -1 slower), to a change of sign of the acceleration along the path
+    /// from forward (slower) to back (faster).
+    March { here: Point, previous: Point, direction: f64, slope: Option<f64>, growing: u32, steps: u32 },
+    /// Between two speeds, slower and faster, where it changes sign: the
+    /// speed where it vanishes, by regula falsi (Illinois).
+    Refine { low: Point, high: Point, fl: f64, fh: f64, side: i32, steps: u32 },
+    Done(Option<Level>),
+}
+
+/// The solve for level flight from a state at a throttle, nothing solved
+/// yet. Nothing to solve on the ground, stalled or crashed.
+pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) -> Solve {
+    let t = sim::telemetry(ac, earth, state);
     let engine = Engine::start(ac, state);
-    let start = Point {
+    let here = Point {
         speed: t.tas,
         x: [t.alpha.clamp(-0.1, 0.24), t.beta.clamp(-0.1, 0.1), controls.trim, 0.0, engine.value(state)],
         engine,
@@ -70,21 +114,100 @@ pub fn level(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
         sample: *state,
         jacobian: None,
     };
-    let here = problem.level_at(t.tas, &start, 200)?;
-    // March from here to a change of sign of the acceleration along the
-    // path from forward (slower) to back (faster). Slower if it
-    // decelerates here and that is the front side; otherwise faster.
-    let bracket = if here.along < 0.0 {
-        match problem.march(&here, -1.0) {
-            March::Found(low, high) => Some((low, high)),
-            March::BackSide => problem.march(&here, 1.0).found(),
-            March::None => None,
+    let flying = !(t.on_ground || t.stalled || state.crashed || t.tas < 5.0);
+    Solve {
+        controls: Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, by_position: false, ..controls },
+        ned: sim::geodesy::ned_frame(t.lat, t.lon),
+        heading: DQuat::from_rotation_z(t.heading),
+        stage: if flying { Stage::Here(here) } else { Stage::Done(None) },
+        spent: 0,
+    }
+}
+
+impl Solve {
+    /// What was found, once it is solved: a level flight, or none.
+    pub fn outcome(&self) -> Option<Option<Level>> {
+        match self.stage {
+            Stage::Done(found) => Some(found),
+            _ => None,
         }
-    } else {
-        problem.march(&here, 1.0).found()
-    }?;
-    let found = problem.refine(bracket)?;
-    Some(Level { tab: found.x[TAB], speed: found.speed, alpha: found.x[ALPHA], beta: found.x[BETA] })
+    }
+
+    /// How many times the last step evaluated the simulation's rates.
+    pub fn spent(&self) -> usize {
+        self.spent
+    }
+
+    /// The pitch trim when it was asked for.
+    pub fn trim(&self) -> f64 {
+        self.controls.trim
+    }
+}
+
+/// The solve one speed further on.
+pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
+    let problem = Problem { ac, earth, controls: solve.controls, ned: solve.ned, heading: solve.heading, spent: Default::default() };
+    let march = |here: Point, direction: f64| Stage::March { here, previous: here, direction, slope: None, growing: 0, steps: 0 };
+    let stage = match solve.stage {
+        Stage::Done(found) => Stage::Done(found),
+        // Slower if it decelerates here and that is the front side;
+        // otherwise faster.
+        Stage::Here(start) => match problem.level_at(start.speed, &start, FIRST) {
+            None => Stage::Done(None),
+            Some(here) => march(here, if here.along < 0.0 { -1.0 } else { 1.0 }),
+        },
+        Stage::March { here, previous, direction, slope, growing, steps } => {
+            // As far as the slope says the crossing is, and a little
+            // further, within bounds.
+            let guess = slope.filter(|k| *k != 0.0).map_or(MARCH.0, |k| 1.2 * (previous.along / k).abs() / previous.speed);
+            let speed = previous.speed * (1.0 + direction * guess.clamp(MARCH.0, MARCH.1));
+            match problem.level_at(speed, &previous, TRIAL) {
+                None => Stage::Done(None),
+                Some(p) => {
+                    let (slow, fast) = if direction > 0.0 { (previous, p) } else { (p, previous) };
+                    // Slowing on the back side, or speeding up past the
+                    // most a decelerating aircraft gets back to: no level
+                    // flight this way. From the back side, it is faster.
+                    let worse = p.along < previous.along && p.along < 0.0;
+                    let growing = if worse { growing + 1 } else { 0 };
+                    if slow.along > 0.0 && fast.along <= 0.0 {
+                        Stage::Refine { low: slow, high: fast, fl: slow.along, fh: fast.along, side: 0, steps: 0 }
+                    } else if growing >= 2 && direction < 0.0 {
+                        march(here, 1.0)
+                    } else if growing >= 2 || steps + 1 >= STEPS {
+                        Stage::Done(None)
+                    } else {
+                        let slope = Some((p.along - previous.along) / (p.speed - previous.speed));
+                        Stage::March { here, previous: p, direction, slope, growing, steps: steps + 1 }
+                    }
+                }
+            }
+        }
+        Stage::Refine { low, high, mut fl, mut fh, side, steps } => {
+            let speed = (low.speed * fh - high.speed * fl) / (fh - fl);
+            let guess = if speed - low.speed < high.speed - speed { &low } else { &high };
+            match problem.level_at(speed, guess, TRIAL) {
+                None => Stage::Done(None),
+                Some(p) if high.speed - low.speed < SPEED_TOLERANCE || p.along.abs() < 1e-4 => {
+                    Stage::Done(Some(Level { tab: p.x[TAB], speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA] }))
+                }
+                Some(_) if steps + 1 >= REFINES => Stage::Done(None),
+                Some(p) if p.along > 0.0 => {
+                    if side == 1 {
+                        fh *= 0.5;
+                    }
+                    Stage::Refine { low: p, high, fl: p.along, fh, side: 1, steps: steps + 1 }
+                }
+                Some(p) => {
+                    if side == -1 {
+                        fl *= 0.5;
+                    }
+                    Stage::Refine { low, high: p, fl, fh: p.along, side: -1, steps: steps + 1 }
+                }
+            }
+        }
+    };
+    Solve { stage, spent: problem.spent.get(), ..*solve }
 }
 
 /// What the engine's steady state is solved for: the engine speed of a
@@ -136,36 +259,31 @@ struct Point {
     jacobian: Option<[[f64; N]; N]>,
 }
 
-enum March {
-    /// Two speeds, slower and faster, between which the acceleration
-    /// along the path goes from forward to back.
-    Found(Point, Point),
-    /// Slowing, the deceleration grows: the back side of the curve.
-    BackSide,
-    None,
-}
-
-impl March {
-    fn found(self) -> Option<(Point, Point)> {
-        match self {
-            March::Found(low, high) => Some((low, high)),
-            _ => None,
-        }
-    }
-}
-
 struct Problem<'a> {
     ac: &'a Aircraft,
     earth: &'a Earth<'a>,
     controls: Controls,
     ned: DQuat,
     heading: DQuat,
+    /// How many times the simulation's rates have been evaluated.
+    spent: std::cell::Cell<usize>,
 }
+
+/// The length of a round of relaxation of the aerodynamic states, s,
+/// and how many rounds: from the flight as it is, from a settled state
+/// nearby for a trial and for a difference of the Jacobian, and to let
+/// the last of the lag out of a solution.
+const RELAX: f64 = 1.0;
+const FIRST: usize = 60;
+const TRIAL: usize = 15;
+const JACOBIAN: usize = 15;
+const SETTLED: usize = 30;
 
 /// The least and most step of a march, of the speed.
 const MARCH: (f64, f64) = (0.03, 0.15);
-/// The most steps a march takes.
-const STEPS: usize = 24;
+/// The most steps a march takes, and a refinement.
+const STEPS: u32 = 24;
+const REFINES: u32 = 30;
 /// Settled when the speed is known to this, m/s: a few hundredths of
 /// the speed one step of the tab moves (`input::trim`).
 const SPEED_TOLERANCE: f64 = 0.02;
@@ -194,8 +312,9 @@ impl Problem<'_> {
         };
         // A turboprop's gas generator is where the lever puts it.
         let s = State { core: sim::rates(self.ac, self.earth, &s, &c).evaluation.core_target, ..s };
+        self.spent.set(self.spent.get() + rounds + 2);
         let s = (0..rounds).fold(s, |s, _| {
-            sim::dynamics::relaxed(self.ac, &s, &sim::rates(self.ac, self.earth, &s, &c).evaluation, 0.02)
+            sim::dynamics::relaxed(self.ac, &s, &sim::rates(self.ac, self.earth, &s, &c).evaluation, RELAX)
         });
         let r = sim::rates(self.ac, self.earth, &s, &c);
         let a = self.ned.conjugate() * r.acceleration;
@@ -231,11 +350,11 @@ impl Problem<'_> {
         for _ in 0..30 {
             let j = match jacobian {
                 Some(j) => j,
-                None => self.jacobian(speed, &x, engine, &sample, &r),
+                None => self.jacobian(speed, &x, engine, &sample),
             };
             let dx = solve(j, r.map(|v| -v))?;
             // Steps no longer than the linearisation holds for.
-            let scale = [(ALPHA, 0.02), (BETA, 0.02), (TAB, 0.1), (ROLL, 0.1)]
+            let scale = [(ALPHA, 0.05), (BETA, 0.02), (TAB, 0.3), (ROLL, 0.1)]
                 .iter()
                 .fold(1.0f64, |k, &(i, most)| k.min(most / dx[i].abs()));
             let mut next = x;
@@ -249,7 +368,7 @@ impl Problem<'_> {
             if engine == Engine::Speed {
                 next[ENGINE] = next[ENGINE].max(1.0);
             }
-            let (rn, _, sn) = self.residual(speed, &next, engine, &sample, 40);
+            let (rn, _, sn) = self.residual(speed, &next, engine, &sample, TRIAL);
             // A Jacobian that no longer halves what is left is
             // made afresh; a fresh one's step is taken whatever comes.
             let fresh = jacobian.is_none();
@@ -264,84 +383,28 @@ impl Problem<'_> {
             }
         }
         // Settled: the last of the lag let out, and what is left small.
-        let (r, along, sample) = self.residual(speed, &x, engine, &sample, 100);
+        let (r, along, sample) = self.residual(speed, &x, engine, &sample, SETTLED);
         (size(&r) < 1.0).then_some(Point { speed, x, engine, along, sample, jacobian })
     }
 
     /// The Jacobian of the residual at `x`, by forward differences taken
     /// away from the tab's and the hand's stops, where they do nothing
-    /// more.
-    fn jacobian(&self, speed: f64, x: &[f64; N], engine: Engine, sample: &State, r: &[f64; N]) -> [[f64; N]; N] {
+    /// more. Each difference is from the same settled state and the same
+    /// rounds as its base, so what settling is left cancels.
+    fn jacobian(&self, speed: f64, x: &[f64; N], engine: Engine, sample: &State) -> [[f64; N]; N] {
         let away = |v: f64, h: f64| if v > 0.9 { -h } else { h };
         let steps = [1e-4, 1e-4, away(x[TAB], 1e-4), away(x[ROLL], 1e-3), if engine == Engine::Speed { 0.2 } else { 1e-3 }];
+        let (r, _, _) = self.residual(speed, x, engine, sample, JACOBIAN);
         let mut jacobian = [[0.0; N]; N];
         for (col, h) in steps.into_iter().enumerate() {
             let mut moved = *x;
             moved[col] += h;
-            let (rm, _, _) = self.residual(speed, &moved, engine, sample, 40);
+            let (rm, _, _) = self.residual(speed, &moved, engine, sample, JACOBIAN);
             for row in 0..N {
                 jacobian[row][col] = (rm[row] - r[row]) / h;
             }
         }
         jacobian
-    }
-
-    /// From `from`, a step at a time in `direction` (1 faster, -1
-    /// slower), to the change of sign wanted: see `March`.
-    fn march(&self, from: &Point, direction: f64) -> March {
-        let mut previous = *from;
-        let mut slope: Option<f64> = None;
-        let mut growing = 0;
-        for _ in 0..STEPS {
-            // As far as the slope says the crossing is, and a little
-            // further, within bounds.
-            let guess = slope.filter(|k| *k != 0.0).map_or(MARCH.0, |k| 1.2 * (previous.along / k).abs() / previous.speed);
-            let speed = previous.speed * (1.0 + direction * guess.clamp(MARCH.0, MARCH.1));
-            let Some(p) = self.level_at(speed, &previous, 40) else { return March::None };
-            let (slow, fast) = if direction > 0.0 { (previous, p) } else { (p, previous) };
-            if slow.along > 0.0 && fast.along <= 0.0 {
-                return March::Found(slow, fast);
-            }
-            // Slowing on the back side, or speeding up past the most a
-            // decelerating aircraft gets back to: no level flight this way.
-            let worse = p.along < previous.along && p.along < 0.0;
-            growing = if worse { growing + 1 } else { 0 };
-            if growing >= 2 {
-                return if direction < 0.0 { March::BackSide } else { March::None };
-            }
-            slope = Some((p.along - previous.along) / (p.speed - previous.speed));
-            previous = p;
-        }
-        March::None
-    }
-
-    /// The speed between `low` and `high` at which the acceleration along
-    /// the path vanishes, by regula falsi (Illinois).
-    fn refine(&self, (mut low, mut high): (Point, Point)) -> Option<Point> {
-        let (mut fl, mut fh) = (low.along, high.along);
-        let mut side = 0;
-        for _ in 0..30 {
-            let speed = (low.speed * fh - high.speed * fl) / (fh - fl);
-            let guess = if speed - low.speed < high.speed - speed { &low } else { &high };
-            let p = self.level_at(speed, guess, 40)?;
-            if high.speed - low.speed < SPEED_TOLERANCE || p.along.abs() < 1e-4 {
-                return Some(p);
-            }
-            if p.along > 0.0 {
-                (low, fl) = (p, p.along);
-                if side == 1 {
-                    fh *= 0.5;
-                }
-                side = 1;
-            } else {
-                (high, fh) = (p, p.along);
-                if side == -1 {
-                    fl *= 0.5;
-                }
-                side = -1;
-            }
-        }
-        None
     }
 }
 

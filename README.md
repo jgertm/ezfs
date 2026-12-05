@@ -117,7 +117,11 @@ instruments and the list show the trims to a tenth of a percent.
 Trim for level flight (L3) sets the pitch trim at which the aircraft,
 at the power and in the configuration it has (flaps, gear, airbrake,
 loading, height, weather), settles hands off into level flight, the
-wings held level: `session/src/level_trim.rs`. That is the speed the
+wings held level: `session/src/level_trim.rs`. The page solves it a
+speed a frame, over the 4 to 8 frames after the press, none of them
+held up by it for more than a frame's time (`level_trim::Solve`;
+`bazelisk test //app:level_trim_timing_test` times it in the page as
+it ships). That is the speed the
 power holds level, which is not in general the present speed: power
 sets the height, trim the speed. The aircraft then flies its phugoid
 to that speed, a long, slow swing of pitch, speed and height (20 s a

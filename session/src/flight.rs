@@ -35,6 +35,10 @@ pub struct Flight {
     /// How long each trim's input has been held (`input::trim`).
     #[serde(skip)]
     pub trim_holds: input::trim::Holds,
+    /// A trim for level flight being solved, a speed a frame
+    /// (`level_trim::Solve`).
+    #[serde(skip)]
+    pub leveling: Option<crate::level_trim::Solve>,
     pub paused: bool,
     /// Heading the chase camera looks along; trails the aircraft's.
     pub chase_heading: f64,
@@ -129,6 +133,7 @@ impl Flight {
             look: Default::default(), actions: Default::default(), captured: 0,
             throttle_gesture: Default::default(),
             trim_holds: Default::default(),
+            leveling: None,
             paused: false,
             chase_heading: site.heading,
             observer: None,
@@ -187,13 +192,11 @@ pub fn apply(
     match command {
         Command::ToggleActions => Flight { actions: crate::actions::State { open: !flight.actions.open, ..flight.actions }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
-        Command::LevelTrim => {
-            let mut next = *flight;
-            if let Some(trim) = crate::level_trim::tab(ac, earth, &flight.state, flight.controls) {
-                next.controls.trim = trim;
-            }
-            next
-        }
+        // Solved over the frames that follow, in `fly`.
+        Command::LevelTrim => Flight {
+            leveling: Some(crate::level_trim::start(ac, earth, &flight.state, flight.controls)),
+            ..*flight
+        },
         Command::StartOnRunway => Flight {
             camera: flight.camera,
             look: flight.look,
@@ -303,6 +306,17 @@ pub fn tick(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: 
 
 fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) -> Flight {
     let mut next = *flight;
+    // A trim for level flight, a speed further on. Found, it is set,
+    // unless the pilot has moved the trim since asking.
+    if let Some(solve) = flight.leveling.map(|s| crate::level_trim::advance(ac, earth, &s)) {
+        next.leveling = Some(solve);
+        if let Some(found) = solve.outcome() {
+            next.leveling = None;
+            if let Some(level) = found.filter(|_| next.controls.trim == solve.trim()) {
+                next.controls.trim = level.tab;
+            }
+        }
+    }
     let filtered = crate::actions::input(ac, &mut next, inputs, dt);
     let inputs = &Inputs::new(inputs.keys, &filtered);
     next.look.advance(next.camera, inputs.pad, dt);

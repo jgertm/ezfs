@@ -132,13 +132,28 @@ fn left_click_sets_only_pitch_trim_and_view_resets_on_the_runway() {
         assert_eq!(commands.len(), 1);
         commands[0]
     };
-    let trimmed = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, command(10));
+    // The trim for level flight is solved over the frames that follow
+    // the press, a speed a frame, and set when it is found.
+    let asked = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, command(10));
+    assert_eq!(asked.state, f.state);
+    assert_eq!(asked.controls.trim, f.controls.trim);
+    let solved = |f: Flight| {
+        let none = Keys::new();
+        let (mut f, mut frames) = (f, 0);
+        while f.leveling.is_some() {
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&none, &Tracking::default()), 1.0 / 60.0);
+            frames += 1;
+            assert!(frames < 60, "solved within a second");
+        }
+        f
+    };
+    let trimmed = solved(asked);
     assert_ne!(trimmed.controls.trim, f.controls.trim);
-    assert_eq!(trimmed.state, f.state);
     assert_eq!(trimmed.controls.throttle, f.controls.throttle);
     let reset = flight::apply(&ac, &Earth::SMOOTH, &site(), &trimmed, command(8));
     assert!(reset.parking_brake);
-    assert_eq!(flight::apply(&ac, &Earth::SMOOTH, &site(), &reset, command(10)).controls.trim, reset.controls.trim);
+    // On the runway there is nothing to trim for.
+    assert_eq!(solved(flight::apply(&ac, &Earth::SMOOTH, &site(), &reset, command(10))).controls.trim, reset.controls.trim);
 }
 
 /// The pitch trim moves alike from the keys, the d-pad and Aircraft

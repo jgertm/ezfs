@@ -55,6 +55,19 @@ fn high(ac: &Aircraft, site: &session::airport::Site) -> Flight {
     Flight { state: State::at(at, t.heading, t.tas).airborne(ac, &low.controls), ..low }
 }
 
+/// The page's frames after the command, flown hands off, until the trim
+/// is solved: the flight then, and how many frames it took.
+fn by_frames(ac: &Aircraft, mut f: Flight) -> (Flight, usize) {
+    let (keys, tracking) = (input::Keys::new(), input::Tracking::default());
+    let mut frames = 0;
+    while f.leveling.is_some() {
+        f = flight::tick(ac, &Earth::SMOOTH, &f, &input::Inputs::new(&keys, &tracking), 1.0 / 60.0);
+        frames += 1;
+        assert!(frames < 30, "solved within half a second");
+    }
+    (f, frames)
+}
+
 struct Case {
     name: &'static str,
     aircraft: &'static str,
@@ -109,7 +122,14 @@ fn run(case: &Case) -> Outcome {
     let clock = std::time::Instant::now();
     let level = level_trim::level(&ac, &Earth::SMOOTH, &state, controls);
     let solved = clock.elapsed().as_secs_f64();
-    let trimmed = flight::apply(&ac, &Earth::SMOOTH, &site, &set, Command::LevelTrim);
+    // What each step of it costs, a frame's in the page.
+    let mut solve = level_trim::start(&ac, &Earth::SMOOTH, &state, controls);
+    let (mut evaluations, mut most) = (0, 0);
+    while solve.outcome().is_none() {
+        solve = level_trim::advance(&ac, &Earth::SMOOTH, &solve);
+        (evaluations, most) = (evaluations + solve.spent(), most.max(solve.spent()));
+    }
+    let (trimmed, frames) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &set, Command::LevelTrim));
     let mut report = format!(
         "{}: at {:.0} KTAS, {:+.0} fpm, tab {:+.4}",
         case.name,
@@ -118,6 +138,11 @@ fn run(case: &Case) -> Outcome {
         controls.trim
     );
     let mut failures = Vec::new();
+    // No frame of the page spends more than a frame's time on it: 600
+    // evaluations, 15 ms in the page (//app:level_trim_timing_test).
+    if most > 600 {
+        failures.push(format!("{}: a step of the solve took {most} evaluations", case.name));
+    }
     let Some(level) = level else {
         failures.push(format!("{}: no level flight found", case.name));
         return Outcome { report, failures };
@@ -129,10 +154,13 @@ fn run(case: &Case) -> Outcome {
     let m = means(&trace, period);
     let e = sim::telemetry(&ac, &Earth::SMOOTH, &end);
     report += &format!(
-        " -> tab {:+.4} for {:.1} KTAS (solved in {:.0} ms); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
+        " -> tab {:+.5} for {:.1} KTAS (solved in {:.0} ms, {} evaluations; in the page over {} frames, at most {} a frame); period {:.0} s; means, fpm: {}; at the end {:.1} KTAS",
         level.tab,
         level.speed / 0.514_444,
         solved * 1000.0,
+        evaluations,
+        frames,
+        most,
         period,
         m.iter().map(|v| format!("{:+.0}", v / FPM)).collect::<Vec<_>>().join(" "),
         e.tas / 0.514_444
@@ -171,6 +199,6 @@ fn where_the_power_cannot_hold_level_nothing_is_trimmed() {
     let start = Flight::in_air(&ac, &Earth::SMOOTH, &site);
     let idle = Flight { controls: Controls { throttle: 0.0, trim: 0.05, ..start.controls }, ..start };
     assert!(level_trim::level(&ac, &Earth::SMOOTH, &idle.state, idle.controls).is_none());
-    let after = flight::apply(&ac, &Earth::SMOOTH, &site, &idle, Command::LevelTrim);
+    let (after, _) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &idle, Command::LevelTrim));
     assert_eq!(after.controls.trim, 0.05);
 }

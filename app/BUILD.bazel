@@ -703,3 +703,23 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# How long one press of trim for level flight takes in the page as it
+# ships (the opt build), in the worker's Chrome: a number to read.
+browser_test(
+    name = "level_trim_timing_test",
+    srcs = [
+        "tests/level_trim_timing.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/level_trim_timing.rs",
+    data = ["//server:opt"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:opt)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
