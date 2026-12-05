@@ -242,7 +242,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         action: Action::Do(Command::ToggleActions),
-        what: "Aircraft Actions (D-pad select/change, A apply, B close)",
+        what: "Aircraft Actions (right stick or D-pad select/change, R3 or A apply, B close)",
         keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(2)), pad_label: "X",
     },
     Binding {
