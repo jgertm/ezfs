@@ -275,7 +275,11 @@ impl Served for Live {
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-        Ok(self.get(&paths.iter().map(|p| (format!("{}/{p}", self.site), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
+        // A directory's `index.html` is served at the directory, and
+        // asked for by its own name is redirected there (the Worker's
+        // `html_handling`, "auto-trailing-slash").
+        let url = |p: &String| format!("{}/{}", self.site, p.strip_suffix("index.html").unwrap_or(p));
+        Ok(self.get(&paths.iter().map(|p| (url(p), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
     }
 
     fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
