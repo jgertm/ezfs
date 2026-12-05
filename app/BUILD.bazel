@@ -571,6 +571,46 @@ browser_test(
     ],
 )
 
+# A frame brought in a pass at a time (`?telemetry&bisect`): every step
+# said before it is drawn and once the GPU has finished it, in order.
+browser_test(
+    name = "bisect_test",
+    srcs = [
+        "tests/bisect.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/bisect.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
+# The watchdog: a page held for seconds is said to have stopped, by a
+# worker, and to have gone on again.
+browser_test(
+    name = "watchdog_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/watchdog.rs",
+    ],
+    crate_root = "tests/watchdog.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
 # Every target of a frame read back and summed up (`?telemetry&inspect`),
 # by day and by night at a quarter of the scale: finite, the tables
 # holding light, the exposure metered; and the values printed, the

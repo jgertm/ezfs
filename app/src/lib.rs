@@ -12,6 +12,7 @@ mod audio;
 mod audio;
 #[cfg(target_arch = "wasm32")]
 mod beacon;
+mod bisect;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/beacon.rs"]
 mod beacon;
@@ -277,6 +278,10 @@ struct App {
     exposure_held: bool,
     /// The exposure fixed by the page's address (`Start::exposure`).
     fixed_exposure: Option<f32>,
+    /// `Start::freeze`, until done.
+    freeze: Option<f64>,
+    /// Frames brought in a pass at a time (`Start::bisect`), until done.
+    bisect: Option<bisect::Bisect>,
     /// When to read every target (`Start::inspect`): after the first
     /// frame, at `complete` and at `settled`; how many are left.
     inspect: u32,
@@ -977,6 +982,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         // the same memory, whichever scenes the page showed before.
         pruning |= app.still;
         mark(&app.window, "complete");
+        if let Some(seconds) = app.freeze.take() {
+            let until = clock(&app.window) + seconds * 1000.0;
+            while clock(&app.window) < until {}
+        }
         if app.inspect == 2 {
             app.renderer.inspect();
             app.inspect = 1;
@@ -1241,7 +1250,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced);
     app.rendered = false;
     laps.lap("the rest");
-    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
+    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind && bisect::may_draw(app, now) {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
@@ -1423,6 +1432,8 @@ fn frame(app: &mut App, now: f64) -> bool {
                 sender.inspected(summaries);
             }
         }
+        // Step 0 of a bisect draws no pass: its frame is the canvas's.
+        bisect::drew(app);
         if !stats.passes.is_empty() && app.inspect == 3 {
             app.renderer.inspect();
             app.inspect = 2;
@@ -2026,7 +2037,7 @@ fn obey(app: &mut App, command: Command) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn element(window: &Window, id: &str) -> Option<web_sys::Element> { window.document()?.get_element_by_id(id) }
+pub(crate) fn element(window: &Window, id: &str) -> Option<web_sys::Element> { window.document()?.get_element_by_id(id) }
 
 /// The loads at each station of the aircraft as built: as flying, or
 /// its reference loading.
@@ -2390,8 +2401,19 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // The clouds' noise, for the field the instruments read and for the
     // renderer.
     clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;
+    // Each upload a stage, ended once the GPU has really finished it:
+    // an iPhone lost its device just after them, before its first
+    // frame (2026-12-05).
+    beacon::began("upload cloud noise", "");
     renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
+    #[cfg(target_arch = "wasm32")]
+    renderer.finished().await;
+    beacon::ended("upload cloud noise", "");
+    beacon::began("upload wave tiles", "");
     renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
+    #[cfg(target_arch = "wasm32")]
+    renderer.finished().await;
+    beacon::ended("upload wave tiles", "");
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
@@ -2525,6 +2547,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         detail: start.detail,
         exposure_held: false,
         fixed_exposure: start.exposure,
+        freeze: start.freeze,
+        bisect: (start.bisect && start.telemetry).then(bisect::Bisect::new),
         inspect: if start.inspect && start.telemetry { 3 } else { 0 },
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),

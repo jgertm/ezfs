@@ -4331,7 +4331,49 @@ fn band_rows(name: &str) -> u32 {
     }
 }
 
+/// A future that is ready once the GPU has done everything submitted
+/// to `queue` before it: a buffer copied after it and mapped, which a
+/// browser can only map once the copy has run. True if it mapped.
+fn finished(device: &wgpu::Device, queue: &wgpu::Queue) -> impl std::future::Future<Output = bool> + 'static {
+    let source = device.create_buffer(&wgpu::BufferDescriptor { label: Some("finished"), size: 4, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let read = device.create_buffer(&wgpu::BufferDescriptor { label: Some("finished"), size: 4, usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    encoder.copy_buffer_to_buffer(&source, 0, &read, 0, 4);
+    queue.submit([encoder.finish()]);
+    let state: Arc<std::sync::Mutex<(Option<bool>, Option<std::task::Waker>)>> = Arc::default();
+    read.map_async(wgpu::MapMode::Read, .., {
+        let state = state.clone();
+        move |result| {
+            let mut state = state.lock().expect("only waited on");
+            state.0 = Some(result.is_ok());
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        }
+    });
+    struct Mapped(Arc<std::sync::Mutex<(Option<bool>, Option<std::task::Waker>)>>, wgpu::Buffer, wgpu::Buffer);
+    impl std::future::Future for Mapped {
+        type Output = bool;
+        fn poll(self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<bool> {
+            let mut state = self.0.lock().expect("only waited on");
+            match state.0 {
+                Some(mapped) => {
+                    self.1.destroy();
+                    self.2.destroy();
+                    std::task::Poll::Ready(mapped)
+                }
+                None => {
+                    state.1 = Some(context.waker().clone());
+                    std::task::Poll::Pending
+                }
+            }
+        }
+    }
+    Mapped(state, source, read)
+}
+
 /// Waits until the GPU has done everything submitted to `queue`.
+#[allow(dead_code)]
 async fn work_done(queue: &wgpu::Queue) {
     struct Done(Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>>);
     impl std::future::Future for Done {
@@ -5475,7 +5517,7 @@ pub struct Renderer {
     /// Why it stopped drawing, if it has: see `Failure`.
     failure: Arc<std::sync::Mutex<Option<Failure>>>,
     /// The first frames' error scopes, by frame, not yet answered.
-    scopes: Vec<(u64, std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>)>,
+    scopes: Vec<(String, std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>)>,
     /// The last things made and frames drawn (`note`).
     made: std::sync::Mutex<VecDeque<String>>,
     ui: Option<crate::ui::Overlay>,
@@ -5592,6 +5634,8 @@ pub struct Renderer {
     inspecting: Vec<Inspecting>,
     /// The meter's readbacks that failed, all told.
     meter_failures: u32,
+    /// The passes of a frame drawn, if not all: `set_pass_limit`.
+    pass_limit: Option<usize>,
     /// Whether the sky has clouds, for which the cloud targets are the
     /// picture's size and the cloud passes run: `set_clouded`.
     clouded: bool,
@@ -6329,6 +6373,7 @@ impl Renderer {
             inspect_asked: false,
             inspecting: Vec::new(),
             meter_failures: 0,
+            pass_limit: None,
             pipelines,
             targets,
             tables,
@@ -6380,8 +6425,14 @@ impl Renderer {
                 self.queue.submit([buffer]);
             }
             // The stage's time, which the page measures, is the GPU's
-            // for the table, and the wait for its answer.
-            work_done(&self.queue).await;
+            // for the table, and the wait for its answer: a readback
+            // after it, which maps only once the GPU has run it.
+            // `onSubmittedWorkDone` said an iPhone's sixteen bands of
+            // irradiance were done in 1 ms, and its eight of multiple
+            // scattering, a third the work, in 24.
+            if cfg!(target_arch = "wasm32") {
+                finished(&self.device, &self.queue).await;
+            }
             said(&step, false, "");
         }
     }
@@ -6983,6 +7034,26 @@ impl Renderer {
     pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
         self.probe_asked = Some(pixels.to_vec());
         Ok(())
+    }
+
+    /// Ready once the GPU has done everything submitted so far (a
+    /// readback after it, mapped): true if it mapped. In the browser.
+    pub fn finished(&self) -> impl std::future::Future<Output = bool> + 'static {
+        finished(&self.device, &self.queue)
+    }
+
+    /// The passes of a frame, in order, by name: what `set_pass_limit`
+    /// counts.
+    pub fn frame_pass_names() -> Vec<&'static str> {
+        frame_passes().map(|pass| pass.name).collect()
+    }
+
+    /// Draws only the first `limit` passes of each frame (none: every
+    /// one), and reads nothing back (the meter, the passes' times, the
+    /// targets) while there is a limit: for finding which pass of a
+    /// frame a GPU cannot take (`?telemetry&bisect`).
+    pub fn set_pass_limit(&mut self, limit: Option<usize>) {
+        self.pass_limit = limit;
     }
 
     /// Asks for every target the renderer can copy out to be read after
@@ -8136,9 +8207,9 @@ impl Renderer {
         let stats = self.render_frame(view);
         self.note(format!("frame {} given", self.frame));
         if let Some([validation, internal, memory]) = scopes {
-            let frame = self.frame;
+            let frame = format!("frame {}", self.frame);
             for scope in [memory, internal, validation] {
-                self.scopes.push((frame, Box::pin(scope.pop())));
+                self.scopes.push((frame.clone(), Box::pin(scope.pop())));
             }
         }
         stats
@@ -8149,12 +8220,12 @@ impl Renderer {
     fn poll_scopes(&mut self) {
         let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         let failure = self.failure.clone();
-        self.scopes.retain_mut(|(frame, scope)| match scope.as_mut().poll(&mut context) {
+        self.scopes.retain_mut(|(what, scope)| match scope.as_mut().poll(&mut context) {
             std::task::Poll::Pending => true,
             std::task::Poll::Ready(None) => false,
             std::task::Poll::Ready(Some(error)) => {
                 let kind = if matches!(error, wgpu::Error::OutOfMemory { .. }) { FailureKind::OutOfMemory } else { FailureKind::Error };
-                failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("the GPU reported, drawing frame {frame}: {error}") });
+                failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("the GPU reported, drawing {what}: {error}") });
                 false
             }
         });
@@ -8445,7 +8516,8 @@ impl Renderer {
         let times = self.timing.as_mut().and_then(Timing::arrived);
         stats.gpu_frame_ms = times.as_ref().and_then(|(_, frame)| *frame);
         let counts = self.counts_arrived();
-        let timed = self.timing.as_mut().and_then(|timing| timing.free.pop());
+        let limited = self.pass_limit.is_some();
+        let timed = self.timing.as_mut().filter(|_| !limited).and_then(|timing| timing.free.pop());
         let counted = self.counting.asked && self.counting.reading.is_none();
 
         let surface = match (&frame, &self.output) {
@@ -8458,6 +8530,9 @@ impl Renderer {
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
         for (i, desc) in frame_passes().enumerate() {
+            if self.pass_limit.is_some_and(|limit| i >= limit) {
+                continue;
+            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
@@ -8499,6 +8574,14 @@ impl Renderer {
                     end_of_pass_write_index: Some(2 * i as u32 + 1),
                 }
             });
+            // In the first frames each pass is a command buffer of its
+            // own in error scopes of its own, so that an error, or a
+            // command buffer the GPU stops, names the pass.
+            let pass_scopes = (cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES)
+                .then(|| [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| self.device.push_error_scope(filter)));
+            if pass_scopes.is_some() {
+                self.note(format!("frame {} pass {}", self.frame + 1, desc.name));
+            }
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
@@ -8540,6 +8623,14 @@ impl Renderer {
             if desc.draws.contains(&Draw::Aerial) {
                 self.join_aerial(&mut encoder);
             }
+            if let Some([validation, internal, memory]) = pass_scopes {
+                let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
+                self.queue.submit([done.finish()]);
+                let what = format!("frame {}, pass {}", self.frame + 1, desc.name);
+                for scope in [memory, internal, validation] {
+                    self.scopes.push((what.clone(), Box::pin(scope.pop())));
+                }
+            }
         }
         laps.lap("render: passes");
         // The meter's pixel, unless the last is still on its way.
@@ -8550,7 +8641,7 @@ impl Renderer {
         // the exposure would climb to its brightest; on 2026-12-01 the
         // picture went white and the glare's passes, which only a bright
         // light calls for, ran in every frame (+7 to +22 ms on the Mac).
-        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
+        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter && self.pass_limit.is_none()).then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
@@ -8577,7 +8668,7 @@ impl Renderer {
             buffer
         });
         // Every target, once the last are back.
-        let inspect = (self.inspect_asked && self.inspecting.is_empty()).then(|| self.copy_inspected(&mut encoder));
+        let inspect = (self.inspect_asked && self.inspecting.is_empty() && self.pass_limit.is_none()).then(|| self.copy_inspected(&mut encoder));
         // The pixels asked for, once the last are back.
         let probe = match (&self.probe_asked, &self.probing) {
             (Some(pixels), None) => Some((self.copy_probe(&mut encoder, pixels), pixels.clone())),

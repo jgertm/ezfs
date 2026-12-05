@@ -64,6 +64,10 @@ thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
     /// When each stage begun and not yet ended began, on the page's clock.
     static BEGUN: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+    /// The watchdog's worker, and when it was last told the page lives.
+    static WATCHDOG: RefCell<Option<JsValue>> = const { RefCell::new(None) };
+    /// The frame last drawn, and when, on the page's clock.
+    static LAST_FRAME: std::cell::Cell<(u64, f64)> = const { std::cell::Cell::new((0, 0.0)) };
     /// Whether the browser refused the last record posted.
     static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
@@ -102,6 +106,73 @@ fn send_at(body: Body, at: f64) -> Option<Record> {
     })?;
     post(&window, &record);
     Some(record)
+}
+
+/// Starts the watchdog (web/watchdog.js), once, with the session: a
+/// worker the page's own thread tells it is alive every half second,
+/// from a timer of its own, with what it is doing (the innermost stage
+/// of the start open, or the frame it last drew, and when). A page
+/// whose thread stops (blocked on the browser's GPU process, an
+/// iPhone's Safari, 2026-12-05) cannot say so itself; the watchdog says
+/// so for it, to telemetry and, if the page can still show it, on
+/// screen. A start waiting on the GPU (its pipelines, for seconds)
+/// leaves the thread free, and beats.
+fn watch() {
+    if WATCHDOG.with(|w| w.borrow().is_some()) {
+        return;
+    }
+    let Some(window) = web_sys::window() else { return };
+    let Some(worker) = start_watchdog(&window) else { return };
+    WATCHDOG.with(|w| *w.borrow_mut() = Some(worker));
+    let beat = Closure::<dyn Fn()>::new(beat);
+    let _ = window.set_interval_with_callback_and_timeout_and_arguments_0(beat.as_ref().unchecked_ref(), 500);
+    beat.forget();
+}
+
+/// Tells the watchdog the page's thread is alive, and what it is doing.
+fn beat() {
+    let Some(window) = web_sys::window() else { return };
+    let at = crate::clock(&window);
+    let Some((session, started, n, origin)) = SESSION.with(|s| s.borrow().as_ref().map(|s| (s.name.clone(), s.started, s.n, s.origin))) else { return };
+    let open = BEGUN.with(|b| b.borrow().iter().max_by(|a, b| a.1.total_cmp(b.1)).map(|(name, _)| name.clone()));
+    let (frame, when) = LAST_FRAME.with(|l| l.get());
+    let frames = if frame == 0 { "no frame yet".to_string() } else { format!("frame {frame} {:.1} s ago", (at - when) / 1000.0) };
+    let doing = match open {
+        Some(stage) => format!("{stage}; {frames}"),
+        None => frames,
+    };
+    let message = serde_json::json!({"session": session, "started": started, "n": n, "time": at - origin, "doing": doing});
+    WATCHDOG.with(|w| {
+        let w = w.borrow();
+        let Some(worker) = w.as_ref() else { return };
+        let post = js_sys::Reflect::get(worker, &"postMessage".into()).ok().and_then(|f| f.dyn_into::<js_sys::Function>().ok());
+        if let (Some(post), Ok(message)) = (post, js_sys::JSON::parse(&message.to_string())) {
+            let _ = post.call1(worker, &message);
+        }
+    });
+}
+
+/// The watchdog's worker, with what it says shown in the status line.
+fn start_watchdog(window: &Window) -> Option<JsValue> {
+    let constructor = js_sys::Reflect::get(window, &"Worker".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+    let worker = js_sys::Reflect::construct(&constructor, &js_sys::Array::of1(&"/web/watchdog.js".into())).ok()?;
+    let heard = Closure::<dyn Fn(JsValue)>::new(|event: JsValue| {
+        let data = js_sys::Reflect::get(&event, &"data".into()).unwrap_or(JsValue::UNDEFINED);
+        let hung = js_sys::Reflect::get(&data, &"hung".into()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+        let text = if hung {
+            let seconds = js_sys::Reflect::get(&data, &"seconds".into()).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let doing = js_sys::Reflect::get(&data, &"doing".into()).ok().and_then(|v| v.as_string()).unwrap_or_default();
+            format!("the page stopped for {seconds:.0} s, at {doing}")
+        } else {
+            String::new()
+        };
+        if let Some(status) = web_sys::window().and_then(|w| crate::element(&w, "status")) {
+            status.set_text_content(Some(&text));
+        }
+    });
+    let _ = js_sys::Reflect::set(&worker, &"onmessage".into(), heard.as_ref());
+    heard.forget();
+    Some(worker)
 }
 
 /// Notes something that went wrong, for the next record.
@@ -210,6 +281,7 @@ pub fn began(name: &str, detail: &str) {
     if let Some(window) = web_sys::window() {
         BEGUN.with(|b| b.borrow_mut().insert(name.into(), crate::clock(&window)));
     }
+    watch();
     send(Body::Stage(Stage { name: name.into(), phase: Phase::Began, detail: detail.into(), ..Stage::default() }));
 }
 
@@ -345,6 +417,7 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
 /// the last.
 pub fn tick(app: &mut App, _frame: f64) {
     let Some(sender) = app.telemetry.as_ref() else { return };
+    LAST_FRAME.with(|l| l.set((app.renderer.frame(), crate::clock(&app.window))));
     if crate::clock(&app.window) - sender.last >= sender.every {
         send_second(app);
     }

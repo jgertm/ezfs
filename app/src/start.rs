@@ -69,6 +69,8 @@
 //! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying | 1 |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `inspect` | present, with `telemetry`: every target of a frame the renderer can copy out is read back after the first frame drawn, again once the picture is complete and again when it settles, summed up on the CPU (each channel's least, most and mean, its NaNs, infinities and zeros, an 8 by 8 thumbnail) and sent a few to a record (`render::inspect`; README, "Telemetry") | absent |
+//! | `bisect` | present, with `telemetry`: the first frames brought in a pass at a time, the canvas alone, then each pass of the frame added, then the readbacks, each step a stage sent before it is drawn and ended once the GPU has finished it (`bisect.rs`; README, "Telemetry") | absent |
+//! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `exposure` | the exposure fixed, EV at ISO 100, as `15` for a sunny day: the meter is not heeded | metered |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
@@ -195,6 +197,11 @@ pub struct Start {
     pub inspect: bool,
     /// The exposure fixed, EV at ISO 100, the meter not heeded.
     pub exposure: Option<f32>,
+    /// Frames brought in a pass at a time (`bisect`).
+    pub bisect: bool,
+    /// Seconds the page's thread is held once its picture is complete:
+    /// for a test of the watchdog.
+    pub freeze: Option<f64>,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -267,6 +274,8 @@ impl Default for Start {
             lose: None,
             inspect: false,
             exposure: None,
+            freeze: None,
+            bisect: false,
             date: None,
             time: None,
             wind: default_wind(),
@@ -628,6 +637,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "telemetry" => start.telemetry = true,
             "inspect" if value.is_empty() => start.inspect = true,
+            "bisect" if value.is_empty() => start.bisect = true,
+            "freeze" => start.freeze = Some(value.parse::<f64>().ok().filter(|s| (0.0..=60.0).contains(s)).ok_or_else(|| format!("freeze={value}: seconds, up to 60"))?),
             "exposure" => {
                 start.exposure = Some(
                     value

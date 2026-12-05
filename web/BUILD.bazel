@@ -201,6 +201,8 @@ filegroup(
         # synthesiser's wasm.
         "sound.js",
         "sound-worklet.js",
+        # The watchdog's worker (app/src/beacon.rs, `beat`).
+        "watchdog.js",
         "//sound:wasm",
         # What a phone or tablet makes of the page added to its home
         # screen: full screen, in landscape (app/src/fullscreen.rs).
@@ -304,6 +306,8 @@ filegroup(
         "//app:opt_page",
         "sound.js",
         "sound-worklet.js",
+        # The watchdog's worker (app/src/beacon.rs, `beat`).
+        "watchdog.js",
         "//sound:wasm",
         "manifest.webmanifest",
         "icon.svg",
@@ -333,6 +337,8 @@ filegroup(
         "//app",
         "sound.js",
         "sound-worklet.js",
+        # The watchdog's worker (app/src/beacon.rs, `beat`).
+        "watchdog.js",
         "//sound:wasm",
         # What a phone or tablet makes of the page added to its home
         # screen: full screen, in landscape (app/src/fullscreen.rs).
