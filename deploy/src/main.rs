@@ -271,7 +271,13 @@ impl Served for Live {
     }
 
     fn build(&self) -> Result<Option<String>, String> {
-        self.header(&format!("{}/", self.site), "x-ezfs-build", &[])
+        let root = format!("{}/", self.site);
+        for name in publish::BUILD_HEADERS {
+            if let Some(build) = self.header(&root, name, &[])? {
+                return Ok(Some(build));
+            }
+        }
+        Ok(None)
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {

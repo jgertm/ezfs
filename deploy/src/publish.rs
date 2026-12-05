@@ -105,10 +105,16 @@ pub struct Publishing<'a> {
     pub state: &'a Path,
 }
 
+/// The header that names the build a site serves, and the one releases
+/// made before the project was renamed ezfs (2026-12-05) send: a
+/// rollback to one of those must still find its build.
+pub const BUILD_HEADERS: [&str; 2] = ["X-Ezfs-Build", "X-Flightsim-Build"];
+
 /// Checks what is served: a file's bytes for each path, or none.
 pub trait Served: Sync {
     fn describe(&self) -> String;
-    /// The build the site says it serves (`X-Ezfs-Build` of `/`).
+    /// The build the site says it serves (`X-Ezfs-Build` of `/`, or a
+    /// release's from before the rename: `BUILD_HEADERS`).
     fn build(&self) -> Result<Option<String>, String>;
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
     fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
@@ -132,7 +138,7 @@ impl Served for StandIn<'_> {
 
     fn build(&self) -> Result<Option<String>, String> {
         let headers = fs::read_to_string(DirHost::live_assets(&self.host.root)?.join("_headers")).map_err(|e| e.to_string())?;
-        Ok(headers.lines().find_map(|l| l.trim().strip_prefix("X-Ezfs-Build: ")).map(str::to_string))
+        Ok(headers.lines().find_map(|l| BUILD_HEADERS.iter().find_map(|h| l.trim().strip_prefix(h)?.strip_prefix(": "))).map(str::to_string))
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {

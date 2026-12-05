@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use deploy::host::{DirHost, Host};
-use deploy::publish::{self, Publishing, StandIn};
+use deploy::publish::{self, Publishing, Served, StandIn};
 use deploy::release::{Release, object_key, sha256_hex};
 use deploy::store::{Bucket, DirBucket, Meta, Put};
 use serde_json::json;
@@ -143,6 +143,14 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_eq!(back.build, "build00000000002");
     assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
     assert_eq!(fs::read_to_string(DirHost::live_assets(&host.root).unwrap().join("web/build.txt")).unwrap(), "build00000000002\n");
+
+    // A release from before the rename to ezfs names its build in
+    // `X-Flightsim-Build`; a rollback to one finds it all the same.
+    let live = DirHost::live_assets(&host.root).unwrap().join("_headers");
+    let renamed = fs::read_to_string(&live).unwrap();
+    fs::write(&live, renamed.replace("X-Ezfs-Build", "X-Flightsim-Build")).unwrap();
+    assert_eq!(StandIn { host: &host, bucket: &bucket }.build().unwrap().as_deref(), Some("build00000000002"));
+    fs::write(&live, renamed).unwrap();
 
     // A bucket that has lost an object is found out.
     let lost = two.objects[0].path.clone();
