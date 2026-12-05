@@ -664,6 +664,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     let window = app.window.clone();
     let clock_of = move || clock(&window);
     let mut laps = render::Laps::new(Some(&clock_of));
+    let said = |name: &'static str| beacon::ended(&format!("first call: {name}"), "");
+    if app.telemetry.is_some() && app.renderer.frame() == 0 && app.frame == 0 {
+        laps.said = Some(&said);
+    }
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
     let steps = app.stepped.map(|_| steps_left(&app.window));
     let dt = match (app.stepped, steps) {
@@ -1942,9 +1946,27 @@ fn animate(app: Shared) {
         // counting the calls said sixty where it drew ten.
         let mut called: Option<f64> = None;
         app.borrow_mut().counts_drawn = true;
+        let mut entered = false;
         move |now: f64| {
+            let first = !entered;
+            if first {
+                entered = true;
+                beacon::ended("frame scheduled", "the first frame's callback entered");
+                beacon::began("first call", "");
+            }
             let app = &mut *app.borrow_mut();
+            // The first call said step by step, the page's and the
+            // renderer's, each as it ends: one that never returns is
+            // named by the last said.
+            let said = |name: &'static str| beacon::ended(&format!("first call: {name}"), "");
+            if first && app.telemetry.is_some() {
+                app.renderer.say_laps(Some(Box::new(said)));
+            }
             frame(app, now);
+            if first {
+                app.renderer.say_laps(None);
+                beacon::ended("first call", &format!("{} frames given to the GPU", app.renderer.frame()));
+            }
             let drawn = std::mem::take(&mut app.finished);
             let (frames, rate) = hud::count_drawn(app.frames, drawn, called.map_or(0.0, |last| (now - last) / 1000.0));
             called = Some(now);
@@ -1965,6 +1987,7 @@ fn animate(app: Shared) {
         }
     }));
     if let Some(callback) = callback.borrow().as_ref() {
+        beacon::began("frame scheduled", "");
         request(&window, callback);
     }
 }
@@ -2309,6 +2332,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // browser says of it, or half what it held when its device was lost;
     // a device with a budget keeps its canvas at two pixels to a CSS
     // pixel (`platform::cap_ratio`).
+    if start.fresh {
+        recover::forget();
+        resume::forget();
+    }
     let recovery = recover::recovery();
     let device = recover::device(&window);
     let budget = match (recovery, start.budget) {
@@ -2318,6 +2345,19 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if budget.is_some() {
         platform::cap_ratio(CANVAS_RATIO);
     }
+    if let Some(ratio) = start.ratio {
+        platform::cap_ratio(ratio);
+    }
+    // How the renderer starts: a bisect waits half a second after each
+    // step of it, so that a device lost by a step is said in it.
+    #[cfg(target_arch = "wasm32")]
+    render::set_start(render::StartOptions {
+        no_timestamps: start.no_timestamps,
+        default_power: start.default_power,
+        pause: (start.bisect && start.telemetry).then(|| -> std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>> {
+            std::rc::Rc::new(|| Box::pin(pause(500)))
+        }),
+    });
     // The loading screen says a start after a lost device is one.
     platform::set_body_class(&window, "recovering", recovery.is_some());
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
@@ -2475,16 +2515,21 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // Each upload a stage, ended once the GPU has really finished it:
     // an iPhone lost its device just after them, before its first
     // frame (2026-12-05).
+    let bisecting = start.bisect && start.telemetry;
     beacon::began("upload cloud noise", "");
     renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
     #[cfg(target_arch = "wasm32")]
-    renderer.finished().await;
-    beacon::ended("upload cloud noise", "");
+    {
+        let read = render::said_of(&renderer.finished_reading("clouds").await);
+        settle_step(&renderer, bisecting, "upload cloud noise", read).await?;
+    }
     beacon::began("upload wave tiles", "");
     renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
     #[cfg(target_arch = "wasm32")]
-    renderer.finished().await;
-    beacon::ended("upload wave tiles", "");
+    {
+        let read = render::said_of(&renderer.finished_reading("waves").await);
+        settle_step(&renderer, bisecting, "upload wave tiles", read).await?;
+    }
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
@@ -2667,6 +2712,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
 #[cfg(target_arch = "wasm32")]
 fn hooks(app: &Shared) {
     let app = app.clone();
+    // The way from the start to the first frame, said step by step: an
+    // iPhone on its way from `complete` to its first frame said nothing
+    // more, and drew nothing (2026-12-05).
+    beacon::began("hooks", "");
     watch_keyboard(&app);
     // Before the menus' own: a touch on a control is the controls'.
     touch::install(&app);
@@ -2732,6 +2781,7 @@ fn hooks(app: &Shared) {
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsFidelityFeed"), feed.as_ref());
     }
     feed.forget();
+    beacon::ended("hooks", "");
     animate(app);
 }
 
@@ -2854,6 +2904,37 @@ pub fn start() {
             fatal(&message);
         }
     });
+}
+
+/// Waits `ms` on the page's clock.
+#[cfg(target_arch = "wasm32")]
+async fn pause(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |done, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
+/// Ends a step of the start with what its readback brought, under a
+/// bisect half a second later; and stops the start there if the device
+/// has been lost by then, naming the step.
+#[cfg(target_arch = "wasm32")]
+async fn settle_step(renderer: &Renderer, bisecting: bool, step: &str, read: String) -> Result<(), platform::Error> {
+    if bisecting {
+        pause(500).await;
+    }
+    match renderer.failure() {
+        Some(lost) => {
+            beacon::ended(step, &format!("the device lost by now: {}; {read}", lost.message));
+            Err(error(format!("{}, by {step}", lost.message)))
+        }
+        None => {
+            beacon::ended(step, &read);
+            Ok(())
+        }
+    }
 }
 
 /// Shows why the page stopped, alone, in place of the loading screen.

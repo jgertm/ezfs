@@ -36,12 +36,16 @@ function post(name, phase, ms, detail) {
     detail,
     adapter: null,
   };
-  fetch("/telemetry", { method: "POST", body: JSON.stringify(record), keepalive: true }).catch(() => {});
+  // A worker lives on while the page's thread is blocked: no keepalive,
+  // which not every browser takes in a worker.
+  fetch("/telemetry", { method: "POST", body: JSON.stringify(record) }).catch(() => {});
 }
 
 self.onmessage = (event) => {
   const was = beat;
   beat = { ...event.data, at: performance.now() };
+  // Its first word, so that a session says the watchdog listens.
+  if (!was) post("watchdog", "ended", null, `listening, the page doing: ${beat.doing}`);
   if (hung && was) {
     hung = false;
     post("hung", "ended", beat.at - was.at, `beats again, doing: ${beat.doing}`);

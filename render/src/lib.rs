@@ -37,6 +37,7 @@ use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
+pub use gpu::{said_of, set_start, StartOptions};
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
 /// prepended to every shader but `tonemap`, which stands alone, and
@@ -626,15 +627,21 @@ pub struct Laps<'c> {
     clock: Option<&'c dyn Fn() -> f64>,
     last: f64,
     pub took: Vec<(&'static str, f64)>,
+    /// Told each lap as it ends, if set: the page's first frame, said
+    /// step by step (app/src/lib.rs, `frame`).
+    pub said: Option<&'c dyn Fn(&'static str)>,
 }
 
 impl<'c> Laps<'c> {
     pub fn new(clock: Option<&'c dyn Fn() -> f64>) -> Laps<'c> {
-        Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
+        Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new(), said: None }
     }
 
     /// The time since the last lap, as `name`'s.
     pub fn lap(&mut self, name: &'static str) {
+        if let Some(said) = self.said {
+            said(name);
+        }
         if let Some(clock) = self.clock {
             let now = clock();
             self.took.push((name, now - self.last));

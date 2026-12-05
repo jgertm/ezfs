@@ -69,6 +69,10 @@
 //! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying | 1 |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
 //! | `inspect` | present, with `telemetry`: every target of a frame the renderer can copy out is read back after the first frame drawn, again once the picture is complete and again when it settles, summed up on the CPU (each channel's least, most and mean, its NaNs, infinities and zeros, an 8 by 8 thumbnail) and sent a few to a record (`render::inspect`; README, "Telemetry") | absent |
+//! | `timestamps` | `off`: the GPU's time not measured, no timestamp queries asked of the device | measured where the browser can |
+//! | `power` | `default`: the adapter asked for with no power preference | high-performance |
+//! | `ratio` | canvas pixels to a CSS pixel at most, as `1` | the device's, or 2 on a device with a budget |
+//! | `fresh` | present: the tab's recovery from a lost device (a smaller budget) and the flight a reload left are forgotten, and the page starts as in a new tab (`recover::forget`, `resume::forget`) | absent |
 //! | `bisect` | present, with `telemetry`: the first frames brought in a pass at a time, the canvas alone, then each pass of the frame added, then the readbacks, each step a stage sent before it is drawn and ended once the GPU has finished it (`bisect.rs`; README, "Telemetry") | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `exposure` | the exposure fixed, EV at ISO 100, as `15` for a sunny day: the meter is not heeded | metered |
@@ -199,6 +203,14 @@ pub struct Start {
     pub exposure: Option<f32>,
     /// Frames brought in a pass at a time (`bisect`).
     pub bisect: bool,
+    /// The tab's recovery and the flight a reload left forgotten.
+    pub fresh: bool,
+    /// No timestamp queries (`timestamps=off`); the adapter with no power
+    /// preference (`power=default`); the canvas at most this many pixels
+    /// to a CSS pixel (`ratio`).
+    pub no_timestamps: bool,
+    pub default_power: bool,
+    pub ratio: Option<f64>,
     /// Seconds the page's thread is held once its picture is complete:
     /// for a test of the watchdog.
     pub freeze: Option<f64>,
@@ -276,6 +288,10 @@ impl Default for Start {
             exposure: None,
             freeze: None,
             bisect: false,
+            fresh: false,
+            no_timestamps: false,
+            default_power: false,
+            ratio: None,
             date: None,
             time: None,
             wind: default_wind(),
@@ -638,6 +654,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "telemetry" => start.telemetry = true,
             "inspect" if value.is_empty() => start.inspect = true,
             "bisect" if value.is_empty() => start.bisect = true,
+            "fresh" if value.is_empty() => start.fresh = true,
+            "timestamps" if value == "off" => start.no_timestamps = true,
+            "power" if value == "default" => start.default_power = true,
+            "ratio" => start.ratio = Some(value.parse::<f64>().ok().filter(|r| (0.25..=4.0).contains(r)).ok_or_else(|| format!("ratio={value}: canvas pixels to a CSS pixel, as 1"))?),
             "freeze" => start.freeze = Some(value.parse::<f64>().ok().filter(|s| (0.0..=60.0).contains(s)).ok_or_else(|| format!("freeze={value}: seconds, up to 60"))?),
             "exposure" => {
                 start.exposure = Some(

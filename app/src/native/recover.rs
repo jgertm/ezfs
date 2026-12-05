@@ -31,3 +31,6 @@ pub fn budget(_: &Device, _: Option<Recovery>) -> Option<u64> {
 pub fn stopped(_: &mut App, failure: Failure) {
     panic!("{}", failure.message);
 }
+
+/// Nothing is kept natively.
+pub fn forget() {}

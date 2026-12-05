@@ -46,6 +46,24 @@ fn every_step_is_said_before_and_after() -> io::Result<()> {
     }
     assert!(k > 20, "{k} steps");
     assert_eq!(steps.last().map(|s| s.0.as_str()), Some("bisect"), "the bisect ends");
+    // The start's own steps, each ended with a texel read back after
+    // it: the canvas cleared and presented, the tables, the uploads.
+    let start: Vec<(String, String)> = records
+        .iter()
+        .filter_map(|r| match &r.body {
+            Body::Stage(s) if s.phase == Phase::Ended && (s.name.starts_with("table ") || s.name.starts_with("upload ") || s.name == "present a clear") => {
+                Some((s.name.clone(), s.detail.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    println!("{start:#?}");
+    assert_eq!(start.len(), 9, "{start:?}");
+    assert!(start.iter().all(|(_, detail)| detail.starts_with("read back ")), "{start:?}");
+    // The transmittance holds light where it was read (the multiple
+    // scattering's middle texel is of the sun far below the horizon,
+    // and none).
+    assert!(start.iter().any(|(name, detail)| name == "table transmittance" && detail.trim_end_matches('0') != "read back "), "{start:?}");
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
