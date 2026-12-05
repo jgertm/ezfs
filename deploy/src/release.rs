@@ -53,8 +53,11 @@ fn by_digest_only(path: &str) -> bool {
 }
 
 /// The indexes of tiles in the terrain's format (`terrain::Index`):
-/// the terrain's and the land's colour's.
-pub const TILE_INDEXES: [&str; 2] = ["assets/terrain/terrain.json", "assets/land/land.json"];
+/// the terrain's, the land's colour's and the roads'. Without the
+/// roads', their pages answered 404 under the labels the page asks by,
+/// and the public site drew no road.
+pub const TILE_INDEXES: [&str; 3] = ["assets/terrain/terrain.json", "assets/land/land.json", ROADS_INDEX];
+const ROADS_INDEX: &str = "assets/roads/roads.json";
 
 /// The labels the page asks for an index's pages under, where they are
 /// not the page's own digest: every page under a root is asked for under
@@ -376,6 +379,10 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
     let paths: Vec<&str> = every.iter().map(|(path, _)| path.as_str()).collect();
     let by_path: BTreeMap<String, Entry> = objects.iter().map(|o| (o.path.split_once('/').expect("a key").1.to_string(), o.clone())).collect();
     for index in TILE_INDEXES {
+        // A site without roads (a test's) has no index of them.
+        if index == ROADS_INDEX && !files.contains_key(index) {
+            continue;
+        }
         let input = files.get(index).ok_or_else(|| format!("{index}: not in the site"))?;
         let json = fs::read_to_string(&input.src).map_err(|e| format!("{}: {e}", input.src))?;
         for (path, label) in page_labels(&json, &paths).map_err(|e| format!("{index}: {e}"))? {
