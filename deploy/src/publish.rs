@@ -7,7 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -168,18 +170,70 @@ pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize
     }
     let step = check_objects.map_or(1, |n| (release.objects.len() / n.max(1)).max(1));
     let objects: Vec<&Entry> = release.objects.iter().step_by(step).collect();
+    let progress = Progress::new("checked on the live site", objects.len(), 0);
     let results = laps::parallel::map(&objects.chunks(200).collect::<Vec<_>>(), |_, chunk| {
-        served.objects(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).map(|got| {
+        let checked = served.objects(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).map(|got| {
             let mut wrong = vec![];
             compare(chunk, got, &mut wrong, "object");
             wrong
-        })
+        });
+        progress.add(chunk.len(), 0);
+        checked
     });
     for result in results {
         wrong.extend(result?);
     }
     wrong.extend(served.smoke(release)?);
     Ok(wrong)
+}
+
+/// How far a long step is, said every few seconds: how many of its
+/// things are done, their bytes, the rate and what is left at it.
+pub struct Progress {
+    what: &'static str,
+    things: u64,
+    bytes: u64,
+    done: AtomicU64,
+    done_bytes: AtomicU64,
+    began: Instant,
+    said: Mutex<Instant>,
+}
+
+/// How often a step says how far it is.
+const SAY_EVERY: Duration = Duration::from_secs(5);
+
+impl Progress {
+    pub fn new(what: &'static str, things: usize, bytes: u64) -> Progress {
+        let now = Instant::now();
+        Progress { what, things: things as u64, bytes, done: AtomicU64::new(0), done_bytes: AtomicU64::new(0), began: now, said: Mutex::new(now) }
+    }
+
+    /// `things` more are done, of `bytes` bytes.
+    pub fn add(&self, things: usize, bytes: u64) {
+        let done = self.done.fetch_add(things as u64, Ordering::Relaxed) + things as u64;
+        let done_bytes = self.done_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        let mut said = self.said.lock().expect("no panic holds it");
+        if said.elapsed() < SAY_EVERY && done < self.things {
+            return;
+        }
+        *said = Instant::now();
+        println!("{}", line(self.what, done, self.things, done_bytes, self.bytes, self.began.elapsed().as_secs_f64()));
+    }
+}
+
+/// A line of progress: `done` of `things` after `seconds`.
+fn line(what: &str, done: u64, things: u64, done_bytes: u64, bytes: u64, seconds: f64) -> String {
+    let rate = done as f64 / seconds.max(1e-3);
+    let left = (things.saturating_sub(done)) as f64 / rate.max(1e-9);
+    let size = if bytes > 0 { format!(", {:.1} of {:.1} MB", done_bytes as f64 / 1e6, bytes as f64 / 1e6) } else { String::new() };
+    let left = if done >= things {
+        format!("in {:.0} s", seconds)
+    } else if left >= 90.0 {
+        format!("about {:.0} min left", left / 60.0)
+    } else {
+        format!("about {:.0} s left", left)
+    };
+    format!("{what}: {done} of {things}{size}, {rate:.0} a second, {left}")
 }
 
 /// The deployments recorded, oldest first.
@@ -213,11 +267,13 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
 pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
     let release = p.release;
     // 1. The objects the bucket lacks.
+    println!("listing {}", bucket.describe());
     let present: BTreeSet<String> = bucket.list("")?.into_iter().collect();
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
     println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
     let batches: Vec<&[&Entry]> = missing.chunks(64).collect();
+    let progress = Progress::new("put", missing.len(), bytes_missing);
     let results = laps::parallel::map(&batches, |_, batch| -> Result<(), String> {
         let puts = batch
             .iter()
@@ -229,7 +285,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
                 })
             })
             .collect::<Result<Vec<_>, String>>()?;
-        bucket.put(&puts)
+        bucket.put(&puts)?;
+        progress.add(batch.len(), batch.iter().map(|o| o.size).sum());
+        Ok(())
     });
     results.into_iter().collect::<Result<Vec<()>, String>>()?;
     // This build's list of objects, which keeps them while it is kept.
@@ -243,11 +301,13 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     }])?;
 
     // 2. The Worker: live at once.
+    println!("deploying {}", host.describe());
     let previous = host.live()?;
     let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
     println!("{} is live: version {version}", host.describe());
 
     // 3. What is served is the release, or the version before goes back.
+    println!("checking {}", served.describe());
     let wrong = check(served, release, p.check_objects)?;
     if !wrong.is_empty() {
         let back = match &previous {
@@ -388,4 +448,14 @@ pub fn pull_telemetry(bucket: &dyn Bucket, dir: &Path, keep_remote: bool) -> Res
         }
     }
     Ok((kept, dropped))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn progress_says_how_far_how_fast_and_what_is_left() {
+        assert_eq!(super::line("put", 1000, 5000, 10_000_000, 50_000_000, 10.0), "put: 1000 of 5000, 10.0 of 50.0 MB, 100 a second, about 40 s left");
+        assert_eq!(super::line("put", 1000, 100_000, 0, 0, 10.0), "put: 1000 of 100000, 100 a second, about 16 min left");
+        assert_eq!(super::line("put", 5000, 5000, 0, 0, 50.0), "put: 5000 of 5000, 100 a second, in 50 s");
+    }
 }
