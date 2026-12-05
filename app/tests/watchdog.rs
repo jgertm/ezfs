@@ -33,6 +33,7 @@ fn a_held_page_is_said_to_have_stopped() -> io::Result<()> {
         .collect();
     println!("{hung:?}");
     assert_eq!(hung.iter().map(|h| h.0).collect::<Vec<_>>(), [Phase::Began, Phase::Ended], "{hung:?}");
+    assert!(records.iter().any(|r| matches!(&r.body, Body::Stage(s) if s.name == "watchdog")), "the watchdog said it listens");
     assert!(hung[0].1.contains("complete"), "what it was doing: {}", hung[0].1);
     Ok(())
 }

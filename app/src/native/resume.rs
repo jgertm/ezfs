@@ -12,3 +12,6 @@ pub fn save(_: &App) {}
 pub fn take(_: &crate::platform::Window, _: &str, _: &sim::Aircraft, _: &session::airport::Airport) -> Option<session::flight::Flight> {
     None
 }
+
+/// Nothing is kept natively.
+pub fn forget() {}

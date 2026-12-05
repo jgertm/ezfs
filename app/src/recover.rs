@@ -41,6 +41,13 @@ fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.session_storage().ok()?
 }
 
+/// Forgets the tab's recovery (`fresh`): the page starts as a new tab's.
+pub fn forget() {
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(KEY);
+    }
+}
+
 /// The recovery this start keeps to, if a failure in the tab left one
 /// within `KEPT`.
 pub fn recovery() -> Option<Recovery> {

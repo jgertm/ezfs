@@ -47,6 +47,13 @@ pub fn take(window: &web_sys::Window, aircraft: &str, ac: &sim::Aircraft, airpor
     }
 }
 
+/// Forgets the flight a reload left (`fresh`).
+pub fn forget() {
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(snapshot::KEY);
+    }
+}
+
 /// Writes the flight now.
 pub fn save(app: &App) {
     if !app.keeps_flight {

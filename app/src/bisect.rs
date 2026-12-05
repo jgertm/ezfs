@@ -94,8 +94,8 @@ pub fn drew(app: &mut App) {
     let done = app.renderer.finished();
     let window = app.window.clone();
     crate::platform::spawn(async move {
-        let mapped = done.await;
-        crate::beacon::ended(&name, if mapped { "" } else { "its readback failed" });
+        let read = done.await;
+        crate::beacon::ended(&name, &render::said_of(&read));
         finished.set(Some(crate::clock(&window)));
     });
 }
