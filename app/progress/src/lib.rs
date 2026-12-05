@@ -29,11 +29,15 @@ pub struct Weights {
     pub picture: f64,
 }
 
-/// Measured on a start at Palo Alto (`//deploy:first_load_test`,
-/// 2026-12-05): to the `assets` mark, to `renderer` and to `complete`,
-/// of the whole, 23, 19 and 57 % on a desktop at 10 Mbit/s, 23, 18 and
-/// 60 % on a phone at 10 Mbit/s, 27, 6 and 67 % on a phone at 2 Mbit/s.
-pub const WEIGHTS: Weights = Weights { bytes: 0.25, shaders: 0.12, picture: 0.63 };
+/// Measured on a start at Palo Alto (`//deploy:first_load_test`, on the
+/// GPU worker's Chrome, 2026-12-05, the pipelines made aside): to the
+/// `assets` mark, from it to `renderer`, and from that to `ready`, where
+/// the bar ends, of the whole, 56, 15 and 29 % on a desktop at
+/// 10 Mbit/s, 57, 16 and 27 % on a phone at 10 Mbit/s, 68, 5 and 27 % on
+/// a phone at 2 Mbit/s. A phone's first visit after the shaders changed
+/// spends far longer on them (70 s on an iPhone): the bar then moves by
+/// each pipeline made, within their share.
+pub const WEIGHTS: Weights = Weights { bytes: 0.60, shaders: 0.12, picture: 0.28 };
 
 /// How much of the picture's share is shown before the picture is
 /// complete: what arrives last still has to be made ready to draw.
