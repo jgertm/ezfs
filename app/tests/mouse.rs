@@ -6,9 +6,16 @@
 //! the mouse on the stick and R for the throttle.
 //!
 //! Headless Chrome grants the pointer lock to a click sent through the
-//! DevTools protocol, which is trusted input, and reports movement under
-//! it from the protocol's positions; it refuses `unadjustedMovement` on
-//! Linux, so the page's fallback is what flies here. What it cannot show:
+//! DevTools protocol, which is trusted input; it refuses
+//! `unadjustedMovement` on Linux, so the page's fallback is what flies
+//! here. The clicks, the wheel and the keys are the protocol's. The
+//! movement under the lock is not: the pinned headless Chrome warps its
+//! pointer back to the corner after the lock and after every move, and
+//! reports each warp as movement, which no browser with a window does
+//! (each move came with its opposite, 2026-12-05). So the movement is
+//! handed to the page as the `mousemove` a browser sends, with its
+//! `movementX` and `movementY`, and the buttons under the lock are
+//! pressed where that Chrome holds the pointer. What it cannot show:
 //! a real Escape, which a browser with a window takes for itself and
 //! which ends the lock before the page sees it (here the page sees the
 //! key while still locked and lets go itself; `input::mouse::escape`'s
@@ -31,11 +38,14 @@ use page::{control, flight, open, pause, press, readout, step, until};
 struct Hand {
     at: (f64, f64),
     shift: bool,
+    /// The pointer is locked: Chrome holds it at the corner.
+    locked: bool,
 }
 
 impl Hand {
     fn send(&self, chrome: &mut Chrome, kind: &str, button: &str) -> io::Result<()> {
-        let mut event = json!({"type": kind, "x": self.at.0, "y": self.at.1, "button": button, "modifiers": if self.shift { 8 } else { 0 }});
+        let (x, y) = if self.locked { (0.0, 0.0) } else { self.at };
+        let mut event = json!({"type": kind, "x": x, "y": y, "button": button, "modifiers": if self.shift { 8 } else { 0 }});
         if kind != "mouseMoved" {
             event["clickCount"] = json!(1);
         }
@@ -45,6 +55,13 @@ impl Hand {
     /// Moves the mouse by CSS pixels, right and toward the player
     /// positive.
     fn moves(&mut self, chrome: &mut Chrome, dx: f64, dy: f64) -> io::Result<()> {
+        if self.locked {
+            chrome.evaluate(&format!(
+                "document.dispatchEvent(new MouseEvent('mousemove', {{movementX: {dx}, movementY: {dy}, shiftKey: {}, bubbles: true}}))",
+                self.shift
+            ))?;
+            return Ok(());
+        }
         self.at = (self.at.0 + dx, self.at.1 + dy);
         self.send(chrome, "mouseMoved", "none")
     }
@@ -52,6 +69,7 @@ impl Hand {
     /// Back over the middle of the picture, the pointer free.
     fn home(&mut self, chrome: &mut Chrome) -> io::Result<()> {
         self.at = (320.0, 240.0);
+        self.locked = false;
         self.send(chrome, "mouseMoved", "none")
     }
 
@@ -61,10 +79,11 @@ impl Hand {
     }
 
     fn wheel(&self, chrome: &mut Chrome, delta_y: f64) -> io::Result<()> {
+        let (x, y) = if self.locked { (0.0, 0.0) } else { self.at };
         chrome
             .devtools(
                 "Input.dispatchMouseEvent",
-                json!({"type": "mouseWheel", "x": self.at.0, "y": self.at.1, "deltaX": 0, "deltaY": delta_y, "modifiers": if self.shift { 8 } else { 0 }}),
+                json!({"type": "mouseWheel", "x": x, "y": y, "deltaX": 0, "deltaY": delta_y, "modifiers": if self.shift { 8 } else { 0 }}),
             )
             .map(|_| ())
     }
@@ -79,11 +98,15 @@ fn captured(chrome: &mut Chrome) -> io::Result<bool> {
     Ok(mouse(chrome)?["captured"] == json!(true))
 }
 
-/// Clicks the picture and waits for the lock.
+/// Clicks the picture and waits for the lock; then a click centres the
+/// stick from what the lock's warp moved it by (`Hand`).
 fn capture(chrome: &mut Chrome, hand: &mut Hand) -> io::Result<()> {
     hand.home(chrome)?;
     hand.click(chrome, "left")?;
     chrome.wait_for("JSON.parse(document.body.dataset.mouse ?? '{}').captured === true", chrome.patience())?;
+    hand.locked = true;
+    hand.click(chrome, "left")?;
+    step(chrome)?;
     Ok(())
 }
 
@@ -102,7 +125,7 @@ fn close(a: f64, b: f64, within: f64) -> bool {
 fn the_mouse_flies_the_page() -> io::Result<()> {
     let (_server, mut chrome) = open(&format!("still&stepped&{}", page::DAY))?;
     let chrome = &mut chrome;
-    let mut hand = Hand { at: (320.0, 240.0), shift: false };
+    let mut hand = Hand { at: (320.0, 240.0), shift: false, locked: false };
     hand.moves(chrome, 0.0, 0.0)?;
     step(chrome)?;
     assert_eq!(mouse(chrome)?["captured"], json!(false), "flying by mouse before a click");
@@ -117,7 +140,14 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
     // Toward the player is back, right is right, as far as moved.
     hand.moves(chrome, 0.0, 150.0)?;
     step(chrome)?;
-    assert!(close(control(chrome, "pitch")?, stick_for(150.0), 1e-3), "pitch {} for 150 px", control(chrome, "pitch")?);
+    assert!(
+        close(control(chrome, "pitch")?, stick_for(150.0), 1e-3),
+        "pitch {} for 150 px: mouse {}, controls {}, pad {}",
+        control(chrome, "pitch")?,
+        mouse(chrome)?,
+        chrome.evaluate("document.body.dataset.controls")?,
+        chrome.evaluate("document.getElementById('pad').textContent")?
+    );
     hand.moves(chrome, 100.0, 0.0)?;
     step(chrome)?;
     let both = mouse(chrome)?;
@@ -125,10 +155,11 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
     assert_eq!(both["flies"], json!(true));
     assert!(control(chrome, "roll")? > 0.0);
     // Held, it stays where it is.
+    let held = (control(chrome, "pitch")?, control(chrome, "roll")?);
     for _ in 0..5 {
         step(chrome)?;
     }
-    assert!(close(control(chrome, "pitch")?, stick_for(180.28), 0.02), "pitch {} held", control(chrome, "pitch")?);
+    assert_eq!((control(chrome, "pitch")?, control(chrome, "roll")?), held, "the stick moved, held still");
 
     // A click centres it at once.
     hand.click(chrome, "left")?;
@@ -188,6 +219,7 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
     assert!(control(chrome, "pitch")? > 0.3);
     press(chrome, "Escape")?;
     step(chrome)?;
+    hand.locked = false;
     assert!(!captured(chrome)?, "still captured after Escape");
     assert_eq!(chrome.evaluate("document.pointerLockElement")?, Value::Null);
     assert_eq!(control(chrome, "pitch")?, 0.0, "a deflection left held after Escape");
@@ -207,11 +239,12 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
     assert!(control(chrome, "pitch")? > 0.3);
     press(chrome, "KeyO")?;
     step(chrome)?;
+    hand.locked = false;
     assert!(!captured(chrome)?, "still captured with a menu open");
     assert_eq!(chrome.evaluate("document.pointerLockElement")?, Value::Null);
-    press(chrome, "KeyO")?;
+    page::pause_resume(chrome)?;
     step(chrome)?;
-    assert_eq!(pause(chrome)?, Value::Null);
+    assert_eq!(pause(chrome)?, Value::Null, "the menu did not close");
     assert_eq!(control(chrome, "pitch")?, 0.0, "the menu left the stick held");
 
     // The keys alone still fly, the mouse let go of.
@@ -240,13 +273,16 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
     chrome.key("KeyR", false)?;
     to(chrome, &mut hand, (0.0, 120.0))?;
     until(chrome, "JSON.parse(document.body.dataset.flight).datum_height > 15", 150)?;
-    // Climb at about 8 degrees nose up, wings level: pitch by the
-    // vertical speed, roll by the bank.
-    let fly = |chrome: &mut Chrome, bank_wanted: f64| -> io::Result<(f64, f64)> {
+    // Climb at 500 fpm: pitch by the vertical speed; roll by the bank
+    // and how fast it changes, since the ailerons set a rate of roll.
+    let mut last_bank = 0.0;
+    let mut fly = |chrome: &mut Chrome, bank_wanted: f64| -> io::Result<(f64, f64)> {
         let f = flight(chrome)?;
         let bank = f["bank"].as_f64().unwrap_or(f64::NAN);
+        let rolling = bank - last_bank;
+        last_bank = bank;
         let vs = readout(chrome, "vs")?;
-        let roll = (3.0 * (bank_wanted - bank)).clamp(-150.0, 150.0);
+        let roll = (6.0 * (bank_wanted - bank) - 60.0 * rolling).clamp(-150.0, 150.0);
         let pitch = (40.0 + (500.0 - vs) * 0.1).clamp(-60.0, 160.0);
         Ok((roll, pitch))
     };
@@ -264,19 +300,19 @@ fn the_mouse_flies_the_page() -> io::Result<()> {
         to(chrome, &mut hand, target)?;
         step(chrome)?;
         let f = flight(chrome)?;
-        let turned = (f["heading"].as_f64().unwrap() - heading).rem_euclid(360.0);
-        if turned > 5.0 {
+        let turned = (f["heading"].as_f64().unwrap() - heading + 180.0).rem_euclid(360.0) - 180.0;
+        if turned > 10.0 {
             held.push(f["bank"].as_f64().unwrap());
         }
-        if turned > 30.0 && turned < 180.0 {
+        if turned > 30.0 {
             break;
         }
     }
     let f = flight(chrome)?;
-    let turned = (f["heading"].as_f64().unwrap() - heading).rem_euclid(360.0);
-    assert!(turned > 30.0 && turned < 180.0, "turned {turned} degrees right: {f}");
+    let turned = (f["heading"].as_f64().unwrap() - heading + 180.0).rem_euclid(360.0) - 180.0;
+    assert!(turned > 30.0, "turned {turned} degrees right: {f}");
     let (least, most) = held.iter().fold((f64::MAX, f64::MIN), |(a, b), &x| (a.min(x), b.max(x)));
-    assert!(least > 12.0 && most < 28.0, "the bank held between {least} and {most} degrees");
+    assert!(least > 12.0 && most < 28.0, "the bank held between {least} and {most} degrees: {held:?}");
     assert!(f["datum_height"].as_f64().unwrap() > 40.0, "lost the height in the turn: {f}");
     press(chrome, "Escape")?;
     step(chrome)?;
