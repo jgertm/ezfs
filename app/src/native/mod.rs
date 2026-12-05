@@ -190,6 +190,8 @@ impl Sim {
     /// page takes it, including the shared pause UI.
     pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {
         let app = &mut *self.app.borrow_mut();
+        // The first Escape lets go of the mouse (`mouse_flies`).
+        if crate::mouse::key(app, code, platform::now()).is_some() { return; }
         if crate::pause::key(app, code, key, repeat) { return; }
         if crate::during_setup(app, code) {
             return;
@@ -203,6 +205,47 @@ impl Sim {
     }
 
     pub fn pointer(&mut self, x: f32, y: f32) -> bool { crate::pause::pointer(&mut self.app.borrow_mut(), x, y) }
+
+    /// The mouse as a yoke (`app/src/mouse.rs`), as in the page: a click
+    /// on the picture with no menu open should grab the pointer, and the
+    /// grab is then `mouse_captured`. The window lets go of the pointer
+    /// when `mouse_flies` turns false: Escape, or a menu opening.
+    pub fn mouse_may_capture(&self) -> bool {
+        self.app.borrow().pause.is_none()
+    }
+
+    pub fn mouse_captured(&mut self) {
+        crate::mouse::captured(&mut self.app.borrow_mut(), platform::now());
+    }
+
+    pub fn mouse_flies(&self) -> bool {
+        self.app.borrow().mouse.state.captured
+    }
+
+    /// The grab is gone: the window lost focus, or let go.
+    pub fn mouse_lost(&mut self) {
+        crate::mouse::lost(&mut self.app.borrow_mut(), platform::now());
+    }
+
+    /// Raw movement, the device's counts, right and down positive.
+    pub fn mouse_moved(&mut self, dx: f64, dy: f64) {
+        let app = &mut *self.app.borrow_mut();
+        let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
+        crate::mouse::moved(app, dx, dy, shift, platform::now());
+    }
+
+    /// A button by `MouseEvent.button`'s numbers: 0 left, 2 right.
+    pub fn mouse_button(&mut self, button: i16, down: bool) {
+        crate::mouse::button(&mut self.app.borrow_mut(), button, down, platform::now());
+    }
+
+    /// The wheel, as `WheelEvent.deltaY` (down the page positive) and its
+    /// `deltaMode`: 0 pixels, 1 lines.
+    pub fn mouse_wheel(&mut self, delta: f64, mode: u32) {
+        let app = &mut *self.app.borrow_mut();
+        let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
+        crate::mouse::wheel(app, delta, mode, shift, platform::now());
+    }
 
     pub fn key_up(&mut self, code: &str) {
         self.app.borrow_mut().keys.remove(code);

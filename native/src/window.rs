@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use app::native::{Options, Sim};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, PhysicalKey};
 #[cfg(test)]
 use winit::keyboard::NamedKey;
-use winit::window::{Fullscreen, Window, WindowId};
+use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::bench::{self, Bench, Step};
 use crate::pads::Pads;
@@ -38,6 +38,8 @@ struct Program {
     /// When the title last changed.
     titled: Instant,
     cursor: (f32, f32),
+    /// The pointer is grabbed: the mouse flies (`Sim::mouse_flies`).
+    grabbed: bool,
 }
 
 /// A key's code as the page's `KeyboardEvent.code` has it, and its
@@ -126,6 +128,21 @@ impl Program {
     }
 }
 
+impl Program {
+    /// Escape, a menu or lost focus let go of the mouse: the window lets
+    /// go of the pointer.
+    fn let_go_unless_flying(&mut self) {
+        let flies = self.sim.as_ref().is_some_and(|sim| sim.mouse_flies());
+        if self.grabbed && !flies {
+            if let Some(window) = &self.window {
+                let _ = window.set_cursor_grab(CursorGrabMode::None);
+                window.set_cursor_visible(true);
+            }
+            self.grabbed = false;
+        }
+    }
+}
+
 impl ApplicationHandler for Program {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.window.is_none() {
@@ -140,9 +157,39 @@ impl ApplicationHandler for Program {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => sim.resize(size.width.max(1), size.height.max(1)),
-            WindowEvent::Focused(false) => sim.keys_lost(),
+            WindowEvent::Focused(false) => {
+                sim.keys_lost();
+                sim.mouse_lost();
+            }
             WindowEvent::CursorMoved { position, .. } => self.cursor = (position.x as f32, position.y as f32),
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => { sim.pointer(self.cursor.0, self.cursor.1); },
+            WindowEvent::MouseInput { state, button, .. } if self.grabbed => {
+                let button = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Middle => 1,
+                    MouseButton::Right => 2,
+                    _ => return,
+                };
+                sim.mouse_button(button, state == ElementState::Pressed);
+            }
+            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                // A click the menus do not take, on the picture: the
+                // mouse flies, as in the page.
+                if !sim.pointer(self.cursor.0, self.cursor.1) && sim.mouse_may_capture() {
+                    if let Some(window) = &self.window {
+                        let grabbed = window.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined));
+                        if grabbed.is_ok() {
+                            window.set_cursor_visible(false);
+                            sim.mouse_captured();
+                            self.grabbed = true;
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                // winit's up is the page's negative.
+                MouseScrollDelta::LineDelta(_, y) => sim.mouse_wheel(-y as f64, 1),
+                MouseScrollDelta::PixelDelta(p) => sim.mouse_wheel(-p.y, 0),
+            },
             WindowEvent::Touch(touch) if touch.phase == winit::event::TouchPhase::Started => { sim.pointer(touch.location.x as f32, touch.location.y as f32); },
             WindowEvent::KeyboardInput { event, .. } => {
                 let Some((code, key)) = codes(&event.physical_key, &event.logical_key) else { return };
@@ -167,6 +214,13 @@ impl ApplicationHandler for Program {
                 }
             }
             _ => {}
+        }
+        self.let_go_unless_flying();
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let (true, Some(sim), DeviceEvent::MouseMotion { delta: (dx, dy) }) = (self.grabbed, self.sim.as_mut(), event) {
+            sim.mouse_moved(dx, dy);
         }
     }
 
@@ -200,7 +254,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0) }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false }
 }
 
 /// Flies from the page's address's `query`.
