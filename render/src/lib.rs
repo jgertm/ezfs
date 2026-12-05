@@ -15,6 +15,7 @@
 pub mod ui;
 pub mod clouds;
 pub mod glare;
+pub mod inspect;
 pub mod bridges;
 mod gpu;
 pub mod landmark;
@@ -602,6 +603,9 @@ pub struct Stats {
     /// The pixels asked for with `Renderer::probe`, in the frame they
     /// arrive in: luminance, cd/m², as linear sRGB.
     pub probed: Option<Vec<Vec3>>,
+    /// Every target the renderer could copy out, summed up, asked for
+    /// with `Renderer::inspect`, in the frame they all arrive in.
+    pub inspected: Option<Vec<inspect::Summary>>,
     /// Whether the sky-view table was made this frame, or kept from the
     /// one before (`sky_view`).
     pub sky_view_made: bool,

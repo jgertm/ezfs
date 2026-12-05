@@ -300,6 +300,68 @@ pub struct Second {
     pub sim_rate: f64,
     /// What went wrong since the last record.
     pub messages: Vec<Message>,
+    /// Where the exposure stands at the second's end (README,
+    /// "Rendering": exposure).
+    #[serde(default)]
+    pub exposure: Option<Exposure>,
+    /// Targets of a frame summed up (`?telemetry&inspect`): the next few
+    /// of those read and not yet sent, a few to a record so that each
+    /// stays well within a beacon's 64 kB.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inspected: Vec<Inspected>,
+}
+
+/// Where the exposure stands (`render::metering`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Exposure {
+    /// EV at ISO 100, and the factor the scene's light is multiplied by
+    /// (`render::exposure`).
+    pub ev100: f64,
+    pub factor: f64,
+    /// Whether a reading has set it, and whether it has settled.
+    pub metered: bool,
+    pub settled: bool,
+    /// Whether it is held where it is (a fixed exposure, `exposure=`).
+    pub held: bool,
+    /// The meter's readings that arrived in the second, that came back
+    /// failed, and that were taken.
+    pub readings: u32,
+    pub failed: u32,
+    /// The last reading, if any: log2 of the picture's log-average
+    /// luminance, cd/m², of the illuminance at the camera, lx, of the
+    /// highlights, cd/m², and of the lights' veil, cd/m²; the exposure
+    /// that frame was drawn at, EV, and what the reading asks for.
+    pub reading: Option<[f64; 6]>,
+}
+
+/// A target of a frame, summed up on the CPU from a copy of it
+/// (`render::inspect`).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Inspected {
+    pub label: String,
+    pub format: String,
+    /// Width, height, layers read.
+    pub size: [u32; 3],
+    /// The frame read, and the exposure factor it was drawn with.
+    pub frame: u64,
+    pub exposure: f64,
+    pub channels: Vec<InspectedChannel>,
+    #[serde(default)]
+    pub failed: Option<String>,
+}
+
+/// A channel of a target: the least, most and mean finite values; how
+/// many texels are NaN, infinite and zero; and the finite mean of each
+/// of 8 by 8 cells, row by row from the top left.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct InspectedChannel {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub mean: Option<f64>,
+    pub nan: u64,
+    pub inf: u64,
+    pub zero: u64,
+    pub thumbnail: Vec<Option<f32>>,
 }
 
 /// A kind's fetches in a second: started, come and failed, the bytes
@@ -551,6 +613,8 @@ pub fn second(tally: &Tally, now: Now) -> Second {
         fetches: now.fetches,
         sim_rate: if tally.elapsed > 0.0 { round(tally.simulated / tally.elapsed, 3) } else { 0.0 },
         messages: messages(&now.said),
+        exposure: None,
+        inspected: Vec::new(),
     }
 }
 

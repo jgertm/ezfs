@@ -66,6 +66,8 @@
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.25 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always, at full detail. Without it a flight's scale, detail and rate are chosen as it flies to hold the display's rate or a whole fraction of it, 30 at the least (`render::scale`, README "Render scale"); a still picture is drawn at the full size | chosen |
 //! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying | 1 |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
+//! | `inspect` | present, with `telemetry`: every target of a frame the renderer can copy out is read back after the first frame drawn, again once the picture is complete and again when it settles, summed up on the CPU (each channel's least, most and mean, its NaNs, infinities and zeros, an 8 by 8 thumbnail) and sent a few to a record (`render::inspect`; README, "Telemetry") | absent |
+//! | `exposure` | the exposure fixed, EV at ISO 100, as `15` for a sunny day: the meter is not heeded | metered |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
@@ -176,6 +178,11 @@ pub struct Start {
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
     pub break_shader: Option<String>,
+    /// Every target of a frame read back and summed up, and sent with
+    /// telemetry (`render::inspect`).
+    pub inspect: bool,
+    /// The exposure fixed, EV at ISO 100, the meter not heeded.
+    pub exposure: Option<f32>,
     /// The date, UTC: year, month, day.
     pub date: Option<(i64, u32, u32)>,
     /// The time of day, UTC, s.
@@ -243,6 +250,8 @@ impl Default for Start {
             pad: false,
             telemetry: false,
             break_shader: None,
+            inspect: false,
+            exposure: None,
             date: None,
             time: None,
             wind: default_wind(),
@@ -599,6 +608,16 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .ok_or_else(|| format!("volume={value}: a level from 0 to 4, 1 as it is made"))?
             }
             "telemetry" => start.telemetry = true,
+            "inspect" if value.is_empty() => start.inspect = true,
+            "exposure" => {
+                start.exposure = Some(
+                    value
+                        .parse::<f32>()
+                        .ok()
+                        .filter(|v| (-10.0..=24.0).contains(v))
+                        .ok_or_else(|| format!("exposure={value}: EV at ISO 100, from -10 to 24, as 15 for a sunny day"))?,
+                )
+            }
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
             "break-shader" => start.break_shader = Some(value.into()),
             "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),

@@ -4148,6 +4148,19 @@ impl Readback {
     }
 }
 
+/// A target on its way back to be summed up (`Renderer::inspect`): its
+/// format, width, rows and bytes a row in the buffer.
+struct Inspecting {
+    /// None for a target not read, `summary.failed` saying why.
+    read: Option<Readback>,
+    summary: crate::inspect::Summary,
+    layout: (wgpu::TextureFormat, u32, u32, u32),
+}
+
+/// The most of a target's layers `Renderer::inspect` reads, bytes: more
+/// and only its first.
+const INSPECT_BYTES: u64 = 8 << 20;
+
 /// How many frames' pass times may be on their way back from the GPU at
 /// once. A frame drawn while that many are is not timed.
 const TIMED_AT_ONCE: usize = 4;
@@ -5352,6 +5365,12 @@ pub struct Renderer {
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
     probing: Option<(Readback, Vec<(u32, u32)>, f32, bool)>,
+    /// Whether every target is to be read after the next frame, and
+    /// those on their way back: see `inspect`.
+    inspect_asked: bool,
+    inspecting: Vec<Inspecting>,
+    /// The meter's readbacks that failed, all told.
+    meter_failures: u32,
     /// Whether the sky has clouds, for which the cloud targets are the
     /// picture's size and the cloud passes run: `set_clouded`.
     clouded: bool,
@@ -5983,6 +6002,9 @@ impl Renderer {
             scale: 1.0,
             probe_asked: None,
             probing: None,
+            inspect_asked: false,
+            inspecting: Vec::new(),
+            meter_failures: 0,
             pipelines,
             targets,
             tables,
@@ -6271,6 +6293,11 @@ impl Renderer {
     /// as they are first drawn with: the frames after are slow.
     /// Whether the meter is left out (`meter=off`): the exposure then
     /// stays where it is, settled.
+    /// The meter's readbacks that failed, all told.
+    pub fn meter_failures(&self) -> u32 {
+        self.meter_failures
+    }
+
     pub fn unmetered(&self) -> bool {
         self.tuning.no_meter
     }
@@ -6545,6 +6572,96 @@ impl Renderer {
     pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
         self.probe_asked = Some(pixels.to_vec());
         Ok(())
+    }
+
+    /// Asks for every target the renderer can copy out to be read after
+    /// the next frame and summed up (`render::inspect`): `Stats::inspected`
+    /// in the frame they have all arrived in. For seeing on a device
+    /// nobody here holds where the picture goes wrong.
+    pub fn inspect(&mut self) {
+        self.inspect_asked = true;
+    }
+
+    /// Copies each target that can be into a buffer of its own: every
+    /// one with `COPY_SRC`, of one sample and not depth, with its layers
+    /// one under another while they come to at most `INSPECT_BYTES`,
+    /// else its first.
+    fn copy_inspected(&self, encoder: &mut wgpu::CommandEncoder) -> Vec<(Option<wgpu::Buffer>, crate::inspect::Summary, (wgpu::TextureFormat, u32, u32, u32))> {
+        let mut copies = Vec::new();
+        for held in self.tables.held.iter().chain(&self.targets.held) {
+            let texture = &held.texture;
+            let format = texture.format();
+            let label = target_desc(held.target).map_or("?", |d| d.label).to_string();
+            let mut summary = crate::inspect::Summary {
+                label,
+                format: format!("{format:?}"),
+                size: [texture.width(), texture.height(), 0],
+                frame: 0,
+                exposure: 0.0,
+                channels: Vec::new(),
+                failed: None,
+            };
+            let texel = crate::inspect::texel_bytes(format);
+            let why = if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
+                Some("not copied out")
+            } else if texture.sample_count() != 1 {
+                Some("multisampled")
+            } else if texel.is_none() {
+                Some("a format not read")
+            } else {
+                None
+            };
+            if let Some(why) = why {
+                summary.failed = Some(why.to_string());
+                copies.push((None, summary, (format, 0, 0, 0)));
+                continue;
+            }
+            let (w, h) = (texture.width(), texture.height());
+            let row = (w * texel.unwrap_or(4)).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+            let layer_bytes = row as u64 * h as u64;
+            let all = texture.depth_or_array_layers();
+            let layers = if layer_bytes * all as u64 <= INSPECT_BYTES { all } else { 1 };
+            summary.size[2] = layers;
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("inspect"),
+                size: layer_bytes * layers as u64,
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &buffer,
+                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
+                },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
+            );
+            copies.push((Some(buffer), summary, (format, w, h * layers, row)));
+        }
+        copies
+    }
+
+    /// The targets read with `inspect`, once all have arrived, summed up.
+    fn inspected(&mut self) -> Option<Vec<crate::inspect::Summary>> {
+        if self.inspecting.is_empty() || self.inspecting.iter().any(|i| i.read.as_ref().is_some_and(|r| r.state.load(Ordering::Acquire) == WAITING)) {
+            return None;
+        }
+        let summaries = std::mem::take(&mut self.inspecting)
+            .into_iter()
+            .map(|i| {
+                let mut summary = i.summary;
+                if let Some(read) = &i.read {
+                    let (format, w, rows, row) = i.layout;
+                    match read.poll() {
+                        Read::Done(bytes) => summary.channels = crate::inspect::summarize(format, w, rows, row, &bytes),
+                        _ => summary.failed = Some("its readback failed".to_string()),
+                    }
+                    destroy(&read.buffer);
+                }
+                summary
+            })
+            .collect();
+        Some(summaries)
     }
 
     /// Copies the asked-for pixels of the scene into a new buffer, a
@@ -7624,6 +7741,7 @@ impl Renderer {
             gpu_frame_ms: None,
             metered: None,
             probed: None,
+            inspected: None,
             sky_view_made: false,
             glare_light: None,
             cpu_laps: Vec::new(),
@@ -7798,6 +7916,7 @@ impl Renderer {
         self.queue.write_buffer(&self.waves_buffer, 0, bytemuck::bytes_of(self.waves.1.as_ref()));
         stats.metered = self.metered();
         stats.probed = self.probed();
+        stats.inspected = self.inspected();
         // Where each part of the aircraft is. A view made for another model
         // leaves the nodes it does not cover where they were drawn.
         let nodes: Vec<[[f32; 4]; 4]> = (0..self.aircraft.node_count)
@@ -7975,6 +8094,8 @@ impl Renderer {
             );
             buffer
         });
+        // Every target, once the last are back.
+        let inspect = (self.inspect_asked && self.inspecting.is_empty()).then(|| self.copy_inspected(&mut encoder));
         // The pixels asked for, once the last are back.
         let probe = match (&self.probe_asked, &self.probing) {
             (Some(pixels), None) => Some((self.copy_probe(&mut encoder, pixels), pixels.clone())),
@@ -8001,6 +8122,15 @@ impl Renderer {
         }
         if let Some(buffer) = meter_buffer {
             self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
+        }
+        if let Some(copies) = inspect {
+            self.inspect_asked = false;
+            let exposure = uniform.exposure[0];
+            self.inspecting = copies.into_iter().map(|(buffer, mut summary, layout)| {
+                summary.frame = self.frame;
+                summary.exposure = exposure;
+                Inspecting { read: buffer.map(Readback::start), summary, layout }
+            }).collect();
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;
@@ -8232,7 +8362,10 @@ impl Renderer {
                 ev100: *ev100,
                 frame: *frame,
             }),
-            Read::Failed => None,
+            Read::Failed => {
+                self.meter_failures += 1;
+                None
+            }
         };
         if let Some((readback, ..)) = self.metering.take() {
             destroy(&readback.buffer);
