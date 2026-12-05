@@ -3124,7 +3124,9 @@ fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, Fr
     let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
     let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
     let counted = defines.contains(&"COUNT");
-    sized(shaders, draw, &prepared_name(draw, &defines), source, counted)
+    let (source, cost) = sized(shaders, draw, &prepared_name(draw, &defines), source, counted)?;
+    // What its entry points do not reach left out (`shake`).
+    Ok((crate::shader::shake(&source, &[draw.vertex_entry(), draw.fragment_entry()]), cost))
 }
 
 #[cfg(feature = "naga")]
@@ -3208,7 +3210,10 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
         let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
         let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
-        let (_, cost) = source(shaders, draw, &all)?;
+        let (shaken, cost) = source(shaders, draw, &all)?;
+        // What the page is given is checked as well: what `shake` keeps
+        // of every variant is a valid shader.
+        validate(draw.name(), &shaken)?;
         prepared.insert(&prepared_name(draw, &all), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
     }
     Ok(prepared)
@@ -9797,8 +9802,10 @@ mod tests {
         let shaders = shaders();
         for counting in [false, true] {
             for draw in DRAWS {
-                if let Err(e) = source(&shaders, draw, &defines(counting)) {
-                    panic!("counting {counting}: {e}");
+                match source(&shaders, draw, &defines(counting)) {
+                    // What `shake` keeps is valid too.
+                    Ok((shaken, _)) => validate(draw.name(), &shaken).map(|_| ()).unwrap_or_else(|e| panic!("counting {counting}, shaken: {e}")),
+                    Err(e) => panic!("counting {counting}: {e}"),
                 }
             }
         }
@@ -10294,6 +10301,41 @@ mod tests {
             }
         }
         assert_eq!(mean_counts(&picture, width, height), [1.0, 0.5 / 6.0, 1.0, 0.0]);
+    }
+
+    /// What a start makes of the shaders, day and night, in the default
+    /// scene: each pipeline's source after `#if`, how many sources are
+    /// distinct, and their bytes. Printed with `--nocapture`.
+    #[test]
+    fn what_a_start_compiles() {
+        let shaders = shaders();
+        for day in [true, false] {
+            let tuning = Tuning { day, ..Tuning::default() };
+            let mut distinct: HashMap<String, Vec<&str>> = HashMap::new();
+            let (mut total, mut total_whole) = (0, 0);
+            let mut made = 0;
+            for &draw in &DRAWS {
+                if !PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw)) {
+                    continue;
+                }
+                let defined = draw_defines(draw, false, PaintShown::Lit, tuning);
+                let parts: Vec<&str> = draw.sources().iter().map(|part| shaders.get(part).unwrap()).collect();
+                let all: Vec<&str> = defined.iter().chain(draw.own_defines()).copied().collect();
+                let whole = preprocess(&parts.join("\n"), &all).unwrap();
+                let (source, _) = source(&shaders, draw, &defined).unwrap();
+                let code = |s: &str| s.lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim().len() + 1).sum::<usize>();
+                println!("{:>28} {:>7} bytes, {:>7} shaken; {:>7} and {:>6} of code, lines and indents aside", draw.name(), whole.len(), source.len(), code(&whole), code(&source));
+                total_whole += whole.len();
+                total += source.len();
+                made += 1;
+                distinct.entry(source).or_default().push(draw.name());
+            }
+            let distinct_bytes: usize = distinct.keys().map(String::len).sum();
+            println!("day {day}: {made} pipelines of {}, {} distinct sources; {total_whole} bytes before shaking, {total} after, {distinct_bytes} distinct", DRAWS.len(), distinct.len());
+            for names in distinct.values().filter(|n| n.len() > 1) {
+                println!("  one source: {names:?}");
+            }
+        }
     }
 
     /// The projection puts the near plane at depth 1 and the horizon just

@@ -61,6 +61,156 @@ pub fn preprocess(source: &str, defined: &[&str]) -> Result<String, String> {
     }
 }
 
+/// `source` with only what `entries` reach: every declaration at the
+/// module's top level that no entry point calls, reads or names,
+/// directly or through another, is taken out, and so are the comments.
+/// Line breaks are kept, so that a compiler's error still points into
+/// the files as written.
+///
+/// A draw's shader is put together from whole files, `common.wgsl` and
+/// the atmosphere's and the clouds' among them, of which an entry point
+/// uses a little: a start gave the browser 6.5 MB of WGSL, 130 to 230 kB
+/// a pipeline, to parse and check (README, "Making the pipelines").
+/// What is kept is the same program: names at the top of a module are
+/// unique, so every name kept still means what it meant. A name is
+/// taken as used wherever it is written, a member's or a local's
+/// too: that keeps more than is needed, never less.
+pub fn shake(source: &str, entries: &[&str]) -> String {
+    let bytes = source.as_bytes();
+    // The comments, and every word and mark outside them.
+    let mut comments: Vec<std::ops::Range<usize>> = Vec::new();
+    let mut tokens: Vec<(usize, &str)> = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let c = bytes[at];
+        if source[at..].starts_with("//") {
+            let end = source[at..].find('\n').map_or(bytes.len(), |n| at + n);
+            comments.push(at..end);
+            at = end;
+        } else if source[at..].starts_with("/*") {
+            // Block comments nest.
+            let (start, mut depth) = (at, 0);
+            while at < bytes.len() {
+                if source[at..].starts_with("/*") {
+                    depth += 1;
+                    at += 2;
+                } else if source[at..].starts_with("*/") {
+                    depth -= 1;
+                    at += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    at += 1;
+                }
+            }
+            comments.push(start..at);
+        } else if c.is_ascii_alphabetic() || c == b'_' {
+            let end = at + source[at..].find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_')).unwrap_or(bytes.len() - at);
+            tokens.push((at, &source[at..end]));
+            at = end;
+        } else if c.is_ascii_digit() {
+            // A number, with its suffix or its exponent's letter: not a name.
+            at += source[at..].find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '.')).unwrap_or(bytes.len() - at);
+        } else if c.is_ascii_whitespace() {
+            at += 1;
+        } else {
+            tokens.push((at, &source[at..at + 1]));
+            at += 1;
+        }
+    }
+
+    // The declarations at the top level: where each is, its name if it
+    // has one, and the words in it.
+    struct Declaration<'a> {
+        span: std::ops::Range<usize>,
+        name: Option<&'a str>,
+        words: Vec<&'a str>,
+    }
+    let mut declarations: Vec<Declaration> = Vec::new();
+    let mut n = 0;
+    while n < tokens.len() {
+        let start = tokens[n].0;
+        let (mut depth, mut braced, mut kind, mut name) = (0i32, false, None, None);
+        let mut words = Vec::new();
+        let mut end = source.len();
+        let mut expect_name = false;
+        let mut template = 0;
+        while n < tokens.len() {
+            let (place, token) = tokens[n];
+            n += 1;
+            let word = token.as_bytes()[0].is_ascii_alphabetic() || token.as_bytes()[0] == b'_';
+            match token {
+                "(" | "[" | "{" => {
+                    depth += 1;
+                    braced |= token == "{";
+                }
+                ")" | "]" | "}" => depth -= 1,
+                "<" if expect_name => template += 1,
+                ">" if expect_name && template > 0 => template -= 1,
+                _ => {}
+            }
+            if word {
+                // The first word outside an attribute is what is declared.
+                let in_attribute = n >= 2 && tokens[n - 2].1 == "@";
+                if kind.is_none() && depth == 0 && !in_attribute {
+                    kind = Some(token);
+                    expect_name = matches!(token, "fn" | "struct" | "const" | "override" | "alias" | "var");
+                } else if expect_name && template == 0 {
+                    name = Some(token);
+                    expect_name = false;
+                } else {
+                    words.push(token);
+                }
+            }
+            let closes = token == "}" && depth == 0 && braced && matches!(kind, Some("fn" | "struct"));
+            if (token == ";" && depth == 0) || closes {
+                end = place + 1;
+                if closes && tokens.get(n).is_some_and(|t| t.1 == ";") {
+                    end = tokens[n].0 + 1;
+                    n += 1;
+                }
+                break;
+            }
+        }
+        declarations.push(Declaration { span: start..end, name, words });
+    }
+
+    // What the entry points reach. What declares nothing by a name (an
+    // `enable`, a `const_assert`) is kept, and what it names.
+    let by_name: std::collections::HashMap<&str, usize> = declarations.iter().enumerate().filter_map(|(i, d)| d.name.map(|name| (name, i))).collect();
+    let mut kept = vec![false; declarations.len()];
+    let mut todo: Vec<usize> = declarations.iter().enumerate().filter(|(_, d)| d.name.is_none_or(|name| entries.contains(&name))).map(|(i, _)| i).collect();
+    while let Some(i) = todo.pop() {
+        if std::mem::replace(&mut kept[i], true) {
+            continue;
+        }
+        todo.extend(declarations[i].words.iter().filter_map(|word| by_name.get(word)).filter(|&&j| !kept[j]));
+    }
+
+    // Everything but the line breaks of what is not kept, and of the
+    // comments.
+    let mut dropped: Vec<std::ops::Range<usize>> = declarations.iter().zip(&kept).filter(|(_, kept)| !**kept).map(|(d, _)| d.span.clone()).chain(comments).collect();
+    dropped.sort_by_key(|r| r.start);
+    let mut out = String::with_capacity(source.len() / 4);
+    let mut from = 0;
+    for range in dropped {
+        if range.start < from {
+            // A comment inside a declaration dropped already.
+            let end = range.end.max(from);
+            out.extend(source[from.min(end)..end].chars().filter(|&c| c == '\n'));
+            from = end;
+            continue;
+        }
+        out.push_str(&source[from..range.start]);
+        out.extend(source[range.clone()].chars().filter(|&c| c == '\n'));
+        from = range.end;
+    }
+    out.push_str(&source[from..]);
+    // What is left of a line once its comment is gone.
+    out.lines().map(str::trim_end).collect::<Vec<_>>().join("\n") + "\n"
+}
+
 /// How large a fragment shader is.
 ///
 /// Counted from the shader as naga reads it, not measured: a number that
@@ -369,7 +519,7 @@ impl Prepared {
 
 #[cfg(test)]
 mod tests {
-    use super::{FragmentCost, Prepared, PreparedShader, fragment_cost, instrument, preprocess};
+    use super::{FragmentCost, Prepared, PreparedShader, fragment_cost, instrument, preprocess, shake};
 
     #[test]
     fn what_is_prepared_is_read_back_as_written() {
@@ -450,6 +600,38 @@ mod tests {
             assert!(counted.contains(trip), "{trip} in {counted}");
         }
         assert_eq!(counted.matches("count_work +=").count(), 3);
+    }
+
+    #[test]
+    fn shaking_keeps_what_the_entry_points_reach() {
+        let source = "\
+// A comment.
+struct Unused { a: f32 }
+struct Light { colour: vec3f, }
+@group(0) @binding(0) var<uniform> light: Light;
+@group(0) @binding(1) var<storage, read> spare: array<f32>;
+const SCALE = 2.0; /* a /* nested */ comment */
+const OTHER: f32 = 1e-3;
+alias Colour = vec3f;
+fn helper(x: f32) -> f32 { return x * SCALE; }
+fn unused() -> f32 { return OTHER; }
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f { return vec4f(f32(i)); }
+@fragment fn fs() -> @location(0) vec4f {
+    let c: Colour = light.colour; // the light
+    return vec4f(c * helper(1.0), 1.0);
+}
+";
+        let shaken = shake(source, &["vs", "fs"]);
+        assert_eq!(shaken.lines().count(), source.lines().count());
+        for kept in ["struct Light", "var<uniform> light", "const SCALE = 2.0;", "alias Colour", "fn helper", "fn vs", "fn fs"] {
+            assert!(shaken.contains(kept), "{kept} in {shaken}");
+        }
+        for gone in ["Unused", "spare", "OTHER", "fn unused", "comment", "the light"] {
+            assert!(!shaken.contains(gone), "{gone} in {shaken}");
+        }
+        assert!(naga::front::wgsl::parse_str(&shaken).is_ok(), "{shaken}");
+        // An entry point alone keeps only what it reaches.
+        assert!(!shake(source, &["vs"]).contains("helper"));
     }
 
     const SOURCE: &str = "a\n#if X\nb\n  #if Y\nc\n  #endif\n#else\nd\n#endif\ne\n";
