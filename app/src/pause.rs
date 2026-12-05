@@ -1479,7 +1479,7 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     let (value, label) = if short { (12.0 * k, 7.0 * k) } else { (14.0 * k, 7.5 * k) };
     let room = pn.width - 2.0 * pn.margin;
     // As few rows as fit, as even as they can be.
-    let most = ((room / (60.0 * k)).floor() as usize).clamp(1, n.max(1));
+    let most = ((room / (if short { 54.0 } else { 60.0 } * k)).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
     let per_row = n.div_ceil(rows.max(1)).max(1);
     let cell = (room / per_row as f32).min(84.0 * k);
@@ -1487,9 +1487,8 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     let height = rows as f32 * row_height + 6.0 * k;
     let width = cell * per_row as f32 + 12.0 * k;
     let left = pn.left + (pn.width - width) / 2.0;
-    // In landscape at the foot of the column, above the notice; upright at
-    // the top, under the status bar, where the picture is sky.
-    let top = if pn.portrait { pn.y + 26.0 * k } else { pn.bottom - 18.0 * k - height };
+    // At the top of the panel, where the picture is sky, not the aircraft.
+    let top = pn.y + 6.0 * k;
     let cells = (0..n)
         .map(|i| {
             let (row, column) = (i / per_row, i % per_row);
@@ -1499,6 +1498,20 @@ fn touch_strip(app: &App, n: usize) -> Strip {
         })
         .collect();
     Strip { backing: [left, top, width, height], cells, value, label }
+}
+
+/// With the touch controls, the line of the notice and the frame rate:
+/// upright under the instruments, in landscape at the column's foot.
+fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
+    pn.touch.then(|| {
+        if pn.portrait && app.pause.is_none() {
+            let n = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).count();
+            let b = touch_strip(app, n).backing;
+            b[1] + b[3] + 8.0 * pn.k
+        } else {
+            pn.bottom - 12.0 * pn.k
+        }
+    })
 }
 
 /// The instruments the strip shows, in its order, with their labels.
@@ -1754,11 +1767,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             lx(24.0 * s),
             if !pn.touch {
                 h - 117.0 * s
-            } else if pn.portrait {
-                let b = touch_strip(app, visible.len()).backing;
-                b[1] + b[3] + 6.0 * pn.k
             } else {
-                touch_strip(app, visible.len()).backing[1] - 16.0 * pn.s
+                let b = touch_strip(app, visible.len()).backing;
+                b[1] + b[3] + 22.0 * pn.k
             },
             10.0 * pn.s.max(s),
             app.hud.text("brake"),
@@ -1780,8 +1791,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     if app.pause.is_none() {
         // With the touch controls, in the panel, clear of them.
         frame.text(
-            if pn.touch { pn.left + pn.width - 70.0 * pn.k } else { w - 90.0 * s },
-            if pn.touch { pn.y + 14.0 * pn.k } else { 22.0 * s },
+            if pn.touch { pn.left + pn.width - pn.margin - 60.0 * pn.k } else { w - 90.0 * s },
+            notice_y(app, &pn).unwrap_or(22.0 * s),
             11.0 * s,
             &format!("{} FPS", app.hud.text("fps")),
             INK,
@@ -1794,7 +1805,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         .filter_map(|c| c.attribution.as_deref())
         .collect::<Vec<_>>()
         .join(" / ");
-    frame.text(lx(20.0 * s), if pn.touch { pn.bottom - 12.0 * pn.k } else { h - 14.0 * s }, 8.0 * s, &notice, DIM);
+    frame.text(lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s), 8.0 * s, &notice, DIM);
 }
 
 #[cfg(target_arch = "wasm32")]

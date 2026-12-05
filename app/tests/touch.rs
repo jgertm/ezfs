@@ -735,6 +735,13 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             assert_eq!(inside, json!(true), "{name}: every control in the picture's safe area");
             placed_as_laid_out(chrome, name)?;
             clear(chrome, &format!("{name} flying"))?;
+            if i == 1 {
+                // The controls have followed the resize; a still page
+                // draws its picture again only once the scene is set again.
+                chrome.evaluate(&format!("ezfsScene({query:?})"))?;
+                chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+                settle(chrome)?;
+            }
             snapshot(chrome, name)?;
             let point = at(chrome, Side::Left, "pause")?;
             hands.tap(chrome, 3, point)?;
