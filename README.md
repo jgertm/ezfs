@@ -46,9 +46,10 @@ to draw on this machine's CPU instead:
 
 ## Controls
 
-Keyboard, or a gamepad. The help panel on the page lists both, and is
-written from the same table the simulator reads its bindings from,
-`BINDINGS` in `input/src/bindings.rs`; change a binding there. The panel
+Keyboard, a gamepad, or the mouse (Mouse and trackpad, below). The
+help panel on the page lists them, and is written from the same tables
+the simulator reads its bindings from, `BINDINGS` and `MOUSE` in
+`input/src/bindings.rs`; change a binding there. The panel
 is hidden until `?` is pressed, with a small "? for keys" in its place;
 `?` is matched as the character typed, so it is Shift and / on a US
 keyboard and wherever the layout puts it on another. Escape closes it.
@@ -273,6 +274,95 @@ and that no control lies over a menu's row, the Actions list or the
 instruments, on a phone and a tablet; its `pictures` case leaves
 pictures of a phone and 11-inch and 13-inch tablets, flying and in the
 Airport menu, in its outputs.
+
+### Mouse and trackpad
+
+On a desktop the mouse, or a trackpad, is a yoke for pitch and roll
+(`input/src/mouse.rs`, `app/src/mouse.rs`). Like touch it is one more
+gamepad: it makes a `Pad` in the standard layout each frame, which goes
+in with the real pads (`input::gamepad::poll`), and the pad last used
+flies.
+
+| | Mouse or trackpad |
+|---|---|
+| fly by mouse | click the picture |
+| pitch, roll | move: away from you is forward |
+| centre the stick | click |
+| pitch trim | wheel, two fingers: toward you is nose up |
+| look | Shift or the right button held, and move |
+| throttle | Shift or the right button held, and the wheel |
+| let go of the mouse | Esc; the next Esc pauses |
+
+- **Captured.** A click on the picture locks the pointer to it (the
+  Pointer Lock API), asking for movement without the system's
+  acceleration where the browser has that (Chrome and Edge on Windows
+  and macOS; Firefox and Safari ignore it, Chrome on Linux refuses it
+  and gets the lock without). A click on a menu is the menu's and
+  captures nothing.
+- **The stick is a position.** Movement from where the pointer was
+  captured is the stick's deflection: 400 CSS pixels to the stop, held
+  there beyond it so that coming back moves it at once, an 8-pixel round
+  dead zone, then the gamepad's response curve, gentler around the
+  centre. It stays where it is left, as a hand on a yoke would hold it,
+  and a click centres it. A rate (movement turning the stick) was not
+  chosen: it needs the hand to keep moving to hold a force, and gives
+  nothing to come back to. Nor was the pointer's place over the picture
+  while a button is held: on a trackpad that is a click held while
+  dragging, and the pointer leaves the window.
+- **A small ring** low in the middle of the picture shows where the
+  stick is, only while the mouse flies: faint at centre, brighter off it,
+  dashed while looking.
+- **Keys alongside.** A pitch or roll key that goes down takes its axis:
+  the mouse's stick centres along it, and the key builds from centre as
+  it does from a gamepad's stick let go of (Controls, "With the
+  keyboard"); the other axis stays with the mouse. Moved again, the mouse
+  has its axis back. The rudder stays on Q and E: a mouse has no third
+  axis a hand can hold, and the wheel, considered for it, has no centre
+  to come back to.
+- **The wheel trims.** A mouse's notch (100 pixels, or three lines) is
+  two and a half trim steps, 50 fpm in the 172S at cruise; a trackpad's
+  two fingers trim as they move. On a Mac, which scrolls with the
+  content, toward you is up the page; elsewhere it is down
+  (`natural_scrolling` in `app/src/lib.rs`, from the browser's user
+  agent: a Mac with natural scrolling turned off gets it backwards, and
+  `mouse=,,-40` turns it round). macOS keeps sending wheel events after
+  the fingers lift, each smaller than the last, for a second or more; two
+  in a row smaller than the one before, within a gesture, are taken for
+  that coasting and dropped until the fingers push again
+  (`input::mouse::Wheel`). With look held the wheel is the throttle, a
+  notch 5%, away from you more power.
+- **Look** with Shift or the right button held: the view turns where
+  the hand goes, a fifth of a degree a pixel. Let go, and movement flies
+  again.
+- **Letting go.** Escape, a menu opening, the page hidden or out of
+  focus, and the browser ending the lock all centre the stick at once
+  and hold nothing; the trims and the throttle stay. The first Escape
+  only lets go of the mouse: Chrome and Firefox take that key for
+  themselves while the pointer is locked and end the lock before the
+  page sees it, if it sees it at all; the page takes an Escape pressed
+  before the lock ended for that one (`input::mouse::escape`). The next
+  Escape pauses.
+- **What the page keeps from the browser**, only while the mouse flies:
+  the wheel's default (which is also the Mac trackpad's two-finger swipe
+  back and forward through the history, and its pinch to zoom) and the
+  right button's menu. Nothing while it does not.
+- **Never** on a touch or a pen (touch has its own controls) or on a page
+  drawn for a picture. The native program flies by the same functions:
+  a click on the picture grabs the pointer, its raw motion is the stick,
+  Escape lets go.
+- **Tuning**, `mouse=travel,deadzone,wheel` in the address: CSS pixels
+  from centre to the stop (400), still centre (8), and of wheel to one
+  trim step (40, negative to turn it round); any may be left empty, as
+  `mouse=600` or `mouse=,,-40`.
+
+`//app:mouse_test` flies the page by mouse in headless Chrome: capture,
+the stick, a click centring it, a key taking an axis, look, the wheel,
+Escape and a menu letting go, and a take-off and a 20-degree turn. Its
+movement under the lock is handed to the page as the `mousemove` a
+browser sends: the pinned headless Chrome reports its own warping of the
+locked pointer as movement. How the travel, the dead zone and the wheel
+feel on a real trackpad in Firefox on a Mac, Safari's lock and its
+swipes, and a real Escape in a windowed Chrome want trying by hand.
 
 ### Full screen
 
