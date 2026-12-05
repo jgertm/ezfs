@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "clip_frames_flag", "gallery", "scene", "switched")
+load(":defs.bzl", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -434,6 +434,8 @@ rust_binary(
 # The frames of a clip also written as pictures, and the sheet they are
 # put on: none unless asked for. `bazelisk run //gallery:clips --
 # --frames 6 <scene>` sets it.
+clip_timing_flag(name = "clip_timing", build_setting_default = "3,60")
+
 clip_frames_flag(
     name = "clip_frames",
     build_setting_default = [],
@@ -2263,6 +2265,27 @@ name = "golden-gate-marine",
             pitch = -8,
             time = "00:00",
             camera = "cockpit",
+        ),
+        scene(
+            name = "byron-wind-farm-day", title = "Vasco Road wind farm by day",
+            about = "Turning Mitsubishi and Siemens rotors on the ridges southwest of Byron.",
+            lat = 37.7977, lon = -121.6494, agl = 110, heading = 107, pitch = -7,
+            time = "20:00", wind = "290,18", camera = "cockpit",
+            # Measured at 1280 x 720, including all visible turbines.
+            cost_limits = {
+                "triangles": 390000, "draw_calls": 138, "memory_mib": 300,
+                "shadow_triangles": 54000, "shadow_draw_calls": 12,
+            },
+        ),
+        scene(
+            name = "byron-wind-farm-night", title = "Vasco Road wind farm by night",
+            about = "The red nacelle lights across the Vasco Road projects, seen from the north.",
+            lat = 37.825, lon = -121.659, agl = 350, heading = 161, pitch = -5,
+            time = "07:00", wind = "290,18", camera = "cockpit",
+            cost_limits = {
+                "triangles": 495000, "draw_calls": 185, "memory_mib": 325,
+                "shadow_triangles": 24500, "shadow_draw_calls": 7,
+            },
         ),
     ],
     # The most any scene may take. The numbers are today's largest with

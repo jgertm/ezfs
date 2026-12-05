@@ -155,6 +155,7 @@ fn flashes(fixture: &Fixture) -> [Option<Flash>; 3] {
         // own flash, once a turn (`mean` takes both).
         Fixture::Beacon => all(Flash { period: BEACON_TURN, duration: BEACON_FLASH }),
         Fixture::L810Flashing | Fixture::L864 => all(L864_FLASH),
+        Fixture::TurbineL864 { rate } => all(Flash::per_minute(rate.into(), L864_FLASH.duration)),
         Fixture::L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L865_FLASH)],
         Fixture::L864L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
         Fixture::L856 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L856_NIGHT_FLASH)],
@@ -208,7 +209,7 @@ impl Photometry for Fixture {
         match self {
             Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
-            Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
+            Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
             Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => [1e9, 1e9],
         }
@@ -261,7 +262,7 @@ impl Photometry for Fixture {
             Fixture::Papi { .. } => 0.2,
             Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => 0.3,
             Fixture::L810 | Fixture::L810Flashing => 0.08,
-            Fixture::L864 | Fixture::L865 | Fixture::L864L865 => 0.2,
+            Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 => 0.2,
             Fixture::L856 | Fixture::L856L864 => 0.4,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } => 0.25,
             Fixture::Channel { .. } => 0.1,
@@ -368,8 +369,12 @@ impl Photometry for Fixture {
                 let on = showing(L864_FLASH, utc, phase);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { (32.5 * l810_vertical(el)) as f32 } else { 0.0 })
             }
-            Fixture::L864 => {
-                let on = showing(L864_FLASH, utc, phase);
+            Fixture::L864 | Fixture::TurbineL864 { .. } => {
+                let flash = match *self {
+                    Fixture::TurbineL864 { rate } => Flash::per_minute(rate.into(), L864_FLASH.duration),
+                    _ => L864_FLASH,
+                };
+                let on = showing(flash, utc, phase);
                 let (drawn, _) = shown(2000.0 * medium_vertical(el), L864_FLASH.duration);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { drawn as f32 } else { 0.0 })
             }

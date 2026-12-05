@@ -229,3 +229,9 @@ bazel_dep(name = "rules_multitool", version = "1.11.1")
 multitool = use_extension("@rules_multitool//multitool:extension.bzl", "multitool")
 multitool.hub(lockfile = "//third_party/multitool:multitool.lock.json")
 use_repo(multitool, "multitool")
+
+bazel_dep(name = "uswtdb")
+local_path_override(
+    module_name = "uswtdb",
+    path = "third_party/uswtdb",
+)

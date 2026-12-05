@@ -1,0 +1,7 @@
+exports_files(["credits.toml"])
+
+alias(
+    name = "inventory",
+    actual = "@turbines//file",
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,9 @@
+[[source]]
+name = "United States Wind Turbine Database"
+provider = "U.S. Geological Survey, Lawrence Berkeley National Laboratory and American Clean Power Association"
+licence = "Public domain"
+licence_statement = 'The release metadata states under Use Constraints: "None. Users are advised to read the dataset’s metadata thoroughly to understand appropriate use and data limitations."'
+licence_source = "https://energy.usgs.gov/uswtdb/assets/data/uswtdb_V9_1_20260928.xml"
+licence_checked = "2026-12-04"
+url = "https://doi.org/10.5066/F7TX3DN0"
+use = "Altamont Pass wind turbine locations, project membership, hub heights and rotor diameters."

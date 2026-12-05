@@ -1,3 +1,4 @@
+load(":turbines.bzl", "turbines")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
 load(":vegetation.bzl", "vegetation", "regional_vegetation")
@@ -160,6 +161,9 @@ filegroup(
 )
 
 regional_vegetation(name = "regional_trees")
+turbines(name = "altamont")
+filegroup(name = "altamont_survey", srcs = [":altamont"], output_group = "survey", visibility = ["//surveyor:__pkg__"])
+filegroup(name = "altamont_positions", srcs = [":altamont"], output_group = "positions")
 
 SF_TREE_BANDS = ["sf_street_trees_%d" % i for i in range(15)]
 
@@ -180,7 +184,7 @@ habitat_clumps(name = "ground_vegetation")
 # What the page draws: `landmarks.json`, and the meshes it names.
 landmark_index(
     name = "landmarks",
-    landmarks = BILLBOARDS + [":regional_trees", ":ground_vegetation"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
+    landmarks = BILLBOARDS + [":altamont", ":regional_trees", ":ground_vegetation"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [
         ":colma_cemeteries",
         ":mountain_view_cemetery",
         ":dumbarton",
@@ -268,7 +272,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
+    positions = [":altamont_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
     bounds = [
         "36.5625",
         "-123.046875",
@@ -1524,4 +1528,14 @@ py_test(
     srcs = ["regional_trees_test.py"],
     data = [":regional_trees"],
     size = "small",
+)
+
+rust_test(
+    name = "altamont_lights_test",
+    size = "small",
+    srcs = ["altamont_lights_test.rs"],
+    data = [":altamont", ":obstacles"],
+    env = {"OBSTACLES": "$(rootpath :obstacles)"},
+    edition = "2024",
+    deps = ["//geodesy", "//landmark/format", "//lights", "@crates//:glam", "@crates//:serde_json"],
 )

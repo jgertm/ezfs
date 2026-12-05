@@ -2141,6 +2141,7 @@ struct FrameUniform {
     tuning: [u32; 4],
     rotor_plane: [f32; 4],
     disc_rect: [f32; 4],
+    turbine: [[f32; 4]; 2],
 }
 
 /// Mirrors `Rotors` in common.wgsl.
@@ -2415,6 +2416,26 @@ fn pacific_hour(utc: f64) -> f32 {
     (utc / 3600.0 - offset).rem_euclid(24.0) as f32
 }
 
+// Model order follows landmark/turbines. See README, “Altamont Pass” for the
+// manufacturers' speed ranges. The control curve interpolates from cut-in
+// to rated wind. Compute phase in f64 before sending a single turn to WGSL.
+fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; 2] {
+    let speed = wind.length();
+    let bearing = -wind.try_normalize().unwrap_or(glam::DVec2::X);
+    let angle = |start: f64, rated: f64, stop: f64, low: f64, high: f64| {
+        let rpm = if (start..stop).contains(&speed) {
+            low + (high - low) * ((speed - start) / (rated - start)).clamp(0., 1.)
+        } else { 0. };
+        -((utc * rpm / 60.).rem_euclid(1.) * std::f64::consts::TAU) as f32
+    };
+    [
+        [angle(3.5, 12.5, 25., 6., 16.), angle(3., 12.5, 25., 19.8, 19.8),
+         angle(4., 15., 25., 28.5, 28.5), angle(3., 12., 25., 7.9, 15.6)],
+        [angle(3., 12., 25., 7.4, 15.7), angle(3.5, 12., 25., 9.65, 16.1),
+         bearing.y as f32, bearing.x as f32],
+    ]
+}
+
 fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
     let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
@@ -2501,6 +2522,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         tuning: [0; 4],
         rotor_plane: [0.0, 0.0, 0.0, f32::MAX],
         disc_rect: [0.0; 4],
+        turbine: [[0.; 4]; 2],
     }
 }
 
@@ -4694,6 +4716,7 @@ const INSTANCE_PREFIX: usize = shadow::CASCADES - 1;
 const INSTANCE_BYTES: u64 = size_of::<crate::landmark::Placement>() as u64;
 
 struct Landmark {
+    turbine: bool,
     placed: Option<Placed>,
     origin: glam::DVec3,
     /// Where it is relative to the camera, rewritten every frame it is
@@ -6886,6 +6909,7 @@ impl Renderer {
 
     /// Puts a landmark's mesh on the GPU under `key`.
     pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+        let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
         let buffer = |label, contents: &[u8], usage| {
             self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
@@ -6928,10 +6952,20 @@ impl Renderer {
                 count: mesh.placements.len() as u32,
                 prototype: digest,
             };
+            // A rotating blade can occupy any point on its disc, and the
+            // nacelle yaws. Enclose all orientations about the prototype hub.
+            let mut prototype = prototype;
+            if turbine {
+                for group in &mut prototype {
+                    group.radius += group.centre.length();
+                    group.centre = Vec3::ZERO;
+                }
+            }
             let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
         };
         let landmark = Landmark {
+            turbine,
             placed,
             origin: mesh.origin,
             bind_group: self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -7656,8 +7690,7 @@ impl Renderer {
             light.is_some()
         };
         uniform.glare_weights[0][0] = if glare_drawn { 1.0 } else { 0.0 };
-        self.queue
-            .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
+
         // The sky's clouds: their targets the picture's size or a texel,
         // their passes run or not.
         let clouded = view.clouds.is_some();
@@ -7764,9 +7797,11 @@ impl Renderer {
         };
         self.queue.write_buffer(&self.cascades_buffer, 0, bytemuck::bytes_of(&cascades_uniform));
         self.cascades = Some(cascades);
+        let mut turn_turbines = false;
         let mut placed = std::collections::HashSet::new();
         for key in view.landmarks.iter().chain(&view.casters) {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
+            turn_turbines |= landmark.turbine;
             let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), landmark.origin);
             let offset = (landmark.origin - view.camera_pos).as_vec3();
             self.queue.write_buffer(&self.landmark_arena.tiles, self.landmark_arena.held[key].tile as u64 * 16, bytemuck::bytes_of(&offset.extend(0.).to_array()));
@@ -7774,6 +7809,9 @@ impl Renderer {
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
         }
 
+        if turn_turbines { uniform.turbine = turbine_angles(view.wind, view.utc); }
+        self.queue
+            .write_buffer(&self.frame_buffer, 0, bytemuck::bytes_of(&uniform));
         laps.lap("render: uniforms");
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
@@ -8572,6 +8610,14 @@ impl Renderer {
                             )
                     };
                     if let Some(instances) = &landmark.placed {
+                        // The whole project shares one prototype. Only resolved
+                        // silhouettes cast; issue at most one draw per cascade.
+                        if landmark.turbine {
+                            if !faint && landmark.caster_groups.iter().any(visible) {
+                                placed.push((*key, 0..instances.count));
+                            }
+                            continue;
+                        }
                         for (i, group) in landmark.caster_groups.iter().enumerate() {
                             if !visible(group) { continue; }
                             let start = (i * PLACED_RUN) as u32;

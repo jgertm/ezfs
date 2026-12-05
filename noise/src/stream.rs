@@ -91,6 +91,8 @@ streams! {
     CONTAINER_STORAGE = 13, version 1;
     /// House family preferences and pitches, chosen during surveying.
     HOUSE_FORM = 14, version 1;
+    /// Installed azimuthal phase of a wind turbine rotor.
+    TURBINE_PHASE = 15, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

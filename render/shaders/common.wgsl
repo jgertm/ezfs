@@ -119,6 +119,8 @@ struct Frame {
     // The rectangle of the picture the rotors' discs fall in, pixels:
     // min x, min y, max x, max y (`render::gpu::disc_rect`).
     disc_rect: vec4f,
+    // Six type-specific rotor angles, followed by the upwind unit vector in ENU.
+    turbine: array<vec4f, 2>,
 }
 
 // The aircraft's rotors, its propellers: `Rotor`, `rotor_cover`. A

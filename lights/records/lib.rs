@@ -66,6 +66,8 @@ pub enum Fixture {
     L810,
     L810Flashing,
     L864,
+    /// Nacelle-mounted L-864 on a project clock, in flashes per minute.
+    TurbineL864 { rate: u8 },
     L865,
     L864L865,
     L856,

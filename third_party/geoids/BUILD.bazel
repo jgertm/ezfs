@@ -17,3 +17,21 @@ alias(
     actual = "@nadcon5_2007_2011//file",
     visibility = ["//visibility:public"],
 )
+
+alias(
+    name = "nadcon5_1986_harn",
+    actual = "@nadcon5_1986_harn//file",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "nadcon5_harn_fbn",
+    actual = "@nadcon5_harn_fbn//file",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "nadcon5_fbn_2007",
+    actual = "@nadcon5_fbn_2007//file",
+    visibility = ["//visibility:public"],
+)

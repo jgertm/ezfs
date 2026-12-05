@@ -109,10 +109,27 @@ fn placed_rotate(q: vec4f, v: vec3f) -> vec3f {
 fn placed_vertex(raw: VsIn, p: Placement) -> VsIn {
     if p.scale.x == 0.0 { return raw; }
     var v = raw;
-    v.position = p.translation + placed_rotate(p.rotation, p.scale * raw.position);
-    v.reach_right = placed_rotate(p.rotation, p.scale * raw.reach_right);
-    v.reach_up = placed_rotate(p.rotation, p.scale * raw.reach_up);
-    v.normal_light = vec4f(normalize(placed_rotate(p.rotation, raw.normal_light.xyz / p.scale)), raw.normal_light.w);
+    var rotation = p.rotation;
+    let material = raw.material & 255u;
+    if material == 78u || material == 79u {
+        let wind = frame.turbine[1].zw;
+        let yaw = 0.5 * atan2(wind.y, wind.x);
+        let q = vec4f(0.0, 0.0, sin(yaw), cos(yaw));
+        var turn = q;
+        if material == 79u {
+            let family = u32(raw.texture.x);
+            let phase = noise_hash3(NOISE_TURBINE_PHASE, bitcast<vec3u>(p.translation));
+            let a = 0.5 * (frame.turbine[family / 4u][family % 4u]
+                + 6.2831853 * f32(phase >> 8u) / 16777216.0);
+            turn = vec4f(q.w*sin(a), q.z*sin(a), q.z*cos(a), q.w*cos(a));
+        }
+        rotation = vec4f(rotation.w * turn.xyz + turn.w * rotation.xyz + cross(rotation.xyz, turn.xyz),
+                         rotation.w * turn.w - dot(rotation.xyz, turn.xyz));
+    }
+    v.position = p.translation + placed_rotate(rotation, p.scale * raw.position);
+    v.reach_right = placed_rotate(rotation, p.scale * raw.reach_right);
+    v.reach_up = placed_rotate(rotation, p.scale * raw.reach_up);
+    v.normal_light = vec4f(normalize(placed_rotate(rotation, raw.normal_light.xyz / p.scale)), raw.normal_light.w);
     v.place.z *= length(p.scale * part_axis(raw));
     return v;
 }

@@ -375,6 +375,9 @@ Three places near the default start that need no imagery:
   final-approach scene.
 - **Dumbarton Bridge**: a bridge generator and a terrain correction.
 
+The Vasco Road wind farm now exercises instanced, moving landmarks and
+project-wide obstruction lighting on the regional terrain (README, Landmarks).
+
 ## Beyond the picture
 
 Asked for, and outside rendering. Not yet ordered against the milestones.

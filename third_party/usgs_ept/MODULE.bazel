@@ -39,6 +39,16 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
         url = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/{}/ept-data/{}.laz".format(survey, node),
     )
     for survey, node, integrity in [
+        ("CA_AlamedaCo_1_2021", "0-0-0-0", "sha256-jcg1HkySa0ithMH+fjnKeay+bifO6B4FwIHCxbuMuZs="),  # 123637 bytes, 10664 points
+        ("CA_AlamedaCo_1_2021", "1-1-1-1", "sha256-Im6Qv2HWg6njRzex/hcLJ8gxMR7jnkjqRelkbWGfdlg="),  # 74381 bytes, 5271 points
+        ("CA_AlamedaCo_1_2021", "2-3-2-2", "sha256-ZXHMsZti513DQYD58OJNKIU3WwkTqSkbZYrhqnq/dxY="),  # 181086 bytes, 13594 points
+        ("CA_AlamedaCo_1_2021", "3-6-4-4", "sha256-yzbtfqhku4noEChJ0auTviNDqz49L02tss2BfT9qRA0="),  # 250003 bytes, 19432 points
+        ("CA_AlamedaCo_1_2021", "4-12-9-8", "sha256-hyyh+m7a/CXAlvH13JzxtNQcUEu0DWBDlZo5aqaEynY="),  # 308196 bytes, 25041 points
+        ("CA_AlamedaCo_1_2021", "5-24-18-16", "sha256-HKUM3YA3D2ZEN9nMTEdqmGzQOvt0Sfjpxe7EKhrwx7s="),  # 241084 bytes, 20884 points
+        ("CA_AlamedaCo_1_2021", "6-48-37-32", "sha256-osWyG4+GxRjBw82vK6BO+Kle3PHUB9HC9xymhPIAGz8="),  # 231754 bytes, 21578 points
+        ("CA_AlamedaCo_1_2021", "7-97-75-65", "sha256-EeEkU0nBe0z1rZs15Y1hHGdsVQs83VWfHv2micxgBbk="),  # 226237 bytes, 24756 points
+        ("CA_AlamedaCo_1_2021", "8-195-150-130", "sha256-fL18CwGESI+ODxCdRvmfWUaLqeOYVAVsbDq7q/XYadM="),  # 185950 bytes, 22655 points
+        ("CA_AlamedaCo_1_2021", "9-390-301-261", "sha256-7NJfUD9ExU0msUcHzIA3CuKXStLWa2UyHBpSV22PyCM="),  # 142390 bytes, 20808 points
         ("CA_AlamedaCo_2_2021", "0-0-0-0", "sha256-3gnKFzhulzJNDt4dDSu7QIXrojaxwPxrXYCARyVuIwk="),  # 90100 bytes, 7065 points
         ("CA_AlamedaCo_2_2021", "1-0-1-1", "sha256-FuiSERo7MoQ2kxrU/UDly9s0BeAo4DRfI1YylvhxcfQ="),  # 98460 bytes, 7211 points
         ("CA_AlamedaCo_2_2021", "2-0-3-2", "sha256-2aGpCPx5ySO2hCA0aoRo/mdSSDs4Ka9sTwWYOmLuB4Y="),  # 110542 bytes, 8386 points
