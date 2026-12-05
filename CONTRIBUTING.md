@@ -1,23 +1,20 @@
 # Contributing
 
-ezfs is free software under the GNU Affero General Public License,
-version 3 or any later version (`LICENSE`).
+ezfs is free software under either of the Apache License, Version 2.0
+(`LICENSE-APACHE`) or the MIT license (`LICENSE-MIT`), at your option.
 
 ## The licence of what you contribute
 
-Contributions come in under the Apache License, Version 2.0
-(https://www.apache.org/licenses/LICENSE-2.0), which is compatible with
-the AGPL and lets the project's owner, Tim Jäger, also offer the
-project under other terms, commercial ones included. By contributing
-you agree to that for your contribution.
+Unless you say otherwise, what you submit for inclusion is licensed as
+the project is, under both licences, with no further terms.
 
-Say so in each commit with a sign-off line, which `git commit -s` adds:
+Say that it is yours to give with a sign-off line in each commit, which
+`git commit -s` adds:
 
     Signed-off-by: Your Name <you@example.com>
 
 It certifies the Developer Certificate of Origin, version 1.1
-(https://developercertificate.org): that the contribution is yours to
-give, or that you have the right to pass it on under these terms.
+(https://developercertificate.org).
 
 ## Data and other people's work
 
@@ -26,7 +23,7 @@ pictures made for it. The data the build downloads keeps its own
 licence, each named in its `credits.toml` under `third_party/` and
 shown in the page's Credits; some, OpenStreetMap's among them, carry
 terms of their own for what is derived from them. Do not add data or
-code whose licence does not allow distribution under the AGPL; a new
+code whose licence does not allow distribution under these licences; a new
 source comes with its `credits.toml`.
 
 ## How the project works
