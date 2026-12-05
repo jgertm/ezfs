@@ -79,14 +79,28 @@ pub fn clear_marks(window: &Window) {
     }
 }
 
-/// Device pixels to a CSS pixel.
-pub fn pixel_ratio(window: &Window) -> f64 {
-    window.device_pixel_ratio()
+thread_local! {
+    /// The most canvas pixels to a CSS pixel (`cap_ratio`).
+    static RATIO_CAP: std::cell::Cell<f64> = const { std::cell::Cell::new(f64::INFINITY) };
 }
 
-/// The canvas's size in device pixels.
+/// Holds the canvas to at most `cap` of its pixels to a CSS pixel,
+/// whatever the screen's: a device with a memory budget keeps a canvas
+/// of two to one where its screen has three, and the browser scales it
+/// up (`render::memory`). The picture is drawn at no more than two to
+/// one anyway (`render::scale`).
+pub fn cap_ratio(cap: f64) {
+    RATIO_CAP.with(|c| c.set(cap));
+}
+
+/// Canvas pixels to a CSS pixel: the device's, or less (`cap_ratio`).
+pub fn pixel_ratio(window: &Window) -> f64 {
+    window.device_pixel_ratio().min(RATIO_CAP.with(|c| c.get()))
+}
+
+/// The canvas's size in its pixels (`pixel_ratio`).
 pub fn pixel_size(window: &Window, canvas: &Canvas) -> (u32, u32) {
-    let ratio = window.device_pixel_ratio();
+    let ratio = pixel_ratio(window);
     (
         ((canvas.client_width() as f64 * ratio) as u32).max(1),
         ((canvas.client_height() as f64 * ratio) as u32).max(1),

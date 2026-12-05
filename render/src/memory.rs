@@ -154,18 +154,19 @@ impl Class {
     /// The bytes it may hold at the start, of what `account` counts;
     /// None for no budget.
     ///
-    /// A phone: 256 MiB. The iPhone's device was lost at the first frame
-    /// with about 620 MB made (the picture's targets at the canvas's
-    /// size and again at the fidelity's scale, both held, and 115 MB
-    /// besides: README, "Memory"); no device has been seen to lose it
-    /// below that, and the next phone session says how near the line it
-    /// is. A tablet: twice that. Where the browser says the device has
-    /// less than 4 GB (`deviceMemory`), half.
+    /// All of what the page holds on the GPU, the ground's tiles,
+    /// landmarks and buildings among it. A phone: 320 MiB. An iPhone
+    /// (2026-12-05) lost its device with 440 to 480 MB counted, 350 of it
+    /// the ground's tiles, and once held 500 for five minutes: what
+    /// Safari's GPU process may hold is shared with its other tabs and
+    /// published nowhere (README, "Memory"). A tablet: twice that. Where
+    /// the browser says the device has less than 4 GB (`deviceMemory`),
+    /// half.
     pub fn budget(self, device: &Device) -> Option<u64> {
         let mib = |n: u64| n * 1024 * 1024;
         let base = match self {
-            Class::Phone => mib(256),
-            Class::Tablet => mib(512),
+            Class::Phone => mib(320),
+            Class::Tablet => mib(640),
             Class::Desktop => return None,
         };
         Some(if device.memory_gb.is_some_and(|gb| gb < 4.0) { base / 2 } else { base })
@@ -225,17 +226,35 @@ pub fn plan(budget: Option<u64>, least: f32, most: f32, tuning: Tuning, account:
     Plan { most: least.min(most), samples: SceneSamples::One, bytes: account(least.min(most), one) }
 }
 
-/// A failure within this long of a recovery's start is the page's end,
-/// ms of the wall clock: a device that cannot hold half is not helped by
-/// a quarter, and a loop of reloads helps nobody.
-pub const AGAIN: f64 = 60_000.0;
+/// How long a recovery's budget is kept for the tab's next starts, ms
+/// of the wall clock: a reload by hand within it starts within it too,
+/// and is not started again on its own.
+pub const KEPT: f64 = 10.0 * 60_000.0;
 
-/// Whether a failure of `kind`, on a page that `keeps` its flight and
-/// last began a recovery at `recovered` (ms since the epoch), at `now`,
-/// starts the page again (app/src/recover.rs).
-pub fn again(kind: crate::FailureKind, keeps: bool, recovered: Option<f64>, now: f64) -> bool {
-    kind.recoverable() && keeps && recovered.is_none_or(|at| now - at > AGAIN)
+/// Whether a failure of `kind`, on a page that `keeps` its flight, after
+/// `tries` starts again on their own in this tab within `KEPT`, starts
+/// the page again (app/src/recover.rs): once. A device that cannot hold
+/// half is not helped by a quarter, and a loop of reloads, each a black
+/// page for seconds, helps nobody.
+pub fn again(kind: crate::FailureKind, keeps: bool, tries: u32) -> bool {
+    kind.recoverable() && keeps && tries == 0
 }
+
+/// The terrain tiles a page may hold within `budget`, all of it counted:
+/// what `account` counts at the start (`fixed`), what the landmarks,
+/// bridges and buildings hold (`others`), and the tiles at `tile` bytes
+/// each, with a fifth spare for what comes while old tiles are let go.
+/// At least `LEAST_TILES`, which a view of the ground needs; at most
+/// `most`.
+pub fn tile_cap(budget: Option<u64>, fixed: u64, others: u64, tile: u64, most: usize) -> usize {
+    let Some(budget) = budget else { return most };
+    let left = budget.saturating_sub(fixed + others) as f64 * 0.8;
+    ((left / tile.max(1) as f64) as usize).clamp(LEAST_TILES, most)
+}
+
+/// The fewest tiles a view of the ground is drawn from, whatever the
+/// budget: a frame draws up to 96, and from a runway some 40.
+pub const LEAST_TILES: usize = 32;
 
 /// The budget after a failure while holding `held` bytes under
 /// `budget`: half of the less.
@@ -250,13 +269,22 @@ mod tests {
 
     #[test]
     fn a_lost_device_starts_again_once() {
-        assert!(again(FailureKind::Lost, true, None, 1e12));
-        assert!(!again(FailureKind::Lost, true, Some(1e12 - 1000.0), 1e12));
-        assert!(again(FailureKind::Lost, true, Some(1e12 - 2.0 * AGAIN), 1e12));
-        assert!(again(FailureKind::OutOfMemory, true, None, 1e12));
+        assert!(again(FailureKind::Lost, true, 0));
+        assert!(!again(FailureKind::Lost, true, 1));
+        assert!(again(FailureKind::OutOfMemory, true, 0));
         // A page that keeps no flight, and an error of the page's own, end.
-        assert!(!again(FailureKind::Lost, false, None, 1e12));
-        assert!(!again(FailureKind::Error, true, None, 1e12));
+        assert!(!again(FailureKind::Lost, false, 0));
+        assert!(!again(FailureKind::Error, true, 0));
+    }
+
+    #[test]
+    fn the_tiles_held_are_what_the_budget_leaves() {
+        let mib = |n: u64| n << 20;
+        assert_eq!(tile_cap(None, mib(100), 0, mib(2), 160), 160);
+        // 320 MiB, 120 of it fixed, 40 the landmarks': 128 MiB for tiles of 2.
+        assert_eq!(tile_cap(Some(mib(320)), mib(120), mib(40), mib(2), 160), 64);
+        assert_eq!(tile_cap(Some(mib(100)), mib(120), 0, mib(2), 160), LEAST_TILES);
+        assert_eq!(tile_cap(Some(mib(4000)), 0, 0, mib(2), 160), 160);
     }
 
     #[test]
@@ -286,9 +314,9 @@ mod tests {
     #[test]
     fn a_desktop_has_no_budget_and_a_small_phone_half() {
         assert_eq!(Class::Desktop.budget(&Device::default()), None);
-        assert_eq!(Class::Phone.budget(&phone()), Some(256 << 20));
-        assert_eq!(Class::Phone.budget(&Device { memory_gb: Some(2.0), ..phone() }), Some(128 << 20));
-        assert_eq!(Class::Tablet.budget(&phone()), Some(512 << 20));
+        assert_eq!(Class::Phone.budget(&phone()), Some(320 << 20));
+        assert_eq!(Class::Phone.budget(&Device { memory_gb: Some(2.0), ..phone() }), Some(160 << 20));
+        assert_eq!(Class::Tablet.budget(&phone()), Some(640 << 20));
     }
 
     #[test]

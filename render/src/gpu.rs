@@ -5654,6 +5654,15 @@ pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unor
 /// `adapter`, `device`, `pipeline <name>` for each draw.
 pub type Said<'a> = &'a dyn Fn(&str, bool, &str);
 
+/// The bytes a terrain tile holds on the GPU: its vertices, and its
+/// surface's texels at every level. About 1.7 MB: the ground's tiles were
+/// 350 of the 450 MB an iPhone held when its device was lost (README,
+/// "Memory").
+pub fn tile_bytes() -> u64 {
+    let surface: u64 = std::iter::successors(Some(terrain::GRID as u64), |&side| (side > 1).then_some(side / 2)).map(|side| side * side * 4).sum();
+    (terrain::VERTICES * size_of::<TerrainVertex>()) as u64 + surface
+}
+
 /// The picture's size at `scale` of the canvas's.
 pub fn scaled((width, height): (u32, u32), scale: f32) -> (u32, u32) {
     let of = |side: u32| ((side as f32 * scale).round() as u32).clamp(1, side.max(1));
@@ -8042,8 +8051,7 @@ impl Renderer {
         let clock = self.clock.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
         // A tile's vertices, and its surface's texels at every level.
-        let surface_bytes: u64 = std::iter::successors(Some(terrain::GRID as u64), |&side| (side > 1).then_some(side / 2)).map(|side| side * side * 4).sum();
-        let tile_vertex_bytes = (terrain::VERTICES * size_of::<TerrainVertex>()) as u64 + surface_bytes;
+        let tile_vertex_bytes = tile_bytes();
         let mut stats = Stats {
             passes: Vec::new(),
             draws: Vec::new(),

@@ -34,7 +34,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, webgpu};
+pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
 

@@ -206,6 +206,12 @@ struct App {
     stopped: bool,
     /// The target bytes last shown (`data-targets`).
     targets_shown: u64,
+    /// What the last frame held, all its counts (`Stats::memory_bytes`).
+    counted_bytes: u64,
+    /// The terrain tiles the device's memory leaves room for, and when
+    /// that was last judged (`render::memory::tile_cap`).
+    keep_tiles: usize,
+    tiles_judged: f64,
     recovery: Option<recover::Recovery>,
     budget: Option<u64>,
     most: f32,
@@ -578,6 +584,11 @@ fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) ->
     start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { most })
 }
 
+/// The most canvas pixels to a CSS pixel on a device with a memory
+/// budget: a phone's three make a canvas of 28 MiB in the browser's
+/// textures (1170 by 2097, three of it), two 12.5.
+const CANVAS_RATIO: f64 = 2.0;
+
 /// Whether a flight started with `start` chooses its own fidelity.
 fn chooses_fidelity(start: &start::Start) -> bool {
     start.scale.is_none() && !start.still && !start.driven && start.survey.is_none()
@@ -799,7 +810,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // be `REACH` from.
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
     laps.lap("flight");
-    let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed);
+    let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
     let needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
@@ -1442,6 +1453,17 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.hud.set("triangles", &format!("{:.0}", stats.triangles() as f64 / 1000.0));
             app.hud.set("draws", &stats.draw_calls().to_string());
             app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
+            app.counted_bytes = stats.memory_bytes();
+            // The tiles the device's memory leaves room for, judged once a
+            // second from what the frame holds: what the start made, and
+            // the landmarks', bridges' and buildings' buffers.
+            if app.budget.is_some() && now - app.tiles_judged >= 1000.0 {
+                app.tiles_judged = now;
+                let fixed = render::memory::sum(&render::account(app.renderer.size(), app.renderer.scale(), app.renderer.tuning(), true), None);
+                let tiles = stats.tiles_held as u64 * render::tile_bytes();
+                let others = (stats.vertex_bytes + stats.index_bytes + stats.table_bytes).saturating_sub(tiles);
+                app.keep_tiles = render::memory::tile_cap(app.budget, fixed, others, render::tile_bytes(), KEEP_TILES);
+            }
             // The targets made, and as accounted (`render::account`):
             // for `//app:memory_test` to hold the one to the other.
             if stats.target_bytes != app.targets_shown {
@@ -1653,17 +1675,29 @@ fn measure(app: &mut App, stats: &render::Stats, counting: bool) {
 /// many tiles are kept regardless.
 const KEEP_FRAMES: u64 = 600;
 const KEEP_TILES: usize = 160;
+/// The frames the GPU may still be drawing when the page lets go of
+/// something: what was used in them is not let go of.
+const IN_FLIGHT: u64 = 3;
 
-/// Drops tiles, and their meshes, that have been of no use for a while.
+/// Drops tiles, and their meshes, that have been of no use for a while;
+/// and where more are held than the device's memory allows
+/// (`App::keep_tiles`), those not used this frame, the longest unused
+/// first, until they are within it.
 fn forget_unused(app: &mut App) {
     let mut cache = app.terrain.borrow_mut();
-    let loaded: Vec<TileId> = cache.tiles.loaded().collect();
-    if loaded.len() <= KEEP_TILES {
+    let mut loaded: Vec<TileId> = cache.tiles.loaded().collect();
+    let keep = app.keep_tiles.min(KEEP_TILES);
+    if loaded.len() <= keep {
         return;
     }
-    for id in loaded {
-        let idle = app.frame - app.last_used.get(&id).copied().unwrap_or(app.frame);
-        if idle > KEEP_FRAMES {
+    let mut loaded: Vec<(TileId, u64)> = loaded.drain(..).map(|id| (id, app.frame - app.last_used.get(&id).copied().unwrap_or(app.frame))).collect();
+    loaded.sort_by_key(|&(_, idle)| std::cmp::Reverse(idle));
+    let mut held = loaded.len();
+    let budgeted = app.budget.is_some();
+    for (id, idle) in loaded {
+        // Not drawn in the frames the GPU may still be drawing.
+        if idle > KEEP_FRAMES || (budgeted && held > app.keep_tiles && idle > IN_FLIGHT) {
+            held -= 1;
             cache.remove(id);
             app.last_used.remove(&id);
             if app.meshes.remove(&id).is_some() {
@@ -2171,6 +2205,21 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     audio.set_aircraft(&base, &text);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
+    // The memory the device may hold (`render::memory`), from what the
+    // browser says of it, or half what it held when its device was lost;
+    // a device with a budget keeps its canvas at two pixels to a CSS
+    // pixel (`platform::cap_ratio`).
+    let recovery = recover::recovery();
+    let device = recover::device(&window);
+    let budget = match (recovery, start.budget) {
+        (None, Some(mib)) => Some(mib << 20),
+        _ => recover::budget(&device, recovery),
+    };
+    if budget.is_some() {
+        platform::cap_ratio(CANVAS_RATIO);
+    }
+    // The loading screen says a start after a lost device is one.
+    platform::set_body_class(&window, "recovering", recovery.is_some());
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     platform::size_canvas(&canvas, (width, height));
     let said = |step: &str, began: bool, detail: &str| match began {
@@ -2187,21 +2236,15 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
     };
     let (render_atmosphere_now, render_stars_now) = (render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc));
-    // The memory the device may hold (`render::memory`), from what the
-    // browser says of it, or half what it held when its device was
-    // lost; and what the page draws within that: the most its picture
-    // may be and its samples, chosen before anything is made. The
-    // address's own `scale` and `samples` are kept as asked, but by a
-    // recovery, which has to hold less than the start that was lost.
+    // What the page draws within the budget: the most its picture may be
+    // and its samples, chosen before anything is made, what is made at
+    // the start within half of it, the ground's tiles, landmarks and
+    // buildings within the rest (`tile_cap`). The address's own `scale`
+    // and `samples` are kept as asked, but by a recovery, which has to
+    // hold less than the start that was lost.
     let ratio = platform::pixel_ratio(&window);
-    let recovery = recover::recovery();
-    let device = recover::device(&window);
-    let budget = match (recovery, start.budget) {
-        (None, Some(mib)) => Some(mib << 20),
-        _ => recover::budget(&device, recovery),
-    };
     let bounds = render::scale::bounds((width, height), ratio);
-    let plan = render::memory::plan(budget, bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
+    let plan = render::memory::plan(budget.map(|b| b / 2), bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
     let start = match start.samples_asked && recovery.is_none() {
         true => start,
         false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
@@ -2416,6 +2459,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         kept_at: 0.0,
         stopped: false,
         targets_shown: 0,
+        counted_bytes: 0,
+        keep_tiles: KEEP_TILES,
+        tiles_judged: 0.0,
         recovery,
         budget,
         most: plan.most,

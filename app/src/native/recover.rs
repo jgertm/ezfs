@@ -12,6 +12,7 @@ use crate::App;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Recovery {
     pub budget: u64,
+    pub tries: u32,
     pub at: f64,
 }
 

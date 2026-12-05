@@ -353,7 +353,7 @@ fn anywhere(id: TileId) -> (DVec3, f64) {
 }
 
 /// The most tiles to draw in one frame.
-const MOST_TILES: usize = 96;
+pub const MOST_TILES: usize = 96;
 
 /// What to draw this frame, and what would be needed to draw it better.
 #[derive(Default)]
@@ -484,10 +484,12 @@ impl scene::Tree for Quadtree<'_> {
 /// on screen and the children are ready. Coarse tiles are fetched and
 /// meshed first: they cover the most, and finer ones cannot be drawn
 /// without them.
-pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64)) -> Selection {
+/// At most `most` tiles are drawn, and never more than `MOST_TILES`: a
+/// device's memory may allow fewer (`render::memory::tile_cap`).
+pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadowed: (DVec3, f64), most: usize) -> Selection {
     let view = eye.view();
     let tree = Quadtree { tiles, bounds, shadowed, view: &view };
-    let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: MOST_TILES, ahead: MOST_AHEAD });
+    let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits { draws: most.min(MOST_TILES), ahead: MOST_AHEAD });
     Selection {
         draws: chosen.draws,
         used: chosen.kept,

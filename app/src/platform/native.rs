@@ -176,6 +176,9 @@ pub fn pixel_ratio(_: &Window) -> f64 {
     1.0
 }
 
+/// A native window's pixels are its own: no budget makes them fewer.
+pub fn cap_ratio(_: f64) {}
+
 pub fn pixel_size(window: &Window, _: &Canvas) -> (u32, u32) {
     let (width, height) = window.size.get();
     (width.max(1), height.max(1))
