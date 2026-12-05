@@ -1,6 +1,17 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
+# What a page's renderer calls of the browser itself: the pipelines it
+# makes aside (src/aside.rs).
+_WEB_DEPS = select({
+    "@platforms//cpu:wasm32": [
+        "@crates//:js-sys",
+        "@crates//:wasm-bindgen",
+        "@crates//:wasm-bindgen-futures",
+    ],
+    "//conditions:default": [],
+})
+
 # The renderer, with naga: it reads its shaders as it starts, checks
 # them, sizes them up and puts the counts in their loops. What the
 # tests and the tools are built with.
@@ -22,7 +33,7 @@ rust_library(
         "@crates//:naga",
         "@crates//:png",
         "@crates//:wgpu",
-    ],
+    ] + _WEB_DEPS,
 )
 
 # The renderer without naga, for the page and the native program: what naga
@@ -48,7 +59,7 @@ rust_library(
         "@crates//:glam",
         "@crates//:png",
         "@crates//:wgpu",
-    ],
+    ] + _WEB_DEPS,
 )
 
 # Works out of the shaders what `render_lean` cannot: `shader::Prepared`.

@@ -1043,6 +1043,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             let until = clock(&app.window) + seconds * 1000.0;
             while clock(&app.window) < until {}
         }
+        // The other of day and night's shaders, made aside from now.
+        app.renderer.make_spare();
         if app.inspect == 2 {
             app.renderer.inspect();
             app.inspect = 1;

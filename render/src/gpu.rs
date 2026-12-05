@@ -2155,6 +2155,25 @@ fn frame_passes() -> impl Iterator<Item = &'static Pass> {
     PASSES.iter().filter(|pass| pass.when == When::Always && drawn_now(pass))
 }
 
+/// Every draw of the scene as it is drawn now (`drawn_now`), once, in
+/// the order a frame draws them: the tables first, then the shadows,
+/// the scene, and what is laid over it. The order the start asks for
+/// their pipelines in.
+fn frame_order() -> Vec<Draw> {
+    let mut order: Vec<Draw> = Vec::new();
+    for pass in PASSES.iter().filter(|pass| drawn_now(pass)) {
+        for &draw in pass.draws {
+            if !order.contains(&draw) {
+                order.push(draw);
+            }
+        }
+    }
+    order
+}
+
+/// How often the start says how its pipelines are coming, ms.
+const HEARTBEAT_MS: f64 = 5000.0;
+
 /// Whether a pass is drawn as the scene is drawn now: the one scene pass,
 /// or the hybrid's three (`Tuning::hybrid`).
 fn drawn_now(pass: &Pass) -> bool {
@@ -2716,6 +2735,7 @@ fn validate(name: &str, source: &str) -> Result<naga::Module, String> {
 
 /// A pipeline for each `Draw` of a frame, and the size of each one's
 /// fragment shader.
+#[derive(Default)]
 struct Pipelines {
     pipelines: HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)>,
 }
@@ -3641,6 +3661,46 @@ fn pipelines(
         built.insert(draw, (pipeline, cost));
     }
     Ok(Pipelines { pipelines: built })
+}
+
+/// A pipeline being made aside (`crate::aside`): the browser's when it
+/// is made, None where it was made there and then (a native device), or
+/// why it could not be, briefly (`brief`).
+type Aside = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<wgpu::RenderPipeline>, String>>>>;
+
+/// Makes `draw`'s pipeline as `pipelines` does, in error scopes of its
+/// own, aside where it can be (`crate::aside`): what wgpu was given, and
+/// its making.
+fn make_aside(device: &wgpu::Device, layouts: &Layouts, surface: wgpu::TextureFormat, shaders: &Shaders, draw: Draw, tuning: Tuning, broken: Option<&str>) -> (Result<Pipelines, String>, Aside) {
+    let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
+    let (made, mut aside) = crate::aside::aside(device, || pipelines(device, layouts, surface, shaders, &[draw], false, PaintShown::Lit, tuning, broken));
+    // Popped as they were pushed, the last first: in a browser what they
+    // catch is of the shader module, its WGSL; the pipeline's own faults
+    // are the answer to its making.
+    let [validation, internal, memory] = scopes;
+    let popped = (memory.pop(), internal.pop(), validation.pop());
+    let aside = aside.pop();
+    let making = Box::pin(async move {
+        let errors = [popped.0.await, popped.1.await, popped.2.await];
+        if let Some(error) = errors.into_iter().flatten().next() {
+            return Err(brief(&error.to_string()));
+        }
+        match aside {
+            Some(aside) => aside.await.map(Some).map_err(|e| brief(&e)),
+            None => Ok(None),
+        }
+    });
+    (made, making)
+}
+
+/// `made`, the pipelines wgpu was given, with the browser's `pipeline`
+/// in their place where it was made aside.
+fn made_aside(made: Pipelines, pipeline: Option<wgpu::RenderPipeline>) -> HashMap<Draw, (wgpu::RenderPipeline, FragmentCost)> {
+    let mut pipelines = made.pipelines;
+    if let Some(pipeline) = pipeline {
+        pipelines.values_mut().for_each(|entry| entry.0 = pipeline.clone());
+    }
+    pipelines
 }
 
 /// A texture the renderer owns, and the view passes draw into or read.
@@ -5607,6 +5667,10 @@ pub struct Renderer {
     /// The variants of `DAY_DRAWS` for the other of day and night, once
     /// made: kept, so that dusk and dawn make each only once (`set_day`).
     spare: Option<(bool, Pipelines)>,
+    /// Those variants being made aside (`make_spare`): for which of day
+    /// and night, each with what wgpu was given for it and its making,
+    /// None once made. They are drawn with once all are made.
+    spare_making: Option<(bool, Vec<(Pipelines, Option<Aside>)>)>,
     /// How many pipelines have been made since the start: each a pause
     /// of the GPU's, which the switch between day and night must not
     /// cost (`pipelines_made`).
@@ -6214,50 +6278,84 @@ impl Renderer {
             .collect::<Vec<_>>();
         let (tile_indices, tile_index_lists): (Vec<_>, Vec<_>) = tile_indices.into_iter().map(|(buffer, per, list)| ((buffer, per), list)).unzip();
 
-        // Every pipeline made, each in error scopes of its own, and then
-        // waited on in turn: the browser compiles them meanwhile, and
-        // the start says which it is waiting for, how long each took
-        // after the one before, and fails on one the browser cannot
-        // make, by its name.
-        // Then the other of the day's and the night's variants of
-        // `DAY_DRAWS` (`spare`), so that the switch between them at dusk,
-        // at dawn or as clouds come draws at once: WebGPU makes a
-        // pipeline on the GPU's own thread, every frame after it waiting,
-        // and wgpu has no way to ask for one to be made aside.
-        let wanted: Vec<(Draw, bool)> = DRAWS.iter().map(|&draw| (draw, day)).chain(DAY_DRAWS.iter().map(|&draw| (draw, !day))).collect();
-        let made: Vec<_> = wanted
+        // Every pipeline the scene draws with, asked for in the order a
+        // frame draws with them (`frame_order`), each made aside in a
+        // browser (`aside`): compiled while the page goes on, and said
+        // done on its own, so that the loading bar moves pipeline by
+        // pipeline. Every few seconds the start says how many are made
+        // and which it is still waiting for, the longest first: a phone
+        // that took minutes, or never finished, says which.
+        // In a native program the other of the day's and the night's
+        // variants of `DAY_DRAWS` too (`spare`), so that the switch
+        // between them at dusk, at dawn or as clouds come draws at once:
+        // there a pipeline is made there and then, and the frame waits.
+        // A page makes those aside once its first picture is complete
+        // (`make_spare`).
+        let order = frame_order();
+        let made_now = |&draw: &Draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(&draw));
+        let spare_now = !cfg!(target_arch = "wasm32");
+        let wanted: Vec<(Draw, bool)> = order
             .iter()
-            .map(|&(draw, day)| {
-                let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
-                let made = pipelines(&device, &layouts, config.format, shaders, &[draw], false, PaintShown::Lit, Tuning { day, ..tuning }, broken);
-                // Popped as they were pushed, the last first.
-                let [validation, internal, memory] = scopes;
-                let popped = (memory.pop(), internal.pop(), validation.pop());
-                (draw, day, made, popped)
-            })
+            .map(|&draw| (draw, day))
+            .chain(DAY_DRAWS.iter().filter(|draw| spare_now && made_now(draw)).map(|&draw| (draw, !day)))
             .collect();
+        let step_of = |draw: Draw, variant: bool| format!("pipeline {}{}", draw.name(), if variant != day { " (the other of day and night)" } else { "" });
+        said("pipelines", true, &format!("{}", wanted.len()));
+        let mut making: Vec<Option<Aside>> = Vec::new();
+        let mut made: Vec<(Draw, bool, Pipelines, f64)> = Vec::new();
+        for &(draw, variant) in &wanted {
+            said(&step_of(draw, variant), true, "");
+            let (pipelines, aside) = make_aside(&device, &layouts, config.format, shaders, draw, Tuning { day: variant, ..tuning }, broken);
+            making.push(Some(aside));
+            made.push((draw, variant, pipelines?, crate::aside::clock()));
+        }
         let (mut built, mut other) = (HashMap::new(), HashMap::new());
         // Every pipeline the browser cannot make is said, not the first
         // alone: a device nobody here has is asked once, not once a
         // fault.
         let mut refused: Vec<String> = vec![];
-        for (n, (draw, variant, made, (memory, internal, validation))) in made.into_iter().enumerate() {
-            let step = format!("pipeline {}{}", draw.name(), if variant != day { " (the other of day and night)" } else { "" });
-            said(&step, true, &format!("{} of {}", n + 1, wanted.len()));
-            let errors = [memory.await, internal.await, validation.await];
-            if let Some(error) = errors.into_iter().flatten().next() {
-                refused.push(format!("{}: {}", draw.name(), brief(&error.to_string())));
-                said(&step, false, "refused");
+        let mut took: Vec<(String, f64)> = Vec::new();
+        let began = crate::aside::clock();
+        let mut timer = crate::aside::after(HEARTBEAT_MS);
+        loop {
+            let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
+                if making.iter().all(Option::is_none) {
+                    break;
+                }
+                // Still waiting: how many are made, and for which, the
+                // longest first.
+                let now = crate::aside::clock();
+                let mut waiting: Vec<(f64, &str)> = making.iter().zip(&made).filter(|(m, _)| m.is_some()).map(|(_, (draw, _, _, asked))| (now - asked, draw.name())).collect();
+                waiting.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let names: Vec<String> = waiting.iter().take(4).map(|(ms, name)| format!("{name} {:.1} s", ms / 1000.0)).collect();
+                said("pipelines made", false, &format!("{} of {}; waiting for {}", took.len() + refused.len(), wanted.len(), names.join(", ")));
+                timer = crate::aside::after(HEARTBEAT_MS);
                 continue;
+            };
+            let (draw, variant, pipelines, asked) = &mut made[n];
+            let step = step_of(*draw, *variant);
+            match result {
+                Err(error) => {
+                    refused.push(format!("{}: {error}", draw.name()));
+                    said(&step, false, "refused");
+                }
+                Ok(pipeline) => {
+                    let pipelines = made_aside(std::mem::take(pipelines), pipeline);
+                    if *variant == day { built.extend(pipelines) } else { other.extend(pipelines) }
+                    took.push((draw.name().to_string(), crate::aside::clock() - *asked));
+                    said(&step, false, &format!("{} of {}", took.len() + refused.len(), wanted.len()));
+                }
             }
-            if variant == day { built.extend(made?.pipelines) } else { other.extend(made?.pipelines) }
-            said(&step, false, "");
         }
         if !refused.is_empty() {
+            said("pipelines", false, &format!("{} of {} made, {} refused", took.len(), wanted.len(), refused.len()));
             return Err(format!("{} of {} pipelines the browser cannot make:\n{}", refused.len(), wanted.len(), refused.join("\n")));
         }
+        took.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let slowest: Vec<String> = took.iter().take(5).map(|(name, ms)| format!("{name} {ms:.0} ms")).collect();
+        said("pipelines", false, &format!("{} made in {:.0} ms; slowest {}", took.len(), crate::aside::clock() - began, slowest.join(", ")));
         let pipelines = Pipelines { pipelines: built };
-        let spare = Some((!day, Pipelines { pipelines: other }));
+        let spare = spare_now.then_some((!day, Pipelines { pipelines: other }));
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -6388,6 +6486,7 @@ impl Renderer {
             tuning,
             rotor_turn: [0.0; MAX_ROTORS],
             spare,
+            spare_making: None,
             made_since: 0,
             field: FieldFrame::default(),
             timing,
@@ -8161,8 +8260,17 @@ impl Renderer {
             return;
         }
         let tuning = Tuning { day, ..self.tuning };
+        self.poll_spare();
         let made = match self.spare.take() {
             Some((kept, made)) if kept == day => Ok(made),
+            // In a browser they are made aside, and the scene drawn as
+            // it is until they are: no frame waits for them.
+            _ if cfg!(target_arch = "wasm32") => {
+                if self.spare_making.as_ref().is_none_or(|(kept, _)| *kept != day) {
+                    self.make_spare_of(day);
+                }
+                return;
+            }
             _ => {
                 self.made_since += DAY_DRAWS.len() as u32;
                 pipelines(&self.device, &self.layouts, self.config.format, &self.shaders, &DAY_DRAWS, false, self.paint_cover, tuning, None)
@@ -8178,6 +8286,61 @@ impl Renderer {
         }
         self.spare = Some((self.tuning.day, Pipelines { pipelines: old }));
         self.tuning = tuning;
+    }
+
+    /// Begins making aside the variants of `DAY_DRAWS` for the other of
+    /// day and night, if they are not made or being made: what a page
+    /// does once its first picture is complete, so that they are ready
+    /// at dusk without the start waiting for them.
+    pub fn make_spare(&mut self) {
+        if self.spare.is_none() && self.spare_making.is_none() {
+            self.make_spare_of(!self.tuning.day);
+        }
+    }
+
+    fn make_spare_of(&mut self, day: bool) {
+        let tuning = Tuning { day, ..self.tuning };
+        let mut making = Vec::new();
+        for &draw in DAY_DRAWS.iter().filter(|draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(draw))) {
+            let (made, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, tuning, None);
+            // A failure leaves the variants drawn now.
+            let Ok(made) = made else { return };
+            making.push((made, Some(aside)));
+        }
+        self.made_since += making.len() as u32;
+        self.note(format!("spare pipelines for {} asked", if day { "day" } else { "night" }));
+        self.spare_making = Some((day, making));
+    }
+
+    /// Takes what the browser has made of the spare variants; once all
+    /// are, they are the spare (`set_day`). One it could not make leaves
+    /// the variants drawn now, and is noted.
+    fn poll_spare(&mut self) {
+        let Some((day, making)) = self.spare_making.as_mut() else { return };
+        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+        let mut failed = None;
+        for (made, aside) in making.iter_mut() {
+            if let Some(future) = aside
+                && let std::task::Poll::Ready(result) = future.as_mut().poll(&mut context)
+            {
+                *aside = None;
+                match result {
+                    Ok(pipeline) => *made = Pipelines { pipelines: made_aside(std::mem::take(made), pipeline) },
+                    Err(error) => failed = Some(error),
+                }
+            }
+        }
+        if let Some(error) = failed {
+            self.note(format!("a spare pipeline refused: {error}"));
+            self.spare_making = None;
+            return;
+        }
+        if making.iter().all(|(_, aside)| aside.is_none()) {
+            let day = *day;
+            let made = std::mem::take(making).into_iter().flat_map(|(made, _)| made.pipelines).collect();
+            self.spare = Some((day, Pipelines { pipelines: made }));
+            self.spare_making = None;
+        }
     }
 
     pub fn set_ui_image(&mut self,key:u64,size:(u32,u32),rgba:&[u8]) {

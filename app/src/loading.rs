@@ -124,24 +124,20 @@ pub fn began(window: &Window, step: &str, detail: &str) {
             let shown = window.document().and_then(|d| d.get_element_by_id("loading")).and_then(|e| e.get_attribute("data-progress"));
             loading.bar.shown = shown.and_then(|s| s.parse().ok()).unwrap_or(0.0);
         }
-        // "pipeline <name>", "<n> of <wanted>": the n-th is being made.
-        if step.starts_with("pipeline ") {
-            if let Some((n, of)) = detail.split_once(" of ") {
-                if let (Ok(n), Ok(of)) = (n.trim().parse::<u32>(), of.trim().parse::<u32>()) {
-                    loading.start.shaders = n.saturating_sub(1);
-                    loading.start.shaders_wanted = of;
-                }
-            }
+        // "pipelines", "<wanted>": that many are asked for, none made.
+        if step == "pipelines" {
+            loading.start.shaders = 0;
+            loading.start.shaders_wanted = detail.trim().parse().unwrap_or(0);
         }
         show(&mut loading);
     });
-    // The pipelines are some sixty-six, most made in no time: the first
-    // is said as it begins, so that a start that stops there says so,
-    // and the others only when they end, if they took a while or were
-    // refused. A record each way of every one was more in ten seconds
-    // than the site's rate limit lets through, and what was dropped was
-    // the end of the start.
-    if is_pipeline(step) && !detail.starts_with("1 of ") {
+    // The pipelines are some fifty, made at once and said done each on
+    // its own: one is said only when it ends, and only if it took a
+    // while or was refused. A record each way of every one was more in
+    // ten seconds than the site's rate limit lets through, and what was
+    // dropped was the end of the start. Every few seconds while they
+    // are made, "pipelines made" says how many are and which are not.
+    if is_pipeline(step) {
         crate::beacon::began_quietly(step);
     } else {
         crate::beacon::began(step, detail);
@@ -152,12 +148,25 @@ fn is_pipeline(step: &str) -> bool {
     step.starts_with("pipeline ")
 }
 
-/// A pipeline's making is said if it took this long, ms.
-const SLOW_PIPELINE_MS: f64 = 20.0;
+/// A pipeline's making is said if it took this long, ms: on a phone
+/// whose browser compiles them for a minute, some fifty records in that
+/// minute, within the site's 300; on a desktop, none.
+const SLOW_PIPELINE_MS: f64 = 2000.0;
 
 /// A step of the start ends.
 pub fn ended(step: &str, detail: &str) {
+    // "pipeline <name>", "<n> of <wanted>": n are made.
     if is_pipeline(step) {
+        if let Some((n, of)) = detail.split_once(" of ") {
+            if let (Ok(n), Ok(of)) = (n.trim().parse::<u32>(), of.trim().parse::<u32>()) {
+                LOADING.with(|loading| {
+                    let Ok(mut loading) = loading.try_borrow_mut() else { return };
+                    loading.start.shaders = n.max(loading.start.shaders);
+                    loading.start.shaders_wanted = of;
+                    show(&mut loading);
+                });
+            }
+        }
         crate::beacon::ended_if_slow(step, detail, SLOW_PIPELINE_MS);
     } else {
         crate::beacon::ended(step, detail);

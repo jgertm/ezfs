@@ -1,7 +1,7 @@
 //! The page's start, observed (`app/src/loading.rs`, `app/src/beacon.rs`,
 //! `render::Renderer::new_observed`): with `telemetry` it is sent stage
-//! by stage from the moment the page's code runs, each pipeline by name
-//! and time, to `settled`; and a start made to fail, by a shader that
+//! by stage from the moment the page's code runs, the pipelines with
+//! the slowest named, to `settled`; and a start made to fail, by a shader that
 //! does not compile (`break-shader`), is sent with why and shown as the
 //! page's fatal status, never left behind the loading screen.
 
@@ -42,6 +42,14 @@ fn ended(records: &[Record]) -> Vec<(String, f64)> {
             _ => None,
         })
         .collect()
+}
+
+/// What the stage `name` said as it ended.
+fn detail(records: &[Record], name: &str) -> Option<String> {
+    records.iter().find_map(|r| match &r.body {
+        Body::Stage(s) if s.phase == Phase::Ended && s.name == name => Some(s.detail.clone()),
+        _ => None,
+    })
 }
 
 /// Opens the page with `query` on a server keeping its telemetry in a
@@ -85,9 +93,15 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     for pair in [["webgpu", "assets"], ["assets", "adapter"], ["adapter", "device"], ["device", "renderer"], ["renderer", "first frame"], ["renderer", "ground"], ["ground", "complete"], ["complete", "settled"]] {
         assert!(at(pair[0]) < at(pair[1]), "{} after {} in {names:?}", pair[0], pair[1]);
     }
+    // The pipelines, asked for at once and made aside: one record of how
+    // many and the slowest, and one of each that took two seconds or
+    // more, inside the renderer's start.
+    let made = detail(&records, "pipelines").expect("the pipelines said");
+    let count: u32 = made.split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0);
+    assert!(count >= 20 && made.contains(" made in ") && made.contains("slowest "), "{made}");
+    assert!(at("device") < at("pipelines") && at("pipelines") < at("renderer"));
     let pipelines: Vec<&(String, f64)> = ended.iter().filter(|(name, _)| name.starts_with("pipeline ")).collect();
-    assert!(pipelines.len() >= 20 && pipelines.iter().all(|(_, ms)| ms.is_finite() && *ms >= 0.0), "{pipelines:?}");
-    assert!(pipelines.iter().all(|(name, _)| at("device") < at(name) && at(name) < at("renderer")));
+    assert!(pipelines.iter().all(|(name, ms)| ms.is_finite() && *ms >= 0.0 && at("device") < at(name) && at(name) < at("renderer")), "{pipelines:?}");
     // Every stage begun ended, once.
     for record in &records {
         if let Body::Stage(s) = &record.body {
@@ -103,9 +117,7 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
         _ => None,
     });
     assert!(adapter.is_some_and(|a| !a.description.is_empty() || !a.vendor.is_empty()), "no adapter's details");
-    let mut slowest: Vec<&&(String, f64)> = pipelines.iter().collect();
-    slowest.sort_by(|a, b| b.1.total_cmp(&a.1));
-    println!("pipelines, slowest first: {slowest:?}");
+    println!("pipelines: {made}");
     Ok(())
 }
 
@@ -127,9 +139,10 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     let records = session(&dir);
     let failed = telemetry::stopped(&records).expect_err("the start failed");
     assert!(failed.contains("pipelines the browser cannot make:") && failed.contains("\nterrain: "), "{failed}");
-    // The terrain's pipeline is among those refused; those before it
-    // were made.
-    assert!(ended(&records).iter().any(|(name, _)| name.starts_with("pipeline ")), "no pipeline made before it");
+    // The terrain's pipeline is among those refused; the others were
+    // made.
+    let made = detail(&records, "pipelines").expect("the pipelines said");
+    assert!(made.contains(" made, 1 refused") && !made.starts_with("0 "), "{made}");
     Ok(())
 }
 

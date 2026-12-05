@@ -12,7 +12,7 @@ pub fn line(step: &str, detail: &str) -> Option<String> {
         "device" => "opening the GPU".into(),
         "ground" => "loading the ground".into(),
         "complete" | "settled" => "drawing".into(),
-        _ if step.starts_with("pipeline ") => format!("compiling shaders, {detail}"),
+        "pipelines" => format!("compiling {detail} shaders"),
         _ => return None,
     })
 }
