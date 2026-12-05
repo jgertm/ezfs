@@ -223,9 +223,22 @@ Aircraft Actions list open; or a menu, which holds the flight.
   label; with a thumb on it or within 6 mm of it, it comes up at once
   and fades back after. The pad is a faint ring until a thumb is on
   it, then a ring where the thumb landed and a knob where it is.
-- **The instruments** are drawn, with the controls shown, in the column
-  between the sides, in as few rows as fit, values 14 CSS pixels high
-  (`pause::touch_strip`); the Esc-to-pause hint is not shown.
+- **Short and upright screens.** Where the safe area is under 52 mm
+  high, as an iPhone's in landscape with Safari's toolbar showing (844 by
+  280 CSS pixels), every control is in five rows: FULL beside the pad,
+  MENU beside ACT, the throttle strip shorter. Upright, the sides are the
+  same, at the bottom corners, and the menus, the list and the
+  instruments go in the band above them instead of the column between.
+- **The instruments** are drawn, with the controls shown, over the
+  picture at the top of that column or band, where it is sky, in as few
+  rows as fit, on a faint backing, values 14 CSS pixels high, 12 on a
+  short screen (`pause::touch_strip`); the Esc-to-pause hint is not
+  shown.
+- **The picture is the viewport**, fixed to it, under a notch and a home
+  indicator too (`viewport-fit=cover`); the controls keep to its safe
+  area. They are laid out from the canvas's own box, measured every
+  frame, so that they follow the picture while Safari's toolbar shows or
+  hides, which it animates without an event until it ends.
 - **First touch.** A touch taking over from a gamepad that is connected
   and idle counts at once: unlike a pad, which a browser shows only once
   a button on it has been pressed, a touch is meant for the simulator
@@ -276,6 +289,26 @@ button for it either.
 | Safari on an iPad (iPadOS 16.4 and later) | FULL, the row; no orientation lock |
 | Safari and every browser on an iPhone | none: the API is for video only, so the control and the row are not shown. Added to the home screen, the page opens without Safari's bars by its manifest (`web/manifest.webmanifest`, `display: fullscreen`, which iOS takes as `standalone`) |
 | The Steam Deck's kiosk, a browser's own full screen | none shown: the window is full screen already and the page could not take it out |
+
+**On an iPhone** there is no way for the page to go full screen, and
+none to hold it in landscape: Safari has no Fullscreen API for anything
+but video, iOS ignores a manifest's `orientation`, and
+`screen.orientation.lock` is refused. The old trick of scrolling the
+page to hide Safari's bars went with iOS 8, and this page does not
+scroll. What the pilot can do:
+
+- **Add to Home Screen** (Safari's Share button, then Add to Home
+  Screen). The page then opens from its icon without Safari's bars: iOS
+  takes the manifest's `display: fullscreen` as `standalone`, and with
+  `apple-mobile-web-app-status-bar-style: black-translucent` the picture
+  runs under the status bar, which in landscape iOS hides. The home
+  indicator stays; the controls keep clear of it, and of the notch, by
+  the safe area. It turns with the phone, so the phone's portrait
+  orientation lock must be off to fly in landscape.
+- **Hide Toolbar** in Safari's page menu (the button at the end of the
+  address bar), which leaves the whole screen but a sliver of the
+  address; a tap at the top or bottom edge brings the toolbar back. The
+  page follows either way (`app/src/touch.rs`, `measure`).
 
 ### Menus
 
