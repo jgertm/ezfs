@@ -104,11 +104,13 @@ fn cache_label(s: &Sample) -> String {
 }
 
 /// R2 Class A operations (ListObjects, PutObject) a telemetry answer
-/// cost, by what deploy/worker/worker.js does before giving it: a record
-/// kept is a put, after a list to find its session when `n` > 0, or a
-/// list of the sessions when it begins one; a session never begun, a
-/// list; refusals before those (the address's limit, the body, the
-/// record's checks) none.
+/// cost, at most, by what deploy/worker/worker.js does before giving
+/// it: a record kept is a put, after a list to find its session when
+/// `n` > 0 (none when the isolate has kept one of the session before),
+/// or a list of the sessions when it begins one; a session never
+/// begun, a list; refusals before those (the address's limit, the body,
+/// the record's checks) none. Cloudflare's analytics (`load quota`)
+/// count them.
 pub fn class_a(status: u16, n: Option<u64>, text: &str, site_answered: bool) -> f64 {
     if !site_answered {
         return 0.0;
