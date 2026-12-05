@@ -58,7 +58,7 @@ fn every_step_is_said_before_and_after() -> io::Result<()> {
         })
         .collect();
     println!("{start:#?}");
-    assert_eq!(start.len(), 9, "{start:?}");
+    assert_eq!(start.len(), 11, "{start:?}");
     assert!(start.iter().all(|(_, detail)| detail.starts_with("read back ")), "{start:?}");
     // The transmittance holds light where it was read (the multiple
     // scattering's middle texel is of the sun far below the horizon,

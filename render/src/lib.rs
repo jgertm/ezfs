@@ -39,7 +39,7 @@ use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
-pub use gpu::{said_of, set_start, StartOptions};
+pub use gpu::{said_of, set_start, table_stages, StartOptions};
 
 /// The WGSL files, `shaders/<name>.wgsl`. `common` and `atmosphere` are
 /// prepended to every shader but `tonemap`, which stands alone, and

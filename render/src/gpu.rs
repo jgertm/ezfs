@@ -793,6 +793,13 @@ enum Target {
     Transmittance,
     MultipleScattering,
     Irradiance,
+    /// The partial sums the multiple scattering and the irradiance tables
+    /// are summed from, a slice of their directions each
+    /// (`Renderer::precompute_bands`): the light and the share scattered
+    /// for the first, the irradiance for the second.
+    MultipleScatteringLight,
+    MultipleScatteringShare,
+    IrradianceSlices,
     /// The sky seen from the water, and the share of it the sea
     /// reflects: see water.wgsl.
     WaterSky,
@@ -959,6 +966,31 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
     }
 }
 
+/// The slices of directions the multiple scattering and the irradiance
+/// tables are summed from (multiple_scattering.wgsl, irradiance.wgsl,
+/// `SLICES`): a slice each of the first's eight rows of directions and of
+/// the second's eight rings, so that no pixel marches more than 160 and
+/// 256 steps at once. An iPhone's GPU lost its device making the tables
+/// whole, 1,280 and 2,048 steps a pixel (2026-12-05).
+const MULTIPLE_SCATTERING_SLICES: u32 = 8;
+const IRRADIANCE_SLICES: u32 = 8;
+
+/// A table's partial sums, its slices one under another, in 32-bit
+/// floats, summed where they are read in the order they were made.
+const fn slices(target: Target, label: &'static str, size: (u32, u32), slices: u32) -> TargetDesc {
+    TargetDesc {
+        target,
+        label,
+        format: wgpu::TextureFormat::Rgba32Float,
+        samples: 1,
+        size: Some((size.0, size.1 * slices)),
+        layers: 1,
+        divisor: 1,
+        multiplier: 1,
+        read: true,
+    }
+}
+
 /// The two levels of the heightfield, one above the other.
 const HEIGHTFIELD_TEXELS: (u32, u32) = (HEIGHTFIELD_SIZE as u32, 2 * HEIGHTFIELD_SIZE as u32);
 
@@ -1006,10 +1038,13 @@ const fn mip_levels(size: u32) -> u32 {
     32 - size.leading_zeros()
 }
 
-const TARGETS: [TargetDesc; 44] = [
+const TARGETS: [TargetDesc; 47] = [
     table(Target::Transmittance, "transmittance", TRANSMITTANCE_SIZE),
     table(Target::MultipleScattering, "multiple scattering", MULTIPLE_SCATTERING_SIZE),
     table(Target::Irradiance, "irradiance", IRRADIANCE_SIZE),
+    slices(Target::MultipleScatteringLight, "multiple scattering light, by slice", MULTIPLE_SCATTERING_SIZE, MULTIPLE_SCATTERING_SLICES),
+    slices(Target::MultipleScatteringShare, "multiple scattering share, by slice", MULTIPLE_SCATTERING_SIZE, MULTIPLE_SCATTERING_SLICES),
+    slices(Target::IrradianceSlices, "irradiance, by slice", IRRADIANCE_SIZE, IRRADIANCE_SLICES),
     table(Target::WaterSky, "water sky", WATER_SKY_SIZE),
     table(Target::WaterReflectance, "water reflectance", WATER_REFLECTANCE_SIZE),
     table(Target::SkyView, "sky view", SKY_VIEW_SIZE),
@@ -1375,6 +1410,9 @@ enum Draw {
     Transmittance,
     MultipleScattering,
     Irradiance,
+    /// Their slices: `MULTIPLE_SCATTERING_SLICES`.
+    MultipleScatteringSlices,
+    IrradianceSlices,
     WaterSky,
     WaterReflectance,
     SkyView,
@@ -1519,9 +1557,11 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 59] = [
+const DRAWS: [Draw; 61] = [
     Draw::Transmittance,
+    Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
+    Draw::IrradianceSlices,
     Draw::Irradiance,
     Draw::WaterSky,
     Draw::WaterReflectance,
@@ -1591,6 +1631,8 @@ impl Draw {
         match self {
             Draw::Transmittance => "transmittance",
             Draw::MultipleScattering => "multiple scattering",
+            Draw::MultipleScatteringSlices => "multiple scattering slices",
+            Draw::IrradianceSlices => "irradiance slices",
             Draw::Irradiance => "irradiance",
             Draw::WaterSky => "water sky",
             Draw::WaterReflectance => "water reflectance",
@@ -1656,8 +1698,8 @@ impl Draw {
         // Everything lit has the clouds, which have the noise.
         match self {
             Draw::Transmittance => &["common", "atmosphere", "noise", "clouds", "lut", "transmittance"],
-            Draw::MultipleScattering => &["common", "atmosphere", "noise", "clouds", "lut", "multiple_scattering"],
-            Draw::Irradiance => &["common", "atmosphere", "noise", "clouds", "lut", "irradiance"],
+            Draw::MultipleScattering | Draw::MultipleScatteringSlices => &["common", "atmosphere", "noise", "clouds", "lut", "multiple_scattering"],
+            Draw::Irradiance | Draw::IrradianceSlices => &["common", "atmosphere", "noise", "clouds", "lut", "irradiance"],
             Draw::WaterSky => &["common", "atmosphere", "noise", "clouds", "waves", "water", "lut", "water_sky"],
             Draw::WaterReflectance => &["common", "atmosphere", "noise", "clouds", "waves", "water", "lut", "water_reflectance"],
             Draw::SkyView => &["common", "atmosphere", "noise", "clouds", "lut", "sky_view"],
@@ -1782,6 +1824,7 @@ impl Draw {
             Draw::Compose => &["COMPOSE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
+            Draw::MultipleScatteringSlices | Draw::IrradianceSlices => &["SLICES"],
             Draw::MeterCells => &["CELLS"],
             // The same source as the pavement's depth in the solid pass:
             // the same depth, to the bit.
@@ -1806,8 +1849,8 @@ impl Draw {
     fn stage(self) -> Stage {
         match self {
             Draw::Transmittance => Stage::Transmittance,
-            Draw::MultipleScattering => Stage::MultipleScattering,
-            Draw::Irradiance => Stage::Irradiance,
+            Draw::MultipleScattering | Draw::MultipleScatteringSlices => Stage::MultipleScattering,
+            Draw::Irradiance | Draw::IrradianceSlices => Stage::Irradiance,
             Draw::WaterSky => Stage::WaterSky,
             Draw::WaterReflectance => Stage::WaterReflectance,
             Draw::SkyView => Stage::SkyView,
@@ -1915,11 +1958,14 @@ const fn cascade_pass(name: &'static str, layer: u32) -> Pass {
 const CASCADE_PASSES: [&str; shadow::CASCADES] = ["shadow cascade 0", "shadow cascade 1", "shadow cascade 2", "shadow cascade 3", "shadow cascade 4"];
 
 /// The frame. Post effects are passes to come.
-const PASSES: [Pass; 41] = [
+const PASSES: [Pass; 43] = [
     // The atmosphere's own tables, which depend on nothing but what it
     // is made of.
     table_pass("transmittance", &[Target::Transmittance], &[Draw::Transmittance], When::Once),
+    // Each in slices of its directions, then summed: `MULTIPLE_SCATTERING_SLICES`.
+    table_pass("multiple scattering slices", &[Target::MultipleScatteringLight, Target::MultipleScatteringShare], &[Draw::MultipleScatteringSlices], When::Once),
     table_pass("multiple scattering", &[Target::MultipleScattering], &[Draw::MultipleScattering], When::Once),
+    table_pass("irradiance slices", &[Target::IrradianceSlices], &[Draw::IrradianceSlices], When::Once),
     table_pass("irradiance", &[Target::Irradiance], &[Draw::Irradiance], When::Once),
     // The water's, which depend on that and on nothing else.
     table_pass("water sky", &[Target::WaterSky], &[Draw::WaterSky], When::Once),
@@ -2800,6 +2846,10 @@ struct Layouts {
     /// The frame's group and the noise, for the clouds' shadows.
     sun_shadow: wgpu::PipelineLayout,
     cloud_shadow_group: wgpu::BindGroupLayout,
+    /// The frame's group and the tables' slices, for the tables summed
+    /// from them.
+    slices: wgpu::PipelineLayout,
+    slices_group: wgpu::BindGroupLayout,
     /// A level of the glare's pyramid, for the halving after it; the
     /// clouds' frame group and the levels, for their sum.
     glare: wgpu::PipelineLayout,
@@ -2836,6 +2886,7 @@ impl Layouts {
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
             [Group::Empty, Group::Glare] => &self.glare,
             [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
+            [Group::Frame, Group::Slices] => &self.slices,
             [Group::Frame] => &self.frame,
             groups => unreachable!("no layout of {groups:?}"),
         }
@@ -2899,6 +2950,9 @@ enum Group {
     /// The solid surfaces' distance, for the rotors' shadow laid over
     /// them (rotor_decal.wgsl).
     Decal,
+    /// The slices the multiple scattering and the irradiance tables are
+    /// summed from (`MULTIPLE_SCATTERING_SLICES`).
+    Slices,
     /// Nothing: a place-holder for a group a pipeline does not use.
     Empty,
 }
@@ -2929,6 +2983,7 @@ impl Group {
             Group::Jumps => "jumps",
             Group::Lamps => "lamps",
             Group::Decal => "decal",
+            Group::Slices => "slices",
             Group::Empty => "empty",
         }
     }
@@ -2966,6 +3021,8 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // The clouds' frame group, which leaves room for the levels.
         Draw::GlareSum => &[Group::CloudFrame, Group::GlareSum],
         Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
+        // The tables summed from their slices read the slices.
+        Draw::MultipleScattering | Draw::Irradiance => &[Group::Frame, Group::Slices],
         _ => &[Group::Frame],
     }
 }
@@ -3095,6 +3152,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
+        Group::Slices => vec![unfiltered_entry(0, float), unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Mask => vec![unfiltered_entry(1, float), unfiltered_entry(6, float)],
@@ -3977,6 +4035,8 @@ struct Tables {
     cloud_frame: wgpu::BindGroup,
     /// The noise and the weather map for the clouds' shadows.
     cloud_shadow: wgpu::BindGroup,
+    /// The slices of the tables summed from them.
+    slices: wgpu::BindGroup,
 }
 
 /// A resource a bind group binds, owned.
@@ -4309,7 +4369,18 @@ fn tables(
             wgpu::BindGroupEntry { binding: CLOUD_WEATHER_BINDING, resource: wgpu::BindingResource::TextureView(weather) },
         ],
     });
+    let view = |target: Target| &held.iter().find(|h| h.target == target).expect("a table's slices").view;
+    let slices = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("slices"),
+        layout: &layouts.slices_group,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(view(Target::MultipleScatteringLight)) },
+            wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(view(Target::MultipleScatteringShare)) },
+            wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(view(Target::IrradianceSlices)) },
+        ],
+    });
     Tables {
+        slices,
         held,
         scene_frame,
         water_sky,
@@ -4382,6 +4453,13 @@ impl Readback {
     }
 }
 
+/// The stages the start makes its tables in (`table <name>`, said by
+/// `Renderer::precompute_observed`): each pass made once, and the water's
+/// sky copied into three dimensions.
+pub fn table_stages() -> u32 {
+    PASSES.iter().filter(|pass| pass.when == When::Once).count() as u32 + 1
+}
+
 /// How the renderer is to start, set by the page before it starts
 /// (`set_start`): for finding what a device nobody here holds cannot
 /// take (README, "Telemetry").
@@ -4423,8 +4501,9 @@ pub fn set_start(options: StartOptions) {
 /// then 2 to 4 ms of the 3070's, a few tens of a phone's.
 fn band_rows(name: &str) -> u32 {
     match name {
-        "multiple scattering" => 4,
-        "irradiance" => 1,
+        // A slice a band, its pixels marching 160 steps each and 256.
+        "multiple scattering slices" => MULTIPLE_SCATTERING_SIZE.1,
+        "irradiance slices" => IRRADIANCE_SIZE.1,
         "water sky" => 32,
         _ => u32::MAX,
     }
@@ -6274,6 +6353,7 @@ impl Renderer {
         let cloud_shadow_group = group(Group::CloudShadow);
         let glare_group = group(Group::Glare);
         let glare_sum_group = group(Group::GlareSum);
+        let slices_group = group(Group::Slices);
         let empty_group = group(Group::Empty);
         let tone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("tone"),
@@ -6291,6 +6371,8 @@ impl Renderer {
         // Each as `layout_groups` lists its groups.
         let layouts = Layouts {
             frame: layout("frame", &[Some(&frame_group)]),
+            slices: layout("slices", &[Some(&frame_group), Some(&slices_group)]),
+            slices_group,
             tile: layout("tile", &[Some(&frame_group), Some(&tile_group)]),
 
             aircraft: layout("aircraft", &[Some(&frame_group), Some(&aircraft_group)]),
@@ -6645,8 +6727,14 @@ impl Renderer {
             let step = format!("table {name}");
             let bands = buffers.len();
             said(&step, true, &format!("{bands} bands"));
+            // Each band waited for before the next goes: the browser's GPU
+            // process then never has more than one band of the tables
+            // queued, the GPU a few milliseconds of work.
             for buffer in buffers {
                 self.queue.submit([buffer]);
+                if cfg!(target_arch = "wasm32") && bands > 1 {
+                    let _ = finished(&self.device, &self.queue, None).await;
+                }
             }
             // The stage's time, which the page measures, is the GPU's
             // for the table, and the wait for its answer: a readback
@@ -9395,6 +9483,9 @@ impl Renderer {
         pass.set_bind_group(0, self.tables.group(draw.stage()), &[]);
         if draw == Draw::OpenWater && sea_split() {
             pass.set_bind_group(0, &self.targets.sea_frame_group, &[]);
+        }
+        if matches!(draw, Draw::MultipleScattering | Draw::Irradiance) {
+            pass.set_bind_group(1, &self.tables.slices, &[]);
         }
         match draw {
             Draw::Terrain => self.draw_terrain(pass, view.expect("a view"), Quadrants::Land),
