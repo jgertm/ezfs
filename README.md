@@ -2609,7 +2609,8 @@ its picture, samples and tiles, the last eight things it made and frames
 it drew, and the stages still open). Where a new device might draw (a
 loss, an allocation refused) and the page keeps its flight, it lets go
 of the device, waits a second and a half and starts again with half of
-what it held, the flight kept (a reload: `resume`), the loading screen
+what it held, never under 64 MiB (`memory::FLOOR`, about the least start
+the page makes), the flight kept (a reload: `resume`), the loading screen
 saying "starting again". Once a tab: a second failure within ten
 minutes, or an error a new device would make again, ends the page with
 its fatal message, and a reload by hand starts within the halved budget.
