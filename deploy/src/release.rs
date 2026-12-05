@@ -1,0 +1,476 @@
+//! The release: the site as the public sees it, laid out for Cloudflare
+//! (deploy/README.md, "What goes where").
+//!
+//! - **The page's files** (everything in the site's directory: the page,
+//!   its code built with -c opt, the shaders, the indexes, the aircraft,
+//!   the small data) are the Worker's static assets, at the paths the
+//!   page asks for them by name. Written to the release's `apex/`, with
+//!   the headers every one is served with (`_headers`).
+//! - **Every file**, those and every file of the tars, is an object of
+//!   the data bucket at `<digest>/<path>`, `digest` the start of its
+//!   SHA-256 as the indexes name it (`?v=`): what the page fetches by
+//!   digest it fetches there (`app/src/assets.rs`, `address`).
+//!
+//! `release.json` lists both, with each file's SHA-256, size, type and
+//! where its bytes are in the site, for `publish` to upload what the
+//! bucket and the Worker lack and to check what they serve.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// The largest file Workers' static assets take, bytes: 25 MiB
+/// (https://developers.cloudflare.com/workers/platform/limits/, 2026-12-05).
+pub const MAX_ASSET_BYTES: u64 = 25 << 20;
+/// The most files a Worker version may have on the Free plan; 100,000 on
+/// the Paid (same page).
+pub const FREE_ASSET_FILES: usize = 20_000;
+
+/// The page's code, built with -c opt, where the site has it (//app:opt_page),
+/// and where the page loads its code from without `?opt`.
+const OPT_CODE: &str = "app/opt/";
+const CODE: &str = "app/app/";
+/// What the public site leaves out: the development build's code (the
+/// -c opt build is served in its place), and the benchmark's page and
+/// its scenes.
+const LEFT_OUT: [&str; 3] = [CODE, "web/bench.html", "gallery/"];
+/// Files the page asks for only by their digest, which are objects of
+/// the data bucket and not static assets: the landmarks' meshes and the
+/// airports' pavement (`app/src/landmarks.rs`), 19,000 files, which as
+/// assets would pass the Free plan's 20,000.
+const BY_DIGEST_ONLY: [&str; 2] = ["lmk", "pav"];
+
+fn by_digest_only(path: &str) -> bool {
+    Path::new(path).extension().and_then(|e| e.to_str()).is_some_and(|e| BY_DIGEST_ONLY.contains(&e))
+}
+
+/// The indexes of tiles in the terrain's format (`terrain::Index`):
+/// the terrain's and the land's colour's.
+pub const TILE_INDEXES: [&str; 2] = ["assets/terrain/terrain.json", "assets/land/land.json"];
+
+/// The labels the page asks for an index's pages under, where they are
+/// not the page's own digest: every page under a root is asked for under
+/// the root page's digest, before the pages above it have come and said
+/// its own (`terrain::Index`'s fetches, terrain/src/index.rs). Each such
+/// page is an object under that label too: `(path, label)`.
+pub fn page_labels(index: &str, paths: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let index = terrain_format::Index::from_json(index).map_err(|e| e.to_string())?;
+    let mut labels = vec![];
+    for set in &index.sets {
+        let prefix = format!("{}/", set.dir);
+        for path in paths {
+            let Some(rest) = path.strip_prefix(&prefix).and_then(|r| r.strip_suffix(".page")) else { continue };
+            let parts: Vec<&str> = rest.split('/').collect();
+            let [directory, level, x, y] = parts[..] else { continue };
+            let (Ok(level), Ok(x), Ok(y)) = (level.parse(), x.parse(), y.parse()) else { continue };
+            let id = terrain_format::TileId { level, x, y };
+            if id.level < set.root_level || set.directory(id) != directory {
+                continue;
+            }
+            let root = id.ancestor(set.root_level);
+            if let Some(digest) = set.roots.get(&(root.x, root.y)) {
+                labels.push((path.to_string(), digest.to_string()));
+            }
+        }
+    }
+    Ok(labels)
+}
+
+/// The stamped page and the build's id, replaced by the release's own.
+pub const INDEX: &str = "web/index.html";
+const BUILD: &str = "web/build.txt";
+
+/// What the rule gives the tool: each file of the site's directory and
+/// each tar, by the path it is served at (or, for a tar, its runfiles
+/// path) and where it is in this action.
+#[derive(Deserialize)]
+pub struct Inputs {
+    pub files: Vec<Input>,
+    pub tars: Vec<Input>,
+}
+
+#[derive(Deserialize, Clone)]
+pub struct Input {
+    /// The path in the runfiles: what the site is served from.
+    pub short: String,
+    /// The path in this action.
+    pub src: String,
+}
+
+/// Where a file's bytes are, in the runfiles of `//deploy`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// A file of the release's `apex/`.
+    Apex(String),
+    /// A file of the site.
+    File(String),
+    /// Part of a tar of the site: the tar, the offset and the length.
+    Tar(String, u64, u64),
+}
+
+/// A file of the release.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Entry {
+    /// For an asset its path, for an object its key.
+    pub path: String,
+    /// The SHA-256 of its bytes, hex.
+    pub sha256: String,
+    pub size: u64,
+    pub content_type: String,
+    pub source: Source,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Release {
+    /// The build's id (web/stamp.py), of the code as shipped.
+    pub build: String,
+    /// The origin the page fetches by digest from.
+    pub data_origin: String,
+    /// The Worker's static assets, by path, without the leading slash.
+    pub assets: Vec<Entry>,
+    /// The data bucket's objects, by key.
+    pub objects: Vec<Entry>,
+    /// The headers every static asset is served with, as Cloudflare's
+    /// `_headers` file: also written to `apex/_headers`.
+    pub headers_file: String,
+    /// The same headers as name and value, for what the Worker answers
+    /// itself (a `_headers` rule does not reach those).
+    pub headers: Vec<(String, String)>,
+}
+
+/// A file's version label as the indexes write it (`?v=`): the first 8
+/// bytes of its SHA-256, hex (`terrain::Digest`, `landmark::index::digest`).
+pub fn label(sha256_hex: &str) -> &str {
+    &sha256_hex[..16]
+}
+
+/// The key of a file's object in the data bucket: what the page asks the
+/// data origin for (`app/src/assets.rs`, `address`).
+pub fn object_key(path: &str, sha256_hex: &str) -> String {
+    format!("{}/{path}", label(sha256_hex))
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The path a file of the site's directory is served at in the release,
+/// or none for what it leaves out: the -c opt code in the place of the
+/// development build's.
+fn served(short: &str) -> Option<String> {
+    if let Some(rest) = short.strip_prefix(OPT_CODE) {
+        return Some(format!("{CODE}{rest}"));
+    }
+    if LEFT_OUT.iter().any(|out| short.starts_with(out)) {
+        return None;
+    }
+    Some(short.to_string())
+}
+
+/// The page as the public gets it: the data origin filled in.
+pub fn public_page(page: &str, data_origin: &str) -> Result<String, String> {
+    const EMPTY: &str = r#"<meta name="flightsim-data" content="">"#;
+    if !page.contains(EMPTY) {
+        return Err(format!("the page has no {EMPTY} to fill"));
+    }
+    Ok(page.replace(EMPTY, &format!(r#"<meta name="flightsim-data" content="{data_origin}">"#)))
+}
+
+/// The page's inline scripts' hashes, as a Content-Security-Policy names
+/// them: `'sha256-<base64>'` of each `<script>` without a `src`.
+pub fn inline_script_hashes(page: &str) -> Vec<String> {
+    let mut hashes = vec![];
+    let mut rest = page;
+    while let Some(open) = rest.find("<script") {
+        let after = &rest[open..];
+        let Some(tag_end) = after.find('>') else { break };
+        let tag = &after[..tag_end];
+        let body = &after[tag_end + 1..];
+        let Some(close) = body.find("</script>") else { break };
+        if !tag.contains("src=") {
+            let digest = Sha256::digest(body[..close].as_bytes());
+            hashes.push(format!("'sha256-{}'", base64::engine::general_purpose::STANDARD.encode(digest)));
+        }
+        rest = &body[close..];
+    }
+    hashes
+}
+
+/// The Content-Security-Policy the page is served with: only what the
+/// page does. Its code and the sound's worklet from its own origin, the
+/// wasm compiled (`'wasm-unsafe-eval'`, which allows WebAssembly and not
+/// `eval`), its one inline script by its hash; styles inline (the touch
+/// controls are placed with `style` attributes, app/src/touch.rs); data
+/// fetched from its own origin and the data origin; nothing framed, no
+/// plugins, no forms.
+pub fn content_security_policy(page: &str, data_origin: &str) -> String {
+    let scripts = inline_script_hashes(page).join(" ");
+    [
+        "default-src 'none'".to_string(),
+        format!("script-src 'self' 'wasm-unsafe-eval' {scripts}"),
+        "style-src 'self' 'unsafe-inline'".into(),
+        "font-src 'self'".into(),
+        "img-src 'self' data:".into(),
+        format!("connect-src 'self' {data_origin}"),
+        "manifest-src 'self'".into(),
+        "worker-src 'self'".into(),
+        "base-uri 'none'".into(),
+        "form-action 'none'".into(),
+        "frame-ancestors 'none'".into(),
+        "object-src 'none'".into(),
+    ]
+    .join("; ")
+}
+
+/// The headers every file of the page is served with, and those of
+/// single files.
+///
+/// - `Cache-Control: no-cache`: everything asked for by name is checked
+///   with the origin each time, and comes again only if it changed (an
+///   ETag), as `//server` serves it. What is asked for by digest comes
+///   from the data origin, immutable.
+/// - `X-Flightsim-Build`: the build, which the page compares with its
+///   own on every file it asks for by name (README, "One build at a
+///   time"). A deployment replaces all the assets at once, so every
+///   file of it is of the same build.
+/// - `X-Content-Type-Options`, `Referrer-Policy`: nothing sniffed, no
+///   address sent on.
+/// - `Cross-Origin-Opener-Policy: same-origin`: no other page keeps a
+///   handle on this one's window. Not `Cross-Origin-Embedder-Policy`:
+///   the page needs no cross-origin isolation (it shares no memory
+///   between threads), and with it every object of the data origin
+///   would have to say it may be embedded.
+/// - `Permissions-Policy`: what the page never asks for, refused.
+///   Gamepads, full screen and the screen's orientation stay allowed.
+/// - Strict-Transport-Security is Cloudflare's, for the zone.
+pub fn headers(page: &str, build: &str, data_origin: &str, wasm_size: Option<u64>) -> (String, Vec<(String, String)>) {
+    let every: Vec<(String, String)> = vec![
+        ("Cache-Control".into(), "no-cache".into()),
+        ("X-Flightsim-Build".into(), build.into()),
+        ("X-Content-Type-Options".into(), "nosniff".into()),
+        ("Referrer-Policy".into(), "no-referrer".into()),
+        ("Cross-Origin-Opener-Policy".into(), "same-origin".into()),
+        ("Permissions-Policy".into(), "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), hid=()".into()),
+        ("Content-Security-Policy".into(), content_security_policy(page, data_origin)),
+    ];
+    let mut file = String::from("/*\n");
+    for (name, value) in &every {
+        file += &format!("  {name}: {value}\n");
+    }
+    // The page's loading bar reads the wasm's size, which compression
+    // hides (web/page.html, `download`).
+    if let Some(size) = wasm_size {
+        file += &format!("/{CODE}app_bg.wasm\n  X-Uncompressed-Length: {size}\n");
+    }
+    (file, every)
+}
+
+pub const ROBOTS: &str = "robots.txt";
+
+/// The files of an input: itself, or what a directory holds.
+fn expand(input: &Input, into: &mut Vec<Input>) -> io::Result<()> {
+    let path = Path::new(&input.src);
+    if !path.is_dir() {
+        into.push(input.clone());
+        return Ok(());
+    }
+    let mut entries: Vec<_> = fs::read_dir(path)?.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        expand(&Input { short: format!("{}/{name}", input.short), src: format!("{}/{name}", input.src) }, into)?;
+    }
+    Ok(())
+}
+
+fn read(path: &str) -> io::Result<Vec<u8>> {
+    fs::read(path).map_err(|e| io::Error::new(e.kind(), format!("{path}: {e}")))
+}
+
+/// Makes the release: writes `apex/` and returns what `release.json`
+/// holds.
+pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_origin: &str, apex: &Path, max_assets: usize) -> Result<Release, String> {
+    let io = |e: io::Error| e.to_string();
+    let build = fs::read_to_string(build).map_err(|e| format!("{}: {e}", build.display()))?.trim().to_string();
+    let page = public_page(&fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?, data_origin)?;
+    laps::lap("read the page");
+
+    // The site's directory, as served: a directory among the inputs (a
+    // tree the build made) is its files.
+    let mut expanded = vec![];
+    for input in &inputs.files {
+        expand(input, &mut expanded).map_err(io)?;
+    }
+    let mut files: BTreeMap<String, Input> = BTreeMap::new();
+    for input in &expanded {
+        if let Some(path) = served(&input.short) {
+            if path != INDEX && path != BUILD {
+                files.insert(path, input.clone());
+            }
+        }
+    }
+    if !files.contains_key(&format!("{CODE}app_bg.wasm")) {
+        return Err(format!("no {OPT_CODE}app_bg.wasm in the site: is //app:opt_page among its files?"));
+    }
+    // The tars' files.
+    let tars: Vec<String> = inputs.tars.iter().map(|t| t.src.clone()).collect();
+    let tarred = site::tarred(Path::new(""), &tars.join(" ")).map_err(io)?;
+    let short_of: BTreeMap<String, String> = inputs.tars.iter().map(|t| (t.src.clone(), t.short.clone())).collect();
+    laps::lap("listed the tars");
+
+    // Every file's bytes are hashed, on every core.
+    enum Bytes {
+        File(Input),
+        Tar((std::sync::Arc<PathBuf>, u64, usize)),
+    }
+    let mut every: Vec<(String, Bytes)> = files.iter().map(|(path, input)| (path.clone(), Bytes::File(input.clone()))).collect();
+    for (path, place) in &tarred {
+        if files.contains_key(path) {
+            return Err(format!("{path}: in the site's directory and in a tar"));
+        }
+        every.push((path.clone(), Bytes::Tar(place.clone())));
+    }
+    let hashed = laps::parallel::map(&every, |_, (path, bytes)| -> Result<(String, u64), String> {
+        let content = match bytes {
+            Bytes::File(input) => read(&input.src).map_err(io)?,
+            Bytes::Tar(place) => site::read_at(place).map_err(|e| format!("{path}: {e}"))?,
+        };
+        Ok((sha256_hex(&content), content.len() as u64))
+    });
+    laps::lap("hashed every file");
+
+    let mut assets = vec![];
+    let mut objects = vec![];
+    let mut too_large = vec![];
+    for ((path, bytes), hashed) in every.iter().zip(hashed) {
+        let (sha256, size) = hashed?;
+        let content_type = site::content_type(Path::new(path)).to_string();
+        let source = match bytes {
+            Bytes::File(input) => Source::File(input.short.clone()),
+            Bytes::Tar((tar, offset, length)) => {
+                let tar = tar.to_str().ok_or("a tar's path is not UTF-8")?;
+                Source::Tar(short_of[tar].clone(), *offset, *length as u64)
+            }
+        };
+        objects.push(Entry { path: object_key(path, &sha256), sha256: sha256.clone(), size, content_type: content_type.clone(), source });
+        if let (Bytes::File(input), false) = (bytes, by_digest_only(path)) {
+            if size > MAX_ASSET_BYTES {
+                too_large.push(format!("{path} ({size} bytes)"));
+            }
+            assets.push(Entry { path: path.clone(), sha256, size, content_type, source: Source::Apex(path.clone()) });
+            let to = apex.join(path);
+            fs::create_dir_all(to.parent().expect("a file's directory")).map_err(io)?;
+            fs::copy(&input.src, &to).map_err(|e| format!("{} to {}: {e}", input.src, to.display()))?;
+        }
+    }
+    // The index pages again, under the labels the page asks for them by.
+    let paths: Vec<&str> = every.iter().map(|(path, _)| path.as_str()).collect();
+    let by_path: BTreeMap<String, Entry> = objects.iter().map(|o| (o.path.split_once('/').expect("a key").1.to_string(), o.clone())).collect();
+    for index in TILE_INDEXES {
+        let input = files.get(index).ok_or_else(|| format!("{index}: not in the site"))?;
+        let json = fs::read_to_string(&input.src).map_err(|e| format!("{}: {e}", input.src))?;
+        for (path, label) in page_labels(&json, &paths).map_err(|e| format!("{index}: {e}"))? {
+            let entry = &by_path[&path];
+            let key = format!("{label}/{path}");
+            if key != entry.path {
+                objects.push(Entry { path: key, ..entry.clone() });
+            }
+        }
+    }
+    laps::lap("labelled the index pages");
+    if !too_large.is_empty() {
+        return Err(format!("larger than a static asset may be ({MAX_ASSET_BYTES} bytes): {}", too_large.join(", ")));
+    }
+    laps::lap("copied the page's files");
+
+    // The page, the build's id and robots.txt, written here.
+    let wasm_size = assets.iter().find(|a| a.path == format!("{CODE}app_bg.wasm")).map(|a| a.size);
+    let robots = read(robots.to_str().ok_or("robots.txt's path is not UTF-8")?).map_err(io)?;
+    // The page at `/` too: the static assets serve `/index.html` there.
+    for (path, content) in [
+        (INDEX.to_string(), page.clone().into_bytes()),
+        ("index.html".to_string(), page.clone().into_bytes()),
+        (BUILD.to_string(), format!("{build}\n").into_bytes()),
+        (ROBOTS.to_string(), robots),
+    ] {
+        let to = apex.join(&path);
+        fs::create_dir_all(to.parent().expect("a file's directory")).map_err(io)?;
+        fs::write(&to, &content).map_err(io)?;
+        assets.push(Entry {
+            sha256: sha256_hex(&content),
+            size: content.len() as u64,
+            content_type: site::content_type(Path::new(&path)).to_string(),
+            source: Source::Apex(path.clone()),
+            path,
+        });
+    }
+    assets.sort_by(|a, b| a.path.cmp(&b.path));
+    objects.sort_by(|a, b| a.path.cmp(&b.path));
+    if assets.len() > max_assets {
+        return Err(format!("{} files for the Worker's static assets; at most {max_assets}", assets.len()));
+    }
+    let (headers_file, headers) = headers(&page, &build, data_origin, wasm_size);
+    fs::write(apex.join("_headers"), &headers_file).map_err(io)?;
+    laps::lap("wrote the release");
+    Ok(Release { build, data_origin: data_origin.to_string(), assets, objects, headers_file, headers })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_development_code_is_replaced_by_the_optimised() {
+        assert_eq!(served("app/opt/app.js").as_deref(), Some("app/app/app.js"));
+        assert_eq!(served("app/app/app.js"), None);
+        assert_eq!(served("web/bench.html"), None);
+        assert_eq!(served("assets/terrain/terrain.json").as_deref(), Some("assets/terrain/terrain.json"));
+    }
+
+    /// The key is what the page asks the data origin for: the label the
+    /// indexes write, which is the start of the SHA-256
+    /// (terrain/src/page.rs's test of "abc").
+    #[test]
+    fn an_object_is_named_by_its_digest() {
+        let sha = sha256_hex(b"abc");
+        assert_eq!(label(&sha), "ba7816bf8f01cfea");
+        assert_eq!(object_key("assets/terrain/a.ter", &sha), "ba7816bf8f01cfea/assets/terrain/a.ter");
+    }
+
+    /// A page under a root is asked for under the root page's digest;
+    /// the root page itself too (it is its own digest there).
+    #[test]
+    fn index_pages_are_labelled_as_the_page_asks_for_them() {
+        let index = r#"{"format": 3, "sets": [{"name": "world", "dir": "tiles", "root_level": 0, "block_level": 3, "leaf_level": 7,
+            "page_levels": [0, 3], "roots": [{"x": 0, "y": 0, "page": "b45facb4ca3c8ea7"}, {"x": 1, "y": 0, "page": "0123456789abcdef"}]}]}"#;
+        let paths = ["tiles/world_top_0_0_0/0/0/0.page", "tiles/world_3_2_5/3/2/5.page", "tiles/world_3_9_1/3/9/1.page", "tiles/world_3_2_5/4/4/10.ter", "other/world_3_2_5/3/2/5.page"];
+        assert_eq!(
+            page_labels(index, &paths).unwrap(),
+            [
+                ("tiles/world_top_0_0_0/0/0/0.page".to_string(), "b45facb4ca3c8ea7".to_string()),
+                ("tiles/world_3_2_5/3/2/5.page".to_string(), "b45facb4ca3c8ea7".to_string()),
+                ("tiles/world_3_9_1/3/9/1.page".to_string(), "0123456789abcdef".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_page_is_told_its_data_origin_and_its_script_is_hashed() {
+        let page = "<meta name=\"flightsim-data\" content=\"\">\n<script type=\"module\">run();</script><script src=\"/x.js\"></script>";
+        let public = public_page(page, "https://data.ezfs.fly").unwrap();
+        assert!(public.contains(r#"content="https://data.ezfs.fly""#));
+        // Python: base64.b64encode(hashlib.sha256(b'run();').digest())
+        assert_eq!(inline_script_hashes(&public), ["'sha256-vUOElbTHLp1UxxGV/I6teJfpCV5vgaasYjEhPKN2fqQ='"]);
+        assert!(public_page("<html>", "x").is_err());
+        let csp = content_security_policy(&public, "https://data.ezfs.fly");
+        assert!(csp.contains("connect-src 'self' https://data.ezfs.fly"));
+        assert!(csp.contains("'wasm-unsafe-eval'"));
+        assert!(!csp.contains("'unsafe-eval'"));
+    }
+}

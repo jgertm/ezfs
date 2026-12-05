@@ -53,6 +53,7 @@ server(
     ],
     visibility = [
         "//deck:__pkg__",
+        "//deploy:__pkg__",
         "//gallery:__pkg__",
     ],
 )
