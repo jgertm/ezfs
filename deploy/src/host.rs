@@ -215,8 +215,14 @@ impl Host for Cloudflare {
     }
 
     fn live(&self) -> Result<Option<String>, String> {
-        let answer = self.call("GET", &format!("{}/deployments", self.scripts()), None, vec![], None)?;
-        Ok(answer["result"]["deployments"][0]["versions"][0]["version_id"].as_str().map(str::to_string))
+        match self.call("GET", &format!("{}/deployments", self.scripts()), None, vec![], None) {
+            Ok(answer) => Ok(answer["result"]["deployments"][0]["versions"][0]["version_id"].as_str().map(str::to_string)),
+            // Before the first deployment there is no Worker, and so
+            // nothing live: Cloudflare's error 10007, "This Worker does
+            // not exist on your account".
+            Err(e) if e.contains("\"code\":10007") => Ok(None),
+            Err(e) => Err(e),
+        }
     }
 
     fn roll_back(&self, id: &str) -> Result<(), String> {

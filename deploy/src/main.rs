@@ -236,14 +236,21 @@ struct Live {
 
 impl Live {
     fn get(&self, urls: &[(String, Vec<(String, String)>)]) -> Result<Vec<(u16, Option<Vec<u8>>)>, String> {
-        let dir = scratch();
+        // A directory of this call's own: the objects are checked on
+        // many threads at once.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = scratch().join(format!("live-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let transfers: Vec<Transfer> = urls
             .iter()
             .enumerate()
             .map(|(n, (url, headers))| Transfer { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: None, form: vec![], output: dir.join(format!("got-{n}")) })
             .collect();
-        let statuses = curl::run(&transfers)?;
-        Ok(statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect())
+        let statuses = curl::run(&transfers);
+        let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect::<Vec<_>>());
+        let _ = fs::remove_dir_all(&dir);
+        statuses?;
+        Ok(got.expect("the statuses were"))
     }
 
     fn header(&self, url: &str, name: &str, headers: &[&str]) -> Result<Option<String>, String> {
@@ -268,7 +275,11 @@ impl Served for Live {
     }
 
     fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-        Ok(self.get(&paths.iter().map(|p| (format!("{}/{p}", self.site), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
+        // A directory's `index.html` is served at the directory, and
+        // asked for by its own name is redirected there (the Worker's
+        // `html_handling`, "auto-trailing-slash").
+        let url = |p: &String| format!("{}/{}", self.site, p.strip_suffix("index.html").unwrap_or(p));
+        Ok(self.get(&paths.iter().map(|p| (url(p), vec![])).collect::<Vec<_>>())?.into_iter().map(|(_, b)| b).collect())
     }
 
     fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
