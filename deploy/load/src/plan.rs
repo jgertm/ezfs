@@ -224,6 +224,28 @@ pub fn player(recording: &Recording, build: &str, site: &str, minutes: f64, soun
     requests
 }
 
+/// Asks for the current object where the recording's is gone: a file
+/// whose bytes changed since the recording has a new key, the same path
+/// under another label. `keys` are the bucket's (a build's manifest).
+/// How many were replaced.
+pub fn current(requests: &mut [Request], keys: &[String]) -> usize {
+    use std::collections::{BTreeMap, BTreeSet};
+    let have: BTreeSet<&str> = keys.iter().map(String::as_str).collect();
+    let by_path: BTreeMap<&str, &str> = keys.iter().filter_map(|k| k.split_once('/').map(|(_, p)| (p, k.as_str()))).collect();
+    let mut replaced = 0;
+    for r in requests.iter_mut().filter(|r| r.origin == Origin::Data) {
+        let key = r.path.trim_start_matches('/');
+        if have.contains(key) {
+            continue;
+        }
+        if let Some(now) = key.split_once('/').and_then(|(_, p)| by_path.get(p)) {
+            r.path = format!("/{now}");
+            replaced += 1;
+        }
+    }
+    replaced
+}
+
 /// Spreads players over the world: each object a player asks for
 /// replaced by another of the same family (`assets/terrain`,
 /// `assets/buildings`, ...) from `keys`, the bucket's, player `p` of
@@ -387,6 +409,15 @@ mod tests {
         assert!(oa[0].ends_with(".ter") && oa[2].ends_with(".bld"), "{oa:?}");
         assert!(oa[..2].iter().all(|k| !ob.contains(k)), "{oa:?} {ob:?}");
         assert_eq!(family("0011223344556677/assets/terrain/1/2.ter"), "assets/terrain");
+    }
+
+    #[test]
+    fn an_object_gone_since_the_recording_is_asked_for_as_it_is_now() {
+        let mut r = player(&rec(), "b", "s", 10.0, false);
+        let keys = vec!["00112233aabbccdd/assets/terrain/1/2.ter".to_string(), "9999999999999999/assets/terrain/1/3.ter".to_string()];
+        assert_eq!(current(&mut r, &keys), 1);
+        let objects: Vec<&str> = r.iter().filter(|q| q.origin == Origin::Data).map(|q| q.path.as_str()).collect();
+        assert_eq!(objects, ["/00112233aabbccdd/assets/terrain/1/2.ter", "/9999999999999999/assets/terrain/1/3.ter", "/ffffffffffffffff/assets/buildings/9/9.bld"]);
     }
 
     #[test]

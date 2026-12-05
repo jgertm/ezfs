@@ -124,12 +124,16 @@ struct Players {
     /// default the newest in ~/.local/state/ezfs/telemetry
     #[arg(long)]
     template: Option<String>,
-    /// Spread players over the world: each object one of the same kind
-    /// no other player asks for (a cold region). The objects' keys:
-    /// a release.json, a manifest ({"keys": [...]}), or `live`, the
-    /// newest manifest in the data bucket
+    /// The data bucket's keys as they are now, for objects changed since
+    /// the recording and for `--scatter`: a release.json, a manifest
+    /// ({"keys": [...]}), or `live`, the newest manifest in the data
+    /// bucket (an R2 list and a read)
     #[arg(long)]
-    scatter: Option<String>,
+    keys: Option<String>,
+    /// Spread players over the world: each object one of the same kind
+    /// no other player asks for (a cold region); needs `--keys`
+    #[arg(long)]
+    scatter: bool,
     /// Requests in flight at once for one player
     #[arg(long, default_value_t = 16)]
     player_inflight: usize,
@@ -624,8 +628,9 @@ async fn players_run(scenario: &str, a: Players) -> Result<(), String> {
     let starts = plan::starts(a.players, a.ramp);
     let started_ms = now() as f64 * 1000.0;
     let template = if scenario == "telemetry" || a.telemetry { Some(template(a.template.as_deref())?) } else { None };
-    let keys = match &a.scatter {
+    let keys = match &a.keys {
         Some(source) => Some(keys(source, &c.config)?),
+        None if a.scatter => return Err("--scatter needs --keys".into()),
         None => None,
     };
     let minutes = if scenario == "start" { 0.0 } else { a.minutes };
@@ -639,7 +644,13 @@ async fn players_run(scenario: &str, a: Players) -> Result<(), String> {
         for (p, start) in starts.iter().enumerate() {
             let mut requests = if scenario == "telemetry" { vec![] } else { plan::player(&recording, build, &site, minutes, !a.no_sound) };
             if let Some(keys) = &keys {
-                plan::scatter(&mut requests, keys, p, a.players);
+                let replaced = plan::current(&mut requests, keys);
+                if p == 0 && replaced > 0 {
+                    println!("{replaced} objects changed since the recording: asked for as they are now");
+                }
+                if a.scatter {
+                    plan::scatter(&mut requests, keys, p, a.players);
+                }
             }
             if let Some(t) = &template {
                 let session = plan::session(run_id, p as u16);
@@ -696,6 +707,16 @@ async fn players_run(scenario: &str, a: Players) -> Result<(), String> {
     let window = (window.0, now() + 1);
     let summary = stats::summarize(&samples, run.begun.elapsed().as_secs_f64());
     print!("{}", stats::table(&summary));
+    if summary.first_load.n > 0 && scenario != "telemetry" {
+        let f = &summary.first_load;
+        println!(
+            "the recorded page's own first load took {:.1} s (its pace): the network added p50 {:.2} s, p90 {:.2} s, max {:.2} s",
+            recording.settled_at(),
+            f.p50 - recording.settled_at(),
+            f.p90 - recording.settled_at(),
+            f.max - recording.settled_at()
+        );
+    }
     write_down(&ledger, scenario, &site, "done", summary.consumed, sessions.clone(), 0)?;
     let report = json!({
         "scenario": scenario,
@@ -709,6 +730,8 @@ async fn players_run(scenario: &str, a: Players) -> Result<(), String> {
         "phone": a.phone,
         "telemetry": template.is_some(),
         "scatter": a.scatter,
+        "keys": a.keys,
+        "recorded_first_load": recording.settled_at(),
         "max_mbps": c.max_mbps,
         "window": [window.0, window.1],
         "estimate": estimate,
