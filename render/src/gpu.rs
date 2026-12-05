@@ -4315,6 +4315,54 @@ impl Readback {
     }
 }
 
+/// The rows of a table made once drawn in one command buffer
+/// (`Renderer::precompute_bands`). On the worker's RTX 3070 the tables
+/// took, whole: multiple scattering 12 ms (256 texels a row, 64
+/// directions of 20 steps), irradiance 33 ms (320 a row, 128 directions
+/// of 16, each step at sixteen wavelengths), the water's sky 4 ms
+/// (2026-12-05); a phone's GPU is ten to twenty times slower. A band is
+/// then 2 to 4 ms of the 3070's, a few tens of a phone's.
+fn band_rows(name: &str) -> u32 {
+    match name {
+        "multiple scattering" => 4,
+        "irradiance" => 1,
+        "water sky" => 32,
+        _ => u32::MAX,
+    }
+}
+
+/// Waits until the GPU has done everything submitted to `queue`.
+async fn work_done(queue: &wgpu::Queue) {
+    struct Done(Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>>);
+    impl std::future::Future for Done {
+        type Output = ();
+        fn poll(self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<()> {
+            let mut state = self.0.lock().expect("only waited on");
+            if state.0 {
+                return std::task::Poll::Ready(());
+            }
+            state.1 = Some(context.waker().clone());
+            std::task::Poll::Pending
+        }
+    }
+    let state: Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>> = Arc::default();
+    queue.on_submitted_work_done({
+        let state = state.clone();
+        move || {
+            let mut state = state.lock().expect("only waited on");
+            state.0 = true;
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        }
+    });
+    if cfg!(not(target_arch = "wasm32")) {
+        // A native device answers when polled.
+        return;
+    }
+    Done(state).await
+}
+
 /// A target on its way back to be summed up (`Renderer::inspect`): its
 /// format, width, rows and bytes a row in the buffer.
 struct Inspecting {
@@ -6302,23 +6350,71 @@ impl Renderer {
         };
         renderer.note(format!("device, {} pipelines", renderer.pipelines.pipelines.len()));
         renderer.note(format!("targets {}x{}, samples {}; canvas {}x{}", renderer.picture.0, renderer.picture.1, renderer.tuning.scene_samples().name(), renderer.config.width, renderer.config.height));
-        renderer.precompute();
+        renderer.precompute_observed(said).await;
         renderer.note("tables computed".into());
         renderer.write_coarse();
         Ok(renderer)
     }
 
     /// Fills the tables that depend on nothing but the atmosphere: the
-    /// passes of `PASSES` that run once.
+    /// passes of `PASSES` that run once, each in bands of rows
+    /// (`precompute_bands`), a command buffer each, submitted one after
+    /// another.
     fn precompute(&self) {
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        let view = None;
-        for desc in PASSES.iter().filter(|pass| pass.when == When::Once) {
-            let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
-            for &draw in desc.draws {
-                self.draw(&mut pass, &self.pipelines, draw, view, desc.layer);
+        for (_, buffers) in self.precompute_bands() {
+            for buffer in buffers {
+                self.queue.submit([buffer]);
             }
         }
+    }
+
+    /// The same at the start, each table said as it begins and as the
+    /// GPU has finished it, with how long it took: a device lost or a
+    /// page hung while the tables are made names the table.
+    async fn precompute_observed(&self, said: Said<'_>) {
+        for (name, buffers) in self.precompute_bands() {
+            let step = format!("table {name}");
+            let bands = buffers.len();
+            said(&step, true, &format!("{bands} bands"));
+            for buffer in buffers {
+                self.queue.submit([buffer]);
+            }
+            // The stage's time, which the page measures, is the GPU's
+            // for the table, and the wait for its answer.
+            work_done(&self.queue).await;
+            said(&step, false, "");
+        }
+    }
+
+    /// The command buffers that fill the tables that run once, by table:
+    /// each table in bands of `band_rows` rows, a command buffer each, so
+    /// that no one command buffer holds more than some tens of
+    /// milliseconds of a phone's GPU. A GPU that runs one command buffer
+    /// too long has it stopped: iOS does, and Safari then loses the
+    /// device (an iPhone, 2026-12-05: lost before its first frame, the
+    /// tables just made, all of them then one command buffer of some 34
+    /// million steps of the atmosphere's march). Then the water's sky
+    /// copied into three dimensions, a buffer of its own.
+    fn precompute_bands(&self) -> Vec<(&'static str, Vec<wgpu::CommandBuffer>)> {
+        let mut tables = Vec::new();
+        for desc in PASSES.iter().filter(|pass| pass.when == When::Once) {
+            let (width, height) = target_size(desc.colors[0], 1, 1);
+            let rows = band_rows(desc.name).min(height).max(1);
+            let mut buffers = Vec::new();
+            for top in (0..height).step_by(rows as usize) {
+                let mut encoder = self.device.create_command_encoder(&Default::default());
+                {
+                    let mut pass = self.begin_pass(&mut encoder, None, desc, wgpu::Color::BLACK, None);
+                    pass.set_scissor_rect(0, top, width, rows.min(height - top));
+                    for &draw in desc.draws {
+                        self.draw(&mut pass, &self.pipelines, draw, None, desc.layer);
+                    }
+                }
+                buffers.push(encoder.finish());
+            }
+            tables.push((desc.name, buffers));
+        }
+        let mut encoder = self.device.create_command_encoder(&Default::default());
         // The water's sky into three dimensions (`Tables::water_sky`).
         let sky = &self.tables.held.iter().find(|h| h.target == Target::WaterSky).expect("the water's sky").texture;
         for height in 0..WATER_SKY_HEIGHTS {
@@ -6340,7 +6436,8 @@ impl Renderer {
                 );
             }
         }
-        self.queue.submit([encoder.finish()]);
+        tables.push(("water sky in three dimensions", vec![encoder.finish()]));
+        tables
     }
 
     /// The graphics API in use, for display.
@@ -8570,7 +8667,10 @@ impl Renderer {
         let clear = if desc.name == "scene thin" { wgpu::Color::TRANSPARENT } else { clear };
         // The discs' target holds nothing where there is none.
         let clear = if matches!(desc.name, "rotor disc" | "sea state") { wgpu::Color::TRANSPARENT } else { clear };
-        let load = if matches!(desc.name, "scene compose" | "scene lights" | "rotor decal, one pass") { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
+        // A table made once is made in bands (`precompute_bands`), each
+        // a pass of its own over the rows before it: every texel is
+        // drawn, so nothing is cleared.
+        let load = if matches!(desc.name, "scene compose" | "scene lights" | "rotor decal, one pass") || desc.when == When::Once { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(clear) };
         // A colour target with several samples is only there to be
         // resolved, and depth only serves the pass that wrote it, so
         // neither is kept.
