@@ -87,7 +87,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 
 | persistent camera pan / orbit | | right stick |
 | recenter current camera | | R3 |
-| live Aircraft Actions | | X; D-pad select/change, A apply, B close |
+| live Aircraft Actions | | X; right stick or d-pad select/change, R3 or A apply, B close |
 
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
@@ -145,9 +145,28 @@ do the aileron and rudder trims, with AIL TRIM and RUD TRIM: the PC-21
 has both, the 172S neither (its rudder tab is bent on the ground, The
 flight model below). The gear does not come up with weight on the wheels.
 
-Aircraft Actions keeps flying: it captures D-pad and A/B while pitch,
-roll, rudder, throttle and camera remain usable. Unavailable aircraft
-controls appear disabled. Cockpit pan rotates about the pilot's eye;
+Aircraft Actions keeps flying: it captures the d-pad, A, B, R3 and the
+right stick while pitch, roll, rudder, throttle and the camera button
+remain usable, so the left thumb flies while the right works the list.
+Unavailable aircraft controls appear disabled.
+
+The right stick works the list as the d-pad does (`input/src/steps.rs`):
+up and down move the row, left and right change its value, R3 applies
+as A does. One direction at a time: pushed past half its travel, the
+stick takes the direction of the axis it is pushed furthest along, so a
+diagonal moves or changes, never both; it keeps it, whatever the other
+axis does, until it is back under 0.3 along it, and moves nothing more
+until it is pushed past half again. A push is one step; held, a second
+step comes 0.4 s after the first, then 6 a second, the rate growing
+e-fold a second up to 20 a second. How many steps a hold makes is a
+function of how long it is held, the same at any frame rate. On a trim's
+row, left and right move the trim as its keys do, above. The d-pad works
+the list as before, and the keyboard does not work it. The view does
+not see the right stick from the list's opening until the stick is back
+in its deadzone after it closes: it does not move meanwhile, nor jump
+when the list shuts with the stick still over. A stick held over as the
+list opens does nothing in it until let go. The pause menus are worked
+by the d-pad alone: they hold the flight, so no thumb is flying. Cockpit pan rotates about the pilot's eye;
 chase view orbits its target. C / Deck Y cycles chase, cockpit and ground
 observer (`camera=observer`). It cycles a close crossing, a wide
 broadside with room for foreground, and a long approach, alternating
@@ -191,11 +210,17 @@ Aircraft Actions list open; or a menu, which holds the flight.
   in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside the pad
   as well: FLAP up and down below, TRIM above.
 - **With the Actions list open** the d-pad and OK work it (on a phone
-  the d-pad takes VIEW and CTR's place over the pad, and FULL's); ACT
-  reads CLOSE, at full strength, and closes it. Its "Trim for level
-  flight" row, with the pitch trim, asks for the trim as `=` and L3 do:
-  it reads `...` while the trim is solved, `set` when it is, and
-  `unable` where the power holds no level flight. The list has the column between the sides, the instruments'
+  the d-pad takes VIEW and CTR's place over the pad, and FULL's; a
+  tablet keeps VIEW and its d-pad and loses CTR, whose button, R3,
+  applies the list's row then); ACT reads CLOSE, at full strength, and
+  closes it. Each side has its own d-pad and OK beside its pad, so
+  either thumb works the list while the other flies. A drag on the sky
+  still looks: it is not the list's, as the right stick is on a pad,
+  because the d-pad is already under each thumb and a drag has no
+  detents to step by. Its "Trim for level flight" row, with the pitch
+  trim, asks for the trim as `=` and L3 do: it reads `...` while the
+  trim is solved, `set` when it is, and `unable` where the power holds
+  no level flight. The list has the column between the sides, the instruments'
   strip's place too while it is open, and it shows the trims and flaps.
 - **In a menu** a side is OK, < >, ▼ and BACK, ▲, and MENU, in the
   pad's place, MENU reading CLOSE, it and BACK at full strength; the menu is drawn in the column between the sides, and
