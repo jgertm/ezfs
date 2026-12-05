@@ -427,6 +427,13 @@ Live unless it says otherwise. The site was build `7b1a4469aaa4918f`.
 | abuse | 499 | below |
 | Worker's CPU (Cloudflare's analytics) | | p50 1–2 ms, p99 3.5 ms a request: a third of the Free plan's 10 ms |
 
+On the stand-in (`//deploy:serve` with the real release, this machine,
+loopback): 200 players starting at once, 184,400 requests and 16.5 GB
+in 18 s (10,000 requests and 7.4 Gbit/s a second), no error; 100
+players flying ten minutes, 181,900 requests, 12.5 GB, no error. What
+these measure is the generator and the file server, not Cloudflare:
+they show the load test itself is not what gives first.
+
 Starts and flights never failed and never slowed: every number above is
 the edge's, a cache hit in 16 ms or an R2 read in about 140 ms, and the
 first thing to give from here was this machine's own byte cap. Nothing
