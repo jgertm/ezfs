@@ -109,6 +109,17 @@
   #touch .tknob { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.5); border-radius: 50%; }
   #touch .tknob i { position: absolute; width: 2em; height: 2em; margin: -1em 0 0 -1em; border-radius: 50%;
     background: rgba(232, 238, 244, 0.55); box-shadow: 0 0 4px #0b1622; }
+  /* The mouse's stick (app/src/mouse.rs), only while the mouse flies:
+     a faint ring and a knob where the stick is, brighter off centre. */
+  #yoke { position: fixed; left: 50%; bottom: 22%; width: 72px; height: 72px; margin-left: -36px; box-sizing: border-box;
+    border: 1px solid rgba(232, 238, 244, 0.25); border-radius: 50%; pointer-events: none; z-index: 10;
+    transition: border-color 0.6s; }
+  #yoke[hidden] { display: none; }
+  #yoke i { position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+    background: rgba(232, 238, 244, 0.35); box-shadow: 0 0 3px #0b1622; transition: background-color 0.6s; }
+  #yoke.held { border-color: rgba(232, 238, 244, 0.5); transition: border-color 0.1s; }
+  #yoke.held i { background: rgba(232, 238, 244, 0.85); transition: background-color 0.1s; }
+  #yoke.look { border-style: dashed; }
 </style>
 </head>
 <body class="loading">
