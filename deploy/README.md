@@ -131,8 +131,9 @@ The free tiers end at: about 16,000 page loads a day (the Worker's
 Workers Paid, $5 a month); four releases' data kept (10 GB, then $0.015
 a GB-month, a few cents); 10 million cache misses a month on the data;
 three full uploads of the data a month (a release uploads only what
-changed). Telemetry, opt-in, adds a Worker request and an R2 write a
-second for each session that sends it. R2 needs a payment method on the
+changed). Telemetry, opt-in, adds a Worker request and two R2 Class A
+operations (a list and a write; one with the isolate's memory of
+sessions) a second for each session that sends it ("Load testing"). R2 needs a payment method on the
 account even inside the free tier.
 
 ### Builds side by side
@@ -369,6 +370,152 @@ covering `wss:` to itself; or as this machine behind a Cloudflare
 Tunnel on `atc.ezfs.fly`, with that origin added to `connect-src`.
 Nothing here needs to change for either.
 
+## Load testing
+
+`//deploy:load` (deploy/load/) plays N players at the site: each asks
+for what the page asked for in `//deploy:fetches_test`'s recording, when
+the page asked (its first load, then the flight), on its own HTTP/2
+connections, with the page's headers (`Origin` to the data origin), and,
+if asked, telemetry in the page's format and cadence (a real session
+pulled by `pull-telemetry` as the template, under the session name
+`10adbeef…`). It reports requests, bytes, statuses, the cache's
+answers, time to first byte and to the last by kind of request, each
+player's first load, and the quotas the run consumed (counted from its
+answers), as a table and as JSON (`~/.local/state/ezfs/load/`).
+
+    bazelisk run //deploy:load -- start --players 20 --ramp 30 --keys live
+    bazelisk run //deploy:load -- fly --players 5 --minutes 5 --keys live [--scatter] [--telemetry] [--phone]
+    bazelisk run //deploy:load -- telemetry --players 1 --minutes 1
+    bazelisk run //deploy:load -- abuse [--only flood]
+    bazelisk run //deploy:load -- quota --report <report.json>   # Cloudflare's analytics for the run's window
+    bazelisk run //deploy:load -- clean                          # removes sessions 10adbeef…, nothing else
+
+`--keys live` reads the data bucket's newest manifest (an R2 list and a
+read) so that objects changed since the recording are asked for as
+they are now; `--scatter` gives each player objects no other player
+asks for (a region nobody has flown: every object a miss); `--plan`
+prints the plan and the budget and sends nothing. Against the
+stand-in: `--site http://localhost:<port> --data http://localhost:<port>`
+with `//deploy:serve`, not budgeted. `//deploy/load:standin_test` runs
+the generator against it; `//deploy/load:cases_test` runs the hostile
+cases against the Worker's script in Chrome.
+
+A live run prints its estimate against a day's budget, 20% of each free
+quota (Workers requests a day; R2 Class A and B a month, a thirtieth a
+day), the day's earlier runs counted from a ledger
+(`~/.local/state/ezfs/load/ledger.jsonl`), and is refused beyond it
+without `--allow`. Bytes are capped at 400 Mbit/s over all players
+(`--max-mbps`; this machine's line does over 2 Gbit/s), so that a run
+measures the site. `abuse` trips this address's limits; nothing else
+runs from here for 70 s after it. Telemetry a run writes is removed
+when it ends (`--keep-telemetry` to keep it); sessions of others are
+never touched.
+
+### What it found (2026-12-05, from San Jose, one address)
+
+Live unless it says otherwise. The site was build `7b1a4469aaa4918f`.
+
+| Run | Requests | Result |
+|---|---|---|
+| 1 player starts, cold | 922, 56.6 MB | 6 Worker requests; 791 of 898 objects missed the cache (R2 reads); object TTFB p50 72 ms hit, 138 ms miss |
+| 5 start at once | 4,610, 283 MB | objects all but 9 hits, TTFB p50 16 ms, p99 81 ms |
+| 20 start in 30 s | 18,440, 1.13 GB | no error; objects all hits, TTFB p50 16, p99 48 ms; the network added at most 0.05 s to a first load |
+| 50 start in 60 s | 46,100, 2.83 GB | no error; the same; the largest files (clouds 8.9 MB) held back by our own byte cap, p99 0.8 s |
+| 5 fly 5 min, the recorded path | 7,050, 375 MB | 401 misses (each new object once), then hits |
+| 5 fly 3 min, scattered | 5,970, 270 MB | 5,628 misses of 5,850 objects: TTFB p50 136, p90 168, p99 241 ms, max 1.6 s; first load 0.4 s later |
+| telemetry, one page (an iPhone's session as template) | 175 | 36 refused by the WAF's rule after 114, at 4.5 s |
+| abuse | 499 | below |
+| Worker's CPU (Cloudflare's analytics) | | p50 1–2 ms, p99 3.5 ms a request: a third of the Free plan's 10 ms |
+
+On the stand-in (`//deploy:serve` with the real release, this machine,
+loopback): 200 players starting at once, 184,400 requests and 16.5 GB
+in 18 s (10,000 requests and 7.4 Gbit/s a second), no error; 100
+players flying ten minutes, 181,900 requests, 12.5 GB, no error. What
+these measure is the generator and the file server, not Cloudflare:
+they show the load test itself is not what gives first.
+
+Starts and flights never failed and never slowed: every number above is
+the edge's, a cache hit in 16 ms or an R2 read in about 140 ms, and the
+first thing to give from here was this machine's own byte cap. Nothing
+we can reach from one address limits players; the free tiers do.
+
+Hostile cases (`abuse`, live): GET, not JSON, not UTF-8, not a record,
+another format, a bad session name, `n` past the cap, a bad kind: 400
+in about 55 ms, no R2 operation. A body over 256 KiB, its length said or
+streamed: 413 in 25 ms. A late record of a session never begun: 404, one
+list. Another build's code: 409 in 9 ms. Eight new sessions: six kept,
+then 429. 150 posts at once: 72 reached the Worker, 78 refused by the
+WAF. A flood of 320 records in 40 s from one address: **all 320 kept**:
+the Workers rate limiting binding is per location and eventually
+consistent ("requests can exceed your configured limit",
+/workers/runtime-apis/bindings/rate-limit/#accuracy) and did not refuse
+one. In Chrome (`cases_test`) every case holds.
+
+### What a player costs
+
+From the recording (per player) and the runs above:
+
+| | Worker requests | R2 Class B (misses) | Bytes |
+|---|---|---|---|
+| A page load | 6 (manifest, code, wasm, sound's three) | up to 898, at a cache that has not seen them; 0 at a warm one | 57 MB |
+| An hour's flight, desktop (phone) | 0 | up to 5,400 (6,450) over new ground; 0 over ground the cache has | 160 MB (230 MB) |
+| An hour of telemetry (opt-in) | 3,600 and the start's 130–440 | | |
+| … its R2 Class A | 2 a record (a list and the put): about 7,500 an hour; 1 with the fix in worker.js below | | |
+
+Where the free tiers end:
+
+1. **Workers requests, 100,000 a day: about 16,600 page loads a day**,
+   or 27 hours of telemetry. Past it the Worker's paths (`/app/*`,
+   `/web/*`, `/sound/*`, run first) answer 429 until 00:00 UTC
+   (/workers/static-assets/billing-and-limitations/): the page cannot
+   load its code, for everyone. **Workers Paid, $5 a month**, has no
+   daily limit (10 million a month, then $0.30 a million).
+2. **R2 Class A, 1 million a month**, is spent by releases: this
+   month's first two publishes put 451,000 (analytics, 2026-12-05). A
+   full upload is 310,000; about three a month are free, then $4.50 a
+   million ($1.40 a full release). Telemetry: about 130 session-hours a
+   month at two operations a record.
+3. **R2 Class B, 10 million a month**: only misses. Players starting at
+   one airport share a cache; one cold location's first load is about
+   800 reads. Scattered over new ground, about 53 player-hours a day
+   (6,300 reads each) before it ends; then $0.36 a million.
+   Smart Tiered Cache (step 7 of the setup) makes a miss at a location
+   a hit at the upper tier.
+
+A day's load testing used 1,396 Worker requests (1.4% of a day's free),
+about 1,600 Class A (0.16% of the month's), 6,830 Class B (0.07%) and
+4.9 GB.
+
+### Faults
+
+- **One address can take the site down for the day.** Every POST to
+  `/telemetry`, garbage included, is a Worker request, and the WAF's
+  rule lets through 100 in 10 s an address: 864,000 a day. The free
+  100,000 last under three hours from one address, minutes from
+  several; then the page's code answers 429 for every player until
+  00:00 UTC. Workers Paid removes the cliff (the same flood then costs
+  about $0.26 a day). Serving the code as static assets under a
+  build-named path (`/app/<build>/app.js`, a 404 for a page of another
+  build) would take the page off the Worker entirely, leaving
+  telemetry alone to fail.
+- **R2 writes are bounded by the WAF alone.** The binding's 300 a
+  minute did not hold (above); a record sent again is written again.
+  At the WAF's 600 a minute one address writes 1.7 million Class A a
+  day (a list and a put each): the month's free million in 14 hours,
+  then about $7.80 a day. A strict limit needs a Durable Object (SQLite
+  Durable Objects are on the Free plan) counting the day's writes.
+- **The WAF's rule drops real telemetry.** A page's start sends a record
+  a stage: the iPhone sessions of 2026-12-05 sent 145–160 records in
+  their first 10 s, over the rule's 100. The two newest lost records
+  149–151 and 150–161, in their start; the load test's replay of the
+  newest lost 36 of 175 to the WAF. Raising the rule (it is 100 a 10 s,
+  the Free plan's one rule) or sending the start's stages in fewer
+  records fixes it.
+- Fixed in `worker/worker.js`: each kept record cost a list of the
+  bucket and the put, two Class A; an isolate now remembers the
+  sessions it has kept, and their later records cost the put alone.
+  Not live until the next publish.
+
 ## Sources (read 2026-12-05)
 
 - Workers limits and static assets: developers.cloudflare.com/workers/platform/limits/, /workers/static-assets/, /workers/static-assets/billing-and-limitations/, /workers/static-assets/headers/, /workers/static-assets/direct-upload/
@@ -376,6 +523,7 @@ Nothing here needs to change for either.
 - R2 pricing, public buckets, CORS, lifecycles, S3 API: developers.cloudflare.com/r2/pricing/, /r2/buckets/public-buckets/, /r2/buckets/cors/, /r2/buckets/object-lifecycles/, /r2/api/s3/api/
 - Cache: developers.cloudflare.com/cache/concepts/default-cache-behavior/, /cache/how-to/cache-rules/
 - Compression: developers.cloudflare.com/speed/optimization/content/compression/
-- Rate limiting: developers.cloudflare.com/waf/rate-limiting-rules/, /workers/runtime-apis/bindings/rate-limit/
+- Rate limiting: developers.cloudflare.com/waf/rate-limiting-rules/, /workers/runtime-apis/bindings/rate-limit/ (its Accuracy)
+- Analytics (`load quota`): developers.cloudflare.com/analytics/graphql-api/; the deploy token reads `workersInvocationsAdaptive` and `r2OperationsAdaptiveGroups`
 - Token permissions: developers.cloudflare.com/fundamentals/api/reference/permissions/
 - WebGPU: caniuse.com/webgpu; web.dev/articles/add-manifest (icons)

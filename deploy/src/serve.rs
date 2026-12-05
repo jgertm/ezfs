@@ -36,7 +36,7 @@ struct Cli {
     /// Where the site's files are that the objects' bytes come from
     #[arg(long, default_value = ".")]
     site: PathBuf,
-    /// Port of the data origin
+    /// Port of the data origin; 0 for any free one, which is printed
     #[arg(long)]
     data_port: u16,
     /// The origin the data origin allows (CORS); by default the assets'
@@ -125,6 +125,7 @@ async fn main() -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind((cli.address, cli.port)).await?;
     let port = listener.local_addr()?.port();
     let data = tokio::net::TcpListener::bind((cli.address, cli.data_port)).await?;
+    let data_port = data.local_addr()?.port();
     let site = Arc::new(Site {
         apex,
         rules,
@@ -133,7 +134,7 @@ async fn main() -> std::io::Result<()> {
         allow: cli.allow_origin.unwrap_or_else(|| format!("http://localhost:{port}")),
     });
     // What gallery::serve waits for.
-    println!("ezfs at http://localhost:{port}/ (the release {}, its data on port {})", release.build, cli.data_port);
+    println!("ezfs at http://localhost:{port}/ (the release {}, its data on port {data_port})", release.build);
     let assets = axum::serve(listener, Router::new().fallback(asset).with_state(site.clone()));
     let objects = axum::serve(data, Router::new().fallback(object).with_state(site));
     tokio::try_join!(async { assets.await }, async { objects.await })?;

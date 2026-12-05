@@ -1,0 +1,112 @@
+# The public site's load test: deploy/README.md, "Load testing".
+#
+#   bazelisk run //deploy:load -- start --players 5 --ramp 10
+#   bazelisk run //deploy:load -- fly --players 5 --minutes 3
+#   bazelisk run //deploy:load -- telemetry --players 2 --minutes 2
+#   bazelisk run //deploy:load -- abuse
+#   bazelisk run //deploy:load -- quota --report <report.json>
+#   bazelisk run //deploy:load -- clean
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//gallery:renderer.bzl", "browser_test")
+
+package(default_visibility = ["//deploy:__subpackages__"])
+
+# The pure parts: what each player asks for, the hostile cases, the
+# budget, the statistics.
+rust_library(
+    name = "lib",
+    srcs = [
+        "src/budget.rs",
+        "src/cases.rs",
+        "src/lib.rs",
+        "src/plan.rs",
+        "src/stats.rs",
+    ],
+    crate_name = "load",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    deps = [
+        "//deploy:lib",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "lib_test",
+    size = "small",
+    crate = ":lib",
+    edition = "2024",
+)
+
+# Sends the requests. Not built by //...: what nothing is built from is
+# manual.
+rust_binary(
+    name = "load",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":lib",
+        "//deploy:lib",
+        "@crates//:bytes",
+        "@crates//:clap",
+        "@crates//:futures-util",
+        "@crates//:http-body-util",
+        "@crates//:hyper",
+        "@crates//:hyper-rustls",
+        "@crates//:hyper-util",
+        "@crates//:rustls",
+        "@crates//:serde_json",
+        "@crates//:tokio",
+        "@crates//:webpki-roots",
+    ],
+)
+
+rust_test(
+    name = "load_test",
+    size = "small",
+    crate = ":load",
+    edition = "2024",
+)
+
+# The generator against the stand-in, //deploy:serve: players fly a
+# small recording; a run over the day's budget is refused.
+rust_test(
+    name = "standin_test",
+    size = "small",
+    srcs = ["tests/standin.rs"],
+    data = [
+        ":load",
+        "//deploy:lay_out",
+        "//deploy:serve",
+    ],
+    edition = "2024",
+    env = {
+        "LAY_OUT": "$(rootpath //deploy:lay_out)",
+        "LOAD": "$(rootpath :load)",
+        "SERVE": "$(rootpath //deploy:serve)",
+    },
+    deps = [
+        "@crates//:serde_json",
+        "@crates//:tar",
+    ],
+)
+
+# The hostile cases against the Worker's script in Chrome, with the
+# stand-ins for its bindings that //deploy:worker_test has: each holds,
+# and nothing is written to the bucket but what was kept.
+browser_test(
+    name = "cases_test",
+    srcs = ["tests/cases.rs"],
+    data = ["//deploy:worker/worker.js"],
+    edition = "2024",
+    env = {"WORKER": "$(rootpath //deploy:worker/worker.js)"},
+    deps = [
+        ":lib",
+        "//browser",
+        "@crates//:base64",
+        "@crates//:serde_json",
+    ],
+)

@@ -29,6 +29,15 @@ export const MAX_SESSIONS = 200;
 export const EARLY = 64;
 // `telemetry::FORMAT`.
 export const FORMAT = 1;
+// Sessions this isolate has kept a record of, at most `REMEMBERED`:
+// a session's next record needs no list of the bucket (an R2 Class A
+// operation, as dear as the put) to find that it began. An isolate
+// serves many requests and lives for minutes or more, so a session's
+// record a second mostly finds its session here; one that does not is
+// looked up as before. A session pulled meanwhile (`pull-telemetry`
+// removes its records) goes on being kept, as it began here.
+export const REMEMBERED = 4096;
+const seen = new Set();
 const KINDS = ["boot", "stage", "start", "second", "end"];
 
 function headed(response, env) {
@@ -119,13 +128,15 @@ export async function telemetry(request, env) {
   // A record of a session the bucket has none of yet begins one: its
   // first, or one of its first that came before it. Sessions are limited
   // by address and in all.
-  const known = record.n > 0 && (await env.TELEMETRY.list({ prefix: `t/${record.session}/`, limit: 1 })).objects.length > 0;
+  const known = record.n > 0 && (seen.has(record.session) || (await env.TELEMETRY.list({ prefix: `t/${record.session}/`, limit: 1 })).objects.length > 0);
   if (!known) {
     if (record.n >= EARLY) return said(404, "no such session");
     if (!(await env.SESSIONS.limit({ key: client })).success) return said(429, "too many sessions");
     if ((await sessions(env.TELEMETRY, MAX_SESSIONS)) >= MAX_SESSIONS) return said(503, "telemetry is full");
   }
   await env.TELEMETRY.put(key(record), body, { httpMetadata: { contentType: "application/json" } });
+  if (seen.size >= REMEMBERED) seen.clear();
+  seen.add(record.session);
   return said(200, "kept");
 }
 

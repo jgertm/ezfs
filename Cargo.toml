@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper", "web", "deploy"]
+members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper", "web", "deploy", "deploy/load"]
 
 [workspace.package]
 # The project's own crates: LICENSE-MIT, LICENSE-APACHE, CONTRIBUTING.md.
@@ -42,6 +42,12 @@ glam = { version = "0.34", features = ["bytemuck", "serde"] }
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http2", "server", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# The load test's HTTPS (deploy/load/): HTTP/2 over TLS as a browser
+# speaks it, with ring, which builds with the hermetic C toolchain, and
+# Mozilla's roots, so that nothing is read from the machine.
+hyper-rustls = { version = "0.27.10", default-features = false, features = ["http1", "http2", "ring", "tls12"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1.0.12"
 gltf = { version = "1.4", default-features = false, features = ["extras", "names", "utils"] }
 js-sys = "0.3"
 # Lidar point clouds, LAZ-compressed and as COPC (surveyor/).
