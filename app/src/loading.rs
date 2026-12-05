@@ -167,7 +167,8 @@ pub fn ended(step: &str, detail: &str) {
                 });
             }
         }
-        crate::beacon::ended_if_slow(step, detail, SLOW_PIPELINE_MS);
+        // Its count is the bar's alone: sent, it would send them all.
+        crate::beacon::ended_if_slow(step, if detail == "refused" { detail } else { "" }, SLOW_PIPELINE_MS);
     } else {
         crate::beacon::ended(step, detail);
     }
