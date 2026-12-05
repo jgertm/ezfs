@@ -27,7 +27,9 @@
   button, input, select, textarea, pre, code { text-transform: inherit; font-family: inherit; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; }
   body { text-transform: uppercase; font: 13px/1.4 "Departure Mono", monospace; color: #e8eef4; }
-  canvas { display: block; width: 100%; height: 100%; }
+  /* The picture is the whole viewport, under a notch and a home indicator
+     too (viewport-fit=cover): fixed to it, whatever the body does. */
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
   .panel { position: fixed; background: rgba(8, 16, 26, 0.62); border-radius: 6px; padding: 8px 12px; }
   .hidden { display: none; }
   /* A readout the aircraft has nothing for (fixed gear, no airbrake, no aileron trim) is left empty. */

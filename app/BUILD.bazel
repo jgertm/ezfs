@@ -458,7 +458,7 @@ browser_test(
         "tests/page.rs",
         "tests/touch.rs",
     ],
-    apart = 3,
+    apart = 4,
     crate_root = "tests/touch.rs",
     data = ["//server:packed"],
     edition = "2024",
