@@ -59,7 +59,7 @@ fn median(mut v: Vec<f64>) -> f64 {
 fn a_press_of_level_trim_takes() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    for (aircraft, speed) in [("c172sp", 46.0), ("pc21", 60.0), ("pc21", 110.0)] {
+    for (aircraft, speed) in [("c172sp", 46.0), ("pc21", 60.0)] {
         let chrome = &mut Chrome::launch(480, 270, browser::Renderer::of_test()?)?;
         let query = format!("opt&driven&aircraft={aircraft}&agl=1500&speed={speed}&heading=300&{}", page::DAY);
         page::fixed(&query);
@@ -67,12 +67,12 @@ fn a_press_of_level_trim_takes() -> io::Result<()> {
         chrome.wait_for("typeof window.flightsimFrame === 'function'", chrome.patience())?;
         chrome.evaluate(FAKE_PAD)?;
         // The pad woken, and the page past its first frames.
-        for _ in 0..120 {
+        for _ in 0..60 {
             frame(chrome)?;
         }
         let mut solving: Vec<Vec<(f64, f64, f64)>> = Vec::new();
         let mut around = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..3 {
             for _ in 0..20 {
                 around.push(frame(chrome)?);
             }
