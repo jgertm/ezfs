@@ -258,8 +258,8 @@ pub const BINDINGS: &[Binding] = &[
     Binding {
         action: Action::Do(Command::LevelTrim),
         what: "trim for level flight",
-        keys: keys(&[], &[]),
-        keys_label: "",
+        keys: keys(&["Equal"], &[]),
+        keys_label: "=",
         pad: Some(PadInput::Button(10)),
         pad_label: "L3",
     },

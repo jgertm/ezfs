@@ -16,6 +16,7 @@ const HARNESS: &str = r#"
 (async () => {
   const worker = await import(SCRIPT);
   const objects = new Map();
+  let lists = 0;
   const limiter = (n) => { const counts = new Map(); return { limit: async ({ key }) => {
     const c = (counts.get(key) ?? 0) + 1; counts.set(key, c); return { success: c <= n }; } }; };
   const env = {
@@ -26,6 +27,7 @@ const HARNESS: &str = r#"
       put: async (k, v) => { objects.set(k, v); },
       head: async (k) => objects.has(k) ? {} : null,
       list: async ({ prefix, delimiter, limit }) => {
+        lists++;
         const keys = [...objects.keys()].filter((k) => k.startsWith(prefix));
         if (!delimiter) return { objects: keys.slice(0, limit).map((key) => ({ key })), delimitedPrefixes: [], truncated: false };
         const found = new Set(keys.map((k) => k.slice(0, k.indexOf(delimiter, prefix.length) + 1)));
@@ -52,6 +54,12 @@ const HARNESS: &str = r#"
   out.first = await post(record(session(1), 0));
   out.second = await post(record(session(1), 1));
   out.kept = [...objects.keys()];
+  // A session's records after its first find it began without a list
+  // of the bucket (R2 Class A), once this isolate has kept one of it.
+  const before = lists;
+  for (let n = 2; n < 12; n++) await post(record(session(1), n));
+  out.listed = lists - before;
+  for (let n = 2; n < 12; n++) objects.delete(`t/${session(1)}/${String(n).padStart(8, "0")}`);
   out.large = await post("x".repeat(256 * 1024 + 1));
   out.notJson = await post("{");
   out.format = await post(record(session(1), 2, { format: 2 }));
@@ -98,6 +106,7 @@ fn the_worker_keeps_records_refuses_the_rest_and_heads_every_answer() -> io::Res
     assert_eq!((status("first"), status("second")), (200, 200));
     let s = "0000000000000001";
     assert_eq!(out["kept"], serde_json::json!([format!("t/{s}/00000000"), format!("t/{s}/00000001")]));
+    assert_eq!(out["listed"], 0, "a session this isolate kept a record of is not looked for in the bucket");
     assert_eq!(status("large"), 413);
     assert_eq!(status("notJson"), 400);
     assert_eq!(status("format"), 400);

@@ -5,6 +5,7 @@
 #   bazelisk run //deploy -- rollback
 #   bazelisk run //deploy -- pull-telemetry
 #   bazelisk run //deploy -- check-token
+#   bazelisk run //deploy:load -- <scenario>    # the load test, deploy/load/
 
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
@@ -12,6 +13,7 @@ load(":release.bzl", "release")
 
 rust_library(
     name = "lib",
+    visibility = ["//deploy:__subpackages__"],
     srcs = [
         "src/curl.rs",
         "src/host.rs",
@@ -46,6 +48,7 @@ rust_test(
 # The tool alone: what lays the release out (release.bzl).
 rust_binary(
     name = "lay_out",
+    visibility = ["//deploy:__subpackages__"],
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
     edition = "2024",
@@ -107,6 +110,7 @@ rust_binary(
 # The file server standing in for Cloudflare in the tests.
 rust_binary(
     name = "serve",
+    visibility = ["//deploy:__subpackages__"],
     srcs = ["src/serve.rs"],
     edition = "2024",
     deps = [
@@ -169,6 +173,11 @@ browser_test(
     ],
 )
 
+exports_files(
+    ["worker/worker.js"],
+    visibility = ["//deploy:__subpackages__"],
+)
+
 # The Worker's script in Chrome, with stand-ins for its bindings:
 # telemetry kept, refused (too large, not a record, a flood, too many
 # sessions, a session that never began), the build's code refused for
@@ -223,4 +232,11 @@ browser_test(
         "//gallery",
         "@crates//:serde_json",
     ],
+)
+
+# The load test (deploy/load/): `bazelisk run //deploy:load -- <scenario>`.
+alias(
+    name = "load",
+    actual = "//deploy/load",
+    tags = ["manual"],
 )

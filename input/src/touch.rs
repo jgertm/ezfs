@@ -96,6 +96,9 @@ impl Control {
             Control::Brake if flying => "BRAKE",
             Control::Brake => "OK",
             Control::Back => "BACK",
+            // What closes the list or the menu open says so.
+            Control::Actions if mode == Mode::Actions => "CLOSE",
+            Control::Pause if mode == Mode::Menu => "CLOSE",
             Control::Actions => "ACT",
             Control::View => "VIEW",
             Control::Recenter => "CTR",
@@ -113,6 +116,12 @@ impl Control {
             Control::Fullscreen => "FULL",
         }
     }
+}
+
+/// Whether a control is the way out of the list or menu open: drawn at
+/// full strength while it is, never faint (`lit`'s are besides).
+pub fn closes(control: Control, mode: Mode) -> bool {
+    matches!((control, mode), (Control::Actions, Mode::Actions) | (Control::Pause, Mode::Menu) | (Control::Back, Mode::Menu))
 }
 
 /// Which thumb.
@@ -235,13 +244,53 @@ const MENU: &[(Control, [f64; 4])] = &[
     (Control::Up, cell(1.0, 3.0, 1.0)),
     (Control::Pause, cell(1.0, 5.0, 1.0)),
 ];
+/// Where the safe area is less than `SHORT` high, as Safari's toolbar
+/// leaves an iPhone in landscape (280 CSS pixels, 46 mm), every control is
+/// in five rows: FULL beside the pad, MENU beside ACT, the throttle strip
+/// shorter (it is dragged, not reached along), and with the list open its
+/// ▲ ▼ beside the pad.
+pub const SHORT: f64 = 6.0 * PITCH + 1.6;
+const THROTTLE_SHORT: [f64; 4] = [0.0, 27.6, BUTTON, 4.0 * PITCH + BUTTON];
+const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
+    (Control::Throttle, THROTTLE_SHORT),
+    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Fullscreen, cell(3.0, 1.0, 1.0)),
+    (Control::View, cell(1.0, 3.0, 1.0)),
+    (Control::Recenter, cell(2.0, 3.0, 1.0)),
+    (Control::Actions, cell(1.0, 4.0, 1.0)),
+    (Control::Pause, cell(2.0, 4.0, 1.0)),
+];
+const LIST_SHORT: &[(Control, [f64; 4])] = &[
+    (Control::Throttle, THROTTLE_SHORT),
+    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Down, cell(3.0, 1.0, 1.0)),
+    (Control::Up, cell(3.0, 2.0, 1.0)),
+    (Control::Left, cell(1.0, 3.0, 1.0)),
+    (Control::Right, cell(2.0, 3.0, 1.0)),
+    (Control::Actions, cell(1.0, 4.0, 1.0)),
+    (Control::Pause, cell(2.0, 4.0, 1.0)),
+];
+const MENU_SHORT: &[(Control, [f64; 4])] = &[
+    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Left, cell(1.0, 1.0, 1.0)),
+    (Control::Right, cell(2.0, 1.0, 1.0)),
+    (Control::Down, cell(1.0, 2.0, 1.0)),
+    (Control::Back, cell(2.0, 2.0, 1.0)),
+    (Control::Up, cell(1.0, 3.0, 1.0)),
+    (Control::Pause, cell(1.0, 4.0, 1.0)),
+];
+
 /// The pad, drawn as a faint ring: where the thumb rests. Any touch on a
 /// side that is on none of its buttons is on the pad.
 pub const PAD: [f64; 4] = [PITCH, PITCH, 2.0 * PITCH + BUTTON, 2.0 * PITCH + BUTTON];
 
-/// The controls of a mode, on a tablet or not.
-pub fn design(mode: Mode, tablet: bool) -> Vec<(Control, [f64; 4])> {
+/// The controls of a mode, on a tablet or not, in a short safe area or
+/// not.
+pub fn design(mode: Mode, tablet: bool, short: bool) -> Vec<(Control, [f64; 4])> {
     match mode {
+        Mode::Menu if short => MENU_SHORT.to_vec(),
+        Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
+        Mode::Flight if short && !tablet => FLIGHT_SHORT.to_vec(),
         Mode::Menu => MENU.to_vec(),
         Mode::Actions | Mode::Flight if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Actions => LIST.to_vec(),
@@ -293,6 +342,12 @@ pub struct Layout {
     pub mm: f64,
     pub mode: Mode,
     pub tablet: bool,
+    /// The safe area less than `SHORT` high.
+    pub short: bool,
+    /// Taller than wide: the menus, the list and the instruments go
+    /// above the sides, not between them.
+    pub portrait: bool,
+    pub insets: Insets,
     pub controls: Vec<(Side, Control, Rect)>,
     /// The pads, where there are: not in a menu.
     pub pads: Vec<(Side, Rect)>,
@@ -312,7 +367,9 @@ impl Layout {
                 Side::Right => Rect { left: width - insets.right - x1 * mm, right: width - insets.right - x0 * mm, top, bottom },
             }
         };
-        let design = design(mode, tablet);
+        let short = (height - insets.top - insets.bottom) / mm < SHORT;
+        let portrait = height > width;
+        let design = design(mode, tablet, short);
         let mut controls = Vec::new();
         for side in [Side::Left, Side::Right] {
             for &(control, at) in &design {
@@ -328,7 +385,8 @@ impl Layout {
         // A side's zone: the columns of its pad and its buttons above it,
         // and, beside the pad, the rows of its d-pad where it has one.
         let beside = design.iter().filter(|(_, r)| r[0] >= 3.0 * PITCH).map(|(_, r)| r[2]).fold(0.0, f64::max);
-        let mut zones = vec![[0.0, 0.0, 2.0 * PITCH + BUTTON, 5.0 * PITCH + BUTTON]];
+        let top = design.iter().filter(|(_, r)| r[0] < 3.0 * PITCH).map(|(_, r)| r[3]).fold(0.0, f64::max);
+        let mut zones = vec![[0.0, 0.0, 2.0 * PITCH + BUTTON, top]];
         if beside > 0.0 {
             zones.push([0.0, 0.0, beside, 2.0 * PITCH + BUTTON]);
         }
@@ -337,7 +395,7 @@ impl Layout {
         } else {
             [Side::Left, Side::Right].into_iter().flat_map(|s| zones.iter().map(move |&r| (s, r))).map(|(s, r)| (s, place(s, r))).collect()
         };
-        Layout { width, height, mm, mode, tablet, controls, pads, sides }
+        Layout { width, height, mm, mode, tablet, short, portrait, insets, controls, pads, sides }
     }
 
     /// The control under a point, of those shown.
@@ -363,19 +421,26 @@ impl Layout {
         self.pads.iter().find(|(s, _)| *s == side).map(|&(_, r)| r)
     }
 
-    /// The column between the two sides that nothing of theirs covers,
-    /// `GAP` from either, CSS pixels from the left: where a menu, a list
-    /// and the instruments go.
-    pub fn column(&self) -> (f64, f64) {
-        let all = self.controls.iter().map(|&(s, _, r)| (s, r)).chain(self.pads.iter().copied());
-        let (mut left, mut right) = (0.0f64, self.width);
-        for (side, r) in all {
-            match side {
-                Side::Left => left = left.max(r.right),
-                Side::Right => right = right.min(r.left),
+    /// Where the menus, the Aircraft Actions list and the instruments
+    /// go, clear of the controls by `GAP`, CSS pixels: in landscape the
+    /// column between the sides, the whole height of the safe area; in
+    /// portrait the band above them, the whole width.
+    pub fn panel(&self) -> Rect {
+        let all: Vec<(Side, Rect)> = self.controls.iter().map(|&(s, _, r)| (s, r)).chain(self.pads.iter().copied()).collect();
+        let gap = GAP * self.mm;
+        if self.portrait {
+            let top = all.iter().map(|(_, r)| r.top).fold(self.height - self.insets.bottom, f64::min);
+            Rect { left: self.insets.left + gap, right: self.width - self.insets.right - gap, top: self.insets.top, bottom: top - gap }
+        } else {
+            let (mut left, mut right) = (self.insets.left, self.width - self.insets.right);
+            for (side, r) in all {
+                match side {
+                    Side::Left => left = left.max(r.right),
+                    Side::Right => right = right.min(r.left),
+                }
             }
+            Rect { left: left + gap, right: right - gap, top: self.insets.top, bottom: self.height - self.insets.bottom }
         }
-        (left + GAP * self.mm, right - GAP * self.mm)
     }
 }
 
@@ -640,9 +705,9 @@ pub mod reach {
     use super::*;
 
     pub const PIVOT: (f64, f64) = (-15.0, 10.0);
-    /// The least width between the sides, CSS pixels: a menu's rows of
-    /// some 30 characters, and the instruments in rows of five.
-    pub const COLUMN: f64 = 320.0;
+    /// The least room for a menu, CSS pixels wide and high: rows of some
+    /// 25 characters, five of them, and the instruments in rows of four.
+    pub const PANEL: (f64, f64) = (200.0, 150.0);
     pub const FARTHEST: f64 = 70.0;
     pub const NEAREST: f64 = 22.0;
 
@@ -718,7 +783,7 @@ pub mod reach {
         }
         // Flying, nothing over the middle third of the screen.
         let third = Rect { left: device.width / 3.0, right: 2.0 * device.width / 3.0, top: 0.0, bottom: device.height };
-        if layout.mode == Mode::Flight {
+        if layout.mode == Mode::Flight && !layout.portrait {
             for &(side, control, rect) in &layout.controls {
                 if rect.overlaps(&third) {
                     faults.push(format!("{}: {side:?} {control:?} is over the middle third", device.name));
@@ -730,11 +795,16 @@ pub mod reach {
                 }
             }
         }
-        // Between the sides, room for a menu, a list or the instruments:
-        // `COLUMN` CSS pixels at least.
-        let (left, right) = layout.column();
-        if right - left < COLUMN {
-            faults.push(format!("{}: {:?} leaves {:.0} px between the sides", device.name, layout.mode, right - left));
+        // Clear of the controls, room for a menu, a list or the
+        // instruments: `PANEL` CSS pixels at least each way.
+        let panel = layout.panel();
+        if panel.width() < PANEL.0 || panel.height() < PANEL.1 {
+            faults.push(format!("{}: {:?} leaves {:.0} by {:.0} px for a menu", device.name, layout.mode, panel.width(), panel.height()));
+        }
+        for &(side, control, rect) in &layout.controls {
+            if rect.overlaps(&panel) {
+                faults.push(format!("{}: {side:?} {control:?} is over the menu's place", device.name));
+            }
         }
         // Each thumb reaches a patch of sky, 6 mm square, to look about
         // with while the other flies.
@@ -790,6 +860,17 @@ mod tests {
             Device { name: "iPad Pro 13-inch", width: 1376.0, height: 1032.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
             // 11-inch, 274 ppi at 2.
             Device { name: "Galaxy Tab S9", width: 1280.0, height: 800.0, mm_per_px: mm(137.0), insets: Insets::default() },
+            // 6.1-inch, 460 ppi at 3, the notch a side in landscape: as
+            // Safari leaves it, the toolbar showing (844 by 280, measured
+            // on the user's iPhone, 2026-12-05), and from the home screen,
+            // the whole screen with its home indicator.
+            Device { name: "iPhone 14 in Safari", width: 844.0, height: 280.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 0.0) },
+            Device { name: "iPhone 14 from the home screen", width: 844.0, height: 390.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 21.0) },
+            // The same in portrait: under Safari's bars, and whole, the
+            // status bar's 47 and the home indicator's 34 kept clear.
+            Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() } },
+            Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() } },
+            Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() } },
         ]
     }
 
@@ -852,20 +933,16 @@ mod tests {
     }
 
     #[test]
-    fn the_column_is_clear_of_both_sides() {
-        for d in devices() {
-            for mode in MODES {
-                let l = Layout::new(d.width, d.height, d.insets, mode);
-                let (left, right) = l.column();
-                let column = Rect { left, right, top: 0.0, bottom: d.height };
-                for (side, control, r) in &l.controls {
-                    assert!(!r.overlaps(&column), "{}: {mode:?} {side:?} {control:?}", d.name);
-                }
-                for (_, r) in &l.pads {
-                    assert!(!r.overlaps(&column), "{}: {mode:?} pad", d.name);
-                }
-            }
-        }
+    fn short_and_upright_screens_have_their_layouts() {
+        let short = Layout::new(844.0, 280.0, Insets { left: 47.0, right: 47.0, ..Insets::default() }, Mode::Flight);
+        assert!(short.short && !short.portrait);
+        assert!(short.controls.iter().all(|(_, _, r)| r.top >= 0.0));
+        let upright = Layout::new(390.0, 699.0, Insets { top: 47.0, ..Insets::default() }, Mode::Flight);
+        assert!(upright.portrait && !upright.short);
+        // The menus above the sides, the whole width.
+        let panel = upright.panel();
+        assert!(panel.width() > 350.0 && panel.height() > 300.0, "{panel:?}");
+        assert!(upright.controls.iter().all(|(_, _, r)| r.top >= panel.bottom));
     }
 
     const PHONE: (f64, f64) = (667.0, 375.0);
@@ -1057,6 +1134,25 @@ mod tests {
         assert_eq!(pad.axes, vec![0.0; 4], "no stick moves");
         // Down turns it up.
         assert!(look((0.0, 0.0), (0.0, l.mm), l.mm).1 > 0.0);
+    }
+
+    #[test]
+    fn the_way_out_of_a_list_or_menu_says_so() {
+        assert_eq!(Control::Actions.label(Mode::Flight), "ACT");
+        assert_eq!(Control::Actions.label(Mode::Actions), "CLOSE");
+        assert_eq!(Control::Pause.label(Mode::Flight), "MENU");
+        assert_eq!(Control::Pause.label(Mode::Menu), "CLOSE");
+        assert!(closes(Control::Actions, Mode::Actions) && closes(Control::Pause, Mode::Menu) && closes(Control::Back, Mode::Menu));
+        assert!(!closes(Control::Actions, Mode::Flight) && !closes(Control::Pause, Mode::Flight));
+        // Every list and menu has its way out on both sides.
+        for (w, h) in [(667.0, 375.0), (844.0, 280.0), (390.0, 699.0), (1210.0, 834.0)] {
+            for mode in [Mode::Actions, Mode::Menu] {
+                let l = Layout::new(w, h, Insets::default(), mode);
+                for side in [Side::Left, Side::Right] {
+                    assert!(l.controls.iter().any(|&(s, c, _)| s == side && closes(c, mode) && c != Control::Back), "{w}x{h} {mode:?} {side:?}");
+                }
+            }
+        }
     }
 
     #[test]

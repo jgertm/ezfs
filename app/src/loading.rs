@@ -23,6 +23,12 @@ struct Loading {
     sizes: std::collections::BTreeMap<String, (u64, u64)>,
     received: std::collections::BTreeMap<String, u64>,
     done: bool,
+    /// When the bar or the files last moved, and when the picture's
+    /// work began (the `renderer` mark), ms (`progress::give_up`).
+    moved: f64,
+    picture: Option<f64>,
+    /// What was last seen of it, to tell a move.
+    last: (u64, u32, u32, u32),
 }
 
 thread_local! {
@@ -57,6 +63,12 @@ impl Loading {
 
 /// Shows the bar and the word as they are now.
 fn show(loading: &mut Loading) {
+    let s = &loading.start;
+    let now = (s.bytes, s.shaders, s.files, s.files_waiting);
+    if now != loading.last {
+        loading.last = now;
+        loading.moved = crate::platform::now();
+    }
     let Some(document) = web_sys::window().and_then(|w| w.document()) else { return };
     let shown = loading.bar.show(&loading.start);
     if let Some(bar) = document.get_element_by_id("loading-bar") {
@@ -123,12 +135,33 @@ pub fn began(window: &Window, step: &str, detail: &str) {
         }
         show(&mut loading);
     });
-    crate::beacon::began(step, detail);
+    // The pipelines are some sixty-six, most made in no time: the first
+    // is said as it begins, so that a start that stops there says so,
+    // and the others only when they end, if they took a while or were
+    // refused. A record each way of every one was more in ten seconds
+    // than the site's rate limit lets through, and what was dropped was
+    // the end of the start.
+    if is_pipeline(step) && !detail.starts_with("1 of ") {
+        crate::beacon::began_quietly(step);
+    } else {
+        crate::beacon::began(step, detail);
+    }
 }
+
+fn is_pipeline(step: &str) -> bool {
+    step.starts_with("pipeline ")
+}
+
+/// A pipeline's making is said if it took this long, ms.
+const SLOW_PIPELINE_MS: f64 = 20.0;
 
 /// A step of the start ends.
 pub fn ended(step: &str, detail: &str) {
-    crate::beacon::ended(step, detail);
+    if is_pipeline(step) {
+        crate::beacon::ended_if_slow(step, detail, SLOW_PIPELINE_MS);
+    } else {
+        crate::beacon::ended(step, detail);
+    }
 }
 
 /// The page reaches one of its marks (`telemetry::MARKS`): that stage
@@ -149,6 +182,7 @@ pub fn marked(window: &Window, mark: &str) {
             "renderer" => {
                 loading.start.shaders = loading.start.shaders_wanted.max(1);
                 loading.start.shaders_wanted = loading.start.shaders;
+                loading.picture = Some(crate::platform::now());
             }
             "complete" => loading.start.complete = true,
             _ => {}
@@ -162,5 +196,27 @@ pub fn marked(window: &Window, mark: &str) {
     }
     if let Some(next) = telemetry::next_mark(mark) {
         began(window, next, "");
+    }
+}
+
+/// Called every frame until the picture is complete: shows the flight
+/// anyway once the picture has stalled or taken too long
+/// (`progress::give_up`), and says so to the telemetry.
+pub fn waiting(window: &Window) {
+    let gave_up = LOADING.with(|loading| {
+        let Ok(mut loading) = loading.try_borrow_mut() else { return None };
+        let now = crate::platform::now();
+        let picture = loading.picture.map(|began| now - began);
+        if loading.done || !progress::give_up(now - loading.moved, picture) {
+            return None;
+        }
+        loading.done = true;
+        let s = loading.start;
+        Some(format!("{} of {} files of the picture, {:.0} s still, {:.0} s since the shaders", s.files, s.files + s.files_waiting, (now - loading.moved) / 1000.0, picture.unwrap_or(0.0) / 1000.0))
+    });
+    if let Some(detail) = gave_up {
+        crate::beacon::began("shown incomplete", &detail);
+        crate::beacon::ended("shown incomplete", &detail);
+        crate::platform::set_body_class(window, "loading", false);
     }
 }

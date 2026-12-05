@@ -117,18 +117,17 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     // Shown as the page's fatal status, the loading screen gone.
     let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;
     let shown = shown.as_str().unwrap_or_default().to_string();
-    // Every pipeline refused is named, with the compiler's lines
-    // (render::Renderer::new_observed): here only the terrain's, by day
-    // and by night.
-    assert!(shown.contains("pipelines the browser cannot make:\nterrain: "), "{shown}");
-    assert!(shown.lines().skip(1).filter(|l| !l.starts_with(' ')).all(|l| l.starts_with("terrain: ")), "{shown}");
+    // Every pipeline the browser refused is named, each with why.
+    assert!(shown.contains("pipelines the browser cannot make:") && shown.contains("\nterrain: "), "{shown}");
     assert_eq!(chrome.evaluate("document.body.classList.contains('loading')")?, false);
     assert_eq!(chrome.evaluate("getComputedStyle(document.getElementById('loading')).display")?, "none");
+    // The many pipelines' lines, wrapped, fit a phone's screen either way.
+    page::fatal_in_view(chrome)?;
     wait(chrome, 1.0)?;
     let records = session(&dir);
     let failed = telemetry::stopped(&records).expect_err("the start failed");
-    assert!(failed.contains("terrain: "), "{failed}");
-    // The terrain's pipeline is the one that failed; those before it
+    assert!(failed.contains("pipelines the browser cannot make:") && failed.contains("\nterrain: "), "{failed}");
+    // The terrain's pipeline is among those refused; those before it
     // were made.
     assert!(ended(&records).iter().any(|(name, _)| name.starts_with("pipeline ")), "no pipeline made before it");
     Ok(())

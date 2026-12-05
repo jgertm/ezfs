@@ -43,6 +43,13 @@ pub struct Sender {
     pub camera: [f64; 3],
     /// Whether the first frame has been drawn.
     pub first_frame: bool,
+    /// Where the exposure stands, with the readings counted since the
+    /// last record, and the meter's failures counted when that was sent.
+    exposure: telemetry::Exposure,
+    failures_sent: u32,
+    failures_total: u32,
+    /// Targets summed up and not yet sent (`?inspect`).
+    inspected: std::collections::VecDeque<telemetry::Inspected>,
     /// How often a record is sent, ms: `EVERY`, or less for a quick
     /// survey (`start::Start::survey`).
     pub every: f64,
@@ -57,6 +64,8 @@ thread_local! {
     static SESSION: RefCell<Option<Session>> = const { RefCell::new(None) };
     /// When each stage begun and not yet ended began, on the page's clock.
     static BEGUN: RefCell<HashMap<String, f64>> = RefCell::new(HashMap::new());
+    /// Whether the browser refused the last record posted.
+    static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Clone)]
@@ -110,6 +119,7 @@ fn take_said() -> Vec<(String, String)> {
 fn post(window: &Window, record: &Record) {
     let Ok(json) = serde_json::to_string(record) else { return };
     let sent = window.navigator().send_beacon_with_opt_str(ENDPOINT, Some(&json)).unwrap_or(false);
+    REFUSED.with(|r| r.set(!sent));
     if !sent {
         say("error", format!("telemetry: record {} of {} bytes was not sent", record.n, json.len()));
     }
@@ -141,6 +151,14 @@ pub fn listen(window: &Window) {
 pub fn stopped(text: String) {
     let mut said = take_said();
     said.push(("panic".into(), text));
+    send(Body::End(End { messages: telemetry::messages(&said) }));
+}
+
+/// Sends why the renderer stopped drawing (`recover`), at once, as the
+/// session's end: a new start, if there is one, is a session of its own.
+pub fn lost(text: &str) {
+    let mut said = take_said();
+    said.push(("lost".into(), text.into()));
     send(Body::End(End { messages: telemetry::messages(&said) }));
 }
 
@@ -182,6 +200,29 @@ pub fn began(name: &str, detail: &str) {
         BEGUN.with(|b| b.borrow_mut().insert(name.into(), crate::clock(&window)));
     }
     send(Body::Stage(Stage { name: name.into(), phase: Phase::Began, detail: detail.into(), ..Stage::default() }));
+}
+
+/// A stage begins of which nothing is sent yet: its time is kept, for
+/// `ended` to say how long it took.
+pub fn began_quietly(name: &str) {
+    if !on() {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        BEGUN.with(|b| b.borrow_mut().insert(name.into(), crate::clock(&window)));
+    }
+}
+
+/// A stage ends that began quietly: sent only if it took `least` ms or
+/// has something to say.
+pub fn ended_if_slow(name: &str, detail: &str, least: f64) {
+    if !on() {
+        return;
+    }
+    let ms = took(name);
+    if ms.is_some_and(|ms| ms >= least) || !detail.is_empty() {
+        send(Body::Stage(Stage { name: name.into(), phase: Phase::Ended, ms, detail: detail.into(), adapter: None }));
+    }
 }
 
 /// How long a stage took, if it was begun.
@@ -270,7 +311,19 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
     // once for both.
     let now = crate::clock(window);
     send_at(Body::Start(start), now);
-    Sender { tally: Tally::default(), last: now, status: String::new(), drawn: (0, 0, 0), camera: [0.0; 3], first_frame: false, every: EVERY }
+    Sender {
+        tally: Tally::default(),
+        last: now,
+        status: String::new(),
+        drawn: (0, 0, 0),
+        camera: [0.0; 3],
+        first_frame: false,
+        every: EVERY,
+        exposure: telemetry::Exposure::default(),
+        failures_sent: 0,
+        failures_total: 0,
+        inspected: Default::default(),
+    }
 }
 
 /// Sends a second's record if one is due at `now`, the page's clock.
@@ -349,6 +402,63 @@ pub fn send_step(app: &mut App, tally: &Tally, seconds: f64) -> Option<Record> {
     send_at(Body::Second(second), now)
 }
 
+fn failures_now(sender: &Sender) -> u32 {
+    sender.failures_total.saturating_sub(sender.failures_sent)
+}
+
+impl Sender {
+    /// Notes where the exposure stands after a frame, and the meter's
+    /// reading if one came.
+    pub fn exposure(&mut self, exposure: render::metering::Exposure, held: bool, reading: Option<render::Metered>, failures: u32) {
+        let e = &mut self.exposure;
+        e.ev100 = exposure.ev100 as f64;
+        e.factor = render::exposure(exposure.ev100) as f64;
+        e.metered = exposure.metered;
+        e.settled = exposure.settled;
+        e.held = held;
+        if let Some(r) = reading {
+            e.readings += 1;
+            e.reading = Some([r.picture, r.incident, r.highlight, r.lights, r.ev100 as f64, render::metering::target(r) as f64]);
+        }
+        self.failures_total = failures;
+    }
+
+    /// Queues targets summed up, to be sent a few to a record.
+    pub fn inspected(&mut self, summaries: Vec<render::inspect::Summary>) {
+        let finite = |v: f64| v.is_finite().then_some(v);
+        self.inspected.extend(summaries.into_iter().map(|s| telemetry::Inspected {
+            label: s.label,
+            format: s.format,
+            size: s.size,
+            frame: s.frame,
+            exposure: s.exposure as f64,
+            failed: s.failed,
+            channels: s
+                .channels
+                .into_iter()
+                .map(|c| telemetry::InspectedChannel {
+                    min: c.min.map(f64::from).and_then(finite),
+                    max: c.max.map(f64::from).and_then(finite),
+                    mean: c.mean.and_then(finite),
+                    nan: c.nan,
+                    inf: c.inf,
+                    zero: c.zero,
+                    thumbnail: c.thumbnail.into_iter().map(|v| v.filter(|v| v.is_finite()).map(round4)).collect(),
+                })
+                .collect(),
+        }));
+    }
+}
+
+/// A float to four significant digits: the thumbnails' JSON kept short.
+fn round4(v: f32) -> f32 {
+    if v == 0.0 {
+        return 0.0;
+    }
+    let scale = 10f64.powi(3 - v.abs().log10().floor() as i32);
+    ((v as f64 * scale).round() / scale) as f32
+}
+
 /// Sends a second's record, covering the time since the last.
 fn send_second(app: &mut App) -> Option<Record> {
     app.telemetry.as_ref()?;
@@ -391,7 +501,25 @@ fn send_second(app: &mut App) -> Option<Record> {
             said: take_said(),
         },
     );
+    let mut second = second;
+    sender.exposure.failed = failures_now(sender);
+    sender.failures_sent += sender.exposure.failed;
+    second.exposure = Some(std::mem::take(&mut sender.exposure));
+    // Each target a few kB: four to a record.
+    second.inspected = (0..4).map_while(|_| sender.inspected.pop_front()).collect();
+    sender.exposure = telemetry::Exposure { reading: second.exposure.as_ref().and_then(|e| e.reading), ..Default::default() };
     sender.last = now;
     sender.tally = Tally::default();
-    send_at(Body::Second(second), now)
+    let record = send_at(Body::Second(second), now);
+    // Targets in a record the browser refused (a beacon over its quota
+    // of bytes in flight) go again in the next.
+    if REFUSED.with(|r| r.get())
+        && let Some(Record { body: Body::Second(s), .. }) = &record
+        && let Some(sender) = app.telemetry.as_mut()
+    {
+        for t in s.inspected.iter().rev() {
+            sender.inspected.push_front(t.clone());
+        }
+    }
+    record
 }

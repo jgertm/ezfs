@@ -15,9 +15,11 @@
 pub mod ui;
 pub mod clouds;
 pub mod glare;
+pub mod inspect;
 pub mod bridges;
 mod gpu;
 pub mod landmark;
+pub mod memory;
 pub mod metering;
 pub mod pavement;
 pub mod scale;
@@ -32,7 +34,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{DAY_ELEVATION, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, Tuning, webgpu};
+pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::prepare;
 
@@ -602,6 +604,9 @@ pub struct Stats {
     /// The pixels asked for with `Renderer::probe`, in the frame they
     /// arrive in: luminance, cd/m², as linear sRGB.
     pub probed: Option<Vec<Vec3>>,
+    /// Every target the renderer could copy out, summed up, asked for
+    /// with `Renderer::inspect`, in the frame they all arrive in.
+    pub inspected: Option<Vec<inspect::Summary>>,
     /// Whether the sky-view table was made this frame, or kept from the
     /// one before (`sky_view`).
     pub sky_view_made: bool,

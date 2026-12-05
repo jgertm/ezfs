@@ -56,6 +56,21 @@ pub struct Start {
     pub complete: bool,
 }
 
+/// A picture that does not complete does not keep the flight hidden for
+/// ever: with nothing come and the bar still for `STALL_MS`, or
+/// `LONGEST_MS` after the picture's work began, the loading screen goes
+/// and the flight is shown as far as it is drawn (`give_up`). Seen on
+/// iPhones, where `complete` began and never ended in some sessions.
+pub const STALL_MS: f64 = 20_000.0;
+pub const LONGEST_MS: f64 = 120_000.0;
+
+/// Whether to show the flight before its picture is complete:
+/// `still_ms` since the bar or the files last moved, `picture_ms` since
+/// the shaders were made and the picture's work began (none before).
+pub fn give_up(still_ms: f64, picture_ms: Option<f64>) -> bool {
+    picture_ms.is_some_and(|picture| still_ms >= STALL_MS || picture >= LONGEST_MS)
+}
+
 /// What the start is doing, in a word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Doing {
@@ -186,6 +201,18 @@ mod tests {
         assert_eq!(s.doing(), Doing::Compiling);
         s.shaders = 66;
         assert_eq!(s.doing(), Doing::Drawing);
+    }
+
+    #[test]
+    fn a_picture_that_never_completes_is_shown_in_the_end() {
+        // Downloading or compiling, however slowly, is waited for.
+        assert!(!give_up(60_000.0, None));
+        // The picture: while files come, until the longest.
+        assert!(!give_up(1_000.0, Some(60_000.0)));
+        assert!(give_up(1_000.0, Some(LONGEST_MS)));
+        // Nothing moving for the stall.
+        assert!(!give_up(STALL_MS - 1.0, Some(30_000.0)));
+        assert!(give_up(STALL_MS, Some(30_000.0)));
     }
 
     #[test]

@@ -281,3 +281,38 @@ pub fn present_ui(chrome: &mut Chrome) -> io::Result<()> {
     chrome.wait_for("!window.ezfsBusy()", chrome.patience())?;
     frames(chrome, 1)
 }
+
+/// The page's fatal message is wholly on the screen, in letters a phone
+/// can be read at, there and on a phone upright and on its side: before
+/// 2026-12-05 it was written below the canvas, off the screen, and a
+/// phone showed a blank page.
+#[allow(dead_code)]
+pub fn fatal_in_view(chrome: &mut Chrome) -> io::Result<()> {
+    fatal_on_screen(chrome)?;
+    for (width, height) in [(390, 844), (844, 390)] {
+        chrome.devtools(
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({"width": width, "height": height, "deviceScaleFactor": 3, "mobile": true}),
+        )?;
+        fatal_on_screen(chrome)?;
+    }
+    chrome.devtools("Emulation.clearDeviceMetricsOverride", serde_json::json!({}))?;
+    Ok(())
+}
+
+fn fatal_on_screen(chrome: &mut Chrome) -> io::Result<()> {
+    let seen = chrome.evaluate(
+        "(() => { const s = document.querySelector('#status.fatal'); const r = s.getBoundingClientRect(); \
+         return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: innerWidth, height: innerHeight, \
+                 font: parseFloat(getComputedStyle(s).fontSize), visible: getComputedStyle(s).visibility}; })()",
+    )?;
+    let at = |key: &str| seen[key].as_f64().unwrap_or(f64::NAN);
+    assert!(
+        at("left") >= 0.0 && at("top") >= 0.0 && at("right") <= at("width") && at("bottom") <= at("height"),
+        "the message is not wholly on the screen: {seen}"
+    );
+    assert!(at("right") - at("left") >= 0.5 * at("width").min(400.0), "the message is squeezed: {seen}");
+    assert!(at("font") >= 14.0, "the message's letters are small: {seen}");
+    assert_eq!(seen["visible"], "visible", "{seen}");
+    Ok(())
+}

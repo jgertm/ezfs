@@ -68,7 +68,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | camera | C | top face button |
 | pause | P | start |
 | start afresh on runway | pause menu | View (Select) |
-| trim for level flight at this power | | L3 |
+| trim for level flight at this power | = | L3 / Aircraft Actions |
 | start on final | pause menu | pause menu |
 | gear up, down | U | Aircraft Actions |
 | airbrake out, in | V | Aircraft Actions |
@@ -191,10 +191,13 @@ Aircraft Actions list open; or a menu, which holds the flight.
   as well: FLAP up and down below, TRIM above.
 - **With the Actions list open** the d-pad and OK work it (on a phone
   the d-pad takes VIEW and CTR's place over the pad, and FULL's); ACT
-  closes it. The list has the column between the sides, the instruments'
+  reads CLOSE, at full strength, and closes it. Its "Trim for level
+  flight" row, with the pitch trim, asks for the trim as `=` and L3 do:
+  it reads `...` while the trim is solved, `set` when it is, and
+  `unable` where the power holds no level flight. The list has the column between the sides, the instruments'
   strip's place too while it is open, and it shows the trims and flaps.
 - **In a menu** a side is OK, < >, ▼ and BACK, ▲, and MENU, in the
-  pad's place; the menu is drawn in the column between the sides, and
+  pad's place, MENU reading CLOSE, it and BACK at full strength; the menu is drawn in the column between the sides, and
   its rows may also be tapped. The keyboard's and gamepad's help line
   is not shown.
 - **Stick and pedals.** A thumb down on either side's pad, away from its
@@ -223,9 +226,22 @@ Aircraft Actions list open; or a menu, which holds the flight.
   label; with a thumb on it or within 6 mm of it, it comes up at once
   and fades back after. The pad is a faint ring until a thumb is on
   it, then a ring where the thumb landed and a knob where it is.
-- **The instruments** are drawn, with the controls shown, in the column
-  between the sides, in as few rows as fit, values 14 CSS pixels high
-  (`pause::touch_strip`); the Esc-to-pause hint is not shown.
+- **Short and upright screens.** Where the safe area is under 52 mm
+  high, as an iPhone's in landscape with Safari's toolbar showing (844 by
+  280 CSS pixels), every control is in five rows: FULL beside the pad,
+  MENU beside ACT, the throttle strip shorter. Upright, the sides are the
+  same, at the bottom corners, and the menus, the list and the
+  instruments go in the band above them instead of the column between.
+- **The instruments** are drawn, with the controls shown, over the
+  picture at the top of that column or band, where it is sky, in as few
+  rows as fit, on a faint backing, values 14 CSS pixels high, 12 on a
+  short screen (`pause::touch_strip`); the Esc-to-pause hint is not
+  shown.
+- **The picture is the viewport**, fixed to it, under a notch and a home
+  indicator too (`viewport-fit=cover`); the controls keep to its safe
+  area. They are laid out from the canvas's own box, measured every
+  frame, so that they follow the picture while Safari's toolbar shows or
+  hides, which it animates without an event until it ends.
 - **First touch.** A touch taking over from a gamepad that is connected
   and idle counts at once: unlike a pad, which a browser shows only once
   a button on it has been pressed, a touch is meant for the simulator
@@ -276,6 +292,26 @@ button for it either.
 | Safari on an iPad (iPadOS 16.4 and later) | FULL, the row; no orientation lock |
 | Safari and every browser on an iPhone | none: the API is for video only, so the control and the row are not shown. Added to the home screen, the page opens without Safari's bars by its manifest (`web/manifest.webmanifest`, `display: fullscreen`, which iOS takes as `standalone`) |
 | The Steam Deck's kiosk, a browser's own full screen | none shown: the window is full screen already and the page could not take it out |
+
+**On an iPhone** there is no way for the page to go full screen, and
+none to hold it in landscape: Safari has no Fullscreen API for anything
+but video, iOS ignores a manifest's `orientation`, and
+`screen.orientation.lock` is refused. The old trick of scrolling the
+page to hide Safari's bars went with iOS 8, and this page does not
+scroll. What the pilot can do:
+
+- **Add to Home Screen** (Safari's Share button, then Add to Home
+  Screen). The page then opens from its icon without Safari's bars: iOS
+  takes the manifest's `display: fullscreen` as `standalone`, and with
+  `apple-mobile-web-app-status-bar-style: black-translucent` the picture
+  runs under the status bar, which in landscape iOS hides. The home
+  indicator stays; the controls keep clear of it, and of the notch, by
+  the safe area. It turns with the phone, so the phone's portrait
+  orientation lock must be off to fly in landscape.
+- **Hide Toolbar** in Safari's page menu (the button at the end of the
+  address bar), which leaves the whole screen but a sliver of the
+  address; a tap at the top or bottom edge brings the toolbar back. The
+  page follows either way (`app/src/touch.rs`, `measure`).
 
 ### Menus
 
@@ -2487,6 +2523,74 @@ page that holds its scale, or is still, with none. Nothing in it waits
 on the worker's frames. `//app:fidelity_trace_test` (manual,
 `--config=bench`) traces the real thing on the bench's 3060.
 
+### Memory
+
+What the renderer holds on the GPU is accounted before it is made
+(`render::account`, `render::memory`): every texture by name, format,
+size, samples and levels, for a canvas, a scale, the samples and whether
+the sky has clouds; what comes with the ground is the frame's
+`Stats` (vertex and index bytes). `bazelisk test //render:render_test
+--test_arg=the_memory --test_arg=--nocapture --test_output=all` prints
+the table for an iPhone's canvas, the gallery's and the user's Mac's.
+
+The picture's targets go with its pixels: 148 bytes a pixel with the
+hybrid's samples, 32 more with clouds (the clouds' three targets), 59
+with one sample. The rest is the same on every device, about 115
+MiB: the shadow cascades (5 layers of 2048² at 2 bytes and their cover,
+64 MiB), the clouds' noise (9 MiB), the waves' tiles and the land's
+atlas (8 MiB), the tables, and the canvas the browser presents (counted
+as three textures of it).
+
+| canvas | at | samples | picture | picture's targets | clouds' | all, with clouds |
+|---|---|---|---|---|---|---|
+| iPhone 1170 by 2097 | 1 | hybrid | 1170 by 2097 | 345 MiB | 76 | 544 |
+| iPhone | 10/16 | hybrid | 731 by 1311 | 135 | 30 | 288 |
+| iPhone | 10/16 | 1 | 731 by 1311 | 42 | 30 | 194 |
+| gallery 1280 by 720 | 1 | hybrid | 1280 by 720 | 130 | 28 | 264 |
+| Mac 3024 by 1726 | 10/16 | hybrid | 1890 by 1079 | 287 | 63 | 505 |
+| Mac | 1 | hybrid | 3024 by 1726 | 734 | 161 | 1050 |
+
+Besides the picture's: the shadows 66 MiB, the tables 29, the canvas
+28 on the iPhone (3 by its 9.8 MB).
+
+**A lost device.** WebKit loses a WebGPU device whenever a Metal command
+buffer fails (WebKit bug 279691, "Destroy the device when encountering
+command buffer error"): an allocation it cannot make resident, a fault,
+the GPU's watchdog. It says "unknown", with no message. Apple publishes
+no figure for what a web page may hold on the GPU on iOS; reports put
+the WebContent process's limit near 1.5 GB, all of WebGPU's buffers and
+textures charged to it (secondhand). Until 2026-12-05 the page made the
+picture's targets at the canvas's size and, at the fidelity's first
+frame, again at its scale before freeing the first: on the iPhone 360
+and 140 MB at once and 115 besides, and its device was lost 100 ms into
+its first frame. Targets are now made at the scale they are first drawn
+at, and the old freed before the new are made.
+
+**A budget**, by the class of device the browser describes (never its
+user agent's name): a **phone**, its pointer a finger
+(`(pointer: coarse) and (hover: none)`) and its screen's shorter side at
+most 600 CSS pixels, 256 MiB; a **tablet**, larger, 512 MiB; half where
+`navigator.deviceMemory` says under 4 GB. Anything else, the Steam Deck
+and every computer among them, has none and draws as it did. Within a
+budget the page keeps the hybrid's samples at the largest picture down
+to the fidelity's least that fits, else one sample, chosen before any
+pipeline is made (`memory::plan`); the fidelity's bounds are kept within
+it. The address's own `scale` and `samples` are kept as asked. Every
+reduction draws the same world; nothing of the flight depends on it.
+
+**When the renderer stops** (`render::Failure`: its device lost, or an
+error nobody asked for), the page draws nothing more, says so to
+telemetry (what was lost, after how many frames, what it held, its
+picture and samples, the last eight things it made and frames it drew),
+and, where a new device might draw (a loss, an allocation refused) and
+the page keeps its flight, starts again once with half the memory it
+held, the flight kept (a reload: `resume`). A second failure within a
+minute, or an error a new device would make again, ends the page with
+its fatal message. The first four frames are drawn in error scopes of
+their own, so an error before a loss says its frame. `lose=device` and
+`lose=once` lose the device on purpose, three frames in:
+`//app:recover_test`.
+
 ### Telemetry
 
 For seeing what a browser nobody here can look at does with the page.
@@ -2638,6 +2742,14 @@ parts of a start at Palo Alto (`//deploy:first_load_test`): the start's
 files 23 to 27 % of the time to the complete picture, the shaders 6 to
 19 %, the picture's files 57 to 67 % (deploy/README.md, "The first
 load").
+
+A picture that never completes does not keep the flight hidden: with
+nothing come and the bar still for 20 s, or 2 minutes after the shaders
+were made, the loading screen goes and the flight is shown as far as it
+is drawn, and the telemetry gets a stage `shown incomplete` saying how
+far the picture got (`progress::give_up`). A start that is a reload
+after a lost GPU device (`recover`) is a page load like any other, and
+shows the bar from its first moment.
 
 The ground under the start is fetched while the renderer makes its
 shaders (`begin` in lib.rs): before, nothing was fetched for the

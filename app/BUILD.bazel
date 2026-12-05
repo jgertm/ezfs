@@ -18,6 +18,14 @@ config_setting(
 # Which build this is, which the page tells the benchmark
 # (perf::Build). The optimisation levels are those of `opt_level` in
 # MODULE.bazel, which no build setting gives a rule.
+# The page built with -c opt is served through wasm-opt -O2
+# (optimised.bzl, //app:opt_page): its build record says so. A native
+# program never is.
+_WASM_OPT = select({
+    ":opt": {"EZFS_WASM_OPT": "\"O2\""},
+    "//conditions:default": {"EZFS_WASM_OPT": "null"},
+})
+
 _BUILD_MODE = select({
     ":opt": {
         "EZFS_COMPILATION_MODE": "opt",
@@ -76,7 +84,7 @@ rust_shared_library(
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         # Where the shaders are, for `include_str!`.
         "SHADERS": "$${pwd}/render/shaders",
-    } | _BUILD_MODE,
+    } | _BUILD_MODE | _WASM_OPT,
     crate_name = "app",
     # The landmarks' formats alone, under the name they have in
     # `//landmark`: the page reads lists, meshes and tiles of bridges.
@@ -113,7 +121,7 @@ rust_library(
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         "SHADERS": "$${pwd}/render/shaders",
-    } | _BUILD_MODE,
+    } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
     visibility = ["//native:__pkg__"],
     deps = _SHARED_DEPS + [
         "//render:render_lean",
@@ -257,6 +265,9 @@ server(
         # The timing switches each take effect, the picture as each
         # says (README, "Timing switches").
         ("switches", "//server:packed", None),
+        # A phone's canvas under a phone's budget starts within it, and
+        # what the renderer made is what was accounted (README, "Memory").
+        ("memory", "//server:packed", None),
     ]
 ]
 
@@ -460,7 +471,7 @@ browser_test(
         "tests/page.rs",
         "tests/touch.rs",
     ],
-    apart = 3,
+    apart = 4,
     crate_root = "tests/touch.rs",
     data = ["//server:packed"],
     edition = "2024",
@@ -560,6 +571,28 @@ browser_test(
     ],
 )
 
+# Every target of a frame read back and summed up (`?telemetry&inspect`),
+# by day and by night at a quarter of the scale: finite, the tables
+# holding light, the exposure metered; and the values printed, the
+# reference for what a device nobody here holds sends.
+browser_test(
+    name = "inspect_test",
+    srcs = [
+        "tests/inspect.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/inspect.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
 # The page's start, observed: sent stage by stage with telemetry, to
 # settled; and a shader that does not compile stops the start, sent and
 # shown as the fatal status.
@@ -571,6 +604,27 @@ browser_test(
     ],
     apart = 2,
     crate_root = "tests/starting.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//telemetry",
+        "@crates//:serde_json",
+    ],
+)
+
+# A lost GPU device: the page starts again once with half the memory,
+# the flight kept, and draws; lost again, it ends in its message.
+browser_test(
+    name = "recover_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/recover.rs",
+    ],
+    apart = 2,
+    crate_root = "tests/recover.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

@@ -281,12 +281,24 @@ fn slope(p: vec2i, step: vec2i, here: f32) -> f32 {
     return select(behind, ahead, abs(ahead) < abs(behind));
 }
 
+// The depth, and the pass's two colours, which the pipeline's write
+// masks leave as they are. They are named because Safari (27.2, iOS)
+// refuses a fragment stage whose only output is `frag_depth` where the
+// pass has colour targets ("color target pixel format(0) for
+// location(115) is incompatible with shader output data type of 3").
+struct Primed {
+    @location(0) color: vec4f,
+    @location(1) distance: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+
 @fragment
-fn fs(@builtin(position) at: vec4f, @builtin(sample_index) sample: u32) -> @builtin(frag_depth) f32 {
+fn fs(@builtin(position) at: vec4f, @builtin(sample_index) sample: u32) -> Primed {
     let p = vec2i(at.xy);
     let here = solid_at(p);
     let offset = SAMPLE_AT[sample & 3u];
-    return clamp(here + slope(p, vec2i(1, 0), here) * offset.x + slope(p, vec2i(0, 1), here) * offset.y, 0.0, 1.0);
+    let depth = clamp(here + slope(p, vec2i(1, 0), here) * offset.x + slope(p, vec2i(0, 1), here) * offset.y, 0.0, 1.0);
+    return Primed(vec4f(0.0), vec4f(0.0), depth);
 }
 #endif
 
