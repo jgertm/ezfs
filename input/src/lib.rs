@@ -10,6 +10,7 @@ pub mod gamepad;
 pub mod layout;
 pub mod mouse;
 pub mod setup;
+pub mod steps;
 pub mod throttle;
 pub mod touch;
 pub mod trim;
