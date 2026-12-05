@@ -1,6 +1,7 @@
 """Stamp the page with the build it belongs to.
 
-    stamp --page page.html --out index.html --build-out build.txt FILE...
+    stamp --page page.html --out index.html --build-out build.txt \
+        [--sized FILE...] [--start PATH...] -- FILE...
 
 The build id is a digest of the files given, the site as the browser
 loads it: the wasm and its JavaScript, and every file of data whose
@@ -13,10 +14,20 @@ It is written to `build.txt`, which the server reads to say what build
 it serves (server/src/main.rs), and into the page in place of every
 `{{BUILD}}`: the page's `<meta name="ezfs-build">`, and the
 addresses it loads its code from. README, "One build at a time".
+
+In place of `{{START}}` goes what the loading bar counts
+(app/progress/src/lib.rs): a JSON object of each served path given with
+`--start`, the files a start asks for by name, and its size in bytes as
+stored and about as sent (`wire`),
+found among the files given and those given with `--sized` (files a
+start fetches that are not part of the build's id). A path that is not
+among them fails the stamp.
 """
 
 import argparse
 import hashlib
+import json
+import zlib
 import os
 import sys
 
@@ -26,6 +37,8 @@ def parse_args(argv):
     parser.add_argument("--page", required=True, help="the page, with {{BUILD}} where the id goes")
     parser.add_argument("--out", required=True, help="the stamped page")
     parser.add_argument("--build-out", required=True, help="where to write the id")
+    parser.add_argument("--sized", nargs="*", default=[], help="more files whose sizes may be asked for")
+    parser.add_argument("--start", nargs="*", default=[], help="served paths of the files a start asks for by name")
     parser.add_argument("files", nargs="+", help="the files the build is made of, by their served paths")
     return parser.parse_args(argv)
 
@@ -59,6 +72,24 @@ def build_id(files):
     return digest.hexdigest()[:16]
 
 
+# What Cloudflare compresses on the way, by extension: the types on its
+# list (developers.cloudflare.com/speed/optimization/content/compression/)
+# that the site has. Everything else is compressed inside already and
+# goes as it is stored (site::content_type).
+COMPRESSED = (".html", ".js", ".json", ".wasm", ".svg", ".webmanifest", ".txt", ".wgsl")
+
+
+def wire(name, path):
+    """About how many bytes a file is on the wire: deflated at zlib's
+    level 6 if Cloudflare compresses its type, which comes within a tenth
+    of its zstd and Brotli (deploy/README.md, "Compression and caching");
+    as stored otherwise. What the loading bar weighs a file by."""
+    if not name.endswith(COMPRESSED):
+        return os.path.getsize(path)
+    with open(path, "rb") as f:
+        return len(zlib.compress(f.read(), 6))
+
+
 def main(argv):
     args = parse_args(argv)
     build = build_id(args.files)
@@ -67,8 +98,15 @@ def main(argv):
     if "{{BUILD}}" not in page:
         print("{}: no {{{{BUILD}}}} to stamp".format(args.page), file=sys.stderr)
         return 1
+    files = {served(path): path for path in every_file(args.files + args.sized)}
+    sizes = {name: os.path.getsize(path) for name, path in files.items()}
+    missing = [path for path in args.start if path not in sizes]
+    if missing:
+        print("stamp: the start's files are not among those given: {}".format(", ".join(missing)), file=sys.stderr)
+        return 1
+    start = json.dumps({path: [sizes[path], wire(path, files[path])] for path in sorted(args.start)}, separators=(",", ":"))
     with open(args.out, "w") as f:
-        f.write(page.replace("{{BUILD}}", build))
+        f.write(page.replace("{{BUILD}}", build).replace("{{START}}", start))
     with open(args.build_out, "w") as f:
         f.write(build + "\n")
     return 0

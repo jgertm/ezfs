@@ -1,5 +1,6 @@
-//! The loading screen's line for each step of the start: the page's
-//! (`loading`) and a native program's (`native/loading.rs`).
+//! A native program's line for each step of the start
+//! (`native/loading.rs`). The page says a word and fills its one bar
+//! (`loading`).
 
 /// The line for a step of the start as it begins, if it has one.
 pub fn line(step: &str, detail: &str) -> Option<String> {

@@ -5625,9 +5625,11 @@ fn lamp_vertex(lamp: &Lamp) -> LampVertex {
 
 /// What the page says in a browser that has no WebGPU, the one graphics
 /// API the simulator draws with.
+/// Firefox has it on computers only: on Android it is behind a flag
+/// (deploy/README.md, "Phones"), so it is not named for phones.
 pub const NO_WEBGPU: &str = "This browser does not offer WebGPU, which the simulator needs to draw. \
-     A current Chrome, Edge, Safari or Firefox has it; it may be turned off in the browser's \
-     settings, or for this graphics card.";
+     A current Chrome, Edge or Safari has it, on a phone too, and Firefox on a computer; \
+     it may be turned off in the browser's settings, or for this graphics card.";
 
 /// Whether the browser offers WebGPU. Having `navigator.gpu` is not
 /// enough: a browser may have it and still have no adapter to give,

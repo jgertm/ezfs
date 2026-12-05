@@ -48,9 +48,10 @@ costs nothing: the browser keeps what it fetched by digest for good.
 The site as released (`//deploy:release`): 309,640 files, 2.3 GB
 (terrain 1.3 GB in 56,000 tiles, buildings 191 MB in 208,000, landmarks'
 meshes 275 MB in 20,000, roads 237 MB, the land's colour 137 MB, bridges
-45 MB), of which 201 files, 57 MB, are asked for by name. The largest
-file is 20.6 MB (`landmarks.json`); nothing comes near the cache's
-512 MB.
+45 MB), of which 201 files, 57 MB, are asked for by name (as measured before
+the landmarks' list was paged; "The first load" has the start now).
+The largest file was 20.6 MB (`landmarks.json`), which the site no
+longer serves; nothing comes near the cache's 512 MB.
 
 Cloudflare's limits that decide it: Workers static assets, at most
 20,000 files a version on the Free plan and 100,000 on the Paid, 25 MiB
@@ -148,6 +149,137 @@ new build's, and it reloads into it (README, "One build at a time");
 its code asked for by its own build is refused with 409 by the Worker,
 as `//server` refuses it. A roll back makes the previous Worker version
 live again; its objects are still there.
+
+## The first load
+
+What a new player waits for, measured (`//deploy:first_load_test`,
+manual, on the GPU worker, 2026-12-05): the optimised page from
+`//server:opt` with nothing cached, at the start airport as a first
+visit starts (Palo Alto, runway 31), Chrome throttling its link, until
+the `complete` mark, when the loading bar ends and the flight can begin.
+Bytes on the wire as `//server` sends them (text and wasm gzipped at
+its fastest; Cloudflare's zstd is a little smaller). Before: `main` at
+`b996589f`; after: this branch.
+
+| | Fetches | Wire | `assets` | `renderer` | `complete` |
+|---|---|---|---|---|---|
+| Desktop 1280×720, 10 Mbit/s, 40 ms, before | 932 | 57.8 MB | 22.7 s | 32.2 s | **61.8 s** |
+| … after | 935 | 46.8 MB | 12.3 s | 22.6 s | **53.0 s** |
+| Phone 844×390 ×3, 10 Mbit/s, before | 980 | 59.6 MB | 22.6 s | 31.7 s | **63.0 s** |
+| … after | 970 | 48.2 MB | 11.9 s | 21.2 s | **52.8 s** |
+| Phone, 2 Mbit/s, 150 ms, before | 981 | 59.6 MB | 109.8 s | 119.2 s | **258 s** |
+| … after | 973 | 48.3 MB | 56.9 s | 69.6 s | **211 s** |
+
+Where the desktop's bytes went, before and after (fetches, MB):
+
+| | Before | After | Needed for the first picture? |
+|---|---|---|---|
+| terrain tiles | 233, 10.43 | 237, 10.61 | yes, by the traversal |
+| clouds' noise | 1, 8.94 | 1, 4.89 (packed) | yes: the sky's clouds |
+| roads | 63, 6.05 | 65, 6.27 | yes, by the traversal |
+| landmarks' meshes | 209, 5.18 | 185, 4.79 | yes, by the traversal |
+| waves' tiles | 1, 7.13 | 1, 2.15 (packed) | yes: the bay is in sight |
+| `landmarks.json` | 1, 4.30 | none | the whole region's list: replaced by |
+| landmarks' pages | none | 29, 2.26 | the pages in sight, by digest |
+| geoid | 1, 3.90 | 1, 3.90 | yes, but only where the aircraft is: the whole world's |
+| airports' pavement, far fields | 31, 4.63 | 27, 4.69 | yes, by the traversal |
+| code (wasm, JS) | 2, 2.26 | 2, 2.30 | yes |
+| bridges, land's colour, buildings | 213, 3.52 | 213, 3.52 | yes, by the traversal |
+| everything else (stars, credits, indexes' roots, lights, aircraft) | 1.45 | 1.48 | stars at night only; credits in a menu |
+
+What a phone's connection waits for: at 10 Mbit/s about 53 s, at
+2 Mbit/s about 3½ minutes, most of it the picture's own tiles; the
+start's named files take 12 s and 57 s of that. The other aircraft is
+not fetched (only the one flown); the engine's sound is synthesised by `sound.wasm`, 31 kB, and no recording is fetched.
+
+**What grows with the world**, of what is fetched by name at the start:
+the geoid (the whole earth's, 3.9 MB, fixed in size but almost all of
+it far away), the roots of the bridges' and buildings' indexes (68 and
+74 kB, a list of every root tile: they grow with the area covered),
+the airports' index (850 kB, fetched only when an airport is named),
+and the credits. `landmarks.json` grew with every landmark and is
+gone; the terrain's, roads' and land's roots list root tiles only.
+
+**What is left**, with what it would take:
+
+- The geoid, 3.9 MB: cut into tiles of 15 degrees (288 of about 25 kB,
+  packed as now), fetched under the aircraft and its neighbours before
+  the ground; the simulation's `Geoid::height` would answer from the
+  tiles it has, the build checking that every flight's place has its
+  tile. About 3.8 MB of every first load.
+- The bridges' and buildings' roots (140 kB): paged as the terrain's
+  index is (`terrain/src/index.rs`), their roots listing root tiles.
+- Stars (0.33 MB) only at night, credits (32 kB) when the menu opens:
+  deferred, small.
+- The picture's tiles are most of the wait: 41 MB of the desktop's
+  46.8 MB. Fewer of them at the start (the coarsest levels first, the
+  finest only near the runway) is a matter of the traversal's order,
+  not of the files.
+
+## Compression and caching
+
+Read from the live site on 2026-12-05 (build `34b32fe3994b31d3`), two
+GETs of each with `Accept-Encoding: br, gzip, zstd` and one with
+`identity` for the size as stored, a few files of each kind. Every
+answer came over HTTP/2 (curl's; `alt-svc` offers HTTP/3, which
+answers too), with an ETag (weak where Cloudflare compressed).
+
+| Kind | Served from | `content-type` | Encoding | Wire / stored | `cache-control` | `cf-cache-status`, 1st/2nd | Ranges |
+|---|---|---|---|---|---|---|---|
+| HTML, JS | asset | right | zstd | 4.8 of 12.3 kB; app.js 17.5 of 101 kB | `no-cache` | HIT/HIT | 200, whole |
+| wasm, the app | asset | `application/wasm` | zstd (Brotli to a browser without zstd: 1.67 MB) | 1.61 of 6.28 MB | `no-cache` | HIT/HIT | 200, whole |
+| WGSL, manifest, SVG, credits | asset | right | zstd | 30 to 45 % | `no-cache` | HIT/HIT | 200, whole |
+| `landmarks.json` | asset | JSON | zstd | 3.73 of 20.58 MB | `no-cache` | **MISS/MISS**: never cached at the edge | 200, whole |
+| `noise.bin`, `tiles.bin`, `stars.bin` | asset | **`text/plain`** | zstd | 92, 83, 93 % | `no-cache` | HIT/HIT | 200, whole |
+| geoid | asset | octet-stream | none | 3.90 MB as stored | `no-cache` | HIT/HIT | 200, whole |
+| glb, webp, woff, PNG | asset | right | none | as stored | `no-cache` | HIT/HIT | 200, whole |
+| `.ter`, `.page`, `.lmk`, `.brg`, `.road` | R2 | octet-stream | none | as stored | `immutable`, a year | MISS/HIT | 206 |
+| `.pav`, `.far`, `.bld`, `.land` | R2 | **`text/plain; charset=utf-8`** | zstd | 94 to 100 % | `immutable`, a year | MISS/HIT | 206 |
+| `.lights.json` | R2 | JSON | zstd | 15 to 19 % | `immutable`, a year | MISS/HIT | 206 |
+
+The tile formats are compressed inside already: zstd at level 19 takes
+nothing off a `.ter`, `.road`, `.land` or `.bld`, 1 to 3 % off a
+`.page` or `.lmk`, up to 5 % off a `.brg` and 6 % off a `.pav` or
+`.far`. Storing them compressed in R2 with a `Content-Encoding` would
+save at most 6 % of a few kinds, for a decode the browser does anyway;
+not worth it. What was wrong, and is fixed in the release
+(`site::content_type`, which types the assets and the objects alike):
+
+- The airports' pavements and far fields, the buildings, the land's
+  colour and the `.bin` files went as `text/plain; charset=utf-8`, and
+  Cloudflare compressed them again for 0 to 6 %. They are
+  `application/octet-stream` now, and go as they are.
+- The clouds' noise and the waves' tiles, 18.4 MB stored and 16.1 MB
+  as Cloudflare sent them, are packed in the build (`packed`: a Lorenzo
+  predictor and deflate, lossless): 4.89 and 2.15 MB, 7.0 MB in all.
+  The page unpacks them to the same bytes.
+- `landmarks.json`, 20.6 MB, near the 25 MiB a static asset may be,
+  and not cached at the edge, is not served: the page reads the list in
+  pages (README, "Landmarks"), a root of 56 kB (17 kB compressed) and a page of 1 to 940 kB
+  for each tile of level 10 that has landmarks, fetched as they come in
+  sight, by digest, from R2, `immutable`.
+
+**For a decision**, with numbers:
+
+- **wasm-opt**: the release's wasm is built without it
+  (`wasm_opt: null`). `wasm-opt -O2` (Binaryen 129) takes it from
+  6.28 to 4.65 MB as stored, which the browser compiles 26 % less of,
+  but from 1.60 to 1.57 MB on the wire under Cloudflare's zstd: 2 %. It
+  takes 15 s of the release build (`-Oz` 88 s, 4.51 MB, the same on
+  the wire). Worth it for a phone's compile time, which nothing here
+  measures yet; not for bytes.
+- **Brotli at its best for the wasm**: static assets are compressed by
+  Cloudflare as they are sent, at its own level; it does not serve a
+  file compressed beforehand. Brotli at level 11 makes the wasm 1.21 MB,
+  0.4 MB less than Cloudflare's zstd. The wasm would have to go to R2,
+  stored compressed with `Content-Encoding: br` (Cloudflare passes an
+  object's encoding through), and be asked for by digest; the page's
+  code stays on its own origin now so that nothing about loading it
+  changes. Not done.
+- **Cloudflare settings**: none needs changing for what the page
+  fetches now. The cache rule of step 7 below is what makes the R2
+  objects cache (MISS then HIT, above). Smart Tiered Cache (step 7) is
+  still the one to turn on, for fewer R2 reads on a miss.
 
 ## What `//server` did, and who does it now
 
@@ -342,11 +474,13 @@ today):
 | Firefox for Android | no: behind a flag (161) |
 | Older Android (11 or before), other GPUs | no |
 
-A browser without WebGPU gets the page's one message, centred, in place
-of the loading screen: "This browser does not offer WebGPU, which the
-simulator needs to draw. A current Chrome, Edge, Safari or Firefox has
-it; …" (`render::gpu::NO_WEBGPU`; `//app:no_webgpu_test`). It names
-Firefox, which on Android has not shipped it. WebGPU also needs a secure
+A browser without WebGPU gets the page's one message, centred and
+wrapped to the screen, in place of the loading screen: "This browser
+does not offer WebGPU, which the simulator needs to draw. A current
+Chrome, Edge or Safari has it, on a phone too, and Firefox on a
+computer; …" (`render::gpu::NO_WEBGPU`; `//app:no_webgpu_test` holds
+it, and any message a start fails with, wholly on the screen of a
+desktop and of a phone either way up). WebGPU also needs a secure
 context, which `https://ezfs.fly` is.
 
 What emulation cannot show (`//deploy:served_test` flies on Chrome with

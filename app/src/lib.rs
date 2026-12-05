@@ -20,6 +20,7 @@ mod loading;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/loading.rs"]
 mod loading;
+#[cfg(not(target_arch = "wasm32"))]
 mod loading_lines;
 #[cfg(target_arch = "wasm32")]
 mod gamepad;
@@ -372,7 +373,9 @@ const BUILD: &str = concat!(
     env!("EZFS_COMPILATION_MODE"),
     r#"","opt_level":""#,
     env!("EZFS_OPT_LEVEL"),
-    r#"","wasm_opt":null,"hot_reload":false}"#
+    r#"","wasm_opt":"#,
+    env!("EZFS_WASM_OPT"),
+    r#","hot_reload":false}"#
 );
 
 /// How many steps a flight that moves only on request has still to
@@ -765,8 +768,18 @@ fn frame(app: &mut App, now: f64) -> bool {
         laps.lap("flight: lights request");
         app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
         laps.lap("flight: lamps");
-        for (n, lamps) in app.lights.borrow_mut().decks.drain(..) {
-            app.renderer.set_landmark_lamps(n as u64, lamps);
+        // Each landmark's roadway lamps once its page of the list has
+        // come and its number is known.
+        if !app.lights.borrow().decks.is_empty() {
+            let landmarks = app.landmarks.borrow();
+            let number = |path: &str| landmarks.index.landmarks.iter().position(|e| e.levels.first().is_some_and(|l| l.path == path));
+            let decks = std::mem::take(&mut app.lights.borrow_mut().decks);
+            for (path, lamps) in decks {
+                match number(&path) {
+                    Some(n) => app.renderer.set_landmark_lamps(n as u64, lamps),
+                    None => app.lights.borrow_mut().decks.push((path, lamps)),
+                }
+            }
         }
         // How high the airframe's datum is above the ground, for tests:
         // the centre of gravity moves with the loading, the datum not.
@@ -951,6 +964,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     // was complete, the two scenes' terrain together on the GPU, and a
     // batch of the gallery's peaked at 1.1 GiB.
     let mut pruning = std::mem::take(&mut app.rescened) && app.still;
+    if !complete && !app.completed {
+        loading::waiting(&app.window);
+    }
     if complete && !app.completed {
         app.completed = true;
         // A picture is of its own scene's world and nothing else: what
@@ -987,6 +1003,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.bridges.borrow_mut().prune(&mut app.renderer, app.frame);
         app.buildings.borrow_mut().prune(&mut app.renderer, app.frame);
     }
+    landmarks::request_pages(&app.landmarks, &standing.pages);
     landmarks::request(&app.landmarks, standing.fetch.iter().chain(&paving.fetch).copied());
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
@@ -2189,7 +2206,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
-            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_bytes(assets::CLOUD_NOISE), assets::load_bytes(assets::WAVE_TILES)),
+            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
             tiles::open(),
         ),
         futures_util::future::try_join5(
@@ -2236,6 +2253,25 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
         sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
     };
+    let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
+    let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
+    // The flight a reload left, if it is of this page's flight.
+    let restored = resume::kept(&start).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
+
+    // The ground under the runway has to be there before an aircraft can
+    // be stood on it; under a resumed flight, and where it will be in
+    // ten seconds, before it flies on. Meanwhile the loading screen
+    // shows, as for any start, and nothing moves. It is fetched while
+    // the renderer makes its shaders: before, nothing was fetched for
+    // the seconds that took (README, "The loading bar").
+    let places: Vec<(f64, f64)> = match &restored {
+        None => vec![start::place(&start, &site)],
+        Some(flight) => [flight.state.pos, flight.state.pos + flight.state.vel * 10.0]
+            .map(sim::geodesy::from_ecef)
+            .map(|g| (g.lat.to_degrees(), g.lon.to_degrees()))
+            .to_vec(),
+    };
+    let ground = futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon)));
     let (render_atmosphere_now, render_stars_now) = (render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc));
     // What the page draws within the budget: the most its picture may be
     // and its samples, chosen before anything is made, what is made at
@@ -2300,9 +2336,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         &said,
         start.break_shader.as_deref(),
         render::Tuning { day, ..start.tuning },
-    )
-    .await
-    .map_err(error)?;
+    );
     #[cfg(not(target_arch = "wasm32"))]
     let renderer = Renderer::new_native(
         window.target.borrow_mut().take().ok_or("the renderer was started before")?,
@@ -2316,10 +2350,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         &render_stars_now,
         &said,
         render::Tuning { day, ..start.tuning },
-    )
-    .await
-    .map_err(error)?;
-    let mut renderer = renderer;
+    );
+    // Either failing stops the start at once.
+    let (mut renderer, _) = futures_util::future::try_join(async { renderer.await.map_err(error) }, ground).await?;
     // With `telemetry`, what the page runs on is sent first.
     #[cfg(target_arch = "wasm32")]
     let telemetry = match start.telemetry {
@@ -2362,31 +2395,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
-    platform::set_body_class(&window, "loading", false);
+    // The loading screen stays until the first complete picture
+    // (`loading::marked`): its bar ends when the flight can begin.
 
-    let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
-    let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
-    // The flight a reload left, if it is of this page's flight.
-    let restored = resume::kept(&start).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
-
-    // The ground under the runway has to be there before an aircraft can
-    // be stood on it; under a resumed flight, and where it will be in
-    // ten seconds, before it flies on. Meanwhile the loading screen
-    // shows, as for any start, and nothing moves.
-    match &restored {
-        None => {
-            let (lat, lon) = start::place(&start, &site);
-            tiles::load_at(&terrain, lat, lon).await?;
-        }
-        Some(flight) => {
-            let [here, ahead] = [flight.state.pos, flight.state.pos + flight.state.vel * 10.0].map(sim::geodesy::from_ecef);
-            futures_util::future::try_join(
-                tiles::load_at(&terrain, here.lat.to_degrees(), here.lon.to_degrees()),
-                tiles::load_at(&terrain, ahead.lat.to_degrees(), ahead.lon.to_degrees()),
-            )
-            .await?;
-        }
-    }
     mark(&window, "ground");
     let flight = restored.unwrap_or_else(|| {
         with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {

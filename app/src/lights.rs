@@ -44,7 +44,9 @@ struct Placed {
 
 /// A set of lights the list of landmarks names: whose it is, and where.
 struct Known {
-    landmark: Option<usize>,
+    /// The landmark's, by its finest level's path: in the paged list its
+    /// number is known only once its page has come.
+    landmark: Option<String>,
     file: index::Lights,
     asked: bool,
 }
@@ -71,7 +73,7 @@ pub struct Lights {
     /// The roadway lights of landmarks that have arrived and are not yet
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
-    pub decks: Vec<(usize, render::landmark::Lamps)>,
+    pub decks: Vec<(String, render::landmark::Lamps)>,
 }
 
 pub type Shared = Rc<RefCell<Lights>>;
@@ -209,9 +211,8 @@ pub fn open(index: &Index) -> Shared {
     let sets: Vec<Known> = index
         .landmarks
         .iter()
-        .enumerate()
-        .filter_map(|(n, e)| e.lights.clone().map(|l| (Some(n), l)))
-        .chain(index.lights.iter().cloned().map(|l| (None, l)))
+        .filter_map(|e| e.lights.clone().map(|l| (e.levels.first().map(|l| l.path.clone()), l)))
+        .chain(index.lights.iter().cloned().map(|l| (l.landmark.clone(), l)))
         .map(|(landmark, file)| Known { landmark, file, asked: false })
         .collect();
     let set_filed: Vec<index::Filed> = sets
@@ -245,7 +246,7 @@ pub fn request(shared: &Shared, eye: DVec3) {
             lights.in_flight += 1;
             let known = &mut lights.sets[number];
             known.asked = true;
-            (known.landmark, known.file.clone())
+            (known.landmark.clone(), known.file.clone())
         };
         let shared = shared.clone();
         crate::platform::spawn(async move {

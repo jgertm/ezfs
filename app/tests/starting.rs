@@ -67,9 +67,10 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let (_server, mut chrome) = open(&format!("telemetry&{}&{}", page::SCALE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     chrome.wait_for("performance.getEntriesByName('ezfs:settled').length > 0", chrome.patience())?;
-    // The loading screen's line said what the start was at, not
-    // "Starting" for ever: by now, its last stage.
-    assert_eq!(chrome.evaluate("document.getElementById('loading-stage').textContent")?, "drawing");
+    // The loading screen's word said what the start was at, not
+    // "Starting" for ever: by now, that it is done, the bar full.
+    assert_eq!(chrome.evaluate("document.getElementById('loading-stage').textContent")?, "Ready");
+    assert_eq!(chrome.evaluate("document.getElementById('loading').dataset.progress")?, "1.0000");
     wait(chrome, 1.5)?;
     let records = session(&dir);
     let Body::Boot(boot) = &records[0].body else { panic!("the first record is not the boot: {:?}", records[0]) };
@@ -120,6 +121,8 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     assert!(shown.contains("pipelines the browser cannot make:") && shown.contains("\nterrain: "), "{shown}");
     assert_eq!(chrome.evaluate("document.body.classList.contains('loading')")?, false);
     assert_eq!(chrome.evaluate("getComputedStyle(document.getElementById('loading')).display")?, "none");
+    // The many pipelines' lines, wrapped, fit a phone's screen either way.
+    page::fatal_in_view(chrome)?;
     wait(chrome, 1.0)?;
     let records = session(&dir);
     let failed = telemetry::stopped(&records).expect_err("the start failed");
@@ -127,5 +130,107 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     // The terrain's pipeline is among those refused; those before it
     // were made.
     assert!(ended(&records).iter().any(|(name, _)| name.starts_with("pipeline ")), "no pipeline made before it");
+    Ok(())
+}
+
+/// The bytes' share of the loading bar: `progress::WEIGHTS.bytes`, which
+/// the page carries as `data-bytes`.
+fn bytes_share(chrome: &mut Chrome) -> io::Result<f64> {
+    Ok(chrome.evaluate("Number(document.getElementById('loading').dataset.bytes)")?.as_f64().unwrap_or(f64::NAN))
+}
+
+/// What the page's loading bar showed, taken every 20 ms from before
+/// the page's own scripts ran: the bar, the word, the page's marks, and
+/// the files of the start come, by resource timing.
+const SAMPLER: &str = r#"
+window.__bar = [];
+setInterval(() => {
+    const loading = document.getElementById('loading');
+    if (!loading) return;
+    const marks = performance.getEntriesByType('mark').map(m => m.name);
+    const come = performance.getEntriesByType('resource').map(r => new URL(r.name).pathname.slice(1));
+    window.__bar.push({
+        t: performance.now(),
+        p: Number(loading.dataset.progress ?? 0),
+        width: parseFloat(document.getElementById('loading-bar').style.width || '0'),
+        word: document.getElementById('loading-stage').textContent,
+        assets: marks.includes('ezfs:assets'),
+        complete: marks.includes('ezfs:complete'),
+        come,
+    });
+}, 20);
+"#;
+
+/// The loading bar is one bar from nothing to the flight: on a slow
+/// link it moves as the bytes come, never goes back, and is full only
+/// once the first picture is complete.
+#[test]
+fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
+    page::fixed(&format!("{}&{}", page::SCALE, page::DAY));
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &["--latency-ms", "30"])?;
+    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    chrome.before_every_page(SAMPLER)?;
+    // 100 Mbit/s: the start's 15 MB or so on the wire take a second or
+    // two, long enough to watch the bar move.
+    chrome.devtools("Network.enable", serde_json::json!({}))?;
+    chrome.devtools(
+        "Network.emulateNetworkConditions",
+        serde_json::json!({"offline": false, "latency": 20, "downloadThroughput": 12_500_000, "uploadThroughput": 12_500_000}),
+    )?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", server.port, page::SCALE, page::DAY))?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
+    wait(chrome, 0.2)?;
+    let share = bytes_share(chrome)?;
+    let sizes = chrome.evaluate("JSON.parse(document.querySelector('meta[name=\"ezfs-start\"]').content)")?;
+    let samples = chrome.evaluate("window.__bar")?;
+    let samples = samples.as_array().expect("samples");
+    assert!(samples.len() > 20, "{} samples", samples.len());
+    let at = |s: &serde_json::Value, key: &str| s[key].as_f64().unwrap_or(f64::NAN);
+    // Never back, and the bar drawn as the number says.
+    for pair in samples.windows(2) {
+        assert!(at(&pair[1], "p") >= at(&pair[0], "p"), "the bar went back: {} then {}", pair[0], pair[1]);
+    }
+    for s in samples {
+        assert!((at(s, "width") - 100.0 * at(s, "p")).abs() < 0.01, "the bar is not drawn as it stands: {s}");
+        // Full only with the complete picture.
+        if at(s, "p") >= 1.0 {
+            assert_eq!(s["complete"], true, "the bar was full before the picture was complete: {s}");
+        }
+        if s["complete"] == true {
+            break;
+        }
+    }
+    let last = samples.last().expect("a sample");
+    assert_eq!(at(last, "p"), 1.0, "{last}");
+    assert_eq!(last["word"], "Ready");
+    // While the files of the start come, the bar is their share of the
+    // bytes on the wire: no less than the files come in all, no more
+    // than those and as many of the largest of the rest as the page has
+    // on the wire at once (app/src/gate.rs, SLOTS) beside the code's.
+    let wire = |path: &str| sizes[path][1].as_f64().unwrap_or(0.0);
+    let paths: Vec<&String> = sizes.as_object().expect("sizes").keys().collect();
+    let total: f64 = paths.iter().map(|p| wire(p)).sum();
+    let downloading: Vec<&serde_json::Value> = samples.iter().filter(|s| s["assets"] == false).collect();
+    let mut moves = 0;
+    for pair in downloading.windows(2) {
+        moves += (at(pair[1], "p") > at(pair[0], "p")) as u32;
+    }
+    for s in &downloading {
+        let come: Vec<&str> = s["come"].as_array().expect("come").iter().filter_map(|p| p.as_str()).filter(|p| sizes.get(*p).is_some()).collect();
+        let mut rest: Vec<f64> = paths.iter().filter(|p| !come.contains(&p.as_str())).map(|p| wire(p)).collect();
+        rest.sort_by(|a, b| b.total_cmp(a));
+        let on_wire: f64 = rest.iter().take(6).sum::<f64>() / total;
+        let come: f64 = come.iter().map(|p| wire(p)).sum::<f64>() / total;
+        let bar = at(s, "p") / share;
+        assert!(bar >= come - 0.02 && bar <= come + on_wire + 0.02, "the bar, {bar:.3} of the bytes' share, with {come:.3} of the bytes come and {on_wire:.3} at most on the wire: {s}");
+    }
+    assert!(moves >= 5, "the bar moved {moves} times while the start's files came");
+    // And it said what it did.
+    let words: std::collections::BTreeSet<&str> = samples.iter().filter_map(|s| s["word"].as_str()).collect();
+    for word in ["Downloading", "Compiling", "Ready"] {
+        assert!(words.contains(word), "never said {word}: {words:?}");
+    }
+    println!("{} samples, {moves} moves while downloading, words {words:?}", samples.len());
     Ok(())
 }

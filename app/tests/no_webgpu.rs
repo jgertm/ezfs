@@ -32,6 +32,35 @@ fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
         serde_json::json!([true, "block", true, false, null]),
         "the message is shown as the page's one thing, the loading screen gone, and nothing drawn"
     );
+    in_view(chrome)?;
+    // And on a phone, upright and on its side.
+    for (width, height) in [(390, 844), (844, 390)] {
+        chrome.devtools(
+            "Emulation.setDeviceMetricsOverride",
+            serde_json::json!({"width": width, "height": height, "deviceScaleFactor": 3, "mobile": true}),
+        )?;
+        in_view(chrome)?;
+    }
+    Ok(())
+}
+
+/// The message is wholly on the screen, in letters a phone can be read
+/// at: before, it was written below the canvas, off the screen, and a
+/// phone showed a blank page.
+fn in_view(chrome: &mut Chrome) -> io::Result<()> {
+    let seen = chrome.evaluate(
+        "(() => { const s = document.getElementById('status'); const r = s.getBoundingClientRect(); \
+         return {left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: innerWidth, height: innerHeight, \
+                 font: parseFloat(getComputedStyle(s).fontSize), scrolls: s.scrollHeight > s.clientHeight}; })()",
+    )?;
+    let at = |key: &str| seen[key].as_f64().unwrap_or(f64::NAN);
+    assert!(
+        at("left") >= 0.0 && at("top") >= 0.0 && at("right") <= at("width") && at("bottom") <= at("height"),
+        "the message is not wholly on the screen: {seen}"
+    );
+    assert!(at("right") - at("left") >= 0.5 * at("width").min(400.0), "the message is squeezed: {seen}");
+    assert!(at("font") >= 14.0, "the message's letters are small: {seen}");
+    assert_eq!(seen["scrolls"], false, "the message does not fit: {seen}");
     Ok(())
 }
 

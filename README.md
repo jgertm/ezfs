@@ -2727,11 +2727,12 @@ timeline to its stages, in order, to `settled`; and with
 `break-shader=terrain`, a shader that does not compile, holds the start
 to failing at that pipeline, sent and shown as the fatal status.
 
-**The loading screen**, with or without telemetry, says what the start
-is at in a few words (`app/src/loading.rs`): "loading data", "asking
-for the GPU", "compiling shaders, 12 of 35", "loading the ground",
-"drawing". An error in the start, a panic among them, is shown as the
-page's fatal status in its place.
+**The loading screen**, with or without telemetry, is one bar from
+nothing to a flight that can begin, and a word for what the start is
+doing: "Downloading", "Compiling", "Drawing", "Ready" (The loading bar,
+below). An error in the start, a panic among them, is shown as the
+page's fatal status in its place, in the middle of the screen and
+wrapped to it, a phone's included (`//app:no_webgpu_test`).
 
 On the GPU worker (Chrome on an RTX 3080 through Vulkan, beside other
 pages) the start takes about 6 s to its first frame: WebGPU's adapter
@@ -2739,6 +2740,54 @@ pages) the start takes about 6 s to its first frame: WebGPU's adapter
 Chrome compiles one after another in its GPU process, 100 to 250 ms
 each (the terrain's the slowest, then the pavement's, the bridges',
 the buildings' and the landmarks'), and the first frame 1.3 to 1.6 s.
+
+### The loading bar
+
+One bar, filled once, to the first complete picture
+(`app/progress/src/lib.rs`, a pure function of where the start is,
+and `app/src/loading.rs`, which feeds it). A start is three kinds of
+work, each with its share of the bar (`progress::WEIGHTS`):
+
+- **Bytes**, 0.25: the files the start asks for by name, the code's
+  among them. The build writes each one's size into the page, as stored
+  and about as sent (`<meta name="ezfs-start">`, web/stamp.py: zlib's
+  level 6 for what Cloudflare compresses, which comes within a tenth of
+  its zstd), so the bar weighs a file by its bytes on the wire and
+  needs no `Content-Length`, which a compressed answer does not give.
+  The page's script counts the wasm as it streams; the app counts every
+  other file of the start piece by piece as it comes (`assets::body`).
+- **Shaders**, 0.12: the pipelines made, n of all.
+- **The picture**, 0.63: of the files the first frame asks for that are
+  not the start's (tiles, pages of indexes, meshes, lights), the share
+  done, come or failed, of those asked for; to 0.99 of its share, the
+  rest when the picture is complete.
+
+The bar never goes back (`progress::Bar`): a share that falls, as more
+of the picture is asked for than was known, holds it. It ends at the
+`complete` mark, and only then does the loading screen go: the picture
+is drawn under it, unseen, as it fills in. The shares are the measured
+parts of a start at Palo Alto (`//deploy:first_load_test`): the start's
+files 23 to 27 % of the time to the complete picture, the shaders 6 to
+19 %, the picture's files 57 to 67 % (deploy/README.md, "The first
+load").
+
+A picture that never completes does not keep the flight hidden: with
+nothing come and the bar still for 20 s, or 2 minutes after the shaders
+were made, the loading screen goes and the flight is shown as far as it
+is drawn, and the telemetry gets a stage `shown incomplete` saying how
+far the picture got (`progress::give_up`). A start that is a reload
+after a lost GPU device (`recover`) is a page load like any other, and
+shows the bar from its first moment.
+
+The ground under the start is fetched while the renderer makes its
+shaders (`begin` in lib.rs): before, nothing was fetched for the
+seconds the shaders took.
+
+`//app:starting_test` holds the bar, on a server 30 ms away through a
+link of 100 Mbit/s, to never going back, to being drawn as it stands,
+to being full only with the complete picture, and, while the start's
+files come, to their share of the bytes: no less than those come, no
+more than those and as many of the rest as can be on the wire at once.
 
 ## Two builds at a time on a machine
 
@@ -6566,8 +6615,11 @@ The steps, each a build action whose output the next reads:
 3. **Generate** (`landmark::girder::model`): the shape at each
    tolerance, `<name>.<level>.lmk`, and its entry in the list of
    landmarks, `landmarks.json`.
-4. **Draw**: the page reads the list, picks a level by distance and
-   fetches it (Rendering, above; `app/src/landmarks.rs`).
+4. **Draw**: the page reads the list, in pages as its cells come in
+   sight (`index.json` and `landmarks_pages/`: `landmark/src/index.rs`,
+   "The pages"), picks a level by distance and fetches it (Rendering,
+   above; `app/src/landmarks.rs`). The whole list, `landmarks.json`,
+   is the tests'; the site does not serve it.
 
 **Three sources**, each a module under `third_party/` that pins its
 downloads by checksum and says how to update them:

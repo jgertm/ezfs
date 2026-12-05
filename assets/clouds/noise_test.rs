@@ -19,3 +19,12 @@ fn the_noise_is_pinned() {
         assert_eq!(tables.low[((at[2] * 128 + at[1]) * 128 + at[0]) as usize], want);
     }
 }
+
+/// What the site ships, packed (`packed`), unpacks to the very file.
+#[test]
+fn the_packed_noise_is_the_noise() {
+    let read = |name: &str| std::fs::read(std::env::var(name).expect("set by the build")).expect("the file");
+    let (bytes, packed) = (read("CLOUD_NOISE"), read("CLOUD_NOISE_PACKED"));
+    assert_eq!(packed::unpack(&packed).expect("it unpacks"), bytes);
+    println!("clouds' noise: {} bytes, {} packed", bytes.len(), packed.len());
+}

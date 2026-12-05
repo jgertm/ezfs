@@ -109,6 +109,7 @@ fn a_device_lost_again_ends_in_the_message() -> io::Result<()> {
     until(chrome, "sessionStorage.getItem('loads') === '2' && document.querySelector('#status.fatal') !== null")?;
     let shown = chrome.evaluate("document.querySelector('#status.fatal').textContent")?;
     assert!(shown.as_str().is_some_and(|s| s.starts_with("the GPU device was lost")), "{shown}");
+    page::fatal_in_view(chrome)?;
     // The page still takes keys without a panic: nothing is left borrowed.
     page::press(chrome, "KeyP")?;
     std::thread::sleep(Duration::from_millis(1500));

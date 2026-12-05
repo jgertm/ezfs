@@ -10,6 +10,21 @@ genrule(
     visibility = ["//visibility:public"],
 )
 
+# The same, packed for the wire (//packed): what the site ships and the
+# page unpacks. Each level of the shapes' and the detail's mipmaps a
+# block of RGBA texels.
+genrule(
+    name = "noise_packed",
+    srcs = [":noise"],
+    outs = ["noise.bin.fspk"],
+    cmd = "$(execpath //packed:packer) --input $< --out $@ --prefix 8 " + " ".join([
+        "--block {s}x{s}x{s}x4".format(s = s)
+        for s in [128, 64, 32, 16, 8, 4, 2, 1, 32, 16, 8, 4, 2, 1]
+    ]),
+    tools = ["//packed:packer"],
+    visibility = ["//visibility:public"],
+)
+
 # The file is pinned by what it is: a change to the noise, or to how it
 # is made, changes this number, and is then a change to look at and
 # accept by writing the new number into the test.
@@ -17,11 +32,18 @@ rust_test(
     name = "noise_test",
     size = "small",
     srcs = ["noise_test.rs"],
-    data = [":noise"],
+    data = [
+        ":noise",
+        ":noise_packed",
+    ],
     edition = "2024",
-    env = {"CLOUD_NOISE": "$(rootpath :noise)"},
+    env = {
+        "CLOUD_NOISE": "$(rootpath :noise)",
+        "CLOUD_NOISE_PACKED": "$(rootpath :noise_packed)",
+    },
     deps = [
         "//clouds",
+        "//packed",
         "@crates//:sha2",
     ],
 )

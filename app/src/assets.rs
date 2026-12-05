@@ -12,10 +12,11 @@ use wasm_bindgen::JsValue;
 pub const MANIFEST: &str = "assets/aircraft.json";
 pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
-/// The clouds' noise textures: `clouds::tables`.
-pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin";
-/// The waves' tiles: `render::waves::tiles`.
-pub const WAVE_TILES: &str = "assets/waves/tiles.bin";
+/// The clouds' noise textures, `clouds::tables`, packed for the wire
+/// (`packed`, `load_packed`).
+pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin.fspk";
+/// The waves' tiles, `render::waves::tiles`, packed likewise.
+pub const WAVE_TILES: &str = "assets/waves/tiles.bin.fspk";
 pub const GEOID: &str = "assets/geoid/egm2008.geoid";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
@@ -135,20 +136,40 @@ async fn fetch(path: &str) -> Result<web_sys::Response, JsValue> {
 #[cfg(target_arch = "wasm32")]
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, JsValue> {
     let slot = crate::gate::slot(path).await;
-    let buffer = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.array_buffer()?).await?;
-    let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+    let bytes = body(path, fetch(path).await?).await?;
     slot.done(bytes.len());
     Ok(bytes)
+}
+
+/// A response's body, read as it comes, each piece counted for the
+/// loading bar (`loading::arriving`), as the browser gives it: inflated.
+#[cfg(target_arch = "wasm32")]
+async fn body(path: &str, response: web_sys::Response) -> Result<Vec<u8>, JsValue> {
+    use js_sys::{Function, Promise, Reflect, Uint8Array};
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen_futures::JsFuture;
+    let stream = Reflect::get(&response, &"body".into())?;
+    if stream.is_null() || stream.is_undefined() {
+        return Ok(Uint8Array::new(&JsFuture::from(response.array_buffer()?).await?).to_vec());
+    }
+    let reader = Reflect::get(&stream, &"getReader".into())?.dyn_into::<Function>()?.call0(&stream)?;
+    let read = Reflect::get(&reader, &"read".into())?.dyn_into::<Function>()?;
+    let mut bytes = Vec::new();
+    loop {
+        let piece = JsFuture::from(read.call0(&reader)?.dyn_into::<Promise>()?).await?;
+        if Reflect::get(&piece, &"done".into())?.as_bool().unwrap_or(true) {
+            return Ok(bytes);
+        }
+        bytes.extend(Reflect::get(&piece, &"value".into())?.dyn_into::<Uint8Array>()?.to_vec());
+        crate::loading::arriving(path, bytes.len());
+    }
 }
 
 /// Fetches a text file that is never compiled in.
 #[cfg(target_arch = "wasm32")]
 pub async fn load_text(path: &str) -> Result<String, JsValue> {
     let slot = crate::gate::slot(path).await;
-    let text = wasm_bindgen_futures::JsFuture::from(fetch(path).await?.text()?)
-        .await?
-        .as_string()
-        .ok_or_else(|| Error::from(format!("{path}: not text")))?;
+    let text = String::from_utf8(body(path, fetch(path).await?).await?).map_err(|_| Error::from(format!("{path}: not UTF-8")))?;
     slot.done(text.len());
     Ok(text)
 }
@@ -181,6 +202,14 @@ pub async fn load_decoded<T: Send + 'static>(
     {
         decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
     }
+}
+
+/// A file the build packed for the wire (`packed`), as it was before:
+/// the clouds' noise and the waves' tiles, which arrive at under half
+/// their size and unpack to the same bytes.
+pub async fn load_packed(path: &str) -> Result<Vec<u8>, Error> {
+    let bytes = load_bytes(path).await?;
+    packed::unpack(&bytes).map_err(|e| Error::from(format!("{path}: {e}")))
 }
 
 /// A text file, likewise.

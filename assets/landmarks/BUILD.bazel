@@ -182,6 +182,16 @@ highway_billboards()
 habitat_clumps(name = "ground_vegetation")
 
 # What the page draws: `landmarks.json`, and the meshes it names.
+# What the site serves of the landmarks: the list in pages, the
+# lights' cells and every mesh; not the whole list, which is for the
+# tests (landmark/src/index.rs, "The pages").
+filegroup(
+    name = "site",
+    srcs = [":landmarks"],
+    output_group = "site",
+    visibility = ["//visibility:public"],
+)
+
 landmark_index(
     name = "landmarks",
     landmarks = BILLBOARDS + [":altamont", ":regional_trees", ":ground_vegetation"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [

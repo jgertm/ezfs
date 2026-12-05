@@ -22,8 +22,9 @@ use crate::platform::Error;
 use crate::assets;
 use crate::terrain_view::Eye;
 
-/// The list of landmarks: `landmark::index`.
-pub const INDEX: &str = "assets/landmarks/landmarks.json";
+/// The root of the list of landmarks, which comes in pages as they are
+/// wanted: `landmark::index`, "The pages".
+pub const INDEX: &str = "assets/landmarks/index.json";
 
 /// A landmark of the list and one of its levels.
 pub type Level = (usize, usize);
@@ -48,6 +49,11 @@ pub struct Landmarks {
     in_flight: HashSet<Level>,
     /// Levels that could not be fetched or read; not asked for again.
     failed: HashSet<Level>,
+    /// The cells whose pages are on their way.
+    pages_in_flight: HashSet<u32>,
+    /// Whether the vegetation is drawn: without it, a page's trees are
+    /// left out as it is put in the list.
+    vegetation: bool,
 }
 
 pub type Shared = Rc<RefCell<Landmarks>>;
@@ -56,10 +62,7 @@ use index::Entry;
 
 pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
-    let index = Index::from_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
-    let index = if vegetation { index } else {
-        Index::new(index.landmarks.into_iter().filter(|entry| !Entry::is_vegetation(entry)).collect(), index.lights)
-    };
+    let index = Index::from_root_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
@@ -68,6 +71,8 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         held: HashMap::new(),
         in_flight: HashSet::new(),
         failed: HashSet::new(),
+        pages_in_flight: HashSet::new(),
+        vegetation,
     })))
 }
 
@@ -95,6 +100,8 @@ pub struct Selection {
     pub cascaded: [Vec<Level>; render::shadow::CASCADES],
     /// Levels to fetch, most wanted first.
     pub fetch: Vec<Level>,
+    /// Cells whose pages of the list are wanted, most wanted first.
+    pub pages: Vec<u32>,
     /// Whether every landmark in sight is drawn at the level it should be.
     pub complete: bool,
 }
@@ -182,7 +189,7 @@ impl Landmarks {
 
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
-        self.in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty()
+        self.in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty() && self.pages_in_flight.is_empty()
     }
 
     /// What to draw from `eye`, and what casts a shadow into the
@@ -275,11 +282,12 @@ impl Landmarks {
             index::Item::Landmark(n) => n,
             index::Item::Cell(_) => u32::MAX,
         });
+        let mut pages: Vec<u32> = Vec::new();
         for want in wanted {
-            if let index::Item::Landmark(n) = want.id
-                && !fetch.contains(&(n as usize, want.level))
-            {
-                fetch.push((n as usize, want.level));
+            match want.id {
+                index::Item::Landmark(n) if !fetch.contains(&(n as usize, want.level)) => fetch.push((n as usize, want.level)),
+                index::Item::Cell(n) if !pages.contains(&n) => pages.push(n),
+                _ => {}
             }
         }
         for level in coarser {
@@ -287,7 +295,7 @@ impl Landmarks {
                 fetch.push(level);
             }
         }
-        Selection { draws, casters, cascaded, fetch, complete }
+        Selection { draws, casters, cascaded, fetch, pages, complete }
     }
 
     /// Drops every mesh that was not drawn in `frame`: see `prune` in
@@ -631,6 +639,44 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
     };
     landmarks.borrow_mut().arrived.push((level, mesh, pavement));
     Ok(())
+}
+
+/// Starts fetching the pages of the list for the cells `wanted` that
+/// are not on their way; each is put in the list as it comes.
+pub fn request_pages(landmarks: &Shared, wanted: &[u32]) {
+    for &n in wanted {
+        let page = {
+            let mut l = landmarks.borrow_mut();
+            let cell = &l.index.cells[n as usize];
+            match (&cell.page, cell.page_failed) {
+                (Some(page), false) => {
+                    let page = page.clone();
+                    if !l.pages_in_flight.insert(n) {
+                        continue;
+                    }
+                    page
+                }
+                _ => continue,
+            }
+        };
+        let landmarks = landmarks.clone();
+        crate::platform::spawn(async move {
+            let address = format!("{}?v={}", page.path, page.digest);
+            let result = assets::load_text(&address)
+                .await
+                .and_then(|json| index::Page::from_json(&json).map_err(|e| Error::from(&format!("{address}: {e}"))));
+            let mut l = landmarks.borrow_mut();
+            l.pages_in_flight.remove(&n);
+            match result {
+                Ok(page) => {
+                    let vegetation = l.vegetation;
+                    l.index.merge(n as usize, page, |entry| vegetation || !entry.is_vegetation());
+                }
+                // A page that cannot be had is not waited for.
+                Err(_) => l.index.cells[n as usize].page_failed = true,
+            }
+        });
+    }
 }
 
 /// Starts fetching the levels `wanted` that are not on their way.

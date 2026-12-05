@@ -10,6 +10,10 @@
      empty, this page's own server; on the public site another origin,
      filled in by the release (deploy/README.md, What goes where). -->
 <meta name="ezfs-data" content="">
+<!-- The files the start asks for by name and their sizes as stored,
+     stamped by web/stamp.py: what the loading bar counts the bytes of
+     (app/progress/src/lib.rs). -->
+<meta name="ezfs-start" content='{{START}}'>
 <!-- viewport-fit=cover: the picture under a phone's notch too; the touch
      controls keep to the safe area (app/src/touch.rs). No zoom: a pinch
      is two thumbs flying. -->
@@ -45,22 +49,22 @@
   #loading-track { height: 4px; margin-top: 10px; border-radius: 2px; overflow: hidden;
                    background: rgba(157, 176, 194, 0.2); }
   #loading-bar { height: 100%; width: 0; border-radius: 2px; background: #e8eef4; }
-  /* No measurable progress: a segment sweeps back and forth instead. */
-  #loading.busy #loading-bar { width: 35%; animation: sweep 1.1s ease-in-out infinite alternate; }
-  @keyframes sweep { from { margin-left: 0; } to { margin-left: 65%; } }
-  @media (prefers-reduced-motion: reduce) {
-    #loading.busy #loading-bar { width: 100%; animation: none; opacity: 0.5; }
-  }
+  /* Until the first complete picture the loading screen is the page:
+     the picture is drawn under it, unseen, as it fills in. */
+  body.loading canvas { opacity: 0; }
 
   /* GPU UI owns flight instruments and pause screens. The linked notice
      remains available to keyboard and assistive technology. */
   #credits-notices { position: fixed; left: 12px; bottom: 0; opacity: 0; font-size: 10px; }
   #credits-notices:focus-within { opacity: 1; background: #0b1622; }
   #status { display: none; }
-  /* Why the page stopped, in view whatever the window (a phone's too). */
-  #status.fatal { display: block; visibility: visible; top: 50%; left: 50%; transform: translate(-50%, -50%);
-                  box-sizing: border-box; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px);
-                  overflow: auto; white-space: pre-wrap; z-index: 10; }
+  /* A start that failed: the page's one thing, in the middle of the
+     screen whatever its size, a phone's included, and wrapped to it. */
+  #status.fatal { display: block; visibility: visible; position: fixed; z-index: 20;
+                  top: 50%; left: 50%; transform: translate(-50%, -50%); box-sizing: border-box;
+                  width: min(36em, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
+                  margin: 0; padding: 12px 16px; font-size: 15px; line-height: 1.45;
+                  white-space: pre-wrap; overflow-wrap: anywhere; text-transform: none; }
   /* A start again after the GPU was lost, with less (app/src/recover.rs). */
   body.recovering #loading::before { content: "starting again"; display: block; margin-bottom: 8px; color: #e8eef4; }
   body.loading #status { display: block; }
@@ -106,7 +110,9 @@
 <body class="loading">
 <canvas id="view"></canvas>
 
-<div id="loading">
+<!-- data-bytes: the bytes' share of the bar, progress::WEIGHTS.bytes
+     (app/progress/src/lib.rs, which checks the two agree). -->
+<div id="loading" data-bytes="0.25">
   <div id="loading-stage">Downloading</div>
   <div id="loading-track"><div id="loading-bar"></div></div>
 </div>
@@ -175,33 +181,46 @@
   }
 
   const loading = document.getElementById("loading");
-  const stage = document.getElementById("loading-stage");
   const bar = document.getElementById("loading-bar");
+  // The bar while the code downloads: its share of the bytes on the
+  // wire of all the start asks for by name, of the bytes' share of the
+  // bar. Each file is [as stored, about as sent]. The app fills the rest
+  // (app/src/loading.rs), to the first complete picture.
+  const sizes = (() => {
+    try { return JSON.parse(document.querySelector('meta[name="ezfs-start"]').content); } catch { return {}; }
+  })();
+  const wanted = Object.values(sizes).reduce((sum, [, wire]) => sum + wire, 0);
+  const share = Number(loading.dataset.bytes) || 0;
+  function show(bytes) {
+    const shown = wanted ? share * Math.min(1, bytes / wanted) : 0;
+    if (shown > Number(loading.dataset.progress ?? 0)) {
+      bar.style.width = `${(100 * shown).toFixed(2)}%`;
+      loading.dataset.progress = shown.toFixed(4);
+    }
+  }
+  // Of a file of the start, `received` bytes as stored: its bytes on the wire.
+  const sent = (path, received) => {
+    const [stored, wire] = sizes[path.slice(1)] ?? [1, 0];
+    return wire * Math.min(1, received / stored);
+  };
 
-  // Reports how much of the wasm has arrived, reading a copy of the
-  // answer: the answer itself goes to the compiler as the browser gave
-  // it. Only for such an answer does Chrome keep the compiled code and
-  // use what it kept (its code cache); one made here from a stream
-  // (`new Response(stream)`) is compiled anew on every load.
-  async function download(url) {
+  // Counts the wasm as it arrives, reading a copy of the answer: the
+  // answer itself goes to the compiler as the browser gave it. Only for
+  // such an answer does Chrome keep the compiled code and use what it
+  // kept (its code cache); one made here from a stream
+  // (`new Response(stream)`) is compiled anew on every load. What
+  // arrives is counted as the browser gives it, inflated: the sizes are
+  // as stored.
+  async function download(url, path, before) {
     const response = await fetch(url);
-    // The dev server compresses, so the size comes in its own header.
-    const total = Number(response.headers.get("X-Uncompressed-Length")
-      ?? response.headers.get("Content-Length"));
-    if (!response.ok || !response.body || !total) {
-      loading.classList.add("busy");
+    if (!response.ok || !response.body) {
       return response;
     }
     let received = 0;
     response.clone().body.pipeTo(new WritableStream({
       write(chunk) {
         received += chunk.byteLength;
-        bar.style.width = `${Math.min(100, (100 * received) / total)}%`;
-      },
-      close() {
-        // Compiling and starting the renderer have no progress to report.
-        stage.textContent = "Starting";
-        loading.classList.add("busy");
+        show(before + sent(path, received));
       },
     })).catch(() => {});
     return response;
@@ -219,7 +238,9 @@
     // (//server:opt; README, Performance); otherwise the build's own.
     const code = new URLSearchParams(location.search).has("opt") ? "/app/opt" : "/app/app";
     const { default: init } = await import(`${code}/app.js?build=${build}`);
-    await init({ module_or_path: download(`${code}/app_bg.wasm?build=${build}`) });
+    const js = sent(`${code}/app.js`, Infinity);
+    show(js);
+    await init({ module_or_path: download(`${code}/app_bg.wasm?build=${build}`, `${code}/app_bg.wasm`, js) });
   }
   start().catch(async (error) => {
     const now = await served();

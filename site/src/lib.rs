@@ -33,10 +33,13 @@ pub fn content_type(path: &Path) -> &'static str {
         Some("glb") => "model/gltf-binary",
         Some("png") => "image/png",
         Some("webp") => "image/webp",
-        // Terrain data and landmarks' meshes, already compressed, and
-        // pages of the terrain index, which are digests and do not
-        // compress.
-        Some("ter" | "geoid" | "page" | "lmk" | "road" | "brg") => BINARY,
+        // Terrain data, landmarks' meshes, airports' pavements and far
+        // fields, buildings, the land's colour and the packed texel
+        // files (`packed`), all compressed inside, and pages of the
+        // indexes, which are digests and do not compress: as text,
+        // Cloudflare compressed them again for 0 to 6 % (deploy/README.md,
+        // "Compression and caching").
+        Some("ter" | "geoid" | "page" | "lmk" | "road" | "brg" | "pav" | "far" | "bld" | "land" | "bin" | "fspk") => BINARY,
         _ => "text/plain; charset=utf-8",
     }
 }

@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# The loading screen's one bar, as a pure function of where the start
+# is: src/lib.rs.
+rust_library(
+    name = "progress",
+    srcs = ["src/lib.rs"],
+    edition = "2024",
+    visibility = ["//app:__pkg__"],
+)
+
+rust_test(
+    name = "progress_test",
+    size = "small",
+    crate = ":progress",
+    data = ["//web:page.html"],
+    edition = "2024",
+    env = {"PAGE": "$(rootpath //web:page.html)"},
+)

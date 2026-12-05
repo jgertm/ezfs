@@ -10,6 +10,18 @@ genrule(
     visibility = ["//visibility:public"],
 )
 
+# The same, packed for the wire (//packed): what the site ships and the
+# page unpacks. Each layer of each band a block of 256 x 256 texels of
+# four signed bytes.
+genrule(
+    name = "tiles_packed",
+    srcs = [":tiles"],
+    outs = ["tiles.bin.fspk"],
+    cmd = "$(execpath //packed:packer) --input $< --out $@ --prefix 8 --block '256x256x1x4*33'",
+    tools = ["//packed:packer"],
+    visibility = ["//visibility:public"],
+)
+
 # The file is pinned by what it is: a change to the waves, or to how
 # they are made, changes this number, and is then a change to look at
 # and accept by writing the new number into the test.
@@ -17,10 +29,17 @@ rust_test(
     name = "tiles_test",
     size = "small",
     srcs = ["tiles_test.rs"],
-    data = [":tiles"],
+    data = [
+        ":tiles",
+        ":tiles_packed",
+    ],
     edition = "2024",
-    env = {"WAVE_TILES": "$(rootpath :tiles)"},
+    env = {
+        "WAVE_TILES": "$(rootpath :tiles)",
+        "WAVE_TILES_PACKED": "$(rootpath :tiles_packed)",
+    },
     deps = [
+        "//packed",
         "//render",
         "@crates//:sha2",
     ],
