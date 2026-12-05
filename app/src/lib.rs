@@ -988,7 +988,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         && coloured.complete
         && app.land.borrow().is_idle()
         && glowing.1
-        && app.lights.borrow().is_idle();
+        && app.lights.borrow().is_idle()
+        && !app.renderer.waiting_for_pipelines();
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
     }
@@ -1163,7 +1164,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     // complete see to.
     // Without the meter (`meter=off`) nothing will move the exposure:
     // it is as settled as it will be.
-    let settled = complete && (app.exposure.settled || app.renderer.unmetered()) && app.renderer.clouds_settled();
+    // Nor while it waits for the other of day and night's pipelines,
+    // which a still page asks for only once it is complete and drawn.
+    let settled = complete && !app.renderer.waiting_for_pipelines() && (app.exposure.settled || app.renderer.unmetered()) && app.renderer.clouds_settled();
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
@@ -1272,7 +1275,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     let measuring = !app.measuring.published
         || (!app.measuring.probe.is_empty() && !app.measuring.probe_read);
     let (rest, rested) = match (print, app.rested) {
-        (Some(print), Some((was, frames))) if print == was => (frames >= 2 && !measuring, Some((print, frames + 1))),
+        // Not while the renderer waits for pipelines made aside, which
+        // it takes as it draws (`Renderer::waiting_for_pipelines`).
+        (Some(print), Some((was, frames))) if print == was => (frames >= 2 && !measuring && !app.renderer.waiting_for_pipelines(), Some((print, frames + 1))),
         (Some(print), _) => (false, Some((print, 0))),
         (None, _) => (false, None),
     };
@@ -1412,6 +1417,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         // Which shaders drew it, the day's or the night's, for tests
         // (`Renderer::day`).
+        let spare = format!("{}{}", app.renderer.spare_said(), if app.renderer.waiting_for_pipelines() { ", waited for" } else { "" });
+        if platform::body(&app.window, "data-spare").as_deref() != Some(spare.as_str()) {
+            set_body(&app.window, "data-spare", Some(&spare));
+        }
         let day = if app.renderer.is_day() { "true" } else { "false" };
         if platform::body(&app.window, "data-day").as_deref() != Some(day) {
             set_body(&app.window, "data-day", Some(day));

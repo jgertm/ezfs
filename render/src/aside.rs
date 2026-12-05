@@ -123,11 +123,16 @@ mod imp {
     /// What a browser's error says: a `GPUPipelineError`'s message, or
     /// whatever else was thrown.
     fn message(error: &JsValue) -> String {
-        js_sys::Reflect::get(error, &JsValue::from_str("message"))
+        let text = js_sys::Reflect::get(error, &JsValue::from_str("message"))
             .ok()
             .and_then(|m| m.as_string())
             .or_else(|| error.as_string())
-            .unwrap_or_else(|| format!("{error:?}"))
+            .unwrap_or_else(|| format!("{error:?}"));
+        // A `GPUPipelineError`'s reason, "validation" or "internal".
+        match js_sys::Reflect::get(error, &JsValue::from_str("reason")).ok().and_then(|r| r.as_string()) {
+            Some(reason) => format!("{reason} error: {text}"),
+            None => text,
+        }
     }
 }
 
@@ -193,4 +198,43 @@ pub async fn first<T>(futures: &mut [Option<Pin<Box<dyn Future<Output = T>>>>], 
         timer.as_mut().poll(context).map(|()| None)
     })
     .await
+}
+
+/// A future run on its own (the page's executor in a browser), its
+/// answer kept for whoever asks (`Spawned::take`): what the frames take
+/// up as they are drawn, without waiting on it.
+pub struct Spawned<T> {
+    answer: std::rc::Rc<std::cell::RefCell<Option<T>>>,
+    /// On a native device, polled as it is asked: what it waits on is
+    /// answered at once there.
+    future: Option<Pin<Box<dyn Future<Output = T>>>>,
+}
+
+pub fn spawn<T: 'static>(future: Pin<Box<dyn Future<Output = T>>>) -> Spawned<T> {
+    let answer = std::rc::Rc::new(std::cell::RefCell::new(None));
+    #[cfg(target_arch = "wasm32")]
+    {
+        let kept = answer.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            let value = future.await;
+            *kept.borrow_mut() = Some(value);
+        });
+        Spawned { answer, future: None }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    Spawned { answer, future: Some(future) }
+}
+
+impl<T> Spawned<T> {
+    /// Its answer, once, when it has come.
+    pub fn take(&mut self) -> Option<T> {
+        if let Some(future) = self.future.as_mut() {
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut context) {
+                self.future = None;
+                return Some(value);
+            }
+        }
+        self.answer.borrow_mut().take()
+    }
 }

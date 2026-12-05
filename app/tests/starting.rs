@@ -146,6 +146,25 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     Ok(())
 }
 
+/// A pipeline the browser fails on with an internal error, as Firefox
+/// on a Mac did (2026-12-05), stops the start as a refused one does,
+/// named with why: wgpu 30 panicked on it ("Unexpected error").
+#[test]
+fn an_internal_error_making_a_pipeline_is_said_not_a_panic() -> io::Result<()> {
+    let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("internal");
+    let (_server, mut chrome) = open(&format!("telemetry&break-shader=sky:internal&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let chrome = &mut chrome;
+    let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;
+    let shown = shown.as_str().unwrap_or_default().to_string();
+    assert!(shown.contains("pipelines the browser cannot make:") && shown.contains("\nsky: internal error: a test's internal error"), "{shown}");
+    assert!(!shown.contains("panicked"), "{shown}");
+    wait(chrome, 1.0)?;
+    let records = session(&dir);
+    let failed = telemetry::stopped(&records).expect_err("the start failed");
+    assert!(failed.contains("\nsky: internal error"), "{failed}");
+    Ok(())
+}
+
 /// The bytes' share of the loading bar: `progress::WEIGHTS.bytes`, which
 /// the page carries as `data-bytes`.
 fn bytes_share(chrome: &mut Chrome) -> io::Result<f64> {

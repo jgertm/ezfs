@@ -3672,17 +3672,17 @@ type Aside = std::pin::Pin<Box<dyn std::future::Future<Output = Result<Option<wg
 /// own, aside where it can be (`crate::aside`): what wgpu was given, and
 /// its making.
 fn make_aside(device: &wgpu::Device, layouts: &Layouts, surface: wgpu::TextureFormat, shaders: &Shaders, draw: Draw, tuning: Tuning, broken: Option<&str>) -> (Result<Pipelines, String>, Aside) {
-    let scopes = [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| device.push_error_scope(filter));
+    // A test's internal error (`break-shader=<draw>:internal`): the
+    // browser's own, as a compiler that fails on a shader gives.
+    let failing = broken.and_then(|b| b.strip_suffix(":internal")).is_some_and(|name| name == draw.name());
+    let scopes = if failing { crate::scopes::push_failing(device, &format!("a test's internal error, making {}", draw.name())) } else { crate::scopes::push(device) };
     let (made, mut aside) = crate::aside::aside(device, || pipelines(device, layouts, surface, shaders, &[draw], false, PaintShown::Lit, tuning, broken));
-    // Popped as they were pushed, the last first: in a browser what they
-    // catch is of the shader module, its WGSL; the pipeline's own faults
-    // are the answer to its making.
-    let [validation, internal, memory] = scopes;
-    let popped = (memory.pop(), internal.pop(), validation.pop());
+    // In a browser what they catch is of the shader module, its WGSL;
+    // the pipeline's own faults are the answer to its making.
+    let popped = scopes.pop();
     let aside = aside.pop();
     let making = Box::pin(async move {
-        let errors = [popped.0.await, popped.1.await, popped.2.await];
-        if let Some(error) = errors.into_iter().flatten().next() {
+        if let Some(error) = popped.await {
             return Err(brief(&error.to_string()));
         }
         match aside {
@@ -5582,7 +5582,7 @@ pub struct Renderer {
     /// Why it stopped drawing, if it has: see `Failure`.
     failure: Arc<std::sync::Mutex<Option<Failure>>>,
     /// The first frames' error scopes, by frame, not yet answered.
-    scopes: Vec<(String, std::pin::Pin<Box<dyn std::future::Future<Output = Option<wgpu::Error>>>>)>,
+    scopes: Vec<(String, crate::scopes::Popped)>,
     /// The last things made and frames drawn (`note`).
     made: std::sync::Mutex<VecDeque<String>>,
     ui: Option<crate::ui::Overlay>,
@@ -5670,7 +5670,14 @@ pub struct Renderer {
     /// Those variants being made aside (`make_spare`): for which of day
     /// and night, each with what wgpu was given for it and its making,
     /// None once made. They are drawn with once all are made.
-    spare_making: Option<(bool, Vec<(Pipelines, Option<Aside>)>)>,
+    spare_making: Option<(bool, Vec<(Pipelines, Option<crate::aside::Spawned<Result<Option<wgpu::RenderPipeline>, String>>>)>)>,
+    /// Whether the last frame would have been drawn with the other of
+    /// day and night's variants, which are being made aside:
+    /// `waiting_for_pipelines`.
+    day_waiting: bool,
+    /// Why the spare variants could not be made aside, if they could
+    /// not: they are then made as before, there and then.
+    spare_refused: Option<String>,
     /// How many pipelines have been made since the start: each a pause
     /// of the GPU's, which the switch between day and night must not
     /// cost (`pipelines_made`).
@@ -6045,11 +6052,13 @@ impl Renderer {
                 failure.lock().expect("the failure is only set").get_or_insert(lost);
             }
         });
-        device.on_uncaptured_error({
+        // Not wgpu's own: it panics on a browser's internal error
+        // (`crate::scopes`).
+        crate::scopes::on_uncaptured(&device, {
             let failure = failure.clone();
-            Arc::new(move |error| {
-                let kind = match error {
-                    wgpu::Error::OutOfMemory { .. } => FailureKind::OutOfMemory,
+            move |error| {
+                let kind = match error.kind {
+                    crate::scopes::Kind::OutOfMemory => FailureKind::OutOfMemory,
                     _ => FailureKind::Error,
                 };
                 let error = Failure { kind, message: format!("the GPU reported: {error}") };
@@ -6057,7 +6066,7 @@ impl Renderer {
                     panic!("{}", error.message);
                 }
                 failure.lock().expect("the failure is only set").get_or_insert(error);
-            })
+            }
         });
         said("device", false, "");
         let timing = (!required_features.is_empty()).then(|| Timing::new(&device, &queue));
@@ -6399,7 +6408,7 @@ impl Renderer {
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group);
         let bridges = bridges(&device, &layouts.bridges_group);
-        let renderer = Renderer {
+        let mut renderer = Renderer {
             ui: None,
             bridges,
             identity_placements: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -6487,6 +6496,8 @@ impl Renderer {
             rotor_turn: [0.0; MAX_ROTORS],
             spare,
             spare_making: None,
+            day_waiting: false,
+            spare_refused: None,
             made_since: 0,
             field: FieldFrame::default(),
             timing,
@@ -6502,6 +6513,9 @@ impl Renderer {
         renderer.precompute_observed(said).await;
         renderer.note("tables computed".into());
         renderer.write_coarse();
+        // The other of day and night's variants, asked for now and made
+        // aside while the ground comes: not waited for.
+        renderer.make_spare();
         Ok(renderer)
     }
 
@@ -6928,6 +6942,7 @@ impl Renderer {
         // that the switch between them makes none (`set_day`).
         let other = Tuning { day: !self.tuning.day, ..self.tuning };
         self.spare = Some((other.day, pipelines(&self.device, &self.layouts, self.config.format, shaders, &DAY_DRAWS, false, self.paint_cover, other, None)?));
+        self.spare_making = None;
         self.shaders = shaders.clone();
         self.counting.pipelines = None;
         self.sky_view_made = None;
@@ -8256,6 +8271,7 @@ impl Renderer {
     /// Draws with the day's variants of `DAY_DRAWS` or the night's, making
     /// them the first time, and keeping the others.
     fn set_day(&mut self, day: bool) {
+        self.day_waiting = false;
         if day == self.tuning.day {
             return;
         }
@@ -8265,10 +8281,11 @@ impl Renderer {
             Some((kept, made)) if kept == day => Ok(made),
             // In a browser they are made aside, and the scene drawn as
             // it is until they are: no frame waits for them.
-            _ if cfg!(target_arch = "wasm32") => {
+            _ if cfg!(target_arch = "wasm32") && self.spare_refused.is_none() => {
                 if self.spare_making.as_ref().is_none_or(|(kept, _)| *kept != day) {
                     self.make_spare_of(day);
                 }
+                self.day_waiting = true;
                 return;
             }
             _ => {
@@ -8288,6 +8305,27 @@ impl Renderer {
         self.tuning = tuning;
     }
 
+    /// Whether the last frame was not drawn as it would be with every
+    /// pipeline made: it waited for the other of day and night's
+    /// variants, made aside (`set_day`). A picture is neither complete
+    /// nor settled while this holds.
+    pub fn waiting_for_pipelines(&self) -> bool {
+        self.day_waiting
+    }
+
+    /// What the renderer has of the other of day and night's variants,
+    /// for a test to say: "made", "<n> of <m> made", or "none".
+    pub fn spare_said(&self) -> String {
+        match (&self.spare, &self.spare_making) {
+            (Some((day, _)), _) => format!("{} made", if *day { "day" } else { "night" }),
+            (None, Some((day, making))) => format!("{} {} of {} made", if *day { "day" } else { "night" }, making.iter().filter(|(_, a)| a.is_none()).count(), making.len()),
+            (None, None) => match &self.spare_refused {
+                Some(error) => format!("refused: {error}"),
+                None => "none".into(),
+            },
+        }
+    }
+
     /// Begins making aside the variants of `DAY_DRAWS` for the other of
     /// day and night, if they are not made or being made: what a page
     /// does once its first picture is complete, so that they are ready
@@ -8303,11 +8341,15 @@ impl Renderer {
         let mut making = Vec::new();
         for &draw in DAY_DRAWS.iter().filter(|draw| PASSES.iter().any(|pass| drawn_now(pass) && pass.draws.contains(draw))) {
             let (made, aside) = make_aside(&self.device, &self.layouts, self.config.format, &self.shaders, draw, tuning, None);
-            // A failure leaves the variants drawn now.
-            let Ok(made) = made else { return };
-            making.push((made, Some(aside)));
+            let made = match made {
+                Ok(made) => made,
+                Err(error) => {
+                    self.spare_refused = Some(error);
+                    return;
+                }
+            };
+            making.push((made, Some(crate::aside::spawn(aside))));
         }
-        self.made_since += making.len() as u32;
         self.note(format!("spare pipelines for {} asked", if day { "day" } else { "night" }));
         self.spare_making = Some((day, making));
     }
@@ -8317,11 +8359,10 @@ impl Renderer {
     /// the variants drawn now, and is noted.
     fn poll_spare(&mut self) {
         let Some((day, making)) = self.spare_making.as_mut() else { return };
-        let mut context = std::task::Context::from_waker(std::task::Waker::noop());
         let mut failed = None;
         for (made, aside) in making.iter_mut() {
-            if let Some(future) = aside
-                && let std::task::Poll::Ready(result) = future.as_mut().poll(&mut context)
+            if let Some(spawned) = aside
+                && let Some(result) = spawned.take()
             {
                 *aside = None;
                 match result {
@@ -8332,6 +8373,7 @@ impl Renderer {
         }
         if let Some(error) = failed {
             self.note(format!("a spare pipeline refused: {error}"));
+            self.spare_refused = Some(error);
             self.spare_making = None;
             return;
         }
@@ -8370,15 +8412,12 @@ impl Renderer {
             return Stats::default();
         }
         let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
-        let scopes = scoped.then(|| [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| self.device.push_error_scope(filter)));
+        let scopes = scoped.then(|| crate::scopes::push(&self.device));
         self.note(format!("frame {} begun at {}x{}", self.frame + 1, self.picture.0, self.picture.1));
         let stats = self.render_frame(view);
         self.note(format!("frame {} given", self.frame));
-        if let Some([validation, internal, memory]) = scopes {
-            let frame = format!("frame {}", self.frame);
-            for scope in [memory, internal, validation] {
-                self.scopes.push((frame.clone(), Box::pin(scope.pop())));
-            }
+        if let Some(scopes) = scopes {
+            self.scopes.push((format!("frame {}", self.frame), scopes.pop()));
         }
         stats
     }
@@ -8392,7 +8431,7 @@ impl Renderer {
             std::task::Poll::Pending => true,
             std::task::Poll::Ready(None) => false,
             std::task::Poll::Ready(Some(error)) => {
-                let kind = if matches!(error, wgpu::Error::OutOfMemory { .. }) { FailureKind::OutOfMemory } else { FailureKind::Error };
+                let kind = if error.kind == crate::scopes::Kind::OutOfMemory { FailureKind::OutOfMemory } else { FailureKind::Error };
                 failure.lock().expect("the failure is only set").get_or_insert(Failure { kind, message: format!("the GPU reported, drawing {what}: {error}") });
                 false
             }
@@ -8746,7 +8785,7 @@ impl Renderer {
             // own in error scopes of its own, so that an error, or a
             // command buffer the GPU stops, names the pass.
             let pass_scopes = (cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES)
-                .then(|| [wgpu::ErrorFilter::Validation, wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory].map(|filter| self.device.push_error_scope(filter)));
+                .then(|| crate::scopes::push(&self.device));
             if pass_scopes.is_some() {
                 self.note(format!("frame {} pass {}", self.frame + 1, desc.name));
             }
@@ -8791,13 +8830,10 @@ impl Renderer {
             if desc.draws.contains(&Draw::Aerial) {
                 self.join_aerial(&mut encoder);
             }
-            if let Some([validation, internal, memory]) = pass_scopes {
+            if let Some(scopes) = pass_scopes {
                 let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
                 self.queue.submit([done.finish()]);
-                let what = format!("frame {}, pass {}", self.frame + 1, desc.name);
-                for scope in [memory, internal, validation] {
-                    self.scopes.push((what.clone(), Box::pin(scope.pop())));
-                }
+                self.scopes.push((format!("frame {}, pass {}", self.frame + 1, desc.name), scopes.pop()));
             }
         }
         laps.lap("render: passes");

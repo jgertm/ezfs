@@ -18,6 +18,7 @@ pub mod glare;
 pub mod inspect;
 pub mod bridges;
 mod aside;
+mod scopes;
 mod gpu;
 pub mod landmark;
 pub mod memory;

@@ -72,7 +72,7 @@
 //! | `bisect` | present, with `telemetry`: the first frames brought in a pass at a time, the canvas alone, then each pass of the frame added, then the readbacks, each step a stage sent before it is drawn and ended once the GPU has finished it (`bisect.rs`; README, "Telemetry") | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `exposure` | the exposure fixed, EV at ISO 100, as `15` for a sunny day: the meter is not heeded | metered |
-//! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends | none |
+//! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
 //! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
