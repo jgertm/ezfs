@@ -72,6 +72,7 @@
 //! | `timestamps` | `off`: the GPU's time not measured, no timestamp queries asked of the device | measured where the browser can |
 //! | `power` | `default`: the adapter asked for with no power preference | high-performance |
 //! | `ratio` | canvas pixels to a CSS pixel at most, as `1` | the device's, or 2 on a device with a budget |
+//! | `irradiance` | `isotropic`: the sky's irradiance table marched without the multiple scattering table and the phase functions; `small`: with a sixteenth of its directions and a quarter of its steps. Both wrong; for finding what a GPU cannot take (`render::StartOptions::irradiance`) | as it is |
 //! | `fresh` | present: the tab's recovery from a lost device (a smaller budget) and the flight a reload left are forgotten, and the page starts as in a new tab (`recover::forget`, `resume::forget`) | absent |
 //! | `bisect` | present, with `telemetry`: the first frames brought in a pass at a time, the canvas alone, then each pass of the frame added, then the readbacks, each step a stage sent before it is drawn and ended once the GPU has finished it (`bisect.rs`; README, "Telemetry") | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
@@ -211,6 +212,8 @@ pub struct Start {
     pub no_timestamps: bool,
     pub default_power: bool,
     pub ratio: Option<f64>,
+    /// `render::StartOptions::irradiance`.
+    pub irradiance: u32,
     /// Seconds the page's thread is held once its picture is complete:
     /// for a test of the watchdog.
     pub freeze: Option<f64>,
@@ -292,6 +295,7 @@ impl Default for Start {
             no_timestamps: false,
             default_power: false,
             ratio: None,
+            irradiance: 0,
             date: None,
             time: None,
             wind: default_wind(),
@@ -657,6 +661,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "fresh" if value.is_empty() => start.fresh = true,
             "timestamps" if value == "off" => start.no_timestamps = true,
             "power" if value == "default" => start.default_power = true,
+            "irradiance" if value == "isotropic" => start.irradiance = 1,
+            "irradiance" if value == "small" => start.irradiance = 2,
             "ratio" => start.ratio = Some(value.parse::<f64>().ok().filter(|r| (0.25..=4.0).contains(r)).ok_or_else(|| format!("ratio={value}: canvas pixels to a CSS pixel, as 1"))?),
             "freeze" => start.freeze = Some(value.parse::<f64>().ok().filter(|s| (0.0..=60.0).contains(s)).ok_or_else(|| format!("freeze={value}: seconds, up to 60"))?),
             "exposure" => {

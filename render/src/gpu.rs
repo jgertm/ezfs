@@ -2369,7 +2369,7 @@ fn atmosphere_uniform(atmosphere: &Atmosphere) -> AtmosphereUniform {
         mie_extinction: atmosphere.mie_extinction,
         ozone_absorption: atmosphere.ozone_absorption,
         to_rgb: atmosphere.to_rgb,
-        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, 0.0],
+        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, START.with(|o| o.borrow().irradiance) as f32],
         density,
     }
 }
@@ -4392,6 +4392,11 @@ pub struct StartOptions {
     /// The adapter asked for with no power preference rather than
     /// high-performance (`power=default`).
     pub default_power: bool,
+    /// How the irradiance table is worked out (irradiance.wgsl, `mode`):
+    /// 0 as it is, 1 isotropic, 2 with a sixteenth of the directions
+    /// and a quarter of the steps. For finding what an iPhone's GPU
+    /// cannot take (`irradiance=isotropic`, `irradiance=small`).
+    pub irradiance: u32,
     /// Waited on after each step of the start (`bisect`): half a
     /// second, so that a device lost by a step is said in it.
     pub pause: Option<std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>>,

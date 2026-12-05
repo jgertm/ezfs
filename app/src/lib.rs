@@ -2365,6 +2365,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     render::set_start(render::StartOptions {
         no_timestamps: start.no_timestamps,
         default_power: start.default_power,
+        irradiance: start.irradiance,
         pause: (start.bisect && start.telemetry).then(|| -> std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>> {
             std::rc::Rc::new(|| Box::pin(pause(500)))
         }),
