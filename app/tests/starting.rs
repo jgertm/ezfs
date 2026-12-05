@@ -116,14 +116,15 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     // Shown as the page's fatal status, the loading screen gone.
     let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;
     let shown = shown.as_str().unwrap_or_default().to_string();
-    assert!(shown.starts_with("terrain: "), "{shown}");
+    // Every pipeline the browser refused is named, each with why.
+    assert!(shown.contains("pipelines the browser cannot make:") && shown.contains("\nterrain: "), "{shown}");
     assert_eq!(chrome.evaluate("document.body.classList.contains('loading')")?, false);
     assert_eq!(chrome.evaluate("getComputedStyle(document.getElementById('loading')).display")?, "none");
     wait(chrome, 1.0)?;
     let records = session(&dir);
     let failed = telemetry::stopped(&records).expect_err("the start failed");
-    assert!(failed.starts_with("pipeline terrain failed: terrain: "), "{failed}");
-    // The terrain's pipeline is the one that failed; those before it
+    assert!(failed.contains("pipelines the browser cannot make:") && failed.contains("\nterrain: "), "{failed}");
+    // The terrain's pipeline is among those refused; those before it
     // were made.
     assert!(ended(&records).iter().any(|(name, _)| name.starts_with("pipeline ")), "no pipeline made before it");
     Ok(())
