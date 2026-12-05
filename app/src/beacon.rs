@@ -202,6 +202,29 @@ pub fn began(name: &str, detail: &str) {
     send(Body::Stage(Stage { name: name.into(), phase: Phase::Began, detail: detail.into(), ..Stage::default() }));
 }
 
+/// A stage begins of which nothing is sent yet: its time is kept, for
+/// `ended` to say how long it took.
+pub fn began_quietly(name: &str) {
+    if !on() {
+        return;
+    }
+    if let Some(window) = web_sys::window() {
+        BEGUN.with(|b| b.borrow_mut().insert(name.into(), crate::clock(&window)));
+    }
+}
+
+/// A stage ends that began quietly: sent only if it took `least` ms or
+/// has something to say.
+pub fn ended_if_slow(name: &str, detail: &str, least: f64) {
+    if !on() {
+        return;
+    }
+    let ms = took(name);
+    if ms.is_some_and(|ms| ms >= least) || !detail.is_empty() {
+        send(Body::Stage(Stage { name: name.into(), phase: Phase::Ended, ms, detail: detail.into(), adapter: None }));
+    }
+}
+
 /// How long a stage took, if it was begun.
 fn took(name: &str) -> Option<f64> {
     let window = web_sys::window()?;

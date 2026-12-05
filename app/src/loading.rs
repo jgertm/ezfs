@@ -25,12 +25,33 @@ pub fn began(window: &Window, step: &str, detail: &str) {
     if let Some(text) = line(step, detail) {
         show(window, &text);
     }
-    crate::beacon::began(step, detail);
+    // The pipelines are some sixty-six, most made in no time: the first
+    // is said as it begins, so that a start that stops there says so,
+    // and the others only when they end, if they took a while or were
+    // refused. A record each way of every one was more in ten seconds
+    // than the site's rate limit lets through, and what was dropped was
+    // the end of the start.
+    if is_pipeline(step) && !detail.starts_with("1 of ") {
+        crate::beacon::began_quietly(step);
+    } else {
+        crate::beacon::began(step, detail);
+    }
 }
+
+fn is_pipeline(step: &str) -> bool {
+    step.starts_with("pipeline ")
+}
+
+/// A pipeline's making is said if it took this long, ms.
+const SLOW_PIPELINE_MS: f64 = 20.0;
 
 /// A step of the start ends.
 pub fn ended(step: &str, detail: &str) {
-    crate::beacon::ended(step, detail);
+    if is_pipeline(step) {
+        crate::beacon::ended_if_slow(step, detail, SLOW_PIPELINE_MS);
+    } else {
+        crate::beacon::ended(step, detail);
+    }
 }
 
 /// The page reaches one of its marks (`telemetry::MARKS`): that stage
