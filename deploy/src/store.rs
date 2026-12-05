@@ -149,9 +149,14 @@ impl R2Bucket {
         }
     }
 
-    fn scratch(&self, name: &str) -> PathBuf {
-        let _ = fs::create_dir_all(&self.scratch);
-        self.scratch.join(name)
+    /// A directory of this call's own for its bodies and answers: calls
+    /// run on many threads at once, and one's files must not be
+    /// another's. The caller removes it.
+    fn fresh(&self) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let dir = self.scratch.join(format!("call-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let _ = fs::create_dir_all(&dir);
+        dir
     }
 }
 
@@ -178,8 +183,9 @@ impl Bucket for R2Bucket {
     fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
         let mut keys = vec![];
         let mut token: Option<String> = None;
+        let dir = self.fresh();
         loop {
-            let output = self.scratch("list.xml");
+            let output = dir.join("list.xml");
             let mut query = vec![("list-type", "2"), ("max-keys", "1000"), ("prefix", prefix)];
             if let Some(token) = &token {
                 query.push(("continuation-token", token));
@@ -193,31 +199,43 @@ impl Bucket for R2Bucket {
                 break;
             }
         }
+        let _ = fs::remove_dir_all(&dir);
         Ok(keys)
     }
 
     fn put(&self, objects: &[Put]) -> Result<(), String> {
         let mut transfers = vec![];
+        let dir = self.fresh();
         for (n, object) in objects.iter().enumerate() {
-            let body = self.scratch(&format!("put-{n}"));
+            let body = dir.join(format!("put-{n}"));
             fs::write(&body, &object.bytes).map_err(|e| e.to_string())?;
             let sha = crate::release::sha256_hex(&object.bytes);
             let headers = [("Content-Type", object.meta.content_type.as_str()), ("Cache-Control", object.meta.cache_control.as_str())];
-            transfers.push(self.transfer("PUT", &object.key, &[], &headers, Some((body, sha)), self.scratch(&format!("put-{n}.out"))));
+            transfers.push(self.transfer("PUT", &object.key, &[], &headers, Some((body, sha)), dir.join(format!("put-{n}.out"))));
         }
-        check(&curl::run(&transfers)?, &format!("putting objects into {}", self.bucket), &[200])
+        let statuses = curl::run(&transfers);
+        // What R2 said of the first it refused, before its answer goes.
+        let said = statuses.as_ref().ok().and_then(|s| s.iter().position(|s| *s != 200)).and_then(|n| fs::read_to_string(dir.join(format!("put-{n}.out"))).ok()).unwrap_or_default();
+        let _ = fs::remove_dir_all(&dir);
+        check(&statuses?, &format!("putting objects into {}", self.bucket), &[200]).map_err(|e| format!("{e}: {}", said.chars().take(300).collect::<String>()))
     }
 
     fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("GET", key, &[], &[], None, self.scratch(&format!("get-{n}")))).collect();
-        let statuses = curl::run(&transfers)?;
-        check(&statuses, &format!("getting objects of {}", self.bucket), &[200, 404])?;
-        Ok(statuses.iter().zip(&transfers).map(|(&s, t)| if s == 200 { fs::read(&t.output).ok() } else { None }).collect())
+        let dir = self.fresh();
+        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("GET", key, &[], &[], None, dir.join(format!("get-{n}")))).collect();
+        let statuses = curl::run(&transfers);
+        let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| if s == 200 { fs::read(&t.output).ok() } else { None }).collect::<Vec<_>>());
+        let _ = fs::remove_dir_all(&dir);
+        check(&statuses?, &format!("getting objects of {}", self.bucket), &[200, 404])?;
+        Ok(got.expect("the statuses were"))
     }
 
     fn delete(&self, keys: &[String]) -> Result<(), String> {
-        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("DELETE", key, &[], &[], None, self.scratch(&format!("delete-{n}")))).collect();
-        check(&curl::run(&transfers)?, &format!("deleting objects of {}", self.bucket), &[204, 200])
+        let dir = self.fresh();
+        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("DELETE", key, &[], &[], None, dir.join(format!("delete-{n}")))).collect();
+        let statuses = curl::run(&transfers);
+        let _ = fs::remove_dir_all(&dir);
+        check(&statuses?, &format!("deleting objects of {}", self.bucket), &[204, 200])
     }
 }
 
