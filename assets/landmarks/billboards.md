@@ -1,15 +1,8 @@
 # Highway billboards
 
-The inventory in [billboards.bzl](billboards.bzl) covers eight US 101
-sites from San Francisco's Alemany interchange to Snow Drive in south
-San José. The sites are spaced along the corridor, with gaps through
-the middle Peninsula and beyond either endpoint.
-
-Positions and pavement checks use the simulator's pinned OpenStreetMap
-extract (2026-01-01). Bearings are clockwise from true north and describe
-the face normal. A second face, where present, is 180° from the listed
-bearing. Heights to the bottom of the face, post details, and cabinet
-depth are estimates unless specified below.
+The [inventory](billboards.bzl) specifies eight US 101 sites between Alemany and Snow Drive.
+Face bearings use true north. A second face points in the opposite direction.
+Panel height, post detail, and cabinet depth use estimates unless the source gives dimensions.
 
 | Site | Position and dimensions | Face bearing |
 | --- | --- | --- |
@@ -22,24 +15,13 @@ depth are estimates unless specified below.
 | North Marburg Way, San José | The [65 × 16 ft operator pair](https://adco-outdoor.com/billboard/14/) shares a site. The inventory pin falls in North Marburg Way, so the post is set about 9 m northeast of it. The elevated face reaches over the frontage verge. | 150°/330°, estimated from the freeway approaches. |
 | Snow Drive, San José | The [operator's pin and 31 × 16 ft face](https://adco-outdoor.com/billboard/11/) are used directly. | 340°, estimated from the nearby freeway tangent and the published north-facing panel. One face. |
 
-Placement checks compare the cabinet footprint to mapped buildings and
-the freeway and ramp widths, and each post to local streets. Estimated
-cabinet clearance from the freeway or a ramp ranges from 1 m at Holly
-Street to 27 m at Alemany. The two
-largest frontage overhangs, Terminal Court and North Marburg Way, put
-the lower edge about 17 m and 12 m above the post's grade respectively.
-The build samples the shipped terrain under the panels and at each post.
-Posts extend into the surface so a slope can meet the steelwork.
+The build checks each cabinet against mapped buildings and pavement. The posts extend into the terrain.
+Each sign has its own position and visibility test. Single-sided boards omit rear rails at a distance.
 
-The ordinary landmark index draws and culls each sign individually.
-Single-sided boards use a second mesh without rear rails when those
-details become subpixel. Double-sided cabinets have one mesh. The
-renderer keeps one shared sRGB texture and samples it on display faces
-only. It is filtered with mipmaps at a distance and uses the
-same daylight and shadows as the steelwork.
+## Replace the artwork
 
-Replace [billboard.png](../../render/artwork/billboard.png) with an
-RGB or RGBA sRGB PNG with power-of-two dimensions, then rebuild the
-simulator. The opaque face uses RGB, with the full image mapped upright
-across each display. The geometry and placement assets are independent
-of the PNG.
+1. Replace [billboard.png](../../render/artwork/billboard.png) with an sRGB PNG.
+2. Use RGB or RGBA channels and power-of-two dimensions.
+3. Rebuild the simulator.
+
+The opaque face displays the full image upright. The renderer uses the RGB channels for the face.
