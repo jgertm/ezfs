@@ -139,12 +139,18 @@ fn follow(app: &mut App) {
 /// Lays the controls out again for the viewport and mode the page has.
 fn relayout(page: &mut Page) {
     let (w, h, insets) = page.viewport;
+    let travel = page.layout.stick_travel;
     page.layout = Layout::new(w, h, insets, page.mode);
+    page.layout.stick_travel = travel;
 }
 
 /// What the controls are for now.
 fn mode_of(app: &App) -> Mode {
-    if app.pause.is_some() {
+    // The Gamepad screen keeps the controls flying: the stick is tried
+    // there, and the rows are tapped.
+    if crate::pause::tries_controls(app) {
+        Mode::Flight
+    } else if app.pause.is_some() {
         Mode::Menu
     } else if app.flight.actions.open {
         Mode::Actions
@@ -470,6 +476,12 @@ pub(crate) fn pad(app: &mut App) -> Option<input::Pad> {
             obey(app, Command::SetThrottle(throttle));
         }
     }
+    // The stick's travel, as the touch pad's tuning has it.
+    let travel = app.start.settings.tuning.unwrap_or_else(|| input::tuning::of(&app.tunings, touch::ID)).stick;
+    if travel != app.touch.layout.stick_travel {
+        app.touch.layout.stick_travel = travel;
+        place(&app.window, &mut app.touch);
+    }
     let page = &mut app.touch;
     let (state, pad, (yaw, pitch)) = touch::sample(&page.state, &page.layout, page.ground, INDEX, page.stamp);
     page.state = state;
@@ -541,7 +553,7 @@ fn draw(app: &mut App) {
     }
     app.touch.drawn = signature;
     let page = &app.touch;
-    let travel = touch::STICK_TRAVEL * page.layout.mm;
+    let travel = page.layout.stick_travel * page.layout.mm;
     for (side, name) in SIDES {
         for control in CONTROLS {
             let Some(e) = element(&window, &format!("#touch .tc[data-side={name}][data-control={}]", control.name())) else { continue };

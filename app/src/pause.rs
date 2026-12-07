@@ -46,6 +46,8 @@ pub(crate) enum Screen {
     Help,
     /// The key and pad bindings, a table (Controls).
     Keys,
+    /// The pad that flies, live, and its tuning (`readout.rs`).
+    Pad,
     Credits,
     /// One credited source: who, its licence, what it is used for, its
     /// links. `None` is the menu's font, which is not a build's source.
@@ -66,6 +68,7 @@ impl Screen {
             Self::Loading => "Weight & balance",
             Self::Help => "Controls",
             Self::Keys => "Keys",
+            Self::Pad => "Gamepad",
             Self::Credits => "Credits",
             Self::Source(_) => "Source",
             Self::Crates => "Rust crates",
@@ -76,7 +79,7 @@ impl Screen {
         match self {
             Self::Root => None,
             Self::NearbyAirports => Some(Self::Airport),
-            Self::Keys => Some(Self::Help),
+            Self::Keys | Self::Pad => Some(Self::Help),
             Self::Haze => Some(Self::Weather),
             Self::Source(_) | Self::Crates => Some(Self::Credits),
             _ => Some(Self::Root),
@@ -187,8 +190,9 @@ enum Action {
     Setup,
     Url(String),
     Sound,
-    InvertLook,
     Fullscreen,
+    /// A row of the pad's tuning (`tune.rs`).
+    Tune(crate::tune::Knob),
     Discard,
     Aircraft(usize),
     Field(String),
@@ -923,19 +927,29 @@ fn screen_rows(app: &App) -> Vec<Row> {
                     .map(|s| row(s, Action::None))
                     .collect()
             } else {
-                let on = |b: bool| if b { "on" } else { "off" };
-                // Three rows. Gamepad is the seam for the controls and
-                // mapping page to come: its row is this one.
+                // The pad that flies, live, and its tuning; the keys.
                 let mut r = vec![
-                    row("Gamepad", Action::Setup).with(gamepad_name(app), ""),
+                    row("Gamepad", Action::Screen(Screen::Pad)).with(gamepad_name(app), ""),
                     row("Keys", Action::Screen(Screen::Keys)),
-                    row("Invert look", Action::InvertLook).switch(app.flight.look.invert_vertical),
                 ];
                 if !app.setup_note.is_empty() {
                     r.push(row(app.setup_note, Action::None));
                 }
                 r
             }
+        }
+        // The pad that flies: the readout is beside the rows (`draw`).
+        Screen::Pad => {
+            let mut r: Vec<Row> = crate::tune::rows(app)
+                .into_iter()
+                .map(|(label, knob, value, unit, changed)| match knob {
+                    // An axis turned round: a switch, as the menus draw one.
+                    crate::tune::Knob::Invert(_) | crate::tune::Knob::Wheel => row(label, Action::Tune(knob)).switch(changed),
+                    _ => row(label, Action::Tune(knob)).with(value, unit).staged(changed),
+                })
+                .collect();
+            r.push(row("Set up gamepad", Action::Setup));
+            r
         }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
@@ -1036,7 +1050,7 @@ fn activate(app: &mut App, action: Action) {
             open(app, s)
         }
         Action::Setup => crate::set_up_pad(app),
-        Action::InvertLook => app.flight.look.invert_vertical = !app.flight.look.invert_vertical,
+        Action::Tune(knob) => crate::tune::choose(app, knob),
         Action::Url(url) => {
             if let Err(e) = platform::open_url(&app.window, &url) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
@@ -1523,6 +1537,9 @@ fn adjust(app: &mut App, delta: f64) {
     let r = rows(app);
     let up = delta > 0.0;
     let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+    if let Action::Tune(knob) = r[i].action {
+        return crate::tune::step(app, knob, up);
+    }
     if let Action::Tutorial(crate::tutorial::Row::Step) = r[i].action {
         return crate::tutorial::step_by(app, up);
     }
@@ -1564,6 +1581,12 @@ fn stepped(was: &str, value: f64) -> String {
     format!("{value:.decimals$}")
 }
 
+/// Whether the Gamepad screen is open: the touch controls stay flying
+/// there, so that the stick can be tried (`touch::mode_of`).
+pub(crate) fn tries_controls(app: &App) -> bool {
+    app.pause.as_ref().is_some_and(|p| p.screen == Screen::Pad)
+}
+
 /// Menus consume only rising edges; a button held while opening cannot
 /// activate the first item, and every pad still advances its tracked snapshot.
 pub(crate) fn pads(app: &mut App) -> bool {
@@ -1585,6 +1608,17 @@ pub(crate) fn pads(app: &mut App) -> bool {
                 edges.push(button);
             }
         }
+    }
+    // RESET ALL acts only held: A, or Enter, kept down on its row.
+    if active {
+        let r = rows(app);
+        let p = app.pause.as_ref().unwrap();
+        let on_reset = p.screen == Screen::Pad && matches!(r.get(focus(p)).map(|r| &r.action), Some(Action::Tune(crate::tune::Knob::ResetAll)));
+        let held = on_reset
+            && (app.pads.pad.as_ref().is_some_and(|pad| pad.buttons.get(0).copied().unwrap_or(0.0) > 0.5)
+                || app.keys.contains("Enter")
+                || app.keys.contains("NumpadEnter"));
+        crate::tune::hold(app, held);
     }
     for button in edges {
         if button == 9 {
@@ -1722,6 +1756,11 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     let f = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
     if typing(app.pause.as_ref().unwrap()) {
         capacity = r.len();
+    }
+    // Upright, the Gamepad screen's rows take half the column, its
+    // readout the rest (`readout_place`).
+    if app.pause.as_ref().unwrap().screen == Screen::Pad && p.touch && p.portrait {
+        capacity = (capacity / 2).max(3);
     }
     let start = f.saturating_sub(capacity - 1);
     (scale, top, height, capacity, start)
@@ -1997,7 +2036,10 @@ fn beside(app: &App, p: &State) -> (bool, bool) {
 fn row_width(app: &App, p: &State) -> f32 {
     let pn = panel(app);
     let (chart, preview) = beside(app, p);
-    if (chart || preview) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+    // The Gamepad screen's readout beside the rows, a column held in
+    // landscape (`readout_place`).
+    let readout = p.screen == Screen::Pad && pn.touch && !pn.portrait;
+    if (chart || preview || readout) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
 /// A row's label as drawn: from `x`, its first line's top at `y`, in
@@ -2698,6 +2740,30 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.text(x + dx, y + height + 24.0 * u + dy, ts, &text, color);
             }
         }
+        if p.screen == Screen::Pad && !typing(p) {
+            let mut shown = crate::readout::shown(app);
+            use crate::tune::Knob;
+            shown.graph = matches!(r.get(f).map(|r| &r.action), Some(Action::Tune(Knob::Deadzone | Knob::Curve | Knob::Snap)));
+            if room {
+                // The panel first, as tall as the readout: measured by
+                // drawing it once where it is not shown.
+                let rect = [side_x, pn.y, side_w, h - pn.y];
+                let height = crate::readout::draw(&mut Frame::new(app.renderer.size(), true), &shown, ts, u, rect);
+                frame.rect(side_x, pn.y, side_w, height, PANEL);
+                crate::readout::draw(frame, &shown, ts, u, rect);
+            } else {
+                // With the touch controls: beside the rows in landscape,
+                // under them upright.
+                let rect = if pn.portrait {
+                    let y = top - 9.0 * s + r.len().min(capacity) as f32 * height + 8.0 * u;
+                    [pn.left, y, pn.width, pn.bottom - y]
+                } else {
+                    let x = pn.left + pn.width * 0.54;
+                    [x, top - 9.0 * s, pn.left + pn.width - x, pn.bottom - top]
+                };
+                crate::readout::draw(frame, &shown, ts, u, rect);
+            }
+        }
         if chart_shown && room {
             frame.rect(side_x, pn.y, side_w, 320.0 * u, PANEL);
             chart(frame, &p.draft, ts, u, [side_x + 64.0 * u, pn.y + 24.0 * u, side_w - 88.0 * u, 248.0 * u]);
@@ -3014,6 +3080,9 @@ pub(crate) fn publish(app: &App) {
         "data-pause",
         state.as_ref().map(|s| s.to_string()).as_deref(),
     );
+    // The Gamepad screen's live readout, for the page's tests.
+    let readout = app.pause.as_ref().filter(|p| p.screen == Screen::Pad).map(|_| crate::readout::published(&crate::readout::shown(app)).to_string());
+    platform::set_body(&app.window, "data-readout", readout.as_deref());
     platform::set_body(
         &app.window,
         "data-weather",

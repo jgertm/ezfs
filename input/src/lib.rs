@@ -6,14 +6,17 @@
 //! `controls` below combines the two devices.
 
 pub mod bindings;
+pub mod family;
 pub mod gamepad;
 pub mod layout;
 pub mod mouse;
 pub mod press;
+pub mod readout;
 pub mod setup;
 pub mod steps;
 pub mod throttle;
 pub mod touch;
+pub mod tuning;
 pub mod trim;
 
 use std::collections::HashSet;

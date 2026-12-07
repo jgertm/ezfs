@@ -26,7 +26,7 @@ fn pad(held: &[usize]) -> Pad {
     for &b in held {
         buttons[b] = 1.0;
     }
-    Pad { index: 0, id: "Test pad (STANDARD GAMEPAD Vendor: 045e Product: 028e)".into(), mapping: "standard".into(), timestamp: app::native::now(), axes: vec![0.0; 4], buttons }
+    Pad { index: 0, id: "Test pad (STANDARD GAMEPAD Vendor: 045e Product: 028e)".into(), mapping: "standard".into(), timestamp: app::native::now(), axes: vec![0.0; 4], buttons, ..Default::default() }
 }
 
 /// Starts in the air and flies until the flight moves.

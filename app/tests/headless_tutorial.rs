@@ -241,6 +241,7 @@ impl Body {
                     timestamp: self.clock,
                     axes,
                     buttons,
+                    ..Default::default()
                 };
                 sim.set_pads(vec![pad]);
             }

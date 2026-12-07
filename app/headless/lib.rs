@@ -144,7 +144,7 @@ pub fn fill(sim: &mut Sim, id: &str, text: &str) {
 
 /// A gamepad in the browser's standard layout, nothing pressed.
 pub fn pad(id: &str, mapping: &str) -> input::Pad {
-    input::Pad { index: 0, id: id.into(), mapping: mapping.into(), timestamp: 1.0, axes: vec![0.0; 4], buttons: vec![0.0; 17] }
+    input::Pad { index: 0, id: id.into(), mapping: mapping.into(), timestamp: 1.0, axes: vec![0.0; 4], buttons: vec![0.0; 17], ..Default::default() }
 }
 
 /// A pad's button pressed or let go, and the frames that take it.

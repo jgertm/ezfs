@@ -61,7 +61,6 @@ pub enum Action {
     Autopilot,
     RollTrim,
     YawTrim,
-    InvertLook,
 }
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -75,7 +74,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 12] = [
+const ORDER: [Action; 11] = [
     Action::Gear,
     Action::Airbrake,
     Action::ExteriorLights,
@@ -87,7 +86,6 @@ const ORDER: [Action; 12] = [
     Action::Autopilot,
     Action::RollTrim,
     Action::YawTrim,
-    Action::InvertLook,
 ];
 
 /// Whether the aircraft has what `action` works: a control it lacks
@@ -99,7 +97,7 @@ fn has(ac: &Aircraft, action: Action) -> bool {
         Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
         Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
-        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::InvertLook => true,
+        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot => true,
     }
 }
 
@@ -159,7 +157,6 @@ fn row(flight: &Flight, action: Action) -> Row {
         Action::Autopilot => ("Autopilot", 2, on(flight.autopilot.engaged)),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
-        Action::InvertLook => ("Invert look", 3, on(flight.look.invert_vertical)),
     };
     Row { action, label, value, group }
 }
@@ -190,7 +187,6 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
-        Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
     }
 }
 

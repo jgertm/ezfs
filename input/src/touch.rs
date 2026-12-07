@@ -422,6 +422,9 @@ pub struct Layout {
     /// Where a touch is a side's rather than the sky's: its controls and
     /// its pad, and between them.
     pub sides: Vec<(Side, Rect)>,
+    /// The stick's travel from centre to stop, mm: `STICK_TRAVEL`, or the
+    /// player's (`tuning::Tuning::stick`).
+    pub stick_travel: f64,
 }
 
 impl Layout {
@@ -465,7 +468,7 @@ impl Layout {
         } else {
             std::iter::once((Side::Left, place(Side::Left, STICK_ZONE))).chain(zones.iter().map(|&r| (Side::Right, place(Side::Right, r)))).collect()
         };
-        Layout { width, height, mm, mode, tablet, short, portrait, insets, controls, pads, sides }
+        Layout { width, height, mm, mode, tablet, short, portrait, insets, controls, pads, sides, stick_travel: STICK_TRAVEL }
     }
 
     /// The control under a point, of those shown.
@@ -715,7 +718,7 @@ pub fn sample(touch: &Touch, layout: &Layout, ground: bool, index: u32, timestam
     for finger in &touch.fingers {
         match finger.role {
             Role::Stick { from } => {
-                let (x, y) = deflection(from, finger.at, STICK_TRAVEL);
+                let (x, y) = deflection(from, finger.at, layout.stick_travel);
                 axes[0] = x;
                 axes[1] = y;
             }
@@ -769,7 +772,7 @@ pub fn sample(touch: &Touch, layout: &Layout, ground: bool, index: u32, timestam
         taps: Vec::new(),
         throttle: touch.throttle,
     };
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons };
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp, axes, buttons, tuning: Default::default() };
     (next, pad, turned)
 }
 

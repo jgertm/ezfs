@@ -30,7 +30,6 @@ impl Offset {
 pub struct Look {
     pub cockpit: Offset,
     pub chase: Offset,
-    pub invert_vertical: bool,
 }
 impl Look {
     pub fn current(&self, camera: Camera) -> Offset {
@@ -50,13 +49,17 @@ impl Look {
     pub fn advance(&mut self, camera: Camera, pad: Option<&input::Pad>, dt: f64) {
         let Some(pad) = pad else { return };
         let x = input::gamepad::stick(pad, 2);
-        let y = input::gamepad::stick(pad, 3) * if self.invert_vertical { 1.0 } else { -1.0 };
+        // Up on the stick looks up; the pad's tuning may turn it round
+        // (`input::tuning`).
+        let y = -input::gamepad::stick(pad, 3);
         let dt = if dt.is_finite() {
             dt.clamp(0.0, 0.25)
         } else {
             0.0
         };
-        self.turn(camera, x * 1.8 * dt, y * 1.4 * dt);
+        // The pad's look speed (`input::tuning`), 1 unless set.
+        let speed = pad.tuning.look;
+        self.turn(camera, x * 1.8 * speed * dt, y * 1.4 * speed * dt);
     }
 
     /// Turns the view by an angle, radians: yaw to the right and pitch
@@ -119,9 +122,6 @@ mod tests {
         let yaw = look.cockpit.yaw;
         look.advance(Camera::Cockpit, None, 1.0);
         assert_eq!(look.cockpit.yaw, yaw);
-        look.invert_vertical = true;
-        look.advance(Camera::Chase, Some(&pad), 0.1);
-        assert!(look.chase.pitch < 0.0);
         look.recenter(Camera::Chase);
         assert_eq!(look.chase.yaw, 0.0);
         assert_eq!(look.cockpit.yaw, yaw);
