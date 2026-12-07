@@ -5824,6 +5824,9 @@ enum Output {
 pub enum NativeTarget {
     Window(wgpu::SurfaceTarget<'static>),
     Offscreen,
+    /// No GPU: wgpu's no-op device, which checks every call and draws
+    /// nothing. For tests of what the program does, not of its picture.
+    Null,
 }
 
 /// The format of a frame drawn with no window: the canvas's in Chrome
@@ -5950,13 +5953,17 @@ impl Renderer {
         said: Said<'_>,
         tuning: Tuning,
     ) -> Result<Renderer, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        let instance = wgpu::Instance::new(match target {
+            NativeTarget::Null => wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::NOOP,
+                backend_options: wgpu::BackendOptions { noop: wgpu::NoopBackendOptions::enabled(), ..Default::default() },
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            },
+            _ => wgpu::InstanceDescriptor { backends: wgpu::Backends::PRIMARY, ..wgpu::InstanceDescriptor::new_without_display_handle_from_env() },
         });
         let surface = match target {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
-            NativeTarget::Offscreen => None,
+            NativeTarget::Offscreen | NativeTarget::Null => None,
         };
         Renderer::start(instance, surface, Some(present), width, height, scale, shaders, model, atmosphere, stars, said, None, tuning).await
     }

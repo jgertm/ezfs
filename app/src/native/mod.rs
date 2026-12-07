@@ -53,6 +53,12 @@ pub struct Sim {
     called: Option<f64>,
 }
 
+impl Drop for Sim {
+    fn drop(&mut self) {
+        platform::end();
+    }
+}
+
 impl Sim {
     /// Starts the simulator as the page with `query` as its address
     /// (`start::parse`, `?` and all) would start, and waits until it is

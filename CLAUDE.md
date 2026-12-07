@@ -36,6 +36,9 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 - Report why an action cannot meet its budget. The user must approve any budget exception and its reason.
 - Use all cores for a tool or test that processes many items. Use `laps::parallel::map` or scoped threads.
 - Declare the CPU requirement with `tags = ["cpu:8"]`. Report build phases with `laps::lap`.
+- Test a behaviour that does not need a browser with a [headless test](app/headless/README.md). It runs locally without a GPU.
+- Keep one browser smoke test of the shipped page for keys, gamepad, touch, menu, and reload.
+- Add a browser test only for a property that a headless test cannot check. State that reason in the test.
 - Load a browser test page once. Set subsequent scenes with `window.ezfsScene`. Use `chrome.patience()` for waits.
 - Do not wait for minutes. Wait for image completion only when the test checks the image.
 - Mark a target `manual` if nothing uses its output to build another target.

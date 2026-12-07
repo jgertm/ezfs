@@ -35,14 +35,21 @@ mod fullscreen;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/fullscreen.rs"]
 mod fullscreen;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(target_arch = "wasm32", not(stage)))]
 mod touch;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/touch.rs"]
 mod touch;
+#[cfg(stage)]
+#[path = "stage/touch.rs"]
+mod touch;
 mod heightfield;
 mod hud;
 mod instruments;
+#[cfg(not(stage))]
+mod pause;
+#[cfg(stage)]
+#[path = "stage/pause.rs"]
 mod pause;
 mod bridges;
 mod buildings;
@@ -54,6 +61,7 @@ mod land;
 mod roads;
 mod measure;
 mod credits;
+#[cfg(not(stage))]
 mod editors;
 mod menus;
 mod mouse;
@@ -73,6 +81,10 @@ mod resume;
 mod scene;
 mod settings;
 mod start;
+#[cfg(not(stage))]
+mod tutorial;
+#[cfg(stage)]
+#[path = "stage/tutorial.rs"]
 mod tutorial;
 mod terrain_view;
 mod tiles;
