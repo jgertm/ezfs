@@ -222,8 +222,13 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
     // The Actions button: a short press opens or closes the list, on
     // release; a long one toggles the autopilot, and leaves the list as
     // it is (`input::press`).
+    // A pad that is gone (disconnected, or taken by Steam's overlay) has
+    // not let go of the button: its press ends with no gesture.
     let was = inputs.pad_before.map(|p| down(Some(p), 2));
-    let (press, gesture) = input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt);
+    let (press, gesture) = match inputs.pad {
+        Some(_) => input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt),
+        None => (input::press::Press::default(), None),
+    };
     flight.actions.press = press;
     match gesture {
         Some(input::press::Gesture::Short) => flight.actions.open = !flight.actions.open,
