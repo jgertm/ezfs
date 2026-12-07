@@ -705,26 +705,11 @@ fn screen_rows(app: &App) -> Vec<Row> {
             .iter()
             .enumerate()
             .flat_map(|(i, e)| {
-                // The one flying says so; the one chosen is marked.
-                let value = if i == app.entry { format!("{} · FLYING", e.icao_type) } else { e.icao_type.clone() };
-                let mut r = vec![row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)];
-                r.extend(e.speeds.iter().map(|speed| {
-                    let range = if speed.low == speed.high {
-                        format!("{:.0}", speed.high)
-                    } else {
-                        format!("{:.0}-{:.0}", speed.low, speed.high)
-                    };
-                    let mach = speed.mach.map_or(String::new(), |m| format!(" M {m:.2}"));
-                    let altitude = speed
-                        .altitude_ft
-                        .map_or(String::new(), |ft| format!(" {ft:.0} FT"));
-                    let label = match speed.symbol.as_deref() {
-                        Some(symbol) => format!("  {symbol} {}", speed.kind.replace('_', " ")),
-                        None => format!("  {}", speed.kind.replace('_', " ")),
-                    };
-                    row(label, Action::None).with(range, format!("{}{mach}{altitude}", speed.unit))
-                }));
-                r
+                // A row an aircraft: the one flying says so, the one
+                // chosen is marked; its type and speeds are beside it
+                // (`speeds`).
+                let value = if i == app.entry { "flying" } else { "" };
+                vec![row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)]
             })
             .collect(),
         Screen::Airport => {
@@ -1693,7 +1678,121 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     publish(app);
     true
 }
-fn chart(frame: &mut Frame, d: &Draft, ts: f32, rect: [f32; 4]) {
+/// The aircraft a screen of aircraft is on: the focused row's, else the
+/// one chosen.
+fn focused_aircraft(p: &State, r: &[Row], f: usize) -> usize {
+    r.iter().take(f + 1).rev().find_map(|r| if let Action::Aircraft(i) = r.action { Some(i) } else { None }).unwrap_or(p.draft.entry)
+}
+/// An aircraft's speeds as its handbook or type certificate gives them
+/// (its airframe file's [speeds]): each by its symbol, or its kind, and
+/// its value with its unit, Mach number and altitude.
+fn speeds(e: &assets::Entry) -> Vec<(String, String)> {
+    e.speeds
+        .iter()
+        .map(|speed| {
+            let range = if speed.low == speed.high { format!("{:.0}", speed.high) } else { format!("{:.0}-{:.0}", speed.low, speed.high) };
+            let mach = speed.mach.map_or(String::new(), |m| format!(" M {m:.2}"));
+            let altitude = speed.altitude_ft.map_or(String::new(), |ft| format!(" {ft:.0} FT"));
+            let label = speed.symbol.clone().unwrap_or_else(|| speed.kind.replace('_', " "));
+            (label, format!("{range} {}{mach}{altitude}", speed.unit))
+        })
+        .collect()
+}
+/// Readouts laid out `width` wide: each label at the left, dim, and its
+/// value at the right; the value on a line of its own under the label
+/// where both do not fit, wrapped where it is longer than the line. The
+/// first, with no value, is the panel's title. What to draw (offsets,
+/// text, colour) and the height it takes.
+fn side_rows(rows: &[(String, String)], width: f32, ts: f32, u: f32) -> (Vec<(f32, f32, String, [f32; 4])>, f32) {
+    let advance = 7.0 * ts / 8.0;
+    let chars = ((width / advance).floor() as usize).max(1);
+    let pitch = ts + 12.0 * u;
+    let mut out = Vec::new();
+    let mut y = 0.0;
+    for (i, (label, value)) in rows.iter().enumerate() {
+        let title = i == 0 && value.is_empty();
+        out.push((0.0, y, label.clone(), if title { INK } else { DIM }));
+        if value.is_empty() {
+            y += pitch;
+            continue;
+        }
+        if drawn_len(label) + 2 + drawn_len(value) > chars {
+            y += pitch - 6.0 * u;
+        }
+        for line in lines(value, chars) {
+            out.push((width - drawn_len(line) as f32 * advance, y, line.to_string(), INK));
+            y += pitch - 6.0 * u;
+        }
+        y += 6.0 * u;
+    }
+    (out, y)
+}
+/// The airport's runways, north up, as the surveyed ends lie: each end
+/// from the others in the local north and east of their middle (exact:
+/// the ends' WGS 84 positions, differenced in ECEF and turned into the
+/// local frame there); the end chosen amber, a bar across its threshold;
+/// the wind an arrow from where it blows from.
+fn runway_diagram(frame: &mut Frame, airport: &session::airport::Airport, chosen: &str, (from, speed): (f64, f64), ts: f32, u: f32, rect: [f32; 4]) {
+    use sim::geodesy;
+    let ends: Vec<&session::airport::End> = airport.runways.iter().flat_map(|r| r.ends.iter()).collect();
+    if ends.is_empty() {
+        return;
+    }
+    let lat = ends.iter().map(|e| e.lat).sum::<f64>() / ends.len() as f64;
+    let lon = ends.iter().map(|e| e.lon).sum::<f64>() / ends.len() as f64;
+    let ecef = |lat: f64, lon: f64| geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, 0.0));
+    let origin = ecef(lat, lon);
+    let to_local = geodesy::ned_frame(lat.to_radians(), lon.to_radians()).inverse();
+    // North and east, metres.
+    let ne = |e: &session::airport::End| {
+        let v = to_local * (ecef(e.lat, e.lon) - origin);
+        (v.x, v.y)
+    };
+    let reach = ends.iter().map(|e| { let (n, e) = ne(e); n.hypot(e) }).fold(1.0, f64::max);
+    let [left, top, width, height] = rect;
+    let (cx, cy) = (left + width / 2.0, top + height / 2.0);
+    // The runways in the middle half, the end labels and the wind round.
+    let scale = (0.32 * width.min(height)) as f64 / reach;
+    let at = |(n, e): (f64, f64)| [cx + (e * scale) as f32, cy - (n * scale) as f32];
+    frame.text(left + 24.0 * u, top + 24.0 * u, ts, "N ↑", DIM);
+    for runway in &airport.runways {
+        let (a, b) = (at(ne(&runway.ends[0])), at(ne(&runway.ends[1])));
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let length = dx.hypot(dy).max(1.0);
+        let (ux, uy) = (dx / length, dy / length);
+        let half = ((runway.width * scale) as f32 / 2.0).max(3.0 * u);
+        let side = |p: [f32; 2], k: f32| [p[0] - uy * half * k, p[1] + ux * half * k];
+        let corners = [side(a, 1.0), side(b, 1.0), side(b, -1.0), side(a, -1.0)];
+        frame.polygon(&corners, [0.227, 0.275, 0.329, 1.0]);
+        for i in 0..4 {
+            frame.line(corners[i], corners[(i + 1) % 4], u, DIM);
+        }
+        for (end, p, out) in [(&runway.ends[0], a, -1.0), (&runway.ends[1], b, 1.0)] {
+            let mine = end.id == chosen;
+            if mine {
+                frame.line(side(p, 1.8), side(p, -1.8), 3.0 * u, GOLD);
+            }
+            let font = render::ui::Font::DepartureMono;
+            let label = [p[0] + ux * out * 18.0 * u, p[1] + uy * out * 18.0 * u];
+            frame.text(label[0] - font.width(&end.id, ts) / 2.0, label[1] - ts / 2.0, ts, &end.id, if mine { GOLD } else { INK });
+        }
+    }
+    if speed > 0.0 {
+        // From where it blows, toward the middle.
+        let (sin, cos) = (from.to_radians() as f32).sin_cos();
+        let r = 0.46 * width.min(height);
+        let tail = [cx + sin * r, cy - cos * r];
+        let head = [cx + sin * r * 0.62, cy - cos * r * 0.62];
+        frame.line(tail, head, 2.0 * u, DIM);
+        let (bx, by) = (sin * 10.0 * u, -cos * 10.0 * u);
+        let (px, py) = (-by * 0.5, bx * 0.5);
+        frame.polygon(&[[head[0] - bx * 0.2, head[1] - by * 0.2], [head[0] + bx + px, head[1] + by + py], [head[0] + bx - px, head[1] + by - py]], DIM);
+    }
+}
+/// The centre of gravity's envelope: each category's outline, filled
+/// faintly, its initial at its top right; the axes with their ends'
+/// arms and masses; the loading's point, amber outside every category.
+fn chart(frame: &mut Frame, d: &Draft, ts: f32, u: f32, rect: [f32; 4]) {
     let Some(l) = &d.base.description.loading else {
         return;
     };
@@ -1701,78 +1800,75 @@ fn chart(frame: &mut Frame, d: &Draft, ts: f32, rect: [f32; 4]) {
         return;
     }
     let b = sim::loading::balance(l, d.base.description.datum, &loads(d));
-    let balance_point = [b.mass, b.arm];
-    let points = l
+    // Each category's outline, [mass, arm] corners: forward edge up,
+    // aft edge down, closed along the lightest mass.
+    let outlines: Vec<Vec<[f64; 2]>> = l
         .envelopes
         .iter()
-        .flat_map(|e| e.forward.iter().chain(&e.aft))
-        .chain(std::iter::once(&balance_point));
-    let (mut mass0, mut mass1, mut arm0, mut arm1) = (l.empty.mass, b.mass, b.arm, b.arm);
-    for p in points {
+        .map(|e| {
+            let low = e.forward[0][0].min(e.aft[0][0]);
+            let mut o: Vec<[f64; 2]> = vec![[low, e.forward[0][1]]];
+            o.extend(e.forward.iter().copied());
+            o.extend(e.aft.iter().rev().copied());
+            o.push([low, e.aft[0][1]]);
+            o.dedup();
+            o
+        })
+        .collect();
+    let corners = outlines.iter().flatten();
+    let (mut mass0, mut mass1, mut arm0, mut arm1) = (f64::MAX, f64::MIN, f64::MAX, f64::MIN);
+    for p in corners {
         mass0 = mass0.min(p[0]);
         mass1 = mass1.max(p[0]);
         arm0 = arm0.min(p[1]);
         arm1 = arm1.max(p[1]);
     }
-    let (dm, da) = (
-        (mass1 - mass0).max(1.0) * 0.1,
-        (arm1 - arm0).max(0.01) * 0.1,
-    );
+    // The axes' ends are the envelopes'; the point may lie beyond them.
+    let (axis_mass, axis_arm) = ((mass0, mass1), (arm0, arm1));
+    mass0 = mass0.min(b.mass);
+    mass1 = mass1.max(b.mass);
+    arm0 = arm0.min(b.arm);
+    arm1 = arm1.max(b.arm);
+    let (dm, da) = ((mass1 - mass0).max(1.0) * 0.06, (arm1 - arm0).max(0.01) * 0.06);
     let (mass0, mass1, arm0, arm1) = (mass0 - dm, mass1 + dm, arm0 - da, arm1 + da);
     let [left, top, width, height] = rect;
     let point = |mass: f64, arm: f64| {
-        [
-            left + ((arm - arm0) / (arm1 - arm0)) as f32 * width,
-            top + height - ((mass - mass0) / (mass1 - mass0)) as f32 * height,
-        ]
+        [left + ((arm - arm0) / (arm1 - arm0)) as f32 * width, top + height - ((mass - mass0) / (mass1 - mass0)) as f32 * height]
     };
-    frame.text(left, top - 2.5 * ts, ts, "CENTRE OF GRAVITY ENVELOPE", DIM);
-    frame.line([left, top], [left, top + height], 1.0, DIM);
-    frame.line([left, top + height], [left + width, top + height], 1.0, DIM);
-    for (i, e) in l.envelopes.iter().enumerate() {
-        let mut outline: Vec<[f32; 2]> =
-            e.forward.iter().rev().map(|p| point(p[0], p[1])).collect();
-        outline.push(point(mass0, e.forward[0][1]));
-        outline.push(point(mass0, e.aft[0][1]));
-        outline.extend(e.aft.iter().map(|p| point(p[0], p[1])));
-        if let Some(first) = outline.first().copied() {
-            outline.push(first);
-        }
-        let color = if i % 2 == 0 {
-            DIM
-        } else {
-            [0.45, 0.7, 0.67, 1.0]
-        };
-        for p in outline.windows(2) {
-            frame.line(p[0], p[1], 1.5, color);
-        }
+    let font = render::ui::Font::DepartureMono;
+    // The axes, and their ends' values.
+    frame.line([left, top], [left, top + height], u, DIM);
+    frame.line([left, top + height], [left + width, top + height], u, DIM);
+    for (arm, unit) in [(axis_arm.0, ""), (axis_arm.1, l.units.arm.as_str())] {
+        let text = format!("{:.0} {unit}", arm / l.units.arm_m).trim().to_string();
+        let x = point(mass0, arm)[0];
+        frame.line([x, top + height], [x, top + height + 4.0 * u], u, DIM);
+        frame.text(x - font.width(&text, ts) / 2.0, top + height + 10.0 * u, ts, &text, DIM);
     }
+    for mass in [axis_mass.0, axis_mass.1] {
+        let text = format!("{:.0}", mass / l.units.mass_kg);
+        let y = point(mass, arm0)[1];
+        frame.line([left - 4.0 * u, y], [left, y], u, DIM);
+        frame.text(left - 8.0 * u - font.width(&text, ts), y - ts / 2.0, ts, &text, DIM);
+    }
+    frame.text(left - 8.0 * u - font.width(&l.units.mass, ts), top - ts - 8.0 * u, ts, &l.units.mass, DIM);
+    // Each category, the first the most limiting drawn last, on top.
+    for (i, (e, o)) in l.envelopes.iter().zip(&outlines).enumerate().rev() {
+        let corners: Vec<[f32; 2]> = o.iter().map(|p| point(p[0], p[1])).collect();
+        frame.polygon(&corners, [DIM[0], DIM[1], DIM[2], if i == 0 { 0.10 } else { 0.18 }]);
+        let edge = if i == 0 { DIM } else { INK };
+        for k in 0..corners.len() {
+            frame.line(corners[k], corners[(k + 1) % corners.len()], u, edge);
+        }
+        // Its initial inside its top right corner.
+        let top_aft = o.iter().copied().fold([f64::MIN, f64::MIN], |a, p| if p[0] > a[0] || (p[0] == a[0] && p[1] > a[1]) { p } else { a });
+        let at = point(top_aft[0], top_aft[1]);
+        let name: String = e.name.chars().take(1).collect();
+        frame.text(at[0] - font.width(&name, ts) - 6.0 * u, at[1] + 6.0 * u, ts, &name, edge);
+    }
+    let within = l.envelopes.iter().any(|e| e.holds(&b));
     let at = point(b.mass, b.arm);
-    frame.rect(at[0] - 3.0, at[1] - 3.0, 6.0, 6.0, GOLD);
-    frame.text(
-        left,
-        top + height + 2.0 * ts,
-        ts,
-        &format!(
-            "{:.1} - {:.1} {} aft of datum",
-            arm0 / l.units.arm_m,
-            arm1 / l.units.arm_m,
-            l.units.arm
-        ),
-        DIM,
-    );
-    frame.text(
-        left,
-        top + height + 4.0 * ts,
-        ts,
-        &format!(
-            "{:.0} - {:.0} {}",
-            mass0 / l.units.mass_kg,
-            mass1 / l.units.mass_kg,
-            l.units.mass
-        ),
-        DIM,
-    );
+    frame.rect(at[0] - 4.0 * u, at[1] - 4.0 * u, 8.0 * u, 8.0 * u, if within { INK } else { GOLD });
 }
 /// The one text size of the menus, the labels and the instruments'
 /// captions, renderer pixels of cap height: Departure Mono at its own
@@ -2314,41 +2410,49 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left + 6.0 * u, row_top + (row_height - 4.0 * u) / 2.0, 4.0 * u, 4.0 * u, GOLD);
             }
         }
-        // Beside the panel on a desktop, a panel of its own.
+        // Beside the panel on a desktop, one panel of its own: the
+        // aircraft's picture and speeds, the runway with the wind, the
+        // centre of gravity's envelope. With the touch controls, the
+        // aircraft's in the column beside its rows.
         let side_x = pn.left + pn.width + 48.0 * u;
         let side_w = (400.0 * u).min(w - side_x - pn.left);
-        if preview_shown {
-            let selected = r
-                .iter()
-                .take(f + 1)
-                .rev()
-                .find_map(|r| {
-                    if let Action::Aircraft(i) = r.action {
-                        Some(i)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(p.draft.entry);
-            if let Some(Some((iw, ih))) = p.previews.get(&selected) {
-                let (x, y, width) = if pn.touch {
-                    (pn.left + pn.width * 0.59, top, (pn.width * 0.36).min(400.0 * s))
-                } else {
-                    (side_x + 24.0 * u, pn.y + 24.0 * u, side_w - 48.0 * u)
-                };
-                let height = width * (*ih as f32) / (*iw as f32);
-                if !pn.touch && side_w > 160.0 * u {
-                    frame.rect(side_x, pn.y, side_w, height + ts + 72.0 * u, PANEL);
-                }
-                if pn.touch || side_w > 160.0 * u {
-                    frame.image(selected as u64, [x, y, width, height]);
-                    frame.text(x, y + height + 24.0 * u, ts, &app.entries[selected].name, INK);
-                }
+        let room = !pn.touch && side_w > 160.0 * u;
+        if preview_shown && (pn.touch || room) {
+            let selected = focused_aircraft(p, &r, f);
+            let (x, y, width) = if pn.touch {
+                (pn.left + pn.width * 0.59, top - 9.0 * s, (pn.width * 0.36).min(400.0 * s))
+            } else {
+                (side_x + 24.0 * u, pn.y + 24.0 * u, side_w - 48.0 * u)
+            };
+            let height = match p.previews.get(&selected) {
+                Some(Some((iw, ih))) => width * (*ih as f32) / (*iw as f32),
+                _ => 0.0,
+            };
+            let mut lines = vec![(app.entries[selected].icao_type.clone(), String::new())];
+            lines.extend(speeds(&app.entries[selected]));
+            let below = side_rows(&lines, width, ts, u).1;
+            if room {
+                frame.rect(side_x, pn.y, side_w, height + below + 64.0 * u, PANEL);
+            }
+            if height > 0.0 {
+                frame.image(selected as u64, [x, y, width, height]);
+            }
+            let (drawn, _) = side_rows(&lines, width, ts, u);
+            for (dx, dy, text, color) in drawn {
+                frame.text(x + dx, y + height + 24.0 * u + dy, ts, &text, color);
             }
         }
-        if chart_shown && side_w > 160.0 * u {
-            frame.rect(side_x, pn.y, side_w, 360.0 * u, PANEL);
-            chart(frame, &p.draft, ts, [side_x + 24.0 * u, pn.y + 56.0 * u, side_w - 48.0 * u, 220.0 * u]);
+        if chart_shown && room {
+            frame.rect(side_x, pn.y, side_w, 320.0 * u, PANEL);
+            chart(frame, &p.draft, ts, u, [side_x + 64.0 * u, pn.y + 24.0 * u, side_w - 88.0 * u, 248.0 * u]);
+        }
+        if p.screen == Screen::Airport && !typing(p) && room {
+            let (airport, chosen) = p.draft.airport.as_ref().map_or((&app.airport, &app.runway), |(_, a, r)| (a, r));
+            // The wind staged, as the runways' rows take it.
+            let number = |k: &str| field(&p.draft, k).parse::<f64>().unwrap_or(0.0);
+            let wind = (number("wind-from"), number("wind-speed"));
+            frame.rect(side_x, pn.y, side_w, side_w, PANEL);
+            runway_diagram(frame, airport, chosen, wind, ts, u, [side_x, pn.y, side_w, side_w]);
         }
         // The width the count takes from the note's line, if it is there.
         let mut beside_note = 0.0;
@@ -2589,6 +2693,17 @@ fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
     let pn = panel(app);
     serde_json::json!({"text": text, "missing": missing, "width": app.renderer.size().0, "panel": [pn.left, pn.left + pn.width]})
 }
+/// What the panel beside the rows says, for the tests: on Aircraft the
+/// focused aircraft's type and speeds, each its label and value three
+/// spaces apart.
+fn side(app: &App, p: &State) -> serde_json::Value {
+    if p.screen != Screen::Aircraft || typing(p) {
+        return serde_json::Value::Null;
+    }
+    let r = rows(app);
+    let e = &app.entries[focused_aircraft(p, &r, focus(p).min(r.len() - 1))];
+    serde_json::json!({"title": e.icao_type, "speeds": speeds(e).iter().map(|(l, v)| format!("{l}   {v}")).collect::<Vec<_>>()})
+}
 pub(crate) fn publish(app: &App) {
     let state=app.pause.as_ref().map(|p| {
         let actions=rows(app).iter().map(|r| {
@@ -2605,7 +2720,7 @@ pub(crate) fn publish(app: &App) {
             serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
         });
         let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
-        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,part)|serde_json::json!({"id":id,"value":value,"part":(!typing(p)).then_some(*part)})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,part)|serde_json::json!({"id":id,"value":value,"part":(!typing(p)).then_some(*part)})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p),"side":side(app,p)})
     });
     platform::set_body(
         &app.window,

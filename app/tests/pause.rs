@@ -160,7 +160,8 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     let aircraft = state(&mut c)?;
     let options: Vec<_> = aircraft["actions"].as_array().unwrap().iter().enumerate()
         .filter(|(_, a)| a["kind"] == "aircraft").map(|(i, _)| i).collect();
-    assert!(options[1] > options[0] + 1, "aircraft have intervening speed rows");
+    // A row an aircraft: its speeds are beside the rows, not among them.
+    assert_eq!(options[1], options[0] + 1, "a row an aircraft");
     button(&mut c, 13, true)?;
     button(&mut c, 13, false)?;
     assert_eq!(state(&mut c)?["focus"], options[1]);

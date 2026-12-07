@@ -112,6 +112,18 @@ impl Frame {
             points[0], points[1], points[2], points[2], points[1], points[3],
         ]);
     }
+    /// A simple polygon filled, in pixels, its corners in order either
+    /// way round: a runway, an arrow's head, an envelope. Triangulated by
+    /// ear clipping (`ears`), so a concave one is filled as it is.
+    pub fn polygon(&mut self, corners: &[[f32; 2]], color: [f32; 4]) {
+        let point = |p: [f32; 2]| Vertex {
+            position: [2.0 * p[0] / self.size.0 as f32 - 1.0, 1.0 - 2.0 * p[1] / self.size.1 as f32, 1.0],
+            color,
+            stroke: [0., 0., 0., -1.],
+        };
+        let triangles = ears(corners);
+        self.vertices.extend(triangles.iter().flat_map(|t| t.map(|i| point(corners[i]))));
+    }
     /// Capsule stroke with analytic pixel coverage, used by the instrument fonts.
     /// Derivatives in the fragment shader keep the fringe one screen pixel wide
     /// after rotation and perspective projection. No extra render target is needed.
@@ -595,6 +607,65 @@ fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(tex
  return color/weight;
 }
 "#;
+
+/// A simple polygon's triangles, as indices of its corners: ear
+/// clipping, which cuts off, one at a time, a corner whose triangle turns
+/// the polygon's way and holds no other corner. A polygon of n corners
+/// gives n - 2; a degenerate one (fewer than three corners, or all in a
+/// line) what it can.
+pub fn ears(corners: &[[f32; 2]]) -> Vec<[usize; 3]> {
+    let cross = |a: [f32; 2], b: [f32; 2], c: [f32; 2]| (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    // Twice the signed area: which way round the corners go.
+    let area: f32 = (0..corners.len()).map(|i| {
+        let (a, b) = (corners[i], corners[(i + 1) % corners.len()]);
+        a[0] * b[1] - b[0] * a[1]
+    }).sum();
+    let way = if area < 0.0 { -1.0 } else { 1.0 };
+    let mut left: Vec<usize> = (0..corners.len()).collect();
+    let mut out = Vec::new();
+    while left.len() > 3 {
+        let n = left.len();
+        let ear = (0..n).find(|&i| {
+            let (a, b, c) = (corners[left[(i + n - 1) % n]], corners[left[i]], corners[left[(i + 1) % n]]);
+            if cross(a, b, c) * way <= 0.0 {
+                return false;
+            }
+            // No other corner within it, edges included.
+            left.iter().all(|&j| {
+                let p = corners[j];
+                p == a || p == b || p == c || !(cross(a, b, p) * way >= 0.0 && cross(b, c, p) * way >= 0.0 && cross(c, a, p) * way >= 0.0)
+            })
+        });
+        // None: corners in a line, or a polygon that crosses itself.
+        let i = ear.unwrap_or(0);
+        out.push([left[(i + n - 1) % n], left[i], left[(i + 1) % n]]);
+        left.remove(i);
+    }
+    if left.len() == 3 {
+        out.push([left[0], left[1], left[2]]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod polygon_tests {
+    /// The area of the triangles is the polygon's, a concave L and a
+    /// convex envelope either way round.
+    #[test]
+    fn ears_cover_the_polygon() {
+        let area = |c: &[[f32; 2]]| (0..c.len()).map(|i| c[i][0] * c[(i + 1) % c.len()][1] - c[(i + 1) % c.len()][0] * c[i][1]).sum::<f32>().abs() / 2.0;
+        let shape_l = [[0.0, 0.0], [2.0, 0.0], [2.0, 1.0], [1.0, 1.0], [1.0, 2.0], [0.0, 2.0]];
+        let envelope = [[35.0, 1500.0], [35.0, 1950.0], [41.0, 2550.0], [47.3, 2550.0], [47.3, 1500.0]];
+        let mut reversed = shape_l;
+        reversed.reverse();
+        for corners in [&shape_l[..], &reversed[..], &envelope[..]] {
+            let triangles = super::ears(corners);
+            assert_eq!(triangles.len(), corners.len() - 2);
+            let sum: f32 = triangles.iter().map(|t| area(&t.map(|i| corners[i]))).sum();
+            assert!((sum - area(corners)).abs() < 1e-3 * area(corners), "{sum} for {}", area(corners));
+        }
+    }
+}
 
 #[cfg(all(test, feature = "naga"))]
 mod tests {

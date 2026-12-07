@@ -557,6 +557,19 @@ is typed on a key grid under the field's row, eleven keys a row, ← and
 ↵ keys of their own; a keyboard types into it at once. An airport's
 code shows the airport it finds as it is typed.
 
+**Beside the rows.** On a desktop a screen may have one panel beside
+its rows: on Aircraft the focused aircraft's picture, its type and its
+speeds (each by its symbol or kind, with its unit, Mach number and
+altitude), a row an aircraft; on Airport the runways drawn north up
+from their surveyed ends, the end chosen amber with a bar across its
+threshold, and the wind staged an arrow from where it blows; on Weight
+& balance the centre of gravity's envelope, each category filled
+faintly with its initial, the axes with their ends' arms and masses,
+the loading a point, amber outside every category. They are drawn
+with lines, rectangles and filled polygons (`Frame::polygon`, ear
+clipping). With the touch controls the aircraft's panel is in the
+column beside its rows; the runway and the envelope are not drawn.
+
 **The paused screen.** Over the frozen, blurred scene a light scrim
 (#05090E at 58%), and the text only on panels (#090E14 at 92%): never
 on the scrim, so that it reads over a white sky as at night. On a

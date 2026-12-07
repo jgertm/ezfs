@@ -71,22 +71,19 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
         )?;
     }
 
-    // Each card tells the pilot the aircraft's speeds, as its handbook or
-    // type certificate gives them (its airframe file's [speeds]).
-    let rows = page::pause(chrome)?["rows"].to_string();
-    for text in [
-        // Each a row, its value at the right and the unit after it.
-        "Vr rotation   55 KIAS",
-        "Vy best climb   74 KIAS",
-        "60-70 KIAS",
-        "124 KTAS 8500 FT",
-        "163 KIAS",
-        "92 KIAS",
-        "187 KEAS",
-        "335 KTAS 10000 FT",
-        "370 KEAS M 0.72",
-    ] {
-        assert!(rows.contains(text), "missing {text}: {rows}");
+    // Beside the rows, the focused aircraft's type and speeds, as its
+    // handbook or type certificate gives them (its airframe file's
+    // [speeds]): each label, three spaces, its value and unit.
+    let side = |chrome: &mut browser::Chrome| -> io::Result<String> { Ok(page::pause(chrome)?["side"].to_string()) };
+    page::pause_focus(chrome, "aircraft", "c172sp")?;
+    let c172 = side(chrome)?;
+    for text in ["C172", "Vr   55 KIAS", "Vy   74 KIAS", "approach   60-70 KIAS", "cruise   124 KTAS 8500 FT", "163 KIAS"] {
+        assert!(c172.contains(text), "missing {text}: {c172}");
+    }
+    page::pause_focus(chrome, "aircraft", "pc21")?;
+    let pc21 = side(chrome)?;
+    for text in ["PC21", "92 KIAS", "187 KEAS", "335 KTAS 10000 FT", "370 KEAS M 0.72"] {
+        assert!(pc21.contains(text), "missing {text}: {pc21}");
     }
 
     page::pause_action(chrome, "aircraft", "c172sp")?;
