@@ -162,8 +162,9 @@ fn the_address_is_the_session() {
     assert_eq!(changed["sound"], json!(["Sound   on"]));
     assert_eq!(changed["runway"], json!(["30"]));
 
-    // Started again, the address is the same session.
-    let sim = &mut settled(&expected, headless::SMALL);
+    // Opened again, the address is the same session.
+    sim.set_scene(&expected).expect("the scene");
+    until(sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     assert_eq!(sim.address(), expected);
     assert_eq!(session(sim), changed);
     let utc = flight(sim)["utc"].as_f64().unwrap();

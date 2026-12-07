@@ -2,15 +2,10 @@
 //! The tests run the simulator headless and give it what Steam's overlay, a hidden window, or a sleep can give:
 //! a clock that jumps minutes, a surface that gives no texture, a pad that disappears with a button held,
 //! a button held with no release, and the home button.
-//!
-//! The tests run one at a time: the clock jump (`skip_clock`) is the whole program's.
 
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use app::native::{Pad, skip_clock};
-
-static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// In the air, above the height where the flight waits for terrain, by day.
 const QUERY: &str = "?agl=900&speed=60&heading=310&date=2026-04-20&time=17:30";
@@ -31,7 +26,11 @@ fn pad(held: &[usize]) -> Pad {
 
 /// Starts in the air and flies until the flight moves.
 fn airborne() -> headless::Sim {
-    let mut sim = headless::start(QUERY, headless::SMALL);
+    flown(headless::start(QUERY, headless::SMALL))
+}
+
+/// Flies `sim` until the flight moves.
+fn flown(mut sim: headless::Sim) -> headless::Sim {
     let before = { headless::frames(&mut sim, 1); utc(&sim) };
     headless::until(&mut sim, 600, "the flight moves", |sim| utc(sim) > before);
     assert!(sim.body("data-pause").is_none(), "no menu holds the flight at the start: {:?}", sim.body("data-pause"));
@@ -50,7 +49,6 @@ fn frames_of(sim: &mut headless::Sim, frames: usize, step: f64) {
 /// by the longest frame (`MAX_FRAME`, 0.1 s), in one frame of bounded time: no catch-up of the steps missed.
 #[test]
 fn a_long_gap_moves_the_flight_by_one_frame_at_most() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut sim = airborne();
     let before = utc(&sim);
     skip_clock(600_000.0);
@@ -70,14 +68,18 @@ fn a_long_gap_moves_the_flight_by_one_frame_at_most() {
 /// The flight goes on. A picture again ends the waits. A surface lost for three frames is to be made again.
 #[test]
 fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut sim = airborne();
+    // Each frame asks the surface for its texture, and comes a
+    // twentieth of a second after the last: a frame sooner than the
+    // display's rate allows is not drawn.
+    let mut sim = headless::start(QUERY, headless::SMALL);
+    sim.draw_every_frame();
+    let mut sim = flown(sim);
     for said in ["timeout", "occluded", "outdated", "validation"] {
         sim.renderer_mut().refuse_surface(Some(said));
         let before = utc(&sim);
         let mut waits = Vec::new();
         for _ in 0..8 {
-            sim.fly();
+            frames_of(&mut sim, 1, 0.05);
             waits.push(sim.wait().as_millis());
         }
         eprintln!("headless: surface {said}: waits {waits:?} ms");
@@ -86,16 +88,16 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
         assert!(utc(&sim) > before, "{said}: the flight goes on");
         assert!(!sim.surface_lost());
         sim.renderer_mut().refuse_surface(None);
-        sim.fly();
+        frames_of(&mut sim, 1, 0.05);
         assert_eq!(sim.wait(), Duration::ZERO, "{said}: a picture ends the waits");
     }
     sim.renderer_mut().refuse_surface(Some("lost"));
-    headless::frames(&mut sim, 2);
+    frames_of(&mut sim, 2, 0.05);
     assert!(!sim.surface_lost());
-    headless::frames(&mut sim, 1);
+    frames_of(&mut sim, 1, 0.05);
     assert!(sim.surface_lost(), "lost for three frames");
     sim.renderer_mut().refuse_surface(None);
-    headless::frames(&mut sim, 1);
+    frames_of(&mut sim, 1, 0.05);
     assert!(!sim.surface_lost());
 }
 
@@ -103,7 +105,6 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
 /// autopilot once at the long press and does nothing more, however long it stays down. The list never opens.
 #[test]
 fn a_button_held_without_release_acts_once() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut sim = airborne();
     sim.set_pads(vec![pad(&[])]);
     frames_of(&mut sim, 5, 0.05);
@@ -132,7 +133,6 @@ fn a_button_held_without_release_acts_once() {
 /// behind. It returns with the button still down: that is not a press. The autopilot stays off and the list shut.
 #[test]
 fn a_pad_that_disappears_with_a_button_held_leaves_nothing_held() {
-    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut sim = airborne();
     sim.set_pads(vec![pad(&[])]);
     frames_of(&mut sim, 5, 0.05);

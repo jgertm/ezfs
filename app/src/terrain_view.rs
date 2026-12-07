@@ -106,6 +106,19 @@ fn spacing(id: TileId) -> f64 {
     id.size().to_radians() * WGS84.a / (GRID - 1) as f64
 }
 
+/// `mesh` of each tile with its parent, in their order: each on a
+/// thread of its own, where the platform has threads.
+pub fn meshes(tiles: &[(&Tile, Option<&Tile>)], geoid: &Geoid) -> Vec<(TileMesh, Bounds)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if tiles.len() > 1 {
+        return std::thread::scope(|scope| {
+            let threads: Vec<_> = tiles.iter().map(|&(tile, parent)| scope.spawn(move || mesh(tile, geoid, parent))).collect();
+            threads.into_iter().map(|thread| thread.join().expect("a tile's mesh")).collect()
+        });
+    }
+    tiles.iter().map(|&(tile, parent)| mesh(tile, geoid, parent)).collect()
+}
+
 /// Builds a tile's mesh: its samples placed on the earth, with normals,
 /// and a skirt hanging from its edges; and how far it strays from its
 /// `parent`'s surface, if that is loaded.

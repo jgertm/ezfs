@@ -293,6 +293,10 @@ struct App {
     given: f64,
     finished: u32,
     rendered: bool,
+    /// The picture goes to no screen (`render::NativeTarget::Null`):
+    /// once it is settled, only one frame in `UNSEEN_EVERY` is drawn,
+    /// and the others fly, as a frame the display is behind with does.
+    unseen: bool,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -690,6 +694,16 @@ fn cell_near(index: &landmark::index::Index, camera: glam::DVec3, c: u32) -> boo
     (glam::DVec3::from_array(cell.centre) - camera).length() - cell.radius < READY_REACH
 }
 
+/// How many frames a picture that goes to no screen is drawn once in.
+const UNSEEN_EVERY: u64 = 20;
+
+/// Whether this frame of a picture that goes to no screen is one that
+/// is not drawn: the picture settled and nothing asked of the picture
+/// (`still`, `driven`).
+fn unseen_now(app: &App) -> bool {
+    app.unseen && app.settled && !app.still && !app.driven && app.frame as u64 % UNSEEN_EVERY != 0
+}
+
 fn frame(app: &mut App, now: f64) -> bool {
     // The page's watchdog (web/page.html) hears that the loop runs.
     #[cfg(target_arch = "wasm32")]
@@ -835,6 +849,7 @@ fn frame(app: &mut App, now: f64) -> bool {
 
     laps.lap("input");
     place_again(app);
+    let unseen = unseen_now(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let obstacles = app.landmarks.borrow().solids.clone();
@@ -868,7 +883,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         lights::request(&app.lights, view.camera_pos);
         laps.lap("flight: lights request");
-        app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+        if !unseen {
+            app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+        }
         laps.lap("flight: lamps");
         // Each landmark's roadway lamps once its page of the list has
         // come and its number is known.
@@ -956,14 +973,26 @@ fn frame(app: &mut App, now: f64) -> bool {
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
-    for (n, tile) in selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).enumerate() {
-        if n > 0 && !unhurried && clock(&app.window) - meshing_from > allowed {
-            break;
-        }
+    let unmeshed = selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).map(|tile| {
         let parent = (tile.id.level > 0).then(|| cache.tiles.get(tile.id.ancestor(tile.id.level - 1))).flatten();
-        let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent.map(|p| &**p));
-        app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
-        app.meshes.insert(tile.id, bounds);
+        (&**tile, parent.map(|p| &**p))
+    });
+    if unhurried {
+        // All of them, each on a thread of its own where there are threads.
+        let unmeshed: Vec<_> = unmeshed.collect();
+        for ((tile, _), (mesh, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
+            app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
+            app.meshes.insert(tile.id, bounds);
+        }
+    } else {
+        for (n, (tile, parent)) in unmeshed.enumerate() {
+            if n > 0 && clock(&app.window) - meshing_from > allowed {
+                break;
+            }
+            let (mesh, bounds) = terrain_view::mesh(tile, &app.geoid, parent);
+            app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
+            app.meshes.insert(tile.id, bounds);
+        }
     }
     laps.lap("terrain: meshing");
     // The roads on the terrain drawn: each tile's own, or those of a
@@ -1406,7 +1435,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
-    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced);
+    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app));
     app.rendered = false;
     laps.lap("the rest");
     if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
@@ -2812,6 +2841,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         given: 0.0,
         finished: 0,
         rendered: false,
+        unseen: false,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,

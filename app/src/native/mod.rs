@@ -84,6 +84,7 @@ impl Sim {
         let window: Window = Rc::new(Page::default());
         window.size.set(options.size);
         *window.address.borrow_mut() = query.to_string();
+        let unseen = matches!(options.target, render::NativeTarget::Null);
         *window.target.borrow_mut() = Some(options.target);
         window.present.set(Some(options.present));
         let build = crate::BUILD.to_string();
@@ -94,6 +95,7 @@ impl Sim {
         if app.borrow().driven {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
+        app.borrow_mut().unseen = unseen;
         Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0 })
     }
 
@@ -180,6 +182,13 @@ impl Sim {
             app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
         }
         rate
+    }
+
+    /// Draws every frame, as a window does, with a picture that goes to
+    /// no screen (`render::NativeTarget::Null`): for a test of what a
+    /// frame does with its surface.
+    pub fn draw_every_frame(&mut self) {
+        self.app.borrow_mut().unseen = false;
     }
 
     /// How long the program waits before it asks for the next frame

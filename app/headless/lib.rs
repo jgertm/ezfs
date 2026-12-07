@@ -48,10 +48,16 @@ pub fn frames(sim: &mut Sim, n: usize) {
     }
 }
 
-/// Frames until `done` says so; panics after `most` of them.
+/// Frames until `done` says so; panics after `most` of them. A wait of
+/// a second or more is reported.
 pub fn until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool) -> usize {
+    let began = Instant::now();
     for n in 0..most {
         if done(sim) {
+            let took = began.elapsed().as_secs_f64();
+            if took >= 1.0 {
+                eprintln!("headless: {what} after {n} frames, {took:.2} s");
+            }
             return n;
         }
         sim.fly();
@@ -182,8 +188,13 @@ pub fn step(sim: &mut Sim) {
 
 /// Steps the flight until `done` says so; panics after `most` steps.
 pub fn steps_until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool) {
-    for _ in 0..most {
+    let began = Instant::now();
+    for n in 0..most {
         if done(sim) {
+            let took = began.elapsed().as_secs_f64();
+            if took >= 1.0 {
+                eprintln!("headless: {what} after {n} steps, {took:.2} s");
+            }
             return;
         }
         step(sim);
