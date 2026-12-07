@@ -21,10 +21,13 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::gamepad::Pad;
 
 /// Which of a pad's controls work the other way round.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Invert {
     pub pitch: bool,
     pub roll: bool,
@@ -65,8 +68,10 @@ impl Invert {
     }
 }
 
-/// How one pad is shaped.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How one pad is shaped. Stored as JSON, each field by its name; a
+/// field left out has its default.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Tuning {
     /// A stick within this distance of its centre, of a travel of 1, is
     /// at rest (`gamepad::STICK_DEADZONE`).
@@ -115,7 +120,7 @@ impl Preset {
     pub fn stick(self) -> (f64, f64, f64) {
         match self {
             Preset::Relaxed => (0.18, 0.5, 10.0),
-            Preset::Standard => (crate::gamepad::STICK_DEADZONE, crate::gamepad::EXPO, crate::gamepad::ANGULAR_DEADZONE.to_degrees()),
+            Preset::Standard => (crate::gamepad::STICK_DEADZONE, crate::gamepad::EXPO, 7.0),
             Preset::Direct => (0.06, 0.0, 3.0),
         }
     }
@@ -296,7 +301,18 @@ mod tests {
         assert_eq!((t.print_stick(), t.print_trigger(), t.print_look(), t.print_invert()), (None, None, None, None));
         assert_eq!(t.deadzone, 0.12);
         assert_eq!(t.curve, 0.3);
-        assert!((t.snap - 7.0).abs() < 1e-9);
+        assert_eq!(t.snap, 7.0);
+        assert!((t.snap.to_radians() - crate::gamepad::ANGULAR_DEADZONE).abs() < 1e-15);
+    }
+
+    #[test]
+    fn stored_as_json_and_read_back() {
+        let mut t = Tuning::default().with_preset(Preset::Direct);
+        t.invert.yaw = true;
+        let json = serde_json::to_string(&t).unwrap();
+        assert_eq!(serde_json::from_str::<Tuning>(&json).unwrap(), t);
+        // A field left out has its default.
+        assert_eq!(serde_json::from_str::<Tuning>(r#"{"curve":0.5}"#).unwrap(), Tuning { curve: 0.5, ..Tuning::default() });
     }
 
     #[test]

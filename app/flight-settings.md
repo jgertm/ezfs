@@ -9,6 +9,20 @@ Use `--query '?airport=KSQL&runway=30&wind=270,15'` in the native program.
 For units, ranges, and defaults, see the [settings table](src/settings.rs).
 The browser stores the gamepad layout on the device.
 
+The browser also stores the tuning of each gamepad, by the gamepad's name.
+The tuning changes how the sticks and triggers respond. It applies at once.
+The address holds the tuning of the gamepad that flies, when it differs from the default:
+
+| Key | Value | Default |
+|---|---|---|
+| `stick` | dead zone %, curve %, snap °, as `12,30,7`; or `relaxed` or `direct` | `12,30,7` |
+| `trigger` | trigger dead zone, % | `12` |
+| `look` | look speed, % | `100` |
+| `invert` | the axes that work the other way: `pitch`, `roll`, `yaw`, `throttle`, `look-x`, `look-y` | none |
+
+A tuning in the address applies to every gamepad of the page, the mouse and the touch controls included.
+For the ranges, see [the tuning](../input/src/tuning.rs).
+
 A reload can resume the flight in the same tab when the aircraft, airport, and flight settings match.
 The page saves a snapshot approximately once per second. Add `fresh` to the address to discard the saved flight.
 Gallery images and benchmark scenes do not use this snapshot.

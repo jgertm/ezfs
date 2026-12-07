@@ -313,6 +313,25 @@ browser_test(
     ],
 )
 
+# A pad's tuning, from the address and from the browser's storage by
+# the pad's id, felt in the controls at once.
+browser_test(
+    name = "tuning_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/tuning.rs",
+    ],
+    crate_root = "tests/tuning.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # The pause menu's rows whole on the screen, in letters its font has,
 # on phones both ways, a tablet and a Deck.
 browser_test(
@@ -875,7 +894,7 @@ rust_test(
     crate_root = "src/settings.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
 )
 
 rust_test(

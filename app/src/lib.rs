@@ -184,6 +184,10 @@ struct App {
     /// The layouts the user has set up, of the pads seen so far, and the
     /// ids of the pads whose layout has been looked for in storage.
     saved: input::Saved,
+    /// Each pad's tuning as stored for it (`gamepad::saved_tuning`), by
+    /// its id; the address's tuning, if it has one, is in place of all
+    /// of them (`start.settings.tuning`).
+    tunings: input::tuning::Tunings,
     looked_up: HashSet<String>,
     /// The gamepad setup, while one is under way, and what the page
     /// says in its place when it could not begin.
@@ -757,7 +761,19 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The touch controls are one more pad (`touch`).
     let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
-    let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
+    for pad in &flying {
+        if !app.tunings.contains_key(&pad.id) {
+            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_default();
+            app.tunings.insert(pad.id.clone(), tuning);
+        }
+    }
+    let (pads, commands) = match app.start.settings.tuning {
+        Some(given) => {
+            let tunings = flying.iter().map(|pad| (pad.id.clone(), given)).collect();
+            input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &tunings)
+        }
+        None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
+    };
     app.pads = pads;
     let pause_input = pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
@@ -2239,6 +2255,17 @@ fn remember(app: &App, dropped: &[&str]) {
     let _ = (app, dropped);
 }
 
+/// A pad's tuning changed in the menu: felt at once, stored for the pad,
+/// and in the address while it is not the default.
+#[allow(dead_code)]
+fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
+    let tuning = tuning.clamped();
+    app.tunings.insert(id.to_string(), tuning);
+    gamepad::save_tuning(&app.window, id, &tuning);
+    app.start.settings.tuning = (tuning != input::tuning::Tuning::default()).then_some(tuning);
+    remember(app, &[]);
+}
+
 /// The sound on or off, from the menu or J: the setting with it.
 fn toggle_sound(app: &mut App) {
     app.audio.toggle_mute();
@@ -2641,6 +2668,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
+        tunings: input::tuning::Tunings::new(),
         looked_up: HashSet::new(),
         setup: None,
         setup_note: "",

@@ -36,6 +36,26 @@ pub fn save_layout(window: &Window, id: &str, layout: &Layout) {
     }
 }
 
+/// Each pad's tuning (`input::tuning`) is kept the same way, under
+/// `ezfs.tune.v1:` and the pad's id, as JSON; a pad at the default has
+/// none.
+const TUNING_KEY: &str = "ezfs.tune.v1:";
+
+pub fn saved_tuning(window: &Window, id: &str) -> Option<input::tuning::Tuning> {
+    let json = storage(window)?.get_item(&format!("{TUNING_KEY}{id}")).ok()??;
+    serde_json::from_str(&json).ok()
+}
+
+pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
+    let Some(storage) = storage(window) else { return };
+    let key = format!("{TUNING_KEY}{id}");
+    if *tuning == input::tuning::Tuning::default() {
+        let _ = storage.remove_item(&key);
+    } else if let Ok(json) = serde_json::to_string(tuning) {
+        let _ = storage.set_item(&key, &json);
+    }
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     if let Some(storage) = storage(window) {
         let _ = storage.remove_item(&format!("{LAYOUT_KEY}{id}"));

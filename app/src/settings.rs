@@ -21,6 +21,14 @@
 //! | `marine` | Weather | inversion and thickness, m: `427,300`; `summer` | none |
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
+//! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
+//! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
+//! | `look` | Controls | the flying pad's look speed, % | `100` |
+//! | `invert` | Controls | the flying pad's axes turned round, as `pitch,look-y` | none |
+//!
+//! The last four are one `input::tuning::Tuning`. The address gives it to
+//! every pad of the page; without them each pad has the tuning stored
+//! for it (`tunings.rs`).
 //!
 //! Nothing here needs the rest of the page, so that the reader and the
 //! printer are tested alone (`//app:settings_test`).
@@ -67,7 +75,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound",
+    "marine", "load", "sound", "stick", "trigger", "look", "invert",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -105,6 +113,8 @@ pub struct Settings {
     pub load: Option<Vec<f64>>,
     /// The engine's sound.
     pub sound: bool,
+    /// The flying pad's tuning, if the address gives one.
+    pub tuning: Option<input::tuning::Tuning>,
 }
 
 impl Default for Settings {
@@ -125,6 +135,7 @@ impl Default for Settings {
             marine: None,
             load: None,
             sound: true,
+            tuning: None,
         }
     }
 }
@@ -248,6 +259,10 @@ impl Settings {
                 "sound" if value == "off" => s.sound = false,
                 "sound" if value == "on" || value.is_empty() => s.sound = true,
                 "sound" => return Err(format!("sound={value}: off or on")),
+                "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
+                "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
+                "look" => s.tuning.get_or_insert_default().parse_look(value)?,
+                "invert" => s.tuning.get_or_insert_default().parse_invert(value)?,
                 _ => unreachable!("a key of KEYS"),
             }
             Ok(())
@@ -285,6 +300,13 @@ impl Settings {
             self.load.as_ref().map_or(String::new(), |l| l.iter().map(f64::to_string).collect::<Vec<_>>().join(",")),
         );
         put("sound", !self.sound, "off".into());
+        if let Some(t) = &self.tuning {
+            for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("invert", t.print_invert())] {
+                if let Some(value) = value {
+                    out.push((key, value));
+                }
+            }
+        }
         out
     }
 
@@ -414,6 +436,22 @@ mod tests {
                 marine: (u(i, 15) < 0.5).then(|| clouds::Marine { inversion: 50.0 + u(i, 16) * 1950.0, thickness: 1.0 + u(i, 17) * 999.0 }),
                 load: (u(i, 18) < 0.5).then(|| (0..1 + (u(i, 19) * 7.99) as u64).map(|k| (u(i, 20 + k) * 4000.0).round() / 10.0).collect()),
                 sound: u(i, 30) < 0.5,
+                tuning: (u(i, 31) < 0.5)
+                    .then(|| {
+                        let mut t = input::tuning::Tuning {
+                            deadzone: (u(i, 32) * 30.0).round() / 100.0,
+                            curve: (u(i, 33) * 20.0).round() * 5.0 / 100.0,
+                            snap: (u(i, 34) * 15.0).round(),
+                            trigger: (u(i, 35) * 30.0).round() / 100.0,
+                            look: (1.0 + (u(i, 36) * 11.0).round()) * 25.0 / 100.0,
+                            ..Default::default()
+                        };
+                        for (k, axis) in input::tuning::Invert::AXES.into_iter().enumerate() {
+                            t.invert.set(axis, u(i, 37 + k as u64) < 0.3);
+                        }
+                        t
+                    })
+                    .filter(|t| *t != input::tuning::Tuning::default()),
             };
             let text = printed(&s);
             let again = read(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
@@ -445,7 +483,7 @@ mod tests {
     fn bad_values_are_said() {
         for bad in [
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
-            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();
             assert!(Settings::default().read(key, value).unwrap().is_err(), "{bad}");
