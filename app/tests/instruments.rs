@@ -1,4 +1,5 @@
-//! The panel, flight hints and FPS are GPU pixels on the same canvas.
+//! The panel is GPU pixels on the canvas; there is no hint line, and
+//! no frame rate without `?telemetry`.
 mod page;
 use std::{io, path::Path};
 
@@ -34,15 +35,9 @@ fn camera_round_trip() -> io::Result<()> {
                     .filter(|p| p.iter().zip(color).all(|(&a, b)| a.abs_diff(b) <= 1))
                     .count()
             };
-            assert!(
-                count(1180..1280, 15..40, [232, 240, 247]) > 10,
-                "{aircraft} {camera} FPS"
-            );
-            assert_eq!(
-                count(16..200, 16..40, [148, 171, 191]) > 10,
-                camera != "cockpit",
-                "flight hint"
-            );
+            // No frame rate without `?telemetry`, and no hint line.
+            assert_eq!(count(1180..1280, 15..40, [232, 240, 247]), 0, "{aircraft} {camera} FPS");
+            assert_eq!(count(16..200, 16..40, [148, 171, 191]), 0, "flight hint");
             assert_eq!(
                 count(
                     350..950,

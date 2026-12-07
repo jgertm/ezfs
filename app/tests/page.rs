@@ -349,7 +349,8 @@ fn fatal_on_screen(chrome: &mut Chrome) -> io::Result<()> {
         "the message is not wholly on the screen: {seen}"
     );
     assert!(at("right") - at("left") >= 0.5 * at("width").min(400.0), "the message is squeezed: {seen}");
-    assert!(at("font") >= 14.0, "the message's letters are small: {seen}");
+    // The menus' one size, 11 CSS px (pause::text_size).
+    assert!(at("font") >= 11.0, "the message's letters are small: {seen}");
     assert_eq!(seen["visible"], "visible", "{seen}");
     Ok(())
 }

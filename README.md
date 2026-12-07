@@ -3204,9 +3204,15 @@ making it, the same, not a panic.
 **The loading screen**, with or without telemetry, is one bar from
 nothing to a flight that can begin, and a word for what the start is
 doing: "Downloading", "Compiling", "Drawing", "Ready" (The loading bar,
-below). An error in the start, a panic among them, is shown as the
-page's fatal status in its place, in the middle of the screen and
-wrapped to it, a phone's included (`//app:no_webgpu_test`).
+below), and how far that step is (megabytes come, pipelines made, the
+first picture's files come). It is the page's HTML at the menus' one
+size, 11 px: the name tracked out above, the bar in 24 cells. An error
+in the start, a panic among them, is shown as the page's fatal status
+in its place, in the middle of the screen and wrapped to it, a phone's
+included (`//app:no_webgpu_test`): the name, the message as the code
+has it on a panel under an amber rule, and two ways on, Reload and
+the default start without the address's settings. The frame rate is
+drawn only with `?telemetry`; the pilot's picture has no counter.
 
 On the GPU worker (Chrome on an RTX 3080 through Vulkan, beside other
 pages) the start takes about 6 s to its first frame: WebGPU's adapter

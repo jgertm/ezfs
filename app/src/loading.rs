@@ -77,6 +77,18 @@ fn show(loading: &mut Loading) {
     if let Some(stage) = document.get_element_by_id("loading-stage") {
         stage.set_text_content(Some(loading.start.doing().word()));
     }
+    // How far the step is: megabytes come, pipelines made, files of the
+    // first picture come.
+    if let Some(count) = document.get_element_by_id("loading-count") {
+        let mb = |b: u64| b as f64 / 1e6;
+        let text = match s.doing() {
+            progress::Doing::Downloading if s.bytes_wanted > 0 => format!("{:.0} / {:.0} MB", mb(s.bytes), mb(s.bytes_wanted)),
+            progress::Doing::Compiling if s.shaders_wanted > 0 => format!("{} / {}", s.shaders, s.shaders_wanted),
+            progress::Doing::Drawing if s.files + s.files_waiting > 0 => format!("{} / {}", s.files, s.files + s.files_waiting),
+            _ => String::new(),
+        };
+        count.set_text_content(Some(&text));
+    }
     if let Some(element) = document.get_element_by_id("loading") {
         let _ = element.set_attribute("data-progress", &format!("{shown:.4}"));
     }

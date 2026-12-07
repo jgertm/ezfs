@@ -2593,7 +2593,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
         }
     }
-    if app.pause.is_none() {
+    // The frame rate only with `?telemetry`, for whoever measures: it
+    // is not the pilot's.
+    if app.pause.is_none() && app.telemetry.is_some() {
         // With the touch controls, in the panel, clear of them.
         frame.text(
             if pn.touch { pn.left + pn.width - pn.margin - 60.0 * pn.k } else { w - 90.0 * s },
