@@ -572,25 +572,23 @@ browser_test(
     ],
 )
 
-# Pictures of the touch controls on the viewports real phones, tablets
-# and the Steam Deck give the page (in Safari and Chrome, with their bars
-# and without, upright and in landscape), flying, with thumbs down, with
-# the Actions list and in the pause menu, over a bright, a mid and a dark
-# scene; each with where every control is, and what is behind them. For
-# designing the touch layout; nothing is built from them: manual.
+# Pictures of the touch controls on the viewports real phones and
+# tablets give the page (Safari's toolbar shown and hidden, upright and in
+# landscape), flying, with the Actions list and in the pause menu, by day
+# and by night, and the picture alone; each with where every control is.
+# For designing the touch layout; nothing is built from them: manual.
 browser_test(
     name = "touch_pictures_test",
     srcs = [
         "tests/page.rs",
         "tests/touch_pictures.rs",
     ],
-    # A case to each family of devices, each in a Chrome of its own.
+    # Day, night and each bare: a page each, side by side.
     apart = 4,
     crate_root = "tests/touch_pictures.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
-    size = "large",
     tags = ["manual"],
     deps = [
         "//browser",
