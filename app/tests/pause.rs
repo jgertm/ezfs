@@ -214,7 +214,10 @@ fn about_opens_the_about_page() -> io::Result<()> {
     assert_eq!(c.evaluate("document.body.dataset.menu")?, "Paused", "the flight is still here");
     let build = c.evaluate("fetch('/web/build.txt').then(r=>r.text()).then(t=>t.trim())")?;
     c.open(&format!("http://localhost:{}/about/", server.port))?;
-    c.wait_for("document.body.dataset.credits > 0 && document.getElementById('build').textContent !== '…'", Duration::from_secs(30))?;
+    // Asked while the About page is still loading too: until it has a
+    // body every part may be missing, which must read as not yet, not
+    // throw (a wait whose expression throws fails at once).
+    c.wait_for("document.body?.dataset.credits > 0 && (document.getElementById('build')?.textContent ?? '…') !== '…'", Duration::from_secs(30))?;
     assert_eq!(c.evaluate("document.getElementById('build').textContent")?, build);
     if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
         std::fs::write(std::path::Path::new(&dir).join("about.png"), c.screenshot()?)?;
@@ -243,15 +246,17 @@ fn notes_belong_to_their_screen() -> io::Result<()> {
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Weather")?;
     assert_eq!(state(&mut c)?["note"], "", "the airport's note on Weather");
-    // A value stepped keeps its decimals, and no more: 32.06 and a step
-    // is 33.06, not 33.059999999999995.
+    // A value stepped keeps its decimals, and no more: 1.1 km stepped
+    // down is 0.1, which f64 arithmetic makes 0.10000000000000009.
+    page::fill(&mut c, "visibility", "1.1")?;
     let before = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
+    assert_eq!(before, "1.1");
     page::focus_row(&mut c, "Visibility")?;
-    page::press(&mut c, "ArrowRight")?;
+    page::press(&mut c, "ArrowLeft")?;
     let after = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
     let decimals = |t: &str| t.split_once('.').map_or(0, |(_, d)| d.len());
     assert_eq!(decimals(&after), decimals(&before), "{before} stepped is {after}");
-    assert!((after.parse::<f64>().unwrap() - before.parse::<f64>().unwrap() - 1.0).abs() < 1e-9, "{before} stepped is {after}");
+    assert!((before.parse::<f64>().unwrap() - after.parse::<f64>().unwrap() - 1.0).abs() < 1e-9, "{before} stepped is {after}");
     page::press(&mut c, "Escape")?;
     // Back to the code it had, so that the flight can resume.
     choose(&mut c, "Discard")?;
