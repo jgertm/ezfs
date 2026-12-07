@@ -1,9 +1,5 @@
-// The rotors' shadow on what is drawn solid (the ground, the water, the
-// pavement), laid over it after it is drawn, multiplied into its colour
-// in the edges' pass (`Draw::RotorDecal`): not in their shaders, where
-// the read of the rotors' cover, at their GPU's register limit, cost the
-// M1 Pro 0.9 ms a frame whether a fragment was in the shadow or not
-// (2026-12-01). Here it costs only the pixels the shadow can fall on.
+// Apply rotor shadows to the ground, water, and pavement after the solid pass.
+// Draw::RotorDecal multiplies the colour only inside the projected shadow volume.
 //
 // Each rotor's disc is swept along the sunlight, away from the sun, as
 // far as the ground can be: a slanted cylinder, whose inside faces are

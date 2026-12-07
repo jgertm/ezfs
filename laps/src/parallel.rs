@@ -1,18 +1,5 @@
-//! Work that is the same for each of many things, on the threads the
-//! build gave the tool.
-//!
-//! Every pool of every build tool is this one: rayon's, of `threads()`
-//! threads, made once: `EZFS_THREADS` (a test that tells Bazel
-//! `cpu:N` sets it to N), or every core without it. Work shared out from
-//! work already shared out starts no threads of its own: it goes on the
-//! same threads, which take it as they come free. README, "Threads".
-//!
-//! The build's actions do not declare their cores to Bazel. Declared
-//! (16 to 32 for the steps of the critical path, 8 for the rest), an
-//! uncached regional rebuild took 191 s against 179 s with every tool on
-//! every core, and 182 s with this pool and nothing declared (2026-11-28,
-//! 40 cores): Bazel cannot tell which step is on the critical path and
-//! makes it wait for cores behind steps that are not.
+//! Build tools use one Rayon thread pool for parallel work. Nested tasks use the same pool.
+//! Set `EZFS_THREADS` to limit the number of threads. The default uses all available cores.
 
 use rayon::prelude::*;
 use std::sync::OnceLock;

@@ -86,9 +86,7 @@ pub const RUNG_HOPE: f64 = 0.15;
 /// of the scale has measured it.
 pub const FIRST_SHARE: f64 = 0.85;
 
-/// After a change, how long frames are left out, ms: the frames in
-/// flight are of the level before, and targets made again at the user's
-/// canvas held a second's frames up on the bench's 3060 (2026-12-04).
+/// Time in milliseconds to exclude frames after a level change. Pending frames and target allocation can reflect the previous level.
 pub const SETTLE: f64 = 1000.0;
 /// Frames that come further apart than this share of the rate's
 /// budget, on the median, miss it. Only then does the level fall: a rate
@@ -127,12 +125,7 @@ pub struct Rung {
     pub detail: f64,
 }
 
-/// The ladder. Measured on the bench's RTX 3060 at the user's canvas,
-/// 3024 by 1724, at a clear, an urban and a cloudy view
-/// (`//app:fidelity_trace_test`, 2026-12-04): `detail=0.7` drew 30 to
-/// 40% fewer triangles and saved 5 to 10% of the GPU's frame, `0.5` 9 to
-/// 16%; the page's own time 0.1 to 0.7 ms. `buildings=onesample:8`, a
-/// candidate, saved nothing there (-0.5 to +0.5%) and is not a rung.
+/// Available fidelity levels, in order.
 pub const LADDER: [Rung; 3] = [Rung { name: "full", detail: 1.0 }, Rung { name: "detail0.7", detail: 0.7 }, Rung { name: "detail0.5", detail: 0.5 }];
 
 /// What the scale may be on a canvas: from `least` to `most`, and where
@@ -466,10 +459,7 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
     s.load = Some(load);
     let budget = 1000.0 / s.level.rate;
     let frame = load.frame();
-    // A window after a change over twice as slow as the one before it,
-    // and over twice the budget, is the change's own stall (targets made
-    // again at a large canvas held a second's frames up, 2026-12-04),
-    // not what it costs: one such is left out.
+    // Exclude one sample window after a level change if its duration exceeds twice the previous window and twice the budget.
     if let Some((_, before, _)) = s.before {
         if !s.stalled && frame > 2.0 * before.frame() && frame > 2.0 * budget {
             s.stalled = true;
@@ -615,10 +605,7 @@ fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
         let sc = if load.cpu > AIM * budget { scale_for(&Load { cpu: 0.0, ..*load }, level.scale, s.share, load.cpu).unwrap_or(0.0) } else { sc };
         let scale = down_to_step(sc).min(level.scale + 4.0 * STEP).min(b.most);
         let after = load_at(load, level.scale, scale, s.share);
-        // And within the budget with half the GPU's time after the
-        // page's, as it partly is: a page whose own time was near the
-        // budget lost its rate to a larger picture on the bench's 3060,
-        // its GPU's time still under its own (2026-12-04).
+        // Check the combined frame budget when part of the GPU work follows the page work.
         let fits = after.cpu + 0.5 * after.gpu <= budget;
         if scale > level.scale && fits && (after.frame() <= AIM * budget || after.frame() <= load.frame() * 1.01) {
             return Some((Level { scale, ..level }, Why::Up));

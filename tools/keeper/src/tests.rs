@@ -30,8 +30,7 @@ use crate::{Cli, Keeper, worker};
 /// What a fake worker does with an `Execute`.
 #[derive(Clone, Copy, Debug)]
 enum Behaviour {
-    /// Says the action is queued, and nothing more: the stall seen on
-    /// 2026-11-27, 40 actions queued and none running for half an hour.
+    /// Report the action as queued indefinitely.
     Stall,
     /// Queues it, runs it for this long, and says it exited 0.
     Work(Duration),
@@ -81,14 +80,7 @@ async fn fake_worker(name: String, behaviour: Behaviour, destroyed: Arc<AtomicUs
                         if path.ends_with("/Execute") {
                             let _ = tx.send(operation(2, None));
                             if let Behaviour::Work(delay) = behaviour {
-                                // Running from the moment it is accepted
-                                // until its answer has been taken, as a
-                                // real worker's NativeLink counts it: on a
-                                // loaded machine the answer's last frames
-                                // took longer than the keeper's patience to
-                                // go, and a count let go at the end of the
-                                // work said the worker ran nothing while
-                                // the keeper waited for them (2026-12-01).
+                                // Count the action as running until the client receives the response. NativeLink includes response delivery in its count.
                                 running.fetch_add(1, Ordering::SeqCst);
                                 tokio::spawn(async move {
                                     let _ = tx.send(operation(3, None));

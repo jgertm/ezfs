@@ -51,11 +51,7 @@ pub const GENERATION: u32 = 11;
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
 
-/// The driver branch the keeper rents: the one with the most RTX 3060
-/// offers, over eleven listings in half an hour on 2026-11-27, and the
-/// one every reference on main was drawn with then (595.84) (README, "The
-/// GPU worker", Drivers). Changing it changes the reference pictures'
-/// last bits: redraw them.
+/// Preferred GPU driver branch for gallery references. Inspect the reference images after changing it.
 pub const DRIVER: &str = "595";
 
 #[derive(Parser)]
@@ -163,8 +159,7 @@ pub struct Config {
     #[arg(long, global = true, default_value = DRIVER)]
     driver: String,
 
-    /// Prefer: on 2026-11-27 requiring the branch left no offer at all
-    /// and every checkout's remote actions failed.
+    /// Allow other driver branches when a preferred offer is unavailable.
     #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Prefer)]
     driver_policy: DriverPolicy,
 
@@ -281,11 +276,7 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 1440.0)]
     idle_minutes: f64,
 
-    /// Seconds a host has to come up, from renting until NativeLink
-    /// answers, before the keeper gives up on it and tries another.
-    /// Hosts that come up at all have done so in 44 to 99 s; one that
-    /// had not in 400 s (2026-11-28) never did, and was two thirds of a
-    /// ten-minute wait for a worker.
+    /// Maximum time in seconds from rental to a NativeLink response. After this interval, try another host.
     #[arg(long, global = true, default_value_t = 180)]
     start_deadline: u64,
 
@@ -587,9 +578,7 @@ async fn serve(config: Config, version: String) -> io::Result<()> {
     }
     release();
     log("stopped");
-    // Not through the runtime's shutdown: a rental still in progress
-    // would panic in it (it did, 2026-11-27 06:32). Its instance went in
-    // the clean above, or goes in the next keeper's.
+    // Exit before runtime shutdown interrupts a pending rental. The cleanup here or the next keeper releases its instance.
     std::process::exit(0);
 }
 

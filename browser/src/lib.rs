@@ -40,27 +40,10 @@ const SOFTWARE_WEBGPU: &[&str] = &[
     "--use-webgpu-adapter=swiftshader",
 ];
 
-/// What makes headless Chrome draw on the machine's GPU through its
-/// Vulkan driver: ANGLE on Vulkan for the page, Chrome's own Vulkan on
-/// the driver rather than SwiftShader, and Dawn on whatever Vulkan
-/// adapter there is. Headless Chrome keeps GPUs off its list unless told
-/// to ignore it, and has no window surface to give Vulkan. WebGPU's
-/// developer features give timestamp queries as the GPU writes them,
-/// not rounded to 0.1 ms, for the clips' GPU times (`gallery::Speed`);
-/// they change nothing that is drawn.
-///
-/// Dawn is told not to suballocate (its toggle
-/// `disable_resource_suballocation`, in `src/dawn/native/Toggles.cpp`,
-/// given by Chrome's switch `--enable-dawn-features`). Suballocating,
-/// Dawn's Vulkan backend puts each resource of up to 4 MiB in a buddy
-/// heap (`kMaxSizeForSubAllocation`,
-/// `src/dawn/native/vulkan/ResourceMemoryAllocatorVk.cpp`), a block of
-/// a power of two: a terrain tile's 0.65 MiB took 1 MiB. And measured
-/// on the worker, the GPU memory of a page that suballocated only rose,
-/// to its peak, and stayed there; without, each resource is an
-/// allocation of its own, and freed when it is. A batch of the gallery
-/// peaked at 894 MiB with it and at 713 MiB without (2026-11-28). Where
-/// memory is placed changes nothing that is drawn.
+/// Use the native Vulkan adapter for headless Chrome, ANGLE, and Dawn. Headless operation requires no Vulkan window surface.
+/// Enable WebGPU developer features for unrounded GPU timestamps in `gallery::Speed`.
+/// Disable Dawn resource suballocation so each resource can release its allocation independently.
+/// See `disable_resource_suballocation` in Dawn’s Toggles.cpp and `kMaxSizeForSubAllocation` in ResourceMemoryAllocatorVk.cpp.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const GPU_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
@@ -463,12 +446,8 @@ impl Chrome {
                 });
             }
         }
-        // Chrome and every process it starts are one group, which goes
-        // with it (`Drop`): a GPU or renderer process that outlives the
-        // browser holds the test's output open, and the action that ran
-        // the test does not end until it lets go (one took 330 s more
-        // than its 12 s test, 2026-11-28).
-        // SAFETY: between fork and exec only the system call is made.
+        // Keep Chrome and its children in one process group. A surviving child can keep the test output open.
+        // SAFETY: Only the system call runs between fork and exec.
         unsafe {
             command.pre_exec(|| if libc::setpgid(0, 0) == 0 { Ok(()) } else { Err(io::Error::last_os_error()) });
         }
@@ -487,11 +466,8 @@ impl Chrome {
             // A diagnostic run's own switches, after ours: the last of a
             // switch given twice is the one Chrome takes.
             .args(&extra)
-            // With CHROME_TRACE_SECONDS, Chrome records a trace from its
-            // start for that long and writes it to the test's outputs,
-            // `chrome-trace.json`: written by the browser process, so a
-            // page whose main thread is stuck is traced as well (on the
-            // Mac a page stopped answering for 20 s and more, 2026-11-30).
+            // Set CHROME_TRACE_SECONDS to write a startup trace to chrome-trace.json in the test outputs.
+            // The browser process records the trace even if the page stops responding.
             .args(env::var("CHROME_TRACE_SECONDS").ok().filter(|s| s.parse::<u32>().is_ok()).map(|seconds| {
                 let out = env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map(PathBuf::from).unwrap_or_else(env::temp_dir);
                 vec![
@@ -758,10 +734,7 @@ impl Chrome {
         }
     }
 
-    /// The longest any one command may wait for Chrome's answer: a page
-    /// whose main thread is stuck answers nothing, and each command would
-    /// otherwise wait out `PATIENCE` (on the Mac, a page that hung held
-    /// the machine for 34 minutes, 2026-11-30).
+    /// Maximum time to wait for one Chrome command.
     pub fn answer_within(&mut self, limit: Duration) -> io::Result<()> {
         self.socket.get_mut().set_read_timeout(Some(limit))
     }
@@ -873,21 +846,9 @@ impl Chrome {
 /// Numbers the Chromes a process starts: each has its own directory.
 static LAUNCHES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-/// Chrome's caches of what it compiled for the GPU, kept on the worker
-/// from one Chrome to the next.
-///
-/// Every scene and every test starts a Chrome with a new profile, which
-/// then has Dawn (Chrome's WebGPU) translate and compile every shader
-/// and pipeline of the page again: 1.6 to 1.9 s of a load, and a stall
-/// of the page's main thread behind it in half the loads (measured
-/// 2026-11-28, eight loads each way in one run). Chrome keys what it
-/// keeps by what it was compiled from, so a cache changes no picture.
-///
-/// The store is one directory on the worker, outside any action. A
-/// Chrome is given a copy of it when it starts. One that ends with
-/// more than it was given (the page's shaders changed, or the store
-/// was empty) leaves its caches as the store. Readers and the writer hold a lock on a file
-/// beside it. A store grown past `MOST` is started again.
+/// The worker stores GPU shader and pipeline caches across Chrome sessions. Chrome identifies cache entries by their compilation inputs.
+/// Each new profile receives a copy. A successful session can replace the cache if it adds entries.
+/// Readers and writers lock a file beside the cache. Discard the cache when it exceeds `MOST`.
 mod kept {
     use std::fs;
     use std::io;
@@ -1039,13 +1000,7 @@ impl Drop for Chrome {
                 eprintln!("This Chrome's GPU process held at most {} MiB", peak.load(Ordering::Relaxed));
             }
         }
-        // A Chrome that compiled for the GPU what it was not given
-        // leaves it for the next. Not one whose test failed. It is
-        // killed like any other, not asked to close: its caches are
-        // whole on disk as it goes (each entry is written as it is
-        // made), and a Chrome asked to close took five minutes over it
-        // now and then, its GPU process not letting go, with the test's
-        // action waiting on it (2026-11-28, three times in seven).
+        // Keep new GPU cache entries only after a successful test. Chrome writes each entry to disk before shutdown.
         let profile = self.scratch.join("profile");
         let leaves = self.given.is_some_and(|given| !thread::panicking() && kept::grew(&profile, given));
         // The whole group: Chrome's other processes with it.
