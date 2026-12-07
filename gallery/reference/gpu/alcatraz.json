@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1055468,
+  "triangles": 1055420,
   "draw_calls": 253,
   "memory_mib": 367,
   "bytes_written": 229591560,
   "overdraw": 1.193,
-  "fragment_operations": 4699133158,
+  "fragment_operations": 4697921562,
   "shadow_triangles": 104921,
   "shadow_draw_calls": 18,
   "passes": [
@@ -99,7 +99,7 @@
     {
       "name": "scene thin",
       "draw_calls": 51,
-      "triangles": 591851,
+      "triangles": 591803,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -157,7 +157,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1886,
+      "operations": 1856,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -422,27 +422,27 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1045,
+      "operations": 1006,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 861.0
+      "work": 822.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2093,
+      "operations": 2067,
       "texture_reads": 15,
       "coverage": 0.006,
-      "work": 2093.0,
-      "triangles": 38421
+      "work": 2067.0,
+      "triangles": 38373
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3407,
+      "operations": 3384,
       "texture_reads": 14,
       "coverage": 0.004,
-      "work": 3053.0,
+      "work": 3030.0,
       "triangles": 200052
     },
     {
@@ -457,10 +457,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 1024,
+      "operations": 985,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 840.0
+      "work": 801.0
     },
     {
       "name": "edges",

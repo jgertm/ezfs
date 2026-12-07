@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, chase = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -137,6 +137,9 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         own (idle on the ground, governed in the air) without it.
       gear: "up" for a scene in the air with the gear retracted. Down
         without it.
+      chase: the chase camera's place, as "yaw,pitch" or
+        "yaw,pitch,distance,lens" (the page's `chase`). Straight behind
+        without it.
     """
     return struct(
         name = name,
@@ -166,6 +169,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         cost_limits = cost_limits,
         shadow_draw_calls = shadow_draw_calls,
         gear = gear,
+        chase = chase,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -186,7 +190,7 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear"]
+_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "chase"]
 
 def _place(s):
     """The part of a scene's query that says where, when and in what."""

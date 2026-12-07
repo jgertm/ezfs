@@ -12,7 +12,7 @@
   "memory_mib": 359,
   "bytes_written": 238509768,
   "overdraw": 1.651,
-  "fragment_operations": 3923251467,
+  "fragment_operations": 3922268427,
   "shadow_triangles": 17574,
   "shadow_draw_calls": 2,
   "passes": [
@@ -237,7 +237,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1886,
+      "operations": 1856,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -497,10 +497,10 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1045,
+      "operations": 1006,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 861.0
+      "work": 822.0
     },
     {
       "name": "landmark",
@@ -523,10 +523,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 1024,
+      "operations": 985,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 840.0
+      "work": 801.0
     },
     {
       "name": "edges",

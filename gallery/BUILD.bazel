@@ -1021,23 +1021,26 @@ gallery(
         ),
         scene(
             name = "golden-gate-chase",
-            title = "The PC-21 at the Golden Gate, its gear up",
-            about = "The Steam library's artwork is cut from this (//brand:steam): the PC-21 from the chase camera with its gear up, 120 m over the strait 2.5 km west of the Golden Gate Bridge, heading into the bay, the evening sun behind it on the bridge and the headlands; at the user's canvas, so that the hero and the capsules are not enlarged.",
-            lat = 37.812,
-            lon = -122.505,
-            agl = 120,
-            heading = 70,
+            title = "The PC-21 between the Golden Gate's towers at sunrise",
+            about = "The Steam library's artwork is cut from this (//brand:steam): the PC-21, gear up, 15 m over the strait, seen from 80 m behind and below through a long lens (32 degrees) from 3 km west of the bridge, so that it stands between the towers above the main cables; the sun 1.4 degrees up beside downtown San Francisco, the dawn sky above; at the user's canvas, so that the crops are not enlarged.",
+            lat = 37.815094,
+            lon = -122.511098,
+            agl = 14.55,
+            heading = 82.5,
             camera = "chase",
-            date = "2026-06-21",
-            time = "02:45",
+            chase = "0,-18.52,80,32",
+            date = "2026-10-22",
+            time = "14:37",
             aircraft = "pc21",
             draw_aircraft = True,
             gear = "up",
             native = True,
-            # The aircraft close up at the user's canvas, with the bay's
-            # water and the bridge behind it: 1,130 MiB and 27.2e9
-            # fragment operations.
-            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
+            # An artwork scene, drawn at 3024 x 1724 with a long lens and never in play.
+            # Measured: 1,235 MiB, 4.65 M triangles, 465 draws, 20.0e9 fragment operations, 452,000 shadow triangles, 47 shadow draws.
+            cost_limits = {
+                "triangles": 4800000, "draw_calls": 480, "memory_mib": 1260, "fragment_operations": 21000000000,
+                "shadow_triangles": 480000, "shadow_draw_calls": 50,
+            },
         ),
         scene(
             name = "sea-down-300",

@@ -1296,6 +1296,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
+        // The chase camera's distance, m, and lens, degrees, where a
+        // start sets them (`chase`).
+        "chase_lens": flight.look.chase_lens.map(|(distance, fov)| [distance, (fov.to_degrees() * 1e4).round() / 1e4]),
         "actions": flight.actions.open,
         // The autopilot: engaged, and its annunciation amber.
         "autopilot": flight.autopilot.engaged,

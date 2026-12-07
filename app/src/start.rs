@@ -29,6 +29,7 @@
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
+//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back | `0,0` |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -150,6 +151,10 @@ pub struct Start {
     pub propeller_angle: f64,
     /// A start in the air with its gear up (`gear=up`).
     pub gear_up: bool,
+    /// The chase camera's turn about the aircraft, degrees: yaw, pitch;
+    /// and its distance, m, and vertical field of view, degrees.
+    pub look: (f64, f64),
+    pub lens: Option<(f64, f64)>,
     /// Each frame's exposure, s, where the page fixes it.
     pub shutter: Option<f64>,
     /// The ordinary buildings are drawn (`buildings=none`: not, for
@@ -245,6 +250,8 @@ impl Default for Start {
             rpm: None,
             propeller_angle: 0.0,
             gear_up: false,
+            look: (0.0, 0.0),
+            lens: None,
             shutter: None,
             buildings: true,
             vegetation: true,
@@ -289,7 +296,7 @@ pub const HOME: &str = "KPAO";
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
-    "propeller-angle", "gear",
+    "propeller-angle", "gear", "chase",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -403,6 +410,18 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     "up" => true,
                     "down" => false,
                     _ => return Err(format!("gear={value}: up or down")),
+                }
+            }
+            "chase" => {
+                let parts: Vec<&str> = value.split(',').collect();
+                let numbers = parts.iter().map(|p| number(key, p)).collect::<Result<Vec<f64>, _>>()?;
+                match numbers[..] {
+                    [yaw, pitch] => start.look = (yaw, pitch),
+                    [yaw, pitch, distance, lens] if distance > 0.0 && lens > 0.0 && lens < 180.0 => {
+                        start.look = (yaw, pitch);
+                        start.lens = Some((distance, lens));
+                    }
+                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m,lens in degrees")),
                 }
             }
             "shutter" => match number(key, value)? {
@@ -761,6 +780,11 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         utc,
         chase_heading: heading,
         lights: start.lights,
+        look: session::look::Look {
+            chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },
+            chase_lens: start.lens.map(|(distance, lens)| (distance, lens.to_radians())),
+            ..placed.look
+        },
         ..placed
     }
 }
