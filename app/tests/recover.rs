@@ -87,7 +87,12 @@ fn a_lost_device_starts_again_with_half_the_memory_and_draws() -> io::Result<()>
     // Nothing fatal shown, and it draws.
     assert_eq!(chrome.evaluate("document.querySelector('#status.fatal') === null")?, true);
     page::frames(chrome, 3)?;
-    assert!(page::brightness(chrome)? > 10.0);
+    let (_, pixels) = gallery::pixels(&chrome.screenshot_after_recovery()?).map_err(io::Error::other)?;
+    let brightness = pixels.iter().flat_map(|p| p.iter().map(|&c| c as f64)).sum::<f64>() / (3 * pixels.len()) as f64;
+    assert!(brightness > 10.0, "{brightness}");
+    // A picture of it is refused where a picture is compared: it is not the scene's.
+    let refused = chrome.screenshot().err().map(|e| e.to_string()).unwrap_or_default();
+    assert!(refused.contains("lost its GPU device"), "{refused:?}");
     // The first session ended saying what was lost and that it starts
     // again; the second has no message of a loss and no panic.
     std::thread::sleep(Duration::from_millis(1500));

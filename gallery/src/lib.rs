@@ -257,6 +257,7 @@ pub fn film(chrome: &mut Chrome, server: &Server, query: &str, frames: u32, rate
         "stills": stills,
     });
     let said = chrome.evaluate(&format!("window.ezfsFilm({options})"))?;
+    chrome.refuse_recovered()?;
     let filmed = start.elapsed().as_secs_f64() - opened;
     let said: serde_json::Value = serde_json::from_str(said.as_str().unwrap_or("")).map_err(io::Error::other)?;
 

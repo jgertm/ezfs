@@ -834,8 +834,30 @@ impl Chrome {
         Ok(version?["product"].as_str().unwrap_or("").to_string())
     }
 
-    /// The page as it is drawn now, as a PNG file.
+    /// Fails if the page is one that started again after its GPU device
+    /// was lost (app/src/recover.rs: the body's class `recovering`). Such
+    /// a page keeps to half the memory it held, so its picture is not
+    /// the scene's: a card with less memory must not pass for a change
+    /// in the picture.
+    pub fn refuse_recovered(&mut self) -> io::Result<()> {
+        match self.evaluate("document.body?.classList.contains('recovering') ?? false")? {
+            Value::Bool(true) => Err(io::Error::other(
+                "the page lost its GPU device and started again with less memory: its picture is not the scene's",
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The page as it is drawn now, as a PNG file. Not of a page that
+    /// started again after a lost device (`refuse_recovered`).
     pub fn screenshot(&mut self) -> io::Result<Vec<u8>> {
+        self.refuse_recovered()?;
+        self.screenshot_after_recovery()
+    }
+
+    /// `screenshot`, also of a page that started again after a lost
+    /// device: for a test of that start.
+    pub fn screenshot_after_recovery(&mut self) -> io::Result<Vec<u8>> {
         let result = self.call("Page.captureScreenshot", json!({"format": "png"}))?;
         base64::engine::general_purpose::STANDARD
             .decode(result["data"].as_str().unwrap_or(""))

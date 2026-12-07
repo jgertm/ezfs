@@ -216,9 +216,12 @@ rust_library(
     rust_test(
         name = "headless_%s_test" % name,
         size = "small",
+        # The limit ends a test that hangs. It does not hold a test to
+        # its time on a loaded machine: tools/agents/budget.json does.
+        timeout = "moderate",
         # A case is a thread with a simulator of its own, and a
         # simulator meshes its first tiles on threads.
-        tags = ["cpu:2"],
+        tags = ["cpu:4"],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
