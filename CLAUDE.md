@@ -7,7 +7,7 @@ If you cannot correct it, record it under [World](README.md#what-is-still-simpli
 ## Simulation and data
 
 - Use WGS 84 positions in ITRF2014 at epoch 2010.0. Use ellipsoid heights and the EGM2008 geoid for mean sea level.
-- Convert other datums during the build. Cite the source of each published constant or parameter in the code.
+- Convert other datums during the build. Take each published constant or parameter from its source. Cite that source in the code.
 - Test against an independent reference when one exists.
 - Use pure functions and plain data. Use the simulation interface `step(aircraft, earth, state, controls, dt) -> state`.
 - Use [noise](noise/README.md) for every random value. Use the world seed, stream, position, and time. Never use a stateful random number generator.
