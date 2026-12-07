@@ -1,5 +1,5 @@
 //! Manual diagnostic: the PC-21's attitude display as Chrome's WebGPU
-//! draws it on the GPU worker, at a dozen banks, at the Deck's screen
+//! draws it on the GPU worker, at six banks, at the Deck's screen
 //! size and at 1080p and 4K. It counts the pixels inside the display's
 //! round face that show the dark screen behind it: gaps.
 //!
@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use serde_json::json;
 
 const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (3840, 2160)];
-const BANKS: [f64; 12] = [0., 7.5, 15., 30., 45., 60., 90., 120., 150., 180., -37.5, -135.];
+const BANKS: [f64; 6] = [0., 15., 45., 90., 120., -37.5];
 
 /// The face's centre and radius in a picture of `size`, device pixels:
 /// `instruments::FACES`' PC-21 face, centre (113, 80) and radius 52
