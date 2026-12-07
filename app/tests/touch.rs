@@ -339,7 +339,7 @@ fn overlay(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     assert!((sizes[0] - readout).abs() < 0.05 && (sizes[1] - 8.0 * k / v["ratio"].as_f64().unwrap()).abs() < 0.05, "{when}: sizes {sizes:?}");
     let shows = v["drawn"]["shows"].to_string();
     assert!(!shows.contains("AIL TRIM") && !shows.contains("RUD TRIM") && shows.contains("TRIM"), "{when}: the strip shows {shows}");
-    assert!(!shows.contains("THR"), "{when}: the throttle is on POWER, not in the strip: {shows}");
+    assert_eq!(v["drawn"]["shows"], json!(["IAS KT", "ALT FT", "HDG", "VS FPM", "TRIM", "FLAPS"]), "{when}: the strip shows six on touch");
     Ok(())
 }
 

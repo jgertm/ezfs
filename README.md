@@ -302,7 +302,16 @@ its reasons and every size it is drawn at, on the touch design canvas
   safe area, so that the top of the picture is clear; in as few rows as
   fit, on a backing dark enough to read over the aircraft
   (`pause::touch_strip`). Nothing of the page is at the top flying but a
-  warning while there is one. The Esc-to-pause hint is not shown.
+  warning while there is one. The Esc-to-pause hint is not shown. It
+  goes where the picture matters least, view by view, and never moves
+  within one: from the cockpit nowhere (the panel's gauges are there);
+  from the chase camera at the foot, over the near ground under the
+  aircraft and at most its tail, clear of the runway ahead and the
+  horizon; from the ground observer at the foot, over its foreground.
+  With the touch controls it shows IAS, ALT, HDG, VS, TRIM and FLAPS
+  only, on every device: the throttle is on POWER, RPM on the cockpit's
+  tachometer, the gear and the airbrake in Aircraft Actions (MORE), and
+  G only on a desktop's strip.
 - **The instruments' size and contents**, with touch or without: the
   readouts at the one text size times one and a half device pixels a
   font pixel, rounded down and never under two (1.33 times on a phone at
@@ -4681,10 +4690,10 @@ goes where the terrain lets the sea's air go. The page's `clouds=` and
 - **What the pilot is told** (`clouds::report`): the visibility at the
   aircraft is the meteorological optical range of the cloud's
   extinction there and the haze's together, as the instrument `VIS M`
-  shows it; the ceiling, `CEILING FT`, is the base of the lowest broken
-  or overcast layer, or of the marine deck there, above the ground under
-  the aircraft; and the page's `data-clouds` gives these with a METAR's
-  groups at that ground, `0100 OVC009`. They are worked out on the CPU
+  shows it; and the page's `data-clouds` gives it with a METAR's
+  groups at the ground under the aircraft, `0100 OVC009` (the base of
+  each layer, or of the marine deck there, above that ground). There is
+  no ceiling readout (the user's decision, 2026-12-07). Both are worked out on the CPU
   from the same field the GPU draws, which `//clouds:wgsl_test` holds
   together, and `//app:clouds_test` checks the page in a cloud.
 
@@ -5502,7 +5511,7 @@ hidden in the code: the module named says the same.
     vertical, not each place's: 12 m of lean at the top of a 1.5 km tower
     50 km away. The weather map is 300 km across; beyond it a layer is
     its mean cover everywhere.
-  - The CPU's field, which the visibility, the ceiling and the sun at
+  - The CPU's field, which the visibility, the METAR and the sun at
     the aircraft come from, has no erosion: the drawn cloud is less at
     its edges than the reported one, the same inside it. And the CPU's
     sun at the aircraft is marched through the whole field, the GPU's

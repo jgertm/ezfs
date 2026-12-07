@@ -239,10 +239,10 @@ generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$w
 [[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
 version=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
-  sha256sum | cut -c1-16)
+  sha256sum /dev/stdin | cut -c1-16)
 build=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
-  sha256sum | cut -c1-16)
+  sha256sum /dev/stdin | cut -c1-16)
 keeper=$cache/keeper-$build
 
 if [[ ! -x $keeper ]]; then

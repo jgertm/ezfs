@@ -1616,8 +1616,8 @@ fn marine(app: &mut App) {
 
 /// The clouds as the camera sees them this frame, and how much of the
 /// sun reaches the aircraft through them; with what the page says of
-/// them at the aircraft: the ceiling on the instruments, and visibility,
-/// ceiling and the METAR's groups in `data-clouds` for tests.
+/// them at the aircraft: the visibility and the METAR's groups in
+/// `data-clouds` for tests.
 fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) -> (Option<clouds::field::Setup>, f32) {
     let weather = &flight.weather;
     // The haze's visibility at the aircraft's height: its extinction
@@ -1641,11 +1641,8 @@ fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) ->
         "vis",
         &if visibility >= 10_000.0 { format!("{:.0}K", (visibility / 1000.0).min(99.0)) } else { format!("{:.0}", (visibility / 10.0).round() * 10.0) },
     );
-    let ceiling = report.as_ref().and_then(|r| r.ceiling);
-    app.hud.set("ceiling", &ceiling.map_or(String::new(), |c| format!("{:.0}", (c / clouds::FOOT / 100.0).floor() * 100.0)));
     let shown = serde_json::json!({
         "visibility": visibility.round(),
-        "ceiling": ceiling.map(|c| c.round()),
         "extinction": report.as_ref().map_or(0.0, |r| r.extinction),
         "metar": report.as_ref().map_or_else(|| "9999 NSC".to_string(), |r| r.metar.clone()),
         "sunlight": report.as_ref().map_or(1.0, |r| (r.sunlight * 1000.0).round() / 1000.0),
