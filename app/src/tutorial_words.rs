@@ -79,6 +79,21 @@ pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usiz
     (out, line + 1)
 }
 
+/// The end's line in lines that fit a screen `screen` wide, 19 clear of
+/// each side: whole words, as the panel lays them out.
+pub fn end_lines(text: &str, screen: f32, size: f32, u: f32) -> Vec<String> {
+    let words = split(text);
+    let (places, n) = lay_out(&words, screen - 2.0 * 19.0 * u - 16.0 * u, size, u);
+    let mut lines = vec![String::new(); n];
+    for (word, &(_, l)) in words.iter().zip(&places) {
+        if !lines[l].is_empty() {
+            lines[l].push(' ');
+        }
+        lines[l].push_str(word.text);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -141,6 +156,15 @@ mod tests {
                 if (n > LINES) != known {
                     faults.push(format!("{name}, {family:?}, {step}: {n} lines{}: {sentence}", if known { ", listed as too long" } else { "" }));
                 }
+            }
+        }
+        // The end's line, centred over the picture: two lines at most.
+        for (name, layout, w, family) in &screens {
+            let screen = layout.as_ref().map_or(*w, |l| l.width as f32);
+            let text = words("end", *family).unwrap_or_else(|| session::tutorial::text("end", 0));
+            let n = end_lines(text, screen, 8.0, 1.0).len();
+            if n > LINES {
+                faults.push(format!("{name}, {family:?}, end: {n} lines: {text}"));
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));

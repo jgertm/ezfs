@@ -171,7 +171,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         return;
     }
     if ending(app) {
-        draw_end(frame);
+        draw_end(app, frame);
     }
     let Some(run) = app.tutorial.as_ref() else {
         if app.tutorial_offer.is_some() {
@@ -325,15 +325,21 @@ fn draw_resume(app: &App, frame: &mut Frame) {
 }
 
 /// The two seconds after the end: the line that says how the autopilot
-/// lets go, over the picture.
-fn draw_end(frame: &mut Frame) {
+/// lets go, for the family that flies, over the picture; in lines where
+/// the screen is narrow (`typeset::end_lines`).
+fn draw_end(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
-    let text = tutorial::text("end", 0);
-    let w = render::ui::Font::DepartureMono.width(text, size);
+    let text = tutorial::words("end", family(app)).unwrap_or_else(|| tutorial::text("end", 0));
+    let font = render::ui::Font::DepartureMono;
+    let lines = typeset::end_lines(text, frame.size.0 as f32, size, u);
+    let w = lines.iter().map(|l| font.width(l, size)).fold(0.0, f32::max);
+    let line = 16.0 * u;
     let (x, y) = ((frame.size.0 as f32 - w) / 2.0, frame.size.1 as f32 * 0.3);
-    frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u, SHADE);
-    frame.text(x, y, size, text, GOLD);
+    frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u + (lines.len() - 1) as f32 * line, SHADE);
+    for (i, l) in lines.iter().enumerate() {
+        frame.text((frame.size.0 as f32 - font.width(l, size)) / 2.0, y + i as f32 * line, size, l, GOLD);
+    }
 }
 
 /// Whether the end's line shows: for `END` after a run ends.
