@@ -17,6 +17,7 @@
 //! | `stick` | dead zone %, curve %, snap °: `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | the triggers' dead zone, % | `12` |
 //! | `look` | the look's speed, % | `100` |
+//! | `touch` | the touch stick's travel, mm | `12` |
 //! | `invert` | the axes turned round: `pitch,look-y`, of `pitch`, `roll`, `yaw`, `throttle`, `look-x`, `look-y` | none |
 
 use std::collections::HashMap;
@@ -85,6 +86,9 @@ pub struct Tuning {
     pub trigger: f64,
     /// The look's speed, 1 the default.
     pub look: f64,
+    /// The touch stick's travel from centre to stop, mm
+    /// (`touch::STICK_TRAVEL`): the touch controls' alone.
+    pub stick: f64,
     pub invert: Invert,
 }
 
@@ -127,7 +131,7 @@ impl Preset {
 
     pub fn tuning(self) -> Tuning {
         let (deadzone, curve, snap) = self.stick();
-        Tuning { deadzone, curve, snap, trigger: crate::gamepad::TRIGGER_DEADZONE, look: 1.0, invert: Invert::default() }
+        Tuning { deadzone, curve, snap, trigger: crate::gamepad::TRIGGER_DEADZONE, look: 1.0, stick: crate::touch::STICK_TRAVEL, invert: Invert::default() }
     }
 }
 
@@ -138,6 +142,8 @@ pub const DEADZONE: (f64, f64, f64) = (0.0, 0.3, 0.01);
 pub const CURVE: (f64, f64, f64) = (0.0, 1.0, 0.05);
 pub const SNAP: (f64, f64, f64) = (0.0, 15.0, 1.0);
 pub const LOOK: (f64, f64, f64) = (0.25, 3.0, 0.25);
+/// The touch stick's travel, mm.
+pub const STICK: (f64, f64, f64) = (8.0, 18.0, 1.0);
 
 impl Tuning {
     /// The preset whose numbers the stick has, if any.
@@ -164,6 +170,7 @@ impl Tuning {
             snap: hold(self.snap, SNAP, d.snap),
             trigger: hold(self.trigger, DEADZONE, d.trigger),
             look: hold(self.look, LOOK, d.look),
+            stick: hold(self.stick, STICK, d.stick),
             invert: self.invert,
         }
     }
@@ -227,6 +234,21 @@ impl Tuning {
                 Ok(())
             }
             _ => Err(format!("look={value}: a speed, 25 to 300 %")),
+        }
+    }
+
+    /// `touch=`: the touch stick's travel, mm.
+    pub fn print_touch(&self) -> Option<String> {
+        (!near(self.stick, Tuning::default().stick)).then(|| number(self.stick))
+    }
+
+    pub fn parse_touch(&mut self, value: &str) -> Result<(), String> {
+        match value.trim().parse::<f64>().ok().filter(|v| v.is_finite()) {
+            Some(v) if (STICK.0..=STICK.1).contains(&v) => {
+                self.stick = v;
+                Ok(())
+            }
+            _ => Err(format!("touch={value}: the stick's travel, 8 to 18 mm")),
         }
     }
 
@@ -333,6 +355,9 @@ mod tests {
         t.parse_trigger("20").unwrap();
         t.parse_look("150").unwrap();
         t.parse_invert("look-y,pitch").unwrap();
+        t.parse_touch("15").unwrap();
+        assert_eq!(t.print_touch().as_deref(), Some("15"));
+        assert!(Tuning::default().clone().parse_touch("30").is_err());
         assert_eq!(t.print_stick().as_deref(), Some("10,45,5"));
         assert_eq!(t.print_trigger().as_deref(), Some("20"));
         assert_eq!(t.print_look().as_deref(), Some("150"));
@@ -342,6 +367,7 @@ mod tests {
         back.parse_trigger(&t.print_trigger().unwrap()).unwrap();
         back.parse_look(&t.print_look().unwrap()).unwrap();
         back.parse_invert(&t.print_invert().unwrap()).unwrap();
+        back.parse_touch(&t.print_touch().unwrap()).unwrap();
         assert_eq!(back, t);
     }
 

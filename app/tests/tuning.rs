@@ -227,3 +227,61 @@ fn the_gamepad_screen_tunes_the_pad() -> io::Result<()> {
     assert!(stored.is_null(), "{stored}");
     Ok(())
 }
+
+/// A thumb as Chrome's touch emulation gives one: down, along, up.
+fn thumb(chrome: &mut Chrome, kind: &str, at: Option<(f64, f64)>) -> io::Result<()> {
+    let points = at.map_or(serde_json::json!([]), |(x, y)| serde_json::json!([{"id": 1, "x": x, "y": y}]));
+    chrome.devtools("Input.dispatchTouchEvent", serde_json::json!({"type": kind, "touchPoints": points}))?;
+    page::frames(chrome, 3)
+}
+
+/// On a phone: the Gamepad screen keeps the touch controls flying, the
+/// touch stick is read out, and its size is the touch controls' row.
+#[test]
+fn the_touch_stick_is_tried_and_sized_on_the_gamepad_screen() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let (w, h) = (844u32, 390u32);
+    let chrome = &mut Chrome::launch(w, h, browser::Renderer::of_test()?)?;
+    chrome.devtools(
+        "Emulation.setDeviceMetricsOverride",
+        serde_json::json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": true, "screenWidth": w, "screenHeight": h,
+                           "screenOrientation": {"type": "landscapePrimary", "angle": 90}}),
+    )?;
+    chrome.devtools("Emulation.setTouchEmulationEnabled", serde_json::json!({"enabled": true, "maxTouchPoints": 5}))?;
+    chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+    thumb(chrome, "touchStart", Some((w as f64 / 2.0, 40.0)))?;
+    thumb(chrome, "touchEnd", None)?;
+    chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
+    gamepad_screen(chrome)?;
+    chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
+    assert_eq!(row(chrome, "Stick size")?, "Stick size   12 mm");
+    assert_eq!(row(chrome, "Trigger dead zone")?, "", "a touch screen has no triggers");
+
+    let mm = chrome.evaluate("JSON.parse(document.body.dataset.touch).mm")?.as_f64().unwrap();
+    let centre = chrome.evaluate(
+        "(() => { const r = document.querySelector('#touch .tpad[data-side=left]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()",
+    )?;
+    let (cx, cy) = (centre[0].as_f64().unwrap(), centre[1].as_f64().unwrap());
+    // Six millimetres right: half the stick's 12.
+    let push = |chrome: &mut Chrome| -> io::Result<f64> {
+        thumb(chrome, "touchStart", Some((cx, cy)))?;
+        thumb(chrome, "touchMove", Some((cx + 6.0 * mm, cy)))?;
+        let r = readout(chrome)?;
+        thumb(chrome, "touchEnd", None)?;
+        assert_eq!(r["name"], "touch", "{r}");
+        Ok(r["pad"]["left"]["raw"][0].as_f64().unwrap())
+    };
+    let half = push(chrome)?;
+    assert!((half - 0.5).abs() < 0.02, "{half}");
+
+    // A larger stick: the same thumb goes less far along it.
+    page::focus_row(chrome, "Stick size")?;
+    page::press(chrome, "ArrowRight")?;
+    assert_eq!(row(chrome, "Stick size")?, "Stick size   13 mm");
+    assert!(search(chrome)?.contains("touch=13"), "{}", search(chrome)?);
+    let less = push(chrome)?;
+    assert!((less - 6.0 / 13.0).abs() < 0.02, "{less}");
+    Ok(())
+}

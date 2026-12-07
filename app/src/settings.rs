@@ -26,9 +26,10 @@
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
 //! | `look` | Controls | the flying pad's look speed, % | `100` |
+//! | `touch` | Controls | the touch stick's travel, mm | `12` |
 //! | `invert` | Controls | the flying pad's axes turned round, as `pitch,look-y` | none |
 //!
-//! The last four are one `input::tuning::Tuning`. The address gives it to
+//! The last five are one `input::tuning::Tuning`. The address gives it to
 //! every pad of the page; without them each pad has the tuning stored
 //! for it (`tunings.rs`).
 //!
@@ -77,7 +78,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "tutorial", "slac-tunnel", "stick", "trigger", "look", "invert",
+    "marine", "load", "sound", "tutorial", "slac-tunnel", "stick", "trigger", "look", "touch", "invert",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -283,6 +284,7 @@ impl Settings {
                 "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
                 "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
                 "look" => s.tuning.get_or_insert_default().parse_look(value)?,
+                "touch" => s.tuning.get_or_insert_default().parse_touch(value)?,
                 "invert" => s.tuning.get_or_insert_default().parse_invert(value)?,
                 _ => unreachable!("a key of KEYS"),
             }
@@ -324,7 +326,7 @@ impl Settings {
         put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
         put("slac-tunnel", self.slac_tunnel, "on".into());
         if let Some(t) = &self.tuning {
-            for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("invert", t.print_invert())] {
+            for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("touch", t.print_touch()), ("invert", t.print_invert())] {
                 if let Some(value) = value {
                     out.push((key, value));
                 }
@@ -469,6 +471,7 @@ mod tests {
                             snap: (u(i, 34) * 15.0).round(),
                             trigger: (u(i, 35) * 30.0).round() / 100.0,
                             look: (1.0 + (u(i, 36) * 11.0).round()) * 25.0 / 100.0,
+                            stick: 8.0 + (u(i, 43) * 10.0).round(),
                             ..Default::default()
                         };
                         for (k, axis) in input::tuning::Invert::AXES.into_iter().enumerate() {

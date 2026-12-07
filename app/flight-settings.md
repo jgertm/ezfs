@@ -21,6 +21,7 @@ The address holds the tuning of the gamepad that flies, when it differs from the
 | `stick` | dead zone %, curve %, snap °, as `12,30,7`; or `relaxed` or `direct` | `12,30,7` |
 | `trigger` | trigger dead zone, % | `12` |
 | `look` | look speed, % | `100` |
+| `touch` | the touch stick's travel, mm | `12` |
 | `invert` | the axes that work the other way: `pitch`, `roll`, `yaw`, `throttle`, `look-x`, `look-y` | none |
 
 A tuning in the address applies to every gamepad of the page, the mouse and the touch controls included.

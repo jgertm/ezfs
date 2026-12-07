@@ -323,16 +323,19 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     let per_row = 8;
     let gap = 4.0 * u;
     let ch = ts + 8.0 * u;
-    let sticks = |radius: f32| line + 2.0 * radius + 12.0 * u + 2.0 * line + 8.0 * u;
+    // The touch controls and the mouse have one stick and no triggers:
+    // it is drawn alone, its values beside it.
+    let single = shown.family.is_none();
+    let sticks = |radius: f32| if single { 2.0 * radius + 16.0 * u } else { line + 2.0 * radius + 12.0 * u + 2.0 * line + 8.0 * u };
     let side = (w * 0.5).min(160.0 * u);
     let _ = (per_row, gap, ch);
     let buttons_h = if shown.graph { side + line + 24.0 * u } else if shown.family.is_some() { 8.0 * line + 24.0 * u } else { 0.0 };
     let (triggers_h, aircraft_h) = (line + 18.0 * u, 7.0 * line + 4.0 * u);
     let room = rect[3] - (y - y0) - pad;
-    let largest = ((w / 2.0 - 16.0 * u) / 2.0).min(64.0 * u);
+    let largest = if single { (w * 0.45 / 2.0).min(64.0 * u) } else { ((w / 2.0 - 16.0 * u) / 2.0).min(64.0 * u) };
     let smallest = 24.0 * u;
     let mut radius = largest;
-    let (mut show_triggers, mut show_buttons, mut show_aircraft) = (true, true, true);
+    let (mut show_triggers, mut show_buttons, mut show_aircraft) = (!single, true, true);
     let need = |r: f32, t: bool, b: bool, a: bool| sticks(r) + if t { triggers_h } else { 0.0 } + if b { buttons_h } else { 0.0 } + if a { aircraft_h } else { 0.0 };
     if need(radius, true, true, true) > room {
         show_buttons = false;
@@ -348,7 +351,18 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         radius = ((room - need(0.0, false, false, false)) / 2.0).clamp(smallest, largest);
     }
     // The sticks.
-    for (i, (label, s, snap)) in [("L STICK", &r.left, t.snap), ("R STICK", &r.right, 0.0)].into_iter().enumerate() {
+    if single {
+        let c = [x0 + radius + 4.0 * u, y + radius];
+        stick(frame, c, radius, u, &r.left, t.deadzone, t.snap);
+        let tx = c[0] + radius + 16.0 * u;
+        for (k, (name, v, color)) in [("RAW", r.left.raw, INK), ("OUT", r.left.out, LIVE)].into_iter().enumerate() {
+            let yy = c[1] - line + k as f32 * 2.0 * line;
+            frame.text(tx, yy - line * 0.5, ts, name, if k == 0 { DIM } else { LIVE });
+            let value = format!("{} {}", signed(v[0]), signed(v[1]));
+            frame.text(x0 + w - font.width(&value, ts), yy + line * 0.5, ts, &value, color);
+        }
+    }
+    for (i, (label, s, snap)) in [("L STICK", &r.left, t.snap), ("R STICK", &r.right, 0.0)].into_iter().enumerate().filter(|_| !single) {
         let cx = x0 + w * (0.25 + 0.5 * i as f32);
         frame.text(cx - font.width(label, ts) / 2.0, y, ts, label, DIM);
         stick(frame, [cx, y + line + radius], radius, u, s, t.deadzone, snap);

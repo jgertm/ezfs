@@ -1581,6 +1581,12 @@ fn stepped(was: &str, value: f64) -> String {
     format!("{value:.decimals$}")
 }
 
+/// Whether the Gamepad screen is open: the touch controls stay flying
+/// there, so that the stick can be tried (`touch::mode_of`).
+pub(crate) fn tries_controls(app: &App) -> bool {
+    app.pause.as_ref().is_some_and(|p| p.screen == Screen::Pad)
+}
+
 /// Menus consume only rising edges; a button held while opening cannot
 /// activate the first item, and every pad still advances its tracked snapshot.
 pub(crate) fn pads(app: &mut App) -> bool {
@@ -1750,6 +1756,11 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     let f = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
     if typing(app.pause.as_ref().unwrap()) {
         capacity = r.len();
+    }
+    // Upright, the Gamepad screen's rows take half the column, its
+    // readout the rest (`readout_place`).
+    if app.pause.as_ref().unwrap().screen == Screen::Pad && p.touch && p.portrait {
+        capacity = (capacity / 2).max(3);
     }
     let start = f.saturating_sub(capacity - 1);
     (scale, top, height, capacity, start)
@@ -2025,7 +2036,10 @@ fn beside(app: &App, p: &State) -> (bool, bool) {
 fn row_width(app: &App, p: &State) -> f32 {
     let pn = panel(app);
     let (chart, preview) = beside(app, p);
-    if (chart || preview) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+    // The Gamepad screen's readout beside the rows, a column held in
+    // landscape (`readout_place`).
+    let readout = p.screen == Screen::Pad && pn.touch && !pn.portrait;
+    if (chart || preview || readout) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
 /// A row's label as drawn: from `x`, its first line's top at `y`, in
@@ -2699,9 +2713,16 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(side_x, pn.y, side_w, height, PANEL);
                 crate::readout::draw(frame, &shown, ts, u, rect);
             } else {
-                // With the touch controls: in the column, under the rows.
-                let y = top - 9.0 * s + r.len() as f32 * height + 8.0 * u;
-                crate::readout::draw(frame, &shown, ts, u, [pn.left, y, pn.width, pn.bottom - y]);
+                // With the touch controls: beside the rows in landscape,
+                // under them upright.
+                let rect = if pn.portrait {
+                    let y = top - 9.0 * s + r.len().min(capacity) as f32 * height + 8.0 * u;
+                    [pn.left, y, pn.width, pn.bottom - y]
+                } else {
+                    let x = pn.left + pn.width * 0.54;
+                    [x, top - 9.0 * s, pn.left + pn.width - x, pn.bottom - top]
+                };
+                crate::readout::draw(frame, &shown, ts, u, rect);
             }
         }
         if chart_shown && room {

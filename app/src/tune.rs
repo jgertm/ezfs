@@ -23,6 +23,8 @@ pub(crate) enum Knob {
     Snap,
     Trigger,
     Look,
+    /// The touch stick's travel: the touch controls' alone.
+    Stick,
     /// An axis by its index in `Invert::AXES`.
     Invert(usize),
     ResetAll,
@@ -48,6 +50,7 @@ fn percent(v: f64) -> String {
 pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)> {
     let Some((_, t)) = current(app) else { return Vec::new() };
     let d = Tuning::default();
+    let touch = app.pads.pad.as_ref().is_some_and(|p| p.id == input::touch::ID);
     let feel = t.preset().map_or("Custom", |p| match p {
         Preset::Relaxed => "Relaxed",
         Preset::Standard => "Standard",
@@ -61,7 +64,16 @@ pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)>
         ("Trigger dead zone".into(), Knob::Trigger, percent(t.trigger), "%", t.trigger != d.trigger),
         ("Look speed".into(), Knob::Look, percent(t.look), "%", t.look != d.look),
     ];
+    // The touch controls have no triggers and look by a drag; their stick
+    // has a size.
+    if touch {
+        rows.retain(|r| !matches!(r.1, Knob::Trigger | Knob::Look));
+        rows.push(("Stick size".into(), Knob::Stick, format!("{}", t.stick.round() as i64), "mm", t.stick != d.stick));
+    }
     for (i, name) in Invert::AXES.iter().enumerate() {
+        if touch && name.starts_with("look") {
+            continue;
+        }
         let on = t.invert.get(name) == Some(true);
         rows.push((INVERT[i].to_string(), Knob::Invert(i), if on { "on" } else { "off" }.into(), "", on));
     }
@@ -98,6 +110,7 @@ pub(crate) fn step(app: &mut App, knob: Knob, up: bool) {
         Knob::Snap => t.snap = by(t.snap, tuning::SNAP),
         Knob::Trigger => t.trigger = by(t.trigger, tuning::DEADZONE),
         Knob::Look => t.look = by(t.look, tuning::LOOK),
+        Knob::Stick => t.stick = by(t.stick, tuning::STICK),
         Knob::Invert(i) => {
             let name = Invert::AXES[i];
             let on = t.invert.get(name) == Some(true);
@@ -118,6 +131,7 @@ pub(crate) fn choose(app: &mut App, knob: Knob) {
         Knob::Snap => t.snap = d.snap,
         Knob::Trigger => t.trigger = d.trigger,
         Knob::Look => t.look = d.look,
+        Knob::Stick => t.stick = d.stick,
         Knob::Invert(i) => {
             let name = Invert::AXES[i];
             let on = t.invert.get(name) == Some(true);
