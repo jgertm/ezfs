@@ -293,8 +293,12 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
 pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
     let release = p.release;
     // 1. The objects the bucket lacks.
+    // Each step says how long it took: a publish is minutes, and which
+    // step they are in was not known (2026-12-07).
     println!("listing {}", bucket.describe());
+    let step = Instant::now();
     let present: BTreeSet<String> = bucket.list("")?.into_iter().collect();
+    println!("listed {} objects in {:.0} s", present.len(), step.elapsed().as_secs_f64());
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
     println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
@@ -331,9 +335,10 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
 
     // 2. The Worker: live at once.
     println!("deploying {}", host.describe());
+    let step = Instant::now();
     let previous = host.live()?;
     let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
-    println!("{} is live: version {version}", host.describe());
+    println!("{} is live: version {version}, after {:.0} s", host.describe(), step.elapsed().as_secs_f64());
 
     // 3. What is served is the release, or the version before goes back.
     // A new version takes a moment to be what every edge serves, and
@@ -361,7 +366,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
 
     // 4. Objects no kept build names go.
-    collect(bucket, p.keep)?;
+    let step = Instant::now();
+    let gone = collect(bucket, p.keep)?;
+    println!("looked for objects no kept build names in {:.0} s: {gone} removed", step.elapsed().as_secs_f64());
 
     let deployment = Deployment {
         build: release.build.clone(),
