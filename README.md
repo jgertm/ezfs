@@ -324,6 +324,18 @@ fields. Weight and balance and the weather take effect on Apply (or
 Enter); Close or Escape leaves everything as it was. They have no
 gamepad buttons: a menu needs a pointer or a keyboard anyway.
 
+A row too long for the screen, as a binding's on a phone held upright,
+wraps onto up to three lines in its row, broken at a column's gap where
+it can be, and a longer one (a credit's citation) goes onto rows of its
+own (`pause::row_text`, `pause::split`); nothing is cut off at the
+edge. The menus' letters are Departure Mono's (`render/font`), which
+draws a character it has no glyph for as "?": the build reads every
+string literal of the crates that draw text and fails on one with such
+a character (`//render:glyphs_checked`, which the page is built with),
+and the menu says what it draws in `data-pause`'s `drawn`, which
+`//app:menu_fit_test` holds whole and on the screen at phone and tablet
+sizes.
+
 - **Weight and balance** (B). A field for each loading station of the
   aircraft flying, from its flight model file (`loading`, built from
   `airframe.toml`): for the 172S the front seats, the rear seats, the two
