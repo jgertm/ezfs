@@ -66,6 +66,9 @@ pub struct Line {
     pub ends: [DVec2; 2],
     /// Distance along the axis and floor `z`, in order.
     pub floor: Vec<[f64; 2]>,
+    /// Stretches of the axis left open, in order: under a bridge whose
+    /// deck crosses the line lower than the tunnel's roof would stand.
+    pub gaps: Vec<[f64; 2]>,
 }
 
 impl Line {
@@ -81,6 +84,27 @@ impl Line {
     pub fn across(&self) -> DVec2 {
         let a = self.axis();
         DVec2::new(a.y, -a.x)
+    }
+
+    /// The stretches of the axis the tunnel covers, in order.
+    pub fn runs(&self) -> Vec<[f64; 2]> {
+        let mut runs = vec![];
+        let mut from = 0.0;
+        for g in &self.gaps {
+            if g[0] > from {
+                runs.push([from, g[0]]);
+            }
+            from = from.max(g[1]);
+        }
+        if from < self.length() {
+            runs.push([from, self.length()]);
+        }
+        runs
+    }
+
+    /// The stations of `among` strictly inside a run, with the run's ends.
+    pub fn stations_in(&self, among: &[f64], r0: f64, r1: f64) -> Vec<f64> {
+        std::iter::once(r0).chain(among.iter().copied().filter(|&x| x > r0 && x < r1)).chain(std::iter::once(r1)).collect()
     }
 
     /// The floor `z` at a distance along the axis.
@@ -157,7 +181,14 @@ pub fn tube(name: &str, line: &Line, section: &Section) -> Tube {
     Tube {
         name: name.into(),
         frame: Frame { origin: p.origin, east: p.east, north: p.north, up: p.up },
-        pieces: line.floor.windows(2).map(|w| Piece { from: line.point(w[0][0]).to_array(), to: line.point(w[1][0]).to_array() }).collect(),
+        pieces: line
+            .runs()
+            .into_iter()
+            .flat_map(|[r0, r1]| {
+                let stations = line.stations_in(&line.floor.iter().map(|f| f[0]).collect::<Vec<_>>(), r0, r1);
+                stations.windows(2).map(|w| Piece { from: line.point(w[0]).to_array(), to: line.point(w[1]).to_array() }).collect::<Vec<_>>()
+            })
+            .collect(),
         clear: section.clear,
         outer: [section.outer_half(), section.top(), section.slab],
     }
@@ -259,129 +290,138 @@ pub fn model(line: &Line, section: &Section, tolerance: f64, detail: Detail) -> 
         line,
         model: &mut model,
     };
-    let stations: Vec<f64> = line.thinned(tolerance).iter().map(|p| p[0]).collect();
-    let length = line.length();
-    let s = *section;
-    let [ch, cv] = s.clear;
-    let (wi, ci) = (ch + s.recess[0], cv + s.recess[1]);
-    let (oh, top) = (s.outer_half(), s.top());
-    let p = |x: f64, z: f64| DVec2::new(x, z);
+    let thinned: Vec<f64> = line.thinned(tolerance).iter().map(|p| p[0]).collect();
+    for [r0, r1] in line.runs() {
+        let stations = line.stations_in(&thinned, r0, r1);
+        let length = r1 - r0;
+        let s = *section;
+        let [ch, cv] = s.clear;
+        let (wi, ci) = (ch + s.recess[0], cv + s.recess[1]);
+        let (oh, top) = (s.outer_half(), s.top());
+        let p = |x: f64, z: f64| DVec2::new(x, z);
 
-    // The outer shell: siding, fascia and a low-pitched roof, from below
-    // the ground (`EMBED`) to the ridge.
-    let shell_half = [oh, top + CROWN + EMBED];
-    let eave = top - s.fascia;
-    let siding = material::PALE_ROOF_SHEETS;
-    let heavy = material::ARENA_CLADDING;
-    let shell = faces(shell_half, -EMBED, &[
-        (p(-oh, -EMBED), p(-oh, eave), siding),
-        (p(-oh, eave), p(-oh, top), heavy),
-        (p(-oh, top), p(0.0, top + CROWN), heavy),
-        (p(0.0, top + CROWN), p(oh, top), heavy),
-        (p(oh, top), p(oh, eave), heavy),
-        (p(oh, eave), p(oh, -EMBED), siding),
-    ]);
-    let rings = stations.iter().map(|&x| b.ring(x, -EMBED, shell_half)).collect();
-    b.sweep(shell, rings);
+        // The outer shell: siding, fascia and a low-pitched roof, from below
+        // the ground (`EMBED`) to the ridge.
+        let shell_half = [oh, top + CROWN + EMBED];
+        let eave = top - s.fascia;
+        let siding = material::PALE_ROOF_SHEETS;
+        let heavy = material::ARENA_CLADDING;
+        let shell = faces(shell_half, -EMBED, &[
+            (p(-oh, -EMBED), p(-oh, eave), siding),
+            (p(-oh, eave), p(-oh, top), heavy),
+            (p(-oh, top), p(0.0, top + CROWN), heavy),
+            (p(0.0, top + CROWN), p(oh, top), heavy),
+            (p(oh, top), p(oh, eave), heavy),
+            (p(oh, eave), p(oh, -EMBED), siding),
+        ]);
+        let rings = stations.iter().map(|&x| b.ring(x, -EMBED, shell_half)).collect();
+        b.sweep(shell, rings);
 
-    // The inside: walls and ceiling behind the ribs, and the floor.
-    let inner_half = [wi, ci];
-    let inner = |material| faces(inner_half, 0.0, &[
-        (p(-wi, ci), p(-wi, 0.0), material),
-        (p(wi, ci), p(-wi, ci), material),
-        (p(wi, 0.0), p(wi, ci), material),
-    ]);
-    let rib_half = [ch, cv];
-    let ribs: Vec<f64> = if detail == Detail::Full {
-        let n = ((length - s.rib[1]) / s.rib[0]).floor() as usize;
-        let start = (length - n as f64 * s.rib[0]) / 2.0;
-        (0..=n).map(|k| start + k as f64 * s.rib[0]).collect()
-    } else {
-        vec![]
-    };
-    // Rings at the floor's stations, and four at each rib: the step in
-    // to its face, its face, and the step back out.
-    let mut marks: Vec<(f64, [f64; 2])> = stations.iter().map(|&x| (x, inner_half)).collect();
-    for &r in &ribs {
-        let (a, z) = (r - s.rib[1] / 2.0, r + s.rib[1] / 2.0);
-        marks.retain(|m| m.0 <= a || m.0 >= z);
-        marks.extend([(a, inner_half), (a, rib_half), (z, rib_half), (z, inner_half)]);
-    }
-    marks.sort_by(|x, y| x.0.total_cmp(&y.0));
-    let rings = marks.iter().map(|&(x, half)| b.ring(x, 0.0, half)).collect();
-    b.sweep(inner(material::TUNNEL_CONCRETE), rings);
-    let floor_half = [wi, 1.0];
-    let floor = faces(floor_half, 0.0, &[(p(-wi, 0.0), p(wi, 0.0), material::TUNNEL_CONCRETE)]);
-    let rings = stations.iter().map(|&x| b.ring(x, 0.0, floor_half)).collect();
-    b.sweep(floor, rings);
+        // The inside: walls and ceiling behind the ribs, and the floor.
+        let inner_half = [wi, ci];
+        let inner = |material| faces(inner_half, 0.0, &[
+            (p(-wi, ci), p(-wi, 0.0), material),
+            (p(wi, ci), p(-wi, ci), material),
+            (p(wi, 0.0), p(wi, ci), material),
+        ]);
+        let rib_half = [ch, cv];
+        let ribs: Vec<f64> = if detail == Detail::Full {
+            let n = ((length - s.rib[1]) / s.rib[0]).floor() as usize;
+            let start = (length - n as f64 * s.rib[0]) / 2.0;
+            (0..=n).map(|k| r0 + start + k as f64 * s.rib[0]).collect()
+        } else {
+            vec![]
+        };
+        // Rings at the floor's stations, and four at each rib: the step in
+        // to its face, its face, and the step back out.
+        let mut marks: Vec<(f64, [f64; 2])> = stations.iter().map(|&x| (x, inner_half)).collect();
+        for &r in &ribs {
+            let (a, z) = (r - s.rib[1] / 2.0, r + s.rib[1] / 2.0);
+            marks.retain(|m| m.0 <= a || m.0 >= z);
+            marks.extend([(a, inner_half), (a, rib_half), (z, rib_half), (z, inner_half)]);
+        }
+        marks.sort_by(|x, y| x.0.total_cmp(&y.0));
+        let rings = marks.iter().map(|&(x, half)| b.ring(x, 0.0, half)).collect();
+        b.sweep(inner(material::TUNNEL_CONCRETE), rings);
+        let floor_half = [wi, 1.0];
+        let floor = faces(floor_half, 0.0, &[(p(-wi, 0.0), p(wi, 0.0), material::TUNNEL_CONCRETE)]);
+        let rings = stations.iter().map(|&x| b.ring(x, 0.0, floor_half)).collect();
+        b.sweep(floor, rings);
 
-    // Each end: the face of the walls and roof round the opening.
-    let u_path = |m| faces([1.0, 1.0], 0.0, &[(p(-1.0, 0.0), p(-1.0, 1.0), m), (p(-1.0, 1.0), p(1.0, 1.0), m), (p(1.0, 1.0), p(1.0, 0.0), m)]);
-    b.cap(0.0, u_path(heavy), (0.0, inner_half), (-EMBED, [oh, top + EMBED]), -1.0);
-    b.cap(length, u_path(heavy), (0.0, inner_half), (-EMBED, [oh, top + EMBED]), 1.0);
-    if detail != Detail::Shell {
-        // A lit frame round each opening to line up on.
-        let framed = [wi + FRAME, ci + FRAME];
-        b.cap(-STANDOFF, u_path(material::TUNNEL_LAMP), (0.0, inner_half), (0.0, framed), -1.0);
-        b.cap(length + STANDOFF, u_path(material::TUNNEL_LAMP), (0.0, inner_half), (0.0, framed), 1.0);
+        // Each end: the face of the walls and roof round the opening.
+        let u_path = |m| faces([1.0, 1.0], 0.0, &[(p(-1.0, 0.0), p(-1.0, 1.0), m), (p(-1.0, 1.0), p(1.0, 1.0), m), (p(1.0, 1.0), p(1.0, 0.0), m)]);
+        b.cap(r0, u_path(heavy), (0.0, inner_half), (-EMBED, [oh, top + EMBED]), -1.0);
+        b.cap(r1, u_path(heavy), (0.0, inner_half), (-EMBED, [oh, top + EMBED]), 1.0);
+        if detail != Detail::Shell {
+            // A lit frame round each opening to line up on.
+            let framed = [wi + FRAME, ci + FRAME];
+            b.cap(r0 - STANDOFF, u_path(material::TUNNEL_LAMP), (0.0, inner_half), (0.0, framed), -1.0);
+            b.cap(r1 + STANDOFF, u_path(material::TUNNEL_LAMP), (0.0, inner_half), (0.0, framed), 1.0);
 
-        // Bays against both outer walls, at the hall's own pitch.
-        let first = s.bay[0] / 2.0;
-        let mut k = 0;
-        while first + k as f64 * s.bay[0] < length {
-            let middle = first + k as f64 * s.bay[0];
-            for (side, long) in [(-1.0, s.bay[1]), (1.0, s.bay[2])] {
-                let (a, z) = ((middle - long / 2.0).max(0.0), (middle + long / 2.0).min(length));
-                let wide = oh + s.bay_depth;
-                let half = [wide, eave + EMBED];
-                let x0 = oh / wide;
-                let faces_of = |m| {
-                    if side < 0.0 {
-                        faces([1.0, 1.0], 0.0, &[(p(-1.0, 0.0), p(-1.0, 1.0), m), (p(-1.0, 1.0), p(-x0, 1.0), m)])
-                    } else {
-                        faces([1.0, 1.0], 0.0, &[(p(x0, 1.0), p(1.0, 1.0), m), (p(1.0, 1.0), p(1.0, 0.0), m)])
+            // Bays against both outer walls, at the hall's own pitch.
+            let first = s.bay[0] / 2.0;
+            let mut k = 0;
+            while first + k as f64 * s.bay[0] < r1 + s.bay[1] {
+                let middle = first + k as f64 * s.bay[0];
+                k += 1;
+                for (side, long) in [(-1.0, s.bay[1]), (1.0, s.bay[2])] {
+                    let (a, z) = ((middle - long / 2.0).max(r0), (middle + long / 2.0).min(r1));
+                    if z - a < 1.0 {
+                        continue;
                     }
-                };
-                b.sweep(faces_of(siding), vec![b.ring(a, -EMBED, half), b.ring(z, -EMBED, half)]);
-                let end = |m| {
-                    let (u0, u1) = if side < 0.0 { (-1.0, -x0) } else { (x0, 1.0) };
-                    faces([1.0, 1.0], 0.0, &[(p(u0, 1.0), p(u1, 1.0), m)])
-                };
-                b.cap(a, end(siding), (-EMBED, [wide, 0.0]), (-EMBED, half), -1.0);
-                b.cap(z, end(siding), (-EMBED, [wide, 0.0]), (-EMBED, half), 1.0);
+                    let wide = oh + s.bay_depth;
+                    let half = [wide, eave + EMBED];
+                    let x0 = oh / wide;
+                    let faces_of = |m| {
+                        if side < 0.0 {
+                            faces([1.0, 1.0], 0.0, &[(p(-1.0, 0.0), p(-1.0, 1.0), m), (p(-1.0, 1.0), p(-x0, 1.0), m)])
+                        } else {
+                            faces([1.0, 1.0], 0.0, &[(p(x0, 1.0), p(1.0, 1.0), m), (p(1.0, 1.0), p(1.0, 0.0), m)])
+                        }
+                    };
+                    b.sweep(faces_of(siding), vec![b.ring(a, -EMBED, half), b.ring(z, -EMBED, half)]);
+                    let end = |m| {
+                        let (u0, u1) = if side < 0.0 { (-1.0, -x0) } else { (x0, 1.0) };
+                        faces([1.0, 1.0], 0.0, &[(p(u0, 1.0), p(u1, 1.0), m)])
+                    };
+                    b.cap(a, end(siding), (-EMBED, [wide, 0.0]), (-EMBED, half), -1.0);
+                    b.cap(z, end(siding), (-EMBED, [wide, 0.0]), (-EMBED, half), 1.0);
+                }
             }
-            k += 1;
         }
-    }
-    if detail == Detail::Full {
-        // Painted bays inside, against the recessed walls between ribs,
-        // opposite each outside bay.
-        let panel = wi - STANDOFF;
-        let first = s.bay[0] / 2.0;
-        let mut k = 0;
-        while first + k as f64 * s.bay[0] < length {
-            let middle = first + k as f64 * s.bay[0];
-            let (a, z) = ((middle - s.bay[1] / 2.0).max(0.0), (middle + s.bay[1] / 2.0).min(length));
-            let half = [panel, cv];
-            let t = faces(half, 0.0, &[(p(-panel, cv), p(-panel, 0.0), material::TUNNEL_BAY), (p(panel, 0.0), p(panel, cv), material::TUNNEL_BAY)]);
-            b.sweep(t, vec![b.ring(a, 0.0, half), b.ring(z, 0.0, half)]);
-            k += 1;
-        }
-        // Lamps on both walls in every second gap between ribs, and a
-        // guide light on the floor's middle in the others.
-        for (n, w) in ribs.windows(2).enumerate() {
-            let middle = (w[0] + w[1]) / 2.0;
-            if n % 2 == 0 {
-                let (a, z) = (middle - LAMP[0] / 2.0, middle + LAMP[0] / 2.0);
-                let (lo, hi) = (cv - LAMP[1] - LAMP[2] / 2.0, cv - LAMP[1] + LAMP[2] / 2.0);
+        if detail == Detail::Full {
+            // Painted bays inside, against the recessed walls between ribs,
+            // opposite each outside bay.
+            let panel = wi - STANDOFF;
+            let first = s.bay[0] / 2.0;
+            let mut k = 0;
+            while first + k as f64 * s.bay[0] < r1 + s.bay[1] {
+                let middle = first + k as f64 * s.bay[0];
+                k += 1;
+                let (a, z) = ((middle - s.bay[1] / 2.0).max(r0), (middle + s.bay[1] / 2.0).min(r1));
+                if z - a < 1.0 {
+                    continue;
+                }
                 let half = [panel, cv];
-                let t = faces(half, 0.0, &[(p(-panel, hi), p(-panel, lo), material::TUNNEL_LAMP), (p(panel, lo), p(panel, hi), material::TUNNEL_LAMP)]);
+                let t = faces(half, 0.0, &[(p(-panel, cv), p(-panel, 0.0), material::TUNNEL_BAY), (p(panel, 0.0), p(panel, cv), material::TUNNEL_BAY)]);
                 b.sweep(t, vec![b.ring(a, 0.0, half), b.ring(z, 0.0, half)]);
-            } else {
-                let (a, z) = (middle - GUIDE[0] / 2.0, middle + GUIDE[0] / 2.0);
-                let half = [GUIDE[1], 1.0];
-                let t = faces(half, 0.0, &[(p(-GUIDE[1], 0.0), p(GUIDE[1], 0.0), material::TUNNEL_LAMP)]);
-                b.sweep(t, vec![b.ring(a, STANDOFF, half), b.ring(z, STANDOFF, half)]);
+            }
+            // Lamps on both walls in every second gap between ribs, and a
+            // guide light on the floor's middle in the others.
+            for (n, w) in ribs.windows(2).enumerate() {
+                let middle = (w[0] + w[1]) / 2.0;
+                if n % 2 == 0 {
+                    let (a, z) = (middle - LAMP[0] / 2.0, middle + LAMP[0] / 2.0);
+                    let (lo, hi) = (cv - LAMP[1] - LAMP[2] / 2.0, cv - LAMP[1] + LAMP[2] / 2.0);
+                    let half = [panel, cv];
+                    let t = faces(half, 0.0, &[(p(-panel, hi), p(-panel, lo), material::TUNNEL_LAMP), (p(panel, lo), p(panel, hi), material::TUNNEL_LAMP)]);
+                    b.sweep(t, vec![b.ring(a, 0.0, half), b.ring(z, 0.0, half)]);
+                } else {
+                    let (a, z) = (middle - GUIDE[0] / 2.0, middle + GUIDE[0] / 2.0);
+                    let half = [GUIDE[1], 1.0];
+                    let t = faces(half, 0.0, &[(p(-GUIDE[1], 0.0), p(GUIDE[1], 0.0), material::TUNNEL_LAMP)]);
+                    b.sweep(t, vec![b.ring(a, STANDOFF, half), b.ring(z, STANDOFF, half)]);
+                }
             }
         }
     }
@@ -397,6 +437,7 @@ mod tests {
             plan: Plan { origin: [0.; 3], east: [1., 0., 0.], north: [0., 1., 0.], up: [0., 0., 1.] },
             ends: [DVec2::ZERO, DVec2::new(300.0, 0.0)],
             floor: vec![[0.0, 0.0], [150.0, -0.75], [300.0, -1.5]],
+            gaps: vec![[200.0, 230.0]],
         }
     }
 
@@ -443,5 +484,8 @@ mod tests {
         assert!(at(100.0, 0.0, -0.5 + 7.3));
         assert!(!at(100.0, 0.0, -0.5 + 7.7));
         assert!(!at(100.0, 7.6, -0.5 + 3.6));
+        // Under the bridge the tunnel is open.
+        assert!(!at(215.0, 7.0, -1.075 + 3.6));
+        assert!(at(235.0, 7.0, -1.175 + 3.6));
     }
 }

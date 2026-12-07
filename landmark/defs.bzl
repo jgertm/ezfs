@@ -1021,6 +1021,8 @@ def _tunnel_impl(ctx):
     args.add("--fascia-share", ctx.attr.fascia_share)
     args.add("--rib-pitch", ctx.attr.rib_pitch)
     args.add("--bays", ctx.attr.bays)
+    args.add("--bridges", ctx.file.bridges)
+    args.add("--bridge-summaries", ctx.file.bridge_summaries)
     args.add("--name", ctx.attr.title)
     args.add("--entry", entry)
     args.add("--solid", solid)
@@ -1030,7 +1032,7 @@ def _tunnel_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.survey] + ctx.files.terrain,
+        inputs = [ctx.file.survey, ctx.file.bridges, ctx.file.bridge_summaries] + ctx.files.terrain,
         outputs = [entry, solid] + meshes,
         mnemonic = "Tunnel",
         progress_message = "Modelling the tunnel %{label}",
@@ -1049,6 +1051,8 @@ tunnel = rule(
     attrs = {
         "survey": attr.label(allow_single_file = True, mandatory = True),
         "terrain": attr.label(mandatory = True),
+        "bridges": attr.label(default = "//assets/bridges:bay_area", allow_single_file = True),
+        "bridge_summaries": attr.label(default = "//assets/bridges:summaries", allow_single_file = True),
         "title": attr.string(mandatory = True),
         "eastward_grade": attr.string(mandatory = True),
         "clear": attr.string(mandatory = True),

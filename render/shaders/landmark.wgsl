@@ -40,10 +40,6 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 @group(1) @binding(2) var billboard_sampler: sampler;
 #endif
 
-#if BATCH
-// Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
-// walls and roofs of the albedo their part carries, by kind and look
-// (`building::rules::albedo`), with windows in bands on the walls.
 // A tunnel's lighting (landmark/tunnel/README.md). By day, the share of
 // the horizontal daylight outside that lights the inside: the k-ratio of
 // a threshold zone, 0.05 to 0.1 in CIE 88:2004, its highest taken for
@@ -53,6 +49,11 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 const TUNNEL_K = 0.1;
 const TUNNEL_NIGHT = 105.0;
 const TUNNEL_LAMP_LUMINANCE = 20000.0;
+
+#if BATCH
+// Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
+// walls and roofs of the albedo their part carries, by kind and look
+// (`building::rules::albedo`), with windows in bands on the walls.
 const BUILDING_WALL = 200u;
 // Windows' spacing along a wall, m: a choice.
 const BUILDING_BAY = 3.0;

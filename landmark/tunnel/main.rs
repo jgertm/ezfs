@@ -20,7 +20,7 @@ struct Cli {
     #[arg(long, allow_hyphen_values = true)]
     eastward_grade: f64,
     /// Half the clear width and the clear height, m.
-    #[arg(long, value_delimiter = ',', num_args = 2)]
+    #[arg(long, value_delimiter = ',', required = true)]
     clear: Vec<f64>,
     /// The share of the outer wall's height that is the heavy fascia.
     #[arg(long)]
@@ -29,8 +29,15 @@ struct Cli {
     #[arg(long)]
     rib_pitch: f64,
     /// The distance between bays, the lengths of the left and right bays, and their depth, m.
-    #[arg(long, value_delimiter = ',', num_args = 4)]
+    #[arg(long, value_delimiter = ',', required = true)]
     bays: Vec<f64>,
+    /// The map's bridges with their axes (`spans`) and their decks'
+    /// edges (the bridges' summaries): the tunnel opens under each deck
+    /// that crosses it.
+    #[arg(long)]
+    bridges: PathBuf,
+    #[arg(long)]
+    bridge_summaries: PathBuf,
     #[arg(long)]
     name: String,
     #[arg(long)]
@@ -60,6 +67,77 @@ struct Part {
     ends: [[f64; 2]; 2],
 }
 
+#[derive(serde::Deserialize)]
+struct Spans {
+    spans: Vec<Span>,
+}
+
+#[derive(serde::Deserialize)]
+struct Span {
+    id: i64,
+    /// Latitude and longitude, degrees.
+    axis: Vec<[f64; 2]>,
+}
+
+#[derive(serde::Deserialize)]
+struct Summary {
+    id: i64,
+    /// The deck's edges either side of its axis, m.
+    edges: [f64; 2],
+}
+
+/// How far beyond a deck's edge the tunnel stays open, m.
+const DECK_MARGIN: f64 = 2.0;
+/// The shortest stretch of tunnel between two open stretches, m: less,
+/// and the two are one.
+const SHORTEST_RUN: f64 = 30.0;
+
+/// The stretches of the axis under the decks of the map's bridges,
+/// widened by `DECK_MARGIN` and by the skew across the tunnel's outer
+/// width, merged and in order.
+fn gaps(spans: &PathBuf, summaries: &PathBuf, plan: &landmark_format::plan::Plan, ends: [DVec2; 2], outer: f64) -> Result<Vec<[f64; 2]>, String> {
+    let read = |p: &PathBuf| fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    let spans: Spans = serde_json::from_slice(&read(spans)?).map_err(|e| format!("{}: {e}", spans.display()))?;
+    let summaries: Vec<Summary> = serde_json::from_slice(&read(summaries)?).map_err(|e| format!("{}: {e}", summaries.display()))?;
+    let widths: std::collections::HashMap<i64, f64> = summaries.iter().map(|s| (s.id, s.edges[0].abs().max(s.edges[1].abs()))).collect();
+    let axis = (ends[1] - ends[0]).normalize();
+    let length = ends[0].distance(ends[1]);
+    let flat = |p: &[f64; 2]| plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(p[0], p[1], 0.0))).truncate();
+    let mut gaps: Vec<[f64; 2]> = vec![];
+    for span in &spans.spans {
+        let Some(&half) = widths.get(&span.id) else { continue };
+        let points: Vec<DVec2> = span.axis.iter().map(flat).collect();
+        if points.iter().all(|p| p.distance(ends[0]) > length + 1000.0) {
+            continue;
+        }
+        for w in points.windows(2) {
+            let side = |p: DVec2| axis.perp_dot(p - ends[0]);
+            let (a, b) = (side(w[0]), side(w[1]));
+            if a * b > 0.0 || a == b {
+                continue;
+            }
+            let at = w[0] + (w[1] - w[0]) * (a / (a - b));
+            let s = (at - ends[0]).dot(axis);
+            let d = (w[1] - w[0]).normalize();
+            let (sin, cos) = (axis.perp_dot(d).abs(), axis.dot(d).abs());
+            let reach = (half + DECK_MARGIN) / sin + outer * cos / sin;
+            let (from, to) = ((s - reach).max(0.0), (s + reach).min(length));
+            if from < to {
+                gaps.push([from, to]);
+            }
+        }
+    }
+    gaps.sort_by(|x, y| x[0].total_cmp(&y[0]));
+    let mut merged: Vec<[f64; 2]> = vec![];
+    for g in gaps {
+        match merged.last_mut() {
+            Some(last) if g[0] < last[1] + SHORTEST_RUN => last[1] = last[1].max(g[1]),
+            _ => merged.push(g),
+        }
+    }
+    Ok(merged)
+}
+
 /// The floor's stations along the axis, m.
 const SPACING: f64 = 15.0;
 /// How far the floor stands above the highest drawn ground under it, m.
@@ -69,6 +147,9 @@ const SAMPLE: f64 = 1.5;
 
 fn main() -> Result<(), String> {
     let cli = Cli::parse();
+    if cli.clear.len() != 2 || cli.bays.len() != 4 {
+        return Err("--clear takes two numbers and --bays four".into());
+    }
     if cli.tolerances.len() != 3 || cli.out.len() != 3 || cli.path.len() != 3 {
         return Err("a tunnel has three levels: full, plain and shell".into());
     }
@@ -112,7 +193,11 @@ fn main() -> Result<(), String> {
     };
     let (floor, lifted) = tunnel::floor_profile(&part.stations, ends, cli.eastward_grade, SPACING, CLEARANCE, ground_max);
     eprintln!("floor raised by up to {lifted:.2} m above the hall's graded base");
-    let line = Line { plan, ends, floor };
+    let gaps = gaps(&cli.bridges, &cli.bridge_summaries, &plan, ends, outer)?;
+    for g in &gaps {
+        eprintln!("open under a bridge from {:.1} m to {:.1} m", g[0], g[1]);
+    }
+    let line = Line { plan, ends, floor, gaps };
     laps::lap("measure the ground under the tunnel");
 
     let details = [Detail::Full, Detail::Plain, Detail::Shell];
