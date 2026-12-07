@@ -80,7 +80,8 @@ A build can release its place while it waits for the remote worker. It requests 
 ## Server and gallery
 
 - Use `//server` for development and the public site. It serves the site and accepts telemetry on port 8765 by default.
-- Use `tools/ibazel run //server` to rebuild after each save. Reload the tab. Gallery and browser tests use `//server:packed`, which omits benchmark scenes.
+- Use `tools/ibazel run //server` to rebuild after each save. Reload the tab. Browser tests use `//server:packed`, which omits benchmark scenes.
+- Gallery actions use `//server:stage`, the [scene page](app/src/stage/README.md) without menus or touch controls.
 - Add each new shader to `render::SHADERS` and the list in `app/src/assets.rs`.
 - Use the [gallery procedures](gallery/README.md) to build, test, compare, and film scenes. Inspect the pictures after each rendering change.
 - Use `bazelisk test //gallery/...` to compare with references. Use `bazelisk run //gallery:accept` to accept changed references.
