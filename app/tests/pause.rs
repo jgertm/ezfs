@@ -101,10 +101,14 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     choose(&mut c, "Resume")?;
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
     let after = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
-    assert_eq!(
-        c.evaluate("location.search")?,
-        address,
-        "Resume changed unrelated start parameters"
+    // The address says what was applied (app/src/settings.rs), the
+    // switches that are not settings kept as they were.
+    let now = c.evaluate("location.search")?;
+    let now = now.as_str().unwrap_or("");
+    assert!(
+        now.starts_with("?scale=off&still&pixels=320x200&date=")
+            && now.contains("&wind=0,0&temperature=18&pressure=1013&visibility=80&aerosol=continental-clean&load=171,"),
+        "{address} became {now}"
     );
     assert_ne!(after, before);
     page::press(&mut c, "Escape")?;
