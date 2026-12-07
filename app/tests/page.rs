@@ -205,6 +205,25 @@ pub fn pause(chrome: &mut Chrome) -> io::Result<Value> {
     chrome.evaluate("JSON.parse(document.body.dataset.pause ?? 'null')")
 }
 
+/// Moves the open menu's focus to the first row whose label starts with
+/// `label`, by the arrow keys, without choosing it.
+pub fn focus_row(chrome: &mut Chrome, label: &str) -> io::Result<()> {
+    let state = pause(chrome)?;
+    let rows = state["rows"].as_array().ok_or_else(|| io::Error::other("no pause menu"))?;
+    let target = rows
+        .iter()
+        .position(|r| r.as_str().unwrap_or("").starts_with(label))
+        .ok_or_else(|| io::Error::other(format!("no row {label} in {state}")))?;
+    for _ in 0..=rows.len() {
+        let focus = pause(chrome)?["focus"].as_u64().unwrap_or(0) as usize;
+        if focus == target {
+            return Ok(());
+        }
+        press(chrome, if target > focus { "ArrowDown" } else { "ArrowUp" })?;
+    }
+    Err(io::Error::other(format!("could not focus {label}")))
+}
+
 pub fn pause_action(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<()> {
     let state = pause(chrome)?;
     let actions = state["actions"]

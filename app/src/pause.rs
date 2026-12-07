@@ -393,6 +393,10 @@ pub(crate) fn back(app: &mut App) {
         if p.edit.take().is_some() {
             return;
         }
+        // A note belongs to the screen it was said on, and the gamepad's
+        // to the Controls screen it was asked from.
+        p.note.clear();
+        app.setup_note = "";
         match p.screen {
             Screen::Root => resume(app),
             Screen::NearbyAirports => open(app, Screen::Airport),
@@ -754,7 +758,10 @@ fn activate(app: &mut App, action: Action) {
         return;
     }
     match action {
-        Action::Screen(s) => open(app, s),
+        Action::Screen(s) => {
+            app.pause.as_mut().unwrap().note.clear();
+            open(app, s)
+        }
         Action::Setup => crate::set_up_pad(app),
         Action::HelpPage(n) => app.pause.as_mut().unwrap().help_page = n,
         Action::Url(url) => {
@@ -1073,6 +1080,7 @@ fn resume(app: &mut App) {
             crate::remember(app, dropped);
             app.flight.reset_menu_input();
             app.pause = None;
+            app.setup_note = "";
             app.keys.clear();
             platform::set_body(&app.window, "data-menu", None);
             crate::repicture(app);
@@ -1209,13 +1217,19 @@ fn adjust(app: &mut App, delta: f64) {
     let p = app.pause.as_mut().unwrap();
     let i = focus(p).min(r.len() - 1);
     if let Action::Field(id) = &r[i].action {
-        if let Ok(value) = field(&p.draft, id).parse::<f64>() {
-            p.draft
-                .fields
-                .insert(id.clone(), format!("{}", value + delta));
+        let text = field(&p.draft, id);
+        if let Ok(value) = text.parse::<f64>() {
+            p.draft.fields.insert(id.clone(), stepped(&text, value + delta));
         }
     }
 }
+/// A value stepped by left or right, written with as many decimals as
+/// it was: 5.0 stepped is 6.0, not 6.
+fn stepped(was: &str, value: f64) -> String {
+    let decimals = was.split_once('.').map_or(0, |(_, d)| d.len());
+    format!("{value:.decimals$}")
+}
+
 /// Menus consume only rising edges; a button held while opening cannot
 /// activate the first item, and every pad still advances its tracked snapshot.
 pub(crate) fn pads(app: &mut App) -> bool {
@@ -1277,6 +1291,27 @@ pub(crate) fn pads(app: &mut App) -> bool {
     publish(app);
     active || app.pause.is_some()
 }
+/// Where a long list's count goes with the touch controls, renderer
+/// pixels: at the right of the title's line if it fits beside the title,
+/// else of the line above it, else at the right of the foot, the note
+/// then wrapped short of it: they ran into each other.
+fn touch_count(pn: &Panel, p: &State, count: &str) -> (f32, f32) {
+    let s = pn.s;
+    let font = render::ui::Font::DepartureMono;
+    let right = pn.left + pn.width - pn.margin;
+    let x = right - font.width(count, 10.0 * s);
+    let left = pn.left + pn.margin;
+    let title = if p.edit.is_some() { "EDIT VALUE".to_string() } else { p.screen.title().to_ascii_uppercase() };
+    if left + font.width(&title, 17.0 * s) + 12.0 * s <= x {
+        (x, pn.y + 37.0 * s)
+    } else if left + font.width(&format!("FLIGHT / {}", p.screen.title()), 10.0 * s) + 12.0 * s <= x {
+        (x, pn.y + 14.0 * s)
+    } else {
+        // At the foot; the note keeps clear of it.
+        (x, pn.bottom - 26.0 * s)
+    }
+}
+
 /// Where a menu is drawn, renderer pixels: the whole picture, or, with
 /// the touch controls shown, the column between them
 /// (`touch::panel`), at a size read on a phone.
@@ -1788,19 +1823,26 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if chart_shown {
             chart(frame, &p.draft);
         }
+        // The width the count takes from the note's line, if it is there.
+        let mut beside_note = 0.0;
         if r.len() > capacity {
-            // With the touch controls, at the foot, right of the note.
-            frame.text(
-                pn.left + pn.width - if pn.touch { pn.margin + 48.0 * s } else { 145.0 * s },
-                if pn.touch { pn.bottom - 26.0 * s } else { 67.0 * s },
-                10.0 * s,
-                &format!("{} / {}", f + 1, r.len()),
-                DIM,
-            );
+            let count = format!("{} / {}", f + 1, r.len());
+            let (x, y) = if pn.touch { touch_count(&pn, p, &count) } else { (pn.left + pn.width - 145.0 * s, 67.0 * s) };
+            if pn.touch && y >= pn.bottom - 26.0 * s {
+                beside_note = pn.left + pn.width - x + 12.0 * s;
+            }
+            frame.text(x, y, 10.0 * s, &count, DIM);
         }
         if pn.touch {
             // The keys and buttons are not what a thumb works it by.
-            frame.text(lx(0.0), pn.bottom - 26.0 * s, 10.0 * s, &p.note, GOLD);
+            // Wrapped to the column, two lines at most, clear of the
+            // count: a long note ran on under the right side's controls.
+            let size = 10.0 * s;
+            let chars = ((pn.width - pn.margin - beside_note) / (7.0 * size / 8.0)).floor().max(1.0) as usize;
+            let note = wrap(&p.note, chars, 2);
+            for (i, line) in note.iter().enumerate() {
+                frame.text(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
+            }
         } else {
         frame.text(56.0 * s, h - 86.0 * s, 10.0 * s, &p.note, GOLD);
         frame.text(

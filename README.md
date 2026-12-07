@@ -455,6 +455,15 @@ and the menu says what it draws in `data-pause`'s `drawn`, which
 `//app:menu_fit_test` holds whole and on the screen at phone and tablet
 sizes.
 
+A note the menu gives (a code that is no airport's, a preset staged)
+belongs to the screen it was said on: going to another screen, or back,
+clears it, and the want of a gamepad to set up goes with the screen and
+the menu (`//app:pause_test`, `notes_belong_to_their_screen`). With the
+touch controls a note wraps to the column, two lines at most, and a
+long list's count goes beside the title, or above it, or at the foot
+with the note kept clear of it. A value stepped by left or right keeps
+as many decimals as it had.
+
 - **Weight and balance** (B). A field for each loading station of the
   aircraft flying, from its flight model file (`loading`, built from
   `airframe.toml`): for the 172S the front seats, the rear seats, the two

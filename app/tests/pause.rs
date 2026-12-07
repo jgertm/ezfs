@@ -225,3 +225,44 @@ fn about_opens_the_about_page() -> io::Result<()> {
     assert_eq!(c.evaluate("document.querySelector('#sources a')?.textContent")?, "Departure Mono / Helena Zhang / SIL OFL 1.1");
     Ok(())
 }
+
+/// A note belongs to the screen it was said on: an unknown airport code
+/// is not still reported on Weather, nor the want of a gamepad on the
+/// flight once the menu is closed.
+#[test]
+fn notes_belong_to_their_screen() -> io::Result<()> {
+    let (_server, mut c) = open()?;
+    c.evaluate("navigator.getGamepads = () => [null, null, null, null]; true")?;
+    page::press(&mut c, "Escape")?;
+    c.wait_for("document.body.dataset.menu === 'Paused'", Duration::from_secs(45))?;
+    choose(&mut c, "Airport")?;
+    c.wait_for("JSON.parse(document.body.dataset.pause).airports_ready", Duration::from_secs(45))?;
+    page::fill(&mut c, "airport-code", "KXYZ")?;
+    let said = state(&mut c)?["note"].as_str().unwrap_or("").to_string();
+    assert!(!said.is_empty(), "an unknown code is reported");
+    page::press(&mut c, "Escape")?;
+    choose(&mut c, "Weather")?;
+    assert_eq!(state(&mut c)?["note"], "", "the airport's note on Weather");
+    // A value stepped keeps its decimals, and no more: 32.06 and a step
+    // is 33.06, not 33.059999999999995.
+    let before = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
+    page::focus_row(&mut c, "Visibility")?;
+    page::press(&mut c, "ArrowRight")?;
+    let after = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
+    let decimals = |t: &str| t.split_once('.').map_or(0, |(_, d)| d.len());
+    assert_eq!(decimals(&after), decimals(&before), "{before} stepped is {after}");
+    assert!((after.parse::<f64>().unwrap() - before.parse::<f64>().unwrap() - 1.0).abs() < 1e-9, "{before} stepped is {after}");
+    page::press(&mut c, "Escape")?;
+    // Back to the code it had, so that the flight can resume.
+    choose(&mut c, "Discard")?;
+    choose(&mut c, "Controls")?;
+    choose(&mut c, "Set up gamepad")?;
+    assert!(page::text(&mut c, "setup")?.contains("No gamepad"), "the want of a pad is said");
+    page::press(&mut c, "Escape")?;
+    c.wait_for("document.body.dataset.menu === 'Paused'", Duration::from_secs(45))?;
+    choose(&mut c, "Resume")?;
+    c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
+    page::frames(&mut c, 3)?;
+    assert_eq!(page::text(&mut c, "setup")?, "", "the want of a pad stays on the flight");
+    Ok(())
+}
