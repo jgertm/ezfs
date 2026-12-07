@@ -85,6 +85,12 @@ impl Frame {
         }
     }
 
+    /// The triangles in drawing order: for each corner, its clip x, y
+    /// and w, and the colour. A test rasterises them in software.
+    pub fn triangles(&self) -> Vec<([[f32; 3]; 3], [f32; 4])> {
+        self.vertices.chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
+    }
+
     pub fn image(&mut self, key: u64, rect: [f32; 4]) {
         self.images.push((key, rect));
     }

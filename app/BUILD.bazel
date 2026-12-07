@@ -1156,3 +1156,14 @@ filegroup(
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//render:__pkg__"],
 )
+
+# The cockpit panels drawn and rasterised in software: the attitude
+# faces' fills cover the face at every bank (src/instruments.rs).
+rust_test(
+    name = "instruments_unit_test",
+    srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
+    crate_root = "src/instruments.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean", "//sim", "@crates//:glam"],
+)
