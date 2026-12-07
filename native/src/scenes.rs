@@ -1,7 +1,4 @@
-//! The scenes the program flies from and times: the gallery's
-//! (`gallery/scenes.json`) or the scoreboard's views
-//! (`gallery/scoreboard.json`), as the site has them, each a name and
-//! a page's address's query.
+//! The native simulator reads scene names and URL queries from `gallery/scenes.json` and `gallery/scoreboard.json`.
 
 use std::path::Path;
 
