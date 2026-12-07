@@ -1,12 +1,7 @@
-//! Smooth fields over a lattice: value noise, gradient noise, and
-//! fractal sums of either, on two, three or four axes.
+//! Value noise, gradient noise, and fractal sums use two, three, or four lattice axes.
 //!
-//! Everything up to a lattice point's hash is whole-number arithmetic,
-//! the same bits here and in `render/shaders/noise.wgsl`. Only the
-//! interpolation between lattice points is floating point: f64 here,
-//! f32 in a shader, and rounded as each GPU rounds. So a field is the
-//! same content everywhere, to a few parts in a million of its range,
-//! and not the same bits.
+//! Integer operations give the same lattice hash on the CPU and GPU.
+//! Interpolation uses f64 in Rust and f32 in the shader. The results can differ by a few parts per million.
 
 use crate::hash::xxh32;
 use crate::lattice::Point;

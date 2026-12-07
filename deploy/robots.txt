@@ -1,5 +1,4 @@
-# ezfs: a flight simulator in the browser. Crawl the page; the rest is
-# its data and its telemetry.
+# Crawl the entry page only.
 User-agent: *
 Allow: /$
 Disallow: /

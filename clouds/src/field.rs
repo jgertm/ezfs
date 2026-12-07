@@ -34,7 +34,7 @@
 //!   gradient has it. Only the GPU has it: this field is the low
 //!   frequencies, the GPU's at the cloud's inside, where the erosion
 //!   leaves the cloud as it is (`cumulus`), so that the visibility and
-//!   ceiling reported at the aircraft are the drawn cloud's; at the
+//!   METAR reported at the aircraft are the drawn cloud's; at the
 //!   edges the drawn cloud is a little less.
 //! - **The water** sets how much light the cloud takes out, by height
 //!   above the base (`optics`).
@@ -127,19 +127,10 @@ pub fn kind_index(kind: Kind) -> u32 {
     }
 }
 
-/// How far an epoch's wind has carried the field since the epoch's
-/// instant, and where the camera is on the earth, for the field to be a
-/// function of the place alone. The wind's direction is the camera's
-/// north, east and down; at a place `offset` from the camera those turn,
-/// to first order, by `up × offset / radius` (the vertical tilts as the
-/// earth curves) and by `up (east · offset) tan(latitude) / radius` (the
-/// meridians converge: north turns about the vertical going east), and
-/// the field there is carried along the place's own wind: `drifted`
-/// takes that turn off. Without it the
-/// field moved as the camera did: carried for years from a fixed instant
-/// in the camera's frame, 9 m of travel swung it by hundreds of metres
-/// (south-bay-cumulus, 2026-12-01). An epoch's carry is at most its
-/// period's: what is left at 30 km is a tenth of a metre.
+/// Wind displacement since the start of the epoch in the local north, east, and down frame.
+/// Away from the camera, the vertical rotates by `up × offset / radius` to first order.
+/// Meridian convergence adds `up (east · offset) tan(latitude) / radius`.
+/// Use the wind at the sample position. Limit advection to one epoch period.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Carry {
     /// The wind times the seconds since the epoch's instant, ECEF, m.
@@ -1011,11 +1002,7 @@ mod tests {
         assert!((covered / 3..4 * covered / 5).contains(&visible), "{visible} visible strands among {covered} points under the envelope");
     }
 
-    /// Two viewers at different places see the same cloud at the same
-    /// instant: the same places in the world, from cameras 50 m and 3 km
-    /// apart, in a wind of 10 kt, have the same density. On 2026-12-01
-    /// a camera 9 m on saw a different field: the wind was turned into
-    /// the earth's axes at the camera and the shapes carried from 2024.
+    /// Check identical cloud density at a fixed position and time from cameras 50 m and 3 km apart in a 10 kt wind.
     #[test]
     fn two_viewers_see_the_same_cloud() {
         install_for_tests();

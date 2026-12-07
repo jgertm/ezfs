@@ -1,24 +1,8 @@
-//! Everything random in the world, as pure functions of where and when.
+//! Deterministic noise for the simulator and the renderer.
 //!
-//! Two players at the same place at the same time see the same world,
-//! and nothing of it is stored: a random value is
-//! `hash(world seed, stream, place, time)`, worked out when it is
-//! wanted. There are no random number generators here and there may be
-//! none anywhere else: nothing keeps a seed that advances. The README's
-//! "Randomness" has the rules; in short:
-//!
-//! - **One world.** `WORLD_SEED`, a constant.
-//! - **Streams.** Each use of randomness has a `Stream` of its own in
-//!   the table in `stream.rs`, and gets its `Key` from it.
-//! - **Place** is a `Point` of a lattice fixed to the earth: `volume`,
-//!   `surface` and `layered` give an ECEF position's lattice
-//!   coordinates, and `Point::new` its cell.
-//! - **Time** is UTC, in whole-numbered epochs: `epochs`, `blended`,
-//!   `advected`, or as a lattice axis with `timed`.
-//! - **The hash** is XXH32 of whole numbers, `xxh32`: the same bits on
-//!   every CPU and, in `render/shaders/noise.wgsl`, every GPU.
-//! - **Fields** between lattice points are `value` and `gradient` noise
-//!   and `fractal` sums of them, on two, three or four axes.
+//! Each stream has a stable identifier and version. Its key combines these values with the world seed.
+//! Use `volume`, `surface`, or `layered` for spatial coordinates. Use `epochs` for fields that change with time.
+//! See the crate README for the coordinate system and CPU/GPU contract.
 //!
 //! ```
 //! use noise::{Point, TURBULENCE, fractal, gradient, volume};
@@ -28,7 +12,7 @@
 //! # assert!(gust.abs() < 1.1);
 //! ```
 //!
-//! No browser, no GPU: the flight model uses this as the renderer does.
+//! The flight model can use this crate without a browser or GPU.
 
 mod field;
 mod hash;

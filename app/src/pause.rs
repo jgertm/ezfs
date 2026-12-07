@@ -2180,6 +2180,17 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 /// the touch controls shown, and how large its readouts are, everywhere.
 /// The aileron and rudder trims are not in it (they are in Aircraft
 /// Actions, where they are set); the pitch trim is.
+///
+/// Where it goes follows where the picture matters least to the pilot
+/// (the user's rule, 2026-12-07), view by view, and never moves within a
+/// view: from the cockpit, nowhere, the panel's own gauges being there;
+/// from the chase camera, at the foot, over the near ground under the
+/// aircraft and at most its tail on a short phone, clear of the runway
+/// ahead and the horizon; from the ground observer, at the foot, over
+/// the observer's foreground, the aircraft held near the middle. On a
+/// desktop and the Deck the same foot, below the aircraft. Pictures of
+/// each view on approach and in cruise: `//app:touch_pictures_test`,
+/// its `views_*` cases.
 struct Overlay {
     /// With the touch controls, at the foot of the column between the
     /// stick and the right side, so that the top of the picture is clear;
@@ -2265,13 +2276,12 @@ fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
 }
 
 /// The instruments the strip shows, in its order, with their labels.
-const STRIP: [(&str, &str); 12] = [
+const STRIP: [(&str, &str); 11] = [
     ("ias", "IAS KT"),
     ("alt", "ALT FT"),
     ("hdg", "HDG"),
     ("vs", "VS FPM"),
     ("g", "G"),
-    ("ceiling", "CEILING FT"),
     ("thr", "THR %"),
     ("rpm", "RPM"),
     ("trim", "TRIM"),
@@ -2280,11 +2290,18 @@ const STRIP: [(&str, &str); 12] = [
     ("airbrake", "AIRBRAKE"),
 ];
 
-/// The instruments the strip shows now: those the aircraft has, but the
-/// throttle's where the touch controls show it, on the POWER slider.
+/// With the touch controls, the strip shows only these: fewer is better
+/// on a phone, and a tablet keeps the same so that one strip is learnt.
+/// The throttle is on the POWER slider; RPM on the cockpit's tachometer;
+/// the gear and the airbrake in Aircraft Actions (MORE); G only on a
+/// desktop's strip.
+const TOUCH_READOUTS: [&str; 6] = ["ias", "alt", "hdg", "vs", "trim", "flaps"];
+
+/// The instruments the strip shows now: those the aircraft has, and with
+/// the touch controls only `TOUCH_READOUTS`.
 fn shown(app: &App) -> Vec<&'static (&'static str, &'static str)> {
     let touch = crate::touch::panel(app).is_some();
-    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && !(touch && *id == "thr")).collect()
+    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && (!touch || TOUCH_READOUTS.contains(id))).collect()
 }
 
 /// Where the menu's rows and the instruments' strip are drawn with the

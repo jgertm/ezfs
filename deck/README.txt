@@ -1,74 +1,42 @@
 ezfs for the Steam Deck
-============================
+======================
 
-Everything is in this folder: the simulator, its scenery, and a Chrome
-to run it in. Nothing is downloaded and nothing is installed.
+The archive contains the simulator, its scenery, and Chrome.
 
-Starting it
------------
+Start a flight
+--------------
 
-In Desktop Mode, unpack the archive anywhere (Dolphin: right-click,
-Extract, or in Konsole: tar xf ezfs-deck.tar) and run
+1. Switch to Desktop Mode.
+2. Extract ezfs-deck.tar in Dolphin.
+3. Run ezfs-deck/ezfs.
+4. Press a gamepad button when the picture appears.
 
-    ezfs-deck/ezfs
+Chrome needs that button press before it can read the gamepad.
+The simulator opens full screen. Use --windowed for a 1280 by 800 window.
+Use Steam > Quit or Alt+F4 to exit.
 
-It starts full screen. Steam's button and Quit, or Alt+F4 in Desktop
-Mode, end it. With --windowed it opens a 1280x800 window instead.
+Add the simulator to Steam
+--------------------------
 
-Adding it to Steam
-------------------
+1. Open Steam in Desktop Mode.
+2. Select Games > Add a Non-Steam Game to My Library > Browse.
+3. Select All Files.
+4. Select ezfs in the extracted folder.
+5. Select Add Selected Programs.
+6. Open Library > Non-Steam in Gaming Mode.
+7. Select the Gamepad template in the controller settings.
 
-1. In Desktop Mode open Steam, then Games > Add a Non-Steam Game to My
-   Library > Browse. Set the file type to All Files, pick the
-   ezfs program in the unpacked folder, and Add Selected Programs.
-2. In Gaming Mode it is under Library > Non-Steam.
-3. Its controller layout should be Steam's "Gamepad" template: if the
-   trackpads or sticks move a mouse, open the controller settings
-   while it runs and choose Gamepad.
+Use the left stick for pitch and roll. Use the right stick to move the camera.
+Press Menu to pause. Open Controls in the pause menu to check the gamepad layout.
 
-Controls
---------
+Check a black screen
+--------------------
 
-Press any button once when the picture appears: Chrome shows the
-controls to the page only after a press.
+1. Open Konsole in the extracted folder.
+2. Run ./ezfs --check to show the libraries and the Chrome version.
+3. Run ./ezfs --windowed --open chrome://gpu to inspect WebGPU and Vulkan.
+4. Run ./ezfs --telemetry to show GPU and page activity.
 
-    left stick             pitch and roll
-    right stick left/right rudder and nose wheel
-    R2 / L2                throttle up / down
-    L1 / R1                flaps up / down a notch
-    A                      brakes, while held
-    Y                      camera
-    X                      start on final
-    Menu (three lines)     pause
-    View (two squares)     start afresh on the runway
-    d-pad up / down        trim nose down / up
-    d-pad left             gear up, down
-    d-pad right            airbrake out, in
-    L3 / R3 (sticks in)    aileron trim left / right
-    B                      show the controls
-
-The menus (the keys L for the aircraft, I the airport, O the weather,
-B weight and balance), the lights (N, H), fuel (K) and sound (J) are
-on the keyboard only: Steam+X brings up the on-screen one, or bind the
-back buttons to those keys in Steam's controller settings.
-
-When the screen stays black
----------------------------
-
-In Desktop Mode, in Konsole, in the unpacked folder:
-
-    ./ezfs --telemetry     the GPU and what the page did, printed
-                                each second
-    ./ezfs --windowed --open chrome://gpu
-                                what Chrome makes of the GPU: look for
-                                WebGPU and Vulkan
-    ./ezfs --check         which libraries come from this folder,
-                                and Chrome's version
-
-Chrome's output is in ~/.local/share/ezfs/chrome.log and the
-server's in ~/.local/share/ezfs/server.log. If it works in Desktop
-Mode but not in Gaming Mode, turn the Steam overlay off for it
-(Properties > General). ./ezfs --help lists the rest.
-
-Everything it keeps (Chrome's profile, the logs, telemetry) is in
-~/.local/share/ezfs; nothing is written into this folder.
+Chrome writes chrome.log in ~/.local/share/ezfs. The server writes server.log in the same directory.
+If the problem occurs only in Gaming Mode, disable the Steam overlay in Properties > General.
+Use ./ezfs --help for the other options.
