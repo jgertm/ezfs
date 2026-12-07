@@ -71,10 +71,12 @@ pick(
 
 _LINUX = "@platforms//os:linux"
 
-_COMPILE_DATA = ["//brand:window_icon"] + select({
+_LIBRARIES = select({
     _LINUX: [":libudev", ":libasound"],
     "//conditions:default": [],
 })
+
+_COMPILE_DATA = ["//brand:window_icon"] + _LIBRARIES
 
 # The window's icon, which the program holds (src/window.rs, `icon`).
 _RUSTC_ENV = {"EZFS_WINDOW_ICON": "$(execpath //brand:window_icon)"}
@@ -312,8 +314,9 @@ rust_test(
     size = "small",
     srcs = ["tests/audio.rs", "//app:src/native/audio.rs"],
     crate_root = "tests/audio.rs",
-    compile_data = _COMPILE_DATA,
-    rustc_env = _RUSTC_ENV,
+    # Not the window's icon: a generated file among them moves the
+    # sources into bazel-out, where audio.rs's path to the app's is not.
+    compile_data = _LIBRARIES,
     rustc_flags = _RUSTC_FLAGS,
     edition = "2024",
     deps = ["//sound", "//session", "//sim", "@crates//:cpal"] + select({
