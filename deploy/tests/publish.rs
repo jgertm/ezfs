@@ -50,7 +50,8 @@ fn release(site: &Path, n: u32) -> (Release, PathBuf) {
     write(&site.join("assets/land/land.json"), br#"{"format": 3, "sets": []}"#);
     write(&site.join("assets/sky/atmosphere.json"), format!("{{\"n\": {n}}}").as_bytes());
     write(&site.join("web/tiles.tar"), &tar("assets/terrain/0/0.ter", format!("tile {n}").as_bytes()));
-    let out = tmp().join(format!("release-{n}"));
+    // Beside the site: each test lays out its own.
+    let out = site.with_file_name(format!("release-{n}"));
     let _ = fs::remove_dir_all(&out);
     fs::create_dir_all(&out).unwrap();
     write(&out.join("index.html"), PAGE.as_bytes());

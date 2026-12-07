@@ -84,7 +84,9 @@ slow.
   `coverage` and the building of what a `run` runs, in the order they
   came, and says whose builds it waits for; a checkout has one place
   at most, so call Bazel one at a time. Give a
-  `timeout` room for the wait. Only a run whose work is on the GPU
+  `timeout` room for the wait. A build that only waits for the GPU
+  worker gives its place up by itself after 20 s and takes one again
+  before it works here again (README, "Two builds at a time"). Only a run whose work is on the GPU
   worker goes round it, with `EZFS_NO_QUEUE=1`: a gallery draw or
   a browser test whose targets a queued build has just built in the
   same checkout, so that nothing is compiled or made here outside the

@@ -406,9 +406,12 @@ as `//server:opt` serves it, laid out: `release.bzl`, `src/release.rs`)
 and then:
 
 1. checks the API token's permissions and says which are missing;
-2. lists the data bucket and puts only the objects it lacks, with their
-   type and `immutable`, and this build's list of objects
-   (`_manifests/<time>-<build>.json`);
+2. reads the lists of objects of the builds the bucket keeps (its
+   manifests, `_manifests/<time>-<build>.json.gz`, from this machine's
+   copies in `~/.local/state/ezfs/deploy/manifests/` where it has
+   them), puts only the objects none of them names, with their type and
+   `immutable`, and then this build's own list. The bucket is not
+   listed (below);
 3. uploads the static assets Cloudflare does not have (its upload
    session answers which), and the script with its bindings: the new
    version is live when this returns;
@@ -417,11 +420,49 @@ and then:
    code refused for another build (409), the policy header, CORS from
    the data origin, telemetry refusing a non-record. Anything wrong
    rolls the Worker back to the version before and fails;
-5. removes the objects none of the newest `--keep` builds names (a
-   build published twice counts once, and its repeated list goes);
+5. removes the lists of the builds that are no longer among the
+   newest `--keep` (a build published twice counts once, and its
+   repeated list goes), and then the objects only those lists named;
 6. records the deployment in `~/.local/state/ezfs/deploy/deployments/`
    and tags the commit `web-deployed` (a tree with changes is refused
    without `--allow-dirty`).
+
+**The lists are what the bucket has.** Until 2026-12-07 a publish
+listed the bucket to find what it lacked and listed it again to find
+what to remove: 310,000 objects are 310 pages of 1,000, one after
+another, 115 to 186 s each time, of a publish of five minutes. Now it
+goes by the manifests alone, and two rules make that sound:
+
+- a build's manifest is written only once every object it names is
+  put, so a publish that ends before that leaves objects no list
+  names, which the next publish puts again (the same bytes at the same
+  key);
+- a manifest is removed before the objects only it named, so no
+  manifest in the bucket names an object that is gone; a publish that
+  ends between the two leaves objects no list names.
+
+What such publishes leave, and anything else, `bazelisk run //deploy --
+sweep` finds: it lists the whole bucket (in 513 parts side by side, cut
+where the keys' leading digits of SHA-256 share them out evenly: about
+a page each), and says what no kept build names (strays) and what one
+names that is not there (missing). It changes nothing unless told to
+`--remove`, and then leaves strays put within the last hour
+(`--spare-minutes`), which is what a publish under way looks like.
+Missing objects mean the bucket lost something behind the tool's back;
+`publish --list` finds what the bucket has by listing it, as before,
+and puts them again. The check of the live site (step 4) reads every
+object of the release on every publish, so a bucket that has lost one
+fails the publish that would have relied on it.
+
+A manifest is JSON, `{"build", "time", "keys"}`, gzipped since
+2026-12-07 (30 MB plain for 310,000 keys, which took over 20 s to
+read); the plain ones before are read as they are.
+
+**A deployment takes a moment to be everywhere.** Cloudflare's edges
+take a new version one after another. The site is first waited for to
+say the build and serve its assets (a minute at most), then checked;
+what differs is checked again every 15 s for a minute more, and only a
+site that still differs then is rolled back.
 
 `rollback` makes the deployment before the live one live again, checks
 `/` says its build, records it and moves the tag. `--dry-run` does all

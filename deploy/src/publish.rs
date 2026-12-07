@@ -465,6 +465,14 @@ fn keys_of(key: &str, bytes: &[u8]) -> Result<BTreeSet<String>, String> {
     keys.iter().map(|k| k.as_str().map(str::to_string).ok_or_else(|| format!("{key}: a key that is not text"))).collect()
 }
 
+/// The objects the bucket's newest manifest names: the build last
+/// published (`//deploy:load -- --keys live`).
+pub fn newest_keys(bucket: &dyn Bucket) -> Result<Vec<String>, String> {
+    let newest = bucket.list(MANIFESTS)?.into_iter().max().ok_or("the data bucket has no manifest")?;
+    let bytes = bucket.get(std::slice::from_ref(&newest))?.pop().flatten().ok_or("the manifest is gone")?;
+    Ok(keys_of(&newest, &bytes)?.into_iter().collect())
+}
+
 /// Where this machine keeps a manifest it wrote or read: a manifest is
 /// named for its time and build and never changes, so one read once is
 /// not read from the bucket again.

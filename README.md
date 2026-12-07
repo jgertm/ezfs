@@ -3335,7 +3335,40 @@ the queue, since it may be a server that never ends: before that a
 A checkout has one place at most: a second call from it waits for
 the first, so the other place stays free for someone else. Queries do
 not wait. A `timeout` around a build covers its wait in the queue.
-`EZFS_NO_QUEUE=1` goes round it: for a run whose work is on the GPU
+
+**A place is for work on this machine.** A build that only waits for
+the GPU worker does none, and from 2026-12-03 to 12-07 such builds
+held the places 40% of the time they were held, while others waited
+for them: 25% of all the time spent on builds. So `tools/bazel`
+watches each build it queued, a second at a time: the CPU time used by
+Bazel's server for the checkout, by its client, and by every process
+under them.
+
+- Under half a core for 20 s, the build gives its place to the next
+  and says so. Its checkout's own lock stays: still one build a
+  checkout.
+- Over 0.8 of a core for 3 s without a place (a test's results to
+  compare, a late local action), it takes a ticket and a place as a
+  new build does, and goes on working meanwhile; while it waits it
+  says so every 15 s.
+- Over four cores for 5 s while it waits, the build's actions, every
+  process under the server but not the server (which goes on talking
+  to the worker), are stopped (`SIGSTOP`) until it has its place, so
+  that no third build compiles beside two. A stopped action's timeout
+  goes on; what a wrapper that was killed left stopped, the checkout's
+  next call sets going. Bazel's own loading and analysis are in the
+  server, cannot be stopped, and are not compiling.
+
+Each build's line in `~/.local/state/ezfs/queue/log` says how long it
+waited and held a place, how often it gave it up (`gave`), and the
+seconds it worked without one (`beside`) and stood stopped
+(`stopped`). `//tools/agents:queue_test` runs the wrapper with a
+made-up Bazel in two checkouts with one place. Measured on a browser
+test run of 287 s: a place held for 67 s. The numbers are
+`EZFS_QUEUE_QUIET`, `_BUSY`, `_HEAVY` (hundredths of a core),
+`_IDLE` and `_PATIENCE` (seconds).
+`EZFS_NO_QUEUE=1` goes round it, and is seldom needed since a build
+gives its place up by itself: for a run whose work is on the GPU
 worker and whose targets a queued build has just built in the same
 checkout (a gallery draw, a browser test), which would otherwise hold
 a place for minutes while using none of the machine; three agents lost

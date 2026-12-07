@@ -409,14 +409,31 @@ mkdir -p "$cache" "$state"
 # later generation. Checkouts whose keepers differ otherwise, a branch
 # changing it and another not, share the one that is running, whichever
 # started it, and one behind never replaces one ahead.
+# SHA-256 of the standard input, by the first `sha256sum` on the PATH
+# that reads it. Not every one does: nixpkgs' bazelisk 1.30.0 brings a
+# `sha256sum` of its own that takes a file's name and nothing else, and
+# in a profile it comes before coreutils' (2026-12-07: every build of
+# every checkout ended here with "Usage: sha256sum <file>").
+sha256() {
+  local tool
+  for tool in $(type -ap sha256sum); do
+    # The digest of nothing.
+    if [[ $("$tool" </dev/null 2>/dev/null) == e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855* ]]; then
+      "$tool"
+      return
+    fi
+  done
+  echo "tools/bazel: no sha256sum on the PATH reads its standard input" >&2
+  return 1
+}
 generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$workspace/tools/keeper/src/main.rs")
 [[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
 version=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
-  sha256sum | cut -c1-16)
+  sha256 | cut -c1-16)
 build=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
-  sha256sum | cut -c1-16)
+  sha256 | cut -c1-16)
 keeper=$cache/keeper-$build
 
 if [[ ! -x $keeper ]]; then
