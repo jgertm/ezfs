@@ -187,6 +187,31 @@ fn case(when: &str, prefix: &str, bare: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Without touch: the Steam Deck's screen at one device pixel a CSS
+/// pixel, and a desktop's retina window at two, for the instruments'
+/// overlay where the touch controls are not shown.
+#[test]
+fn desktop() -> io::Result<()> {
+    let query = scene(page::DAY, false);
+    page::fixed(&query);
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(std::path::Path::new(&server), &[])?;
+    let mut chrome = Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    let chrome = &mut chrome;
+    chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
+    for (name, width, height, scale) in [("deck", 1280, 800, 1), ("desktop-retina", 1440, 900, 2)] {
+        chrome.devtools(
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width": width, "height": height, "deviceScaleFactor": scale, "mobile": false}),
+        )?;
+        let device = Device { name, width, height, insets: (0, 0, 0, 0), source: "no touch" };
+        sized(chrome, device)?;
+        take(chrome, device, "day-rest")?;
+    }
+    Ok(())
+}
+
 #[test]
 fn day() -> io::Result<()> {
     case(page::DAY, "day", false)

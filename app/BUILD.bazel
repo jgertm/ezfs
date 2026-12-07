@@ -583,8 +583,8 @@ browser_test(
         "tests/page.rs",
         "tests/touch_pictures.rs",
     ],
-    # Day, night and each bare: a page each, side by side.
-    apart = 4,
+    # Day, night, each bare, and a desktop: a page each, side by side.
+    apart = 5,
     crate_root = "tests/touch_pictures.rs",
     data = ["//server:packed"],
     edition = "2024",
