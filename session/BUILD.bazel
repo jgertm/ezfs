@@ -121,3 +121,14 @@ rust_test(
         "//sim",
     ],
 )
+
+# A steady high-g turn flown with a pad's thumb through the input path:
+# the bank holds while the thumb holds the pull.
+rust_test(
+    name = "high_g_turn_test",
+    size = "small",
+    srcs = ["tests/high_g_turn.rs"],
+    data = ["//assets/aircraft/pc21:flight", "//assets/airports:kpao_runways"],
+    edition = "2024",
+    deps = [":session", "//flightlab", "//input", "//sim"],
+)

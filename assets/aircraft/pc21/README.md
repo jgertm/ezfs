@@ -327,6 +327,35 @@ static part of that gradient (about twice the force per g over the
 speed) can be no more. Let go after trimming at 200 KEAS it drifts 15
 knots in 20 s, within the 10 % 23.173(b) allows.
 
+Roll sensitivity, the bank one second after a step of lateral force
+per pound of it (MIL-F-8785C 3.3.4.1.3; `bazelisk run
+//flightlab:roll_sensitivity`), is 28, 25, 22 and 19 degrees per lbf
+at 120, 160, 200 and 250 KEAS at 10,000 ft for forces of a pound or
+two. The specification, which a trainer for high-manoeuvrability
+aircraft (its Class IV) would be flown to, asks no more than 15 for
+Level 1 and 25 for Level 2 in Category A; the PC-21 was certified to
+CS-23, which has no such limit, and its own figure is not published.
+With a booster in proportion to the pilot's force, as modelled, the
+sensitivity goes as one over the speed, and no ratio holds 15 at 120
+KEAS while the full 30 lbf still reaches full aileron at Vmo, as the
+data sheet allows: a real stick does it with breakout, feel springs
+and non-linear gearing, of which nothing is published. So it is left
+as estimated; a pad's angular deadzone (README, Controls, "Sticks")
+keeps the thumb's sideways wander off it.
+
+In a steady turn, stick held, the bank holds (`//flightlab:turn_survey`,
+`//session:high_g_turn_test`): the Dutch roll has a period of 1.2 to
+1.5 s and a damping ratio of 0.19 to 0.27 at 1 to 4 g, 250 and 300
+KEAS, which is MIL-F-8785C's Level 1 for Category A (table VI: 0.19,
+and 0.35 rad/s for the product with the frequency); the turn overbanks
+slowly, as the outer wing's speed asks, and a pilot holds it with a
+little opposite stick. Held at a fixed pull, the turn bleeds speed at
+full power and the load factor stays, so the angle of attack rises
+until the wing stalls: the flow first separates at 14 to 15 degrees,
+at a load factor of 0.93 to 1.0 times (V / Vs)^2 with Vs the 91.7
+KEAS of the 1 g stall (4 g at 185 KEAS, 6 g at 225), and the
+aircraft then rocks and rolls off, as an accelerated stall does.
+
 ### Rigging
 
 `lateral_test.rs`, `rigging.rs`. The engine is canted 3.5 degrees right
