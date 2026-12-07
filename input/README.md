@@ -14,7 +14,9 @@ Each function has one control. The position of a thumb sets its function. The or
 - POWER is a slider on the outer edge. Drag it 30 mm from idle to full. It stays where the thumb leaves it. A handle shows the setting, and the value shows next to the handle. When a thumb holds it, the value shows at twice the size, next to the slider.
 - BRAKE is above YAW. Slide a thumb on BRAKE to the side to steer while you brake. When the parking brake is set, BRAKE shows PARK in amber.
 - TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the trim for level flight at the current power.
-- With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list.
+- FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
+- With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list. On a phone, FLAPS UP and FLAPS DN are not shown then.
+- On an upright phone, the flap keys are above the trim keys. The pause menu has the full screen command.
 - A drag on the sky turns the view. CTR centres the view.
 
 Sizes are in millimetres. A thumb moves the same distance on a tablet and on a phone.

@@ -592,12 +592,22 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     step(chrome)?;
     assert!(control(chrome, "trim")? < trim, "{s}: TRIM DN held");
 
-    // Flaps a notch down and back, through Aircraft Actions: on a phone
-    // they have no keys of their own yet.
+    // Flaps a notch down from FLAPS DN, and up from FLAPS UP above it;
+    // and down again through Aircraft Actions, which also has them.
+    let labels = chrome.evaluate("['right', 'left'].map(c => document.querySelector(`#touch .tc[data-side=right][data-control=${c}] span`).textContent)")?;
+    assert_eq!(labels, json!(["FLAPS\nDN", "FLAPS\nUP"]), "{s}: the flaps' keys");
+    let point = at(chrome, side, "right")?;
+    hands.tap(chrome, 1, point)?;
+    steps(chrome, 2)?;
+    assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: FLAPS DN, a notch");
+    let point = at(chrome, side, "left")?;
+    hands.tap(chrome, 1, point)?;
+    steps(chrome, 2)?;
+    assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: FLAPS UP");
     in_the_list(chrome, hands, side, "Flaps", 1)?;
-    assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch");
+    assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch in the list");
     in_the_list(chrome, hands, side, "Flaps", -1)?;
-    assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up");
+    assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up in the list");
 
     // The view: the next camera; the scene dragged with this thumb, 20 mm
     // to the right, turns the view 30 degrees left and stays; CTR back.
