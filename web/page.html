@@ -99,20 +99,25 @@
   #touch-safe { position: fixed; visibility: hidden; pointer-events: none;
     left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px);
     top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); }
-  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 10; line-height: 1; }
+  /* The labels' halo: an opaque outline one CSS pixel wide under each
+     glyph and around it, so that a label's contrast is the label's
+     against its halo whatever the picture behind is; a soft shade out
+     from it. */
+  #touch { position: fixed; inset: 0; pointer-events: none; z-index: 10; line-height: 1;
+    --halo: 0 0 0 #05090e, 1px 0 0 #05090e, -1px 0 0 #05090e, 0 1px 0 #05090e, 0 -1px 0 #05090e,
+      1px 1px 0 #05090e, -1px -1px 0 #05090e, 1px -1px 0 #05090e, -1px 1px 0 #05090e, 0 0 3px rgba(5, 9, 14, 0.6); }
   #touch [hidden], #touch[hidden], #touch [data-unplaced] { display: none !important; }
   /* A control at rest is a thin outline with a faint label: the menu's
      one text size (--label, set by the app: Departure Mono at 11 CSS px,
      a font pixel on whole device pixels, pause::text_size), INK at 86 %
-     with a dark halo hugging the glyphs, so it reads over a sunlit runway
-     and over a city at night without a box. Thin, not faded: nothing at
+     on its halo (--halo), so it reads over any picture without a box. Thin, not faded: nothing at
      rest is drawn at reduced opacity. A thumb on it or near it (.lit)
      fills it; held (.down), it inverts; on (.on), it is amber. */
   #touch .tc { position: fixed; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
     text-align: center; border: 1px solid rgba(232, 238, 244, 0.42); border-radius: 0.6em;
     box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.28); background: rgba(9, 14, 20, 0.10);
     color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18; letter-spacing: 0; white-space: pre-line;
-    text-shadow: 0 0 1px #05090e, 0 0 1px #05090e, 0 0 3px rgba(5, 9, 14, 0.8), 0 0 6px rgba(5, 9, 14, 0.45);
+    text-shadow: var(--halo);
     transition: background-color 0.6s; }
   #touch .tc.lit { background: rgba(9, 14, 20, 0.45); transition: background-color 0.1s; }
   #touch .tc.down { background: rgba(232, 238, 244, 0.45); color: #0b1622; text-shadow: none; }
@@ -149,7 +154,7 @@
   /* The pad's label, above its ring, as the controls' labels. */
   #touch .tpad span { position: absolute; left: 50%; bottom: 100%; margin-bottom: 0.25em; transform: translateX(-50%); white-space: nowrap;
     color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18;
-    text-shadow: 0 0 1px #05090e, 0 0 1px #05090e, 0 0 3px rgba(5, 9, 14, 0.8), 0 0 6px rgba(5, 9, 14, 0.45); }
+    text-shadow: var(--halo); }
   #touch .tknob { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.5); border-radius: 50%; }
   #touch .tknob i { position: absolute; width: 2em; height: 2em; margin: -1em 0 0 -1em; border-radius: 50%;
     background: rgba(232, 238, 244, 0.55); box-shadow: 0 0 4px #0b1622; }

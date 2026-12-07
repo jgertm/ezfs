@@ -270,10 +270,12 @@ fn clear(chrome: &mut Chrome, when: &str) -> io::Result<()> {
 
 /// Every control shown has a label, at the menu's one text size (11
 /// CSS px, a font pixel on whole device pixels), drawn whole (no reduced
-/// opacity); and each label reads against what is behind it: in the
-/// page's own pixels, its glyphs against the halo around them, the
-/// brightest and darkest twentieth of the label's box, at least 4.5 : 1
-/// (WCAG 2.2, text).
+/// opacity); and each label reads whatever is behind it. Each is drawn
+/// over flat white, flat black and a bright sky's gradient in turn, in
+/// place of the picture: its glyphs and their halo are the same pixels
+/// over all three (the halo is opaque), and the glyphs stand at least
+/// 7 : 1 (WCAG 2.2) against the halo. The picture drawn has no part in
+/// it, so no change to the scene can fail it.
 fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let v = chrome.evaluate(
         "({ratio: devicePixelRatio, labels: [...document.querySelectorAll('#touch .tc:not([hidden]), #touch .tpad:not(.touched)')] \
@@ -286,7 +288,20 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let wanted = 11.0 * ratio.round().max(1.0) / ratio;
     let labels = v["labels"].as_array().unwrap();
     assert!(!labels.is_empty(), "{when}: no controls shown");
-    let (width, pixels) = gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
+    // The page over each backdrop in turn, between the picture and the
+    // controls.
+    let mut shots = Vec::new();
+    for backdrop in ["#ffffff", "#000000", "linear-gradient(to right, #ffffff, #96afcd, #fff6d8, #ffffff)"] {
+        chrome.evaluate(&format!(
+            "(() => {{ let d = document.getElementById('backdrop'); if (!d) {{ d = document.createElement('div'); d.id = 'backdrop'; \
+               d.style.cssText = 'position:fixed;inset:0;z-index:9;pointer-events:none'; document.body.append(d); }} \
+               d.style.background = {backdrop:?}; return true; }})()"
+        ))?;
+        page::frames(chrome, 2)?;
+        shots.push(gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?);
+    }
+    chrome.evaluate("document.getElementById('backdrop').remove(), true")?;
+    let width = shots[0].0;
     let scale = width as f64 / number(chrome, "innerWidth")?;
     let luminance = |p: [u8; 3]| {
         let lin = |c: u8| {
@@ -302,18 +317,26 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         assert!((size - wanted).abs() < 0.05, "{when}: {name}'s label is {size} px, not {wanted}");
         assert_eq!(l["opacity"].as_f64(), Some(1.0), "{when}: {name} is drawn faded");
         let r: Vec<f64> = l["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() * scale).collect();
-        let height = pixels.len() / width;
-        let mut lum: Vec<f64> = (r[1].max(0.0) as usize..(r[3] as usize).min(height))
-            .flat_map(|y| (r[0].max(0.0) as usize..(r[2] as usize).min(width)).map(move |x| (x, y)))
-            .map(|(x, y)| luminance(pixels[y * width + x]))
+        let height = shots[0].1.len() / width;
+        let at: Vec<usize> = (r[1].max(0.0) as usize..(r[3] as usize).min(height))
+            .flat_map(|y| (r[0].max(0.0) as usize..(r[2] as usize).min(width)).map(move |x| y * width + x))
             .collect();
-        if lum.len() < 20 {
-            continue;
-        }
-        lum.sort_by(f64::total_cmp);
-        let (dark, light) = (lum[lum.len() / 20], lum[lum.len() - 1 - lum.len() / 20]);
+        // The pixels the backdrop does not reach: the glyphs and the halo.
+        let same = |i: usize| (0..3).all(|c| {
+            let v = shots.iter().map(|(_, p)| p[i][c] as i32);
+            v.clone().max().unwrap() - v.min().unwrap() <= 6
+        });
+        let mut kept: Vec<f64> = at.iter().filter(|&&i| same(i)).map(|&i| luminance(shots[1].1[i])).collect();
+        assert!(kept.len() >= 20, "{when}: {name}'s label has no halo of its own");
+        kept.sort_by(f64::total_cmp);
+        let (dark, light) = (kept[kept.len() / 100], kept[kept.len() - 1 - kept.len() / 100]);
         let contrast = (light + 0.05) / (dark + 0.05);
-        assert!(contrast >= 4.5, "{when}: {name}'s label reads {contrast:.1} : 1 against its halo");
+        assert!(contrast >= 7.0, "{when}: {name}'s label reads {contrast:.1} : 1 against its halo");
+        // Every glyph's pixel is on the halo: over black, what is bright
+        // is the same over white.
+        let bright = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0).count();
+        let loose = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0 && !same(i)).count();
+        assert!(loose * 50 <= bright, "{when}: {name}: {loose} of its {bright} glyph pixels show the backdrop through");
     }
     Ok(())
 }
