@@ -77,12 +77,12 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     let side = |chrome: &mut browser::Chrome| -> io::Result<String> { Ok(page::pause(chrome)?["side"].to_string()) };
     page::pause_focus(chrome, "aircraft", "c172sp")?;
     let c172 = side(chrome)?;
-    for text in ["C172", "Vr   55 KIAS", "Vy   74 KIAS", "approach   60-70 KIAS", "cruise   124 KTAS 8500 FT", "163 KIAS"] {
+    for text in ["C172", "Vr   55 KIAS", "Vy   74 KIAS", "cruise   124 KTAS 8500 FT", "163 KIAS"] {
         assert!(c172.contains(text), "missing {text}: {c172}");
     }
     page::pause_focus(chrome, "aircraft", "pc21")?;
     let pc21 = side(chrome)?;
-    for text in ["PC21", "92 KIAS", "187 KEAS", "335 KTAS 10000 FT", "370 KEAS M 0.72"] {
+    for text in ["PC21", "92 KIAS", "187 KEAS", "335 KTAS 10000 FT", "370 KEAS"] {
         assert!(pc21.contains(text), "missing {text}: {pc21}");
     }
 

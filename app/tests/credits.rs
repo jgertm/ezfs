@@ -110,7 +110,7 @@ fn the_credits_open_and_close() -> io::Result<()> {
     assert!(held(chrome, "KeyS", 3, "pitch")? > 0.3);
     press(chrome, "Escape")?;
     page::pause_action(chrome, "row", "Credits")?;
-    page::pause_action(chrome, "back", "")?;
+    press(chrome, "Escape")?;
     assert_eq!(menu(chrome)?, "Paused");
     page::pause_resume(chrome)?;
     let problems = gallery::problems(chrome);

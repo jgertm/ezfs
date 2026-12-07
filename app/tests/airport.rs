@@ -144,7 +144,8 @@ fn type_code(chrome: &mut Chrome, code: &str) -> io::Result<()> {
         "JSON.parse(document.body.dataset.pause).airports_ready",
         chrome.patience(),
     )?;
-    page::pause_action(chrome, "lookup", "")
+    // Done looks the code up, or the index does once it has come.
+    Ok(())
 }
 
 /// The airport the menu found, once it says.
@@ -186,9 +187,8 @@ fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
 
     let state = page::pause(chrome)?;
     let actions = state["actions"].as_array().unwrap();
-    assert_eq!(actions.len(), expected.len() + 1, "all airports within 25 NM and Back");
-    let (back, nearby) = actions.split_last().unwrap();
-    assert_eq!(back["kind"], "back");
+    assert_eq!(actions.len(), expected.len(), "all airports within 25 NM, and no Back row");
+    let nearby = actions;
     for (action, (airport, distance)) in nearby.iter().zip(expected) {
         assert_eq!(action["kind"], "nearby-airport");
         assert_eq!(action["value"], airport.icao);
@@ -330,7 +330,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     press(chrome, "KeyI")?;
     page::pause_action(chrome, "row", "Nearby Airports")?;
     assert_nearby(chrome, "KOAK")?;
-    page::pause_action(chrome, "back", "")?;
+    press(chrome, "Escape")?;
     assert_eq!(menu(chrome)?, "Airport / runway");
     press(chrome, "Enter")?; // Focus returns to Nearby Airports.
     assert_eq!(menu(chrome)?, "Nearby Airports");
@@ -361,7 +361,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     tap(chrome, 13)?;
     tap(chrome, 0)?; // A
     assert_eq!(menu(chrome)?, "Airport / runway");
-    tap(chrome, 13)?;
+    // Down from the code to Nearby (no Find row between them).
     tap(chrome, 13)?;
     tap(chrome, 0)?;
     assert_nearby(chrome, "KSQL")?;

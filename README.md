@@ -518,17 +518,21 @@ for (`pause::row_lines`: two on a desktop, three with the touch
 controls), and a longer one goes on in rows of its own that do what it
 does. A list longer than its panel has a track at the panel's right,
 its thumb where the rows shown are, beside the count. The page tells
-tests a table's row as its cells two spaces apart; Back goes to the
+tests a table's row as its cells two spaces apart. There is no Back
+row: Esc, a pad's B, the touch controls' BACK and the crumb go to the
 screen above (Keys to Controls, a source to Credits, Nearby to
-Airport), which the crumb names. ? opens Keys.
+Airport), which the crumb names; a screen of rows that only say
+something (the keys, the crates) is read through row by row. ? opens
+Keys. Airport has no Find row: a code typed is looked up when it is
+done, or once the airports' index has come.
 
 **Rows with values.** A row says what it holds at its right, its unit
 after it, dim: the weather's fields (the temperature with its
 difference from ISA, the haze's height with its optical depth), the
 time (with the sun's height, and each preset with the time it gives
 today at the aircraft), each loading station (with its limit), the
-weight, the CG and each category's verdict, each aircraft's type and
-speeds, the airport's code with the name it finds, and each runway end
+weight, the CG and one verdict (Limits), the airport's code with the
+name it finds, and each runway end
 with the head- and crosswind of the wind staged. On Paused the row of
 each screen says what it holds (C172, KPAO 31, 300° 5 KT, 17:30Z,
 2550 LB). What is staged, not yet applied, is amber with an amber mark
@@ -559,8 +563,9 @@ code shows the airport it finds as it is typed.
 
 **Beside the rows.** On a desktop a screen may have one panel beside
 its rows: on Aircraft the focused aircraft's picture, its type and its
-speeds (each by its symbol or kind, with its unit, Mach number and
-altitude), a row an aircraft; on Airport the runways drawn north up
+speeds that choose it (rotation, best climb, cruise with its altitude,
+and its limit, each by its symbol or kind: not the approach speed nor
+the limit's Mach number), a row an aircraft; on Airport the runways drawn north up
 from their surveyed ends, the end chosen amber with a bar across its
 threshold, and the wind staged an arrow from where it blows; on Weight
 & balance the centre of gravity's envelope, each category filled
@@ -597,11 +602,11 @@ as many decimals as it had.
   aircraft flying, from its flight model file (`loading`, built from
   `airframe.toml`): for the 172S the front seats, the rear seats, the two
   baggage areas in pounds and the fuel in gallons. Under them the weight
-  and centre of gravity of the loading, each category's verdict
-  (within limits, over its weight, or forward or aft of its limit by
-  how much), any station or group over its limit, and the envelopes
-  drawn with the loading on them, green inside the first and amber
-  outside. The fields start at the loading flying. Apply loads the
+  and centre of gravity of the loading and one verdict, Limits: a
+  station or group over its limit, else the first category the loading
+  is within, else how far it is outside the first (over its weight, or
+  forward or aft of its limit), amber; and the envelopes drawn with the
+  loading on them, amber outside every category. The fields start at the loading flying. Apply loads the
   aircraft where it is, on the ground or in the air: its mass, centre of
   gravity and inertia change (`Aircraft::load`), the airframe stays
   where it is and the centre of gravity moves within it. A loading

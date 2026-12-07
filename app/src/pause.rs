@@ -211,6 +211,8 @@ struct Row {
     unit: String,
     /// Changed and not yet applied: an amber mark and an amber value.
     staged: bool,
+    /// Outside a limit: an amber value, no mark.
+    warn: bool,
     /// A table's row: its cells, in the screen's columns (`tables`); the
     /// label is the first's text. Empty for every other row.
     cells: Vec<Cell>,
@@ -222,6 +224,7 @@ fn row(label: impl Into<String>, action: Action) -> Row {
         value: String::new(),
         unit: String::new(),
         staged: false,
+        warn: false,
         cells: Vec::new(),
     }
 }
@@ -446,6 +449,11 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
                                 open(&mut app, Screen::NearbyAirports);
                                 return;
                             }
+                        }
+                        // A code typed before the index came, looked up now.
+                        let asked = app.pause.as_ref().is_some_and(|p| p.draft.airport.is_none() && p.edit.is_none() && field(&p.draft, "airport-code") != app.code);
+                        if asked {
+                            activate(&mut app, Action::Lookup);
                         }
                     }
                     Err(e) => {
@@ -719,11 +727,15 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 .map(|(_, a, r)| (a, r))
                 .unwrap_or((&app.airport, &app.runway));
             // The code, with the name it finds.
-            let mut r = vec![row("Airport code", Action::Field("airport-code".into()))
+            // No Find row: a code typed is looked up as it is done
+            // (`Action::Done`), or once the index has come.
+            let mut r = vec![row("Code", Action::Field("airport-code".into()))
                 .with(field(d, "airport-code"), airport.name.clone())
                 .staged(changed("airport-code") || d.airport.is_some())];
-            r.push(row("Find airport", Action::Lookup));
             r.push(row("Nearby Airports", Action::Screen(Screen::NearbyAirports)));
+            if !panel(app).touch {
+                r.push(row("", Action::None));
+            }
             // Each end with the head- and crosswind of the wind staged;
             // the end chosen marked.
             let wind = (field(d, "wind-from").parse::<f64>().unwrap_or(0.0), field(d, "wind-speed").parse::<f64>().unwrap_or(0.0));
@@ -814,32 +826,29 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 let b = sim::loading::balance(l, d.base.description.datum, &loads);
                 r.push(row("Weight", Action::None).with(format!("{:.0}", b.mass / l.units.mass_kg), l.units.mass.clone()));
                 r.push(row("CG", Action::None).with(format!("{:.1}", b.arm / l.units.arm_m), format!("{} AFT OF DATUM", l.units.arm)));
-                for e in &l.envelopes {
-                    let why = if e.holds(&b) {
-                        "within limits".to_string()
-                    } else if b.mass > e.max_mass() {
-                        format!(
-                            "{:.0} {} over",
-                            (b.mass - e.max_mass()) / l.units.mass_kg,
-                            l.units.mass
-                        )
+                // One verdict: a station or group over its limit, else
+                // the first category the loading is within, else how far
+                // it is outside the first (the handbook's order: normal
+                // before utility).
+                let why = |e: &sim::loading::Envelope| {
+                    if b.mass > e.max_mass() {
+                        format!("{:.0} {} over", (b.mass - e.max_mass()) / l.units.mass_kg, l.units.mass)
                     } else {
                         let (forward, aft) = e.limits(b.mass);
-                        let (off, side) = if b.arm < forward {
-                            (forward - b.arm, "forward of")
-                        } else {
-                            (b.arm - aft, "aft of")
-                        };
-                        format!(
-                            "{:.1} {} {side} limit",
-                            off / l.units.arm_m,
-                            l.units.arm
-                        )
-                    };
-                    r.push(row(format!("{} category", e.name), Action::None).with(why, ""));
-                }
-                for name in sim::loading::overloads(l, &loads) {
-                    r.push(row(name, Action::None).with("over its limit", ""));
+                        let (off, side) = if b.arm < forward { (forward - b.arm, "forward") } else { (b.arm - aft, "aft") };
+                        format!("{:.1} {} {side}", off / l.units.arm_m, l.units.arm)
+                    }
+                };
+                let over = sim::loading::overloads(l, &loads);
+                let within = l.envelopes.iter().find(|e| e.holds(&b));
+                let (verdict, warn) = match (over.first(), within, l.envelopes.first()) {
+                    (Some(name), ..) => (format!("{name} over"), true),
+                    (None, Some(e), _) => (format!("within {}", e.name), false),
+                    (None, None, Some(e)) => (format!("{} {}", why(e), e.name), true),
+                    (None, None, None) => (String::new(), false),
+                };
+                if !verdict.is_empty() {
+                    r.push(Row { warn, ..row("Limits", Action::None).with(verdict, "") });
                 }
                 r
             } else {
@@ -923,9 +932,8 @@ fn screen_rows(app: &App) -> Vec<Row> {
             .map(|c| table_row(Action::None, vec![cell(c.name.clone()).flex(), cell(c.version.clone()).dim(), cell(c.licence.clone()).dim()]))
             .collect(),
     };
-    if p.screen != Screen::Root {
-        out.push(row("Back", Action::Back));
-    }
+    // No Back row: Esc, B, the touch controls' BACK and the crumb go
+    // back.
     // (The edit grid returned above.)
     let width = line_chars(app, row_width(app, p));
     let most = row_lines(app);
@@ -1075,7 +1083,7 @@ fn activate(app: &mut App, action: Action) {
                     None => p.note = "Unknown airport code".into(),
                 },
                 (None, _) => p.note = "Airport code must contain four letters".into(),
-                _ => p.note = "Airport index is still loading; try Find again".into(),
+                _ => p.note = "Airport index is still loading".into(),
             }
             if matches!(action, Action::NearbyAirport(_)) {
                 open(app, Screen::Airport);
@@ -1308,12 +1316,18 @@ fn set_focus(p: &mut State, i: usize) {
         }
     }
 }
+/// Up or down to the next row that does something; on a screen of
+/// rows that only say something (the keys, the crates), to the next
+/// row, so that the list can be read through: there is no Back row to
+/// scroll to.
 fn move_focus(app: &mut App, delta: isize) {
     let options = rows(app);
     let p = app.pause.as_mut().unwrap();
+    let read = options.iter().all(|r| matches!(r.action, Action::None));
+    let stop = |r: &Row| if read { !r.text().is_empty() } else { !matches!(r.action, Action::None) };
     for step in 1..=options.len() {
         let i = (focus(p) as isize + step as isize * delta).rem_euclid(options.len() as isize) as usize;
-        if !matches!(options[i].action, Action::None) {
+        if stop(&options[i]) {
             set_focus(p, i);
             break;
         }
@@ -1683,15 +1697,18 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
 fn focused_aircraft(p: &State, r: &[Row], f: usize) -> usize {
     r.iter().take(f + 1).rev().find_map(|r| if let Action::Aircraft(i) = r.action { Some(i) } else { None }).unwrap_or(p.draft.entry)
 }
-/// An aircraft's speeds as its handbook or type certificate gives them
-/// (its airframe file's [speeds]): each by its symbol, or its kind, and
-/// its value with its unit, Mach number and altitude.
+/// The speeds that choose an aircraft, as its handbook or type
+/// certificate gives them (its airframe file's [speeds]): rotation, best
+/// climb, cruise (with its altitude) and its limit, each by its symbol
+/// or its kind. The approach speed and the limit's Mach number are the
+/// handbook's, not needed to choose.
 fn speeds(e: &assets::Entry) -> Vec<(String, String)> {
     e.speeds
         .iter()
+        .filter(|speed| speed.kind != "approach")
         .map(|speed| {
             let range = if speed.low == speed.high { format!("{:.0}", speed.high) } else { format!("{:.0}-{:.0}", speed.low, speed.high) };
-            let mach = speed.mach.map_or(String::new(), |m| format!(" M {m:.2}"));
+            let mach = "";
             let altitude = speed.altitude_ft.map_or(String::new(), |ft| format!(" {ft:.0} FT"));
             let label = speed.symbol.clone().unwrap_or_else(|| speed.kind.replace('_', " "));
             (label, format!("{range} {}{mach}{altitude}", speed.unit))
@@ -2076,7 +2093,7 @@ fn split(row: Row, width: usize, lines_most: usize) -> Vec<Row> {
             let (start, last) = (offset(&row.label, chunk[0]), chunk[chunk.len() - 1]);
             let end = offset(&row.label, last) + last.len();
             let (value, unit) = if i == 0 { (row.value.clone(), row.unit.clone()) } else { Default::default() };
-            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged, cells: Vec::new() }
+            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged, warn: row.warn, cells: Vec::new() }
         })
         .collect()
 }
@@ -2385,7 +2402,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 let right = left + cell_width - 16.0 * s;
                 let unit = if row.unit.is_empty() { 0.0 } else { font.width(&row.unit, ts) + 7.0 * ts / 8.0 };
                 let x = right - unit - font.width(&row.value, ts);
-                let color = if typed || parted.is_some() || row.staged {
+                let color = if typed || parted.is_some() || row.staged || row.warn {
                     GOLD
                 } else if matches!(row.action, Action::Screen(_) | Action::None) {
                     DIM

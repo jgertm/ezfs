@@ -404,7 +404,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     shots.take(chrome, size, "weather-haze")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Weather")?;
-    focus_on(chrome, "back", "")?;
+    // The last row.
+    focus_on(chrome, "field", "weather-preset")?;
     shots.take(chrome, size, "weather-bottom")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
@@ -443,7 +444,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     choose_label(chrome, "Keys")?;
     wait_menu(chrome, "Keys")?;
     shots.take(chrome, size, "keys")?;
-    focus_on(chrome, "back", "")?;
+    // The last row: up from the first, round to it.
+    press(chrome, "ArrowUp")?;
     shots.take(chrome, size, "keys-scrolled")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Controls")?;
