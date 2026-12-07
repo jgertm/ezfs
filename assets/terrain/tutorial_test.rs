@@ -43,7 +43,7 @@ fn least_height(left: f64) -> f64 {
         tiles.height(lat, lon).unwrap()
     };
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
-    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD };
+    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD, obstacles: &[] };
     let ac = Aircraft::from_json(&fs::read_to_string("assets/aircraft/c172sp/flight.json").unwrap()).unwrap();
     let text = fs::read_to_string("assets/airports/kpao.runways.json").unwrap();
     let site = Airport::from_json(&text).unwrap().site("31").unwrap();
