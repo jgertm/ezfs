@@ -2754,7 +2754,14 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         .filter_map(|c| c.attribution.as_deref())
         .collect::<Vec<_>>()
         .join(" / ");
-    frame.text(lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s), ts, &notice, DIM);
+    // On a small panel of its own, so that it reads over any picture.
+    let (x, y) = (lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s));
+    if !notice.is_empty() {
+        let u = ts / 8.0;
+        let width = render::ui::Font::DepartureMono.width(&notice, ts);
+        frame.rect(x - 4.0 * u, y - 3.0 * u, width + 8.0 * u, ts + 6.0 * u, PANEL);
+    }
+    frame.text(x, y, ts, &notice, DIM);
 }
 
 #[cfg(target_arch = "wasm32")]

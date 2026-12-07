@@ -21,7 +21,7 @@ fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
     chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
     let said = chrome.wait_for("document.getElementById('status')?.textContent", Duration::from_secs(300))?;
     let said = said.as_str().unwrap_or("");
-    assert!(said.contains("does not offer WebGPU"), "the page says {said:?}");
+    assert!(said.starts_with("No WebGPU") && said.contains("This browser  off or missing"), "the page says {said:?}");
     let state = chrome.evaluate(
         "(() => { const s = document.getElementById('status'); const r = s.getBoundingClientRect(); \
          return [s.classList.contains('fatal'), getComputedStyle(s).display, r.width > 0 && r.height > 0, \

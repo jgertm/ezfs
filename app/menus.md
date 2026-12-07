@@ -67,5 +67,8 @@ The focused value is amber. Tests find rows by action (`actions_row`, `actions_r
 
 The loading screen is HTML in [page.html](../web/page.html), at the menu text size.
 It shows the step, the progress of the step, and a bar of 24 cells for the full start.
+Under the bar, it shows the step number of the three steps (download, compile, draw) and the site.
 A failed start shows the message, Reload, and Default start. Default start opens the page without address settings.
+Without WebGPU, the message is three readouts: what the simulator needs, which browsers have it, and the state of this browser.
+The OpenStreetMap notice is on a small panel at the bottom of the picture.
 The frame rate shows only with `?telemetry`.
