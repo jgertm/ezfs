@@ -295,13 +295,13 @@ fn lockup(pixmap: &mut Pixmap, svg: &[u8], glyphs: &Glyphs, x: f32, y: f32, heig
 }
 
 /// The photo's aircraft, as fractions of its size: the gallery's
-/// `golden-gate-chase` sees it from below against the sky, the horizon
-/// two-thirds down, the city and the sun at 0.7 across.
-const FOCUS: (f32, f32) = (0.5, 0.42);
+/// `golden-gate-chase` has it in the middle, between the bridge's towers
+/// (0.24 and 0.67 across), the horizon at 0.59, the sun at 0.92.
+const FOCUS: (f32, f32) = (0.5, 0.5);
 
-/// Where the capsule is centred across the photo: the whole aircraft,
-/// and the city with the sun behind it.
-const CAPSULE_X: f32 = 0.518;
+/// Where the capsule is centred across the photo: the aircraft above
+/// the cables, the south tower and the cable's curve beside it.
+const CAPSULE_X: f32 = 0.52;
 
 fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), String> {
     let save = |name: &str, pixmap: &Pixmap| -> Result<(), String> {
@@ -310,14 +310,13 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     };
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
 
-    // The library's capsule, 600×900: the mark and the name in the
-    // sky, the photo below them, small enough for the whole aircraft,
-    // its sky continued above it.
+    // The library's capsule, 600×900: the photo's whole height, the
+    // mark and the name in its sky, the aircraft below them.
     let mut capsule = Pixmap::new(600, 900).ok_or("capsule")?;
     let sky = top_colour(photo);
     capsule.fill(sky);
-    // 1,120 pixels wide: the whole wingspan in the 600, and both towers.
-    let scale = 1120.0 / photo.width() as f32;
+    // The photo's whole height: the sky above the name, the water below.
+    let scale = 900.0 / photo.height() as f32;
     let (pw, ph) = (photo.width() as f32 * scale, photo.height() as f32 * scale);
     let (x, y) = (300.0 - CAPSULE_X * pw, 900.0 - ph);
     let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
