@@ -904,7 +904,7 @@ rust_test(
     name = "stanford_test",
     size = "small",
     srcs = ["stanford_test.rs"],
-    data = [":landmarks", ":hoover.survey.json", ":hoover.positions.json"],
+    data = [":landmarks", ":hoover.survey.json", ":hoover.positions.json", ":klystron_gallery_survey"],
     edition = "2024",
     deps = ["//geodesy", "//landmark", "@crates//:serde_json"],
 )
