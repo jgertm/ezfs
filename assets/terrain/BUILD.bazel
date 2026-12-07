@@ -273,13 +273,13 @@ filegroup(
     visibility = ["//assets/landmarks:__pkg__"],
 )
 
-# The tutorial's end flown over the terrain: five minutes wings level
-# from every heading the tutorial permits clear the ground by 500 ft.
+# The tutorial's end flown over the terrain: the autopilot from every
+# heading meets no hill for a minute and a half.
 rust_test(
     name = "tutorial_test",
     size = "small",
     srcs = ["tutorial_test.rs"],
-    tags = ["cpu:4"],
+    tags = ["cpu:8"],
     data = [
         ":terrain",
         "//assets/aircraft/c172sp:flight",

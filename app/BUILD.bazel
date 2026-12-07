@@ -215,10 +215,11 @@ rust_library(
 [
     rust_test(
         name = "headless_%s_test" % name,
-        size = "small",
+        size = "medium" if name == "tutorial" else "small",
         # A case is a thread with a simulator of its own, and a
-        # simulator meshes its first tiles on threads.
-        tags = ["cpu:2"],
+        # simulator meshes its first tiles on threads. The tutorial's
+        # test flies six learners at once.
+        tags = ["cpu:6"] if name == "tutorial" else ["cpu:2"],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.

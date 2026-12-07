@@ -79,53 +79,65 @@ pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usiz
     (out, line + 1)
 }
 
+/// The end's line in lines that fit a screen `screen` wide, 19 clear of
+/// each side: whole words, as the panel lays them out.
+pub fn end_lines(text: &str, screen: f32, size: f32, u: f32) -> Vec<String> {
+    let words = split(text);
+    let (places, n) = lay_out(&words, screen - 2.0 * 19.0 * u - 16.0 * u, size, u);
+    let mut lines = vec![String::new(); n];
+    for (word, &(_, l)) in words.iter().zip(&places) {
+        if !lines[l].is_empty() {
+            lines[l].push(' ');
+        }
+        lines[l].push_str(word.text);
+    }
+    lines
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use input::touch::{Layout, Mode, reach};
-    use session::tutorial::{Family, STEPS, words};
+    use input::family::Family as Pad;
+    use session::tutorial::{Family, STEPS, for_pad, words};
 
     /// The screens without touch: a desktop's window, a small one, and
-    /// the Deck's.
-    const SCREENS: [(&str, f32, Family); 5] = [
+    /// the Deck's; a pad in a small window too.
+    const SCREENS: [(&str, f32, Family); 6] = [
         ("desktop", 1440.0, Family::Keys),
         ("desktop", 1440.0, Family::Mouse),
         ("small window", 800.0, Family::Keys),
         ("small window", 800.0, Family::Mouse),
         ("Deck", 1280.0, Family::Pad),
+        ("small window", 800.0, Family::Pad),
     ];
 
     /// The sentences that take more than `LINES` lines today, by screen
     /// and step: the words want cutting. The test fails when one of
     /// these fits, so that the list only shrinks.
-    const LONG: &[(&str, &str)] = &[
-        ("iPhone SE", "intro"),
-        ("iPhone SE in Safari", "intro"),
-        ("iPhone 14 in Safari", "pitch"),
-        ("iPhone 14 in Safari", "roll"),
-        ("iPhone 14 in Safari", "yaw"),
-        ("iPhone 14 upright in Safari", "pitch"),
-        ("iPhone 14 upright in Safari", "roll"),
-        ("iPhone 14 upright from the home screen", "pitch"),
-        ("iPhone 14 upright from the home screen", "roll"),
-        ("iPhone SE upright in Safari", "pitch"),
-        ("iPhone SE upright in Safari", "roll"),
-        ("iPhone SE upright in Safari", "yaw"),
-    ];
+    const LONG: &[(&str, &str)] = &[];
 
     /// The lines of each step's sentence for `family`: the intro in a
     /// column `intro` wide, the others in one `steps` wide, CSS pixels,
     /// one font pixel a CSS pixel.
-    fn lines(intro: f32, steps: impl Fn(bool) -> f32, family: Family) -> Vec<(&'static str, usize)> {
-        STEPS
-            .iter()
-            .filter(|s| s.only.is_none_or(|only| only == family))
-            .filter_map(|s| {
-                let foot = foot(&s.done);
-                let (sentence, column) = if s.name == "intro" { (session::tutorial::text(s.id, 0), intro) } else { (words(s.id, family)?, steps(foot)) };
-                Some((s.name, lay_out(&split(sentence), inner(width(column, 1.0), 1.0), 8.0, 1.0).1))
-            })
-            .collect()
+    /// On a pad, each sentence as each family of pad names its buttons
+    /// (`tutorial::for_pad`); 11b with step 11's name.
+    fn lines(intro: f32, steps: impl Fn(bool) -> f32, family: Family) -> Vec<(&'static str, usize, String)> {
+        let pads = [Pad::Deck, Pad::Xbox, Pad::PlayStation, Pad::Nintendo, Pad::Generic];
+        let mut out = Vec::new();
+        for s in STEPS.iter().filter(|s| s.only.is_none_or(|only| only == family)) {
+            let column = if s.name == "intro" { intro } else { steps(foot(&s.done)) };
+            let mut sentences: Vec<String> = if s.name == "intro" { vec![session::tutorial::text(s.id, 0).to_string()] } else { words(s.id, family).into_iter().map(str::to_string).collect() };
+            if s.name == "hold" {
+                sentences.extend(words("11b", family).map(str::to_string));
+            }
+            for sentence in sentences {
+                let named: Vec<String> = if family == Family::Pad { pads.iter().map(|&p| for_pad(&sentence, p)).collect() } else { vec![sentence.clone()] };
+                let n = named.iter().map(|w| lay_out(&split(w), inner(width(column, 1.0), 1.0), 8.0, 1.0).1).max().unwrap_or(0);
+                out.push((s.name, n, sentence));
+            }
+        }
+        out
     }
 
     #[test]
@@ -139,11 +151,20 @@ mod tests {
             let across = |r: input::touch::Rect| (r.right - r.left) as f32;
             let intro = layout.as_ref().map_or(*w, |l| across(l.panel()));
             let steps = |foot: bool| layout.as_ref().map_or(*w, |l| across(l.band(band(foot) as f64)));
-            for (step, n) in lines(intro, steps, *family) {
+            for (step, n, sentence) in lines(intro, steps, *family) {
                 let known = LONG.contains(&(name.as_str(), step));
                 if (n > LINES) != known {
-                    faults.push(format!("{name}, {family:?}, {step}: {n} lines{}", if known { ", listed as too long" } else { "" }));
+                    faults.push(format!("{name}, {family:?}, {step}: {n} lines{}: {sentence}", if known { ", listed as too long" } else { "" }));
                 }
+            }
+        }
+        // The end's line, centred over the picture: two lines at most.
+        for (name, layout, w, family) in &screens {
+            let screen = layout.as_ref().map_or(*w, |l| l.width as f32);
+            let text = words("end", *family).unwrap_or_else(|| session::tutorial::text("end", 0));
+            let n = end_lines(text, screen, 8.0, 1.0).len();
+            if n > LINES {
+                faults.push(format!("{name}, {family:?}, end: {n} lines: {text}"));
             }
         }
         assert!(faults.is_empty(), "{}", faults.join("\n"));
