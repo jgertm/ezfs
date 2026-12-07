@@ -183,7 +183,7 @@ fn build(window: &Window) {
     for (_, side) in SIDES {
         // The stick's ring, the left's one control, says what it is.
         if side == "left" {
-            html += "<div class=\"tpad\" data-side=\"left\"><span>PITCH · ROLL</span></div>";
+            html += &format!("<div class=\"tpad\" data-side=\"left\"><span>{}</span></div>", input::touch::STICK_LABEL);
         }
         for control in CONTROLS {
             let name = control.name();

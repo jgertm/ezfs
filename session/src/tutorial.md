@@ -87,11 +87,11 @@ touch: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
 done (not shown): climb to 300 ft above the runway. ALT is altitude, VS is vertical speed.
 
 ## 09 turn
-keys: TAP [A] OR [D] TO TURN SLIGHTLY (HDG), THEN TAP THE OPPOSITE KEY TO LEVEL.
-mouse: MOVE THE MOUSE SLIGHTLY SIDEWAYS, THEN BACK TO LEVEL THE WINGS.
-pad: MOVE [L STICK] SLIGHTLY SIDEWAYS, THEN LEVEL THE WINGS.
-touch: SLIDE [PITCH · ROLL] SLIGHTLY SIDEWAYS, THEN LEVEL THE WINGS.
-done (not shown): turn until the heading (HDG) has changed by 20 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level.
+keys: TAP [A] FOR A GENTLE LEFT TURN (HDG), THEN TAP [D] TO LEVEL.
+mouse: MOVE THE MOUSE SLIGHTLY LEFT, THEN RIGHT TO LEVEL THE WINGS.
+pad: MOVE [L STICK] SLIGHTLY LEFT, THEN RIGHT TO LEVEL THE WINGS.
+touch: SLIDE [PITCH · ROLL] SLIGHTLY LEFT, THEN RIGHT TO LEVEL THE WINGS.
+done (not shown): turn LEFT until the heading (HDG) has changed by 10 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. A heading more than 32 degrees left of the runway's is a mistake: further left, the flight at the end goes to the hills.
 
 ## 10 level
 keys: AT 1000 FT, TAP [W] FOR NOSE ON THE HORIZON (VS NEAR 0).

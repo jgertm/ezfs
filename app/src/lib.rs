@@ -124,7 +124,7 @@ struct App {
     /// The menu that is open, if one is: the flight is held meanwhile.
     pause: Option<pause::State>,
     /// The tutorial that runs, if one does (`session::tutorial`).
-    tutorial: Option<tutorial::Run>,
+    tutorial: Option<session::tutorial::Run>,
     /// START chosen on the tutorial's intro, for the next frame.
     tutorial_chosen: bool,
     /// What `data-tutorial` last said.

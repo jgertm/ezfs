@@ -158,8 +158,8 @@ pub enum Done {
     Airborne(f64),
     /// This high above the runway, ft.
     Height(f64),
-    /// The heading this far from where the step began, degrees, then
-    /// the wings level within `level`, degrees.
+    /// The heading this far to the left of where the step began,
+    /// degrees, then the wings level within `level`, degrees.
     Turned { by: f64, level: f64 },
     /// Above this altitude, ft, the vertical speed within `vs_fpm` of
     /// level for `for_s` seconds.
@@ -186,7 +186,26 @@ pub enum Mistake {
     Bank(f64),
     /// On the ground, or crashed, when it should fly.
     Ground,
+    /// The heading more than this far to the left of the runway's,
+    /// degrees. Further left, the flight at the end, wings level at
+    /// `LEVEL`, goes to the hills west of the Bay (`HILLS`).
+    Overturn(f64),
 }
+
+/// The left turn of step 09, degrees: from runway 31's 322 degrees true
+/// to 312, along the Bay's west shore.
+pub const TURN: f64 = 10.0;
+
+/// The most the heading can go to the left of the runway's after the
+/// turn, degrees: 290 degrees true. From any heading between this and
+/// the runway's, five minutes wings level at `LEVEL` clear the ground by
+/// 500 ft. `//assets/terrain:tutorial_test` flies them over the built
+/// terrain. In level flight the 172 turns slowly right, over the Bay.
+pub const HILLS: f64 = 32.0;
+
+/// The altitude of step 10's level flight and of the flight at the end,
+/// ft above sea level.
+pub const LEVEL: f64 = 1000.0;
 
 /// One step: one idea, one sentence, ended by doing it.
 #[derive(Clone, Copy, Debug)]
@@ -206,6 +225,7 @@ pub struct Step {
 const GROUND: &[Mistake] = &[Mistake::OffRunway];
 const ROTATE: &[Mistake] = &[Mistake::OffRunway, Mistake::TailStrike(12.0)];
 const AIR: &[Mistake] = &[Mistake::Stall(1.0), Mistake::Fast(163.0), Mistake::Bank(60.0), Mistake::Ground];
+const TURNED: &[Mistake] = &[Mistake::Stall(1.0), Mistake::Fast(163.0), Mistake::Bank(60.0), Mistake::Ground, Mistake::Overturn(HILLS)];
 
 const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, done: Done, mistakes: &'static [Mistake]) -> Step {
     Step { id, name, only: None, hold, from, done, mistakes }
@@ -224,9 +244,9 @@ pub const STEPS: &[Step] = &[
     step("06", "roll-out", Hold::Live, Place::Rolling { knots: 5.0 }, Done::Ias(50.0), GROUND),
     step("07", "rotate", Hold::Live, Place::Rolling { knots: 45.0 }, Done::Airborne(2.0), ROTATE),
     step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(300.0), AIR),
-    step("09", "turn", Hold::Live, Place::Climbing { feet: 400.0 }, Done::Turned { by: 20.0, level: 10.0 }, AIR),
-    step("10", "level", Hold::Live, Place::Climbing { feet: 850.0 }, Done::Level { above: 900.0, vs_fpm: 200.0, for_s: 3.0 }, AIR),
-    step("12", "menu", Hold::Live, Place::Level { feet: 1000.0 }, Done::PausedThenResumed, AIR),
+    step("09", "turn", Hold::Live, Place::Climbing { feet: 400.0 }, Done::Turned { by: TURN, level: 10.0 }, TURNED),
+    step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { above: LEVEL - 100.0, vs_fpm: 200.0, for_s: 3.0 }, TURNED),
+    step("12", "menu", Hold::Live, Place::Level { feet: LEVEL }, Done::PausedThenResumed, TURNED),
 ];
 
 /// The step called `name` in the address.
@@ -346,6 +366,7 @@ fn mistake(world: &World, step: &Step, p: &Progress, seen: &Seen) -> Option<Mist
         Mistake::Fast(knots) => t.ias > knots * KNOT,
         Mistake::Bank(degrees) => t.roll.abs() > degrees.to_radians(),
         Mistake::Ground => t.on_ground || seen.state.crashed,
+        Mistake::Overturn(degrees) => turned(world.site.heading, t.heading) < -degrees.to_radians(),
     })
 }
 
@@ -386,7 +407,7 @@ pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: 
         Done::Airborne(for_s) => keep(&mut p, !t.on_ground) >= for_s,
         Done::Height(feet) => t.altitude - field >= feet * FOOT,
         Done::Turned { by, level } => {
-            p.ways[0] |= turned(p.from_heading, t.heading).abs() >= by.to_radians();
+            p.ways[0] |= turned(p.from_heading, t.heading) <= -by.to_radians();
             p.ways[0] && t.roll.abs() <= level.to_radians()
         }
         Done::Level { above, vs_fpm, for_s } => {
@@ -547,9 +568,63 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
     }
 }
 
+/// The `[NAME]`s of a step's words: the controls it names, as drawn.
+pub fn keycaps(words: &str) -> Vec<&str> {
+    words.split('[').skip(1).filter_map(|w| w.split_once(']').map(|(name, _)| name)).collect()
+}
+
+/// A key's name as a keycap shows it, from its code: `KeyS` is `S`.
+pub fn key_name(code: &str) -> String {
+    match code {
+        "Space" => "SPACE".into(),
+        "Backslash" => "\\".into(),
+        _ => code.trim_start_matches("Key").trim_start_matches("Digit").to_uppercase(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The touch labels the script uses ahead of the controls' rebuild
+    /// (`t3/touch-build`), and the label the game has now.
+    const RENAMED: &[(&str, &str)] = &[("MORE", "ACT"), ("PAUSE", "MENU")];
+
+    /// Every `[NAME]` a family is shown is a name the game gives one of
+    /// its controls: a key bound in `BINDINGS`, a pad's input as its
+    /// label says it, a touch control's label.
+    #[test]
+    fn every_control_the_words_name_is_one_the_game_has() {
+        use input::BINDINGS;
+        let keys: Vec<String> = BINDINGS.iter().flat_map(|b| b.keys.positive.iter().chain(b.keys.negative)).map(|c| key_name(c)).collect();
+        let pad: Vec<String> = BINDINGS.iter().map(|b| b.pad_label.to_uppercase().replace("LEFT STICK", "L STICK")).collect();
+        let touch: Vec<String> = input::touch::CONTROLS
+            .iter()
+            .map(|c| c.label(input::touch::Mode::Flight).replace('\n', " ").trim_matches(['<', '>', ' ']).to_string())
+            .chain([input::touch::STICK_LABEL.to_string()])
+            .collect();
+        let in_label = |name: &str, label: &str| {
+            let words: Vec<&str> = label.split([' ', '/']).filter(|w| !w.is_empty()).collect();
+            let wanted: Vec<&str> = name.split(' ').collect();
+            words.windows(wanted.len()).any(|w| w == wanted.as_slice())
+        };
+        for (n, step) in STEPS.iter().enumerate() {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Touch] {
+                let Some(words) = words(step.id, family).filter(|_| shown(n, family)) else { continue };
+                for name in keycaps(words) {
+                    let known = match family {
+                        Family::Keys | Family::Mouse => keys.iter().any(|k| k == name),
+                        Family::Pad => pad.iter().any(|l| in_label(name, l)),
+                        Family::Touch => {
+                            let now = RENAMED.iter().find(|(new, _)| *new == name).map_or(name, |(_, old)| *old);
+                            touch.iter().any(|l| l == now)
+                        }
+                    };
+                    assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
+                }
+            }
+        }
+    }
 
     #[test]
     fn every_step_has_words_for_every_family_that_sees_it() {

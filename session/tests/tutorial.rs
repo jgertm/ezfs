@@ -80,11 +80,11 @@ fn learn(world: &World, run: &Run, flight: &Flight, mind: Mind) -> (Mind, Keys, 
         "turn" => {
             let (hand, pitch) = mind.hand.hold(&seen, 0.12);
             mind.hand = hand;
-            let wanted = if p.ways[0] { 0.0 } else { 0.25 };
+            let wanted = if p.ways[0] { 0.0 } else { -0.25 };
             Wanted { pitch, roll: bank(&seen, wanted), throttle: 1.0, ..idle }
         }
         "level" => {
-            let aim = if t.altitude < 1000.0 * 0.3048 { 0.12 } else { (0.04 - 0.05 * t.vertical_speed).clamp(-0.05, 0.12) };
+            let aim = if t.altitude < tutorial::LEVEL * 0.3048 { 0.12 } else { (0.04 - 0.05 * t.vertical_speed).clamp(-0.05, 0.12) };
             let (hand, pitch) = mind.hand.hold(&seen, aim);
             mind.hand = hand;
             Wanted { pitch, roll: bank(&seen, 0.0), throttle: 1.0, ..idle }
@@ -100,14 +100,14 @@ fn learn(world: &World, run: &Run, flight: &Flight, mind: Mind) -> (Mind, Keys, 
 
 /// Flies the tutorial from `step` until it ends, at most `within`
 /// seconds; returns the run and the steps seen, in order.
-fn fly(world: &World, family: Family, step: usize, within: f64) -> Result<(Run, Vec<usize>), String> {
+fn fly(world: &World, family: Family, step: usize, within: f64) -> Result<(Run, Vec<usize>, Flight), String> {
     let field = tutorial::field(world);
     let start = tutorial::place(world, &Flight::on_runway(world.aircraft, world.earth, world.site), STEPS[step].from)?;
     let mut run = tutorial::start(world, step, family, &start);
     let (mut flight, mut mind, mut seen) = (start, Mind::new(step, &start, world.site.heading), vec![step]);
     for _ in 0..(within / FRAME) as usize {
         if run.ended {
-            return Ok((run, seen));
+            return Ok((run, seen, flight));
         }
         let (next, keys, asked) = learn(world, &run, &flight, mind);
         mind = next;
@@ -130,10 +130,13 @@ fn fly(world: &World, family: Family, step: usize, within: f64) -> Result<(Run, 
 fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (run, seen) = fly(world, Family::Keys, 0, 600.0)?;
+    let (run, seen, flight) = fly(world, Family::Keys, 0, 600.0)?;
     assert!(run.ended);
     assert_eq!(seen, (0..STEPS.len()).collect::<Vec<_>>());
     assert_eq!(run.mistakes, 0);
+    let left = -turned(site.heading, see(world, &flight).telemetry.heading).to_degrees();
+    println!("the tutorial ends {left:.1} degrees left of the runway");
+    assert!((tutorial::TURN..tutorial::HILLS).contains(&left), "ends {left:.1} degrees left of the runway");
     Ok(())
 }
 
@@ -141,7 +144,7 @@ fn a_learner_at_the_keyboard_flies_the_whole_tutorial() -> Result<(), String> {
 fn the_tap_step_is_for_keys_alone() -> Result<(), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
-    let (_, seen) = fly(world, Family::Pad, 0, 600.0)?;
+    let (_, seen, _) = fly(world, Family::Pad, 0, 600.0)?;
     let tap = tutorial::named("tap").unwrap();
     assert!(!seen.contains(&tap));
     assert_eq!(seen.len(), STEPS.len() - 1);
@@ -209,5 +212,33 @@ fn leaving_the_runway_on_the_roll_starts_the_step_again_at_its_place() -> Result
     assert_eq!((run.progress.step, run.again), (step, 0.0));
     let (_, across) = tutorial::on_runway(world, now.state.pos);
     assert!(across.abs() < 3.0, "started again {across:.1} m off the centre line");
+    Ok(())
+}
+
+#[test]
+fn turning_on_towards_the_hills_starts_the_turn_again() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let field = tutorial::field(world);
+    let step = tutorial::named("turn").unwrap();
+    let flight = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let (mut run, mut now) = (tutorial::start(world, step, Family::Keys, &flight), flight);
+    let mut hand = Hand::on(&now.controls);
+    let mut frames = 0;
+    while run.mistakes == 0 {
+        assert!(run.progress.step == step, "the turn ended at {:.0} degrees", turned(site.heading, see(world, &now).telemetry.heading).to_degrees());
+        let seen = see(world, &now);
+        let (next, pitch) = hand.hold(&seen, 0.12);
+        hand = next;
+        // A bank of 25 degrees to the left, held.
+        let wanted = Wanted { pitch, roll: bank(&seen, -0.44), yaw: 0.0, throttle: 1.0, brake: false };
+        let keys = hands(&wanted, &now.controls);
+        let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+        frames += 1;
+        assert!(frames < 3600, "no mistake after a minute of turning");
+    }
+    let left = -turned(site.heading, see(world, &now).telemetry.heading).to_degrees();
+    assert!((tutorial::HILLS..tutorial::HILLS + 3.0).contains(&left), "TRY AGAIN at {left:.1} degrees left");
     Ok(())
 }
