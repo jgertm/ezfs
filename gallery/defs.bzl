@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, look = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, look = None, slac_tunnel = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -134,6 +134,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         without it.
       look: the chase camera's turn about the aircraft, degrees, as
         "yaw,pitch" (the page's `look`). Straight behind without it.
+      slac_tunnel: "on" for a scene of the fly-through tunnel at SLAC, a
+        game element (app/src/scenery.rs). The real gallery without it.
     """
     return struct(
         name = name,
@@ -162,6 +164,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         shadow_draw_calls = shadow_draw_calls,
         gear = gear,
         look = look,
+        slac_tunnel = slac_tunnel,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -182,7 +185,7 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "look"]
+_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "look", "slac_tunnel"]
 
 def _place(s):
     """The part of a scene's query that says where, when and in what."""

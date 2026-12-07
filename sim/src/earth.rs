@@ -1,6 +1,7 @@
 //! The surfaces of the earth the simulation flies over, and its weather.
 
 use crate::atmosphere::Weather;
+use crate::obstacle::Tube;
 
 /// A height above the ellipsoid at every latitude and longitude (rad), m.
 pub type Surface<'a> = &'a dyn Fn(f64, f64) -> f64;
@@ -20,6 +21,8 @@ pub struct Earth<'a> {
     /// The air's departure from the standard atmosphere, and the wind.
     /// See `atmosphere`.
     pub weather: Weather,
+    /// Structures that crash an aircraft that touches them: `obstacle`.
+    pub obstacles: &'a [Tube],
 }
 
 /// The ellipsoid itself, for a surface with nothing on it.
@@ -43,5 +46,6 @@ impl Earth<'static> {
         ground: &ellipsoid,
         sea_level: &ellipsoid,
         weather: Weather::STANDARD,
+        obstacles: &[],
     };
 }

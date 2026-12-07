@@ -17,3 +17,17 @@ pub fn family(_: &App) -> Family {
 pub fn follow(_: &mut App, _: Option<Run>) {}
 
 pub fn draw(_: &App, _: &render::View, _: &mut Frame) {}
+
+/// What a pointer can hit of the tutorial's: nothing here.
+pub enum Hit {}
+
+/// The flight before a tutorial: none starts here.
+pub struct Before;
+
+pub fn pads(_: &mut App) -> bool {
+    false
+}
+
+pub fn offer(_: &Start) -> Option<f64> {
+    None
+}

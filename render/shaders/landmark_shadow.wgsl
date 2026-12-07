@@ -36,6 +36,11 @@ fn vs(raw: VsIn, p: Placement, @location(11) cascade: u32) -> ShadowOut {
 #else
 fn vs(in: VsIn, @builtin(instance_index) cascade: u32) -> ShadowOut {
 #endif
+    // A tunnel's inside casts no shadow: its shell already shades it.
+    let own = in.material & 255u;
+    if own >= 96u && own <= 98u {
+        return ShadowOut(vec4f(2.0, 2.0, 0.5, 1.0), 0.0);
+    }
     let sight = -frame.sun_dir.xyz;
     let aside = normalize(cross(sight, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)));
     let w = widened(in, sight, cascades.cascades[cascade].texel.x, aside);

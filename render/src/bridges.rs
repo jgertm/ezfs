@@ -323,6 +323,27 @@ pub(crate) struct Run {
     /// where in `buffer` the buildings' begin, indices (`gpu::pack`).
     pub decks: usize,
     pub split: u32,
+    /// A number new each time `buffer` is filled or cleared, unique among
+    /// all runs (`made`).
+    pub made: u64,
+}
+
+/// A number not given before, for `Run::made`.
+pub(crate) fn made() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The tiles of the run for the shadow maps whose shadows can reach the
+/// view in one cascade (`gpu::Renderer::prepare_bridge_casters`).
+#[derive(Default)]
+pub(crate) struct Casters {
+    /// The run's `made` when they were chosen.
+    pub made: u64,
+    /// Their ranges in the run's `buffer`, indices, adjacent ones joined.
+    pub ranges: Vec<std::ops::Range<u32>>,
+    /// The ranges copied together, when there is more than one.
+    pub packed: Option<wgpu::Buffer>,
 }
 
 /// The buildings drawn, as the scene draws them: every tile's opaque
@@ -361,7 +382,7 @@ impl Run {
             buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("bridges drawn"),
                 size: 4096,
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
             count: 0,
@@ -369,6 +390,7 @@ impl Run {
             ends: Vec::new(),
             decks: 0,
             split: 0,
+            made: made(),
         }
     }
 
@@ -378,6 +400,7 @@ impl Run {
         self.count = 0;
         self.decks = 0;
         self.split = 0;
+        self.made = made();
     }
 }
 
@@ -396,6 +419,8 @@ pub(crate) struct Bridges {
     /// those together, for the shadow maps; none without (`drawn` then
     /// serves).
     pub casting: Option<Run>,
+    /// For each cascade that bridges cast into, the tiles that cast there.
+    pub casters: [Casters; SHADOW_CASCADES as usize],
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,

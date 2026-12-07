@@ -12,6 +12,7 @@
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
+//! | `bank` | bank when airborne, degrees right, -180 to 180, after `pitch` | 0 |
 //! | `speed` | true airspeed when airborne, m/s | 60 |
 //! | `camera` | `chase`, `cockpit` or `observer` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
@@ -103,6 +104,8 @@ pub struct Start {
     pub heading: Option<f64>,
     /// Degrees up, when airborne.
     pub pitch: f64,
+    /// Degrees right, when airborne.
+    pub bank: f64,
     pub speed: f64,
     pub camera: Camera,
     pub paused: bool,
@@ -221,6 +224,7 @@ impl Default for Start {
             agl: 0.0,
             heading: None,
             pitch: 0.0,
+            bank: 0.0,
             speed: 60.0,
             camera: Camera::Chase,
             paused: false,
@@ -286,9 +290,9 @@ pub const HOME: &str = "KPAO";
 /// (how it is drawn, what is measured, telemetry) can change across a
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
-    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
+    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
-    "propeller-angle", "gear", "look",
+    "propeller-angle", "gear", "look", "slac-tunnel",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -351,6 +355,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "agl" => start.agl = number(key, value)?.max(0.0),
             "heading" => start.heading = Some(number(key, value)?),
             "pitch" => start.pitch = number(key, value)?.clamp(-90.0, 90.0),
+            "bank" => start.bank = number(key, value)?.clamp(-180.0, 180.0),
             "probe" => {
                 let pixel = |p: &str| {
                     let (x, y) = p.split_once(',')?;
@@ -709,8 +714,9 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
         let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
-        // Nose up is a turn about the body's right, its y axis.
-        let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());
+        // Nose up is a turn about the body's right, its y axis; a bank
+        // to the right then one about its forward x axis.
+        let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
         // Carried, it goes level whatever way it looks.
         let along = if start.carried { state.att } else { att };
         Flight {
