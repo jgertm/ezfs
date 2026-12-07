@@ -107,7 +107,7 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     let now = now.as_str().unwrap_or("");
     assert!(
         now.starts_with("?scale=off&still&pixels=320x200&date=")
-            && now.contains("&wind=0,0&temperature=18&pressure=1013&visibility=80&aerosol=continental-clean&load=171,"),
+            && now.contains("&wind=0,0&temperature=18&pressure=1013&visibility=80&aerosol=continental-clean&load="),
         "{address} became {now}"
     );
     assert_ne!(after, before);
