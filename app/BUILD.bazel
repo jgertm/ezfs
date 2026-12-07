@@ -243,6 +243,7 @@ rust_library(
         ],
     )
     for name in [
+        "flies",
         "gamepad",
         "pause",
         "start",
@@ -342,8 +343,6 @@ server(
 # runs them on the GPU worker.
 
 # In the page in the pinned headless Chrome: the menus worked, the
-# keyboard reaching the flight in the 172 and in the PC-21 (whole flights
-# from the keyboard are //session:takeoff_test, with no browser), and the
 # credits, and the page in a browser without WebGPU; a picture drawn at
 # a render scale against the full size's. A test of more than
 # one case runs each apart, an action and a Chrome to each
@@ -371,8 +370,6 @@ server(
         ("weather", "//server:packed", 2),
         ("clouds", "//server:packed", 2),
         ("aircraft", ":test_server", 2),
-        ("pc21", "//server:packed", None),
-        ("keyboard", "//server:packed", None),
         ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
         # The picture at a scale against the full size's, and a flight
@@ -410,24 +407,6 @@ browser_test(
     ],
 )
 
-# Flies the page in the pinned headless Chrome with a made-up gamepad.
-browser_test(
-    name = "gamepad_test",
-    srcs = [
-        "tests/gamepad.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/gamepad.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
 # The autopilot engaged by a long press of the Actions key on touch and
 # of a made-up pad's button, and by its key; a short press opens the
 # list instead; the stick disconnects it.
@@ -457,25 +436,6 @@ browser_test(
         "tests/page.rs",
     ],
     crate_root = "tests/menu_fit.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
-# A crash far from the runway, one press of View, and a take-off, with
-# a made-up gamepad in the pinned headless Chrome.
-browser_test(
-    name = "reset_test",
-    srcs = [
-        "tests/page.rs",
-        "tests/reset.rs",
-    ],
-    crate_root = "tests/reset.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
