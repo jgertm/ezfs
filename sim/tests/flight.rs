@@ -70,7 +70,7 @@ fn altitude_is_measured_from_sea_level() {
     // plateau 500 m above the sea.
     let sea_level = |_: f64, _: f64| -30.0;
     let ground = |_: f64, _: f64| 470.0;
-    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD };
+    let earth = Earth { ground: &ground, sea_level: &sea_level, weather: sim::atmosphere::Weather::STANDARD, obstacles: &[] };
     let site = palo_alto();
     let start = State::parked(&ac, &earth, site.lat, site.lon, 1.0);
     let (end, _) = fly(&ac, &earth, start, 10.0, 1, |_, _| Controls { brake: 1.0, ..Controls::default() });

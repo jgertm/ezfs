@@ -11,7 +11,7 @@ load(":tomales.bzl", "tomales_point")
 load("//assets/airports:airports.bzl", "AIRPORTS")
 load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_test")
-load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved")
+load("//landmark:defs.bzl", "bridge", "bridge_profile", "girder_bridge", "halls", "highrises", "landmark_index", "lattice_masts", "mast_survey", "rotundas", "roof_surfaces", "radome", "cantina", "windmill", "temple", "berkeley", "nbi_record", "obstacle_lights", "osm_census", "osm_extract", "regional_maps", "port_terminal", "quay_group", "suspension_bridge", "stadium", "through_trusses", "paved", "tunnel")
 
 # Registered boxes share one read of the regional PBF. The output for each
 # box is independently hashed, including when the set of boxes changes.
@@ -216,6 +216,7 @@ landmark_index(
         ":california_memorial_stadium",
         ":hangar_one",
         ":klystron_gallery",
+        ":slac_tunnel",
         ":hoover_tower",
         ":berkeley",
         ":cow_palace",
@@ -846,6 +847,50 @@ genrule(
 )
 
 halls(name = "klystron_gallery", survey = ":klystron_gallery_survey", tags = ["cpu:8"])
+
+# The fly-through tunnel that replaces the gallery with `slac-tunnel=on`:
+# a game element (landmark/tunnel/README.md has the section's derivation).
+# The Stanford Two-Mile Accelerator, ch. 27, pp. 1121-1125: thirty sectors
+# of the 10,000 ft accelerator; a 5 ft fascia on a 15 ft wall; exposed
+# columns at 20 ft centres; alcoves 52 ft (north) and 41 ft (south) long
+# and 11 ft deep at each sector.
+tunnel(
+    name = "slac_tunnel",
+    survey = ":klystron_gallery_survey",
+    terrain = "//assets/terrain:bay_area",
+    title = "SLAC tunnel",
+    eastward_grade = "-0.005",
+    clear = "6.9,7.2",
+    fascia_share = "0.3333",
+    rib_pitch = "6.096",
+    bays = "101.6,15.85,12.5,3.35",
+    tags = ["cpu:8"],
+)
+
+# Scripted passes through the tunnel: the C172 at 120 kt and the PC-21 at
+# 220 kt through the middle, a pass with a wing in the wall, and one over
+# the roof (landmark/tunnel/README.md).
+rust_test(
+    name = "slac_tunnel_flight_test",
+    size = "small",
+    srcs = ["slac_tunnel_flight_test.rs"],
+    data = [
+        ":slac_tunnel",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/geoid:egm2008",
+        "//assets/terrain",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/terrain:built",
+        "//flightlab",
+        "//sim",
+        "//terrain",
+        "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
 
 genrule(
     name = "hoover_survey",
