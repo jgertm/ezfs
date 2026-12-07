@@ -44,6 +44,11 @@ struct Draft {
     base: sim::Aircraft,
     fields: HashMap<String, String>,
     loads: sim::loading::Loads,
+    /// What the load fields were filled with, for the aircraft staged:
+    /// a field that differs has been changed.
+    shown: Vec<String>,
+    /// The clouds' field as filled: the groups with their tops.
+    clouds: String,
     airport: Option<(String, session::airport::Airport, String)>,
     restart: bool,
     aircraft_restart: bool,
@@ -135,75 +140,69 @@ fn row(label: impl Into<String>, action: Action) -> Row {
         action,
     }
 }
+/// The menu's fields as the session's settings are (`settings`): each
+/// number as it is, so that a field left alone is the setting unchanged.
 fn draft(app: &App) -> Draft {
-    let w = app.flight.weather;
-    let speed = w.wind.truncate().length();
-    let from = if speed > 1e-9 {
-        (-w.wind.y).atan2(-w.wind.x).to_degrees().rem_euclid(360.0)
-    } else {
-        0.0
-    };
+    let s = &app.start.settings;
     let (date, time) = menus::fields_for(app.flight.utc);
     let mut fields: HashMap<String, String> = [
         ("date", date),
         ("time", time),
         ("airport-code", app.code.clone()),
-        ("wind-from", format!("{from:.0}")),
-        ("wind-speed", format!("{:.1}", speed / menus::KNOT)),
-        (
-            "temperature",
-            format!(
-                "{:.1}",
-                sim::atmosphere::SEA_LEVEL_TEMPERATURE + w.temperature_offset - 273.15
-            ),
-        ),
-        ("pressure", format!("{:.0}", w.sea_level_pressure / 100.0)),
-        (
-            "visibility",
-            format!("{:.1}", w.aerosol.visibility / 1000.0),
-        ),
-        ("aerosol", w.aerosol.kind.id().into()),
-        ("haze-height", format!("{:.0}", w.aerosol.scale_height)),
-        ("clouds", w.clouds.layers_text()),
-        (
-            "marine",
-            w.clouds.marine.map_or("none".into(), |m| {
-                format!("{},{}", m.inversion, m.thickness)
-            }),
-        ),
+        ("wind-from", s.wind.0.to_string()),
+        ("wind-speed", s.wind.1.to_string()),
+        ("temperature", s.temperature.to_string()),
+        ("pressure", s.pressure.to_string()),
+        ("visibility", s.visibility.to_string()),
+        ("aerosol", s.aerosol.id().into()),
+        ("haze-height", s.haze_height.to_string()),
+        ("clouds", s.weather().clouds.layers_text()),
+        ("marine", s.marine.map_or("none".into(), |m| format!("{},{}", m.inversion, m.thickness))),
     ]
     .into_iter()
     .map(|(k, v)| (k.into(), v))
     .collect();
     let loads = crate::current_loads(app);
-    load_fields(&app.base, &loads, &mut fields);
+    let shown = load_fields(&app.base, s.load.as_deref(), &mut fields);
     Draft {
         entry: app.entry,
         base: app.base.clone(),
         fields,
         loads,
+        shown,
+        clouds: s.weather().clouds.layers_text(),
         airport: None,
         restart: false,
         aircraft_restart: false,
         utc: app.flight.utc,
     }
 }
+/// Fills the load fields with the settings' loads, `load`, or the
+/// aircraft's reference loading in tenths of its units, and says what
+/// they were filled with.
 fn load_fields(
     base: &sim::Aircraft,
-    loads: &sim::loading::Loads,
+    load: Option<&[f64]>,
     fields: &mut HashMap<String, String>,
-) {
-    if let Some(l) = &base.description.loading {
-        for (i, s) in l.stations.iter().enumerate() {
-            fields.insert(
-                format!("load-{i}"),
-                format!(
-                    "{:.1}",
-                    loads[i] / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)
-                ),
-            );
-        }
+) -> Vec<String> {
+    let shown = match (&base.description.loading, load) {
+        (Some(_), Some(load)) => load.iter().map(f64::to_string).collect(),
+        (Some(l), None) => reference(l),
+        (None, _) => Vec::new(),
+    };
+    for (i, text) in shown.iter().enumerate() {
+        fields.insert(format!("load-{i}"), text.clone());
     }
+    shown
+}
+/// The reference loading as the load fields show it: tenths of each
+/// station's unit.
+fn reference(l: &sim::loading::Loading) -> Vec<String> {
+    l.reference
+        .iter()
+        .enumerate()
+        .map(|(i, kg)| ((kg / crate::settings::per(l, i) * 10.0).round() / 10.0).to_string())
+        .collect()
 }
 pub(crate) fn open(app: &mut App, screen: Screen) {
     if app.pause.is_none() {
@@ -547,7 +546,7 @@ fn rows(app: &App) -> Vec<Row> {
             for preset in WEATHER_PRESETS {
                 r.push(row(format!("Preset / {}", preset.name), Action::WeatherPreset(preset)));
             }
-            let w = weather(d, &app.flight.weather);
+            let w = weather(app, d);
             r.push(row(
                 format!(
                     "ISA {:+.0} C / QNH {:.0} hPa / haze optical depth {:.2} at 550 nm",
@@ -656,7 +655,7 @@ fn rows(app: &App) -> Vec<Row> {
             } else {
                 let mut r = vec![
                     row("Set up gamepad", Action::Setup),
-                    row("Toggle sound", Action::Sound),
+                    row(if app.audio.on() { "Sound: on" } else { "Sound: off" }, Action::Sound),
                 ];
                 let bindings = input::help(app.pads.pad.is_some());
                 let pages = bindings.chunks(5).collect::<Vec<_>>();
@@ -722,14 +721,12 @@ fn loads(d: &Draft) -> sim::loading::Loads {
     let Some(l) = &d.base.description.loading else {
         return d.loads;
     };
-    let mut shown = HashMap::new();
-    load_fields(&d.base, &d.loads, &mut shown);
     let fields = (0..l.stations.len())
         .map(|i| field(d, &format!("load-{i}")))
         .collect::<Vec<_>>();
     let parsed = menus::read_loads(l, &fields);
     std::array::from_fn(|i| {
-        if i < fields.len() && shown.get(&format!("load-{i}")) != Some(&fields[i]) {
+        if i < fields.len() && d.shown.get(i) != Some(&fields[i]) {
             parsed[i]
         } else {
             d.loads[i]
@@ -745,21 +742,9 @@ fn time(d: &Draft) -> Option<f64> {
         menus::read_time(&date, &time)
     }
 }
-fn weather(d: &Draft, before: &sim::atmosphere::Weather) -> sim::atmosphere::Weather {
-    menus::read_weather(
-        before,
-        &menus::WeatherFields {
-            wind_from: field(d, "wind-from"),
-            wind_speed: field(d, "wind-speed"),
-            temperature: field(d, "temperature"),
-            pressure: field(d, "pressure"),
-            visibility: field(d, "visibility"),
-            aerosol: field(d, "aerosol"),
-            haze_height: field(d, "haze-height"),
-            clouds: field(d, "clouds"),
-            marine: field(d, "marine"),
-        },
-    )
+/// The weather the draft stages.
+fn weather(app: &App, d: &Draft) -> sim::atmosphere::Weather {
+    staged(app, d, app.flight.utc).weather()
 }
 fn activate(app: &mut App, action: Action) {
     if app.pause.as_ref().is_none_or(|p| p.busy) {
@@ -774,7 +759,7 @@ fn activate(app: &mut App, action: Action) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
             }
         }
-        Action::Sound => app.audio.toggle_mute(),
+        Action::Sound => crate::toggle_sound(app),
         Action::Fullscreen => crate::fullscreen::toggle(app),
         Action::Resume => resume(app),
         Action::Back => back(app),
@@ -849,7 +834,7 @@ fn activate(app: &mut App, action: Action) {
                                     .map_or([0.0; sim::loading::MAX_STATIONS], |l| {
                                         sim::loading::loads(&l.reference)
                                     });
-                                load_fields(&base, &p.draft.loads, &mut p.draft.fields);
+                                p.draft.shown = load_fields(&base, None, &mut p.draft.fields);
                                 p.draft.base = base;
                                 p.note = "Aircraft staged".into();
                             }
@@ -860,6 +845,7 @@ fn activate(app: &mut App, action: Action) {
             });
         }
         Action::Lookup | Action::NearbyAirport(_) => {
+            let wind = weather(app, &app.pause.as_ref().unwrap().draft).wind;
             let p = app.pause.as_mut().unwrap();
             if let Action::NearbyAirport(code) = &action {
                 p.draft.fields.insert("airport-code".into(), code.clone());
@@ -870,7 +856,7 @@ fn activate(app: &mut App, action: Action) {
                 (Some(code), Some(index)) => match index.airport(&code) {
                     Some(a) => {
                         let end = a
-                            .into_wind(weather(&p.draft, &app.flight.weather).wind)
+                            .into_wind(wind)
                             .map(|e| e.id.clone())
                             .unwrap_or_default();
                         p.note = format!("{} staged", a.name);
@@ -925,6 +911,57 @@ fn activate(app: &mut App, action: Action) {
     app.rested = None;
     publish(app);
 }
+/// The session's settings as the draft changes them: each field that
+/// reads as a value sets it (clamped as the address's is), one that
+/// does not leaves it as it was; `utc` is the time resumed at.
+fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
+    use crate::settings as s;
+    let mut out = app.start.settings.clone();
+    let number = |key: &str| field(d, key).trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    let changed = d.entry != app.entry;
+    if changed || d.aircraft_restart {
+        out.aircraft = Some(app.entries[d.entry].id.clone());
+    }
+    if let Some((code, _, end)) = &d.airport {
+        out.airport = Some(code.clone());
+        out.runway = Some(end.clone());
+    }
+    if utc != app.flight.utc {
+        let day = (utc / sky::time::DAY).floor();
+        out.date = Some(sky::time::civil_from_days(day as i64));
+        out.time = Some(utc - day * sky::time::DAY);
+    }
+    out.wind = (number("wind-from").unwrap_or(out.wind.0), number("wind-speed").map_or(out.wind.1, |v| v.max(0.0)));
+    out.temperature = number("temperature").map_or(out.temperature, |v| v.clamp(s::TEMPERATURE.0, s::TEMPERATURE.1));
+    out.pressure = number("pressure").map_or(out.pressure, |v| v.clamp(s::PRESSURE.0, s::PRESSURE.1));
+    out.visibility = number("visibility").map_or(out.visibility, |v| v.clamp(s::MIN_VISIBILITY, s::MAX_VISIBILITY));
+    out.haze_height = number("haze-height").map_or(out.haze_height, |v| v.clamp(s::MIN_HAZE_HEIGHT, s::MAX_HAZE_HEIGHT));
+    out.aerosol = sim::atmosphere::AerosolKind::from_id(field(d, "aerosol").trim()).unwrap_or(out.aerosol);
+    // Left as filled, the groups as the settings have them: a top the
+    // field shows in hundreds of feet would round a kind's own depth.
+    if field(d, "clouds") != d.clouds {
+        out.clouds = s::clouds(&field(d, "clouds")).unwrap_or(out.clouds);
+    }
+    out.marine = match field(d, "marine").trim() {
+        "" | "none" => None,
+        text => s::marine(text).or(out.marine),
+    };
+    if changed {
+        out.load = None;
+    }
+    if let Some(l) = &d.base.description.loading {
+        let texts: Vec<String> = (0..l.stations.len()).map(|i| field(d, &format!("load-{i}"))).collect();
+        if texts != d.shown {
+            let values: Vec<f64> = texts
+                .iter()
+                .map(|t| t.trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0))
+                .collect();
+            let printed: Vec<String> = values.iter().map(f64::to_string).collect();
+            out.load = (printed != reference(l)).then_some(values);
+        }
+    }
+    out
+}
 fn resume(app: &mut App) {
     let Some(p) = &mut app.pause else { return };
     if p.busy {
@@ -976,8 +1013,13 @@ fn resume(app: &mut App) {
         let app = &mut *shared.borrow_mut();
         let result = (|| -> Result<(), platform::Error> {
             let replacement = prepared?;
-            let w = weather(&d, &app.flight.weather);
             let utc = time(&d).ok_or_else(|| platform::error("Enter a valid UTC date and time"))?;
+            // A time set is set to the second, as the address says it.
+            let utc = if utc != app.flight.utc { utc.round() } else { utc };
+            let before = app.start.settings.clone();
+            let settings = staged(app, &d, utc);
+            let loads = settings.loads(d.base.description.loading.as_ref()).map_err(platform::error)?;
+            let w = settings.weather();
             if let Some((text, model, base)) = replacement {
                 app.renderer.set_model(&model).map_err(platform::error)?;
                 app.audio.set_aircraft(&base, &text);
@@ -995,15 +1037,10 @@ fn resume(app: &mut App) {
                 app.start.place = None;
                 app.start.agl = 0.0;
                 app.start.heading = None;
-                app.start.airport = Some(app.code.clone());
-                app.start.runway = Some(app.runway.clone());
             }
-            let staged_loads = loads(&d);
-            if changed {
-                app.flight.loads = None;
-            }
-            if staged_loads != d.loads {
-                crate::set_loads(app, Some(staged_loads));
+            app.start.settings = settings;
+            if changed || app.start.settings.load != before.load {
+                crate::set_loads(app, loads);
             }
             app.flight.weather = w;
             app.flight.utc = utc;
@@ -1027,29 +1064,10 @@ fn resume(app: &mut App) {
                 .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &w));
             app.renderer
                 .set_stars(&crate::render_stars(&app.stars, utc));
-            #[cfg(target_arch = "wasm32")]
-            {
-                if d.airport.is_some() {
-                    crate::remember(
-                        &app.window,
-                        &[
-                            "aircraft", "airport", "runway", "lat", "lon", "agl", "heading",
-                            "pitch",
-                        ],
-                        &[
-                            ("aircraft", &app.entries[app.entry].id),
-                            ("airport", &app.code),
-                            ("runway", &app.runway),
-                        ],
-                    );
-                } else if changed || d.aircraft_restart {
-                    crate::remember(
-                        &app.window,
-                        &["aircraft"],
-                        &[("aircraft", &app.entries[app.entry].id)],
-                    );
-                }
-            }
+            // The address says the session (`settings`); a new airport's
+            // start is its runway's, not the place the address had.
+            let dropped: &[&str] = if d.airport.is_some() { &["lat", "lon", "agl", "heading", "pitch"] } else { &[] };
+            crate::remember(app, dropped);
             app.flight.reset_menu_input();
             app.pause = None;
             app.keys.clear();

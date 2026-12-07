@@ -79,7 +79,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | weather and time of day | O | Start / Weather or Time |
 | choose the aircraft | L | Start / Aircraft |
 | choose the airport | I | Start / Airport |
-| sound off, on | J | Start / Controls / Toggle sound |
+| sound off, on | J | Start / Controls / Sound |
 | show, hide the keys | ? | pause menu |
 | set up a gamepad | M | Start / Controls / Set up gamepad |
 | full screen on, off (browser only) | Y | Start / Full screen |
@@ -358,7 +358,7 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   motions. The weather is kept when the flight starts again. A page
   starts in a light breeze, 5 kt from 300 degrees true, the Bay Area's
   prevailing sea breeze and nearly down Palo Alto's runway 31
-  (`DEFAULT_WIND` in `app/src/start.rs`): a placeholder until weather
+  (`DEFAULT_WIND` in `app/src/settings.rs`): a placeholder until weather
   comes from data or from a generated field. `wind=0,0` in the address,
   or the menu, makes it calm. The standard atmosphere the flight model's
   tests and the handbook checks fly in stays calm.
@@ -390,7 +390,7 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   same aircraft and loading. A code that is no airport's says
   "unknown" beside the field, one that is not four letters "4 letters",
   and nothing changes. The airport and runway go into the address,
-  `airport=` and `runway=` (`app/src/start.rs`), so that a reload, and
+  `airport=` and `runway=` (`app/src/settings.rs`), so that a reload, and
   1, and another aircraft, start there. The airports are those of the
   build's index (`//assets/airports:airports`, `session/src/index.rs`):
   every airport of the FAA's data with a location indicator and a
@@ -469,6 +469,71 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
   otherwise; keys move a control at a limited rate, because a key is all
   or nothing. Throttle and trim take both, the brakes the harder of the
   two.
+
+
+### The address
+
+The page's address says the session's settings, those the pause menu
+changes, so that it can be kept, sent and opened again as the same
+session. One value holds them (`app/src/settings.rs`, `Settings`), with
+one reader, which the page's start uses (`start::parse`), and one
+printer, which the menu uses: `//app:settings_test` holds what is
+printed to read back as itself, to the bit.
+
+| Key | Menu | Value | Default |
+|---|---|---|---|
+| `aircraft` | Aircraft | its id, as `pc21` | the first of the build's list |
+| `airport` | Airport / runway | its location indicator, as `KSQL` | Palo Alto, from its own file |
+| `runway` | Airport / runway | an end, as `30` or `28R` | 31 at Palo Alto, else the end most into the wind |
+| `date` | Time of day | UTC, `2026-06-21` | today |
+| `time` | Time of day | UTC, `05:42` or `05:42:30` | now |
+| `wind` | Weather | from, degrees true, and speed, kt: `270,15` | `300,5` |
+| `temperature` | Weather | at sea level, °C, -90 to 60 | 15 |
+| `pressure` | Weather | at sea level (QNH), hPa, 850 to 1100 | 1013.25 |
+| `visibility` | Weather | at sea level, km, 1 to 250 | 32 |
+| `aerosol` | Weather | an OPAC type, as `maritime-clean` | `continental-average` |
+| `haze-height` | Weather | the haze's scale height, m, 100 to 10000 | 1200 |
+| `clouds` | Weather | a METAR's groups joined by `+`: `SCT035CU+BKN080SC/095` | none |
+| `marine` | Weather | inversion and thickness, m: `427,300`, or `summer` | none |
+| `load` | Weight & balance | each station's load in the menu's unit and order: `170,170,0,0,40` | the aircraft's reference loading |
+| `sound` | Controls / help, J | `off` | on |
+
+- **Opening.** An address with them starts the session with them; a
+  value the page cannot have stops it, saying which (`load=170,170: 5
+  loads, one for each of ...`), as any bad switch does. A number out
+  of its range is held to it, as the menu holds it.
+- **Changing.** Resume writes what it applied into the address in
+  place (`history.replaceState`: no reload, no step in the history),
+  and the sound's toggle writes it at once. A setting at its default
+  is left out, so that the plain address stays plain; the aircraft,
+  airport and runway once chosen stay in, since their defaults are
+  the build's list and Palo Alto's own file. A time chosen is written
+  to the second; the flight's clock goes on from it. Every other pair
+  of the address (`telemetry`, `fresh`, `scale=`, `lat`, ...) stays
+  as it was, where it was, the settings after them; a new airport
+  takes out `lat`, `lon`, `agl`, `heading` and `pitch`, the place the
+  address started at.
+- **Left out.** What is not a setting of the session but a moment of
+  it: paused or not, the flight's place and state, the camera and the
+  aircraft's lights' switches (`camera=`, `lights=` set them at the
+  start; keys change them), a restart staged. Full screen, which a
+  browser grants only to a gesture. A gamepad's layout, which is the
+  device's and kept in the browser (local storage): the address has
+  no part in it. The volume (`volume=`) has no control in the menu;
+  the address's stays.
+- **Precedence.** Nothing the menu changes is kept anywhere else: the
+  address is the settings' one home, and a reload reads it. The flight
+  a reload resumes (A reload resumes the flight) is resumed only when
+  the address's settings are those it was flown with, so a menu's
+  change, written first, is resumed with it.
+- **Natively** the program takes the same pairs: `--query
+  '?airport=KSQL&wind=270,15'` (Native) is read by the same reader.
+  It has no address to write: a change in its menu lasts the run.
+
+`//app:settings_browser_test` opens an address with all of them set and
+finds each in the menu and in the flight; changes each in the menu and
+finds the address written, the other switches kept and the history no
+longer; and opens that address again and finds the same session.
 
 ## The public site
 
@@ -3051,8 +3116,8 @@ unreloaded, to the bit.
 
 It resumes only the flight it was taken of (`session::snapshot`):
 - the same settings that define a flight (`DEFINING` in
-  `app/src/start.rs`: where and how it starts, the aircraft, the date,
-  time and weather). An address typed with another airport, aircraft,
+  `app/src/start.rs`: where and how it starts, the aircraft and its
+  loading, the date, time and weather; not the sound). An address typed with another airport, aircraft,
   time or weather is a new start with what it says; one that differs
   only in how the page draws or what it measures (`telemetry`,
   `samples=`, `shadows=off`) resumes.
@@ -4101,7 +4166,7 @@ altimeter reads about a metre less than the published figure there.
   are reckoned; and a scale height. The default is a clear day over
   land: OPAC's continental average at 32 km, 1.2 km deep, optical depth
   0.1 at 550 nm. The page's `visibility`, `aerosol` and `haze-height`
-  set it (`app/src/start.rs`), as does the weather menu.
+  set it (`app/src/settings.rs`), as does the weather menu.
   Sunlight is the TSIS-1 solar spectrum, converted to colour with the CIE
   1931 colour-matching functions: 134.6 klx outside the atmosphere at
   one astronomical unit (`sky/src/atmosphere.rs`; `//sky:data_test`
@@ -4113,7 +4178,7 @@ The weather's clouds (`clouds/`, `sim::atmosphere::Weather::clouds`)
 are a METAR's: up to four layers, each a kind, an amount and a base and
 a top, the same everywhere, and apart from them the marine layer, which
 goes where the terrain lets the sea's air go. The page's `clouds=` and
-`marine=` set them (`app/src/start.rs`), and the weather menu.
+`marine=` set them (`app/src/settings.rs`), and the weather menu.
 
 - **Layers.** A group is read as a METAR writes it, `BKN045SC/060`:
   FEW is 2 oktas, SCT 4, BKN 6, OVC 8; the base, and the top after a
@@ -5965,7 +6030,7 @@ gesture: the audio graph is made at the first key or click, or a pad's
 first press (its `gamepadconnected`), without a prompt of its own.
 Chrome counts a pad's press as a gesture only past 0.9 of its travel
 with the page focused; the Steam Deck's launcher lets the page make
-sound without one (Steam Deck, below). Settings: `sound=off` (nothing asked of audio),
+sound without one (Steam Deck, below). Settings: `sound=off` (nothing asked of audio until J or the menu turns it on),
 `volume=` from 0 to 4 (1 as made); J mutes and unmutes; a pause
 silences it. Nothing waits for audio: where there is none, or it is
 refused (no AudioWorklet, a failure), the page flies as before and

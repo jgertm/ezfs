@@ -63,7 +63,7 @@ pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Height
 }
 
 /// The direction the marine air comes in from on a calm day, degrees
-/// true: the Bay Area's prevailing sea breeze, as `start::DEFAULT_WIND`.
+/// true: the Bay Area's prevailing sea breeze, as `settings::DEFAULT_WIND`.
 const SEA_BREEZE_FROM: f64 = 300.0;
 
 /// Where the marine layer reaches over the heightfield's coarse level

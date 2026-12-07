@@ -210,7 +210,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     let _server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
     let into_wind = |code: &str| {
-        // The page's wind, 5 kt from 300 (`start::DEFAULT_WIND`).
+        // The page's wind, 5 kt from 300 (`settings::DEFAULT_WIND`).
         let wind = sim::atmosphere::Weather::wind_from(300f64.to_radians(), 5.0 * 1852.0 / 3600.0);
         index()
             .airport(code)

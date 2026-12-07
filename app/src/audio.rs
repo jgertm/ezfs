@@ -38,8 +38,20 @@ impl Audio {
         self.told = false;
     }
 
+    /// Mutes or unmutes; with `sound=off`, turns it on, which asks the
+    /// browser for audio at this gesture.
     pub fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
+        if self.enabled {
+            self.muted = !self.muted;
+        } else {
+            self.enabled = true;
+            self.told = false;
+        }
+    }
+
+    /// Whether the sound is on: the settings' `sound`.
+    pub fn on(&self) -> bool {
+        self.enabled && !self.muted
     }
 
     /// Sends an instant's words: once a frame.

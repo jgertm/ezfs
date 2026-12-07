@@ -731,6 +731,19 @@ browser_test(
 )
 
 exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
+# The pause menu's settings are the page's address: an address with all
+# of them set is what the menu shows, the menu's changes are written into
+# it in place, and the address opened again is the same session.
+browser_test(
+    name = "settings_browser_test",
+    srcs = ["tests/settings.rs", "tests/page.rs"],
+    crate_root = "tests/settings.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+)
+
 # Shared GPU pause UI, with real keyboard, canvas pointer and gamepad input.
 browser_test(
     name = "pause_test",
@@ -741,6 +754,17 @@ browser_test(
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
+)
+
+# The settings the pause menu changes, read from an address and printed
+# into one, alone: what is printed reads back as itself, to the bit.
+rust_test(
+    name = "settings_test",
+    srcs = ["src/settings.rs"],
+    crate_root = "src/settings.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//clouds", "//session", "//sim", "//sky"],
 )
 
 rust_test(
