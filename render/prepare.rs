@@ -28,6 +28,13 @@ fn main() -> Result<(), String> {
             .ok_or(format!("no {name}.wgsl among the shaders given"))?;
         shaders.insert(name, std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?);
     }
-    let prepared = render::prepare(&shaders)?;
+    // Each shader alone, on every core: naga reads and checks some 300
+    // of them, 15 s on one core.
+    let variants = render::variants();
+    let mut prepared = render::shader::Prepared::default();
+    for result in laps::parallel::map(&variants, |_, variant| render::prepare_variant(&shaders, variant)) {
+        let (name, counted, shader) = result?;
+        prepared.insert(&name, counted, shader);
+    }
     std::fs::write(&cli.out, prepared.to_text()).map_err(|e| format!("{}: {e}", cli.out.display()))
 }
