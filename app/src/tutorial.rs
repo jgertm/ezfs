@@ -12,7 +12,16 @@
 //! ```
 //!
 //! `step` is the index in `session::tutorial::STEPS`; `n` and `of` are
-//! the counter's. Ended, the attribute is `{"ended": true}`.
+//! the counter's; `focus` is the intro's row in focus, 0 START or 1
+//! SKIP. Ended, the attribute is `{"ended": true}`. With no tutorial and
+//! the first visit's TUTORIAL control shown, it is `{"offer": true}`.
+//!
+//! A tutorial starts from its address (`?tutorial`, `?tutorial=<step>`),
+//! from the Paused screen's TUTORIAL row, or from the first visit's
+//! control. The page offers that control once per browser: local storage
+//! keeps `ezfs.tutorial.offered`. The native program never offers it.
+//! Started in a flight, the tutorial flies the 172 from Palo Alto 31,
+//! calm, at noon, and END TUTORIAL gives the flight before it back.
 
 use session::tutorial::{self, Family, Run, STEPS};
 
@@ -45,12 +54,28 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     app.tutorial_chosen = false;
     let before = app.tutorial.map(|r| r.progress.step);
     app.tutorial = run.filter(|r| !r.ended);
+    if run.is_some_and(|r| r.ended) {
+        // Ended: the flight goes on from where the tutorial left it.
+        app.tutorial_before = None;
+    }
+    // The first visit's control: until the first flight input or its
+    // time is up, and never with a tutorial.
+    if let Some(until) = app.tutorial_offer {
+        let flying = !app.keys.is_empty() || app.pads.pad.as_ref().is_some_and(|p| p.axes.iter().any(|a| a.abs() > 0.3));
+        if app.tutorial.is_some() || flying || crate::platform::utc_ms() / 1000.0 > until {
+            app.tutorial_offer = None;
+        }
+    }
     let now = app.tutorial.map(|r| r.progress.step);
     if before != now {
         app.start.settings.tutorial = now.map(|n| STEPS[n].name.to_string());
         crate::remember(app, &[]);
     }
-    let shown = shown(app.tutorial.as_ref(), run.is_some());
+    let shown = if app.tutorial.is_none() && app.tutorial_offer.is_some() {
+        serde_json::json!({ "offer": true }).to_string()
+    } else {
+        shown(app.tutorial.as_ref(), run.is_some(), app.tutorial_focus)
+    };
     if shown != app.tutorial_shown {
         crate::set_body(&app.window, "data-tutorial", (!shown.is_empty()).then_some(shown.as_str()));
         app.tutorial_shown = shown;
@@ -58,7 +83,7 @@ pub fn follow(app: &mut App, run: Option<Run>) {
 }
 
 /// What `data-tutorial` says: see the module.
-fn shown(run: Option<&Run>, ran: bool) -> String {
+fn shown(run: Option<&Run>, ran: bool, focus: usize) -> String {
     let Some(run) = run else {
         return if ran { serde_json::json!({ "ended": true }).to_string() } else { String::new() };
     };
@@ -74,6 +99,7 @@ fn shown(run: Option<&Run>, ran: bool) -> String {
         "again": run.again > 0.0,
         "ways": run.progress.ways,
         "mistakes": run.mistakes,
+        "focus": focus,
     })
     .to_string()
 }
@@ -154,10 +180,16 @@ fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>,
 /// intro's choices over the scrim; TRY AGAIN in the middle after a
 /// mistake. Nothing while paused.
 pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
-    let Some(run) = app.tutorial.as_ref() else { return };
+    app.tutorial_hits.borrow_mut().clear();
     if app.pause.is_some() {
         return;
     }
+    let Some(run) = app.tutorial.as_ref() else {
+        if app.tutorial_offer.is_some() {
+            draw_offer(app, frame);
+        }
+        return;
+    };
     let step = run.progress.step;
     let spec = &STEPS[step];
     let intro = step == 0;
@@ -246,7 +278,8 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     if intro {
         for (i, choice) in [tutorial::text("intro choices", 0), tutorial::text("intro choices", 1)].iter().enumerate() {
             y += gap;
-            let focused = i == 0;
+            let focused = i == app.tutorial_focus;
+            app.tutorial_hits.borrow_mut().push(([x0, y, inner, 28.0 * u], if i == 0 { Hit::Start } else { Hit::Skip }));
             if focused {
                 frame.rect(x0, y, inner, 28.0 * u, FOCUS);
                 frame.rect(x0, y, 2.0 * u, 28.0 * u, GOLD);
@@ -262,6 +295,20 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         frame.rect(x, y, aw, size + 8.0 * u, GOLD);
         frame.text(x + 10.0 * u, y + 4.0 * u, size, again, INK_ON_GOLD);
     }
+}
+
+/// The first visit's control: one quiet TUTORIAL chip where the panel
+/// goes.
+fn draw_offer(app: &App, frame: &mut Frame) {
+    let (left, top, width, u) = place(app, frame);
+    let size = frame.text_size;
+    let label = tutorial::text("first visit", 0);
+    let w = render::ui::Font::DepartureMono.width(label, size) + 20.0 * u;
+    let (x, h) = (left + (width - w) / 2.0, size + 14.0 * u);
+    frame.rect(x, top, w, h, PANEL);
+    frame.rect(x, top, 2.0 * u, h, GOLD);
+    frame.text(x + 10.0 * u, top + 7.0 * u, size, label, INK);
+    app.tutorial_hits.borrow_mut().push(([x, top, w, h], Hit::Offer));
 }
 
 /// A rectangle's edge, `t` thick, inside it.
@@ -367,4 +414,244 @@ fn bracket(frame: &mut Frame, [x, y, w, h]: [f32; 4], u: f32) {
             frame.line(a, c, width, color);
         }
     }
+}
+
+/// What a pointer can hit of the tutorial's: the intro's rows, and the
+/// first visit's control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hit {
+    Start,
+    Skip,
+    Offer,
+}
+
+/// The tutorial's rows on the Paused screen: TUTORIAL, which starts it;
+/// while it runs, its step (left and right go to the one before or
+/// after, OK starts it again) and END TUTORIAL.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Row {
+    Start,
+    Step,
+    End,
+}
+
+/// The flight the player had before a tutorial started in it.
+pub struct Before {
+    flight: crate::flight::Flight,
+    site: session::airport::Site,
+    code: String,
+    airport: session::airport::Airport,
+    runway: String,
+}
+
+/// Whether a tutorial can start in this flight: always in the page,
+/// which loads itself again for another aircraft; natively, in the 172.
+fn can_start(app: &App) -> bool {
+    cfg!(target_arch = "wasm32") || flies_the_172(app)
+}
+
+fn flies_the_172(app: &App) -> bool {
+    app.entries[app.entry].id == "c172sp"
+}
+
+/// The Paused screen's tutorial rows, with their labels.
+pub fn rows(app: &App) -> Vec<(String, Row)> {
+    match &app.tutorial {
+        None if can_start(app) => vec![(tutorial::text("pause menu rows", 0).to_string(), Row::Start)],
+        None => Vec::new(),
+        Some(run) => {
+            let (n, of) = tutorial::count(run.progress.step, run.family);
+            let step = tutorial::text("pause menu rows", 1).replace("{n}", &n.to_string()).replace("{of}", &of.to_string());
+            vec![(step, Row::Step), (tutorial::text("pause menu rows", 2).to_string(), Row::End)]
+        }
+    }
+}
+
+/// A tutorial row chosen.
+pub fn activate(app: &mut App, row: Row) {
+    match (row, app.tutorial) {
+        (Row::Start, None) => start(app, 0),
+        (Row::Step, Some(run)) => go(app, run.progress.step),
+        (Row::End, Some(_)) => end(app),
+        _ => {}
+    }
+}
+
+/// Left or right on the step's row: the step before or after it.
+pub fn step_by(app: &mut App, up: bool) {
+    let Some(run) = app.tutorial else { return };
+    let to = if up { tutorial::next(run.progress.step, run.family) } else { tutorial::previous(run.progress.step, run.family) };
+    if let Some(step) = to {
+        go(app, step);
+    }
+}
+
+/// The tutorial at `step`, from its place.
+fn go(app: &mut App, step: usize) {
+    app.tutorial = Some(tutorial::begin(step, family(app)));
+    app.tutorial_focus = 0;
+}
+
+/// The tutorial started in this flight, at `step`: the 172 at Palo Alto
+/// 31, calm, at noon, the flight before it kept for its end. In the page
+/// with another aircraft, the page loads itself again with the tutorial
+/// in its address.
+pub fn start(app: &mut App, step: usize) {
+    let name = STEPS[step].name.to_string();
+    if !flies_the_172(app) {
+        #[cfg(target_arch = "wasm32")]
+        {
+            app.start.settings.tutorial = Some(name);
+            crate::remember(app, &[]);
+            let _ = app.window.location().reload();
+        }
+        return;
+    }
+    let mut asked = app.start.clone();
+    asked.settings.tutorial = Some(name);
+    let flown = crate::start::flown(&asked);
+    let Ok(chosen) = crate::start::chosen(&flown, &app.home, None) else { return };
+    let before = Before { flight: app.flight, site: app.site.clone(), code: app.code.clone(), airport: app.airport.clone(), runway: app.runway.clone() };
+    app.tutorial_before.get_or_insert(before);
+    let utc = crate::start::utc(&flown, crate::platform::utc_ms() / 1000.0);
+    let weather = flown.settings.weather();
+    app.site = chosen.site;
+    app.code = chosen.code;
+    app.airport = chosen.airport;
+    app.runway = chosen.runway;
+    app.flight.weather = weather;
+    app.flight.utc = utc;
+    app.flight.camera = crate::flight::Camera::Chase;
+    app.flight.paused = false;
+    app.renderer.set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &weather));
+    app.renderer.set_stars(&crate::render_stars(&app.stars, utc));
+    go(app, step);
+}
+
+/// The tutorial ended by the player: SKIP or END TUTORIAL. The flight
+/// before it comes back where it started in one; from an address, the
+/// flight goes on as it is.
+pub fn end(app: &mut App) {
+    app.tutorial = None;
+    app.tutorial_chosen = false;
+    if let Some(b) = app.tutorial_before.take() {
+        app.renderer.set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &b.flight.weather));
+        app.renderer.set_stars(&crate::render_stars(&app.stars, b.flight.utc));
+        app.flight = crate::flight::Flight { paused: false, ..b.flight };
+        app.site = b.site;
+        app.code = b.code;
+        app.airport = b.airport;
+        app.runway = b.runway;
+    }
+    app.start.settings.tutorial = None;
+    crate::remember(app, &[]);
+}
+
+fn on_intro(app: &App) -> bool {
+    app.pause.is_none() && app.tutorial.is_some_and(|r| r.progress.step == 0 && !r.ended)
+}
+
+/// The intro's row chosen: START goes on to the first step; SKIP ends.
+fn choose(app: &mut App) {
+    if app.tutorial_focus == 0 {
+        app.tutorial_chosen = true;
+    } else {
+        end(app);
+    }
+}
+
+/// A key on the intro: up and down move between START and SKIP, Enter or
+/// Space chooses. True where the key was the intro's.
+pub fn key(app: &mut App, code: &str) -> bool {
+    if !on_intro(app) {
+        return false;
+    }
+    match code {
+        "ArrowUp" | "ArrowDown" | "KeyW" | "KeyS" => app.tutorial_focus = 1 - app.tutorial_focus.min(1),
+        "Enter" | "NumpadEnter" | "Space" => choose(app),
+        _ => return false,
+    }
+    true
+}
+
+/// A gamepad on the intro: the d-pad moves, A chooses. True while the
+/// intro shows, so that no button flies meanwhile.
+pub fn pads(app: &mut App) -> bool {
+    if !on_intro(app) {
+        return false;
+    }
+    let Some(pad) = &app.pads.pad else { return true };
+    if pad.id == input::touch::ID || pad.id == input::mouse::ID {
+        return true;
+    }
+    let pressed = |b: usize| {
+        pad.buttons.get(b).copied().unwrap_or(0.0) > 0.5
+            && app.pads.before.as_ref().and_then(|p| p.buttons.get(b)).copied().unwrap_or(0.0) <= 0.5
+    };
+    let (up, down, a) = (pressed(12), pressed(13), pressed(0));
+    if up || down {
+        app.tutorial_focus = 1 - app.tutorial_focus.min(1);
+    }
+    if a {
+        choose(app);
+    }
+    true
+}
+
+/// A pointer at (x, y), renderer pixels, on a row of the intro or on the
+/// first visit's control. True where it was.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn point(app: &mut App, x: f32, y: f32) -> bool {
+    if app.pause.is_some() {
+        return false;
+    }
+    let hit = app.tutorial_hits.borrow().iter().find(|([l, t, w, h], _)| x >= *l && x <= l + w && y >= *t && y <= t + h).map(|(_, hit)| *hit);
+    match hit {
+        Some(Hit::Start) if on_intro(app) => {
+            app.tutorial_focus = 0;
+            choose(app);
+        }
+        Some(Hit::Skip) if on_intro(app) => {
+            app.tutorial_focus = 1;
+            choose(app);
+        }
+        Some(Hit::Offer) if app.tutorial.is_none() && app.tutorial_offer.is_some() => {
+            app.tutorial_offer = None;
+            start(app, 0);
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// When the first visit's control shows until, UTC seconds: on a page
+/// that starts with no tutorial and an address that says no date or
+/// time, in a browser that has not been offered it. Asking marks it
+/// offered: once, used or not. Every test's page and gallery scene says
+/// when it is (`app/tests/page.rs`), so none shows the control unless it
+/// asks for it with `offer`.
+pub fn offer(start: &Start) -> Option<f64> {
+    let plain = start.settings.date.is_none() && start.settings.time.is_none() && !start.driven && !start.bare;
+    if start.settings.tutorial.is_some() || !(plain || start.offer) {
+        return None;
+    }
+    first_visit().then(|| crate::platform::utc_ms() / 1000.0 + OFFER)
+}
+
+/// How long the first visit's control shows, s.
+const OFFER: f64 = 20.0;
+
+#[cfg(target_arch = "wasm32")]
+fn first_visit() -> bool {
+    const KEY: &str = "ezfs.tutorial.offered";
+    let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) else { return false };
+    if storage.get_item(KEY).ok().flatten().is_some() {
+        return false;
+    }
+    storage.set_item(KEY, "1").is_ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn first_visit() -> bool {
+    false
 }

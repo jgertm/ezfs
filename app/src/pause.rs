@@ -197,6 +197,7 @@ enum Action {
     NearbyAirport(String),
     Preset(&'static str),
     Restart(bool),
+    Tutorial(crate::tutorial::Row),
     Back,
     Char(char),
     Erase,
@@ -737,6 +738,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
             // with what is staged, and resumes.
             rows.push(row("Restart on runway", Action::Restart(false)));
             rows.push(row("Restart on final", Action::Restart(true)));
+            for (label, r) in crate::tutorial::rows(app) {
+                rows.push(row(label, Action::Tutorial(r)));
+            }
             gap(&mut rows);
             rows.push(row("Controls", Action::Screen(Screen::Help)));
             rows.push(row("Sound", Action::Sound).switch(app.audio.on()));
@@ -1165,6 +1169,11 @@ fn activate(app: &mut App, action: Action) {
                 p.note = "This solar event does not occur on this day".into();
             }
         }
+        Action::Tutorial(r) => {
+            crate::tutorial::activate(app, r);
+            close(app);
+            return;
+        }
         Action::Restart(air) => {
             // At once: with what else is staged, and the flight resumes.
             let p = app.pause.as_mut().unwrap();
@@ -1353,6 +1362,19 @@ fn resume(app: &mut App) {
     });
 }
 
+/// The menu closed, nothing staged applied, and the flight resumed: as
+/// a tutorial row does.
+fn close(app: &mut App) {
+    app.flight.reset_menu_input();
+    app.flight.paused = false;
+    app.pause = None;
+    app.setup_note = "";
+    app.keys.clear();
+    platform::set_body(&app.window, "data-menu", None);
+    crate::repicture(app);
+    publish(app);
+}
+
 /// The row focused: a key of the grid while typing; else the screen's
 /// row (a date's or time's part edited is the edit's own).
 fn focus(p: &State) -> usize {
@@ -1414,6 +1436,9 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
         return true;
     }
     if app.pause.is_none() {
+        if !repeat && crate::tutorial::key(app, code) {
+            return true;
+        }
         if code == "Escape" {
             open(app, Screen::Root);
             return true;
@@ -1498,6 +1523,9 @@ fn adjust(app: &mut App, delta: f64) {
     let r = rows(app);
     let up = delta > 0.0;
     let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+    if let Action::Tutorial(crate::tutorial::Row::Step) = r[i].action {
+        return crate::tutorial::step_by(app, up);
+    }
     let Action::Field(id) = &r[i].action else {
         return;
     };
@@ -2857,6 +2885,10 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
                 .and_then(|v| v.as_f64())
                 .unwrap_or(1.0) as f32;
             let (w, h) = app.renderer.size();
+            if crate::tutorial::point(app, x * w as f32 / cw, y * h as f32 / ch) {
+                event.prevent_default();
+                return;
+            }
             if pointer(app, x * w as f32 / cw, y * h as f32 / ch) {
                 event.prevent_default();
             } else if js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("mouse")

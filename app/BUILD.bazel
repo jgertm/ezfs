@@ -654,6 +654,26 @@ browser_test(
     ],
 )
 
+# The first-flight tutorial with the keys: an address starts it at its
+# step; START and SKIP; the Paused screen's rows; the first visit's
+# control once per browser.
+browser_test(
+    name = "tutorial_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/tutorial.rs",
+    ],
+    crate_root = "tests/tutorial.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Pictures of the first-flight tutorial's panel and brackets over the
 # flight, each step with the keys at a desktop's size, a pad at the
 # Deck's and the touch controls on a phone, for its design. Nothing is

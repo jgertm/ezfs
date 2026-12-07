@@ -141,6 +141,16 @@ struct App {
     tutorial_chosen: bool,
     /// What `data-tutorial` last said.
     tutorial_shown: String,
+    /// The intro's row in focus: START, or SKIP.
+    tutorial_focus: usize,
+    /// Where the tutorial's rows and the first visit's control were
+    /// last drawn, for a pointer.
+    tutorial_hits: std::cell::RefCell<Vec<([f32; 4], tutorial::Hit)>>,
+    /// The flight the player had before the tutorial started in it, for
+    /// END TUTORIAL.
+    tutorial_before: Option<tutorial::Before>,
+    /// Until when, UTC seconds, the first visit's TUTORIAL control shows.
+    tutorial_offer: Option<f64>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -778,7 +788,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
     let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
     app.pads = pads;
-    let pause_input = pause::pads(app);
+    let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
     // until let go (`Flight::captures`).
     if !pause_input { for command in commands { if !app.flight.captures(command) { obey(app, command); } } }
@@ -2672,6 +2682,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial: tutorial::starting(&start),
         tutorial_chosen: false,
         tutorial_shown: String::new(),
+        tutorial_focus: 0,
+        tutorial_hits: Default::default(),
+        tutorial_before: None,
+        tutorial_offer: tutorial::offer(&start),
         flight_shown: String::new(),
         placing: None,
         visual,
