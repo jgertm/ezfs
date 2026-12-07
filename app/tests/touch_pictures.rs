@@ -234,7 +234,7 @@ fn views(touch: bool) -> io::Result<()> {
         chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     }
     chrome.open(&format!("http://localhost:{}/?{first}", server.port))?;
-    sized(chrome, device)?;
+    chrome.wait_for(&format!("innerWidth === {}", device.width), chrome.patience())?;
     chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     if touch {
         tap(chrome, (device.width as f64 / 2.0, device.height as f64 / 3.0))?;
