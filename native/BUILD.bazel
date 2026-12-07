@@ -65,8 +65,12 @@ pick(
     srcs = ["@chrome//:libs"],
     basename = "libasound.so.2",
     # What the program loads from SteamOS, for the download's test
-    # (//deck:install_test).
-    visibility = ["//deck:__pkg__"],
+    # (//deck:install_test), and what the headless tests link
+    # (//app:headless).
+    visibility = [
+        "//app:__pkg__",
+        "//deck:__pkg__",
+    ],
 )
 
 _LINUX = "@platforms//os:linux"
