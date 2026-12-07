@@ -179,7 +179,9 @@ fn build(window: &Window) {
     let Some(body) = window.document().and_then(|d| d.body()) else { return };
     let mut html = String::from("<div id=\"touch-safe\"></div><div id=\"touch\" hidden>");
     for (_, side) in SIDES {
-        html += &format!("<div class=\"tpad\" data-side=\"{side}\"></div>");
+        // The left's pad is the stick, the right's the pedals: each says so.
+        let label = if side == "left" { "PITCH · ROLL" } else { "YAW" };
+        html += &format!("<div class=\"tpad\" data-side=\"{side}\"><span>{label}</span></div>");
         for control in CONTROLS {
             let name = control.name();
             let inner = if control == Control::Throttle { "<i></i><span></span>" } else { "<span></span>" };

@@ -276,10 +276,10 @@ fn clear(chrome: &mut Chrome, when: &str) -> io::Result<()> {
 /// (WCAG 2.2, text).
 fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let v = chrome.evaluate(
-        "({ratio: devicePixelRatio, labels: [...document.querySelectorAll('#touch .tc:not([hidden])')] \
+        "({ratio: devicePixelRatio, labels: [...document.querySelectorAll('#touch .tc:not([hidden]), #touch .tpad:not(.touched)')] \
            .filter(e => getComputedStyle(e).display !== 'none' && !e.hasAttribute('data-unplaced')) \
            .map(e => { const s = e.querySelector('span'), r = s.getBoundingClientRect(), cs = getComputedStyle(s); \
-             return {name: e.dataset.side + ' ' + e.dataset.control, text: s.textContent.trim(), size: parseFloat(cs.fontSize), \
+             return {name: e.dataset.side + ' ' + (e.dataset.control ?? 'pad'), text: s.textContent.trim(), size: parseFloat(cs.fontSize), \
                opacity: Number(getComputedStyle(e).opacity), rect: [r.left, r.top, r.right, r.bottom]}; })})",
     )?;
     let ratio = v["ratio"].as_f64().unwrap();
@@ -334,8 +334,8 @@ fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
     let mm = mm(chrome)?;
     let runway = heading(chrome)?;
 
-    // Full throttle: the left strip pushed up its whole travel.
-    let strip = at(chrome, Side::Left, "throttle")?;
+    // Full throttle: the strip on the right pushed up its whole travel.
+    let strip = at(chrome, Side::Right, "throttle")?;
     hands.press(chrome, 1, strip)?;
     hands.slide(chrome, 1, offset(strip, 0.0, -31.0 * mm))?;
     settle(chrome)?;
@@ -467,9 +467,11 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, ti
 
 /// Everything from one side: flying, the view, the actions, the menu to
 /// a nearby airport and back, full screen.
-fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
+fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let hands = &mut Hands::new();
     let mm = mm(chrome)?;
+    // Every control but the stick is the right thumb's.
+    let side = Side::Right;
     let s = side_name(side);
 
     // The throttle a third open.
@@ -484,8 +486,8 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     step(chrome)?;
     assert!(!flight(chrome)?["parking_brake"].as_bool().unwrap(), "{s}: the throttle takes the parking brake off");
 
-    // The stick, back and right.
-    let centre = pad(chrome, side)?;
+    // The stick, on the left: back and right.
+    let centre = pad(chrome, Side::Left)?;
     hands.press(chrome, 1, centre)?;
     hands.slide(chrome, 1, offset(centre, 8.0 * mm, 8.0 * mm))?;
     step(chrome)?;
@@ -523,7 +525,7 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
     assert_ne!(flight(chrome)?["camera"], camera, "{s}: the view");
-    let sky = (PHONE.0 as f64 / 2.0 + if side == Side::Left { -20.0 } else { 20.0 }, 40.0);
+    let sky = (PHONE.0 as f64 / 2.0 + 20.0, 40.0);
     hands.press(chrome, 1, sky)?;
     for k in 1..=4 {
         hands.slide(chrome, 1, offset(sky, 5.0 * k as f64 * mm, 0.0))?;
@@ -551,8 +553,8 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     wait_menu(chrome, "Paused")?;
     assert!(at(chrome, side, "back").is_ok(), "{s}: Back shows in a menu");
     settle(chrome)?;
-    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause], #touch .tc[data-control=back]')].map(e => [e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
-    assert_eq!(closing, json!([["back", "BACK", true], ["pause", "CLOSE", true], ["back", "BACK", true], ["pause", "CLOSE", true]]), "{s}: the menu's ways out");
+    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause]:not([hidden]), #touch .tc[data-control=back]:not([hidden])')].map(e => [e.dataset.side, e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
+    assert_eq!(closing, json!([["right", "back", "BACK", true], ["right", "pause", "CLOSE", true]]), "{s}: the menu's ways out, on the right alone");
     assert!(hidden(chrome, side, "throttle")?, "{s}: the throttle hides in a menu");
     choose(chrome, hands, side, "Airport / runway")?;
     wait_menu(chrome, "Airport / runway")?;
@@ -568,7 +570,7 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
         .filter(|a| a["kind"] == "nearby-airport")
         .map(|a| a["value"].as_str().unwrap().to_string())
         .collect();
-    let pick = nearby.get(if side == Side::Left { 2 } else { 3 }).cloned().expect("four airports near Palo Alto");
+    let pick = nearby.get(2).cloned().expect("three airports near Palo Alto");
     let row = page::pause(chrome)?["rows"].as_array().unwrap().iter().find(|r| r.as_str().unwrap().contains(&pick)).unwrap().as_str().unwrap().to_string();
     choose(chrome, hands, side, &row)?;
     wait_menu(chrome, "Airport / runway")?;
@@ -581,8 +583,11 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     Ok(())
 }
 
+/// The stick on the left; every other control, from the throttle to the
+/// menus, with the right thumb; what lets go of the thumbs; full screen;
+/// a tablet.
 #[test]
-fn each_side_alone_works_everything() -> io::Result<()> {
+fn the_right_thumb_works_everything() -> io::Result<()> {
     let query = format!("still&stepped&{}", page::DAY);
     let (_server, mut chrome) = open(&query)?;
     let chrome = &mut chrome;
@@ -594,12 +599,9 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     placed_as_laid_out(chrome, "a phone")?;
     clear(chrome, "a phone flying")?;
 
-    for side in [Side::Left, Side::Right] {
-        one_side(chrome, side)?;
-        // Back at Palo Alto, on its parking brake, for the other side.
-        chrome.evaluate(&format!("ezfsScene({:?})", format!("airport=KPAO&{query}")))?;
-        chrome.wait_for("JSON.parse(document.body.dataset.flight ?? '{}').airport === 'KPAO'", chrome.patience())?;
-    }
+    everything(chrome)?;
+    // Nothing but the stick on the left, in any mode.
+    assert_eq!(chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-side=left]')].every(e => e.hidden)")?, json!(true), "a control on the left");
 
     // What lets go of the thumbs. Throttle open, then the stick, the
     // brakes and a strip held, and the touches cancelled: stick and
@@ -611,7 +613,7 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     let stick = pad(chrome, Side::Left)?;
     hands.press(chrome, 2, stick)?;
     hands.slide(chrome, 2, offset(stick, 0.0, 10.0 * mm))?;
-    let point = at(chrome, Side::Left, "brake")?;
+    let point = at(chrome, Side::Right, "brake")?;
     hands.press(chrome, 3, point)?;
     step(chrome)?;
     let (throttle, trim) = (control(chrome, "throttle")?, control(chrome, "trim")?);
@@ -670,28 +672,28 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     chrome.key("KeyY", true)?;
     chrome.key("KeyY", false)?;
     chrome.wait_for(windowed, chrome.patience())?;
-    for side in [Side::Left, Side::Right] {
+    for side in [Side::Right] {
         let point = at(chrome, side, "fullscreen")?;
         hands.tap(chrome, 1, point)?;
         chrome.wait_for(full, chrome.patience())?;
-        chrome.wait_for("document.querySelectorAll('#touch .tc.on[data-control=fullscreen]').length === 2", chrome.patience())?;
+        chrome.wait_for("document.querySelectorAll('#touch .tc.on[data-control=fullscreen]:not([hidden])').length === 1", chrome.patience())?;
         let point = at(chrome, side, "fullscreen")?;
         hands.tap(chrome, 1, point)?;
         chrome.wait_for(windowed, chrome.patience())?;
     }
     // From the pause menu's row, worked by touch.
-    let point = at(chrome, Side::Left, "pause")?;
+    let point = at(chrome, Side::Right, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;
     // The row is there only while it does something: not once full
     // screen, which the system's gesture or Escape leaves.
-    choose(chrome, hands, Side::Left, "Full screen")?;
+    choose(chrome, hands, Side::Right, "Full screen")?;
     chrome.wait_for(full, chrome.patience())?;
     chrome.wait_for("!JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
     chrome.evaluate("document.exitFullscreen().then(() => true)")?;
     chrome.wait_for(windowed, chrome.patience())?;
     chrome.wait_for("JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
-    let point = at(chrome, Side::Left, "back")?;
+    let point = at(chrome, Side::Right, "back")?;
     hands.tap(chrome, 2, point)?;
     chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
 
@@ -701,25 +703,23 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     settle(chrome)?;
     placed_as_laid_out(chrome, "a tablet")?;
     clear(chrome, "a tablet flying")?;
-    assert!(at(chrome, Side::Left, "up").is_ok(), "a tablet keeps the d-pad");
+    assert!(at(chrome, Side::Right, "up").is_ok(), "a tablet keeps the d-pad");
     // With the list open, no CTR: its R3 is the list's then.
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     placed_as_laid_out(chrome, "a tablet with the list open")?;
-    for side in [Side::Left, Side::Right] {
-        assert!(hidden(chrome, side, "recenter")?, "{side:?}: CTR with the list open");
-    }
+    assert!(hidden(chrome, Side::Right, "recenter")?, "CTR with the list open");
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
-    assert!(at(chrome, Side::Left, "recenter").is_ok(), "CTR back with the list shut");
-    let point = at(chrome, Side::Left, "pause")?;
+    assert!(at(chrome, Side::Right, "recenter").is_ok(), "CTR back with the list shut");
+    let point = at(chrome, Side::Right, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;
     settle(chrome)?;
     clear(chrome, "a tablet's menu")?;
-    let point = at(chrome, Side::Left, "back")?;
+    let point = at(chrome, Side::Right, "back")?;
     hands.tap(chrome, 2, point)?;
     chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
 
@@ -776,7 +776,7 @@ fn pictures() -> io::Result<()> {
             hands.tap(chrome, 3, point)?;
             chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
         }
-        let point = at(chrome, Side::Left, "pause")?;
+        let point = at(chrome, Side::Right, "pause")?;
         hands.tap(chrome, 3, point)?;
         wait_menu(chrome, "Paused")?;
         choose(chrome, hands, Side::Right, "Airport / runway")?;
@@ -785,10 +785,10 @@ fn pictures() -> io::Result<()> {
         clear(chrome, &format!("{name}'s Airport menu"))?;
         labelled(chrome, &format!("{name}'s Airport menu"))?;
         snapshot(chrome, &format!("{name}-menu"))?;
-        let point = at(chrome, Side::Left, "back")?;
+        let point = at(chrome, Side::Right, "back")?;
         hands.tap(chrome, 3, point)?;
         wait_menu(chrome, "Paused")?;
-        let point = at(chrome, Side::Left, "pause")?;
+        let point = at(chrome, Side::Right, "pause")?;
         hands.tap(chrome, 3, point)?;
         chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
     }
@@ -842,7 +842,7 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
                 settle(chrome)?;
             }
             snapshot(chrome, name)?;
-            let point = at(chrome, Side::Left, "pause")?;
+            let point = at(chrome, Side::Right, "pause")?;
             hands.tap(chrome, 3, point)?;
             wait_menu(chrome, "Paused")?;
             choose(chrome, hands, Side::Right, "Airport / runway")?;
@@ -851,10 +851,10 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             placed_as_laid_out(chrome, &format!("{name}'s menu"))?;
             clear(chrome, &format!("{name}'s Airport menu"))?;
             snapshot(chrome, &format!("{name}-menu"))?;
-            let point = at(chrome, Side::Left, "back")?;
+            let point = at(chrome, Side::Right, "back")?;
             hands.tap(chrome, 3, point)?;
             wait_menu(chrome, "Paused")?;
-            let point = at(chrome, Side::Left, "pause")?;
+            let point = at(chrome, Side::Right, "pause")?;
             hands.tap(chrome, 3, point)?;
             chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
         }
