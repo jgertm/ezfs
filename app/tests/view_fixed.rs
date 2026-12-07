@@ -18,7 +18,7 @@
 //! Over the Bay east of San Francisco airport, 300 m up, looking south
 //! west at the Santa Cruz Mountains and north east at Mount Diablo.
 
-mod page;
+use crate::page;
 
 use std::collections::BTreeMap;
 use std::path::Path;

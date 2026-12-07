@@ -251,14 +251,18 @@ rust_library(
     )
     for name in [
         "airport",
+        "credits",
         "flies",
         "gamepad",
         "mouse",
         "pause",
+        "settings",
         "stall",
         "start",
         "tuning",
         "tutorial",
+        "tutorial_menu",
+        "weather",
         "weight_balance",
     ]
 ]
@@ -512,16 +516,20 @@ browser_test(
 # measurements of the real one (tests/sky.rs), a kept sky-view table
 # against one made where the camera is (tests/sky_view_kept.rs), the sea
 # against the sky it mirrors (tests/water.rs), and thin paint against
-# the area of its triangles (tests/paint.rs). One action on the GPU
-# worker for the four: each waits once in the worker's queue. The cases
-# run three at a time, each with its own Chrome.
+# the area of its triangles (tests/paint.rs), and the distant scene's
+# light in a world direction under several camera attitudes against the
+# level view's (tests/view_fixed.rs). One action on the GPU worker for
+# the five: each waits once in the worker's queue. The cases run three
+# at a time, each with its own Chrome.
 browser_test(
     name = "probes_test",
     srcs = [
+        "tests/page.rs",
         "tests/paint.rs",
         "tests/probes.rs",
         "tests/sky.rs",
         "tests/sky_view_kept.rs",
+        "tests/view_fixed.rs",
         "tests/water.rs",
     ],
     aliases = {"//landmark/airports": "landmark"},
@@ -546,22 +554,6 @@ browser_test(
         "//sim",
         "//sky",
         "@crates//:glam",
-        "@crates//:serde_json",
-    ],
-)
-
-# The distant scene's light in a world direction under several camera
-# attitudes, held to the level view's: tests/view_fixed.rs.
-browser_test(
-    name = "view_fixed_test",
-    srcs = ["tests/view_fixed.rs", "tests/page.rs"],
-    crate_root = "tests/view_fixed.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
         "@crates//:serde_json",
     ],
 )

@@ -18,15 +18,21 @@ const TARS: &str = "app/headless/site_tars.txt";
 
 /// Starts the simulator as the page with `query` as its address would
 /// start, `width` by `height` pixels. The site is the test's runfiles.
-pub fn start(query: &str, (width, height): (u32, u32)) -> Sim {
+pub fn start(query: &str, size: (u32, u32)) -> Sim {
+    let began = Instant::now();
+    let sim = try_start(query, size).unwrap_or_else(|e| panic!("the start with {query:?}: {e}"));
+    eprintln!("headless: started {query:?} in {:.2} s", began.elapsed().as_secs_f64());
+    sim
+}
+
+/// As `start`; an address the simulator cannot start with is the error
+/// the page would show.
+pub fn try_start(query: &str, (width, height): (u32, u32)) -> Result<Sim, String> {
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
     let site = site::Site::open(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
-    let began = Instant::now();
-    let sim = Sim::start(options, query).unwrap_or_else(|e| panic!("the start with {query:?}: {e}"));
-    eprintln!("headless: started {query:?} in {:.2} s", began.elapsed().as_secs_f64());
-    sim
+    Sim::start(options, query)
 }
 
 /// Frames of flight, as the display asks for them.
