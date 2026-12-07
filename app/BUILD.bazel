@@ -251,12 +251,18 @@ rust_library(
     )
     for name in [
         "airport",
+        "credits",
         "flies",
         "gamepad",
+        "mouse",
         "pause",
+        "settings",
         "stall",
         "start",
+        "tuning",
         "tutorial",
+        "tutorial_menu",
+        "weather",
         "weight_balance",
     ]
 ]
@@ -353,11 +359,11 @@ server(
 # renderer of --//gallery:renderer: `browser_test`, which under `gpu`
 # runs them on the GPU worker.
 
-# In the page in the pinned headless Chrome: the menus worked, the
-# credits, and the page in a browser without WebGPU; a picture drawn at
-# a render scale against the full size's. A test of more than
-# one case runs each apart, an action and a Chrome to each
-# (gallery/renderer.bzl).
+# In the page in the pinned headless Chrome: the picture's exposure
+# after a change of time, the picture in cloud, the aircraft menu, and
+# the page in a browser without WebGPU; a picture drawn at a render
+# scale against the full size's. A test of more than one case runs each
+# apart, an action and a Chrome to each (gallery/renderer.bzl).
 [
     browser_test(
         name = name + "_test",
@@ -377,10 +383,9 @@ server(
         ],
     )
     for name, server, cases in [
-        ("weather", "//server:packed", 2),
-        ("clouds", "//server:packed", 2),
+        ("weather", "//server:packed", None),
+        ("clouds", "//server:packed", None),
         ("aircraft", ":test_server", 2),
-        ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
         # The picture at a scale against the full size's, and a flight
         # choosing its own: two cases.
@@ -464,17 +469,15 @@ browser_test(
     ],
 )
 
-# A pad's tuning, from the address and from the browser's storage by
-# the pad's id, felt in the controls at once; the Gamepad screen's live
-# readout.
+# The touch stick tried and sized on the Gamepad screen, on a phone.
+# The pad's and the mouse's tuning are held without a browser
+# (tests/headless_tuning.rs).
 browser_test(
     name = "tuning_test",
     srcs = [
         "tests/page.rs",
         "tests/tuning.rs",
     ],
-    # A case to each Chrome, side by side.
-    apart = 5,
     crate_root = "tests/tuning.rs",
     data = ["//server:packed"],
     edition = "2024",
@@ -511,11 +514,12 @@ browser_test(
 # against one made where the camera is (tests/sky_view_kept.rs), the sea
 # against the sky it mirrors (tests/water.rs), and thin paint against
 # the area of its triangles (tests/paint.rs). One action on the GPU
-# worker for the four: each waits once in the worker's queue. The cases
-# run three at a time, each with its own Chrome.
+# worker for the four: each waits once in the worker's queue. The cases run three
+# at a time, each with its own Chrome.
 browser_test(
     name = "probes_test",
     srcs = [
+        "tests/page.rs",
         "tests/paint.rs",
         "tests/probes.rs",
         "tests/sky.rs",
@@ -564,21 +568,20 @@ browser_test(
     ],
 )
 
-# Where the page starts a flight, opened as a pilot opens it: on the centreline of runway 31 with the parking brake set, after
-# the 1 key and another aircraft too, and not where a flight carried
-# across reloads from a build with another runway was.
+# A page of one build reloads into the build served, and a page of the
+# next build flies with the tiles the browser kept: the build stamp, the
+# server's refusal, the browser's cache and the reload. Where a flight
+# starts is held without a browser (tests/headless_start.rs).
 browser_test(
     name = "start_test",
     srcs = [
         "tests/page.rs",
         "tests/start.rs",
     ],
-    # Four cases, each a Chrome at a MacBook's window: 2.9 GiB of the
-    # GPU's memory when three ran side by side in one action.
-    apart = 4,
+    # Two cases, each a Chrome at a MacBook's window.
+    apart = 2,
     crate_root = "tests/start.rs",
     data = [
-        "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
         "//server:packed",
     ],
@@ -588,7 +591,6 @@ browser_test(
         "//browser",
         "//gallery",
         "//session",
-        "//sim",
         "@crates//:serde_json",
     ],
 )
@@ -613,26 +615,6 @@ browser_test(
         "//browser",
         "//gallery",
         "//input",
-        "@crates//:serde_json",
-    ],
-)
-
-# The first-flight tutorial with the keys: an address starts it at its
-# step; START and SKIP; the Paused screen's rows; the first visit's
-# control once per browser.
-browser_test(
-    name = "tutorial_test",
-    srcs = [
-        "tests/page.rs",
-        "tests/tutorial.rs",
-    ],
-    crate_root = "tests/tutorial.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
         "@crates//:serde_json",
     ],
 )
@@ -684,27 +666,6 @@ browser_test(
         "//browser",
         "//gallery",
         "@crates//:base64",
-        "@crates//:serde_json",
-    ],
-)
-
-# The mouse as a yoke in the page: the pointer locked by a click, the
-# stick, look, the wheel, Escape and a menu letting go, and a take-off
-# and a turn flown with it.
-browser_test(
-    name = "mouse_test",
-    srcs = [
-        "tests/mouse.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/mouse.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//input",
         "@crates//:serde_json",
     ],
 )
@@ -965,18 +926,6 @@ browser_test(
 )
 
 exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
-# The pause menu's settings are the page's address: an address with all
-# of them set is what the menu shows, the menu's changes are written into
-# it in place, and the address opened again is the same session.
-browser_test(
-    name = "settings_browser_test",
-    srcs = ["tests/settings.rs", "tests/page.rs"],
-    crate_root = "tests/settings.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
-)
 
 # The one test of the shipped page's wiring to its browser: a key, a
 # touch, a gamepad, a click, a link, the address, a reload, the storage.

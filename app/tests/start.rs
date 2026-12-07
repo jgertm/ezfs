@@ -1,22 +1,11 @@
-//! Where the page starts a flight, opened as a pilot opens it: no
-//! settings in its address, a laptop's window.
+//! A page of one build reloads rather than run with the files of
+//! another: README, "One build at a time". After each reload the
+//! aircraft stands at the start of Palo Alto's runway 31, its place
+//! held to the runway's ends in the build's record.
 //!
-//! The aircraft stands on the centreline of Palo Alto's runway 31, 30 m
-//! from its end, pointing down it, its parking brake set: when the page
-//! has loaded, a few seconds later, after the 1 key, and after another
-//! aircraft is chosen. Its place is held to the runway's ends in the
-//! build's record, worked out here on the ellipsoid, not by the page's
-//! own `session::airport::Site`.
-//!
-//! And a flight carried across a reload from a build whose runway was
-//! elsewhere is not carried onto this one. A pilot's tab, open while the
-//! dev server rebuilt, started 35 m off the centreline on the grass,
-//! with no parking brake, pointing 318: the start of the runway as
-//! OurAirports had it, which the page had carried from reload to reload
-//! since (`session::snapshot`).
-//!
-//! And a page of one build reloads rather than run with the files of
-//! another: README, "One build at a time".
+//! These cases need a browser: the page's build stamp, the server's
+//! refusal, the browser's cache and the reload are what they test.
+//! `tests/headless_start.rs` holds where a flight starts without one.
 
 mod page;
 
@@ -27,9 +16,7 @@ use std::time::Duration;
 use browser::Chrome;
 use page::{flight, press};
 use serde_json::Value;
-use session::airport::{Airport, End, Runway};
-use session::flight::Flight;
-use sim::{Aircraft, Earth};
+use session::airport::Airport;
 
 /// A MacBook's window, CSS pixels.
 const WINDOW: (u32, u32) = (2000, 1143);
@@ -107,143 +94,6 @@ fn assert_at_the_start(chrome: &mut Chrome, when: &str) -> io::Result<()> {
             .any(|p| p[0]>240 && (160..210).contains(&p[1]) && (60..110).contains(&p[2])));
     assert!(lit, "{when}: GPU brake glyph missing at {x},{y}");
     assert_eq!(brakes, "BRAKES", "{when}: the brakes are not shown");
-    Ok(())
-}
-
-/// The simulation's clock, s.
-fn utc(chrome: &mut Chrome) -> io::Result<f64> {
-    Ok(flight(chrome)?["utc"].as_f64().unwrap_or(f64::NAN))
-}
-
-/// Lets the flight run `seconds` of its own time.
-fn run_for(chrome: &mut Chrome, seconds: f64) -> io::Result<()> {
-    let until = utc(chrome)? + seconds;
-    chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).utc > {until}"), Duration::from_secs(300))?;
-    Ok(())
-}
-
-/// Waits for a page just opened or reloaded to have its world complete
-/// (the page's `complete` mark): the ground is in, and the flight under
-/// way. Not for its exposure to have settled too, which says nothing of
-/// where the aircraft is and, opened at night, takes the eye's time.
-fn settled(chrome: &mut Chrome) -> io::Result<()> {
-    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
-    Ok(())
-}
-
-/// The ground about Palo Alto's runway as heights above the ellipsoid:
-/// a few metres above mean sea level, which EGM2008 puts 32 m below it.
-fn about_palo_alto(_lat: f64, _lon: f64) -> f64 {
-    -30.0
-}
-
-/// A flight started at the start of runway 31 of `airport`, by this
-/// build's rule.
-fn c172() -> Aircraft {
-    let path = "assets/aircraft/c172sp/flight.json";
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    Aircraft::from_json(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-fn started_at(airport: &Airport) -> Flight {
-    let ac = c172();
-    let earth = Earth { ground: &about_palo_alto, sea_level: &about_palo_alto, ..Earth::SMOOTH };
-    Flight::on_runway(&ac, &earth, &airport.site("31").expect("runway 31"))
-}
-
-/// Palo Alto as the page had it before the FAA's record: runway 31's
-/// end as OurAirports put it, some 40 m east.
-fn ourairports() -> Airport {
-    let end = |id: &str, lat, lon| End { id: id.into(), lat, lon, displaced: 0.0 };
-    Airport {
-        runways: vec![Runway {
-            width: 21.0,
-            ends: [end("13", 37.463_798_52, -122.117_996_2), end("31", 37.458_499_91, -122.111_999_5)],
-        }],
-        ..record()
-    }
-}
-
-/// Reloads the page at its bare address, as a pilot does, with `json` in the tab's session storage under `key`: put
-/// there as the page goes, after the page has written its own flight
-/// there (`resume`), its listener being the later.
-fn reload_with(chrome: &mut Chrome, key: &str, json: &str) -> io::Result<()> {
-    chrome.evaluate(&format!(
-        "window.before_reload = true; history.replaceState(null, '', '/'); \
-         addEventListener('pagehide', () => sessionStorage.setItem({key:?}, {json:?})); \
-         setTimeout(() => location.reload(), 0); true"
-    ))?;
-    // The old page says it is complete until the new one replaces it; and
-    // while one replaces the other there may be no page to ask.
-    let limit = std::time::Instant::now() + chrome.patience();
-    while std::time::Instant::now() < limit {
-        let new = chrome.evaluate("window.before_reload === undefined && performance.getEntriesByName('ezfs:complete').length > 0");
-        if matches!(new, Ok(Value::Bool(true))) {
-            return Ok(());
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    Err(io::Error::other("the page did not load again"))
-}
-
-#[test]
-fn the_page_starts_on_the_centreline_of_runway_31() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let _server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
-    // As a pilot opens it, but at a time of its own (`page::NIGHT`):
-    // at night, the aircraft's lights on as a start has them (both
-    // switches, app/src/start.rs), their beacon and strobes
-    // flashing, the live picture settles, its exposure caught up with
-    // it; and by day, set in the same page.
-    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::NIGHT))?;
-    settled(chrome)?;
-    assert_eq!(chrome.evaluate("location.search")?, format!("?{}&{}", page::SCALE, page::NIGHT));
-    chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
-    chrome.evaluate(&format!("window.ezfsScene('?{}&{}')", page::SCALE, page::DAY))?;
-    chrome.wait_for("document.body.dataset.settled === 'true'", chrome.patience())?;
-    assert_eq!(chrome.evaluate("document.getElementById('camera').textContent")?, "chase");
-    assert_at_the_start(chrome, "loaded")?;
-    run_for(chrome, 5.0)?;
-    assert_at_the_start(chrome, "five seconds on")?;
-
-    // Off on final, and back.
-    page::restart(chrome,true)?;
-    chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height > 100", Duration::from_secs(300))?;
-    page::restart(chrome,false)?;
-    chrome.wait_for("JSON.parse(document.body.dataset.flight).datum_height < 5", Duration::from_secs(300))?;
-    run_for(chrome, 3.0)?;
-    assert_at_the_start(chrome, "after 1")?;
-
-    // Another aircraft starts where the first did.
-    press(chrome, "KeyL")?;
-    // The menu as a pilot sees it, with its pictures, kept with the
-    // test's outputs (bazel-testlogs/app/start_test/test.outputs) to look at.
-    page::pause_thumbnails(chrome)?;
-    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
-        std::fs::write(Path::new(&dir).join("aircraft_menu.png"), chrome.screenshot()?)?;
-    }
-    page::pause_aircraft(chrome,"pc21")?;
-    chrome.wait_for("JSON.parse(document.body.dataset.flight).aircraft === 'Pilatus PC-21'", Duration::from_secs(300))?;
-    run_for(chrome, 3.0)?;
-    assert_at_the_start(chrome, "in the PC-21")?;
-
-    // A tab that has carried its flight across reloads since the runway
-    // was OurAirports': as the page saved it then, the flight alone, and
-    // as it saves it now, with the airport it was flown at.
-    let old = started_at(&ourairports());
-    reload_with(chrome, "ezfs.flight.v6", &serde_json::to_string(&old)?)?;
-    assert_at_the_start(chrome, "reloaded with a snapshot of the old start")?;
-    // A snapshot of the page at its bare address, as the reload has it,
-    // of the same aircraft: of the same flight but for the runway.
-    let (ac, before) = (c172(), ourairports());
-    let page = session::snapshot::Page { settings: "", aircraft: "c172sp", strips: ac.strips.len(), contacts: ac.contacts.len(), airport: &before };
-    let saved = session::snapshot::save(&old, &page).expect("a snapshot");
-    reload_with(chrome, session::snapshot::KEY, &saved)?;
-    assert_at_the_start(chrome, "reloaded with a snapshot at the old runway")?;
-
-    let problems = gallery::problems(chrome);
-    assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
 }
 
@@ -409,48 +259,4 @@ fn a_page_of_the_next_build_flies_with_the_tiles_the_browser_kept() -> io::Resul
     let _ = second.kill();
     let _ = second.wait();
     flown
-}
-
-/// Every file the page has asked for since its record was cleared, with
-/// what the server answered, that was not answered with success.
-fn failed_requests(chrome: &mut Chrome) -> io::Result<Value> {
-    chrome.evaluate(
-        "performance.getEntriesByType('resource')
-           .filter(e => !(e.responseStatus >= 200 && e.responseStatus < 400))
-           .map(e => [e.name, e.responseStatus])",
-    )
-}
-
-/// Switching aircraft, as a pilot does from the
-/// chooser: the 172, the PC-21 and the 172 again. Every file the page
-/// asks for on the way is served, its pictures are the small ones the
-/// build makes, and each aircraft flies, on the runway.
-#[test]
-fn switching_aircraft_and_back() -> io::Result<()> {
-    let server = std::env::var("SERVER").expect("SERVER is set by the build");
-    let _server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/?{}&{}", _server.port, page::SCALE, page::DAY))?;
-    settled(chrome)?;
-    assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "loading the page");
-    chrome.evaluate("performance.clearResourceTimings(); performance.setResourceTimingBufferSize(100000); true")?;
-
-    for (id, name) in [("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
-        press(chrome, "KeyL")?;
-        page::pause_thumbnails(chrome)?;
-        let pictures = chrome.evaluate("Object.values(JSON.parse(document.body.dataset.pause).previews)")?;
-        assert_eq!(pictures, serde_json::json!([[240, 144], [240, 144]]));
-        page::pause_aircraft(chrome,id)?;
-        chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).aircraft === '{name}'"), Duration::from_secs(300))?;
-        run_for(chrome, 2.0)?;
-        assert_at_the_start(chrome, &format!("switched to {id}"))?;
-        assert_eq!(failed_requests(chrome)?, serde_json::json!([]), "switching to {id}");
-    }
-    let asked = chrome.evaluate("performance.getEntriesByType('resource').map(e => new URL(e.name).pathname)")?;
-    for path in ["/assets/aircraft/pc21/flight.json", "/assets/aircraft/pc21/pc21.glb", "/assets/aircraft/c172sp/flight.json"] {
-        assert!(asked.as_array().is_some_and(|a| a.iter().any(|p| p == path)), "{path} was not fetched: {asked}");
-    }
-    let problems = gallery::problems(chrome);
-    assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    Ok(())
 }
