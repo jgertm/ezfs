@@ -49,6 +49,7 @@ Keep credentials outside the repository.
 8. Enable HTTPS and HSTS for the domain and its subdomains.
 
 Publish checks the token, uploads missing objects, and deploys the Worker with its bindings.
+Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.
 A failed live check restores the previous Worker deployment. A successful release removes objects outside the retained builds.
 The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
