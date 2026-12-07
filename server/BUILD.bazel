@@ -50,6 +50,20 @@ server(
     ],
 )
 
+# The server of the shaders alone (//web:shaders_site): what a test of a
+# shader starts. Such a test needs a page with WebGPU and the shader's
+# text. A change to the simulator leaves the test's inputs as they were.
+server(
+    name = "shaders",
+    data = ["//web:shaders_site"],
+    tars = False,
+    visibility = [
+        "//clouds:__pkg__",
+        "//noise:__pkg__",
+        "//render:__pkg__",
+    ],
+)
+
 # //server with the page built with -c opt as well, at /?opt and
 # /bench?opt: `bazelisk run //server:opt`, to fly or benchmark the
 # optimised page (README, Performance), what

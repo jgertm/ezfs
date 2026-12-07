@@ -416,6 +416,16 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The shaders and the wave tiles alone, for //server:shaders.
+filegroup(
+    name = "shaders_site",
+    srcs = [
+        ":shipped_assets_waves_tiles",
+        ":shipped_render_shaders",
+    ],
+    visibility = ["//server:__pkg__"],
+)
+
 # The page's icons, all drawn from the logo (//brand): the tab's, a
 # phone's home screen's (the manifest's and iOS's).
 filegroup(

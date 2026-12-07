@@ -50,9 +50,9 @@ browser_test(
     name = "wgsl_test",
     srcs = ["tests/wgsl.rs"],
     compile_data = ["//render:shaders"],
-    data = ["//server:packed"],
+    data = ["//server:shaders"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
         ":noise",
         "//browser",

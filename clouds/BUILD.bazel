@@ -51,12 +51,12 @@ browser_test(
     compile_data = ["//render:shaders"],
     data = [
         "//assets/clouds:noise",
-        "//server:packed",
+        "//server:shaders",
     ],
     edition = "2024",
     env = {
         "CLOUD_NOISE": "$(rootpath //assets/clouds:noise)",
-        "SERVER": "$(rootpath //server:packed)",
+        "SERVER": "$(rootpath //server:shaders)",
     },
     deps = [
         ":clouds",

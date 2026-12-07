@@ -163,9 +163,9 @@ browser_test(
     name = "land_points_wgsl_test",
     srcs = ["tests/land_points_wgsl.rs"],
     compile_data = [":shaders"],
-    data = ["//server:packed"],
+    data = ["//server:shaders"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
         ":render",
         "//browser",
@@ -183,11 +183,11 @@ browser_test(
     compile_data = [":shaders"],
     data = [
         "//assets/waves:tiles",
-        "//server:packed",
+        "//server:shaders",
     ],
     edition = "2024",
     env = {
-        "SERVER": "$(rootpath //server:packed)",
+        "SERVER": "$(rootpath //server:shaders)",
         "WAVE_TILES": "$(rootpath //assets/waves:tiles)",
     },
     deps = [

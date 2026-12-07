@@ -382,14 +382,14 @@ server(
         # The picture at a scale against the full size's, and a flight
         # choosing its own: two cases.
         ("scale", "//server:packed", 2),
-        ("day", "//server:packed", None),
-        ("propeller", "//server:packed", None),
+        ("day", "//server:stage", None),
+        ("propeller", "//server:stage", None),
         # The timing switches each take effect, the picture as each
         # says (README, "Timing switches").
-        ("switches", "//server:packed", None),
+        ("switches", "//server:stage", None),
         # A phone's canvas under a phone's budget starts within it, and
         # what the renderer made is what was accounted (README, "Memory").
-        ("memory", "//server:packed", None),
+        ("memory", "//server:stage", None),
     ]
 ]
 
@@ -460,12 +460,12 @@ browser_test(
     srcs = ["tests/sky.rs"],
     data = [
         "//assets/sky:atmosphere",
-        "//server:packed",
+        "//server:stage",
     ],
     edition = "2024",
     env = {
         "ATMOSPHERE": "$(rootpath //assets/sky:atmosphere)",
-        "SERVER": "$(rootpath //server:packed)",
+        "SERVER": "$(rootpath //server:stage)",
     },
     deps = [
         "//browser",
@@ -482,9 +482,9 @@ browser_test(
 browser_test(
     name = "sky_view_kept_test",
     srcs = ["tests/sky_view_kept.rs"],
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     deps = [
         "//browser",
         "//gallery",
@@ -498,9 +498,9 @@ browser_test(
 browser_test(
     name = "water_counts_test",
     srcs = ["tests/water_counts.rs"],
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     tags = ["manual"],
     deps = [
         "//browser",
@@ -515,9 +515,9 @@ browser_test(
 browser_test(
     name = "water_test",
     srcs = ["tests/water.rs"],
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     deps = [
         "//browser",
         "//gallery",
@@ -536,10 +536,10 @@ browser_test(
     data = [
         "//assets/airports:ksql_pavement",
         "//assets/landmarks",
-        "//server:packed",
+        "//server:stage",
     ],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     deps = [
         "//browser",
         "//gallery",
@@ -729,9 +729,9 @@ browser_test(
         "tests/page.rs",
     ],
     crate_root = "tests/fetching.rs",
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     deps = [
         "//browser",
         "//gallery",
@@ -940,9 +940,9 @@ browser_test(
         "tests/pfd_gaps.rs",
     ],
     crate_root = "tests/pfd_gaps.rs",
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     tags = ["manual"],
     deps = [
         "//browser",
@@ -958,9 +958,9 @@ browser_test(
 browser_test(
     name = "land_exposure_test",
     srcs = ["tests/land_exposure.rs"],
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     tags = ["manual"],
     deps = [
         "//browser",
@@ -1066,9 +1066,9 @@ browser_test(
     name = "building_pan_test",
     srcs = ["tests/building_pan.rs", "tests/page.rs"],
     crate_root = "tests/building_pan.rs",
-    data = ["//server:packed"],
+    data = ["//server:stage"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:stage)"},
     deps = ["//browser", "//gallery", "@crates//:flate2", "@crates//:serde_json"],
 )
 
