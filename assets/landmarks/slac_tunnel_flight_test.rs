@@ -286,7 +286,7 @@ fn the_start_on_final_leads_through_the_tunnel() {
     let axis = DVec3::from_array(tube.frame.east) * guide.axis.x + DVec3::from_array(tube.frame.north) * guide.axis.y;
     let local = ned_frame(g.lat, g.lon).conjugate() * axis;
     eprintln!(
-        "start: lat={:.6}&lon={:.6}&agl={START_AGL}&heading={:.1}&speed={:.1}&slac-tunnel=on",
+        "start: lat={:.6}&lon={:.6}&agl={START_AGL}&heading={:.1}&speed={:.1}",
         g.lat.to_degrees(),
         g.lon.to_degrees(),
         local.y.atan2(local.x).to_degrees().rem_euclid(360.0),
@@ -298,3 +298,26 @@ fn the_start_on_final_leads_through_the_tunnel() {
 /// above the ground, m.
 const START: f64 = 1000.0;
 const START_AGL: f64 = 25.0;
+
+#[test]
+fn profile_debug() {
+    let world = World::open();
+    let tube = tunnel();
+    let guide = Guide::new(&tube);
+    let rows = |label: &str, range: Vec<f64>| {
+        for s in range {
+            let mut worst = f64::NEG_INFINITY;
+            let mut mean = 0.0;
+            for left in [-20.0, -10.0, -6.0, 0.0, 6.0, 10.0, 20.0] {
+                let p = guide.ecef(s, left, 0.0);
+                let g = from_ecef(p);
+                let d = world.ground(g.lat, g.lon) - g.height;
+                worst = worst.max(d);
+                mean += d / 7.0;
+            }
+            eprintln!("PROFILE {label} {s:7.0} max {worst:7.2} mean {mean:7.2}");
+        }
+    };
+    rows("west", (0..=40).map(|k| -(k as f64) * 50.0).collect());
+    rows("east", (0..=40).map(|k| guide.length + k as f64 * 50.0).collect());
+}

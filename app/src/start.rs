@@ -284,7 +284,7 @@ pub const HOME: &str = "KPAO";
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
-    "propeller-angle", "gear", "slac-tunnel",
+    "propeller-angle", "gear",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its

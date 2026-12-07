@@ -19,7 +19,7 @@ use landmark::index::{self, FLAT_ENOUGH, Index};
 use landmark::mesh::{PlacedLevel, paint};
 use crate::platform::Error;
 
-use crate::{assets, scenery};
+use crate::assets;
 use crate::terrain_view::Eye;
 
 /// The root of the list of landmarks, which comes in pages as they are
@@ -54,11 +54,8 @@ pub struct Landmarks {
     /// Whether the vegetation is drawn: without it, a page's trees are
     /// left out as it is put in the list.
     vegetation: bool,
-    /// Whether the SLAC tunnel is drawn in place of the Klystron Gallery
-    /// (`scenery`): the setting, set before each `select`.
-    pub tunnel: bool,
-    /// The tunnel's collision volume, as the site serves it; empty
-    /// with the tunnel off.
+    /// The structures that crash an aircraft (`sim::obstacle`), as the
+    /// site serves them.
     pub solids: std::rc::Rc<[sim::obstacle::Tube]>,
 }
 
@@ -66,17 +63,18 @@ pub type Shared = Rc<RefCell<Landmarks>>;
 
 use index::Entry;
 
-/// The index, and the tunnel's collision volume if `tunnel` is on: the
-/// setting is read from the address, so it does not change in a page.
-pub async fn open(vegetation: bool, tunnel: bool) -> Result<Shared, Error> {
+/// The collision volumes of the landmarks that have one: the SLAC
+/// tunnel (landmark/tunnel/README.md).
+pub const SOLIDS: &[&str] = &["assets/landmarks/slac_tunnel.solid.json"];
+
+/// The index and the collision volumes.
+pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_root_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
-    let solid = scenery::SLAC_TUNNEL.solid;
-    let solids: Vec<sim::obstacle::Tube> = if tunnel {
-        vec![serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?]
-    } else {
-        vec![]
-    };
+    let mut solids: Vec<sim::obstacle::Tube> = vec![];
+    for &solid in SOLIDS {
+        solids.push(serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?);
+    }
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
@@ -87,7 +85,6 @@ pub async fn open(vegetation: bool, tunnel: bool) -> Result<Shared, Error> {
         failed: HashSet::new(),
         pages_in_flight: HashSet::new(),
         vegetation,
-        tunnel: false,
         solids: solids.into(),
     })))
 }
@@ -215,9 +212,7 @@ impl Landmarks {
     /// whose horizon hides a landmark beyond it.
     pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
         let status = |n: usize, level: usize| {
-            if scenery::hidden(&self.index.landmarks[n], &scenery::SLAC_TUNNEL, self.tunnel) {
-                scene::Status::Absent
-            } else if self.held.contains_key(&(n, level)) {
+            if self.held.contains_key(&(n, level)) {
                 scene::Status::Ready
             } else if self.failed.contains(&(n, level)) {
                 scene::Status::Failed

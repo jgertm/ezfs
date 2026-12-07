@@ -215,7 +215,6 @@ landmark_index(
         ":stanford_stadium",
         ":california_memorial_stadium",
         ":hangar_one",
-        ":klystron_gallery",
         ":slac_tunnel",
         ":hoover_tower",
         ":berkeley",
@@ -846,10 +845,8 @@ genrule(
     tags = ["cpu:8"],
 )
 
-halls(name = "klystron_gallery", survey = ":klystron_gallery_survey", tags = ["cpu:8"])
-
-# The fly-through tunnel that replaces the gallery with `slac-tunnel=on`:
-# a game element (landmark/tunnel/README.md has the section's derivation).
+# The Klystron Gallery, drawn as a fly-through tunnel: a game element
+# (landmark/tunnel/README.md has the section's derivation).
 # The Stanford Two-Mile Accelerator, ch. 27, pp. 1121-1125: thirty sectors
 # of the 10,000 ft accelerator; a 5 ft fascia on a 15 ft wall; exposed
 # columns at 20 ft centres; alcoves 52 ft (north) and 41 ft (south) long
