@@ -28,10 +28,8 @@
 //! | 5     | 8           | 2             | 77 and 19      |
 //! | 6, 7  | 4, 2        | 2             |                |
 //!
-//! Roads are listed from depth 5, with the margin of 2 units they have
-//! always had; a pixel larger than that reads them from the far field.
-//! An airport's pavement and paint were once areas and marks here; they
-//! are meshes now (`landmark_paving`).
+//! Road lists start at depth 5 with a margin of two units. Larger pixels use the far field.
+//! The `landmark_paving` meshes contain airport pavement and markings.
 //!
 //! # The table
 //!
@@ -153,8 +151,7 @@ pub const MOST_BYTES: usize = 2 << 20;
 /// A tile's table.
 pub struct Table {
     pub words: Vec<u32>,
-    /// Things left out of a cell's list because it was full. None in
-    /// any tile built so far.
+    /// Number of entries omitted because a cell list reached its capacity.
     pub dropped: usize,
 }
 
