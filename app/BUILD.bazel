@@ -236,11 +236,15 @@ rust_library(
             "-Clink-arg=-Wl,--allow-shlib-undefined",
         ],
         deps = [
+            ":app_native",
             ":headless",
             "@crates//:serde_json",
         ],
     )
-    for name in ["start"]
+    for name in [
+        "stall",
+        "start",
+    ]
 ]
 
 rust_wasm_bindgen(

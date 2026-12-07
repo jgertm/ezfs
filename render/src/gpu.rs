@@ -5574,6 +5574,9 @@ fn arena_slots(device: &wgpu::Device, n: usize) -> u32 {
 }
 
 pub struct Renderer {
+    /// The instance the surface is made with: a lost surface is made
+    /// again with it (`replace_surface`).
+    instance: wgpu::Instance,
     /// Why it stopped drawing, if it has: see `Failure`.
     failure: Arc<std::sync::Mutex<Option<Failure>>>,
     /// The first frames' error scopes, by frame, not yet answered.
@@ -5691,6 +5694,9 @@ pub struct Renderer {
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
     surface_said: &'static str,
+    /// What the surface says to every request, for a test: a surface
+    /// that gives no texture (`refuse_surface`).
+    refused: Option<&'static str>,
     /// What the sky-view table was made for, with the renderer's tuning
     /// then, and the radii and exposure it was made with: it is kept
     /// while `sky_view::holds`.
@@ -6431,6 +6437,7 @@ impl Renderer {
             scopes: Vec::new(),
             made: Default::default(),
             output,
+            instance,
             adapter_info,
             stars: star_buffer(&device, stars),
             star_count: stars.len() as u32,
@@ -6480,6 +6487,7 @@ impl Renderer {
             clouds_kept_for: 0,
             clouds_still: false,
             surface_said: "",
+            refused: None,
             sky_view_made: None,
             clouded: false,
             picture,
@@ -6858,6 +6866,33 @@ impl Renderer {
     /// What the canvas last said when asked for a texture to draw into.
     pub fn surface_said(&self) -> &'static str {
         self.surface_said
+    }
+
+    /// Whether the last frame had a texture to draw into: the surface
+    /// gave one, or there is no surface.
+    pub fn surface_gave(&self) -> bool {
+        matches!(self.surface_said, "success" | "suboptimal" | "offscreen" | "")
+    }
+
+    /// Makes every request for a texture say `said` (`"timeout"`,
+    /// `"outdated"`, `"lost"`...) and give none, or ends that: for a test
+    /// of what the program does with a surface that cannot be had.
+    pub fn refuse_surface(&mut self, said: Option<&'static str>) {
+        self.refused = said;
+    }
+
+    /// Makes the window's surface again, for a surface that stays lost
+    /// (`wgpu::CurrentSurfaceTexture::Lost`), and configures it as the
+    /// last one was. A renderer with no surface keeps its texture.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn replace_surface(&mut self, target: wgpu::SurfaceTarget<'static>) -> Result<(), String> {
+        if !matches!(self.output, Output::Surface(_)) {
+            return Ok(());
+        }
+        let surface = self.instance.create_surface(target).map_err(|e| e.to_string())?;
+        surface.configure(&self.device, &self.config);
+        self.output = Output::Surface(surface);
+        Ok(())
     }
 
     pub fn set_tuning(&mut self, tuning: Tuning) -> Result<bool, String> {
@@ -8359,6 +8394,10 @@ impl Renderer {
             cpu_laps: Vec::new(),
         };
         laps.lap("render: counts");
+        if let Some(said) = self.refused {
+            self.surface_said = said;
+            return stats;
+        }
         let frame = match &self.output {
             Output::Surface(surface) => {
                 let current = surface.get_current_texture();
@@ -8367,7 +8406,9 @@ impl Renderer {
                     wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
                     wgpu::CurrentSurfaceTexture::Outdated => "outdated",
                     wgpu::CurrentSurfaceTexture::Lost => "lost",
-                    _ => "other",
+                    wgpu::CurrentSurfaceTexture::Timeout => "timeout",
+                    wgpu::CurrentSurfaceTexture::Occluded => "occluded",
+                    wgpu::CurrentSurfaceTexture::Validation => "validation",
                 };
                 match current {
                     wgpu::CurrentSurfaceTexture::Success(frame)

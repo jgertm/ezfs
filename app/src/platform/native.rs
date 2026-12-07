@@ -157,10 +157,19 @@ pub fn set_text(window: &Window, id: &str, text: &str) {
     window.texts.borrow_mut().insert(id.to_string(), text.to_string());
 }
 
+/// How far a test has moved the clock on (`skip_clock`), ms, as `f64` bits.
+static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The program's clock, ms since it first looked.
 pub fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0 + f64::from_bits(SKIPPED.load(std::sync::atomic::Ordering::Acquire))
+}
+
+/// Moves the clock on by `ms`, as a process that was stopped or a machine that slept sees it: for tests.
+pub fn skip_clock(ms: f64) {
+    let skipped = f64::from_bits(SKIPPED.load(std::sync::atomic::Ordering::Acquire));
+    SKIPPED.store((skipped + ms).to_bits(), std::sync::atomic::Ordering::Release);
 }
 
 pub fn clock(_: &Window) -> f64 {

@@ -618,6 +618,23 @@ pub struct Stats {
     pub cpu_laps: Vec<(&'static str, f64)>,
 }
 
+/// The last stage the frame thread passed: a lap's name (`Laps::lap`),
+/// or a native program's own (`stage`). A watchdog reads it when frames
+/// stop (native/src/watchdog.rs).
+static STAGE: std::sync::Mutex<&'static str> = std::sync::Mutex::new("start");
+
+/// Notes that the frame thread has passed `name`.
+pub fn stage(name: &'static str) {
+    if let Ok(mut stage) = STAGE.lock() {
+        *stage = name;
+    }
+}
+
+/// The last stage the frame thread passed.
+pub fn last_stage() -> &'static str {
+    STAGE.lock().map_or("unknown", |stage| *stage)
+}
+
 /// Times a frame's work step by step on a clock, ms: each lap the time
 /// since the one before. Nothing is timed without a clock.
 pub struct Laps<'c> {
@@ -631,8 +648,10 @@ impl<'c> Laps<'c> {
         Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
     }
 
-    /// The time since the last lap, as `name`'s.
+    /// The time since the last lap, as `name`'s. The lap is also the
+    /// frame's last stage (`stage`), with or without a clock.
     pub fn lap(&mut self, name: &'static str) {
+        stage(name);
         if let Some(clock) = self.clock {
             let now = clock();
             self.took.push((name, now - self.last));
