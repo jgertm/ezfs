@@ -21,11 +21,7 @@
 //! - **The same aircraft**, by its id in the list, and of the same shape:
 //!   the state has a value for each of the aircraft's strips and wheels,
 //!   which mean nothing for an aircraft whose data now has others.
-//! - **The same airport**: the whole record of its runways. A flight
-//!   standing where a runway used to be is not carried onto a build that
-//!   has moved it: when Palo Alto's runway came from the FAA's record
-//!   instead of OurAirports, a tab open since went on starting 30 m off
-//!   the new centreline, on the grass.
+//! - **The same airport**. The runway records must match. A change in runway position can put a restored aircraft off the pavement.
 //!
 //! A snapshot that cannot be read, or is of another flight, is dropped,
 //! and the page starts as it would without one.
