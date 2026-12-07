@@ -1,189 +1,89 @@
-# ezfs
+# Project rules
 
-A browser flight simulator: Rust compiled to WebAssembly, drawn with wgpu,
-built with Bazel. `README.md` describes the layout, the world model and how
-to run things.
+Design ezfs for worldwide flight, different aircraft types, and supersonic flight.
+Correct a regional, aircraft, or flight-regime limitation when you find it.
+If you cannot correct it, record it under [World](README.md#what-is-still-simplified). Tell the user.
 
-## Direction
+## Simulation and data
 
-The simulator is meant to become world-wide and to support many aircraft
-types, including supersonic ones. Design for that.
+- Use WGS 84 positions in ITRF2014 at epoch 2010.0. Use ellipsoid heights and the EGM2008 geoid for mean sea level.
+- Convert other datums during the build. Cite the source of each published constant or parameter in the code.
+- Test against an independent reference when one exists.
+- Use pure functions and plain data. Use the simulation interface `step(aircraft, earth, state, controls, dt) -> state`.
+- Use [noise](noise/README.md) for every random value. Use the world seed, stream, position, and time. Never use a stateful random number generator.
+- Prefer end-to-end tests. Use scripted flights for dynamics. Check built assets against the real world.
+- Give each test page a date and time. Use `page::DAY` or `page::NIGHT` from `app/tests/page.rs`. Use `DATE` and `TIME` for gallery scenes.
 
-- Do not leave correctness shortcuts for later. If something is only right
-  for one region, one aircraft or one flight regime (a datum treated as
-  another, a model valid only at low altitude or low speed), fix it when
-  you find it. If it cannot be fixed now, list it in the README's World
-  section and tell the user.
-- Reference frames and datums are exact: WGS 84 (ITRF2014, epoch 2010.0)
-  positions, heights above the WGS 84 ellipsoid, EGM2008 for sea level.
-  Convert source data in any other datum during the build.
-- Take published constants and parameters from their source and cite it in
-  the code. Test against an independent reference where one exists.
+## Source and documentation
 
-## Conventions
+- Use a command-line library for every binary. Use `clap` derive in Rust or `argparse` or an equivalent library in Python.
+- Build all software and data with Bazel and bzlmod. Pin each download by checksum in a module under `third_party/`.
+- Put third-party crates in the root `Cargo.toml`. Run `CARGO_BAZEL_REPIN=1 bazelisk build //...` to update their pins.
+- Update documentation with the change. Use ASD-STE100 Simplified Technical English. Use approved words and consistent technical names.
+- Define technical names in a short glossary. Use active voice. Give one instruction per sentence. Use the imperative for instructions.
+- Limit instructions to 20 words and descriptions to 25 words per sentence. Limit each paragraph to six sentences.
+- Keep articles. Limit noun groups to three nouns. Avoid verbs that end in `-ing`. Use numbered lists for procedures.
+- Describe the current system. Keep change history in Git. Keep each fact in one place near the code that owns it.
+- Keep the root README short. Summarize conventions, the world model, and its limits there. Link to detailed references. Document file formats beside their readers.
 
-- Every binary parses its command line with a proper library: `clap`
-  (derive) in Rust, `argparse` or similar in Python. No hand-rolled
-  argument parsing.
-- Everything builds through Bazel with bzlmod, data included. Downloads
-  are pinned by checksum in a module under `third_party/`. Third-party
-  crates go in the root `Cargo.toml`; repin with
-  `CARGO_BAZEL_REPIN=1 bazelisk build //...`.
-- Pure functions over plain data. The simulation is `step(aircraft, earth,
-  state, controls, dt) -> state`.
-- Randomness goes through `noise`: every random value is a pure function
-  of the world seed, a stream, place and time. Nothing may use a stateful
-  random number generator. README, "Randomness".
-- Prefer end-to-end tests: scripted flights for the flight model, checks of
-  built data against the real world for assets.
-- No test depends on when it is run. A page a test opens says its date
-  and time (`page::DAY` or `page::NIGHT`, `app/tests/page.rs`; a
-  gallery scene has `DATE` and `TIME`): without them the page takes the
-  wall clock's, and a test that passes by day fails at night.
-- Document as you go: conventions and the world model in `README.md`, file
-  formats next to the code that reads them.
+## Build and test
 
-## Speed
+Use `bazelisk test //...` for the full suite. The first build downloads approximately 4 GB of source data.
+The toolchains are hermetic. The NixOS host has no system C compiler.
 
-The builds and the tests are fast (everything in about a minute) and
-are kept so. README, "Profiling the build", has how to find what is
-slow.
-
-- Before handing work back, hold your builds to the budget:
-  `python3 tools/agents/slow_actions.py --budget tools/agents/budget.json
-  --checkout "$(basename "$PWD")" --last 5`. An action over it is
-  profiled and made faster; one over on a loaded machine is measured
-  again under isolation to establish its cost. If it cannot be, say why in your report:
-  an entry in `tools/agents/budget.json`, with its reason, is the
-  user's to agree to.
-- A test or a tool that works through many things does it on every
-  core (`laps::parallel::map`, or scoped threads) and says so to Bazel
-  (`tags = ["cpu:8"]`); a build tool says where its time goes
-  (`laps::lap`).
-- A browser test loads the page once and sets further scenes in it
-  (`window.ezfsScene`); it waits with `chrome.patience()`, never
-  for minutes, and never for the picture to settle when it is not the
-  picture it tests.
-- What nothing is built from (a picture to look at, a count to read)
-  is `manual`.
-- A tool made faster must make the same files: compare before and
-  after. A failure is found out, not retried.
-- A build or test whose output you may want goes to a log, whole
-  (`2>&1 | tee <log>` with `pipefail`), and the log is what is read:
-  never run it again to see what a filter hid. A passing Rust test
-  hides what it prints; `--test_arg=--nocapture --test_output=all`
-  shows it.
+- Keep the build and tests fast. Run the [five-profile budget check](tools/agents/README.md) before every hand-back.
+- Profile each action above its budget. Reduce its time. Repeat a measurement under isolation if machine load affects it.
+- Report why an action cannot meet its budget. The user must approve any budget exception and its reason.
+- Use all cores for a tool or test that processes many items. Use `laps::parallel::map` or scoped threads.
+- Declare the CPU requirement with `tags = ["cpu:8"]`. Report build phases with `laps::lap`.
+- Load a browser test page once. Set subsequent scenes with `window.ezfsScene`. Use `chrome.patience()` for waits.
+- Do not wait for minutes. Wait for image completion only when the test checks the image.
+- Mark a target `manual` if nothing uses its output to build another target.
+- Compare output files before and after a speed change. Diagnose each failure. Do not retry a failed action.
+- Save complete build and test output when you might need it. Use `set -o pipefail` and `2>&1 | tee <log>`.
+- Read the saved log. Use `--test_arg=--nocapture --test_output=all` to show output from passing Rust tests.
 
 ## Running
 
-- `bazelisk test //...` runs everything, in about a minute when nothing
-  is cached but the data. The first run downloads about 4 GB of source
-  data.
-- Two builds or tests run at a time on this machine, whichever
-  checkouts or agents start them: `tools/bazel` queues `build`, `test`,
-  `coverage` and the building of what a `run` runs, in the order they
-  came, and says whose builds it waits for; a checkout has one place
-  at most, so call Bazel one at a time. Give a
-  `timeout` room for the wait. Only a run whose work is on the GPU
-  worker goes round it, with `EZFS_NO_QUEUE=1`: a gallery draw or
-  a browser test whose targets a queued build has just built in the
-  same checkout, so that nothing is compiled or made here outside the
-  queue. A timing run (`test --config=bench`) skips it by itself.
-- The gallery and the browser tests draw with the renderer of
-  `--//gallery:renderer` (`--renderer`): `gpu`, the default, Chrome on an
-  RTX 30-series card rented from vast.ai through Bazel's remote execution, or
-  `software`, Chrome on SwiftShader here. Each has its own references,
-  `gallery/reference/<renderer>/`. `tools/bazel`, which bazelisk runs,
-  starts the keeper (`tools/keeper/`) for `gpu`; it rents a worker on the
-  first remote action and keeps it until it has been idle for a day. The API key
-  is `~/.config/ezfs/vast_api_key`; the keeper's log, journal and
-  state are in `~/.local/state/ezfs/keeper/`. Without a key, offline,
-  or to draw here, add `--renderer=software`. README, "The GPU worker".
-- When the worker seems stuck (Bazel shows actions waiting, none
-  running), do nothing to it: the keeper replaces a stalled worker
-  itself, and `keeper status` and its log say what it is doing. Never
-  run `keeper down` or stop the keeper while other agents build: every
-  checkout's remote actions fail with it. README, "The GPU worker".
-- The user's Mac is a worker too, pool `mac`, for timings that mean
-  what the user sees: `bazelisk run //gallery:mac -- survey` or `-- bench
-  --scenes ...` (README, "The Mac worker"). Only `browser_test(pool =
-  "mac")`s go there, with `--config=mac`; they are `manual`. When the Mac
-  is asleep or switched off they fail at once and say so: do not retry,
-  and never start, stop or change anything on the Mac yourself. A timing
-  it refuses (battery, Low Power Mode, display asleep, the user at it) is
-  reported as refused; `--anyway` only when asked, and say so.
-- Timing runs go to a worker of their own, one at a time: a
-  `browser_test` with `pool = "bench"` (`//gallery:bench_worker_*_test`), built
-  with `--config=bench`. Nothing else goes there. README, "Timing runs".
-- A change to `tools/keeper/` that should replace the running keeper
-  raises `GENERATION` in `tools/keeper/src/main.rs`; without that, the
-  keeper running stays. Merge one only when no agent is mid-run: the
-  running keeper finishes what it has, but its successor rents anew.
-- Only `GallerySceneGpu` actions (the stills, and the clips, which the
-  same Chrome films and encodes), `browser_test`s and `native_test`s
-  go to the worker: never send anything else there, it is a stranger's
-  machine. A new test that drives Chrome is a `browser_test`; one that
-  runs the native program on the worker's own Vulkan driver is a
-  `native_test`, which the user allowed on 2026-12-02, carrying only the
-  program, the site and what the driver loads (`gallery/renderer.bzl`,
-  README "Native").
-  Chrome on the worker runs with `--no-sandbox`, deliberately
-  (`browser/src/lib.rs`): it is in the worker's container, on our own
-  page. Chrome on this machine never does.
-- `bazelisk run //server` is the server, on port 8765: the page as
-  shipped, the one server for development and the public, serving the
-  site and taking telemetry, nothing else. `tools/ibazel run //server`
-  builds it and starts it again after each save; reload the tab.
-  `//server:packed`, which the gallery and the browser tests start, is
-  the same without `/bench`'s scenes. A new shader goes in
-  `render::SHADERS` and in the list in `app/src/assets.rs`.
-- The gallery (`gallery/BUILD.bazel`) draws fixed scenes with the real
-  page in a pinned headless Chrome, eight scenes to a cached build
-  action, set one after another in one loaded page.
-  `bazelisk test //gallery/...` compares them with the renderer's
-  references; `bazelisk build //gallery:<scene>` draws one's batch to look at
-  (`bazel-bin/gallery/<scene>.png`); `bazelisk run //gallery:accept`
-  accepts new references for the renderer of the flag, leaving those
-  the tests count the same as they are. Look at the
-  pictures after any rendering change.
-- Work with the `gpu` renderer only: test with it and accept only its
-  references. Do not run the gallery or the browser tests with
-  `--renderer=software` as part of normal work, and do not accept
-  software references: it is slow and loads the machine. `software` is
-  a fallback for when the worker cannot be had, and its references are
-  not kept up. `bazelisk run //browser:capture
-  -- <url> <out.png>` takes a screenshot of any page with SwiftShader.
-  None of this is for timing.
-- After a rendering change, `bazelisk run //gallery:compare -- --out
-  <dir>` writes a before-and-after PNG for each scene that changed and
-  prints the paths; `--against software` puts each GPU picture beside
-  SwiftShader's.
-- `bazelisk run //gallery:clips -- <scene>...` (all scenes if none is
-  named) films scenes in motion, three seconds each, and prints the
-  paths: for judging shimmer, crawling and popping by eye. Clips are
-  `manual`, in no test, and take about 15 s of the worker each, most
-  of it loading the scene; filming waits for no clock. `--frames 6` or
-  `--at 1.2,1.3` also writes those frames as PNGs beside each clip and
-  on one sheet, taken in the page before encoding. README, "Clips".
-- The scene is drawn as the hybrid (`samples=hybrid`, the default):
-  the terrain, water, pavement and sky with one sample a pixel, their
-  edges smoothed after; the buildings, landmarks, bridges and aircraft
-  with four over them; the lights after, with one. `samples=4` draws
-  the whole scene with four samples as before, `samples=1` with one.
-  Everything draws the default (the page, the gallery and its
-  references, clips, `/bench`, the board); a page that means four
-  samples says `samples=4`. README, "The hybrid scene".
-- Gallery scenes are drawn without the aircraft flown, everywhere:
-  stills, references, tests, `:accept`, `:compare` and clips. Only a
-  scene about the aircraft itself says `draw_aircraft = True`
-  (`kpao-runway`, `pc21-runway`). README, "Without the aircraft".
-- Cost is budgeted here, not timed: each scene's record of counts
-  (`gallery/reference/<scene>.json`) is held to the budget in
-  `gallery/BUILD.bazel` by its test. Real timings come from a device
-  with a GPU opening `/bench` on the server, which offers the report to
-  save in `perf/` (the timing tests save it themselves); never write a
-  `perf/*.json` by hand. README, "Performance".
-- Under `software` each scene keeps several cores busy. On a machine
-  busy with other builds a scene can time out taking its picture;
-  `--local_resources=cpu=16` draws fewer at once.
-- The machine is NixOS with no system C compiler; toolchains are hermetic.
+Bazelisk uses `tools/bazel`. The queue permits two concurrent local builds across all checkouts.
+It queues build, test, coverage, and the build phase of run in request order.
+
+- Submit one Bazel command at a time per checkout. Allow time for the queue when you set a timeout.
+- Use `EZFS_NO_QUEUE=1` only for a GPU gallery or browser action after a queued build of its targets in the same checkout.
+- Never compile or build data locally outside the queue. Dedicated timing runs use `--config=bench` and bypass the queue automatically.
+- Use the default `gpu` renderer for normal tests. Accept only its references. Each renderer has separate files under `gallery/reference/<renderer>/`.
+- The GPU renderer uses Chrome on a rented RTX 30-series worker. The keeper rents it on demand and releases it after a day idle.
+- The keeper reads `~/.config/ezfs/vast_api_key`. See the [GPU worker guide](tools/keeper/README.md) for status and logs.
+- If the worker stalls, let the keeper replace it. Never stop the keeper or run `keeper down` while another agent builds.
+- Use `--renderer=software` only as a fallback without worker access or when offline. The software renderer uses local SwiftShader.
+- Do not accept software references. Reduce local concurrency with `--local_resources=cpu=16` if necessary.
+- Use `bazelisk run //browser:capture -- <url> <out.png>` for a local SwiftShader screenshot. Do not use it for timing.
+- Increase `GENERATION` in `tools/keeper/src/main.rs` if a change must replace the running keeper.
+- Merge that change only when no agent has a run in progress. The successor rents a new worker.
+
+## Remote actions
+
+- Send only `GallerySceneGpu`, `browser_test`, and `native_test` actions to the rented worker. Chrome produces stills and encodes clips there.
+- Use `browser_test` for a new Chrome test. Use `native_test` for a test of the native program with the worker's Vulkan driver.
+- Send only the native program, the site, and required driver files for a native test.
+- Use `--no-sandbox` only for Chrome in the rented container on the project page. Keep Chrome sandboxed on the local host.
+- Reserve the `bench` pool for dedicated timing tests. Run one `browser_test(pool = "bench")` at a time with `--config=bench`.
+- Send only manual `browser_test(pool = "mac")` tests to the Mac with `--config=mac`. See the [benchmark commands](gallery/README.md#performance).
+- If the Mac is off or asleep, report the failure. Do not retry. Never start, stop, or change anything on the Mac yourself.
+- Report a refused timing if battery power, Low Power Mode, display sleep, or user activity prevents the measurement.
+- Use `--anyway` only at the user's request. Report its use.
+
+## Server and gallery
+
+- Use `//server` for development and the public site. It serves the site and accepts telemetry on port 8765 by default.
+- Use `tools/ibazel run //server` to rebuild after each save. Reload the tab. Gallery and browser tests use `//server:packed`, which omits benchmark scenes.
+- Add each new shader to `render::SHADERS` and the list in `app/src/assets.rs`.
+- Use the [gallery procedures](gallery/README.md) to build, test, compare, and film scenes. Inspect the pictures after each rendering change.
+- Use `bazelisk test //gallery/...` to compare with references. Use `bazelisk run //gallery:accept` to accept changed references.
+- Gallery actions draw eight scenes in sequence in one loaded page in pinned headless Chrome.
+- After a rendering change, run `bazelisk run //gallery:compare -- --out <dir>`. Use `--against software` for a comparison with SwiftShader.
+- Use manual clips to inspect shimmer, flicker, and sudden changes in detail. A clip covers three seconds of simulation time.
+- Use hybrid sampling by default for the page, gallery, references, clips, benchmarks, and scoreboard. Request `samples=4` explicitly for full four-sample operation.
+- Omit the camera aircraft from gallery stills, references, comparisons, and clips. Use `draw_aircraft = True` only for a scene about the aircraft.
+- Enforce scene cost budgets from `gallery/BUILD.bazel` with the scene tests. Use a device GPU and `/bench` for timings.
+- Save the benchmark report in `perf/`. Timing tests save their own reports. Never write a report in `perf/*.json` by hand.
