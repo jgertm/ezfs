@@ -237,6 +237,7 @@ rust_library(
             "-Clink-arg=-Wl,--allow-shlib-undefined",
         ],
         deps = [
+            ":app_native",
             ":headless",
             "//input",
             "@crates//:serde_json",
@@ -245,6 +246,7 @@ rust_library(
     for name in [
         "gamepad",
         "pause",
+        "stall",
         "start",
     ]
 ]

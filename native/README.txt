@@ -21,6 +21,18 @@ Start it from Gaming Mode to use the Deck gamepad.
 On the Mac, open the program in Finder or Terminal.
 If macOS requests approval, use System Settings > Privacy & Security.
 
+Under Steam, the program reads the virtual gamepad that Steam gives to the game.
+The home button opens the Steam menu. The flight continues while the Steam menu is open.
+Press Start to pause the flight first.
+
+Report a problem
+----------------
+
+The program writes a log in ~/.local/share/ezfs/native.log.
+The log records the start, the GPU, the window, the surface, the gamepads, and a program that stops.
+A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
+Send both files with a report of a hang or a failure.
+
 Measure performance
 -------------------
 

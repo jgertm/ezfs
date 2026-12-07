@@ -354,6 +354,50 @@ fn corridor(args: Args) -> Result<(), String> {
     fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far}).to_string()).map_err(|e| e.to_string())
 }
 
+/// The side of a cell of `compact`'s order, m.
+const COMPACT_CELL: f64 = 4.0;
+
+/// Puts placements in the order of their cells along a Hilbert curve on
+/// the ground plan. The renderer culls shadow casters in runs of 32
+/// consecutive placements (`PLACED_RUN` in render/src/gpu.rs). Along the
+/// curve, consecutive cells touch, so the trees of a run stand close
+/// together and the bounds of a run are small. The sort is stable:
+/// placements in one cell keep their order.
+fn compact(mut placements: Vec<Placement>, plan: Plan, origin: DVec3) -> Vec<Placement> {
+    placements.sort_by_cached_key(|p| {
+        let at = plan.of(origin + p.translation.as_dvec3());
+        let cell = |v: f64| ((v / COMPACT_CELL).floor() as i64 + (1 << 30)).clamp(0, (1 << 31) - 1) as u64;
+        hilbert(cell(at.x), cell(at.y))
+    });
+    placements
+}
+
+/// The distance of cell (x, y) along a Hilbert curve over 2^31 by 2^31
+/// cells (Hilbert, "Ueber die stetige Abbildung einer Line auf ein
+/// Flaechenstueck", Mathematische Annalen 38, 1891), quadrant by
+/// quadrant from the largest.
+fn hilbert(mut x: u64, mut y: u64) -> u64 {
+    let n = 1u64 << 31;
+    let mut d = 0;
+    let mut s = n / 2;
+    while s > 0 {
+        let rx = u64::from(x & s > 0);
+        let ry = u64::from(y & s > 0);
+        d += s * s * ((3 * rx) ^ ry);
+        // Rotate the quadrant so that the curve inside it starts and ends
+        // where its neighbours' do.
+        if ry == 0 {
+            if rx == 1 {
+                x = n - 1 - x;
+                y = n - 1 - y;
+            }
+            std::mem::swap(&mut x, &mut y);
+        }
+        s /= 2;
+    }
+    d
+}
+
 fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: String,
     attribution: Vec<String>, out: &[PathBuf], paths: &[String]) -> Result<Entry, String> {
     let far = distant_canopy(&trees, plan, origin);
@@ -453,6 +497,7 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
                 }
             })
             .collect();
+        let placements = compact(placements, plan, origin);
         let placed = PlacedLevel { model, placements };
         let bytes = placed.encode()?;
         fs::write(&out[level], &bytes).map_err(|e| e.to_string())?;
@@ -515,4 +560,53 @@ mod regional;
 mod street;
 fn main() -> Result<(), String> {
     if std::env::args().nth(1).as_deref() == Some("regional") { regional::run() } else { corridor(Args::parse()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Trees on a 200 m square at 5 m spacing, in a scattered order: after
+    /// `compact`, at least seven runs of 32 in eight lie within 60 m, where the
+    /// scattered order spreads runs over the whole square. The same trees
+    /// remain.
+    #[test]
+    fn runs_of_32_stand_close_together() {
+        let plan = Plan::at(geodesy::Geodetic::from_degrees(37.78, -122.47, 0.));
+        let origin = plan.position(DVec3::ZERO);
+        let mut placements: Vec<Placement> = (0..1600u32)
+            .map(|i| {
+                let k = i.wrapping_mul(2_654_435_761) % 1600;
+                let at = DVec3::new((k % 40) as f64 * 5.0, (k / 40) as f64 * 5.0, 0.0);
+                Placement {
+                    translation: (plan.position(at) - origin).as_vec3(),
+                    rotation: glam::Quat::IDENTITY,
+                    scale: glam::Vec3::ONE,
+                }
+            })
+            .collect();
+        let extent = |run: &[Placement]| {
+            let points: Vec<DVec3> = run.iter().map(|p| plan.of(origin + p.translation.as_dvec3())).collect();
+            let lo = points.iter().fold(DVec3::splat(f64::INFINITY), |a, b| a.min(*b));
+            let hi = points.iter().fold(DVec3::splat(f64::NEG_INFINITY), |a, b| a.max(*b));
+            (hi - lo).truncate().length()
+        };
+        assert!(placements.chunks(32).any(|run| extent(run) > 150.0));
+        let before: Vec<[u32; 3]> = { let mut v: Vec<_> = placements.iter().map(|p| p.translation.to_array().map(f32::to_bits)).collect(); v.sort(); v };
+        placements = compact(placements, plan, origin);
+        // Where the curve leaves the square and comes back, a run can
+        // hold trees from both sides. All other runs are compact.
+        let runs: Vec<f64> = placements.chunks(32).map(extent).collect();
+        let loose = runs.iter().filter(|&&e| e >= 60.0).count();
+        assert!(loose * 8 <= runs.len(), "{runs:?}");
+        // Consecutive cells along the curve touch.
+        let mut cells: Vec<(u64, u64)> = (0..16).flat_map(|x| (0..16).map(move |y| (x, y))).collect();
+        cells.sort_by_key(|&(x, y)| hilbert(x, y));
+        for pair in cells.windows(2) {
+            assert_eq!(pair[0].0.abs_diff(pair[1].0) + pair[0].1.abs_diff(pair[1].1), 1, "{pair:?}");
+        }
+        let mut after: Vec<[u32; 3]> = placements.iter().map(|p| p.translation.to_array().map(f32::to_bits)).collect();
+        after.sort();
+        assert_eq!(before, after);
+    }
 }

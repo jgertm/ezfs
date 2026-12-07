@@ -166,6 +166,51 @@ pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, c
     start <= end
 }
 
+/// The radius of the sphere of the atmosphere's tables, m: `R_TABLES`
+/// in atmosphere.wgsl.
+const R_TABLES: f64 = 6_371_008.8;
+
+/// The highest point that takes a shadow from the maps, m above sea
+/// level, apart from the camera's aircraft: the highest ground, Mount
+/// Everest at 8,849 m (Nepal Survey Department, 2020), with what stands
+/// on it, rounded up.
+const HIGHEST_RECEIVER: f64 = 10_000.0;
+
+/// How far above the camera its aircraft can be, m: the chase camera's
+/// reach, rounded up.
+const AIRCRAFT_ABOVE: f64 = 1_000.0;
+
+/// Whether the sun lights any point that takes a shadow from this
+/// cascade. If not, its casters change no pixel, and the map is not drawn.
+///
+/// The sunlight at a point is zero where `above_horizon` (atmosphere.wgsl)
+/// is zero: where mu_s - cos_h <= -sin_h * radius for its height h, with
+/// sin_h = R / (R + h) and cos_h = -sqrt(1 - sin_h^2). That bound falls
+/// as h rises, so the highest point decides. A point takes a shadow from
+/// the map only inside the cascade's cube. The shader works out its light
+/// at the vertices, so every vertex of a triangle with a pixel in the cube
+/// counts: within twice the cube's diagonal of the camera. Its up
+/// (`up_at` in terrain.wgsl, `landmark_up` in landmark.wgsl) turns from
+/// the camera's by at most atan(D / (S - D)) at a distance D, where S is
+/// the sphere's `reach` (`gpu::frame_uniform`). The sun's sine of
+/// elevation there is thus at most that of its elevation at the camera
+/// plus this angle. A margin of 1e-4 covers the shader's f32 arithmetic.
+///
+/// `up` is up at the camera, `altitude` the camera's height above sea
+/// level, and `sphere` the radius of the sphere the shader turns up on,
+/// m. `sun` is towards the sun, and `radius` the sun's angular radius, rad.
+pub fn sunlit(cascade: &Cascade, up: Vec3, altitude: f64, sphere: f64, sun: Vec3, radius: f32) -> bool {
+    let diagonal = 3f64.sqrt() * (cascade.reach + 2.0 * cascade.texel);
+    let far = 2.0 * diagonal;
+    let turn = (far / (sphere - far).max(1.0)).atan();
+    let elevation = f64::from(sun.normalize().dot(up.normalize())).clamp(-1.0, 1.0).asin();
+    let mu_s = (elevation + turn).min(std::f64::consts::FRAC_PI_2).sin();
+    let height = (altitude + AIRCRAFT_ABOVE).max(HIGHEST_RECEIVER);
+    let sin_h = R_TABLES / (R_TABLES + height);
+    let cos_h = -(1.0 - sin_h * sin_h).max(0.0).sqrt();
+    mu_s - cos_h > -sin_h * f64::from(radius) - 1e-4
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,5 +331,61 @@ mod tests {
         // the map holds.
         assert!(!casts_into(&all[1], -sun() * 5000.0, 10.0));
         assert!(casts_into(&all[3], -sun() * 5000.0, 10.0));
+    }
+
+    /// `above_horizon` in atmosphere.wgsl, in f64.
+    fn above_horizon(height: f64, mu_s: f64, radius: f64) -> f64 {
+        let r = R_TABLES + height.max(0.0);
+        let sin_h = R_TABLES / r;
+        let cos_h = -(1.0 - sin_h * sin_h).max(0.0).sqrt();
+        let (low, high) = (-sin_h * radius, sin_h * radius);
+        let t = ((mu_s - cos_h - low) / (high - low)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    }
+
+    /// Where `sunlit` says no, the shader's sunlight is zero at every
+    /// point that the cascade can shade, as atmosphere.wgsl works it out
+    /// point by point; and it does say no at night.
+    #[test]
+    fn no_point_a_dark_cascade_shades_has_sunlight() {
+        let up = Vec3::Z;
+        let radius = 0.004_65_f32;
+        let sphere = 6_371_000.0;
+        for altitude in [0.0, 300.0, 3_000.0, 12_000.0] {
+            for degrees in (-200..=0).map(|d| d as f64 / 10.0) {
+                let e = degrees.to_radians();
+                let sun = Vec3::new(e.cos() as f32, 0.0, e.sin() as f32);
+                let all = cascades(DVec3::new(0.0, 0.0, sphere + altitude), sun);
+                for cascade in &all {
+                    if sunlit(cascade, up, altitude, sphere, sun, radius) {
+                        continue;
+                    }
+                    let far = 2.0 * 3f64.sqrt() * (cascade.reach + 2.0 * cascade.texel);
+                    for k in 0..=64 {
+                        // Towards the sun, where it is highest, on the ground
+                        // and as high as a receiver can be.
+                        let x = far * k as f64 / 64.0;
+                        for z in [-altitude, HIGHEST_RECEIVER - altitude, AIRCRAFT_ABOVE] {
+                            let p = DVec3::new(x, 0.0, z);
+                            let at = (p + DVec3::Z * sphere).normalize();
+                            let mu_s = at.dot(sun.as_dvec3());
+                            let height = altitude + p.z;
+                            let light = above_horizon(height, mu_s, f64::from(radius));
+                            assert_eq!(light, 0.0, "{degrees} degrees, camera at {altitude} m, cascade of {} m, point {p}", cascade.reach);
+                        }
+                    }
+                }
+            }
+        }
+        // Astronomical night, from the ground and from 10 km: no cascade is lit.
+        for altitude in [0.0, 10_000.0] {
+            let e = (-18f64).to_radians();
+            let sun = Vec3::new(e.cos() as f32, 0.0, e.sin() as f32);
+            let all = cascades(DVec3::new(0.0, 0.0, sphere + altitude), sun);
+            assert!(all.iter().all(|c| !sunlit(c, up, altitude, sphere, sun, radius)));
+        }
+        // By day, every one is.
+        let all = cascades(DVec3::new(0.0, 0.0, sphere), Vec3::new(0.0, 0.6, 0.8));
+        assert!(all.iter().all(|c| sunlit(c, up, 0.0, sphere, Vec3::new(0.0, 0.6, 0.8), radius)));
     }
 }

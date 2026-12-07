@@ -7,9 +7,11 @@
 //! directory, as `bazel run` starts it.
 
 mod bench;
+mod log;
 mod pads;
 mod panel;
 mod scenes;
+mod watchdog;
 mod window;
 
 use std::path::{Path, PathBuf};
@@ -156,12 +158,36 @@ fn site_root(cli: &Cli) -> PathBuf {
     }
 }
 
-/// Where a benchmark's report is kept by default.
-fn benchmarks_dir() -> PathBuf {
+/// The program's own data: `ezfs` in `$XDG_DATA_HOME`, or in `~/.local/share`.
+/// The Deck's launcher keeps its log there too.
+pub fn data_dir() -> PathBuf {
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
-    data.join("ezfs/benchmarks")
+    data.join("ezfs")
+}
+
+/// Where a benchmark's report is kept by default.
+fn benchmarks_dir() -> PathBuf {
+    data_dir().join("benchmarks")
+}
+
+/// The program for the log: the release it is in, its build, and the session it runs in.
+/// The release is the directory the Deck's download puts it in (`versions/<release>`); no home path is given.
+pub fn describe() -> String {
+    let exe = std::env::current_exe().ok().and_then(|exe| exe.canonicalize().ok());
+    let release = exe.as_ref().and_then(|exe| exe.parent()?.file_name()?.to_str().map(str::to_owned)).unwrap_or_default();
+    let session = ["XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "SteamAppId", "SteamGameId"]
+        .iter()
+        .filter_map(|name| Some(format!("{name}={}", std::env::var(name).ok()?)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "release {release}, {} opt-level {}, wayland {}, {session}",
+        app::native::COMPILATION_MODE,
+        app::native::OPT_LEVEL,
+        std::env::var_os("WAYLAND_DISPLAY").is_some()
+    )
 }
 
 pub fn open_site(root: &Path) -> Result<site::Site, String> {

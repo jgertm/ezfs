@@ -8,11 +8,24 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
-pub use crate::platform::{block_on, now, utc_ms};
+pub use crate::platform::{block_on, now, skip_clock, utc_ms};
+/// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
+pub use input::Pad;
+
+/// The first wait after a frame whose surface gave no texture (`Sim::wait`).
+pub const REFUSED_WAIT: Duration = Duration::from_millis(4);
+
+/// The longest wait between frames while the surface gives no texture.
+/// The loop asks again four times a second: a picture returns within this time.
+pub const REFUSED_WAIT_MAX: Duration = Duration::from_millis(250);
+
+/// The frames in a row with a lost surface after which the program makes it again (`Sim::surface_lost`).
+pub const LOST_FRAMES: u32 = 3;
 
 /// The build, as `perf::Build` has it: Bazel's compilation mode and
 /// Rust's opt-level, as //app:app_native was built.
@@ -51,6 +64,8 @@ pub struct Sim {
     watched: Option<Arc<AtomicBool>>,
     /// When the frames drawn as flown were last counted (`fly`).
     called: Option<f64>,
+    /// The frames in a row whose surface gave no texture to draw into.
+    refused: u32,
 }
 
 impl Drop for Sim {
@@ -79,7 +94,7 @@ impl Sim {
         if app.borrow().driven {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
-        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None })
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0 })
     }
 
     /// Lets through what the GPU and the files have sent back.
@@ -153,6 +168,7 @@ impl Sim {
                 eprintln!("stream-lap,{began:.3},{name},{ms:.3}");
             }
         }
+        self.refused = if app.renderer.surface_gave() { 0 } else { self.refused.saturating_add(1) };
         let drawn = std::mem::take(&mut app.finished);
         let (frames, rate) = hud::count_drawn(app.frames, drawn, self.called.map_or(0.0, |last| (now - last) / 1000.0));
         self.called = Some(now);
@@ -164,6 +180,31 @@ impl Sim {
             app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
         }
         rate
+    }
+
+    /// How long the program waits before it asks for the next frame
+    /// (`fly`). A frame with a picture waits for nothing: the display's
+    /// presentation paces the loop. A surface that gives no texture
+    /// (minimised, hidden, lost) returns at once, so the loop waits:
+    /// `REFUSED_WAIT`, doubled at each refusal, to `REFUSED_WAIT_MAX`.
+    /// The flight goes on meanwhile, at the clock's pace.
+    pub fn wait(&self) -> Duration {
+        match self.refused {
+            0 => Duration::ZERO,
+            n => (REFUSED_WAIT * 2u32.saturating_pow(n.min(16) - 1)).min(REFUSED_WAIT_MAX),
+        }
+    }
+
+    /// What the surface said at the last frame: `success`, `timeout`,
+    /// `occluded`, `outdated`, `lost`, `offscreen`...
+    pub fn surface_said(&self) -> &'static str {
+        self.app.borrow().renderer.surface_said()
+    }
+
+    /// Whether the surface has been lost for `LOST_FRAMES` frames in a
+    /// row: the program then makes it again (`render::Renderer::replace_surface`).
+    pub fn surface_lost(&self) -> bool {
+        self.refused >= LOST_FRAMES && self.surface_said() == "lost"
     }
 
     /// Sets another scene in the simulator that is running, as
