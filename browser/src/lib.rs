@@ -40,27 +40,10 @@ const SOFTWARE_WEBGPU: &[&str] = &[
     "--use-webgpu-adapter=swiftshader",
 ];
 
-/// What makes headless Chrome draw on the machine's GPU through its
-/// Vulkan driver: ANGLE on Vulkan for the page, Chrome's own Vulkan on
-/// the driver rather than SwiftShader, and Dawn on whatever Vulkan
-/// adapter there is. Headless Chrome keeps GPUs off its list unless told
-/// to ignore it, and has no window surface to give Vulkan. WebGPU's
-/// developer features give timestamp queries as the GPU writes them,
-/// not rounded to 0.1 ms, for the clips' GPU times (`gallery::Speed`);
-/// they change nothing that is drawn.
-///
-/// Dawn is told not to suballocate (its toggle
-/// `disable_resource_suballocation`, in `src/dawn/native/Toggles.cpp`,
-/// given by Chrome's switch `--enable-dawn-features`). Suballocating,
-/// Dawn's Vulkan backend puts each resource of up to 4 MiB in a buddy
-/// heap (`kMaxSizeForSubAllocation`,
-/// `src/dawn/native/vulkan/ResourceMemoryAllocatorVk.cpp`), a block of
-/// a power of two: a terrain tile's 0.65 MiB took 1 MiB. And measured
-/// on the worker, the GPU memory of a page that suballocated only rose,
-/// to its peak, and stayed there; without, each resource is an
-/// allocation of its own, and freed when it is. A batch of the gallery
-/// peaked at 894 MiB with it and at 713 MiB without (2026-11-28). Where
-/// memory is placed changes nothing that is drawn.
+/// Use the native Vulkan adapter for headless Chrome, ANGLE, and Dawn. Headless operation requires no Vulkan window surface.
+/// Enable WebGPU developer features for unrounded GPU timestamps in `gallery::Speed`.
+/// Disable Dawn resource suballocation so each resource can release its allocation independently.
+/// See `disable_resource_suballocation` in Dawn’s Toggles.cpp and `kMaxSizeForSubAllocation` in ResourceMemoryAllocatorVk.cpp.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const GPU_WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
