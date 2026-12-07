@@ -182,7 +182,11 @@ fn notes_belong_to_their_screen() {
     choose(&mut sim, "Discard");
     choose(&mut sim, "Controls");
     choose(&mut sim, "Gamepad");
+    until(&mut sim, 60, "the Gamepad screen", |sim| menu(sim) == "Gamepad");
+    choose(&mut sim, "Set up gamepad");
     assert!(sim.text("setup").unwrap_or_default().contains("No gamepad"), "the want of a pad is said");
+    key(&mut sim, "Escape");
+    until(&mut sim, 60, "the Controls screen", |sim| menu(sim) == "Controls");
     key(&mut sim, "Escape");
     until(&mut sim, 60, "the Paused screen", |sim| menu(sim) == "Paused");
     choose(&mut sim, "Resume");
