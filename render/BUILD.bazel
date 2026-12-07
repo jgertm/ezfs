@@ -119,7 +119,7 @@ rust_test(
 
 # The sky-view table's rule for keeping it (`sky_view`) against the sky
 # integrated on the CPU: tests/sky_view_reuse.rs. Optimised: it
-# integrates the sky along some 400,000 lines of sight.
+# integrates the sky along some 13 million lines of sight.
 rust_test(
     name = "sky_view_reuse_test",
     size = "medium",

@@ -225,7 +225,7 @@ impl Straight {
     /// the nose is turning at, and the ailerons stay where they were. In
     /// the air the wings are banked towards the heading, 15 degrees at
     /// most, and the pedals keep the slip out.
-    fn hold(self, seen: &Seen) -> (Straight, f64, f64) {
+    pub fn hold(self, seen: &Seen) -> (Straight, f64, f64) {
         let (t, omega) = (&seen.telemetry, seen.state.omega);
         let off = turned(t.heading, back_to_line(self.heading, right_of(seen, self.from, self.heading)));
         if t.on_ground {
@@ -264,7 +264,7 @@ impl Hand {
 
     /// The hand a frame on, and where it wants the stick to bring the
     /// nose to `pitch`.
-    fn hold(self, seen: &Seen, pitch: f64) -> (Hand, f64) {
+    pub fn hold(self, seen: &Seen, pitch: f64) -> (Hand, f64) {
         let off = pitch - seen.telemetry.pitch;
         let raw = self.held + 3.0 * off - 0.8 * seen.state.omega.y;
         let stick = raw.clamp(-STICK, STICK);

@@ -74,6 +74,7 @@ mod scene;
 mod scenery;
 mod settings;
 mod start;
+mod tutorial;
 mod terrain_view;
 mod tiles;
 
@@ -123,6 +124,12 @@ struct App {
     credits: credits::Credits,
     /// The menu that is open, if one is: the flight is held meanwhile.
     pause: Option<pause::State>,
+    /// The tutorial that runs, if one does (`session::tutorial`).
+    tutorial: Option<session::tutorial::Run>,
+    /// START chosen on the tutorial's intro, for the next frame.
+    tutorial_chosen: bool,
+    /// What `data-tutorial` last said.
+    tutorial_shown: String,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -787,17 +794,25 @@ fn frame(app: &mut App, now: f64) -> bool {
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let obstacles = if app.start.settings.slac_tunnel { app.landmarks.borrow().solids.clone() } else { std::rc::Rc::from([]) };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
+    let family = tutorial::family(app);
+    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
+    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
         let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some();
-        // An open menu holds the flight, as a pause does.
-        let flight = if waiting || app.pause.is_some() {
-            app.flight
-        } else {
-            flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt)
+        // An open menu holds the flight, as a pause does. A tutorial
+        // flies the frame itself (`session::tutorial::frame`).
+        let (flight, run) = match app.tutorial {
+            Some(run) if !waiting => {
+                let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
+                let run = session::tutorial::Run { family, ..run };
+                let (run, flight) = session::tutorial::frame(&world, session::tutorial::field(&world), &run, &app.flight, &inputs, &asked, dt);
+                (flight, Some(run))
+            }
+            run if waiting || app.pause.is_some() => (app.flight, run),
+            run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         laps.lap("flight: tick");
         let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure);
@@ -832,7 +847,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let load_factor = sim::rates(&app.aircraft, earth, &flight.state, &flight.controls).load_factor();
         // What the engine sounds like where the camera is.
         let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
-        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard)
+        (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run)
     });
     app.audio.frame(&heard, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
@@ -1197,6 +1212,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     tiles::request(&app.terrain, needed.into_iter().chain(selection.fetch.into_iter().filter(|t| ready || tile_near(camera, t))));
 
     app.flight = flight;
+    tutorial::follow(app, run);
     touch::after(app, telemetry.on_ground);
     mouse::after(app);
     // The control positions, for tests that drive the page: the
@@ -1230,6 +1246,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
         "actions": flight.actions.open,
+        // The autopilot: engaged, and its annunciation amber.
+        "autopilot": flight.autopilot.engaged,
+        "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
         "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),
@@ -1388,6 +1407,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
+            tutorial::draw(app, &view, &mut frame);
             if app.flight.actions.open && app.pause.is_none() {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
@@ -2234,7 +2254,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
 /// the same session and a reload keeps it (`settings::address`): in
 /// place, with no reload and no step in the browser's history. A native
 /// program has no address.
-fn remember(app: &App, dropped: &[&str]) {
+pub(crate) fn remember(app: &App, dropped: &[&str]) {
     #[cfg(target_arch = "wasm32")]
     {
         let location = app.window.location();
@@ -2379,6 +2399,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // The build is told to telemetry, which only the page has.
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
+    // A tutorial flies its own flight; the address keeps its settings.
+    let address = start.settings.clone();
+    let start = start::flown(&start);
     loading::began(&window, "assets", "");
     // Everything the first frame needs, asked for at once: on a slow
     // link the round trips would otherwise queue up behind each other.
@@ -2448,7 +2471,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
     // The flight a reload left, if it is of this page's flight.
-    let restored = resume::kept(&start).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
+    let restored = (resume::kept(&start) && start.settings.tutorial.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
 
     // The ground under the runway has to be there before an aircraft can
     // be stood on it; under a resumed flight, and where it will be in
@@ -2643,6 +2666,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         stars,
         credits,
         pause: None,
+        tutorial: tutorial::starting(&start),
+        tutorial_chosen: false,
+        tutorial_shown: String::new(),
         flight_shown: String::new(),
         placing: None,
         visual,
@@ -2735,7 +2761,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             probe: start.probe.clone(),
             ..Measuring::default()
         },
-        start,
+        start: start::Start { settings: address, ..start },
     }));
     {
         // A flight carried across a reload may be in other weather than
@@ -2844,6 +2870,8 @@ fn hooks(app: &Shared) {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
+    let address = start.settings.clone();
+    let start = start::flown(&start);
     let unindexed = start.settings.airport.is_some() && shared.borrow().index.is_none();
     if unindexed {
         let index = assets::airports().await?;
@@ -2930,7 +2958,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     platform::set_body_class(&app.window, "bare", start.bare);
     platform::clear_marks(&app.window);
     mark(&app.window, "scene");
-    app.start = start;
+    app.tutorial = tutorial::starting(&start);
+    app.start = start::Start { settings: address, ..start };
     Ok(())
 }
 

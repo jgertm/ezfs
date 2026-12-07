@@ -141,8 +141,8 @@ pub struct R2Bucket {
     pub secret: String,
     /// Where curl's bodies and answers go meanwhile.
     pub scratch: PathBuf,
-    /// `list_all` a page after another, as every listing was before
-    /// 2026-12-07: to compare with (`sweep --serial`).
+    /// `list_all` reads one page after another: to compare with the
+    /// parts side by side (`sweep --serial`).
     pub serial: bool,
 }
 
@@ -294,8 +294,8 @@ impl Bucket for R2Bucket {
     }
 
     /// The parts side by side (`cuts`), on the pool's threads: a page is
-    /// a call of 0.4 to 0.6 s whatever is in it, and one after another
-    /// 310 of them were 115 to 186 s (2026-12-07).
+    /// a call of about half a second whatever is in it, and one after
+    /// another the pages of 310,000 objects take over two minutes.
     fn list_all(&self) -> Result<Vec<Listed>, String> {
         if self.serial {
             return part(None, None, |after, token| self.page("", after, token));

@@ -4,11 +4,8 @@
 //!
 //! # Coordinates
 //!
-//! The shader knows where a fragment is in the tile as two numbers from
-//! 0 to 256, east and north: the terrain grid's own coordinates, a unit
-//! being the distance between two of a tile's samples. Everything in
-//! the table is in the same units. A unit is `spacing` metres north to
-//! south.
+//! Fragments use east and north coordinates from 0 to 256 within each tile.
+//! Every distance in the table uses the terrain sample interval. One northward interval is `spacing` metres.
 //!
 //! # Cells
 //!

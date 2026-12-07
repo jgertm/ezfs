@@ -1,0 +1,719 @@
+//! The first-flight tutorial: a guided take-off from Palo Alto's runway
+//! 31 in the 172, in short steps. Each step shows one sentence and ends
+//! when the learner does what it says; reading alone never ends a step.
+//!
+//! - `STEPS` is the steps as data: what each holds, where it starts,
+//!   what ends it and what sends the learner back to its start.
+//! - The words come from `tutorial.md`, next to this file, which the
+//!   build reads (`SCRIPT`). Its format is at its top.
+//! - `frame` runs the tutorial one frame: the page's own `flight::tick`,
+//!   then `advance`, then the step's hold. The page, the native program
+//!   and the tests call it.
+//! - `place` makes the flight a step starts from. A mistake, a step
+//!   chosen from the menu and `tutorial=<name>` in the address all start
+//!   a step there.
+//!
+//! Nothing here draws or reads a device. Units are SI unless a name says
+//! otherwise.
+
+use std::sync::OnceLock;
+
+use serde::{Deserialize, Serialize};
+
+use input::Inputs;
+use sim::Controls;
+
+use crate::flight::{self, Flight};
+use crate::pilot::{self, Seen, World, see, turned};
+
+const KNOT: f64 = 1852.0 / 3600.0;
+const FOOT: f64 = 0.3048;
+
+/// The script: every string the learner sees, per device family.
+pub const SCRIPT: &str = include_str!("tutorial.md");
+
+/// The kind of input the learner flies with: it chooses the words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Family {
+    Keys,
+    Mouse,
+    Pad,
+    Touch,
+}
+
+/// One `## <id> <name>` section of the script, its lines in order as
+/// (kind, words): kind is `keys`, `mouse`, `pad`, `touch` or `text`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub lines: Vec<(String, String)>,
+}
+
+/// Reads a script. Lines other than headings and words are notes for the
+/// editor and are not read.
+pub fn parse(text: &str) -> Result<Vec<Section>, String> {
+    let mut sections: Vec<Section> = Vec::new();
+    for (n, line) in text.lines().enumerate() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            let (id, name) = heading.split_once(' ').unwrap_or((heading, ""));
+            if sections.iter().any(|s| s.id == id) {
+                return Err(format!("line {}: a second section {id}", n + 1));
+            }
+            sections.push(Section { id: id.to_string(), name: name.to_string(), lines: Vec::new() });
+            continue;
+        }
+        let Some((kind, words)) = line.split_once(": ") else { continue };
+        if !matches!(kind, "keys" | "mouse" | "pad" | "touch" | "text") {
+            continue;
+        }
+        let Some(section) = sections.last_mut() else {
+            return Err(format!("line {}: words before the first section", n + 1));
+        };
+        section.lines.push((kind.to_string(), words.to_string()));
+    }
+    Ok(sections)
+}
+
+/// The script this program was built with.
+pub fn script() -> &'static [Section] {
+    static SECTIONS: OnceLock<Vec<Section>> = OnceLock::new();
+    SECTIONS.get_or_init(|| parse(SCRIPT).expect("tutorial.md"))
+}
+
+/// The section `id`: its id, or its whole heading where the heading has
+/// no number (`intro choices`).
+fn section(id: &str) -> &'static Section {
+    script().iter().find(|s| s.id == id || format!("{} {}", s.id, s.name) == id).unwrap_or_else(|| panic!("tutorial.md has no section {id}"))
+}
+
+/// The words of a step for a family, or None where the family does not
+/// see it. A section with one `text` line has the same words for all.
+pub fn words(id: &str, family: Family) -> Option<&'static str> {
+    let kind = match family {
+        Family::Keys => "keys",
+        Family::Mouse => "mouse",
+        Family::Pad => "pad",
+        Family::Touch => "touch",
+    };
+    let lines = &section(id).lines;
+    let line = lines.iter().find(|(k, _)| k == kind).or_else(|| lines.iter().find(|(k, _)| k == "text"))?;
+    (line.1 != "(not shown)").then_some(line.1.as_str())
+}
+
+/// The `n`th `text` line of a section.
+pub fn text(id: &str, n: usize) -> &'static str {
+    section(id).lines.iter().filter(|(k, _)| k == "text").nth(n).map(|(_, w)| w.as_str()).unwrap_or_else(|| panic!("tutorial.md: {id} has no text {n}"))
+}
+
+/// What the tutorial holds while a step runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Hold {
+    /// The flight stands still, as under a menu.
+    Held,
+    /// The flight runs on its parking brake with the throttle closed:
+    /// only the control surfaces move.
+    Parked,
+    /// The flight as it is.
+    Live,
+}
+
+/// Where a step starts. All are on Palo Alto's runway 31 or straight
+/// out along it, flown there by `pilot`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// On the runway on its parking brake (`Flight::on_runway`).
+    Runway,
+    /// Rolling along the centre line at full power at this airspeed, kt.
+    Rolling { knots: f64 },
+    /// Climbing at full power, this high above the runway, ft.
+    Climbing { feet: f64 },
+    /// Level at full power, trimmed, this high above sea level, ft.
+    Level { feet: f64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Axis {
+    Pitch,
+    Roll,
+    Yaw,
+}
+
+/// What ends a step: read from the flight, never from a button but the
+/// intro's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Done {
+    /// START chosen.
+    Chosen,
+    /// The control past this fraction of its travel, each way.
+    BothWays(Axis, f64),
+    /// The control, averaged over half a second, between `lo` and `hi`
+    /// for `for_s` seconds.
+    Steady { axis: Axis, lo: f64, hi: f64, for_s: f64 },
+    /// The brakes held for this long, s.
+    Brakes(f64),
+    /// The brakes let go and the throttle at this fraction or more.
+    Power(f64),
+    /// The airspeed at this, kt.
+    Ias(f64),
+    /// Every wheel off the ground for this long, s.
+    Airborne(f64),
+    /// This high above the runway, ft.
+    Height(f64),
+    /// The heading this far to the left of where the step began,
+    /// degrees, then the wings level within `level`, degrees.
+    Turned { by: f64, level: f64 },
+    /// Above this altitude, ft, the vertical speed within `vs_fpm` of
+    /// level for `for_s` seconds.
+    Level { above: f64, vs_fpm: f64, for_s: f64 },
+    /// The autopilot engaged.
+    Autopilot,
+    /// Paused, then resumed.
+    PausedThenResumed,
+}
+
+/// What sends the learner back to the step's start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Mistake {
+    /// On the wheels with the aircraft's centre past the pavement's
+    /// edge, or past the runway's far end: one main wheel on the grass.
+    OffRunway,
+    /// On the wheels with the nose up more than this, degrees.
+    TailStrike(f64),
+    /// The wing stalled for this long, s.
+    Stall(f64),
+    /// The airspeed over this, kt.
+    Fast(f64),
+    /// The bank over this, degrees.
+    Bank(f64),
+    /// On the ground, or crashed, when it should fly.
+    Ground,
+    /// The heading more than this far to the left of the runway's,
+    /// degrees. Further left, the flight at the end, wings level at
+    /// `LEVEL`, goes to the hills west of the Bay (`HILLS`).
+    Overturn(f64),
+}
+
+/// The left turn of step 09, degrees: from runway 31's 322 degrees true
+/// to 312, along the Bay's west shore.
+pub const TURN: f64 = 10.0;
+
+/// The most the heading can go to the left of the runway's after the
+/// turn, degrees: 290 degrees true. From any heading between this and
+/// the runway's, five minutes wings level at `LEVEL` clear the ground by
+/// 500 ft. `//assets/terrain:tutorial_test` flies them over the built
+/// terrain. In level flight the 172 turns slowly right, over the Bay.
+pub const HILLS: f64 = 32.0;
+
+/// The altitude of step 10's level flight and of the flight at the end,
+/// ft above sea level.
+pub const LEVEL: f64 = 1000.0;
+
+/// One step: one idea, one sentence, ended by doing it.
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    /// The script's section: `01K`.
+    pub id: &'static str,
+    /// The address's name for it: `tutorial=tap`.
+    pub name: &'static str,
+    /// The only family that sees it, if one.
+    pub only: Option<Family>,
+    pub hold: Hold,
+    pub from: Place,
+    pub done: Done,
+    pub mistakes: &'static [Mistake],
+}
+
+const GROUND: &[Mistake] = &[Mistake::OffRunway];
+const ROTATE: &[Mistake] = &[Mistake::OffRunway, Mistake::TailStrike(12.0)];
+const AIR: &[Mistake] = &[Mistake::Stall(1.0), Mistake::Fast(163.0), Mistake::Bank(60.0), Mistake::Ground];
+const TURNED: &[Mistake] = &[Mistake::Stall(1.0), Mistake::Fast(163.0), Mistake::Bank(60.0), Mistake::Ground, Mistake::Overturn(HILLS)];
+
+const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, done: Done, mistakes: &'static [Mistake]) -> Step {
+    Step { id, name, only: None, hold, from, done, mistakes }
+}
+
+/// The steps in order. Step 11, the autopilot, joins when the autopilot
+/// is in the game.
+pub const STEPS: &[Step] = &[
+    step("00", "intro", Hold::Held, Place::Runway, Done::Chosen, &[]),
+    step("01", "pitch", Hold::Parked, Place::Runway, Done::BothWays(Axis::Pitch, 0.5), &[]),
+    Step { only: Some(Family::Keys), ..step("01K", "tap", Hold::Parked, Place::Runway, Done::Steady { axis: Axis::Pitch, lo: 0.2, hi: 0.4, for_s: 2.0 }, &[]) },
+    step("02", "roll", Hold::Parked, Place::Runway, Done::BothWays(Axis::Roll, 0.5), &[]),
+    step("03", "yaw", Hold::Parked, Place::Runway, Done::BothWays(Axis::Yaw, 0.5), &[]),
+    step("04", "brake", Hold::Parked, Place::Runway, Done::Brakes(0.5), &[]),
+    step("05", "power", Hold::Live, Place::Runway, Done::Power(0.95), GROUND),
+    step("06", "roll-out", Hold::Live, Place::Rolling { knots: 5.0 }, Done::Ias(50.0), GROUND),
+    step("07", "rotate", Hold::Live, Place::Rolling { knots: 45.0 }, Done::Airborne(2.0), ROTATE),
+    step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(300.0), AIR),
+    step("09", "turn", Hold::Live, Place::Climbing { feet: 400.0 }, Done::Turned { by: TURN, level: 10.0 }, TURNED),
+    step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { above: LEVEL - 100.0, vs_fpm: 200.0, for_s: 3.0 }, TURNED),
+    step("12", "menu", Hold::Live, Place::Level { feet: LEVEL }, Done::PausedThenResumed, TURNED),
+];
+
+/// What a step brackets on the screen, by identity: the page finds
+/// where each is now. A control is the touch controls' (and none
+/// without them); a readout is the strip's, by its id; a part is the
+/// aircraft's, moved by that control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Stick,
+    Brake,
+    /// The POWER slider with the touch controls; else the THR readout.
+    Power,
+    Yaw,
+    Act,
+    Menu,
+    Readout(&'static str),
+    Elevator,
+    AileronLeft,
+    AileronRight,
+    Rudder,
+    /// The horizon, across the picture.
+    Horizon,
+}
+
+/// A step's targets, the first the one the panel's line leads to.
+pub fn targets(name: &str) -> &'static [Target] {
+    use Target::*;
+    match name {
+        "pitch" => &[Stick, Elevator],
+        "tap" => &[Elevator],
+        "roll" => &[Stick, AileronLeft, AileronRight],
+        "yaw" => &[Yaw, Rudder],
+        "brake" => &[Brake, Readout("brake")],
+        "power" => &[Brake, Power],
+        "roll-out" => &[Readout("ias"), Yaw],
+        "rotate" => &[Readout("ias"), Stick],
+        "climb" => &[Readout("alt"), Readout("vs"), Horizon],
+        "turn" => &[Readout("hdg"), Stick],
+        "level" => &[Readout("alt"), Readout("vs")],
+        "hold" => &[Act],
+        "menu" => &[Menu],
+        _ => &[],
+    }
+}
+
+/// The step called `name` in the address.
+pub fn named(name: &str) -> Option<usize> {
+    STEPS.iter().position(|s| s.name == name)
+}
+
+/// Whether a family sees a step.
+pub fn shown(step: usize, family: Family) -> bool {
+    STEPS[step].only.is_none_or(|f| f == family)
+}
+
+/// The step after `step` that a family sees, if one.
+pub fn next(step: usize, family: Family) -> Option<usize> {
+    (step + 1..STEPS.len()).find(|&n| shown(n, family))
+}
+
+/// The step before `step` that a family sees, if one.
+pub fn previous(step: usize, family: Family) -> Option<usize> {
+    (0..step).rev().find(|&n| shown(n, family))
+}
+
+/// The step's number on the counter, and how many there are, for a
+/// family: the intro is not counted.
+pub fn count(step: usize, family: Family) -> (usize, usize) {
+    let counted = |n: usize| n > 0 && shown(n, family);
+    ((1..=step).filter(|&n| counted(n)).count(), (0..STEPS.len()).filter(|&n| counted(n)).count())
+}
+
+/// Where the learner is in a step. Plain data.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub step: usize,
+    /// How long the step has run, s.
+    pub since: f64,
+    /// Each way done, for `BothWays`; the turn made, for `Turned`.
+    pub ways: [bool; 2],
+    /// The control, averaged over half a second, for `Steady`.
+    pub mean: f64,
+    /// How long the step's condition has held, s.
+    pub held: f64,
+    /// The heading when the step began, rad.
+    pub from_heading: f64,
+    /// Whether the flight has been paused in this step.
+    pub paused: bool,
+    /// How long the wing has been stalled, s.
+    pub stalled: f64,
+}
+
+impl Progress {
+    /// The start of `step`, nothing done.
+    pub fn new(step: usize) -> Progress {
+        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0 }
+    }
+
+    /// The start of `step` with the flight as it is.
+    pub fn at(step: usize, seen: &Seen) -> Progress {
+        Progress { from_heading: seen.telemetry.heading, ..Progress::new(step) }
+    }
+}
+
+/// What happened in a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Event {
+    None,
+    /// The step is done.
+    Next,
+    /// A mistake: back to the step's start.
+    Again,
+}
+
+/// What the learner did this frame beside flying.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Asked {
+    /// START chosen on the intro.
+    pub chosen: bool,
+    /// The flight is paused.
+    pub paused: bool,
+    /// The autopilot is engaged.
+    pub autopilot: bool,
+}
+
+/// The altitude of the runway, m above sea level: of the ground where a
+/// flight starts on it.
+pub fn field(world: &World) -> f64 {
+    let start = world.site.start();
+    (world.earth.ground)(start.lat, start.lon) - (world.earth.sea_level)(start.lat, start.lon)
+}
+
+/// Where the controls put `axis`, -1 to 1.
+pub fn axis(controls: &Controls, axis: Axis) -> f64 {
+    match axis {
+        Axis::Pitch => controls.pitch,
+        Axis::Roll => controls.roll,
+        Axis::Yaw => controls.yaw,
+    }
+}
+
+/// Where `pos` (ECEF) is from the runway's centre: along it, m, and to
+/// the right of its centre line, m.
+pub fn on_runway(world: &World, pos: glam::DVec3) -> (f64, f64) {
+    let site = world.site;
+    let from_centre = site.frame.conjugate() * (pos - site.centre);
+    let (sin, cos) = site.heading.sin_cos();
+    (from_centre.x * cos + from_centre.y * sin, from_centre.y * cos - from_centre.x * sin)
+}
+
+/// The mistake the learner has made this frame, if one.
+fn mistake(world: &World, step: &Step, p: &Progress, seen: &Seen) -> Option<Mistake> {
+    let t = &seen.telemetry;
+    step.mistakes.iter().copied().find(|m| match *m {
+        Mistake::OffRunway => {
+            let (along, across) = on_runway(world, seen.state.pos);
+            t.on_ground && (across.abs() > world.site.width / 2.0 || along > world.site.length / 2.0)
+        }
+        Mistake::TailStrike(degrees) => t.on_ground && t.pitch > degrees.to_radians(),
+        Mistake::Stall(seconds) => p.stalled >= seconds,
+        Mistake::Fast(knots) => t.ias > knots * KNOT,
+        Mistake::Bank(degrees) => t.roll.abs() > degrees.to_radians(),
+        Mistake::Ground => t.on_ground || seen.state.crashed,
+        Mistake::Overturn(degrees) => turned(world.site.heading, t.heading) < -degrees.to_radians(),
+    })
+}
+
+/// The step one frame on: the flight `flight` as `flight::tick` has just
+/// left it, before the step's hold. `field` is the runway's altitude
+/// (`field`).
+pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: &Asked, dt: f64) -> (Progress, Event) {
+    let step = &STEPS[p.step];
+    let seen = see(world, flight);
+    let t = &seen.telemetry;
+    let mut p = Progress { since: p.since + dt, stalled: if t.stalled { p.stalled + dt } else { 0.0 }, ..*p };
+    if mistake(world, step, &p, &seen).is_some() {
+        return (p, Event::Again);
+    }
+    let keep = |p: &mut Progress, on: bool| {
+        p.held = if on { p.held + dt } else { 0.0 };
+        p.held
+    };
+    let done = match step.done {
+        Done::Chosen => asked.chosen,
+        Done::BothWays(a, past) => {
+            let value = axis(&flight.controls, a);
+            p.ways[0] |= value >= past;
+            p.ways[1] |= value <= -past;
+            p.ways == [true; 2]
+        }
+        Done::Steady { axis: a, lo, hi, for_s } => {
+            p.mean += (axis(&flight.controls, a) - p.mean) * (dt / 0.5).min(1.0);
+            let on = (lo..=hi).contains(&p.mean);
+            keep(&mut p, on) >= for_s
+        }
+        Done::Brakes(for_s) => {
+            let on = !flight.parking_brake && flight.controls.brake > 0.5;
+            keep(&mut p, on) >= for_s
+        }
+        Done::Power(at) => !flight.parking_brake && flight.controls.brake <= 0.0 && flight.controls.throttle >= at,
+        Done::Ias(knots) => t.ias >= knots * KNOT,
+        Done::Airborne(for_s) => keep(&mut p, !t.on_ground) >= for_s,
+        Done::Height(feet) => t.altitude - field >= feet * FOOT,
+        Done::Turned { by, level } => {
+            p.ways[0] |= turned(p.from_heading, t.heading) <= -by.to_radians();
+            p.ways[0] && t.roll.abs() <= level.to_radians()
+        }
+        Done::Level { above, vs_fpm, for_s } => {
+            let on = t.altitude >= above * FOOT && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
+            keep(&mut p, on) >= for_s
+        }
+        Done::Autopilot => asked.autopilot,
+        Done::PausedThenResumed => p.paused && !asked.paused,
+    };
+    (p, if done { Event::Next } else { Event::None })
+}
+
+/// The flight with a step's hold put on it.
+pub fn hold(flight: &Flight, hold: Hold) -> Flight {
+    match hold {
+        Hold::Parked => Flight {
+            parking_brake: true,
+            controls: Controls { throttle: 0.0, brake: 1.0, ..flight.controls },
+            ..*flight
+        },
+        Hold::Held | Hold::Live => *flight,
+    }
+}
+
+/// The flight `at` is, in the session of `flight`: its camera, view,
+/// time, weather, loading and lights kept, as a restart keeps them.
+pub fn place(world: &World, flight: &Flight, at: Place) -> Result<Flight, String> {
+    let placed = placed(world, at)?;
+    Ok(Flight {
+        camera: flight.camera,
+        look: flight.look,
+        utc: flight.utc,
+        weather: flight.weather,
+        loads: flight.loads,
+        lights: flight.lights,
+        state: sim::State { time: flight.state.time, ..placed.state },
+        ..placed
+    })
+}
+
+/// Full power, brakes off, the stick left alone: the hands of a take-off.
+fn opened(flight: Flight) -> Flight {
+    Flight { controls: Controls { throttle: 1.0, ..flight.controls }, parking_brake: false, ..flight }
+}
+
+/// The pitch a rotation is flown to, rad.
+const ROTATION: f64 = 0.14;
+
+/// The airspeed the climbs are flown at, kt: the 172S's best rate of
+/// climb, 74 KIAS (POH section 4, normal climb), less a little for the
+/// steeper picture.
+const CLIMB: f64 = 70.0;
+
+fn placed(world: &World, at: Place) -> Result<Flight, String> {
+    let (ac, earth, site) = (world.aircraft, world.earth, world.site);
+    let runway = Flight::on_runway(ac, earth, site);
+    let heading = site.heading;
+    let rolling = |knots: f64| pilot::accelerate(world, opened(runway), heading, 1.0, knots * KNOT, 60.0);
+    let climbing = |feet: f64| -> Result<Flight, String> {
+        let flight = rolling(55.0)?;
+        let flight = pilot::rotate(world, flight, heading, ROTATION, pilot::clear(world, &flight, 10.0), 30.0)?;
+        pilot::climb(world, flight, heading, CLIMB * KNOT, field(world) + feet * FOOT, 300.0)
+    };
+    match at {
+        Place::Runway => Ok(runway),
+        Place::Rolling { knots } => rolling(knots),
+        Place::Climbing { feet } => climbing(feet),
+        Place::Level { feet } => {
+            let flight = climbing(feet - field(world) / FOOT)?;
+            Ok(level(world, &flight).unwrap_or(flight))
+        }
+    }
+}
+
+/// The flight put level where it is, at full power, trimmed to stay so
+/// hands off (`level_trim`); None where there is no such flight.
+fn level(world: &World, flight: &Flight) -> Option<Flight> {
+    let (ac, earth) = (world.aircraft, world.earth);
+    let controls = Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: 0.0, ..flight.controls };
+    let t = see(world, flight).telemetry;
+    let position = sim::geodesy::local(flight.state.pos).geodetic;
+    let guess = sim::State::at(position, t.heading, t.tas).airborne(ac, &controls);
+    let found = crate::level_trim::level(ac, earth, &guess, controls)?;
+    let ned = sim::geodesy::ned_frame(position.lat, position.lon);
+    let path = ned * glam::DQuat::from_euler(glam::EulerRot::ZYX, t.heading, 0.0, 0.0);
+    let att = ned * glam::DQuat::from_euler(glam::EulerRot::ZYX, t.heading, found.alpha, 0.0);
+    let state = sim::State { att, vel: path * glam::DVec3::new(found.speed, 0.0, 0.0), ..guess };
+    Some(Flight { state, controls: Controls { trim: found.tab, ..controls }, ..*flight })
+}
+
+/// A tutorial running: the step and how far into it, and the time left
+/// of a mistake's pause before the step starts again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Run {
+    pub progress: Progress,
+    pub family: Family,
+    /// Seconds left of TRY AGAIN, while the picture holds.
+    pub again: f64,
+    /// How many mistakes there have been.
+    pub mistakes: u32,
+    /// Whether the last step is done.
+    pub ended: bool,
+    /// Whether the flight is still to be put where the step starts,
+    /// before the next frame is flown.
+    pub place: bool,
+}
+
+/// How long the picture holds on a mistake, s.
+pub const AGAIN: f64 = 1.0;
+
+/// A tutorial starting at `step` in the flight `flight`, already put
+/// where the step starts.
+pub fn start(world: &World, step: usize, family: Family, flight: &Flight) -> Run {
+    Run { progress: Progress::at(step, &see(world, flight)), family, again: 0.0, mistakes: 0, ended: false, place: false }
+}
+
+/// A tutorial to start at `step`: its first frame puts the flight where
+/// the step starts.
+pub fn begin(step: usize, family: Family) -> Run {
+    Run { progress: Progress::new(step), family, again: 0.0, mistakes: 0, ended: false, place: true }
+}
+
+/// The tutorial and the flight one frame on: the hold, the page's frame
+/// step, then the step's progress. A mistake holds the picture for
+/// `AGAIN`, then starts the step again at its place. A step done gives
+/// way to the next the family sees, the flight as it is; after the
+/// last, `ended`.
+pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inputs, asked: &Asked, dt: f64) -> (Run, Flight) {
+    if run.ended {
+        return (*run, flight::tick(world.aircraft, world.earth, flight, inputs, dt));
+    }
+    // Paused, the flight stands; the menu step notes the pause.
+    if asked.paused {
+        return (Run { progress: Progress { paused: true, ..run.progress }, ..*run }, *flight);
+    }
+    // A step the family does not see (01K away from the keys), as an
+    // address or a change of input leaves it: the next, from its place.
+    if !shown(run.progress.step, run.family) {
+        if let Some(n) = next(run.progress.step, run.family) {
+            return (Run { progress: Progress::new(n), place: true, again: 0.0, ..*run }, *flight);
+        }
+    }
+    let step = &STEPS[run.progress.step];
+    if run.again > 0.0 {
+        let again = run.again - dt;
+        return (Run { again: again.max(0.0), place: again <= 0.0, ..*run }, *flight);
+    }
+    if run.place {
+        let placed = place(world, flight, step.from).unwrap_or(*flight);
+        let progress = Progress::at(run.progress.step, &see(world, &placed));
+        return (Run { place: false, progress, ..*run }, hold(&placed, step.hold));
+    }
+    let next = match step.hold {
+        Hold::Held => *flight,
+        _ => flight::tick(world.aircraft, world.earth, &hold(flight, step.hold), inputs, dt),
+    };
+    let (progress, event) = advance(world, field, &run.progress, &next, asked, dt);
+    match event {
+        Event::None => (Run { progress, ..*run }, hold(&next, step.hold)),
+        Event::Again => (Run { progress, again: AGAIN, mistakes: run.mistakes + 1, ..*run }, next),
+        Event::Next => match self::next(run.progress.step, run.family) {
+            Some(n) => (Run { progress: Progress::at(n, &see(world, &next)), ..*run }, hold(&next, STEPS[n].hold)),
+            None => (Run { progress, ended: true, ..*run }, next),
+        },
+    }
+}
+
+/// The `[NAME]`s of a step's words: the controls it names, as drawn.
+pub fn keycaps(words: &str) -> Vec<&str> {
+    words.split('[').skip(1).filter_map(|w| w.split_once(']').map(|(name, _)| name)).collect()
+}
+
+/// A key's name as a keycap shows it, from its code: `KeyS` is `S`.
+pub fn key_name(code: &str) -> String {
+    match code {
+        "Space" => "SPACE".into(),
+        "Backslash" => "\\".into(),
+        _ => code.trim_start_matches("Key").trim_start_matches("Digit").to_uppercase(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The touch labels the script uses ahead of the controls' rebuild
+    /// (`t3/touch-build`), and the label the game has now.
+    const RENAMED: &[(&str, &str)] = &[("MORE", "ACT"), ("PAUSE", "MENU")];
+
+    /// Every `[NAME]` a family is shown is a name the game gives one of
+    /// its controls: a key bound in `BINDINGS`, a pad's input as its
+    /// label says it, a touch control's label.
+    #[test]
+    fn every_control_the_words_name_is_one_the_game_has() {
+        use input::BINDINGS;
+        let keys: Vec<String> = BINDINGS.iter().flat_map(|b| b.keys.positive.iter().chain(b.keys.negative)).map(|c| key_name(c)).collect();
+        let pad: Vec<String> = BINDINGS.iter().map(|b| b.pad_label.to_uppercase().replace("LEFT STICK", "L STICK")).collect();
+        let touch: Vec<String> = input::touch::CONTROLS
+            .iter()
+            .map(|c| c.label(input::touch::Mode::Flight).replace('\n', " ").trim_matches(['<', '>', ' ']).to_string())
+            .chain([input::touch::STICK_LABEL.to_string()])
+            .collect();
+        let in_label = |name: &str, label: &str| {
+            let words: Vec<&str> = label.split([' ', '/']).filter(|w| !w.is_empty()).collect();
+            let wanted: Vec<&str> = name.split(' ').collect();
+            words.windows(wanted.len()).any(|w| w == wanted.as_slice())
+        };
+        for (n, step) in STEPS.iter().enumerate() {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Touch] {
+                let Some(words) = words(step.id, family).filter(|_| shown(n, family)) else { continue };
+                for name in keycaps(words) {
+                    let known = match family {
+                        Family::Keys | Family::Mouse => keys.iter().any(|k| k == name),
+                        Family::Pad => pad.iter().any(|l| in_label(name, l)),
+                        Family::Touch => {
+                            let now = RENAMED.iter().find(|(new, _)| *new == name).map_or(name, |(_, old)| *old);
+                            touch.iter().any(|l| l == now)
+                        }
+                    };
+                    assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_page_finds_each_text_it_draws() {
+        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2), ("first visit", 0)] {
+            assert!(!text(id, n).is_empty(), "{id}");
+        }
+    }
+
+    #[test]
+    fn every_step_has_words_for_every_family_that_sees_it() {
+        for (n, step) in STEPS.iter().enumerate() {
+            for family in [Family::Keys, Family::Mouse, Family::Pad, Family::Touch] {
+                assert_eq!(words(step.id, family).is_some(), shown(n, family), "{} for {family:?}", step.id);
+            }
+        }
+        for id in ["12b", "again", "end"] {
+            assert!(!text(id, 0).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_counter_leaves_out_the_intro_and_counts_tap_on_keys_only() {
+        let last = STEPS.len() - 1;
+        assert_eq!(count(last, Family::Keys), (STEPS.len() - 1, STEPS.len() - 1));
+        assert_eq!(count(last, Family::Touch), (STEPS.len() - 2, STEPS.len() - 2));
+        assert_eq!(next(named("pitch").unwrap(), Family::Pad), named("roll"));
+        assert_eq!(next(named("pitch").unwrap(), Family::Keys), named("tap"));
+    }
+
+    #[test]
+    fn a_script_section_reads_its_lines_and_skips_notes() {
+        let s = parse("# t\nnote: x\n## 01 pitch\nkeys: A [S]\ndone (not shown): y\n## end\ntext: Z\n").unwrap();
+        assert_eq!(s.len(), 2);
+        assert_eq!((s[0].id.as_str(), s[0].name.as_str()), ("01", "pitch"));
+        assert_eq!(s[0].lines, vec![("keys".to_string(), "A [S]".to_string())]);
+        assert_eq!(s[1].lines, vec![("text".to_string(), "Z".to_string())]);
+        assert!(parse("## a\n## a\n").is_err());
+    }
+}

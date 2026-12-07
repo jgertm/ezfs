@@ -51,11 +51,41 @@ Keep credentials outside the repository.
 Publish checks the token, uploads missing objects, and deploys the Worker with its bindings.
 Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.
+It reads every object of the release from the public site.
+If the site differs from the release, publish checks the differences again for one minute.
 A failed live check restores the previous Worker deployment. A successful release removes objects outside the retained builds.
 The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
 
 Use `bazelisk run //deploy -- rollback` to restore the previous deployment.
 Use `--dry-run` to exercise the procedure against local directories.
+
+## Build manifests
+
+A build manifest lists the object keys of one build. Its key is `_manifests/<time>-<build>.json.gz`.
+The content is gzip-compressed JSON with the fields `build`, `time`, and `keys`. The tool also reads a manifest that is not compressed.
+The tool keeps a copy of each manifest in `~/.local/state/ezfs/deploy/manifests/`.
+
+Publish does not list the bucket. The manifests of the retained builds (`--keep`) state which objects the bucket contains.
+Two rules keep the manifests correct:
+
+- Publish writes a manifest only after it uploads all the objects that the manifest lists.
+- Publish deletes a manifest before it deletes the objects that only that manifest lists.
+
+An interrupted publish can leave objects that no manifest lists. These objects are strays.
+
+## Sweep the bucket
+
+`bazelisk run //deploy -- sweep` lists the full bucket and compares it with the manifests of the retained builds.
+It reads 513 key ranges in parallel. `--serial` reads one page at a time.
+
+| Result | Meaning | Correction |
+|---|---|---|
+| Stray | An object that no retained build lists | Run sweep with `--remove` |
+| Missing | An object that a retained build lists and the bucket does not contain | Run `publish --list` |
+
+Sweep changes nothing without `--remove`.
+With `--remove`, it keeps strays that are less than one hour old (`--spare-minutes`), because a publish in progress can own them.
+`publish --list` lists the bucket to find its contents, then uploads the objects that are missing.
 
 ## The first load
 

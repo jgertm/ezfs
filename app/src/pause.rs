@@ -5,16 +5,18 @@ use crate::{App, Command, Visual, assets, editors, menus, platform};
 use render::ui::Frame;
 use std::collections::HashMap;
 
-const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
-const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
-const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+pub(crate) const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
+pub(crate) const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
+pub(crate) const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+/// An autopilot engaged, as avionics annunciate it.
+const GREEN: [f32; 4] = [0.42, 0.9, 0.52, 1.0];
 /// The panels the menus' text is on, #090E14 at 92%, and the scrim over
 /// the frozen scene, #05090E at 58%: text never on the scrim.
-const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
-const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
+pub(crate) const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
+pub(crate) const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
 /// The focused row's fill, #1E2B38, and the text on the amber chip.
-const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
-const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
+pub(crate) const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
+pub(crate) const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
 
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
 /// once a pad flies; others while a value is typed, or a date's or a
@@ -2183,7 +2185,7 @@ pub(crate) fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32
 /// Actions, where they are set); the pitch trim is.
 ///
 /// Where it goes follows where the picture matters least to the pilot
-/// (the user's rule, 2026-12-07), view by view, and never moves within a
+/// view by view, and never moves within a
 /// view: from the cockpit, nowhere, the panel's own gauges being there;
 /// from the chase camera, at the foot, over the near ground under the
 /// aircraft and at most its tail on a short phone, clear of the runway
@@ -2195,10 +2197,10 @@ pub(crate) fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32
 struct Overlay {
     /// With the touch controls, at the foot of the column between the
     /// stick and the right side, so that the top of the picture is clear;
-    /// else at its top, as before 2026-12-07.
+    /// else at its top.
     touch_at_bottom: bool,
     /// The readouts at about one and a half times the one text size,
-    /// on whole device pixels; else twice it, as before 2026-12-07.
+    /// on whole device pixels; else twice it.
     reduced: bool,
 }
 const OVERLAY: Overlay = Overlay { touch_at_bottom: true, reduced: true };
@@ -2345,6 +2347,50 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
     let shows: Vec<&str> = shown(app).iter().map(|(_, label)| *label).collect();
     let sizes = [readout_size(app) / k, text_size(app) / k];
     serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
+}
+
+/// Where the strip draws a readout, by its id, renderer pixels as
+/// [left, top, width, height]: its value and label. `brake` is the
+/// BRAKES word above the strip. None where it is not drawn: paused, in
+/// the cockpit, behind the Actions list with the touch controls, or an
+/// instrument the strip does not show now.
+pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
+    if app.pause.is_some() || app.flight.camera == crate::flight::Camera::Cockpit {
+        return None;
+    }
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let s = (h / 800.0).clamp(0.65, 1.5);
+    let pn = panel(app);
+    let ts = text_size(app);
+    let visible = shown(app);
+    if id == "brake" {
+        let text = app.hud.text("brake");
+        if text.is_empty() {
+            return None;
+        }
+        let y = if !pn.touch {
+            h - 117.0 * s
+        } else {
+            let b = touch_strip(app, visible.len()).backing;
+            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
+        };
+        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s };
+        return Some([x, y, render::ui::Font::DepartureMono.width(text, ts), ts]);
+    }
+    let i = visible.iter().position(|(v, _)| *v == id)?;
+    if pn.touch {
+        if app.flight.actions.open {
+            return None;
+        }
+        let t = touch_strip(app, visible.len());
+        let (x, y) = t.cells[i];
+        let width = 5.0 * t.value * 7.0 / 8.0 + 4.0 * pn.k;
+        Some([x - width / 2.0, y, width, t.value + t.label + 4.0 * pn.k])
+    } else {
+        let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
+        let left = (w - cell * visible.len() as f32) / 2.0;
+        Some([left + cell * i as f32 + 4.0 * s, h - 82.0 * s, cell - 8.0 * s, 54.0 * s])
+    }
 }
 
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
@@ -2667,6 +2713,21 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 );
             }
         }
+    }
+    // The autopilot's annunciation, on the brakes' line after BRAKES, in
+    // every view: AP lit while it flies, amber for a moment when it
+    // disconnects or cannot engage (`session::autopilot`).
+    let autopilot = &app.flight.autopilot;
+    let amber = autopilot.amber(app.flight.state.time);
+    if app.pause.is_none() && (autopilot.engaged || amber) {
+        let y = if !pn.touch {
+            h - 117.0 * s
+        } else {
+            let b = touch_strip(app, shown(app).len()).backing;
+            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
+        };
+        let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
+        frame.text(x, y, ts, "AP", if amber { GOLD } else { GREEN });
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.

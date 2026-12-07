@@ -5,6 +5,8 @@ load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 rust_library(
     name = "session",
     srcs = glob(["src/**/*.rs"]),
+    # The tutorial's words (`tutorial::SCRIPT`).
+    compile_data = ["src/tutorial.md"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
@@ -122,6 +124,34 @@ rust_test(
     ],
 )
 
+# The autopilot, the wing leveller, end to end in each aircraft: from
+# cruise, an upset, a slow climb and in turbulence, to wings level and
+# the nose on the horizon; refused on the ground; the long and short
+# press of the Actions button; the pilot's input disconnecting it.
+rust_test(
+    name = "autopilot_test",
+    size = "small",
+    srcs = ["tests/autopilot.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//noise",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
 # A steady high-g turn flown with a pad's thumb through the input path:
 # the bank holds while the thumb holds the pull.
 rust_test(
@@ -133,10 +163,28 @@ rust_test(
     deps = [":session", "//flightlab", "//input", "//sim"],
 )
 
-# Its sources, whose strings the build checks the menus' font can draw
-# (//render:glyphs_checked).
+# Its sources and the tutorial's script, whose strings the build checks
+# the menus' font can draw (//render:glyphs_checked).
 filegroup(
     name = "drawn_strings",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(["src/**/*.rs"]) + ["src/tutorial.md"],
     visibility = ["//render:__pkg__"],
+)
+
+# The first-flight tutorial flown end to end from the keyboard, each
+# step's start held hands off, and a mistake that starts a step again.
+rust_test(
+    name = "tutorial_test",
+    size = "small",
+    srcs = ["tests/tutorial.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    deps = [
+        ":session",
+        "//input",
+        "//sim",
+    ],
 )

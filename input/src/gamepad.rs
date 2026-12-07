@@ -249,7 +249,7 @@ pub fn poll(previous: &Tracking, pads: &[Pad], saved: &Saved) -> (Tracking, Vec<
         (Some(before), Some(pad)) => BINDINGS
             .iter()
             .filter_map(|binding| match (binding.action, binding.pad) {
-                (Action::Do(command), Some(PadInput::Button(index))) => {
+                (Action::Do(command), Some(PadInput::Button(index))) if !crate::bindings::held_apart(command) => {
                     (down(pad, index) && !down(before, index)).then_some(command)
                 }
                 _ => None,

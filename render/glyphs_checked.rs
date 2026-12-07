@@ -1,4 +1,5 @@
 //! Check uppercase characters in Rust string literals against the menu font. The font displays an unsupported character as `?`.
+//! Check the drawn lines of the tutorial's script (`.md`, see `script`) the same way.
 //! Read escaped characters as the compiler reads them. Ignore comments.
 //! Write `--out` on success. For an unsupported character, report the string, source file, and line.
 
@@ -14,6 +15,19 @@ struct Args {
     out: PathBuf,
     /// Rust sources to read.
     sources: Vec<PathBuf>,
+}
+
+/// The drawn lines of a script in the tutorial's format
+/// (`session/src/tutorial.md`): the words after `keys:`, `mouse:`,
+/// `pad:`, `touch:` and `text:`, (line, value).
+fn script(text: &str) -> Vec<(usize, String)> {
+    text.lines()
+        .enumerate()
+        .filter_map(|(n, line)| {
+            let (kind, words) = line.split_once(": ")?;
+            matches!(kind, "keys" | "mouse" | "pad" | "touch" | "text").then(|| (n + 1, words.to_string()))
+        })
+        .collect()
 }
 
 /// The string literals of Rust source `text`: (line, value).
@@ -147,7 +161,8 @@ fn main() -> ExitCode {
     let mut count = 0;
     for path in &args.sources {
         let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        for (line, value) in literals(&text) {
+        let strings = if path.extension().is_some_and(|e| e == "md") { script(&text) } else { literals(&text) };
+        for (line, value) in strings {
             count += 1;
             let drawn: String = value.chars().filter(|c| !c.is_control()).collect();
             let missing = render::ui::missing_glyphs(&drawn);
@@ -171,7 +186,13 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::literals;
+    use super::{literals, script};
+
+    #[test]
+    fn reads_the_drawn_lines_of_a_script() {
+        let text = "# T\n- `keys:`: a note\n## 01 pitch\nkeys: HOLD [S]\ndone (not shown): x\ntext: A · B\n";
+        assert_eq!(script(text), vec![(4, "HOLD [S]".to_string()), (6, "A · B".to_string())]);
+    }
 
     #[test]
     fn reads_literals_as_the_compiler_does() {
