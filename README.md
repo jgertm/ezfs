@@ -455,6 +455,16 @@ and the menu says what it draws in `data-pause`'s `drawn`, which
 `//app:menu_fit_test` holds whole and on the screen at phone and tablet
 sizes.
 
+**One text size.** Every menu, the Aircraft Actions list, the labels
+over the flight and the instruments' captions are drawn at one size:
+Departure Mono at its own grid, 11 px with an 8 px cap, one font pixel
+to a CSS pixel rounded to whole device pixels (two on a phone or a
+retina screen, one on the Steam Deck and in the native program), the
+same on every screen size (`pause::text_size`, `Frame::text_size`).
+Only the instruments' readouts are larger, at twice it. Until
+2026-12-07 the size followed the window's height (height / 800), which
+drew the font's pixels 1.125 or 2.3 device pixels wide, unevenly.
+
 A note the menu gives (a code that is no airport's, a preset staged)
 belongs to the screen it was said on: going to another screen, or back,
 clears it, and the want of a gamepad to set up goes with the screen and

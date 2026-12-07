@@ -126,7 +126,22 @@ fn at(chrome: &mut Chrome, side: Side, control: &str) -> io::Result<(f64, f64)> 
     centre(chrome, &selector)
 }
 
+/// Whether a control is not shown now, asked at once: `at` waits for
+/// one to come.
+fn hidden(chrome: &mut Chrome, side: Side, control: &str) -> io::Result<bool> {
+    let selector = format!("#touch .tc[data-side={}][data-control={control}]", side_name(side));
+    let shown = chrome.evaluate(&format!("(() => {{ const e = document.querySelector({selector:?}); return !!e && !e.hidden && !e.hasAttribute('data-unplaced'); }})()"))?;
+    Ok(shown.as_bool() != Some(true))
+}
+
 fn centre(chrome: &mut Chrome, selector: &str) -> io::Result<(f64, f64)> {
+    // A control comes with its mode a frame or two after the mode's
+    // change (a menu opening): waited for, not taken for missing. A
+    // tap right after a menu opened found the d-pad not yet shown.
+    let shown = format!("(() => {{ const e = document.querySelector({selector:?}); return !!e && !e.hidden && !e.hasAttribute('data-unplaced'); }})()");
+    if chrome.wait_for(&shown, std::time::Duration::from_secs(5)).is_err() {
+        return Err(io::Error::other(format!("{selector} is not shown")));
+    }
     let r = chrome.evaluate(&format!(
         "(() => {{ const e = document.querySelector({selector:?}); if (!e || e.hidden) return null; \
          const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
@@ -434,7 +449,7 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
 
     // Flaps a notch down and trim nose down, through Aircraft Actions:
     // on a phone they have no buttons of their own.
-    assert!(at(chrome, side, "up").is_err(), "{s}: no d-pad flying on a phone");
+    assert!(hidden(chrome, side, "up")?, "{s}: no d-pad flying on a phone");
     let trim = control(chrome, "trim")?;
     in_the_list(chrome, hands, side, 5, 1)?;
     assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch");
@@ -480,7 +495,7 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     settle(chrome)?;
     let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause], #touch .tc[data-control=back]')].map(e => [e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
     assert_eq!(closing, json!([["back", "BACK", true], ["pause", "CLOSE", true], ["back", "BACK", true], ["pause", "CLOSE", true]]), "{s}: the menu's ways out");
-    assert!(at(chrome, side, "throttle").is_err(), "{s}: the throttle hides in a menu");
+    assert!(hidden(chrome, side, "throttle")?, "{s}: the throttle hides in a menu");
     choose(chrome, hands, side, "Airport / runway")?;
     wait_menu(chrome, "Airport / runway")?;
     choose(chrome, hands, side, "Nearby Airports")?;
@@ -631,7 +646,7 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     placed_as_laid_out(chrome, "a tablet with the list open")?;
     for side in [Side::Left, Side::Right] {
-        assert!(at(chrome, side, "recenter").is_err(), "{side:?}: CTR with the list open");
+        assert!(hidden(chrome, side, "recenter")?, "{side:?}: CTR with the list open");
     }
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;

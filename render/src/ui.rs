@@ -19,6 +19,10 @@ pub struct Frame {
     images: Vec<(u64, [f32; 4])>,
     pub paused: bool,
     pub size: (u32, u32),
+    /// The one text size of the menus and labels, renderer pixels of cap
+    /// height (the app's `pause::text_size`); 0 until it is set, and
+    /// then the Actions list's own scale's.
+    pub text_size: f32,
 }
 impl Frame {
     pub fn new(size: (u32, u32), paused: bool) -> Self {
@@ -147,6 +151,9 @@ impl Frame {
             return;
         }
         let line = 30.0 * scale;
+        // One text size, labels, values and the title alike.
+        let ts = if self.text_size > 0.0 { self.text_size } else { 8.0 * scale };
+        let advance = 7.0 * ts / 8.0;
         self.rect(
             x,
             y,
@@ -157,7 +164,7 @@ impl Frame {
         self.text(
             x + 16.0 * scale,
             y + 14.0 * scale,
-            10.0 * scale,
+            ts,
             "AIRCRAFT ACTIONS",
             [0.58, 0.67, 0.75, 1.0],
         );
@@ -174,13 +181,14 @@ impl Frame {
             }
             // A label that would run into its value is cut short: only in
             // a list narrower than its 370 units.
-            let room = width - (32.0 + font::display_chars(value).count() as f32 * 9.0 + 9.0) * scale;
-            let fits = (room / (11.0 * scale * 7.0 / 8.0)).max(0.0) as usize;
+            let value_width = font::display_chars(value).count() as f32 * advance;
+            let room = width - 41.0 * scale - value_width;
+            let fits = (room / advance).max(0.0) as usize;
             let label: String = font::display_chars(label).take(fits).collect();
             self.text(
                 x + 16.0 * scale,
                 at,
-                11.0 * scale,
+                ts,
                 &label,
                 if *enabled {
                     [0.91, 0.94, 0.97, 1.0]
@@ -189,9 +197,9 @@ impl Frame {
                 },
             );
             self.text(
-                x + width - (16.0 + font::display_chars(value).count() as f32 * 9.0) * scale,
+                x + width - 16.0 * scale - value_width,
                 at,
-                10.0 * scale,
+                ts,
                 value,
                 [1.0, 0.73, 0.34, 1.0],
             );

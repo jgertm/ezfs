@@ -1295,16 +1295,16 @@ pub(crate) fn pads(app: &mut App) -> bool {
 /// pixels: at the right of the title's line if it fits beside the title,
 /// else of the line above it, else at the right of the foot, the note
 /// then wrapped short of it: they ran into each other.
-fn touch_count(pn: &Panel, p: &State, count: &str) -> (f32, f32) {
+fn touch_count(pn: &Panel, p: &State, count: &str, ts: f32) -> (f32, f32) {
     let s = pn.s;
     let font = render::ui::Font::DepartureMono;
     let right = pn.left + pn.width - pn.margin;
-    let x = right - font.width(count, 10.0 * s);
+    let x = right - font.width(count, ts);
     let left = pn.left + pn.margin;
     let title = if p.edit.is_some() { "EDIT VALUE".to_string() } else { p.screen.title().to_ascii_uppercase() };
-    if left + font.width(&title, 17.0 * s) + 12.0 * s <= x {
-        (x, pn.y + 37.0 * s)
-    } else if left + font.width(&format!("FLIGHT / {}", p.screen.title()), 10.0 * s) + 12.0 * s <= x {
+    if left + font.width(&title, ts) + 12.0 * s <= x {
+        (x, pn.y + 30.0 * s)
+    } else if left + font.width(&format!("FLIGHT / {}", p.screen.title()), ts) + 12.0 * s <= x {
         (x, pn.y + 14.0 * s)
     } else {
         // At the foot; the note keeps clear of it.
@@ -1411,7 +1411,7 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     publish(app);
     true
 }
-fn chart(frame: &mut Frame, d: &Draft) {
+fn chart(frame: &mut Frame, d: &Draft, ts: f32) {
     let Some(l) = &d.base.description.loading else {
         return;
     };
@@ -1445,7 +1445,7 @@ fn chart(frame: &mut Frame, d: &Draft) {
             top + height - ((mass - mass0) / (mass1 - mass0)) as f32 * height,
         ]
     };
-    frame.text(left, top - 26.0, 10.0, "CENTRE OF GRAVITY ENVELOPE", DIM);
+    frame.text(left, top - 2.5 * ts, ts, "CENTRE OF GRAVITY ENVELOPE", DIM);
     frame.line([left, top], [left, top + height], 1.0, DIM);
     frame.line([left, top + height], [left + width, top + height], 1.0, DIM);
     for (i, e) in l.envelopes.iter().enumerate() {
@@ -1470,8 +1470,8 @@ fn chart(frame: &mut Frame, d: &Draft) {
     frame.rect(at[0] - 3.0, at[1] - 3.0, 6.0, 6.0, GOLD);
     frame.text(
         left,
-        top + height + 18.0,
-        9.0,
+        top + height + 2.0 * ts,
+        ts,
         &format!(
             "{:.1} - {:.1} {} aft of datum",
             arm0 / l.units.arm_m,
@@ -1482,8 +1482,8 @@ fn chart(frame: &mut Frame, d: &Draft) {
     );
     frame.text(
         left,
-        top + height + 38.0,
-        9.0,
+        top + height + 4.0 * ts,
+        ts,
         &format!(
             "{:.0} - {:.0} {}",
             mass0 / l.units.mass_kg,
@@ -1493,7 +1493,19 @@ fn chart(frame: &mut Frame, d: &Draft) {
         DIM,
     );
 }
-const HUD_LABEL_HEIGHT: f32 = 8.0;
+/// The one text size of the menus, the labels and the instruments'
+/// captions, renderer pixels of cap height: Departure Mono at its own
+/// grid, 11 px with an 8 px cap, one font pixel a CSS pixel, rounded to
+/// whole device pixels (two on a phone or a retina screen, one on the
+/// Deck). Not scaled by the window: the same everywhere. The
+/// instruments' readouts are twice it.
+pub(crate) fn text_size(app: &App) -> f32 {
+    let k = match crate::touch::panel(app) {
+        Some((_, css, _)) if css > 0.0 => app.renderer.size().0 as f64 / css,
+        _ => platform::pixel_ratio(&app.window),
+    };
+    8.0 * k.round().max(1.0) as f32
+}
 
 /// Whether the weight-and-balance chart, or the aircraft's picture, is
 /// drawn beside the rows.
@@ -1533,7 +1545,7 @@ const ROW_LINES: usize = 3;
 /// the screen is wide. A key of the edit grid is its one character.
 fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_width: f32) -> RowText {
     let s = panel(app).s;
-    let size = HUD_LABEL_HEIGHT * s;
+    let size = text_size(app);
     let row_height = 36.0 * s - 2.0 * s;
     let x = left + 16.0 * s;
     let advance = 7.0 * size / 8.0;
@@ -1547,7 +1559,7 @@ fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_wid
     } else {
         wrap(&label, line_chars(app, cell_width), ROW_LINES)
     };
-    let pitch = 12.0 * s;
+    let pitch = 1.5 * size;
     let block = size + (lines.len() - 1) as f32 * pitch;
     RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines }
 }
@@ -1556,7 +1568,7 @@ fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_wid
 /// margin on the right as on the left.
 fn line_chars(app: &App, cell_width: f32) -> usize {
     let s = panel(app).s;
-    ((cell_width - 32.0 * s) / (7.0 * HUD_LABEL_HEIGHT * s / 8.0)).floor().max(1.0) as usize
+    ((cell_width - 32.0 * s) / (7.0 * text_size(app) / 8.0)).floor().max(1.0) as usize
 }
 
 /// Characters as the menu's font draws them: upper case, which can be
@@ -1650,13 +1662,16 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     let k = pn.k;
     // Shorter on a short screen: an iPhone in Safari in landscape.
     let short = (pn.bottom - pn.y) / k < 320.0;
-    let (value, label) = if short { (12.0 * k, 7.0 * k) } else { (14.0 * k, 7.5 * k) };
+    // The readouts at twice the one text size, their labels at it.
+    let ts = text_size(app);
+    let (value, label) = (2.0 * ts, ts);
     let room = pn.width - 2.0 * pn.margin;
-    // As few rows as fit, as even as they can be.
-    let most = ((room / (if short { 54.0 } else { 60.0 } * k)).floor() as usize).clamp(1, n.max(1));
+    // As few rows as fit, as even as they can be: a cell holds five
+    // characters of a readout (+0.0%).
+    let most = ((room / (if short { 66.0 } else { 72.0 } * k)).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
     let per_row = n.div_ceil(rows.max(1)).max(1);
-    let cell = (room / per_row as f32).min(84.0 * k);
+    let cell = (room / per_row as f32).min(90.0 * k);
     let row_height = value + label + if short { 6.0 } else { 9.0 } * k;
     let height = rows as f32 * row_height + 6.0 * k;
     let width = cell * per_row as f32 + 12.0 * k;
@@ -1750,20 +1765,21 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let pn = panel(app);
     // With the touch controls, text starts at the column's edge.
     let lx = |desktop: f32| if pn.touch { pn.left + pn.margin } else { desktop };
+    let ts = text_size(app);
     if let Some(p) = &app.pause {
         let s = pn.s;
         frame.rect(0.0, 0.0, w, h, [0.015, 0.025, 0.04, 0.80]);
         frame.text(
             lx(28.0 * s),
             if pn.touch { pn.y + 14.0 * s } else { 24.0 * s },
-            10.0 * s,
+            ts,
             &format!("FLIGHT / {}", p.screen.title()),
             DIM,
         );
         frame.text(
             lx(56.0 * s),
             if pn.touch { pn.y + 30.0 * s } else { 65.0 * s },
-            17.0 * s,
+            ts,
             &if p.edit.is_some() {
                 "EDIT VALUE".into()
             } else {
@@ -1814,41 +1830,41 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.text(
                     pn.left + pn.width * 0.59,
                     top + height + 18.0 * s,
-                    10.0 * s,
+                    ts,
                     &app.entries[selected].name,
                     INK,
                 );
             }
         }
         if chart_shown {
-            chart(frame, &p.draft);
+            chart(frame, &p.draft, ts);
         }
         // The width the count takes from the note's line, if it is there.
         let mut beside_note = 0.0;
         if r.len() > capacity {
             let count = format!("{} / {}", f + 1, r.len());
-            let (x, y) = if pn.touch { touch_count(&pn, p, &count) } else { (pn.left + pn.width - 145.0 * s, 67.0 * s) };
+            let (x, y) = if pn.touch { touch_count(&pn, p, &count, ts) } else { (pn.left + pn.width - 145.0 * s, 67.0 * s) };
             if pn.touch && y >= pn.bottom - 26.0 * s {
                 beside_note = pn.left + pn.width - x + 12.0 * s;
             }
-            frame.text(x, y, 10.0 * s, &count, DIM);
+            frame.text(x, y, ts, &count, DIM);
         }
         if pn.touch {
             // The keys and buttons are not what a thumb works it by.
             // Wrapped to the column, two lines at most, clear of the
             // count: a long note ran on under the right side's controls.
-            let size = 10.0 * s;
+            let size = ts;
             let chars = ((pn.width - pn.margin - beside_note) / (7.0 * size / 8.0)).floor().max(1.0) as usize;
             let note = wrap(&p.note, chars, 2);
             for (i, line) in note.iter().enumerate() {
                 frame.text(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
             }
         } else {
-        frame.text(56.0 * s, h - 86.0 * s, 10.0 * s, &p.note, GOLD);
+        frame.text(56.0 * s, h - 86.0 * s, ts, &p.note, GOLD);
         frame.text(
             56.0 * s,
             h - 59.0 * s,
-            10.0 * s,
+            ts,
             if p.edit.is_some() {
                 "Type / A: append selected character   Enter: done   B / Esc: cancel"
             } else {
@@ -1859,14 +1875,14 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         frame.text(
             56.0 * s,
             h - 34.0 * s,
-            9.0 * s,
+            ts,
             "Changes stay staged across screens. Resume applies them together.",
             DIM,
         );
         }
     } else if app.flight.camera != crate::flight::Camera::Cockpit {
         if !pn.touch {
-            frame.text(24.0 * s, 22.0 * s, 10.0 * s, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
+            frame.text(24.0 * s, 22.0 * s, ts, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
         }
         // Keep the established strip order, labels, units and optional entries.
         let strip = STRIP;
@@ -1902,8 +1918,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             for (i, (id, label)) in visible.iter().enumerate() {
                 let text = app.hud.text(id);
                 let x = left + cell * (i as f32 + 0.5);
-                let value_size = (17.0 * s).min(cell / 5.0);
-                let label_size = (HUD_LABEL_HEIGHT * s).min(cell / 9.0);
+                let value_size = 2.0 * ts;
+                let label_size = ts;
                 frame.text(
                     x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
                     h - 73.0 * s,
@@ -1923,9 +1939,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         let warning = app.hud.text("warning");
         if !warning.is_empty() {
             frame.text(
-                (w - warning.chars().count() as f32 * 12.0 * s) / 2.0,
+                (w - render::ui::Font::DepartureMono.width(warning, 2.0 * ts)) / 2.0,
                 h * 0.18,
-                14.0 * s,
+                2.0 * ts,
                 warning,
                 GOLD,
             );
@@ -1938,7 +1954,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 let b = touch_strip(app, visible.len()).backing;
                 b[1] + b[3] + 22.0 * pn.k
             },
-            10.0 * pn.s.max(s),
+            ts,
             app.hud.text("brake"),
             GOLD,
         );
@@ -1947,8 +1963,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             for (j, line) in app.hud.text(id).lines().take(8).enumerate() {
                 frame.text(
                     lx(24.0 * s),
-                    55.0 * s + (i * 8 + j) as f32 * 12.0 * s,
-                    9.0 * s,
+                    55.0 * s + (i * 8 + j) as f32 * 1.5 * ts,
+                    ts,
                     line,
                     DIM,
                 );
@@ -1960,7 +1976,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         frame.text(
             if pn.touch { pn.left + pn.width - pn.margin - 60.0 * pn.k } else { w - 90.0 * s },
             notice_y(app, &pn).unwrap_or(22.0 * s),
-            11.0 * s,
+            ts,
             &format!("{} FPS", app.hud.text("fps")),
             INK,
         );
@@ -1972,7 +1988,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         .filter_map(|c| c.attribution.as_deref())
         .collect::<Vec<_>>()
         .join(" / ");
-    frame.text(lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s), 8.0 * s, &notice, DIM);
+    frame.text(lx(20.0 * s), notice_y(app, &pn).unwrap_or(h - 14.0 * s), ts, &notice, DIM);
 }
 
 #[cfg(target_arch = "wasm32")]
