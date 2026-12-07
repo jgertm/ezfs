@@ -959,12 +959,8 @@ const fn table(target: Target, label: &'static str, size: (u32, u32)) -> TargetD
     }
 }
 
-/// The slices of directions the multiple scattering and the irradiance
-/// tables are summed from (multiple_scattering.wgsl, irradiance.wgsl,
-/// `SLICES`): a slice each of the first's eight rows of directions and of
-/// the second's eight rings, so that no pixel marches more than 160 and
-/// 256 steps at once. An iPhone's GPU lost its device making the tables
-/// whole, 1,280 and 2,048 steps a pixel (2026-12-05).
+/// Divide the directions for multiple scattering and irradiance into eight slices (see `SLICES` in both shaders).
+/// Each pixel takes at most 160 steps per scattering slice or 256 per irradiance slice.
 const MULTIPLE_SCATTERING_SLICES: u32 = 8;
 const IRRADIANCE_SLICES: u32 = 8;
 
@@ -4471,13 +4467,7 @@ impl Readback {
     }
 }
 
-/// The rows of a table made once drawn in one command buffer
-/// (`Renderer::precompute_bands`). On the worker's RTX 3070 the tables
-/// took, whole: multiple scattering 12 ms (256 texels a row, 64
-/// directions of 20 steps), irradiance 33 ms (320 a row, 128 directions
-/// of 16, each step at sixteen wavelengths), the water's sky 4 ms
-/// (2026-12-05); a phone's GPU is ten to twenty times slower. A band is
-/// then 2 to 4 ms of the 3070's, a few tens of a phone's.
+/// Number of rows per command buffer for each table in `Renderer::precompute_bands`.
 fn band_rows(name: &str) -> u32 {
     match name {
         // A slice a band, its pixels marching 160 steps each and 256.
@@ -6026,17 +6016,8 @@ impl Renderer {
             })
             .await
             .map_err(|e| e.to_string())?;
-        // A device that is lost draws nothing from then on, and says
-        // nothing; nor does an error nobody asked for. Both are said, so
-        // that a picture drawn after either is not taken for the scene.
-        // A device that is lost draws nothing from then on, and an
-        // error nobody asked for leaves the picture wrong: both are kept
-        // (`Renderer::failure`), and the page stops drawing and says so,
-        // or starts again with less (app/src/recover.rs). Neither panics
-        // here: a panic in the browser's callback stopped the page with
-        // what it had borrowed still borrowed, and every event after it
-        // panicked again (an iPhone, 2026-12-05). A native program has
-        // no page to start again: there they are panics, as before.
+        // Record device loss and uncaught errors in `Renderer::failure`. The browser can report the failure or retry with reduced settings.
+        // Avoid a panic inside the browser callback. Native targets report these failures with a panic.
         let failure: Arc<std::sync::Mutex<Option<Failure>>> = Arc::default();
         device.set_device_lost_callback({
             let failure = failure.clone();
@@ -6541,15 +6522,8 @@ impl Renderer {
         }
     }
 
-    /// The command buffers that fill the tables that run once, by table:
-    /// each table in bands of `band_rows` rows, a command buffer each, so
-    /// that no one command buffer holds more than some tens of
-    /// milliseconds of a phone's GPU. A GPU that runs one command buffer
-    /// too long has it stopped: iOS does, and Safari then loses the
-    /// device (an iPhone, 2026-12-05: lost before its first frame, the
-    /// tables just made, all of them then one command buffer of some 34
-    /// million steps of the atmosphere's march). Then the water's sky
-    /// copied into three dimensions, a buffer of its own.
+    /// Fill each table in bands of `band_rows` rows. Submit one command buffer per band to limit GPU execution time.
+    /// Use a separate buffer to copy the water sky table into three dimensions.
     fn precompute_bands(&self) -> Vec<(&'static str, Vec<wgpu::CommandBuffer>)> {
         let mut tables = Vec::new();
         for desc in PASSES.iter().filter(|pass| pass.when == When::Once) {
@@ -6610,11 +6584,7 @@ impl Renderer {
         self.device.destroy();
     }
 
-    /// Lets go of everything on the GPU at once, as the page is left or
-    /// started again: a browser frees a page's device when it gets to
-    /// it, and Safari's GPU process, shared by the tab's next page, held
-    /// an iPhone's last device still as the next one began (2026-12-05).
-    /// Nothing is drawn after it, and it is not taken as lost.
+    /// Release GPU resources when the page closes or restarts. Do not submit more draws or report this release as device loss.
     pub fn release(&self) {
         LOSE_ON_DESTROY.store(false, std::sync::atomic::Ordering::Relaxed);
         self.note("released".into());
@@ -8694,11 +8664,7 @@ impl Renderer {
         // The meter's pixel, unless the last is still on its way.
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
-        // Not with the meter left out (`meter=off`): its target is then
-        // never drawn, and read it would say the picture is black, and
-        // the exposure would climb to its brightest; on 2026-12-01 the
-        // picture went white and the glare's passes, which only a bright
-        // light calls for, ran in every frame (+7 to +22 ms on the Mac).
+        // Skip readback when the exposure meter is off. Its empty target would drive exposure to the maximum.
         let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
@@ -10378,8 +10344,7 @@ mod tests {
             }
             let distinct_bytes: usize = distinct.keys().map(String::len).sum();
             println!("day {day}: {made} pipelines of {}, {} distinct sources; {total_whole} bytes before shaking, {total} after, {distinct_bytes} distinct", DRAWS.len(), distinct.len());
-            // What `shake` leaves of them: a quarter (6.5 MB to 1.5 MB on
-            // 2026-12-05). More would be what no entry point calls.
+            // Keep only shader code reachable from an entry point.
             assert!(total * 3 < total_whole, "{total} of {total_whole} bytes kept");
             for names in distinct.values().filter(|n| n.len() > 1) {
                 println!("  one source: {names:?}");

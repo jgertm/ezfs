@@ -1,14 +1,6 @@
-//! Fails the build when a string the page can draw has a character the
-//! menus' font has no glyph for: the font draws such a character as `?`
-//! (`render::ui::missing_glyphs`), and "LEFT STICK ? ROLL" went out on
-//! 2026-12-07 for a ↔ that Departure Mono does not have.
-//!
-//! It reads every string literal of the Rust sources it is given (the
-//! crates whose text is drawn: the menus, the bindings, the
-//! instruments, the labels), as the compiler would unescape it, and
-//! checks each character as drawn, upper case. Comments are skipped. On
-//! success it writes `--out`; on failure it prints each string with
-//! its file, line and characters, and writes nothing.
+//! Check uppercase characters in Rust string literals against the menu font. The font displays an unsupported character as `?`.
+//! Read escaped characters as the compiler reads them. Ignore comments.
+//! Write `--out` on success. For an unsupported character, report the string, source file, and line.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
