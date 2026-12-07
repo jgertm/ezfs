@@ -1,40 +1,19 @@
-//! A flight carried across a reload of the page.
+//! The page stores a flight snapshot in each tab’s session storage. A reload can restore that flight.
+//! The page writes the snapshot approximately once per second and when the user hides or leaves the tab. See `app/src/resume.rs`.
 //!
-//! A reload of the page, by the browser's own reload or by the page
-//! when its build has been replaced, fetches the page's files afresh
-//! and flies on from where the flight was: the page keeps a snapshot of
-//! it in the tab's session storage (`app/src/resume.rs`), written about
-//! once a second and when the tab is hidden or left, and reads it as it
-//! starts. Session storage is the tab's own: it survives a reload and
-//! goes with the tab. Not local storage, which every tab of the site
-//! shares (two tabs would overwrite each other's flight) and which
-//! outlives the tab (a week-old flight would resume by surprise); not
-//! the address, which the pilot reads and types, and which a flight's
-//! whole state would swamp.
+//! To restore a snapshot, the page checks these values.
 //!
-//! A snapshot resumes only the flight it was taken of:
+//! - The flight settings must match the URL settings that `app/src/start.rs` recognizes.
+//! - The aircraft identifier, strip count, and wheel count must match.
+//! - The airport runway records must match. A change in runway position can put a restored aircraft off the pavement.
 //!
-//! - **The same settings.** It records the page's settings that define
-//!   a flight (`settings`, of the keys `app/src/start.rs` names), and an
-//!   address with others (another airport, aircraft, time or weather,
-//!   typed by hand) is a new start with what it says.
-//! - **The same aircraft**, by its id in the list, and of the same shape:
-//!   the state has a value for each of the aircraft's strips and wheels,
-//!   which mean nothing for an aircraft whose data now has others.
-//! - **The same airport**. The runway records must match. A change in runway position can put a restored aircraft off the pavement.
+//! The page starts a new flight if it cannot read or use the snapshot.
 //!
-//! A snapshot that cannot be read, or is of another flight, is dropped,
-//! and the page starts as it would without one.
+//! # Format
 //!
-//! # The format
-//!
-//! JSON under the key `KEY`, a `Snapshot`. `format` is raised for a
-//! change to what the state means, and a snapshot of another format is
-//! dropped. Fields added later, to the snapshot, the flight or the
-//! aircraft's state, have `serde(default)`: a snapshot of a build before
-//! them still resumes, with their defaults (`sim::State`,
-//! `flight::Flight`). Numbers are written so as to be read back exactly:
-//! a resumed flight flies on as it would have.
+//! The page stores `Snapshot` as JSON under `KEY`. Numbers retain their values after a round trip.
+//! Increase `format` when the meaning of a value changes. The reader rejects an incompatible format.
+//! Use `serde(default)` for optional fields in the snapshot, `sim::State`, or `flight::Flight`.
 
 use serde::{Deserialize, Serialize};
 
