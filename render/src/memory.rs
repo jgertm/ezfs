@@ -151,17 +151,8 @@ impl Class {
         }
     }
 
-    /// The bytes it may hold at the start, of what `account` counts;
-    /// None for no budget.
-    ///
-    /// All of what the page holds on the GPU, the ground's tiles,
-    /// landmarks and buildings among it. A phone: 320 MiB. An iPhone
-    /// (2026-12-05) lost its device with 440 to 480 MB counted, 350 of it
-    /// the ground's tiles, and once held 500 for five minutes: what
-    /// Safari's GPU process may hold is shared with its other tabs and
-    /// published nowhere (README, "Memory"). A tablet: twice that. Where
-    /// the browser says the device has less than 4 GB (`deviceMemory`),
-    /// half.
+    /// Initial GPU memory budget in bytes. Return `None` for an unlimited budget.
+    /// Phones use 320 MiB. Tablets use twice that amount. Halve the budget if `deviceMemory` reports less than 4 GB.
     pub fn budget(self, device: &Device) -> Option<u64> {
         let mib = |n: u64| n * 1024 * 1024;
         let base = match self {
@@ -272,19 +263,12 @@ pub fn tile_cap(budget: Option<u64>, fixed: u64, others: u64, tile: u64, most: u
 /// budget: a frame draws up to 96, and from a runway some 40.
 pub const LEAST_TILES: usize = 32;
 
-/// The budget after a failure while holding `held` bytes under
-/// `budget`: half of the less, and never under `FLOOR`. A device lost
-/// for something else than memory (an iPhone at its first frame,
-/// holding 34 MiB, 2026-12-05) was otherwise started again within 17,
-/// under what the least start the page makes holds, and then within
-/// 8 after a reload.
+/// For a retry, halve the smaller of the previous budget and accounted GPU memory. Keep at least `FLOOR` bytes.
 pub fn halved(budget: Option<u64>, held: u64) -> u64 {
     (budget.map_or(held, |b| b.min(held)) / 2).max(FLOOR)
 }
 
-/// The least a start again keeps to: about what the least start the page
-/// makes holds, its picture at the least size and one sample, shadow
-/// maps of 512 (59.5 MiB accounted on an iPhone, 2026-12-05).
+/// Minimum retry budget for the smallest frame, one sample, and 512-pixel shadow maps.
 pub const FLOOR: u64 = 64 << 20;
 
 #[cfg(test)]
