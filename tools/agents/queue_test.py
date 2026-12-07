@@ -5,10 +5,12 @@ Two checkouts and one place. The Bazel here is a script that works
 worker) by a plan, and notes when it began and ended.
 """
 
+import concurrent.futures
 import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -114,4 +116,9 @@ class Queue(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # The cases side by side: each has a queue of its own, and most of
+    # a case is waiting.
+    cases = list(unittest.defaultTestLoader.loadTestsFromTestCase(Queue))
+    with concurrent.futures.ThreadPoolExecutor(len(cases)) as pool:
+        results = list(pool.map(lambda case: unittest.TextTestRunner(verbosity=2).run(case), cases))
+    sys.exit(0 if all(result.wasSuccessful() for result in results) else 1)
