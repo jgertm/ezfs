@@ -187,7 +187,7 @@ impl Local {
 mod tests {
     use super::*;
 
-    // The original fixed six rounds, retained as an exact compatibility oracle.
+    // Use six iterations for the reference result.
     fn fixed_six(ellipsoid: &Ellipsoid, p: DVec3) -> Geodetic {
         let e2 = ellipsoid.e2();
         let r = p.x.hypot(p.y);

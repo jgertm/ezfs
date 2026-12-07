@@ -187,14 +187,9 @@ pub struct Exposure {
     pub steps: u32,
 }
 
-/// The most steps a still picture's exposure takes to settle. Every
-/// scene of the gallery settles in three or fewer, in the hybrid scene
-/// (2026-12-01: 104 in one, 9 in two, 1 in three); one whose
-/// meter reads what the exposure changes, more than the step it makes,
-/// goes round for good (`kpao-final-night`, `kpao-short-final-night` in
-/// the hybrid scene, the lights' veils cut by the ground and the glare's
-/// faint lights lost from its 16-bit floats with the exposure), and the
-/// page says so rather than waiting (app/src/lib.rs).
+/// Maximum exposure steps for a still image.
+/// A scene can oscillate when exposure changes the light that the meter measures.
+/// The page reports the failure if the exposure does not settle.
 pub const STILL_STEPS: u32 = 12;
 
 impl Default for Exposure {

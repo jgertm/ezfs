@@ -24,6 +24,8 @@ The test compares its image with the reference for the selected renderer. It als
    bazelisk run //gallery:compare -- --out /tmp/ezfs-images
    ```
 
+Use `bazelisk run //gallery:accept -- --scenes kpao-runway` to accept references for one scene. Separate multiple scene names with commas.
+
 ## Clips
 
 Use a clip to check for flicker or a sudden change in detail as the aircraft moves.

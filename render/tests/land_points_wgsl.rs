@@ -219,11 +219,8 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
             spreads[v].push(sd);
         }
     }
-    // As spread about it at every place as on average: within a fifth.
-    // The lattice is the noise's, earth-fixed, and the level plane
-    // crosses it differently as the vertical turns from along an axis to
-    // between three; on 2026-11-30 the spread went from place to place
-    // by at most 12% faced and 11% far off and low.
+    // Allow each site to differ from the mean spread by 20 percent.
+    // The local horizontal plane intersects the Earth-fixed noise lattice at different angles.
     for (v, sds) in spreads.iter().enumerate() {
         let m = sds.iter().sum::<f64>() / sds.len() as f64;
         let (low, high) = (sds.iter().cloned().fold(f64::MAX, f64::min), sds.iter().cloned().fold(0.0, f64::max));

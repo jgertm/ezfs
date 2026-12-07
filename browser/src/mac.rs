@@ -1,12 +1,8 @@
-//! The Mac worker's machine as an action runs on it (README, "The Mac
-//! worker"): the user's own MacBook, whose timings mean something only
-//! when it runs on mains power, out of Low Power Mode, with its display
-//! awake and nobody using it. `Conditions::read` says how it is; a test
-//! on the Mac reads them before it times anything and after, refuses to
-//! start when they spoil a timing unless told to go on anyway
-//! (`ANYWAY`), and says them with its result. `Awake` holds the machine
-//! awake while the action runs, with `caffeinate`; nothing here changes
-//! a setting of the Mac's.
+//! Measure performance on the Mac worker with the display awake, mains power connected, and Low Power Mode off.
+//! Keep the machine idle during the test.
+//! The test records `Conditions::read` before and after each measurement.
+//! Set `ANYWAY` to run despite unsuitable conditions.
+//! `Awake` uses `caffeinate` to keep the machine awake during the action.
 
 use std::io;
 use std::process::{Child, Command, Stdio};
@@ -246,14 +242,14 @@ mod tests {
     #[test]
     fn says_a_time_in_utc() {
         assert_eq!(utc(0), "1970-01-01T00:00:00Z");
-        // `date -u -d @1796040996` on 2026-11-30.
+        // Reference conversion: `date -u -d @1796040996`.
         assert_eq!(utc(1_796_040_996), "2026-11-30T12:16:36Z");
         assert_eq!(utc(951_782_400), "2000-02-29T00:00:00Z");
     }
 
     #[test]
     fn reads_what_the_mac_says() {
-        // As the Mac said them on 2026-11-30.
+        // Parse representative Mac power and display status values.
         assert_eq!(power_source("Now drawing from 'Battery Power'\n -InternalBattery-0 (id=1)\t53%; discharging"), "Battery Power");
         assert_eq!(power_source("Now drawing from 'AC Power'\n"), "AC Power");
         assert!(low_power_mode("System-wide power settings:\nCurrently in use:\n lowpowermode         1\n sleep 1\n"));

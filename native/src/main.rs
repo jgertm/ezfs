@@ -1,8 +1,5 @@
-//! ezfs as a native program: the page's simulator and renderer,
-//! on Vulkan, Metal or DirectX 12 through wgpu rather than a browser's
-//! WebGPU, in a window of its own or with none. For timing the same
-//! renderer outside the browser (`--bench`), and for flying it.
-//! README, "Native".
+//! The native simulator uses wgpu with Vulkan, Metal, or DirectX 12.
+//! Use `--bench` to measure the renderer. The program supports windowed and headless operation.
 //!
 //! The site's files are read from disk, as the server would serve them
 //! (`site`): the directory `site/_main` beside the program, as the

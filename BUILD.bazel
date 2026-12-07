@@ -1,2 +1,12 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
 # //credits:credits_test reads which modules come from third_party/.
 exports_files(["MODULE.bazel"])
+
+py_test(
+    name = "readme_length_test",
+    srcs = ["readme_length_test.py"],
+    args = ["$(rootpath README.md)"],
+    data = ["README.md"],
+    size = "small",
+)

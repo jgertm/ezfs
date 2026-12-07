@@ -1,16 +1,10 @@
-//! Where a value is: a place on a lattice fixed to the earth.
+//! The spatial lattice uses cubic cells in the WGS 84 Earth-centred, Earth-fixed frame.
+//! Divide the position in metres by the cell size to obtain lattice coordinates.
+//! The grid has no poles, face boundaries, or discontinuity at the antimeridian.
 //!
-//! The lattice is cubic cells in the earth-centred, earth-fixed axes of
-//! WGS 84 (`geodesy`): a position's lattice coordinates are its ECEF
-//! coordinates in metres divided by the cell's size. Nothing about it
-//! knows of latitude or longitude, so it has no pole, no antimeridian
-//! and no faces to join, and every cell is the same cube. The README's
-//! "Randomness" says why this and not a grid on the surface.
-//!
-//! A `Point` is a whole-numbered cell and a place within it. The cell's
-//! numbers are kept in 32 bits and wrap, so a field repeats every 2^32
-//! cells along each axis: across the earth and its atmosphere, never
-//! with cells of 4 mm or more.
+//! A `Point` contains the cell indices and the fractional position within the cell.
+//! The 32-bit indices wrap every 2^32 cells along each axis.
+//! For cells of 4 mm or more, this range covers Earth and its atmosphere.
 
 use geodesy::Geodetic;
 use glam::DVec3;
