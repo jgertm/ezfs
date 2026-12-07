@@ -53,7 +53,7 @@ fn with(sim: &mut headless::Sim, pad: &mut Pad, change: impl Fn(&mut Pad)) {
 /// rest at -1 and are buttons 8 and 9 too; the d-pad as a hat on axis 9,
 /// with the values Chrome gives one.
 fn odd() -> Pad {
-    Pad { index: 1, id: ODD.into(), mapping: String::new(), timestamp: 0.0, axes: vec![0.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 9.0 / 7.0], buttons: vec![0.0; 15] }
+    Pad { index: 1, id: ODD.into(), mapping: String::new(), timestamp: 0.0, axes: vec![0.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 9.0 / 7.0], buttons: vec![0.0; 15], ..Default::default() }
 }
 
 /// What the setup asks for, and how the odd pad answers: the axes and

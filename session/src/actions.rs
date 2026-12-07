@@ -74,7 +74,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 12] = [
+const ORDER: [Action; 11] = [
     Action::Gear,
     Action::Airbrake,
     Action::ExteriorLights,
