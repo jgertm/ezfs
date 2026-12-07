@@ -525,6 +525,32 @@ browser_test(
     ],
 )
 
+# Pictures of every menu screen and the Aircraft Actions list, at a
+# desktop's size, on two phones and a tablet with the touch controls, by
+# day and by night, for designing the menus: in its outputs, a directory
+# to each size. Nothing is built from them: manual.
+browser_test(
+    name = "menu_pictures_test",
+    srcs = [
+        "tests/menu_pictures.rs",
+        "tests/page.rs",
+    ],
+    # A case to each size, each in a Chrome of its own, side by side.
+    apart = 4,
+    crate_root = "tests/menu_pictures.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:base64",
+        "@crates//:serde_json",
+    ],
+)
+
 # The mouse as a yoke in the page: the pointer locked by a click, the
 # stick, look, the wheel, Escape and a menu letting go, and a take-off
 # and a turn flown with it.
