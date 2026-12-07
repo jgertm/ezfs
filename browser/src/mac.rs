@@ -1,12 +1,8 @@
-//! The Mac worker's machine as an action runs on it (README, "The Mac
-//! worker"): the user's own MacBook, whose timings mean something only
-//! when it runs on mains power, out of Low Power Mode, with its display
-//! awake and nobody using it. `Conditions::read` says how it is; a test
-//! on the Mac reads them before it times anything and after, refuses to
-//! start when they spoil a timing unless told to go on anyway
-//! (`ANYWAY`), and says them with its result. `Awake` holds the machine
-//! awake while the action runs, with `caffeinate`; nothing here changes
-//! a setting of the Mac's.
+//! Measure performance on the Mac worker with the display awake, mains power connected, and Low Power Mode off.
+//! Keep the machine idle during the test.
+//! The test records `Conditions::read` before and after each measurement.
+//! Set `ANYWAY` to run despite unsuitable conditions.
+//! `Awake` uses `caffeinate` to keep the machine awake during the action.
 
 use std::io;
 use std::process::{Child, Command, Stdio};
