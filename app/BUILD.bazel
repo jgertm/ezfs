@@ -224,6 +224,8 @@ rust_library(
     rust_test(
         name = "headless_%s_test" % name,
         size = "small",
+        # The tutorial's test flies two learners at once, one a thread.
+        tags = ["cpu:2"] if name == "tutorial" else [],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -237,10 +239,13 @@ rust_library(
         ],
         deps = [
             ":headless",
+            "//input",
+            "//session",
+            "//sim",
             "@crates//:serde_json",
         ],
     )
-    for name in ["start"]
+    for name in ["start", "tutorial"]
 ]
 
 rust_wasm_bindgen(

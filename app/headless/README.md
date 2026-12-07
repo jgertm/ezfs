@@ -17,6 +17,14 @@ Use a `browser_test` for a picture, for a browser interface, or for the page lif
 
 Run the test with `bazelisk test //app:headless_<name>_test`.
 
+## Fly a test at a fixed time step
+
+1. Add `stepped=<rate>` to the query. Each frame then moves the simulation by one step of `1/<rate>` seconds.
+2. Call `sim.steps(1)` before each frame.
+3. Add `landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off` if the test does not use that scenery. The terrain stays.
+
+The scenery switches make a frame approximately two times faster. `app/tests/headless_tutorial.rs` is an example.
+
 ## Limits
 
 - The no-op device returns zero for each value that the program reads from the GPU.

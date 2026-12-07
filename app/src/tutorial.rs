@@ -54,9 +54,11 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     app.tutorial_chosen = false;
     let before = app.tutorial.map(|r| r.progress.step);
     app.tutorial = run.filter(|r| !r.ended);
-    if run.is_some_and(|r| r.ended) {
-        // Ended: the flight goes on from where the tutorial left it.
+    if run.is_some_and(|r| r.ended) && before.is_some() {
+        // Ended: the flight goes on from where the tutorial left it, the
+        // autopilot flying it.
         app.tutorial_before = None;
+        app.tutorial_end = Some(crate::platform::utc_ms() / 1000.0 + END);
     }
     // The first visit's control: until the first flight input or its
     // time is up, and never with a tutorial.
@@ -182,7 +184,13 @@ fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>,
 pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     app.tutorial_hits.borrow_mut().clear();
     if app.pause.is_some() {
+        if app.tutorial.is_some_and(|r| STEPS[r.progress.step].done == tutorial::Done::PausedThenResumed) {
+            draw_resume(app, frame);
+        }
         return;
+    }
+    if app.tutorial_end.is_some_and(|until| crate::platform::utc_ms() / 1000.0 < until) {
+        draw_end(frame);
     }
     let Some(run) = app.tutorial.as_ref() else {
         if app.tutorial_offer.is_some() {
@@ -296,6 +304,59 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         frame.text(x + 10.0 * u, y + 4.0 * u, size, again, INK_ON_GOLD);
     }
 }
+
+/// Paused in the last step: a panel beside the menu that says RESUME
+/// ends the tutorial with the autopilot on, and brackets on the RESUME
+/// and TUTORIAL rows. With the touch controls it is at the foot of the
+/// column, under the menu's rows.
+fn draw_resume(app: &App, frame: &mut Frame) {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let ([left, _, width, bottom], touch) = crate::pause::menu_place(app);
+    let words = split(tutorial::text("12b", 0));
+    let (panel_w, x, y) = if touch {
+        (width - 24.0 * u, left + 12.0 * u, 0.0)
+    } else {
+        let w = (440.0 * u).min(frame.size.0 as f32 - left - width - 72.0 * u);
+        (w, left + width + 36.0 * u, 120.0 * u)
+    };
+    if panel_w < 120.0 * u {
+        return;
+    }
+    let inner = panel_w - 24.0 * u;
+    let (places, lines) = lay_out(&words, inner, size, u);
+    let line = 16.0 * u;
+    let height = 8.0 * u + line + 6.0 * u + lines as f32 * line + 10.0 * u;
+    let y = if touch { bottom - height - 8.0 * u } else { y };
+    for label in ["RESUME", tutorial::text("pause menu rows", 0)] {
+        if let Some(r) = crate::pause::row_place(app, label) {
+            bracket(frame, r, u);
+        }
+    }
+    frame.rect(x, y, panel_w, height, PANEL);
+    frame.rect(x, y, u, height, GOLD);
+    let x0 = x + 12.0 * u;
+    frame.text(x0, y + 12.0 * u, size, tutorial::text("panel", 0), GOLD);
+    let y = y + 8.0 * u + line + 6.0 * u;
+    for (word, &(wx, l)) in words.iter().zip(&places) {
+        frame.text(x0 + wx, y + l as f32 * line + 4.0 * u, size, word.text, WHITE);
+    }
+}
+
+/// The two seconds after the end: the line that says how the autopilot
+/// lets go, over the picture.
+fn draw_end(frame: &mut Frame) {
+    let size = frame.text_size;
+    let u = size / 8.0;
+    let text = tutorial::text("end", 0);
+    let w = render::ui::Font::DepartureMono.width(text, size);
+    let (x, y) = ((frame.size.0 as f32 - w) / 2.0, frame.size.1 as f32 * 0.3);
+    frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u, SHADE);
+    frame.text(x, y, size, text, GOLD);
+}
+
+/// How long the end's line shows, s.
+const END: f64 = 2.0;
 
 /// The first visit's control: one quiet TUTORIAL chip where the panel
 /// goes.

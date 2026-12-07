@@ -151,6 +151,8 @@ struct App {
     tutorial_before: Option<tutorial::Before>,
     /// Until when, UTC seconds, the first visit's TUTORIAL control shows.
     tutorial_offer: Option<f64>,
+    /// Until when, UTC seconds, the end's line shows.
+    tutorial_end: Option<f64>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -1252,6 +1254,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         "lon": (telemetry.lon.to_degrees() * 1e7).round() / 1e7,
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
+        "pitch": (telemetry.pitch.to_degrees() * 100.0).round() / 100.0,
+        // The strip's airspeed, kt, altitude, ft, and vertical speed,
+        // ft/min, and the height over the ground, ft.
+        "ias": (telemetry.ias / 0.514_444 * 100.0).round() / 100.0,
+        "alt": (telemetry.altitude / 0.3048 * 10.0).round() / 10.0,
+        "vs": (telemetry.vertical_speed / 0.3048 * 60.0).round(),
+        "height": (telemetry.height / 0.3048 * 10.0).round() / 10.0,
+        "on_ground": telemetry.on_ground,
         "parking_brake": flight.parking_brake,
         "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
@@ -2686,6 +2696,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_hits: Default::default(),
         tutorial_before: None,
         tutorial_offer: tutorial::offer(&start),
+        tutorial_end: None,
         flight_shown: String::new(),
         placing: None,
         visual,
