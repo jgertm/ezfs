@@ -149,11 +149,40 @@ enum Action {
 struct Row {
     label: String,
     action: Action,
+    /// What the row holds, drawn at its right, and its unit after it,
+    /// dim; empty for a row that only does something.
+    value: String,
+    unit: String,
+    /// Changed and not yet applied: an amber mark and an amber value.
+    staged: bool,
 }
 fn row(label: impl Into<String>, action: Action) -> Row {
     Row {
         label: label.into(),
         action,
+        value: String::new(),
+        unit: String::new(),
+        staged: false,
+    }
+}
+impl Row {
+    fn with(mut self, value: impl Into<String>, unit: impl Into<String>) -> Row {
+        self.value = value.into();
+        self.unit = unit.into();
+        self
+    }
+    fn staged(mut self, staged: bool) -> Row {
+        self.staged = staged;
+        self
+    }
+    /// The row as the page tells tests: its label, and its value and
+    /// unit after three spaces where it has one.
+    fn text(&self) -> String {
+        match (self.value.is_empty(), self.unit.is_empty()) {
+            (true, _) => self.label.clone(),
+            (false, true) => format!("{}   {}", self.label, self.value),
+            (false, false) => format!("{}   {} {}", self.label, self.value, self.unit),
+        }
     }
 }
 /// The menu's fields as the session's settings are (`settings`): each
@@ -481,13 +510,16 @@ fn rows(app: &App) -> Vec<Row> {
         return rows;
     }
     let d = &p.draft;
-    let fields = |list: &[(&str, &str)]| {
+    let (now, _) = fields_now(app);
+    let changed = |id: &str| field(d, id) != now.get(id).cloned().unwrap_or_default();
+    // A field: its label, its value (NONE where it is empty) and unit,
+    // marked when it is not what the flight has.
+    let fields = |list: &[(&str, &str, &str)]| {
         list.iter()
-            .map(|(id, label)| {
-                row(
-                    format!("{label}   {}", field(d, id)),
-                    Action::Field((*id).into()),
-                )
+            .map(|(id, label, unit)| {
+                let value = field(d, id);
+                let value = if value.is_empty() { "none".to_string() } else { value };
+                row(*label, Action::Field((*id).into())).with(value, *unit).staged(changed(id))
             })
             .collect::<Vec<_>>()
     };
@@ -500,12 +532,22 @@ fn rows(app: &App) -> Vec<Row> {
             let gap = |rows: &mut Vec<Row>| if apart { rows.push(row("", Action::None)) };
             let mut rows = vec![row(if staged == 0 { "Resume".to_string() } else { format!("Apply {staged} and resume") }, Action::Resume)];
             gap(&mut rows);
+            // Each with what it holds, marked where it is staged.
+            let screens = staged_screens(app, d);
+            let marked = |s: Screen| screens.contains(&s);
+            let (code, runway) = d.airport.as_ref().map_or((app.code.as_str(), app.runway.as_str()), |(c, _, r)| (c.as_str(), r.as_str()));
+            let mass = d.base.description.loading.as_ref().map(|l| {
+                let b = sim::loading::balance(l, d.base.description.datum, &loads(d));
+                format!("{:.0} {}", b.mass / l.units.mass_kg, l.units.mass)
+            });
             rows.extend([
-                row("Aircraft", Action::Screen(Screen::Aircraft)),
-                row("Airport / runway", Action::Screen(Screen::Airport)),
-                row("Weather", Action::Screen(Screen::Weather)),
-                row("Time of day", Action::Screen(Screen::Time)),
-                row("Weight & balance", Action::Screen(Screen::Loading)),
+                row("Aircraft", Action::Screen(Screen::Aircraft)).with(app.entries[d.entry].icao_type.clone(), "").staged(marked(Screen::Aircraft)),
+                row("Airport / runway", Action::Screen(Screen::Airport)).with(format!("{code} {runway}"), "").staged(marked(Screen::Airport)),
+                row("Weather", Action::Screen(Screen::Weather))
+                    .with(format!("{}° {}", field(d, "wind-from"), field(d, "wind-speed")), "KT")
+                    .staged(marked(Screen::Weather)),
+                row("Time of day", Action::Screen(Screen::Time)).with(format!("{}Z", field(d, "time")), "").staged(marked(Screen::Time)),
+                row("Weight & balance", Action::Screen(Screen::Loading)).with(mass.unwrap_or_default(), "").staged(marked(Screen::Loading)),
             ]);
             gap(&mut rows);
             // Actions, not settings: each starts the flight again at once,
@@ -534,58 +576,50 @@ fn rows(app: &App) -> Vec<Row> {
             .iter()
             .enumerate()
             .flat_map(|(i, e)| {
-                let mut r = vec![row(
-                    format!(
-                        "{}{}  {}",
-                        if i == d.entry { "> " } else { "" },
-                        e.name,
-                        e.icao_type
-                    ),
-                    Action::Aircraft(i),
-                )];
+                // The one flying says so; the one chosen is marked.
+                let value = if i == app.entry { format!("{} · FLYING", e.icao_type) } else { e.icao_type.clone() };
+                let mut r = vec![row(e.name.clone(), Action::Aircraft(i)).with(value, "").staged(i == d.entry && i != app.entry)];
                 r.extend(e.speeds.iter().map(|speed| {
                     let range = if speed.low == speed.high {
                         format!("{:.0}", speed.high)
                     } else {
                         format!("{:.0}-{:.0}", speed.low, speed.high)
                     };
-                    let mach = speed.mach.map_or(String::new(), |m| format!(" / M {m:.2}"));
+                    let mach = speed.mach.map_or(String::new(), |m| format!(" M {m:.2}"));
                     let altitude = speed
                         .altitude_ft
-                        .map_or(String::new(), |ft| format!(" at {ft:.0} ft"));
-                    row(
-                        format!(
-                            "  {} {}: {range} {}{mach}{altitude}",
-                            speed.symbol.as_deref().unwrap_or(""),
-                            speed.kind.replace('_', " "),
-                            speed.unit
-                        ),
-                        Action::None,
-                    )
+                        .map_or(String::new(), |ft| format!(" {ft:.0} FT"));
+                    let label = match speed.symbol.as_deref() {
+                        Some(symbol) => format!("  {symbol} {}", speed.kind.replace('_', " ")),
+                        None => format!("  {}", speed.kind.replace('_', " ")),
+                    };
+                    row(label, Action::None).with(range, format!("{}{mach}{altitude}", speed.unit))
                 }));
                 r
             })
             .collect(),
         Screen::Airport => {
-            let mut r = fields(&[("airport-code", "Airport code")]);
-            r.push(row("Find airport", Action::Lookup));
-            r.push(row("Nearby Airports", Action::Screen(Screen::NearbyAirports)));
             let (airport, chosen) = d
                 .airport
                 .as_ref()
                 .map(|(_, a, r)| (a, r))
                 .unwrap_or((&app.airport, &app.runway));
-            r.push(row(airport.name.clone(), Action::None));
+            // The code, with the name it finds.
+            let mut r = vec![row("Airport code", Action::Field("airport-code".into()))
+                .with(field(d, "airport-code"), airport.name.clone())
+                .staged(changed("airport-code") || d.airport.is_some())];
+            r.push(row("Find airport", Action::Lookup));
+            r.push(row("Nearby Airports", Action::Screen(Screen::NearbyAirports)));
+            // Each end with the head- and crosswind of the wind staged;
+            // the end chosen marked.
+            let wind = (field(d, "wind-from").parse::<f64>().unwrap_or(0.0), field(d, "wind-speed").parse::<f64>().unwrap_or(0.0));
             for runway in &airport.runways {
-                for end in &runway.ends {
-                    r.push(row(
-                        format!(
-                            "{}Runway {}",
-                            if &end.id == chosen { "> " } else { "" },
-                            end.id
-                        ),
-                        Action::Runway(end.id.clone()),
-                    ));
+                for (i, end) in runway.ends.iter().enumerate() {
+                    let other = &runway.ends[1 - i];
+                    let heading = bearing((end.lat, end.lon), (other.lat, other.lon));
+                    r.push(row(format!("Runway {}", end.id), Action::Runway(end.id.clone()))
+                        .with(components(wind, heading), "KT")
+                        .staged(&end.id == chosen));
                 }
             }
             r
@@ -599,46 +633,37 @@ fn rows(app: &App) -> Vec<Row> {
             vec![row(status, Action::None)]
         }),
         Screen::Weather => {
+            // The readouts that were rows of their own are units: the
+            // temperature's difference from ISA, the haze's optical depth.
+            let w = weather(app, d);
+            let isa = format!("°C ISA{:+.0}", w.temperature_offset);
+            let depth = format!("M OD {:.2}", sky::atmosphere::aerosol_optical_depth(&w));
             let mut r = fields(&[
-                ("wind-from", "Wind from / deg true"),
-                ("wind-speed", "Wind speed / kt"),
-                ("temperature", "Sea level temperature / C"),
-                ("pressure", "Sea level pressure / hPa"),
-                ("visibility", "Visibility / km"),
-                ("aerosol", "Haze type"),
-                ("haze-height", "Haze scale height / m"),
-                ("clouds", "Cloud groups / hundreds ft MSL"),
-                ("marine", "Marine inversion,thickness / m"),
+                ("wind-from", "Wind from", "°T"),
+                ("wind-speed", "Wind speed", "KT"),
+                ("temperature", "Temperature", isa.as_str()),
+                ("pressure", "Pressure", "HPA"),
+                ("visibility", "Visibility", "KM"),
+                ("aerosol", "Haze type", ""),
+                ("haze-height", "Haze height", depth.as_str()),
+                ("clouds", "Clouds", ""),
+                ("marine", "Marine layer", ""),
             ]);
             for preset in WEATHER_PRESETS {
                 r.push(row(format!("Preset / {}", preset.name), Action::WeatherPreset(preset)));
             }
-            let w = weather(app, d);
-            r.push(row(
-                format!(
-                    "ISA {:+.0} C / QNH {:.0} hPa / haze optical depth {:.2} at 550 nm",
-                    w.temperature_offset,
-                    w.sea_level_pressure / 100.0,
-                    sky::atmosphere::aerosol_optical_depth(&w)
-                ),
-                Action::None,
-            ));
-            r.push(row(
-                "Clouds: SCT035CU BKN080SC/095; marine: none or 427,300",
-                Action::None,
-            ));
             r
         }
         Screen::Time => {
-            let mut r = fields(&[("date", "Date / UTC"), ("time", "Time / UTC")]);
-            let elevation = sky::day::sun_elevation(time(d).unwrap_or(d.utc), app.flight.state.pos)
-                .to_degrees();
-            r.push(row(
-                format!("Sun {elevation:+.0} deg above horizon at aircraft"),
-                Action::None,
-            ));
-            for name in ["dawn", "noon", "dusk", "night"] {
-                r.push(row(name, Action::Preset(name)));
+            // The sun's height a unit of the time's row; each preset with
+            // the time it gives today at the aircraft.
+            let utc = time(d).unwrap_or(d.utc);
+            let elevation = sky::day::sun_elevation(utc, app.flight.state.pos).to_degrees();
+            let sun = format!("Z SUN {elevation:+.0}°");
+            let mut r = fields(&[("date", "Date", ""), ("time", "Time", sun.as_str())]);
+            for (name, label) in [("dawn", "Dawn"), ("noon", "Noon"), ("dusk", "Dusk"), ("night", "Night")] {
+                let at = menus::preset(name, utc, app.flight.state.pos).map_or("none".to_string(), |t| format!("{}Z", menus::fields_for(t).1));
+                r.push(row(label, Action::Preset(name)).with(at, ""));
             }
             r
         }
@@ -649,41 +674,26 @@ fn rows(app: &App) -> Vec<Row> {
                     .iter()
                     .enumerate()
                     .map(|(i, s)| {
-                        row(
-                            format!(
-                                "{}   {} {}{}",
-                                s.name,
-                                field(d, &format!("load-{i}")),
-                                s.unit
-                                    .as_ref()
-                                    .map_or(l.units.mass.as_str(), |(name, _)| name.as_str()),
-                                s.max.map_or(String::new(), |m| format!(
-                                    " (max {:.0})",
-                                    m / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)
-                                ))
-                            ),
-                            Action::Field(format!("load-{i}")),
-                        )
+                        let id = format!("load-{i}");
+                        let unit = s.unit.as_ref().map_or(l.units.mass.as_str(), |(name, _)| name.as_str());
+                        // Its limit beside it, where it has one.
+                        let unit = match s.max {
+                            Some(m) => format!("/ {:.0} {unit}", m / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)),
+                            None => unit.to_string(),
+                        };
+                        row(s.name.clone(), Action::Field(id.clone())).with(field(d, &id), unit).staged(d.entry == app.entry && changed(&id))
                     })
                     .collect::<Vec<_>>();
                 let loads = loads(d);
                 let b = sim::loading::balance(l, d.base.description.datum, &loads);
-                r.push(row(
-                    format!(
-                        "Total {:.0} {} / CG {:.1} {} aft of datum",
-                        b.mass / l.units.mass_kg,
-                        l.units.mass,
-                        b.arm / l.units.arm_m,
-                        l.units.arm
-                    ),
-                    Action::None,
-                ));
+                r.push(row("Weight", Action::None).with(format!("{:.0}", b.mass / l.units.mass_kg), l.units.mass.clone()));
+                r.push(row("CG", Action::None).with(format!("{:.1}", b.arm / l.units.arm_m), format!("{} AFT OF DATUM", l.units.arm)));
                 for e in &l.envelopes {
                     let why = if e.holds(&b) {
                         "within limits".to_string()
                     } else if b.mass > e.max_mass() {
                         format!(
-                            "{:.0} {} over its maximum weight",
+                            "{:.0} {} over",
                             (b.mass - e.max_mass()) / l.units.mass_kg,
                             l.units.mass
                         )
@@ -695,15 +705,15 @@ fn rows(app: &App) -> Vec<Row> {
                             (b.arm - aft, "aft of")
                         };
                         format!(
-                            "{:.1} {} {side} its limit",
+                            "{:.1} {} {side} limit",
                             off / l.units.arm_m,
                             l.units.arm
                         )
                     };
-                    r.push(row(format!("{} category: {why}", e.name), Action::None));
+                    r.push(row(format!("{} category", e.name), Action::None).with(why, ""));
                 }
                 for name in sim::loading::overloads(l, &loads) {
-                    r.push(row(format!("{name}: over its limit"), Action::None));
+                    r.push(row(name, Action::None).with("over its limit", ""));
                 }
                 r
             } else {
@@ -1616,6 +1626,9 @@ struct RowText {
     size: f32,
     pitch: f32,
     lines: Vec<String>,
+    /// The line the value is drawn on, at the row's right: the label's
+    /// first, or under the label where both do not fit on one line.
+    value_line: usize,
 }
 
 /// The most lines a row holds: three of the label's size, 12 apart, in
@@ -1627,7 +1640,11 @@ const ROW_LINES: usize = 3;
 /// row's margins, never cut off: on a phone held upright a binding's
 /// row ("R F   R1 L1 (tap/hold; …)   throttle up, down") is longer than
 /// the screen is wide. A key of the edit grid is its one character.
-fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_width: f32) -> RowText {
+fn row_text(app: &App, p: &State, row: &Row, left: f32, row_top: f32, cell_width: f32) -> RowText {
+    let label = row.label.as_str();
+    // The value on the label's line where both fit; where not (a phone
+    // held upright), on a line of its own under the label.
+    let inline = drawn_len(label) + value_chars(row) <= line_chars(app, cell_width);
     let s = panel(app).s;
     let size = text_size(app);
     let row_height = 36.0 * s - 2.0 * s;
@@ -1641,11 +1658,12 @@ fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_wid
         let chars = ((cell_width - 16.0 * s) / advance).floor() as usize;
         vec![label.chars().take(chars).collect()]
     } else {
-        wrap(&label, line_chars(app, cell_width), ROW_LINES)
+        wrap(&label, line_chars(app, cell_width), if inline || row.value.is_empty() { ROW_LINES } else { ROW_LINES - 1 })
     };
+    let value_line = if inline || row.value.is_empty() { 0 } else { lines.len() };
     let pitch = 1.5 * size;
-    let block = size + (lines.len() - 1) as f32 * pitch;
-    RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines }
+    let block = size + (lines.len().max(value_line + 1) - 1) as f32 * pitch;
+    RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines, value_line }
 }
 
 /// How many characters a line of a row `cell_width` wide holds, with a
@@ -1700,19 +1718,53 @@ fn offset(text: &str, part: &str) -> usize {
     part.as_ptr() as usize - text.as_ptr() as usize
 }
 
+/// The characters a row's value and unit take at its right, with the
+/// gap before them; none for a row without one.
+fn value_chars(row: &Row) -> usize {
+    if row.value.is_empty() {
+        0
+    } else {
+        3 + drawn_len(&row.value) + if row.unit.is_empty() { 0 } else { 1 + drawn_len(&row.unit) }
+    }
+}
+
+/// The bearing from one place to another, degrees true, on the sphere:
+/// a runway's, from its end to the other, a kilometre or two away.
+fn bearing(from: (f64, f64), to: (f64, f64)) -> f64 {
+    let (la1, lo1, la2, lo2) = (from.0.to_radians(), from.1.to_radians(), to.0.to_radians(), to.1.to_radians());
+    let y = (lo2 - lo1).sin() * la2.cos();
+    let x = la1.cos() * la2.sin() - la1.sin() * la2.cos() * (lo2 - lo1).cos();
+    y.atan2(x).to_degrees().rem_euclid(360.0)
+}
+
+/// A wind (from, true, and its speed) along and across a runway that
+/// points `heading`: HEAD 9 · CROSS 7 L, knots.
+fn components((from, speed): (f64, f64), heading: f64) -> String {
+    let off = (from - heading).to_radians();
+    let (along, across) = (speed * off.cos(), speed * off.sin());
+    let along = if along >= 0.0 { format!("HEAD {:.0}", along) } else { format!("TAIL {:.0}", -along) };
+    let side = if across.round() == 0.0 { String::new() } else if across > 0.0 { " R".into() } else { " L".into() };
+    format!("{along} · CROSS {:.0}{side}", across.abs())
+}
+
 /// A row too long for its lines (`ROW_LINES`) at the menu's width, as
 /// rows of as many lines each, which do what it does: a credit's long
 /// citation on a phone.
 fn split(row: Row, width: usize) -> Vec<Row> {
     let all = lines(&row.label, width);
-    if all.len() <= ROW_LINES {
+    // A value takes a line of its own under a label too long for both.
+    let most = if row.value.is_empty() || drawn_len(&row.label) + value_chars(&row) <= width { ROW_LINES } else { ROW_LINES - 1 };
+    if all.len() <= most {
         return vec![row];
     }
-    all.chunks(ROW_LINES)
-        .map(|chunk| {
+    // The value, on the first of them.
+    all.chunks(most)
+        .enumerate()
+        .map(|(i, chunk)| {
             let (start, last) = (offset(&row.label, chunk[0]), chunk[chunk.len() - 1]);
             let end = offset(&row.label, last) + last.len();
-            Row { label: row.label[start..end].to_string(), action: row.action.clone() }
+            let (value, unit) = if i == 0 { (row.value.clone(), row.unit.clone()) } else { Default::default() };
+            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged }
         })
         .collect()
 }
@@ -1927,11 +1979,28 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left, row_top, cell_width, row_height, FOCUS);
                 frame.rect(left, row_top, 3.0 * u, row_height, GOLD);
             }
-            let t = row_text(app, p, &row.label, left, row_top, cell_width);
+            let t = row_text(app, p, row, left, row_top, cell_width);
             // Resume, the row most chosen, in amber.
             let ink = if matches!(row.action, Action::Resume) { GOLD } else { INK };
             for (i, line) in t.lines.iter().enumerate() {
                 frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
+            }
+            // The value at the right, the unit after it dim; amber, and a
+            // mark in the margin, where it is staged. What a screen holds
+            // is dim on the row that opens it.
+            if !row.value.is_empty() {
+                let right = left + cell_width - 16.0 * s;
+                let unit = if row.unit.is_empty() { 0.0 } else { font.width(&row.unit, ts) + 7.0 * ts / 8.0 };
+                let x = right - unit - font.width(&row.value, ts);
+                let color = if row.staged { GOLD } else if matches!(row.action, Action::Screen(_) | Action::None) { DIM } else { INK };
+                let y = t.y + t.value_line as f32 * t.pitch;
+                frame.text(x, y, ts, &row.value, color);
+                if !row.unit.is_empty() {
+                    frame.text(right - font.width(&row.unit, ts), y, ts, &row.unit, DIM);
+                }
+            }
+            if row.staged {
+                frame.rect(left + 6.0 * u, row_top + (row_height - 4.0 * u) / 2.0, 4.0 * u, 4.0 * u, GOLD);
             }
         }
         // Beside the panel on a desktop, a panel of its own.
@@ -2176,13 +2245,16 @@ fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
     let width = row_width(app, p);
     let text = (start..r.len().min(start + capacity)).map(|j| {
         let (left, y, cell) = row_bounds(app, j, start, top, height);
-        let t = row_text(app, p, &r[j].label, left, y - 9.0 * s, if p.edit.is_some() { cell } else { width });
+        let cell = if p.edit.is_some() { cell } else { width };
+        let t = row_text(app, p, &r[j], left, y - 9.0 * s, cell);
         let longest = t.lines.iter().map(|l| drawn_len(l)).max().unwrap_or(0);
-        serde_json::json!({"row": j, "lines": t.lines, "right": t.x + longest as f32 * 7.0 * t.size / 8.0})
+        // A value ends at the row's right margin.
+        let right = if r[j].value.is_empty() { t.x + longest as f32 * 7.0 * t.size / 8.0 } else { left + cell - 16.0 * s };
+        serde_json::json!({"row": j, "lines": t.lines, "value": r[j].value, "unit": r[j].unit, "right": right})
     }).collect::<Vec<_>>();
     let missing = r.iter().filter_map(|row| {
-        let m = render::ui::missing_glyphs(&row.label);
-        (!m.is_empty()).then(|| serde_json::json!({"label": row.label, "missing": m.iter().collect::<String>()}))
+        let m = render::ui::missing_glyphs(&row.text());
+        (!m.is_empty()).then(|| serde_json::json!({"label": row.text(), "missing": m.iter().collect::<String>()}))
     }).collect::<Vec<_>>();
     let pn = panel(app);
     serde_json::json!({"text": text, "missing": missing, "width": app.renderer.size().0, "panel": [pn.left, pn.left + pn.width]})
@@ -2197,14 +2269,14 @@ pub(crate) fn publish(app: &App) {
                 Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
                 _ => ("row", r.label.clone()),
-            };serde_json::json!({"kind":kind,"value":value,"label":r.label})
+            };serde_json::json!({"kind":kind,"value":value,"label":r.text(),"staged":r.staged})
         }).collect::<Vec<_>>();
         let loading=p.draft.base.description.loading.as_ref().map(|l| {
             let b=sim::loading::balance(l,p.draft.base.description.datum,&loads(&p.draft));
             serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
         });
         let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
-        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
     });
     platform::set_body(
         &app.window,

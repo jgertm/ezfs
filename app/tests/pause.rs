@@ -69,7 +69,7 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     )?;
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Time of day")?;
-    choose(&mut c, "noon")?;
+    choose(&mut c, "Noon")?;
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Weight & balance")?;
     page::press(&mut c, "ArrowRight")?;
@@ -150,7 +150,7 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     assert_eq!(page::menu(&mut c)?, "Paused");
     button(&mut c, 9, false)?;
     // The d-pad steps over the empty rows that part the groups.
-    let aircraft_row = state(&mut c)?["rows"].as_array().unwrap().iter().position(|r| r == "Aircraft").unwrap();
+    let aircraft_row = state(&mut c)?["rows"].as_array().unwrap().iter().position(|r| r.as_str().unwrap().starts_with("Aircraft")).unwrap();
     button(&mut c, 13, true)?;
     button(&mut c, 13, false)?;
     assert_eq!(state(&mut c)?["focus"], aircraft_row);

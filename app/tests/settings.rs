@@ -51,7 +51,10 @@ fn session(c: &mut Chrome) -> io::Result<Value> {
     let flight = page::flight(c)?;
     screen(c, "Airport / runway")?;
     let p = page::pause(c)?;
-    let runway: Vec<String> = rows(c)?.into_iter().filter(|r| r.starts_with("> Runway")).collect();
+    // The end chosen is the one marked.
+    let runway: Vec<String> = p["actions"].as_array().into_iter().flatten()
+        .filter(|a| a["kind"] == "runway" && a["staged"] == true)
+        .map(|a| a["value"].as_str().unwrap().to_string()).collect();
     let mut fields = p["fields"].clone();
     for key in ["time", "start-air"] {
         fields.as_object_mut().unwrap().remove(key);
@@ -103,7 +106,7 @@ fn the_address_is_the_session() -> io::Result<()> {
         assert_eq!(f[key], value, "{key}: {before}");
     }
     assert_eq!(before["entry"], "c172sp");
-    assert_eq!(before["runway"], serde_json::json!(["> Runway 12"]));
+    assert_eq!(before["runway"], serde_json::json!(["12"]));
     assert_eq!(before["sound"], serde_json::json!(["Sound: off"]));
     // And the flight is in it: 22.5 °C is ISA + 7.5, 1002 hPa.
     let w = &before["weather"];
@@ -170,7 +173,7 @@ fn the_address_is_the_session() -> io::Result<()> {
     // A visit to the menu that changes nothing writes nothing.
     assert_eq!(search(&mut c)?, expected);
     assert_eq!(changed["sound"], serde_json::json!(["Sound: on"]));
-    assert_eq!(changed["runway"], serde_json::json!(["> Runway 30"]));
+    assert_eq!(changed["runway"], serde_json::json!(["30"]));
 
     // Opened again, the address is the same session.
     c.open(&format!("http://localhost:{}/{expected}", server.port))?;

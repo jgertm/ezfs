@@ -481,6 +481,22 @@ desktop an empty row parts the groups; with the touch controls the
 rows are spacing enough. Controls holds the gamepad's setup and the
 bindings, and is where the controls and mapping page will go.
 
+**Rows with values.** A row says what it holds at its right, its unit
+after it, dim: the weather's fields (the temperature with its
+difference from ISA, the haze's height with its optical depth), the
+time (with the sun's height, and each preset with the time it gives
+today at the aircraft), each loading station (with its limit), the
+weight, the CG and each category's verdict, each aircraft's type and
+speeds, the airport's code with the name it finds, and each runway end
+with the head- and crosswind of the wind staged. On Paused the row of
+each screen says what it holds (C172, KPAO 31, 300° 5 KT, 17:30Z,
+2550 LB). What is staged, not yet applied, is amber with an amber mark
+in the margin; the runway end chosen is marked so. Where a label and
+its value do not fit on one line (a phone held upright), the value
+goes on its own line under the label. The page tells tests each row as
+its label, three spaces and its value and unit (`data-pause`'s
+`rows`), and each action whether it is staged.
+
 **The paused screen.** Over the frozen, blurred scene a light scrim
 (#05090E at 58%), and the text only on panels (#090E14 at 92%): never
 on the scrim, so that it reads over a white sky as at night. On a

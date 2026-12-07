@@ -75,15 +75,16 @@ fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
     // type certificate gives them (its airframe file's [speeds]).
     let rows = page::pause(chrome)?["rows"].to_string();
     for text in [
-        "Vr rotation: 55 KIAS",
-        "Vy best climb: 74 KIAS",
+        // Each a row, its value at the right and the unit after it.
+        "Vr rotation   55 KIAS",
+        "Vy best climb   74 KIAS",
         "60-70 KIAS",
-        "124 KTAS at 8500 ft",
+        "124 KTAS 8500 FT",
         "163 KIAS",
         "92 KIAS",
         "187 KEAS",
-        "335 KTAS at 10000 ft",
-        "370 KEAS / M 0.72",
+        "335 KTAS 10000 FT",
+        "370 KEAS M 0.72",
     ] {
         assert!(rows.contains(text), "missing {text}: {rows}");
     }

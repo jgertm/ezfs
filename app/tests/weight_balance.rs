@@ -133,8 +133,8 @@ fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
     );
     let verdict = page::pause(chrome)?["rows"].to_string();
     assert!(
-        verdict.contains("190 lb over its maximum weight")
-            && verdict.contains("540 lb over its maximum weight"),
+        verdict.contains("category   190 lb over")
+            && verdict.contains("category   540 lb over"),
         "{verdict}"
     );
 

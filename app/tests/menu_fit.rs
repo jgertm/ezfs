@@ -142,7 +142,9 @@ fn faults(chrome: &mut Chrome, size: &Size) -> io::Result<Vec<String>> {
         let label = labels[t["row"].as_u64().unwrap() as usize].as_str().unwrap();
         // A line may break within a word, an address's.
         let letters = |s: &str| s.chars().filter(|c| !c.is_whitespace()).flat_map(char::to_uppercase).collect::<String>();
-        if letters(&lines.concat()) != letters(label) || lines.iter().any(|l| l.ends_with('…')) {
+        // The value and its unit are drawn at the row's right.
+        let shown = format!("{}{}{}", lines.concat(), t["value"].as_str().unwrap_or(""), t["unit"].as_str().unwrap_or(""));
+        if letters(&shown) != letters(label) || lines.iter().any(|l| l.ends_with('…')) {
             out.push(format!("{}, {screen}: {label:?} drawn as {lines:?}", size.name));
         }
         let end = t["right"].as_f64().unwrap();
