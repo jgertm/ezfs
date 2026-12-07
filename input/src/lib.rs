@@ -13,6 +13,7 @@ pub mod setup;
 pub mod steps;
 pub mod throttle;
 pub mod touch;
+pub mod tuning;
 pub mod trim;
 
 use std::collections::HashSet;

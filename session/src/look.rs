@@ -56,7 +56,9 @@ impl Look {
         } else {
             0.0
         };
-        self.turn(camera, x * 1.8 * dt, y * 1.4 * dt);
+        // The pad's look speed (`input::tuning`), 1 unless set.
+        let speed = pad.tuning.look;
+        self.turn(camera, x * 1.8 * speed * dt, y * 1.4 * speed * dt);
     }
 
     /// Turns the view by an angle, radians: yaw to the right and pitch

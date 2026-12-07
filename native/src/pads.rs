@@ -46,6 +46,7 @@ pub fn pad(index: u32, name: &str, ids: Option<(u16, u16)>, standard: bool, time
         timestamp,
         axes: AXES.iter().zip(axes).map(|(&(_, flip), &v)| if flip { -f64::from(v) } else { f64::from(v) }).collect(),
         buttons: buttons.iter().map(|&v| f64::from(v).clamp(0.0, 1.0)).collect(),
+        tuning: Default::default(),
     }
 }
 

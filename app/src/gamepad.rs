@@ -74,6 +74,7 @@ pub fn read(window: &Window) -> Vec<Pad> {
                     button.value().max(button.pressed() as u8 as f64)
                 })
                 .collect(),
+            tuning: Default::default(),
         })
         .collect()
 }
