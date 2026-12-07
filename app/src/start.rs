@@ -22,6 +22,7 @@
 //! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page. As `stepped=60`, a step is that fraction of a second, a sixtieth | absent |
 //! | `carried` | present: the aircraft is not flown but carried straight on at `speed`, at its height and in its attitude (`session::flight::carry`); on the ground it rolls at `speed`. For the gallery's clips | absent |
 //! | `turn` | carried, it turns at this many degrees a second to the right, about the vertical, its view with it: for a clip of the camera turning | 0 |
+//! | `sway` | carried, it pitches up and banks right at these rates, degrees a second, as `6.7,20`, about its own axes: for a clip of the view pitched and rolled | 0,0 |
 //! | `hold-exposure` | present: the exposure stays where it first settles, however the picture changes after: frames of a clip are then each a matter of where the aircraft is and nothing before | absent |
 //! | `driven` | present: the page draws no frame of its own accord. Each call of `window.ezfsFrame()` is one frame, drawn before the call returns and on the canvas for the caller to take (`animate` in lib.rs); the page fires `ezfs-driven` on the document once they are there. For tools that film the page as fast as it draws, at no pace of the browser's (the gallery's clips) | absent |
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
@@ -37,6 +38,7 @@
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `clouds-steps`, `cloud-resolve`, `cloud-weather` | `half`; `off`; `off`: the clouds' march with half its samples a ray, without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
+//! | `haze-truth` | `on`: the haze in front of the land marched at each pixel in 32 steps, not read from the table: the reference the table is held to (slow) | as drawn |
 //! | `cloud-history` | `off`: the clouds' resolve without what it kept from the frames before, one turn's rays alone (each a block apart, spread): with `cloud-truth`, the truth in motion | on |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
 //! | `budget` | MiB, as `256`: the memory the renderer keeps to at the start whatever the device, its picture's size and samples chosen to fit (`render::memory`; README, "Memory"); a recovery from a lost device halves it | the device's class's: none on a computer |
@@ -125,6 +127,8 @@ pub struct Start {
     pub carried: bool,
     /// How fast it turns, carried, degrees a second to the right.
     pub turn: f64,
+    /// How fast it pitches up and banks right, carried, degrees a second.
+    pub sway: (f64, f64),
     /// The exposure stays where it first settles.
     pub hold_exposure: bool,
     /// The terrain chosen as for a picture this share as tall: coarser
@@ -234,6 +238,7 @@ impl Default for Start {
             stepped: None,
             carried: false,
             turn: 0.0,
+            sway: (0.0, 0.0),
             hold_exposure: false,
             detail: 1.0,
             slow: 1.0,
@@ -289,7 +294,7 @@ pub const HOME: &str = "KPAO";
 /// (how it is drawn, what is measured, telemetry) can change across a
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
-    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
+    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
     "propeller-angle", "gear", "chase",
 ];
@@ -388,6 +393,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "carried" => start.carried = true,
             "turn" => start.turn = number(key, value)?,
+            "sway" => {
+                let (pitch, bank) = value.split_once(',').ok_or_else(|| format!("sway={value}: two rates, as 6.7,20"))?;
+                start.sway = (number(key, pitch)?, number(key, bank)?);
+            }
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
@@ -439,6 +448,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "cloud-history" => return Err(format!("cloud-history={value}: off")),
             "cloud-truth" if value == "on" => start.tuning.cloud_truth = true,
             "cloud-truth" => return Err(format!("cloud-truth={value}: on")),
+            "haze-truth" if value == "on" => start.tuning.haze_truth = true,
+            "haze-truth" => return Err(format!("haze-truth={value}: on")),
             "cloud-weather" => return Err(format!("cloud-weather={value}: off")),
             // WebGPU allows 1 and 4 (a texture of 2 samples is refused).
             // A count is the whole scene with that many, not the hybrid.
@@ -764,6 +775,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         paused: start.paused,
         carried: start.carried,
         turn: start.turn.to_radians(),
+        sway: [start.sway.0.to_radians(), start.sway.1.to_radians()],
         weather: weather(start),
         utc,
         chase_heading: heading,

@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 901241,
-  "draw_calls": 254,
+  "triangles": 839257,
+  "draw_calls": 241,
   "memory_mib": 352,
   "bytes_written": 229757448,
-  "overdraw": 1.809,
-  "fragment_operations": 3464864998,
-  "shadow_triangles": 184430,
-  "shadow_draw_calls": 7,
+  "overdraw": 1.808,
+  "fragment_operations": 3486327578,
+  "shadow_triangles": 122446,
+  "shadow_draw_calls": 4,
   "passes": [
     {
       "name": "sky view",
@@ -66,16 +66,16 @@
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 1,
-      "triangles": 2593,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 2,
-      "triangles": 59391,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -106,7 +106,7 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 92,
+      "draw_calls": 82,
       "triangles": 560073,
       "pixels": 921600,
       "samples": 4,
@@ -165,7 +165,7 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 1860,
+      "operations": 1873,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -173,7 +173,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1899,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -240,8 +240,7 @@
       "pass": "shadow cascade 2",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 2593
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -262,8 +261,7 @@
       "pass": "shadow cascade 3",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 29770
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -277,8 +275,7 @@
       "pass": "shadow cascade 3",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 29621
+      "coverage": null
     },
     {
       "name": "landmark shadow",
@@ -347,10 +344,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1349,
-      "texture_reads": 21,
+      "operations": 1449,
+      "texture_reads": 25,
       "coverage": 0.234,
-      "work": 4916.0,
+      "work": 5016.0,
       "triangles": 24430
     },
     {
@@ -436,19 +433,28 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2067,
+      "operations": 2093,
       "texture_reads": 15,
-      "coverage": 0.002,
-      "work": 1923.0,
-      "triangles": 292115
+      "coverage": 0.001,
+      "work": 1913.0,
+      "triangles": 144793
+    },
+    {
+      "name": "placed landmarks",
+      "pass": "scene thin",
+      "operations": 3407,
+      "texture_reads": 14,
+      "coverage": 0.0,
+      "work": 3000.0,
+      "triangles": 147322
     },
     {
       "name": "bridges",
@@ -462,10 +468,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",
@@ -528,8 +534,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.62,
-      "screen_gpu_ms": 6.26,
+      "gpu_ms": 3.44,
+      "screen_gpu_ms": 5.95,
       "screen": [
         1920,
         1080
@@ -539,8 +545,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.62,
-      "screen_gpu_ms": 6.26,
+      "gpu_ms": 3.45,
+      "screen_gpu_ms": 5.95,
       "screen": [
         1920,
         1080

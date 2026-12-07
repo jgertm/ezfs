@@ -3,7 +3,9 @@
 
 #[allow(dead_code)]
 mod page;
+mod haze;
 mod paint;
 mod sky;
 mod sky_view_kept;
+mod view_fixed;
 mod water;
