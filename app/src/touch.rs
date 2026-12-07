@@ -503,6 +503,9 @@ fn draw(app: &mut App) {
     let fullscreen = crate::fullscreen::available(&window);
     let on = crate::fullscreen::active(&window);
     let throttle = (app.flight.controls.throttle * 100.0).round();
+    // The parking brake, set at a start on the runway until the throttle
+    // opens or the brakes are touched: BRAKE says PARK, in amber.
+    let parked = app.flight.parking_brake;
     let lit = touch::lit(&page.state, &page.layout);
     let down: Vec<String> = page
         .state
@@ -532,7 +535,7 @@ fn draw(app: &mut App) {
         _ => None,
     });
     let touched: Vec<Side> = knobs.iter().filter_map(|(_, k)| k.and_then(|(from, _)| page.layout.side_at(from))).collect();
-    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{lit:?}{down:?}{knobs:?}{pedals:?}{touched:?}{}", page.placed.len());
+    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{parked}{lit:?}{down:?}{knobs:?}{pedals:?}{touched:?}{}", page.placed.len());
     if signature == app.touch.drawn {
         return;
     }
@@ -547,9 +550,14 @@ fn draw(app: &mut App) {
             let classes = e.class_list();
             let _ = classes.toggle_with_force("lit", lit.contains(&(side, control)) || touch::closes(control, mode));
             let _ = classes.toggle_with_force("down", down.iter().any(|d| d == control.name()) && lit.contains(&(side, control)));
-            let _ = classes.toggle_with_force("on", control == Control::Fullscreen && on);
+            let parking = control == Control::Brake && mode == touch::Mode::Flight && parked;
+            let _ = classes.toggle_with_force("on", (control == Control::Fullscreen && on) || parking);
             if let Ok(Some(label)) = e.query_selector("span") {
-                let text = if control == Control::Throttle { format!("{throttle:.0}") } else { control.label(mode).to_string() };
+                let text = match control {
+                    Control::Throttle => format!("{throttle:.0}"),
+                    _ if parking => format!("{}\nPARK", control.label(mode)),
+                    _ => control.label(mode).to_string(),
+                };
                 label.set_text_content(Some(&text));
             }
             if control == Control::Yaw {
