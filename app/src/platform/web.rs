@@ -113,6 +113,10 @@ pub fn size_canvas(canvas: &Canvas, (width, height): (u32, u32)) {
     canvas.set_height(height);
 }
 
+/// The About page (//about), from the pause menu's About row: the
+/// site's own, in a tab of its own, so that the flight goes on in this one.
+pub const ABOUT: &str = "/about/";
+
 /// Follow a credit's source or licence when the pilot selects its row.
 pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
     window.open_with_url_and_target(url, "_blank").map(|_| ())

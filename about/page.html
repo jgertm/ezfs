@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>About ezfs</title>
+<link rel="icon" href="/brand/logo.svg" type="image/svg+xml">
+<link rel="icon" href="/brand/favicon.ico" sizes="16x16 32x32 48x48">
+<style>
+  @font-face { font-family: "Departure Mono"; src: url("/render/font/DepartureMono-Regular.woff") format("woff"); }
+  html { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: flex; justify-content: center;
+         background: #0b1622; color: #e8eef4; font: 18px/1.6 "Departure Mono", monospace; }
+  main { padding: 48px 16px; max-width: 40em; text-align: center; }
+  img { width: 128px; height: 128px; }
+  h1 { font-size: 40px; font-weight: normal; margin: 12px 0 0; }
+  p { margin: 8px 0; }
+  .dim { color: #aab8c6; }
+  a { color: #8cc0ff; }
+  ul.links { list-style: none; padding: 0; margin: 28px 0; }
+  ul.links li { margin: 10px 0; }
+  details { text-align: left; margin-top: 28px; font-size: 14px; }
+  summary { cursor: pointer; text-align: center; font-size: 18px; color: #8cc0ff; }
+  details li { margin: 6px 0; overflow-wrap: anywhere; }
+</style>
+<script src="/about/about.js" defer></script>
+</head>
+<body>
+<main>
+<img src="/brand/logo.svg" alt="">
+<h1>ezfs</h1>
+<p>by Tim Jäger</p>
+<p class="dim">MIT OR Apache-2.0</p>
+<ul class="links">
+  <li><a id="deck" href="/deck/">Steam Deck</a></li>
+  <li><a id="issues" href="{{REPOSITORY}}/issues">Report an issue</a></li>
+</ul>
+<p class="dim">Build <span id="build">…</span></p>
+<details id="credits">
+  <summary>Credits</summary>
+  <ul id="sources"></ul>
+  <ul id="crates"></ul>
+</details>
+</main>
+</body>
+</html>

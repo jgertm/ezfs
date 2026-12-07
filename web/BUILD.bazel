@@ -207,6 +207,8 @@ filegroup(
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
         ":icons",
+        # The About page (//about), which the pause menu opens.
+        "//about",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
@@ -309,6 +311,8 @@ filegroup(
         "//sound:wasm",
         "manifest.webmanifest",
         ":icons",
+        # The About page (//about), which the pause menu opens.
+        "//about",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
@@ -341,6 +345,8 @@ filegroup(
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
         ":icons",
+        # The About page (//about), which the pause menu opens.
+        "//about",
         # The aircraft, and the list of them the page reads.
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp",

@@ -429,6 +429,10 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
     }
     assets.sort_by(|a, b| a.path.cmp(&b.path));
     objects.sort_by(|a, b| a.path.cmp(&b.path));
+    let broken = broken_links(&assets, apex, deck.is_some())?;
+    if !broken.is_empty() {
+        return Err(format!("links to what the release does not serve: {}", broken.join(", ")));
+    }
     if assets.len() > max_assets {
         return Err(format!("{} files for the Worker's static assets; at most {max_assets}", assets.len()));
     }
@@ -436,6 +440,44 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
     fs::write(apex.join("_headers"), &headers_file).map_err(io)?;
     laps::lap("wrote the release");
     Ok(Release { build, data_origin: data_origin.to_string(), assets, objects, headers_file, headers })
+}
+
+/// The links and sources of a page, as written in its `href="…"` and
+/// `src="…"`, and what its script fetches (`fetch("…")`).
+pub fn links(page: &str) -> Vec<String> {
+    let mut found = vec![];
+    for attribute in ["href=\"", "src=\"", "fetch(\""] {
+        let mut rest = page;
+        while let Some(at) = rest.find(attribute) {
+            rest = &rest[at + attribute.len()..];
+            if let Some(end) = rest.find('"') {
+                found.push(rest[..end].to_string());
+            }
+        }
+    }
+    found
+}
+
+/// The pages at a directory of their own (`site::PAGES`) whose links
+/// within the site name no asset: the About page's to the Deck's page,
+/// the Credits, the logo. The Deck's page is there only with the Deck's
+/// download.
+fn broken_links(assets: &[Entry], apex: &Path, with_deck: bool) -> Result<Vec<String>, String> {
+    let served: std::collections::BTreeSet<&str> = assets.iter().map(|a| a.path.as_str()).collect();
+    let mut broken = vec![];
+    let pages = served.iter().filter(|path| site::PAGES.iter().any(|p| path.starts_with(&format!("{p}/")) && (path.ends_with(".html") || path.ends_with(".js"))));
+    for &page in pages {
+        let text = fs::read_to_string(apex.join(page)).map_err(|e| format!("{page}: {e}"))?;
+        for link in links(&text) {
+            let Some(path) = link.strip_prefix('/') else { continue };
+            let path = path.split(['?', '#']).next().unwrap_or("");
+            let path = if path.is_empty() || path.ends_with('/') { format!("{path}index.html") } else { path.to_string() };
+            if !served.contains(path.as_str()) && !(path == "deck/index.html" && !with_deck) {
+                broken.push(format!("{page}: {link}"));
+            }
+        }
+    }
+    Ok(broken)
 }
 
 /// Where the Deck's download is served: its page, installer and
@@ -484,6 +526,11 @@ pub fn deck_download(dir: &Path, short: &str, apex: &Path) -> Result<(Vec<Entry>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_links() {
+        assert_eq!(links(r#"<a href="/deck/">x</a><img src="/brand/logo.svg"><a href="https://x/issues">"#), ["/deck/", "https://x/issues", "/brand/logo.svg"]);
+    }
 
     #[test]
     fn the_development_code_is_replaced_by_the_optimised() {

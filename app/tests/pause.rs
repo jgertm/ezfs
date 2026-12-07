@@ -196,3 +196,25 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     assert!(problems.is_empty(), "{problems:#?}");
     Ok(())
 }
+/// The About row opens the About page in a tab of its own, the flight
+/// staying in this one; the page names the build served, the repository's
+/// issues (about/defs.bzl), the Deck's page and the Credits.
+#[test]
+fn about_opens_the_about_page() -> io::Result<()> {
+    let (server, mut c) = open()?;
+    c.evaluate("window.opened=[]; window.open=(url,target)=>{opened.push([url,target]); return null}; true")?;
+    page::press(&mut c, "Escape")?;
+    c.wait_for("document.body.dataset.menu === 'Paused'", Duration::from_secs(45))?;
+    choose(&mut c, "About")?;
+    assert_eq!(c.evaluate("opened")?, serde_json::json!([["/about/", "_blank"]]));
+    assert_eq!(c.evaluate("document.body.dataset.menu")?, "Paused", "the flight is still here");
+    let build = c.evaluate("fetch('/web/build.txt').then(r=>r.text()).then(t=>t.trim())")?;
+    c.open(&format!("http://localhost:{}/about/", server.port))?;
+    c.wait_for("document.body.dataset.credits > 0 && document.getElementById('build').textContent !== '…'", Duration::from_secs(30))?;
+    assert_eq!(c.evaluate("document.getElementById('build').textContent")?, build);
+    let repository = std::env::var("REPOSITORY").unwrap();
+    assert_eq!(c.evaluate("document.getElementById('issues').href")?, format!("{repository}/issues"));
+    assert_eq!(c.evaluate("new URL(document.getElementById('deck').href).pathname")?, "/deck/");
+    assert_eq!(c.evaluate("document.querySelector('#sources a')?.textContent")?, "Departure Mono / Helena Zhang / SIL OFL 1.1");
+    Ok(())
+}

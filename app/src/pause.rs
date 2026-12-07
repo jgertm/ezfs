@@ -452,6 +452,7 @@ fn rows(app: &App) -> Vec<Row> {
                 row("Weight & balance", Action::Screen(Screen::Loading)),
                 row("Controls / help", Action::Screen(Screen::Help)),
                 row("Credits", Action::Screen(Screen::Credits)),
+                row("About", Action::Url(platform::ABOUT.into())),
                 row("Discard staged changes", Action::Discard),
                 row("Restart flight", Action::Screen(Screen::Restart)),
             ];
