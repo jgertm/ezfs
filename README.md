@@ -465,6 +465,20 @@ Only the instruments' readouts are larger, at twice it. Until
 2026-12-07 the size followed the window's height (height / 800), which
 drew the font's pixels 1.125 or 2.3 device pixels wide, unevenly.
 
+**The paused screen.** Over the frozen, blurred scene a light scrim
+(#05090E at 58%), and the text only on panels (#090E14 at 92%): never
+on the scrim, so that it reads over a white sky as at night. On a
+desktop, the Deck and the native program a bar across the top says
+PAUSED in an amber chip, where the menu is and the flight's date and
+time (UTC); the menu is a panel 440 font pixels wide at the left that
+ends after its last row, rows 32 high, and what a screen shows beside
+its rows (the aircraft's picture, the centre of gravity envelope) is a
+panel of its own beside it. At the foot, keycaps say what the keys do,
+or the pad's buttons once a pad flies; there are no sentences. With the
+touch controls the panel is the column between them, no wider than 480
+CSS pixels and in its middle, the chip and where the menu is on its
+first line (`pause::panel`, `pause::draw`).
+
 A note the menu gives (a code that is no airport's, a preset staged)
 belongs to the screen it was said on: going to another screen, or back,
 clears it, and the want of a gamepad to set up goes with the screen and

@@ -8,6 +8,24 @@ use std::collections::HashMap;
 const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
 const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
 const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+/// The panels the menus' text is on, #090E14 at 92%, and the scrim over
+/// the frozen scene, #05090E at 58%: text never on the scrim.
+const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
+const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
+/// The focused row's fill, #1E2B38, and the text on the amber chip.
+const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
+const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
+
+/// The keycaps at the foot of a menu: the keys, or the pad's buttons
+/// once a pad flies; another set while a value is typed.
+fn legend(pad: bool, editing: bool) -> &'static [(&'static str, &'static str)] {
+    match (pad, editing) {
+        (false, false) => &[("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("↵", "SELECT"), ("ESC", "BACK"), ("P", "RESUME")],
+        (true, false) => &[("D-PAD", "MOVE"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME")],
+        (false, true) => &[("A-Z 0-9", "TYPE"), ("←", "ERASE"), ("↵", "DONE"), ("ESC", "CANCEL")],
+        (true, true) => &[("D-PAD", "KEY"), ("A", "TYPE"), ("B", "CANCEL")],
+    }
+}
 const NEARBY_AIRPORT_RADIUS_NM: f64 = 25.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Screen {
@@ -1334,6 +1352,13 @@ struct Panel {
     /// Renderer pixels a CSS pixel.
     k: f32,
     portrait: bool,
+    /// The font's pixel, renderer pixels: the unit of the narrow panel.
+    u: f32,
+    /// The PAUSED bar's height across the top (none with the touch
+    /// controls, whose column has the crumb's line instead).
+    bar: f32,
+    /// The title's line.
+    title_y: f32,
 }
 fn panel(app: &App) -> Panel {
     let (w, h) = app.renderer.size();
@@ -1346,9 +1371,27 @@ fn panel(app: &App) -> Panel {
             // little smaller, for more rows.
             let s = s.max(((r.height() / 300.0) as f32).clamp(0.9, 1.15) * k);
             let y = r.top as f32 * k;
-            Panel { s, left: r.left as f32 * k, width: r.width() as f32 * k, margin: 6.0 * k, top: y + 62.0 * s, reserve: 34.0 * s, touch: true, y, bottom: r.bottom as f32 * k, k, portrait }
+            // No wider than 480 CSS pixels, in the middle of the column:
+            // the rows of a wide column (a tablet's 926) stretched apart.
+            let (column, width) = (r.width() as f32 * k, (r.width() as f32).min(480.0) * k);
+            let left = r.left as f32 * k + (column - width) / 2.0;
+            let u = text_size(app) / 8.0;
+            Panel { s, left, width, margin: 6.0 * k, top: y + 62.0 * s, reserve: 34.0 * s, touch: true, y, bottom: r.bottom as f32 * k, k, portrait, u, bar: 0.0, title_y: y + 30.0 * s }
         }
-        None => Panel { s, left: 0.0, width: w, margin: 40.0 * s, top: 104.0 * s, reserve: 120.0 * s, touch: false, y: 0.0, bottom: h, k: 1.0, portrait: false },
+        None => {
+            // A narrow panel at the left, 440 font pixels wide, under a
+            // 32 high bar; rows 32 high (36 s), the panel ending after its
+            // last row; the legends' 48 at the foot.
+            let u = text_size(app) / 8.0;
+            let s = u * 32.0 / 36.0;
+            let bar = 32.0 * u;
+            let left = (64.0 * u).min(w * 0.06);
+            let width = (440.0 * u).min(w - 2.0 * left);
+            let y = bar + (40.0 * u).min(h * 0.08);
+            let title_y = y + 20.0 * u;
+            let rows = title_y + 8.0 * u + 20.0 * u;
+            Panel { s, left, width, margin: 0.0, top: rows + 9.0 * s, reserve: 48.0 * u + 24.0 * u + 16.0 * u + 24.0 * u, touch: false, y, bottom: h, k: 1.0, portrait: false, u, bar, title_y }
+        }
     }
 }
 fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
@@ -1394,7 +1437,8 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
         return true;
     }
     let (scale, top, height, capacity, start) = geometry(app);
-    if y < 55.0 * scale {
+    let pn = panel(app);
+    if if pn.touch { y < 55.0 * scale } else { y < pn.bar } {
         back(app);
         return true;
     }
@@ -1411,7 +1455,7 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     publish(app);
     true
 }
-fn chart(frame: &mut Frame, d: &Draft, ts: f32) {
+fn chart(frame: &mut Frame, d: &Draft, ts: f32, rect: [f32; 4]) {
     let Some(l) = &d.base.description.loading else {
         return;
     };
@@ -1437,8 +1481,7 @@ fn chart(frame: &mut Frame, d: &Draft, ts: f32) {
         (arm1 - arm0).max(0.01) * 0.1,
     );
     let (mass0, mass1, arm0, arm1) = (mass0 - dm, mass1 + dm, arm0 - da, arm1 + da);
-    let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
-    let (left, top, width, height) = (w * 0.57, h * 0.28, w * 0.36, h * 0.34);
+    let [left, top, width, height] = rect;
     let point = |mass: f64, arm: f64| {
         [
             left + ((arm - arm0) / (arm1 - arm0)) as f32 * width,
@@ -1521,7 +1564,7 @@ fn beside(app: &App, p: &State) -> (bool, bool) {
 fn row_width(app: &App, p: &State) -> f32 {
     let pn = panel(app);
     let (chart, preview) = beside(app, p);
-    if chart || preview { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+    if (chart || preview) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
 /// A row's label as drawn: from `x`, its first line's top at `y`, in
@@ -1768,17 +1811,51 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let ts = text_size(app);
     if let Some(p) = &app.pause {
         let s = pn.s;
-        frame.rect(0.0, 0.0, w, h, [0.015, 0.025, 0.04, 0.80]);
+        let u = pn.u;
+        let font = render::ui::Font::DepartureMono;
+        // A light scrim over the frozen scene, which stays in view: the
+        // text is on panels, not on it.
+        frame.rect(0.0, 0.0, w, h, SCRIM);
+        let r = rows(app);
+        let f = focus(p).min(r.len() - 1);
+        let (_, top, height, capacity, start) = geometry(app);
+        let shown = r.len().saturating_sub(start).min(capacity) as f32;
+        let crumb = format!("MENU / {}", p.screen.title());
+        // The chip that says the flight is held, and where the menu is.
+        let chip = |frame: &mut Frame, x: f32, y: f32| -> f32 {
+            let width = font.width("PAUSED", ts) + 8.0 * u;
+            frame.rect(x, y - 3.0 * u, width, ts + 6.0 * u, GOLD);
+            frame.text(x + 4.0 * u, y, ts, "PAUSED", INK_ON_GOLD);
+            x + width + 12.0 * u
+        };
+        if pn.touch {
+            frame.rect(pn.left, pn.y, pn.width, pn.bottom - pn.y, PANEL);
+            let x = chip(frame, lx(0.0), pn.y + 14.0 * s);
+            frame.text(x, pn.y + 14.0 * s, ts, &crumb, DIM);
+        } else {
+            frame.rect(0.0, 0.0, w, pn.bar, PANEL);
+            let y = (pn.bar - ts) / 2.0;
+            let x = chip(frame, pn.left, y);
+            frame.text(x, y, ts, &crumb, DIM);
+            let (date, time) = menus::fields_for(app.flight.utc);
+            let clock = format!("{date} {time}Z");
+            frame.text(w - pn.left - font.width(&clock, ts), y, ts, &clock, DIM);
+            // The panel ends after its last row, and the note under it.
+            let note = if p.note.is_empty() { 0.0 } else { ts + 16.0 * u };
+            // Typing, the rows are the value, two keys and the grid of
+            // ten to a row (`row_bounds`).
+            let lines = if p.edit.is_some() { 2.0 + (r.len().saturating_sub(3) as f32 / 10.0).ceil() } else { shown };
+            let end = (top - 9.0 * s + lines * height + 16.0 * u + note).min(h - 56.0 * u);
+            frame.rect(pn.left, pn.y, pn.width, end - pn.y, PANEL);
+            if !p.note.is_empty() {
+                let chars = ((pn.width - 32.0 * s) / (7.0 * ts / 8.0)).floor().max(1.0) as usize;
+                let line = wrap(&p.note, chars, 1).remove(0);
+                frame.text(pn.left + 16.0 * s, end - 16.0 * u - ts, ts, &line, GOLD);
+            }
+        }
         frame.text(
-            lx(28.0 * s),
-            if pn.touch { pn.y + 14.0 * s } else { 24.0 * s },
-            ts,
-            &format!("FLIGHT / {}", p.screen.title()),
-            DIM,
-        );
-        frame.text(
-            lx(56.0 * s),
-            if pn.touch { pn.y + 30.0 * s } else { 65.0 * s },
+            if pn.touch { lx(0.0) } else { pn.left + 16.0 * s },
+            pn.title_y,
             ts,
             &if p.edit.is_some() {
                 "EDIT VALUE".into()
@@ -1789,9 +1866,6 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         );
         let (chart_shown, preview_shown) = beside(app, p);
         let row_width = row_width(app, p);
-        let r = rows(app);
-        let f = focus(p).min(r.len() - 1);
-        let (_, top, height, capacity, start) = geometry(app);
         for (j, row) in r.iter().enumerate().skip(start).take(capacity) {
             let (left, y, cell_width) = row_bounds(app, j, start, top, height);
             let cell_width = if p.edit.is_some() {
@@ -1802,14 +1876,17 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let row_top = y - 9.0 * s;
             let row_height = height - 2.0 * s;
             if j == f {
-                frame.rect(left, row_top, cell_width, row_height, [0.4, 0.56, 0.68, 0.20]);
-                frame.rect(left, row_top, 2.0 * s, row_height, GOLD);
+                frame.rect(left, row_top, cell_width, row_height, FOCUS);
+                frame.rect(left, row_top, 3.0 * u, row_height, GOLD);
             }
             let t = row_text(app, p, &row.label, left, row_top, cell_width);
             for (i, line) in t.lines.iter().enumerate() {
-                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, if j == f { INK } else { DIM });
+                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, INK);
             }
         }
+        // Beside the panel on a desktop, a panel of its own.
+        let side_x = pn.left + pn.width + 48.0 * u;
+        let side_w = (400.0 * u).min(w - side_x - pn.left);
         if preview_shown {
             let selected = r
                 .iter()
@@ -1824,26 +1901,30 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 })
                 .unwrap_or(p.draft.entry);
             if let Some(Some((iw, ih))) = p.previews.get(&selected) {
-                let width = (pn.width * 0.36).min(400.0 * s);
+                let (x, y, width) = if pn.touch {
+                    (pn.left + pn.width * 0.59, top, (pn.width * 0.36).min(400.0 * s))
+                } else {
+                    (side_x + 24.0 * u, pn.y + 24.0 * u, side_w - 48.0 * u)
+                };
                 let height = width * (*ih as f32) / (*iw as f32);
-                frame.image(selected as u64, [pn.left + pn.width * 0.59, top, width, height]);
-                frame.text(
-                    pn.left + pn.width * 0.59,
-                    top + height + 18.0 * s,
-                    ts,
-                    &app.entries[selected].name,
-                    INK,
-                );
+                if !pn.touch && side_w > 160.0 * u {
+                    frame.rect(side_x, pn.y, side_w, height + ts + 72.0 * u, PANEL);
+                }
+                if pn.touch || side_w > 160.0 * u {
+                    frame.image(selected as u64, [x, y, width, height]);
+                    frame.text(x, y + height + 24.0 * u, ts, &app.entries[selected].name, INK);
+                }
             }
         }
-        if chart_shown {
-            chart(frame, &p.draft, ts);
+        if chart_shown && side_w > 160.0 * u {
+            frame.rect(side_x, pn.y, side_w, 360.0 * u, PANEL);
+            chart(frame, &p.draft, ts, [side_x + 24.0 * u, pn.y + 56.0 * u, side_w - 48.0 * u, 220.0 * u]);
         }
         // The width the count takes from the note's line, if it is there.
         let mut beside_note = 0.0;
         if r.len() > capacity {
             let count = format!("{} / {}", f + 1, r.len());
-            let (x, y) = if pn.touch { touch_count(&pn, p, &count, ts) } else { (pn.left + pn.width - 145.0 * s, 67.0 * s) };
+            let (x, y) = if pn.touch { touch_count(&pn, p, &count, ts) } else { (pn.left + pn.width - 16.0 * s - font.width(&count, ts), pn.title_y) };
             if pn.touch && y >= pn.bottom - 26.0 * s {
                 beside_note = pn.left + pn.width - x + 12.0 * s;
             }
@@ -1860,30 +1941,27 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.text(lx(0.0), pn.bottom - 26.0 * s - (note.len() - 1 - i) as f32 * 13.0 * s, size, line, GOLD);
             }
         } else {
-        frame.text(56.0 * s, h - 86.0 * s, ts, &p.note, GOLD);
-        frame.text(
-            56.0 * s,
-            h - 59.0 * s,
-            ts,
-            if p.edit.is_some() {
-                "Type / A: append selected character   Enter: done   B / Esc: cancel"
-            } else {
-                "D-pad: move / adjust   A / Enter: select   B / Esc: back   Start / P: resume"
-            },
-            DIM,
-        );
-        frame.text(
-            56.0 * s,
-            h - 34.0 * s,
-            ts,
-            "Changes stay staged across screens. Resume applies them together.",
-            DIM,
-        );
+            // What the keys or the pad last used do, as keycaps: no
+            // sentences.
+            let legend = legend(crate::gamepad_flies(app), p.edit.is_some());
+            // Above the attribution, which keeps the foot.
+            let y = h - 28.0 * u - ts;
+            let mut x = pn.left;
+            for (key, does) in legend {
+                let kw = font.width(key, ts) + 8.0 * u;
+                let lw = font.width(does, ts) + 8.0 * u;
+                frame.rect(x, y - 4.0 * u, kw + lw, ts + 8.0 * u, PANEL);
+                for [a, b] in [[[x, y - 4.0 * u], [x + kw, y - 4.0 * u]], [[x, y + ts + 4.0 * u], [x + kw, y + ts + 4.0 * u]]] {
+                    frame.line(a, b, u, DIM);
+                }
+                frame.line([x + u / 2.0, y - 4.0 * u], [x + u / 2.0, y + ts + 4.0 * u], u, DIM);
+                frame.line([x + kw - u / 2.0, y - 4.0 * u], [x + kw - u / 2.0, y + ts + 4.0 * u], u, DIM);
+                frame.text(x + 4.0 * u, y, ts, key, INK);
+                frame.text(x + kw + 4.0 * u, y, ts, does, DIM);
+                x += kw + lw + 16.0 * u;
+            }
         }
     } else if app.flight.camera != crate::flight::Camera::Cockpit {
-        if !pn.touch {
-            frame.text(24.0 * s, 22.0 * s, ts, if app.pads.pad.is_some() { "Flight / Start to pause" } else { "Flight / Esc to pause" }, DIM);
-        }
         // Keep the established strip order, labels, units and optional entries.
         let strip = STRIP;
         let visible = strip
