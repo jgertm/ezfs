@@ -378,12 +378,12 @@ server(
     )
     for name, server, cases in [
         ("weather", "//server:packed", None),
-        ("clouds", "//server:packed", None),
+        ("clouds", "//server:lifecycle", None),
         ("aircraft", ":test_server", 2),
-        ("no_webgpu", "//server:packed", None),
+        ("no_webgpu", "//server:lifecycle", None),
         # The picture at a scale against the full size's, and a flight
         # choosing its own: two cases.
-        ("scale", "//server:packed", 2),
+        ("scale", "//server:lifecycle", 2),
     ]
 ]
 
@@ -432,9 +432,9 @@ browser_test(
         "tests/sound.rs",
     ],
     crate_root = "tests/sound.rs",
-    data = ["//server:packed"],
+    data = ["//server:lifecycle"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {"SERVER": "$(rootpath //server:lifecycle)"},
     deps = [
         "//browser",
         "//gallery",
