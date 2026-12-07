@@ -238,10 +238,12 @@ rust_library(
         ],
         deps = [
             ":headless",
+            "//input",
             "@crates//:serde_json",
         ],
     )
     for name in [
+        "gamepad",
         "pause",
         "start",
     ]

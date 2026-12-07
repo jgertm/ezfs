@@ -286,6 +286,11 @@ impl Sim {
         self.window.layouts.borrow_mut().insert(id.to_string(), layout.to_string());
     }
 
+    /// The layout kept for the pad `id`, as `set_layout` takes it.
+    pub fn layout(&self, id: &str) -> Option<String> {
+        self.window.layouts.borrow().get(id).cloned()
+    }
+
     /// The window's size, pixels.
     pub fn resize(&mut self, width: u32, height: u32) {
         self.window.size.set((width, height));
