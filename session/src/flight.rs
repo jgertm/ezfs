@@ -66,10 +66,6 @@ pub struct Flight {
     /// above, about the vertical: see `carry`.
     #[serde(default)]
     pub turn: f64,
-    /// How fast a carried flight pitches up and banks right, rad/s,
-    /// about its own y and x axes: see `carry`.
-    #[serde(default)]
-    pub sway: [f64; 2],
     /// How fast a carried flight's propeller speeds up, as e-folds of
     /// its speed a second, or slows down: see `carry`.
     #[serde(default)]
@@ -151,7 +147,6 @@ impl Flight {
             loads: None,
             carried: false,
             turn: 0.0,
-            sway: [0.0; 2],
             spool: 0.0,
             parking_brake: true,
             lights: Switches::default(),
@@ -434,8 +429,7 @@ pub fn carry(ac: &Aircraft, earth: &Earth, flight: &Flight, dt: f64) -> Flight {
     let frame = sim::geodesy::ned_frame(there.lat, there.lon);
     let airborne = sim::State {
         pos: sim::geodesy::to_ecef(there),
-        // Pitched and banked about its own axes, a step at a time.
-        att: frame * (yaw * (from_local * state.att)) * glam::DQuat::from_rotation_y(flight.sway[0] * dt) * glam::DQuat::from_rotation_x(flight.sway[1] * dt),
+        att: frame * (yaw * (from_local * state.att)),
         vel: frame * level,
         time: state.time + dt,
         engine_speed: state.engine_speed * (flight.spool * dt).exp(),

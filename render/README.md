@@ -22,8 +22,6 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 
 - Haze has one aerosol type and one height profile for the scene. It omits humidity growth and high-altitude background aerosols.
 - The atmosphere follows a sphere fitted at the camera. It uses a fixed ground reflectance and an approximate ozone profile.
-- Haze between the camera and a surface uses a table of 32 by 32 directions fixed to the world. The directions are dense near the horizon and the Sun.
-- Away from the Sun, the table has steps of up to 22 degrees in azimuth. Haze that the Moon lights can show these steps.
 - Air transmits light at 16 wavelengths. Surfaces use three channels. The approximation for higher scattering orders assumes equal scattering in all directions.
 - Refraction changes the apparent direction of the Sun and Moon. It does not bend sunlight through the scene or flatten the solar disc.
 - The night sky omits the Milky Way, zodiacal light, and variable airglow. The Moon omits earthshine, eclipses, and the surge near full Moon.

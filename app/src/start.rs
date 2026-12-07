@@ -22,7 +22,6 @@
 //! | `stepped` | present: the flight moves only when asked, a tenth of a second for each step counted in the body's `data-steps`: for tests that fly the page. As `stepped=60`, a step is that fraction of a second, a sixtieth | absent |
 //! | `carried` | present: the aircraft is not flown but carried straight on at `speed`, at its height and in its attitude (`session::flight::carry`); on the ground it rolls at `speed`. For the gallery's clips | absent |
 //! | `turn` | carried, it turns at this many degrees a second to the right, about the vertical, its view with it: for a clip of the camera turning | 0 |
-//! | `sway` | carried, it pitches up and banks right at these rates, degrees a second, as `6.7,20`, about its own axes: for a clip of the view pitched and rolled | 0,0 |
 //! | `hold-exposure` | present: the exposure stays where it first settles, however the picture changes after: frames of a clip are then each a matter of where the aircraft is and nothing before | absent |
 //! | `driven` | present: the page draws no frame of its own accord. Each call of `window.ezfsFrame()` is one frame, drawn before the call returns and on the canvas for the caller to take (`animate` in lib.rs); the page fires `ezfs-driven` on the document once they are there. For tools that film the page as fast as it draws, at no pace of the browser's (the gallery's clips) | absent |
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
@@ -125,8 +124,6 @@ pub struct Start {
     pub carried: bool,
     /// How fast it turns, carried, degrees a second to the right.
     pub turn: f64,
-    /// How fast it pitches up and banks right, carried, degrees a second.
-    pub sway: (f64, f64),
     /// The exposure stays where it first settles.
     pub hold_exposure: bool,
     /// The terrain chosen as for a picture this share as tall: coarser
@@ -232,7 +229,6 @@ impl Default for Start {
             stepped: None,
             carried: false,
             turn: 0.0,
-            sway: (0.0, 0.0),
             hold_exposure: false,
             detail: 1.0,
             slow: 1.0,
@@ -286,7 +282,7 @@ pub const HOME: &str = "KPAO";
 /// (how it is drawn, what is measured, telemetry) can change across a
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
-    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "sway", "date", "time",
+    "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
     "propeller-angle", "gear",
 ];
@@ -385,10 +381,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "carried" => start.carried = true,
             "turn" => start.turn = number(key, value)?,
-            "sway" => {
-                let (pitch, bank) = value.split_once(',').ok_or_else(|| format!("sway={value}: two rates, as 6.7,20"))?;
-                start.sway = (number(key, pitch)?, number(key, bank)?);
-            }
             "hold-exposure" => start.hold_exposure = true,
             "driven" => start.driven = true,
             "hide-aircraft" => start.hide_aircraft = true,
@@ -753,7 +745,6 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         paused: start.paused,
         carried: start.carried,
         turn: start.turn.to_radians(),
-        sway: [start.sway.0.to_radians(), start.sway.1.to_radians()],
         weather: weather(start),
         utc,
         chase_heading: heading,

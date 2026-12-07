@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1683489,
-  "draw_calls": 237,
-  "memory_mib": 384,
+  "triangles": 1706574,
+  "draw_calls": 259,
+  "memory_mib": 382,
   "bytes_written": 229591560,
-  "overdraw": 1.37,
-  "fragment_operations": 4365732378,
-  "shadow_triangles": 198828,
+  "overdraw": 1.369,
+  "fragment_operations": 4324619187,
+  "shadow_triangles": 221961,
   "shadow_draw_calls": 12,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 2,
-      "triangles": 15357,
+      "triangles": 15502,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 4,
-      "triangles": 77242,
+      "triangles": 100326,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 2,
-      "triangles": 53226,
+      "triangles": 53130,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -98,8 +98,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 82,
-      "triangles": 1253679,
+      "draw_calls": 104,
+      "triangles": 1253631,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -157,7 +157,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1886,
+      "operations": 1856,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -214,7 +214,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 14013
+      "triangles": 14158
     },
     {
       "name": "landmark shadow, faint parts",
@@ -237,7 +237,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 61412
+      "triangles": 84496
     },
     {
       "name": "landmark shadow, faint parts",
@@ -276,7 +276,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 24873
+      "triangles": 24825
     },
     {
       "name": "bridges shadow",
@@ -291,7 +291,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 28353
+      "triangles": 28305
     },
     {
       "name": "sea state",
@@ -428,28 +428,19 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1045,
+      "operations": 1006,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 861.0
+      "work": 822.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2093,
+      "operations": 2067,
       "texture_reads": 15,
-      "coverage": 0.002,
-      "work": 2086.0,
-      "triangles": 150536
-    },
-    {
-      "name": "placed landmarks",
-      "pass": "scene thin",
-      "operations": 3407,
-      "texture_reads": 14,
-      "coverage": 0.042,
-      "work": 3069.0,
-      "triangles": 607062
+      "coverage": 0.043,
+      "work": 2082.0,
+      "triangles": 757550
     },
     {
       "name": "bridges",
@@ -463,10 +454,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 1024,
+      "operations": 985,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 840.0
+      "work": 801.0
     },
     {
       "name": "edges",
@@ -529,8 +520,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 6.15,
-      "screen_gpu_ms": 10.64,
+      "gpu_ms": 6.21,
+      "screen_gpu_ms": 10.74,
       "screen": [
         1920,
         1080
@@ -540,8 +531,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 6.16,
-      "screen_gpu_ms": 10.63,
+      "gpu_ms": 6.21,
+      "screen_gpu_ms": 10.73,
       "screen": [
         1920,
         1080
