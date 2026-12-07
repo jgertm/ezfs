@@ -1,12 +1,5 @@
-// Open water: the triangles of the terrain's tiles that are water all
-// over, drawn with the water's shader alone (`Draw::OpenWater`,
-// render/src/gpu.rs); the shore, part land and part water, is drawn with
-// the terrain's shader with the water's in it (terrain.wgsl, `SHORE`),
-// and land with the land's alone. Not one shader for all three: a GPU
-// gives every fragment of a shader the registers its longest path needs,
-// and the water's held every fragment of land to them (on 2026-11-30, on
-// the M1 Pro at 3024×1724, the open Pacific took 275 ms a frame with it
-// in the terrain's shader and 45 ms with it out).
+// Use this pass for triangles that contain only water (`Draw::OpenWater`).
+// The terrain shader handles mixed shoreline triangles with `SHORE`. Land fragments do not need the registers for water.
 
 @fragment
 fn fs_water(in: VsOut) -> FsOut {

@@ -384,13 +384,8 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
     return 1.0 - shade * coarse;
 }
 
-// How much of the sun the aircraft leaves a point: its shadow map, with
-// four taps for a soft edge. Not the rotors' blades, which the map does
-// not hold: their shadow is `rotor_through`, which the aircraft's own
-// surfaces read, and laid over the ground after it is drawn
-// (render/shaders/rotor_decal.wgsl). Read here, in every fragment that
-// shades the ground, at its GPU's register limit, it cost the M1 Pro
-// 0.9 ms a frame taken or not (2026-12-01).
+// Sample the aircraft shadow map at four points for a soft edge.
+// The map excludes rotor blades. Aircraft surfaces use `rotor_through`. The ground receives the rotor decal after the solid pass.
 fn aircraft_shadow(p: vec3f) -> f32 {
     if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
         return 1.0;

@@ -115,13 +115,8 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let bits = vec3u(upper > vec3f(0.5));
         let weight = 1.0;
 #else
-    // The corners of nonzero weight, counted in order: on each axis
-    // outside the zone the one region it is in, on each inside it both.
-    // So the GPU's lanes, which run a loop together, all read their first
-    // corner on the first trip, and a group of them makes as many trips
-    // as its most blended lane needs, not one for every corner any of
-    // them needs (on 2026-11-30 the eight trips skipped by weight cost
-    // the open Pacific 6 ms of its waves' 14 on the M1 Pro).
+    // Visit only corners with nonzero weight. Each lane starts at its first contributing corner.
+    // The lane with the most contributing corners determines the number of iterations.
     let zone = (upper > vec3f(0.0)) & (upper < vec3f(1.0));
     let fixed = vec3u(upper >= vec3f(1.0));
     let blended = u32(zone.x) + u32(zone.y) + u32(zone.z);

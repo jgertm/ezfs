@@ -86,12 +86,8 @@ const FAR_KIND = 5u;
 // eight.
 const FAR_SIDE = 5.0;
 
-// The narrowest paint the far field hands back to the mesh for while a
-// pixel resolves it across the view, m: a threshold stripe, 5.75 ft
-// (AC 150/5340-1M paragraph 2.5.5, `landmark::aerodrome::
-// threshold_stripes`), and as wide a gap between two. Read by the
-// field's 2 m texels, the stripes at the far end of Palo Alto's runway,
-// two pixels across, went to a light band (2026-12-01).
+// Minimum width of a painted stripe that the mesh can resolve across the view, in metres.
+// Threshold stripes and gaps are 5.75 ft wide (AC 150/5340-1M, paragraph 2.5.5). See `landmark::aerodrome::threshold_stripes`.
 const FAR_ACROSS = 1.7526;
 
 // The illuminance at which street lights are on: terrain.wgsl's.
@@ -366,11 +362,7 @@ fn fs(in: VsOut) -> PavementOut {
         discard;
     }
 #else
-    // Nothing of the pixel covered: nothing shaded, and nothing added
-    // through the blend, as the whole shader would have it. Most of a far
-    // mesh's fragments, where it draws none of the pavement: on the
-    // user's Mac, kpao-runway's far mesh, 425 triangles over the whole
-    // airport, cost 4.3 ms a frame shaded (2026-12-01).
+    // An uncovered pixel contributes zero to both blend targets.
     if cover <= 0.0 {
         return PavementOut(vec4f(0.0), vec4f(0.0));
     }
