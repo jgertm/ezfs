@@ -2182,7 +2182,7 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 /// Actions, where they are set); the pitch trim is.
 ///
 /// Where it goes follows where the picture matters least to the pilot
-/// (the user's rule, 2026-12-07), view by view, and never moves within a
+/// view by view, and never moves within a
 /// view: from the cockpit, nowhere, the panel's own gauges being there;
 /// from the chase camera, at the foot, over the near ground under the
 /// aircraft and at most its tail on a short phone, clear of the runway
@@ -2194,10 +2194,10 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 struct Overlay {
     /// With the touch controls, at the foot of the column between the
     /// stick and the right side, so that the top of the picture is clear;
-    /// else at its top, as before 2026-12-07.
+    /// else at its top.
     touch_at_bottom: bool,
     /// The readouts at about one and a half times the one text size,
-    /// on whole device pixels; else twice it, as before 2026-12-07.
+    /// on whole device pixels; else twice it.
     reduced: bool,
 }
 const OVERLAY: Overlay = Overlay { touch_at_bottom: true, reduced: true };
