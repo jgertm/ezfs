@@ -417,7 +417,8 @@ and then:
    code refused for another build (409), the policy header, CORS from
    the data origin, telemetry refusing a non-record. Anything wrong
    rolls the Worker back to the version before and fails;
-5. removes the objects no kept build names;
+5. removes the objects none of the newest `--keep` builds names (a
+   build published twice counts once, and its repeated list goes);
 6. records the deployment in `~/.local/state/ezfs/deploy/deployments/`
    and tags the commit `web-deployed` (a tree with changes is refused
    without `--allow-dirty`).

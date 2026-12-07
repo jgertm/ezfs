@@ -69,6 +69,7 @@ rust_binary(
     edition = "2024",
     deps = [
         ":render",
+        "//laps",
         "@crates//:clap",
     ],
 )
