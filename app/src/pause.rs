@@ -56,11 +56,11 @@ impl Screen {
         match self {
             Self::Root => "Paused",
             Self::Aircraft => "Aircraft",
-            Self::Airport => "Airport / runway",
-            Self::NearbyAirports => "Nearby Airports",
+            Self::Airport => "Airport",
+            Self::NearbyAirports => "Nearby",
             Self::Weather => "Weather",
             Self::Haze => "Haze",
-            Self::Time => "Time of day",
+            Self::Time => "Time",
             Self::Loading => "Weight & balance",
             Self::Help => "Controls",
             Self::Keys => "Keys",
@@ -213,6 +213,11 @@ struct Row {
     staged: bool,
     /// Outside a limit: an amber value, no mark.
     warn: bool,
+    /// A switch: its value ("on", "off") drawn as ON | OFF, the one it
+    /// is lit (`render::ui::Frame::switch`).
+    switch: bool,
+    /// How full a station is of its limit, a meter under the row.
+    meter: Option<f32>,
     /// A table's row: its cells, in the screen's columns (`tables`); the
     /// label is the first's text. Empty for every other row.
     cells: Vec<Cell>,
@@ -225,6 +230,8 @@ fn row(label: impl Into<String>, action: Action) -> Row {
         unit: String::new(),
         staged: false,
         warn: false,
+        switch: false,
+        meter: None,
         cells: Vec::new(),
     }
 }
@@ -268,6 +275,9 @@ impl Row {
         self.unit = unit.into();
         self
     }
+    fn switch(self, on: bool) -> Row {
+        Row { switch: true, ..self.with(if on { "on" } else { "off" }, "") }
+    }
     fn staged(mut self, staged: bool) -> Row {
         self.staged = staged;
         self
@@ -303,7 +313,32 @@ fn gamepad_name(app: &App) -> String {
         .iter()
         .find(|pad| Some(pad.index) == flying)
         .or_else(|| app.raw_pads.iter().max_by(|a, b| a.timestamp.total_cmp(&b.timestamp)))
-        .map_or_else(|| "none".into(), |pad| input::gamepad::name(&pad.id).to_string())
+        .map_or_else(|| "none".into(), |pad| match usb_ids(&pad.id) {
+            // The pad's USB vendor and product, and the layout the browser
+            // reports it in: 045E 0B13 · STANDARD.
+            Some((vendor, product)) => {
+                let mapping = if pad.mapping.is_empty() { "unmapped" } else { pad.mapping.as_str() };
+                format!("{vendor} {product} · {mapping}")
+            }
+            None => input::gamepad::name(&pad.id).to_string(),
+        })
+}
+/// A pad's USB vendor and product ids, from the browser's description of
+/// it: Chrome's "… (STANDARD GAMEPAD Vendor: 045e Product: 0b13)",
+/// Firefox's "045e-0b13-…".
+fn usb_ids(id: &str) -> Option<(String, String)> {
+    let hex = |s: &str| s.len() == 4 && s.chars().all(|c| c.is_ascii_hexdigit());
+    let after = |key: &str| id.split_once(key).map(|(_, rest)| rest.trim_start().chars().take(4).collect::<String>());
+    match (after("Vendor:"), after("Product:")) {
+        (Some(v), Some(p)) if hex(&v) && hex(&p) => Some((v, p)),
+        _ => {
+            let mut parts = id.splitn(3, '-');
+            match (parts.next(), parts.next()) {
+                (Some(v), Some(p)) if hex(v) && hex(p) => Some((v.to_string(), p.to_string())),
+                _ => None,
+            }
+        }
+    }
 }
 fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
     let (now, _) = fields_now(app);
@@ -416,7 +451,8 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             p.edit = None;
         }
     }
-    if screen == Screen::NearbyAirports {
+    // Nearby's list, and the count on Airport's row that opens it.
+    if matches!(screen, Screen::NearbyAirports | Screen::Airport) {
         refresh_nearby_airports(app);
     }
     let options = rows(app);
@@ -449,6 +485,9 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
                                 open(&mut app, Screen::NearbyAirports);
                                 return;
                             }
+                        }
+                        if app.pause.as_ref().is_some_and(|p| p.screen == Screen::Airport) {
+                            refresh_nearby_airports(&mut app);
                         }
                         // A code typed before the index came, looked up now.
                         let asked = app.pause.as_ref().is_some_and(|p| p.draft.airport.is_none() && p.edit.is_none() && field(&p.draft, "airport-code") != app.code);
@@ -484,7 +523,7 @@ fn refresh_nearby_airports(app: &mut App) {
             .map(|(airport, nm)| {
                 table_row(
                     Action::NearbyAirport(airport.icao.clone()),
-                    vec![cell(airport.icao.clone()), cell(format!("{nm:.1} NM")).dim().right(), cell(airport.name.clone()).flex()],
+                    vec![cell(airport.icao.clone()), cell(format!("{nm:.1}")).dim().right(), cell(airport.name.clone()).flex()],
                 )
             })
             .collect()
@@ -656,7 +695,12 @@ fn screen_rows(app: &App) -> Vec<Row> {
                     _ => field(d, id),
                 };
                 let value = if value.is_empty() { "none".to_string() } else if *id == "aerosol" { value.replace('-', " ") } else { value };
-                row(*label, Action::Field((*id).into())).with(value, *unit).staged(changed(id))
+                // The marine layer's top and depth, metres: 427 / 300 M.
+                let (value, unit) = match value.split_once(',') {
+                    Some((top, depth)) if *id == "marine" => (format!("{} / {}", top.trim(), depth.trim()), "M"),
+                    _ => (value, *unit),
+                };
+                row(*label, Action::Field((*id).into())).with(value, unit).staged(changed(id))
             })
             .collect::<Vec<_>>()
     };
@@ -679,11 +723,11 @@ fn screen_rows(app: &App) -> Vec<Row> {
             });
             rows.extend([
                 row("Aircraft", Action::Screen(Screen::Aircraft)).with(app.entries[d.entry].icao_type.clone(), "").staged(marked(Screen::Aircraft)),
-                row("Airport / runway", Action::Screen(Screen::Airport)).with(format!("{code} {runway}"), "").staged(marked(Screen::Airport)),
+                row("Airport", Action::Screen(Screen::Airport)).with(format!("{code} {runway}"), "").staged(marked(Screen::Airport)),
                 row("Weather", Action::Screen(Screen::Weather))
                     .with(format!("{}° {}", field(d, "wind-from"), field(d, "wind-speed")), "KT")
                     .staged(marked(Screen::Weather)),
-                row("Time of day", Action::Screen(Screen::Time)).with(format!("{}Z", field(d, "time")), "").staged(marked(Screen::Time)),
+                row("Time", Action::Screen(Screen::Time)).with(format!("{}Z", field(d, "time")), "").staged(marked(Screen::Time)),
                 row("Weight & balance", Action::Screen(Screen::Loading)).with(mass.unwrap_or_default(), "").staged(marked(Screen::Loading)),
             ]);
             gap(&mut rows);
@@ -693,18 +737,18 @@ fn screen_rows(app: &App) -> Vec<Row> {
             rows.push(row("Restart on final", Action::Restart(true)));
             gap(&mut rows);
             rows.push(row("Controls", Action::Screen(Screen::Help)));
-            rows.push(row(if app.audio.on() { "Sound: on" } else { "Sound: off" }, Action::Sound));
+            rows.push(row("Sound", Action::Sound).switch(app.audio.on()));
             // Only where it does something: where the page can go full
             // screen and is not yet (`fullscreen`); not natively, nor in
             // the Deck's kiosk, nor on an iPhone.
             if crate::fullscreen::available(&app.window) && !crate::fullscreen::active(&app.window) {
-                rows.push(row("Full screen", Action::Fullscreen));
+                rows.push(row("Full screen", Action::Fullscreen).switch(false));
             }
             rows.push(row("About", Action::Url(platform::ABOUT.into())));
             rows.push(row("Credits", Action::Screen(Screen::Credits)));
             if staged > 0 {
                 gap(&mut rows);
-                rows.push(row("Discard changes", Action::Discard));
+                rows.push(row("Discard changes", Action::Discard).with(staged.to_string(), ""));
             }
             rows
         }
@@ -732,7 +776,9 @@ fn screen_rows(app: &App) -> Vec<Row> {
             let mut r = vec![row("Code", Action::Field("airport-code".into()))
                 .with(field(d, "airport-code"), airport.name.clone())
                 .staged(changed("airport-code") || d.airport.is_some())];
-            r.push(row("Nearby Airports", Action::Screen(Screen::NearbyAirports)));
+            // With how many there are, once the index has come.
+            let near = p.nearby_airports.as_ref().map(|r| r.iter().filter(|r| matches!(r.action, Action::NearbyAirport(_))).count());
+            r.push(row("Nearby", Action::Screen(Screen::NearbyAirports)).with(near.map_or(String::new(), |n| n.to_string()), ""));
             if !panel(app).touch {
                 r.push(row("", Action::None));
             }
@@ -815,15 +861,21 @@ fn screen_rows(app: &App) -> Vec<Row> {
                         let id = format!("load-{i}");
                         let unit = s.unit.as_ref().map_or(l.units.mass.as_str(), |(name, _)| name.as_str());
                         // Its limit beside it, where it has one.
+                        let per = s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per);
                         let unit = match s.max {
-                            Some(m) => format!("/ {:.0} {unit}", m / s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per)),
+                            Some(m) => format!("/ {:.0} {unit}", m / per),
                             None => unit.to_string(),
                         };
-                        row(s.name.clone(), Action::Field(id.clone())).with(field(d, &id), unit).staged(d.entry == app.entry && changed(&id))
+                        // A station with a limit has a meter of how full it is.
+                        let meter = s.max.and_then(|m| Some((field(d, &id).parse::<f64>().ok()? / (m / per)) as f32));
+                        Row { meter, ..row(s.name.clone(), Action::Field(id.clone())).with(field(d, &id), unit).staged(d.entry == app.entry && changed(&id)) }
                     })
                     .collect::<Vec<_>>();
                 let loads = loads(d);
                 let b = sim::loading::balance(l, d.base.description.datum, &loads);
+                if !panel(app).touch {
+                    r.push(row("", Action::None));
+                }
                 r.push(row("Weight", Action::None).with(format!("{:.0}", b.mass / l.units.mass_kg), l.units.mass.clone()));
                 r.push(row("CG", Action::None).with(format!("{:.1}", b.arm / l.units.arm_m), format!("{} AFT OF DATUM", l.units.arm)));
                 // One verdict: a station or group over its limit, else
@@ -832,11 +884,11 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 // before utility).
                 let why = |e: &sim::loading::Envelope| {
                     if b.mass > e.max_mass() {
-                        format!("{:.0} {} over", (b.mass - e.max_mass()) / l.units.mass_kg, l.units.mass)
+                        format!("over by {:.0} {}", (b.mass - e.max_mass()) / l.units.mass_kg, l.units.mass)
                     } else {
                         let (forward, aft) = e.limits(b.mass);
                         let (off, side) = if b.arm < forward { (forward - b.arm, "forward") } else { (b.arm - aft, "aft") };
-                        format!("{:.1} {} {side}", off / l.units.arm_m, l.units.arm)
+                        format!("{side} by {:.1} {}", off / l.units.arm_m, l.units.arm)
                     }
                 };
                 let over = sim::loading::overloads(l, &loads);
@@ -844,7 +896,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 let (verdict, warn) = match (over.first(), within, l.envelopes.first()) {
                     (Some(name), ..) => (format!("{name} over"), true),
                     (None, Some(e), _) => (format!("within {}", e.name), false),
-                    (None, None, Some(e)) => (format!("{} {}", why(e), e.name), true),
+                    (None, None, Some(e)) => (why(e), true),
                     (None, None, None) => (String::new(), false),
                 };
                 if !verdict.is_empty() {
@@ -871,7 +923,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 let mut r = vec![
                     row("Gamepad", Action::Setup).with(gamepad_name(app), ""),
                     row("Keys", Action::Screen(Screen::Keys)),
-                    row("Invert look", Action::InvertLook).with(on(app.flight.look.invert_vertical), ""),
+                    row("Invert look", Action::InvertLook).switch(app.flight.look.invert_vertical),
                 ];
                 if !app.setup_note.is_empty() {
                     r.push(row(app.setup_note, Action::None));
@@ -897,7 +949,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
             for (i, s) in app.credits.sources.iter().enumerate() {
                 r.push(table_row(Action::Screen(Screen::Source(Some(i))), vec![cell(s.name.clone()).flex(), cell(s.licence_short.clone()).dim()]));
             }
-            r.push(table_row(Action::Screen(Screen::Crates), vec![cell("Rust crates").flex(), cell(app.credits.crates.len().to_string()).dim()]));
+            r.push(table_row(Action::Screen(Screen::Crates), vec![cell("Rust crates").flex(), cell(format!("{} ›", app.credits.crates.len())).dim()]));
             r
         }
         Screen::Source(which) => {
@@ -2046,7 +2098,10 @@ fn offset(text: &str, part: &str) -> usize {
 /// The characters a row's value and unit take at its right, with the
 /// gap before them; none for a row without one.
 fn value_chars(row: &Row) -> usize {
-    if row.value.is_empty() {
+    if row.switch {
+        // ON | OFF and their padding.
+        3 + 8
+    } else if row.value.is_empty() {
         0
     } else {
         3 + drawn_len(&row.value) + if row.unit.is_empty() { 0 } else { 1 + drawn_len(&row.unit) }
@@ -2093,7 +2148,7 @@ fn split(row: Row, width: usize, lines_most: usize) -> Vec<Row> {
             let (start, last) = (offset(&row.label, chunk[0]), chunk[chunk.len() - 1]);
             let end = offset(&row.label, last) + last.len();
             let (value, unit) = if i == 0 { (row.value.clone(), row.unit.clone()) } else { Default::default() };
-            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged, warn: row.warn, cells: Vec::new() }
+            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged, warn: row.warn, switch: row.switch, meter: row.meter, cells: Vec::new() }
         })
         .collect()
 }
@@ -2452,7 +2507,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                     INK
                 };
                 let y = t.y + t.value_line as f32 * t.pitch;
-                frame.text(x, y, ts, &row.value, color);
+                if row.switch {
+                    frame.switch(right, y, ts, row.value == "on");
+                } else {
+                    frame.text(x, y, ts, &row.value, color);
+                }
                 if let Some((a, b)) = parted.filter(|&(_, b)| b <= row.value.len()) {
                     let hx = x + font.width(&row.value[..a], ts);
                     frame.rect(hx - u, y - 2.0 * u, font.width(&row.value[a..b], ts) + 2.0 * u, ts + 4.0 * u, GOLD);
@@ -2467,6 +2526,14 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
             if row.staged {
                 frame.rect(left + 6.0 * u, row_top + (row_height - 4.0 * u) / 2.0, 4.0 * u, 4.0 * u, GOLD);
+            }
+            // How full a station is: a line along the row's foot, amber
+            // past its limit.
+            if let Some(full) = row.meter {
+                let (x0, x1) = (left + 16.0 * s, left + cell_width - 16.0 * s);
+                let y = row_top + row_height - 5.0 * u;
+                frame.rect(x0, y, x1 - x0, 2.0 * u, [0.141, 0.188, 0.235, 1.0]);
+                frame.rect(x0, y, (x1 - x0) * full.clamp(0.0, 1.0), 2.0 * u, if full > 1.0 { GOLD } else { [0.42, 0.49, 0.56, 1.0] });
             }
         }
         // Beside the panel on a desktop, one panel of its own: the
@@ -2773,7 +2840,11 @@ pub(crate) fn publish(app: &App) {
                 Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
                 _ => ("row", r.label.clone()),
-            };serde_json::json!({"kind":kind,"value":value,"label":r.text(),"staged":r.staged})
+            };
+            // A row that opens a screen says which, by its title: tests
+            // find it by that, not by its words.
+            let screen = if let Action::Screen(s) = &r.action { Some(s.title()) } else { None };
+            serde_json::json!({"kind":kind,"value":value,"label":r.text(),"staged":r.staged,"screen":screen})
         }).collect::<Vec<_>>();
         let loading=p.draft.base.description.loading.as_ref().map(|l| {
             let b=sim::loading::balance(l,p.draft.base.description.datum,&loads(&p.draft));

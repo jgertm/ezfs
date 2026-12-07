@@ -138,7 +138,7 @@ fn complete(chrome: &mut Chrome) -> io::Result<()> {
 /// Opens the airport menu and types `code` into its field.
 fn type_code(chrome: &mut Chrome, code: &str) -> io::Result<()> {
     press(chrome, "KeyI")?;
-    assert_eq!(menu(chrome)?, "Airport / runway");
+    assert_eq!(menu(chrome)?, "Airport");
     fill(chrome, "airport-code", code)?;
     chrome.wait_for(
         "JSON.parse(document.body.dataset.pause).airports_ready",
@@ -160,7 +160,7 @@ fn found(chrome: &mut Chrome, name: &str) -> io::Result<()> {
 /// Check the spherical distances independently with the haversine formula.
 /// For these Bay Area airports, average the surveyed ends in latitude and longitude.
 fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
-    assert_eq!(menu(chrome)?, "Nearby Airports");
+    assert_eq!(menu(chrome)?, "Nearby");
     let shown = flight(chrome)?;
     let from = (shown["lat"].as_f64().unwrap(), shown["lon"].as_f64().unwrap());
     let catalog = index();
@@ -195,7 +195,7 @@ fn assert_nearby(chrome: &mut Chrome, closest: &str) -> io::Result<()> {
         let label = action["label"].as_str().unwrap();
         let (nm, name) = label
             .strip_prefix(&format!("{}  ", airport.icao))
-            .and_then(|label| label.split_once(" NM  "))
+            .and_then(|label| label.split_once("  "))
             .unwrap_or_else(|| panic!("missing identifier or distance in {label}"));
         assert_eq!(name, airport.name);
         let nm: f64 = nm.parse().unwrap();
@@ -287,7 +287,7 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
             &format!("JSON.parse(document.body.dataset.pause).note.includes({note:?})"),
             Duration::from_secs(30),
         )?;
-        assert_eq!(menu(chrome)?, "Airport / runway", "{code}: the menu closed");
+        assert_eq!(menu(chrome)?, "Airport", "{code}: the menu closed");
         page::pause_discard(chrome)?;
         let after = flight(chrome)?;
         assert_eq!(
@@ -328,14 +328,14 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
 
     // The keyboard shortcut, submenu entry, and both ways of going back.
     press(chrome, "KeyI")?;
-    page::pause_action(chrome, "row", "Nearby Airports")?;
+    page::pause_action(chrome, "row", "Nearby")?;
     assert_nearby(chrome, "KOAK")?;
     press(chrome, "Escape")?;
-    assert_eq!(menu(chrome)?, "Airport / runway");
-    press(chrome, "Enter")?; // Focus returns to Nearby Airports.
-    assert_eq!(menu(chrome)?, "Nearby Airports");
+    assert_eq!(menu(chrome)?, "Airport");
+    press(chrome, "Enter")?; // Focus returns to Nearby.
+    assert_eq!(menu(chrome)?, "Nearby");
     press(chrome, "Escape")?;
-    assert_eq!(menu(chrome)?, "Airport / runway");
+    assert_eq!(menu(chrome)?, "Airport");
     page::pause_resume(chrome)?;
 
     // Move the aircraft near San Carlos while its start airport is Palo
@@ -360,19 +360,19 @@ fn a_flight_starts_at_the_airport_asked_for() -> io::Result<()> {
     tap(chrome, 13)?; // D-pad down
     tap(chrome, 13)?;
     tap(chrome, 0)?; // A
-    assert_eq!(menu(chrome)?, "Airport / runway");
+    assert_eq!(menu(chrome)?, "Airport");
     // Down from the code to Nearby (no Find row between them).
     tap(chrome, 13)?;
     tap(chrome, 0)?;
     assert_nearby(chrome, "KSQL")?;
     tap(chrome, 1)?; // B
-    assert_eq!(menu(chrome)?, "Airport / runway");
+    assert_eq!(menu(chrome)?, "Airport");
     tap(chrome, 0)?;
     tap(chrome, 13)?;
     assert_eq!(page::pause(chrome)?["focus"], 1);
     tap(chrome, 12)?; // D-pad up
     tap(chrome, 0)?;
-    assert_eq!(menu(chrome)?, "Airport / runway");
+    assert_eq!(menu(chrome)?, "Airport");
     found(chrome, "SAN CARLOS")?;
     assert_eq!(page::pause(chrome)?["fields"]["airport-code"], "KSQL");
     assert_eq!(flight(chrome)?["airport"], "KPAO");

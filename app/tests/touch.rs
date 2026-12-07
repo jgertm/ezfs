@@ -442,11 +442,15 @@ fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
 
 /// Moves the pause menu's focus to the row `label` with this side's d-pad
 /// and selects it with its OK.
+/// Moves to the row that opens the screen titled `label` (by what it
+/// opens, not its words), or else the first row whose words hold it,
+/// and taps OK.
 fn choose(chrome: &mut Chrome, hands: &mut Hands, side: Side, label: &str) -> io::Result<()> {
-    let rows = page::pause(chrome)?["rows"].clone();
-    let target = rows
-        .as_array()
-        .and_then(|r| r.iter().position(|row| row.as_str().is_some_and(|s| s.contains(label))))
+    let state = page::pause(chrome)?;
+    let rows = state["rows"].clone();
+    let opens = state["actions"].as_array().and_then(|a| a.iter().position(|a| a["screen"] == label));
+    let target = opens
+        .or_else(|| rows.as_array().and_then(|r| r.iter().position(|row| row.as_str().is_some_and(|s| s.contains(label)))))
         .ok_or_else(|| io::Error::other(format!("no {label} in {rows}")))?;
     for _ in 0..rows.as_array().unwrap().len() + 1 {
         let focus = page::pause(chrome)?["focus"].as_u64().unwrap() as usize;
@@ -629,10 +633,10 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause]:not([hidden]), #touch .tc[data-control=back]:not([hidden])')].map(e => [e.dataset.side, e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
     assert_eq!(closing, json!([["right", "back", "BACK", true], ["right", "pause", "CLOSE", true]]), "{s}: the menu's ways out, on the right alone");
     assert!(hidden(chrome, side, "throttle")?, "{s}: the throttle hides in a menu");
-    choose(chrome, hands, side, "Airport / runway")?;
-    wait_menu(chrome, "Airport / runway")?;
-    choose(chrome, hands, side, "Nearby Airports")?;
-    wait_menu(chrome, "Nearby Airports")?;
+    choose(chrome, hands, side, "Airport")?;
+    wait_menu(chrome, "Airport")?;
+    choose(chrome, hands, side, "Nearby")?;
+    wait_menu(chrome, "Nearby")?;
     chrome.wait_for("JSON.parse(document.body.dataset.pause).actions.some(a => a.kind === 'nearby-airport')", chrome.patience())?;
     settle(chrome)?;
     clear(chrome, &format!("{s}: the nearby airports"))?;
@@ -646,7 +650,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let pick = nearby.get(2).cloned().expect("three airports near Palo Alto");
     let row = page::pause(chrome)?["rows"].as_array().unwrap().iter().find(|r| r.as_str().unwrap().contains(&pick)).unwrap().as_str().unwrap().to_string();
     choose(chrome, hands, side, &row)?;
-    wait_menu(chrome, "Airport / runway")?;
+    wait_menu(chrome, "Airport")?;
     let point = at(chrome, side, "back")?;
     hands.tap(chrome, 1, point)?;
     wait_menu(chrome, "Paused")?;
@@ -762,10 +766,10 @@ fn the_right_thumb_works_everything() -> io::Result<()> {
     // screen, which the system's gesture or Escape leaves.
     choose(chrome, hands, Side::Right, "Full screen")?;
     chrome.wait_for(full, chrome.patience())?;
-    chrome.wait_for("!JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
+    chrome.wait_for("!JSON.parse(document.body.dataset.pause).rows.some(r => r.startsWith('Full screen'))", chrome.patience())?;
     chrome.evaluate("document.exitFullscreen().then(() => true)")?;
     chrome.wait_for(windowed, chrome.patience())?;
-    chrome.wait_for("JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
+    chrome.wait_for("JSON.parse(document.body.dataset.pause).rows.some(r => r.startsWith('Full screen'))", chrome.patience())?;
     let point = at(chrome, Side::Right, "back")?;
     hands.tap(chrome, 2, point)?;
     chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
@@ -853,8 +857,8 @@ fn pictures() -> io::Result<()> {
         let point = at(chrome, Side::Right, "pause")?;
         hands.tap(chrome, 3, point)?;
         wait_menu(chrome, "Paused")?;
-        choose(chrome, hands, Side::Right, "Airport / runway")?;
-        wait_menu(chrome, "Airport / runway")?;
+        choose(chrome, hands, Side::Right, "Airport")?;
+        wait_menu(chrome, "Airport")?;
         settle(chrome)?;
         clear(chrome, &format!("{name}'s Airport menu"))?;
         labelled(chrome, &format!("{name}'s Airport menu"))?;
@@ -920,8 +924,8 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             let point = at(chrome, Side::Right, "pause")?;
             hands.tap(chrome, 3, point)?;
             wait_menu(chrome, "Paused")?;
-            choose(chrome, hands, Side::Right, "Airport / runway")?;
-            wait_menu(chrome, "Airport / runway")?;
+            choose(chrome, hands, Side::Right, "Airport")?;
+            wait_menu(chrome, "Airport")?;
             settle(chrome)?;
             placed_as_laid_out(chrome, &format!("{name}'s menu"))?;
             clear(chrome, &format!("{name}'s Airport menu"))?;
