@@ -1035,10 +1035,12 @@ gallery(
             draw_aircraft = True,
             gear = "up",
             native = True,
-            # The aircraft close up at the user's canvas, with the bay's
-            # water and the bridge behind it: 1,130 MiB and 27.2e9
-            # fragment operations.
-            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
+            # An artwork scene, drawn at 3024 x 1724 with a long lens and never in play.
+            # Measured: 1,235 MiB, 4.65 M triangles, 465 draws, 20.0e9 fragment operations, 452,000 shadow triangles, 47 shadow draws.
+            cost_limits = {
+                "triangles": 4800000, "draw_calls": 480, "memory_mib": 1260, "fragment_operations": 21000000000,
+                "shadow_triangles": 480000, "shadow_draw_calls": 50,
+            },
         ),
         scene(
             name = "sea-down-300",
