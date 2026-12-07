@@ -5548,6 +5548,7 @@ fn bridges(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> crate::brid
         drawn: crate::bridges::Run::new(device),
         split: crate::bridges::Split::new(device),
         casting: None,
+        casters: Default::default(),
         vertices,
         indices,
         parts,
@@ -7954,7 +7955,7 @@ impl Renderer {
                 // A quarter more than now, in 64 kB: room to grow without
                 // holding twice what is drawn.
                 size: (total as u64 * 5).next_multiple_of(65536),
-                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             });
         }
@@ -7976,6 +7977,7 @@ impl Renderer {
         run.decks = keys.iter().take_while(|k| !held[*k].buildings).count();
         run.split = run.decks.checked_sub(1).map_or(0, |last| run.ends[last]);
         run.keys = keys;
+        run.made = crate::bridges::made();
     }
 
     pub fn drop_landmark(&mut self, key: u64) {
@@ -8554,6 +8556,8 @@ impl Renderer {
         laps.lap("render: uniforms");
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
+        self.prepare_bridge_casters(view, &cascades);
+        laps.lap("render: bridge casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
         // And the placed landmarks' instances copied together for them.
@@ -9077,7 +9081,7 @@ impl Renderer {
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
             }
-            Draw::BridgesShadow => self.draw_bridge_casters(pass, view.expect("a view"), layer.expect("a cascade")),
+            Draw::BridgesShadow => self.draw_bridge_casters(pass, layer.expect("a cascade")),
             Draw::Stars => self.draw_stars(pass),
             Draw::Lights => {
                 // What the hybrid scene's thin pass covers, to hide them
@@ -9483,49 +9487,99 @@ impl Renderer {
         drawn
     }
 
-    /// The bridges drawn into one cascade of the shadow maps: the run of
-    /// tiles from the nearest to the last that reaches into it.
-    fn draw_bridge_casters(&self, pass: &mut wgpu::RenderPass, view: &View, layer: u32) -> Drawn {
-        let b = &self.bridges;
-        let Some(cascade) = self.cascades.as_ref().map(|cascades| cascades[layer as usize]) else {
-            return Drawn::default();
-        };
+    /// For each cascade that bridges cast into, the tiles whose shadows
+    /// can reach the part of the view in it (`Bridges::casters`). Their
+    /// ranges are copied together when they change, so that each cascade
+    /// stays one draw.
+    fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) {
+        let b = &mut self.bridges;
+        let run = b.casting.as_ref().unwrap_or(&b.drawn);
         // With the sun down there is no shadow to cast.
         let elevation = view.sun.direction.dot(view.ground.up).asin();
-        let run = b.casting.as_ref().unwrap_or(&b.drawn);
-        if layer >= crate::bridges::SHADOW_CASCADES || run.count == 0 || elevation <= 0.0 {
-            return Drawn::default();
-        }
-        // A deck casts into the cascade if it is within the cascade's
-        // cube, or near enough for its shadow to reach it: as far as its
-        // tile's tallest thing (`Mesh::tallest`: `TALLEST` for decks, a
-        // tile of buildings its tallest's) throws a shadow at this sun,
-        // which the cube's
-        // looking along the sunlight would otherwise take for every deck
-        // between it and the horizon.
-        let reach = (cascade.reach * 3f64.sqrt()) as f32;
-        let casts = |key: &u64| {
-            let held = &b.held[key];
-            let reach = reach + held.tallest / elevation.tan().max(0.02);
-            if !held.casts {
-                return false;
+        let tan_y = (view.fov_y * 0.5).tan();
+        let aspect = self.picture.0 as f32 / self.picture.1 as f32;
+        let mut encoder = None;
+        for (layer, casters) in b.casters.iter_mut().enumerate() {
+            let cascade = &cascades[layer];
+            let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+            if elevation > 0.0 {
+                // A tile casts into the cascade if it is within the
+                // cascade's cube, or near enough for its shadow to reach
+                // it: as far as its tallest thing (`Mesh::tallest`:
+                // `TALLEST` for decks, a tile of buildings its tallest's)
+                // throws a shadow at this sun. Of those, only the tiles
+                // whose shadows reach the view are drawn.
+                let reach = (cascade.reach * 3f64.sqrt()) as f32;
+                let mut start = 0;
+                for (key, &end) in run.keys.iter().zip(&run.ends) {
+                    let held = &b.held[key];
+                    let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
+                    let casts = held.casts
+                        && end > start
+                        && centre.length() - held.radius <= reach + held.tallest / elevation.tan().max(0.02)
+                        && shadow::casts_into(cascade, centre, held.radius)
+                        && shadow::shadow_in_view(cascade, centre, held.radius, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    if casts {
+                        match ranges.last_mut().filter(|r| r.end == start) {
+                            Some(range) => range.end = end,
+                            None => ranges.push(start..end),
+                        }
+                    }
+                    start = end;
+                }
             }
-            let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
-            centre.length() - held.radius <= reach && shadow::casts_into(&cascade, centre, held.radius)
-        };
-        // One range: from the first deck that casts here to the last
-        // building that does, the casters of both meeting at `split`.
-        let start_of = |k: usize| if k == 0 { 0 } else { run.ends[k - 1] };
-        let first = run.keys[..run.decks].iter().position(casts).map_or(run.split, start_of);
-        let end = run.keys[run.decks..].iter().rposition(casts).map_or(run.split, |last| run.ends[run.decks + last]);
-        if end <= first {
-            return Drawn::default();
+            if casters.made == run.made && casters.ranges == ranges {
+                continue;
+            }
+            casters.made = run.made;
+            casters.ranges = ranges;
+            if casters.ranges.len() < 2 {
+                continue;
+            }
+            let count: u32 = casters.ranges.iter().map(|r| r.len() as u32).sum();
+            let bytes = u64::from(count) * 4;
+            if casters.packed.as_ref().is_none_or(|p| p.size() < bytes) {
+                if let Some(packed) = &casters.packed {
+                    destroy(packed);
+                }
+                casters.packed = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("bridge cascade indices"),
+                    size: bytes.next_multiple_of(65536),
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDEX,
+                    mapped_at_creation: false,
+                }));
+            }
+            let encoder = encoder.get_or_insert_with(|| self.device.create_command_encoder(&Default::default()));
+            let mut at = 0;
+            for range in &casters.ranges {
+                let size = range.len() as u64 * 4;
+                encoder.copy_buffer_to_buffer(&run.buffer, u64::from(range.start) * 4, casters.packed.as_ref().unwrap(), at, size);
+                at += size;
+            }
         }
+        if let Some(encoder) = encoder {
+            self.queue.submit([encoder.finish()]);
+        }
+    }
+
+    /// The bridges drawn into one cascade of the shadow maps: the tiles
+    /// chosen for it (`prepare_bridge_casters`).
+    fn draw_bridge_casters(&self, pass: &mut wgpu::RenderPass, layer: u32) -> Drawn {
+        let b = &self.bridges;
+        let Some(casters) = b.casters.get(layer as usize) else {
+            return Drawn::default();
+        };
+        let (buffer, range) = match &casters.ranges[..] {
+            [] => return Drawn::default(),
+            [range] => (&b.casting.as_ref().unwrap_or(&b.drawn).buffer, range.clone()),
+            ranges => (casters.packed.as_ref().unwrap(), 0..ranges.iter().map(|r| r.len() as u32).sum()),
+        };
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
-        pass.set_index_buffer(run.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(first..end, 0, layer..layer + 1);
-        Drawn { draw_calls: 1, triangles: (end - first) as u64 / 3 }
+        pass.set_index_buffer(buffer.slice(..), wgpu::IndexFormat::Uint32);
+        let triangles = range.len() as u64 / 3;
+        pass.draw_indexed(range, 0, layer..layer + 1);
+        Drawn { draw_calls: 1, triangles }
     }
 
     /// The tiles drawn that are buildings, which come last in the run
