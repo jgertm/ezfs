@@ -118,7 +118,9 @@ fn placed_vertex(raw: VsIn, p: Placement) -> VsIn {
         var turn = q;
         if material == 79u {
             let family = u32(raw.texture.x);
-            let phase = noise_hash3(NOISE_TURBINE_PHASE, bitcast<vec3u>(p.translation));
+            // The bits taken a component at a time: Firefox's Metal refuses a
+            // cast of the struct's packed vec3f to a vec3u ("of different size").
+            let phase = noise_hash3(NOISE_TURBINE_PHASE, vec3u(bitcast<u32>(p.translation.x), bitcast<u32>(p.translation.y), bitcast<u32>(p.translation.z)));
             let a = 0.5 * (frame.turbine[family / 4u][family % 4u]
                 + 6.2831853 * f32(phase >> 8u) / 16777216.0);
             turn = vec4f(q.w*sin(a), q.z*sin(a), q.z*cos(a), q.w*cos(a));
