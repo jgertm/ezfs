@@ -16,6 +16,7 @@ Include that attribution when you publish a gallery image without the control.
 
 Use the [record format](gather.py) for required fields.
 The [licence check](check.py) lists supported licences and their requirements.
+Each licence has a short name for the Credits list (`SHORT` in [gather.py](gather.py)). The build fails for a licence without a short name.
 
 ## Source terms
 

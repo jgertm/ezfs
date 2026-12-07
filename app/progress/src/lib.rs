@@ -85,7 +85,18 @@ pub enum Doing {
     Ready,
 }
 
+/// The steps the loading screen counts: download, compile, draw.
+pub const STEPS: u32 = 3;
+
 impl Doing {
+    /// Which of the `STEPS` it is, from 1: starting is the download's.
+    pub fn step(self) -> u32 {
+        match self {
+            Doing::Starting | Doing::Downloading => 1,
+            Doing::Compiling => 2,
+            Doing::Drawing | Doing::Ready => 3,
+        }
+    }
     pub fn word(self) -> &'static str {
         match self {
             Doing::Starting => "Starting",
