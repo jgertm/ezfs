@@ -220,8 +220,9 @@ rust_library(
         # its time on a loaded machine: tools/agents/budget.json does.
         timeout = "moderate",
         # A case is a thread with a simulator of its own, and a
-        # simulator meshes its first tiles on threads.
-        tags = ["cpu:4"],
+        # simulator meshes its first tiles on threads. The tutorial's
+        # test flies six learners at once.
+        tags = ["cpu:6"] if name == "tutorial" else ["cpu:4"],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.

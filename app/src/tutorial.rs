@@ -49,6 +49,25 @@ pub fn family(app: &App) -> Family {
     }
 }
 
+/// The words a step shows now: its own, or 11b's after a short press
+/// opened the Actions list in the autopilot step; on a pad, each
+/// button named as that pad prints it.
+pub fn sentence(app: &App, run: &Run) -> Option<String> {
+    let spec = &STEPS[run.progress.step];
+    let id = if run.progress.tapped && spec.done == tutorial::Done::Autopilot { "11b" } else { spec.id };
+    let words = tutorial::words(id, run.family).or_else(|| tutorial::words(spec.id, run.family))?;
+    Some(match (run.family, app.pads.pad.as_ref()) {
+        (Family::Pad, Some(pad)) => tutorial::for_pad(words, input::family::Family::of(&pad.id)),
+        _ => words.to_string(),
+    })
+}
+
+/// Whether the tutorial's autopilot step runs: the HUD then shows AP,
+/// dim, where it lights, so that the step can point to it.
+pub fn points_to_autopilot(app: &App) -> bool {
+    app.tutorial.is_some_and(|r| !r.ended && r.again <= 0.0 && STEPS[r.progress.step].done == tutorial::Done::Autopilot)
+}
+
 /// After a frame: the tutorial as `run` left it. A new step goes into
 /// the address, so that a reload starts it; an end takes `tutorial` out
 /// of the address and leaves the rest.
@@ -78,7 +97,7 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     let shown = if app.tutorial.is_none() && app.tutorial_offer.is_some() {
         serde_json::json!({ "offer": true }).to_string()
     } else {
-        shown(app.tutorial.as_ref(), run.is_some() || ending(app), app.tutorial_focus)
+        shown(app.tutorial.as_ref().map(|r| (r, sentence(app, r))), run.is_some() || ending(app), app.tutorial_focus)
     };
     if shown != app.tutorial_shown {
         crate::set_body(&app.window, "data-tutorial", (!shown.is_empty()).then_some(shown.as_str()));
@@ -87,8 +106,8 @@ pub fn follow(app: &mut App, run: Option<Run>) {
 }
 
 /// What `data-tutorial` says: see the module.
-fn shown(run: Option<&Run>, ran: bool, focus: usize) -> String {
-    let Some(run) = run else {
+fn shown(run: Option<(&Run, Option<String>)>, ran: bool, focus: usize) -> String {
+    let Some((run, words)) = run else {
         return if ran { serde_json::json!({ "ended": true }).to_string() } else { String::new() };
     };
     let step = run.progress.step;
@@ -99,7 +118,8 @@ fn shown(run: Option<&Run>, ran: bool, focus: usize) -> String {
         "n": n,
         "of": of,
         "family": format!("{:?}", run.family).to_lowercase(),
-        "words": tutorial::words(STEPS[step].id, run.family),
+        "words": words,
+        "tapped": run.progress.tapped,
         "again": run.again > 0.0,
         "ways": run.progress.ways,
         "mistakes": run.mistakes,
@@ -151,7 +171,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         return;
     }
     if ending(app) {
-        draw_end(frame);
+        draw_end(app, frame);
     }
     let Some(run) = app.tutorial.as_ref() else {
         if app.tutorial_offer.is_some() {
@@ -169,8 +189,8 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         frame.rect(0.0, 0.0, w, h, SCRIM);
         top = (h * 0.4 - 65.0 * u).max(top);
     }
-    let sentence = if intro { tutorial::text(spec.id, 0) } else { tutorial::words(spec.id, run.family).unwrap_or("") };
-    let words = typeset::split(sentence);
+    let sentence = if intro { tutorial::text(spec.id, 0).to_string() } else { sentence(app, run).unwrap_or_default() };
+    let words = typeset::split(&sentence);
     let inner = typeset::inner(width, u);
     let (places, lines) = typeset::lay_out(&words, inner, size, u);
     let line = 16.0 * u;
@@ -305,15 +325,21 @@ fn draw_resume(app: &App, frame: &mut Frame) {
 }
 
 /// The two seconds after the end: the line that says how the autopilot
-/// lets go, over the picture.
-fn draw_end(frame: &mut Frame) {
+/// lets go, for the family that flies, over the picture; in lines where
+/// the screen is narrow (`typeset::end_lines`).
+fn draw_end(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
-    let text = tutorial::text("end", 0);
-    let w = render::ui::Font::DepartureMono.width(text, size);
+    let text = tutorial::words("end", family(app)).unwrap_or_else(|| tutorial::text("end", 0));
+    let font = render::ui::Font::DepartureMono;
+    let lines = typeset::end_lines(text, frame.size.0 as f32, size, u);
+    let w = lines.iter().map(|l| font.width(l, size)).fold(0.0, f32::max);
+    let line = 16.0 * u;
     let (x, y) = ((frame.size.0 as f32 - w) / 2.0, frame.size.1 as f32 * 0.3);
-    frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u, SHADE);
-    frame.text(x, y, size, text, GOLD);
+    frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u + (lines.len() - 1) as f32 * line, SHADE);
+    for (i, l) in lines.iter().enumerate() {
+        frame.text((frame.size.0 as f32 - font.width(l, size)) / 2.0, y + i as f32 * line, size, l, GOLD);
+    }
 }
 
 /// Whether the end's line shows: for `END` after a run ends.
@@ -367,6 +393,7 @@ fn target(app: &App, view: &render::View, frame: &Frame, t: tutorial::Target) ->
         Power => touch(Some(input::touch::Control::Throttle)).or_else(|| crate::pause::readout(app, "thr")),
         Yaw => touch(Some(input::touch::Control::Yaw)),
         Act => touch(Some(input::touch::Control::Actions)),
+        Autopilot => crate::pause::readout(app, "ap"),
         Menu => touch(Some(input::touch::Control::Pause)),
         Readout(id) => crate::pause::readout(app, id),
         Elevator => part(app, view, frame, "elevator", 0.0),

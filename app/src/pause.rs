@@ -2527,8 +2527,9 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
     let pn = panel(app);
     let ts = text_size(app);
     let visible = shown(app);
-    if id == "brake" {
-        let text = app.hud.text("brake");
+    // The brakes' line, and the autopilot's AP on it after BRAKES.
+    if id == "brake" || id == "ap" {
+        let text = if id == "ap" { "AP" } else { app.hud.text("brake") };
         if text.is_empty() {
             return None;
         }
@@ -2538,8 +2539,9 @@ pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
             let b = touch_strip(app, visible.len()).backing;
             if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
         };
-        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s };
-        return Some([x, y, render::ui::Font::DepartureMono.width(text, ts), ts]);
+        let font = render::ui::Font::DepartureMono;
+        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s } + if id == "ap" { font.width("BRAKES  ", ts) } else { 0.0 };
+        return Some([x, y, font.width(text, ts), ts]);
     }
     let i = visible.iter().position(|(v, _)| *v == id)?;
     if pn.touch {
@@ -2916,10 +2918,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
     }
     // The autopilot's annunciation, on the brakes' line after BRAKES, in
     // every view: AP lit while it flies, amber for a moment when it
-    // disconnects or cannot engage (`session::autopilot`).
+    // disconnects or cannot engage (`session::autopilot`), and dim where
+    // the tutorial's autopilot step points to it.
     let autopilot = &app.flight.autopilot;
     let amber = autopilot.amber(app.flight.state.time);
-    if app.pause.is_none() && (autopilot.engaged || amber) {
+    let pointed = crate::tutorial::points_to_autopilot(app);
+    if app.pause.is_none() && (autopilot.engaged || amber || pointed) {
         let y = if !pn.touch {
             h - 117.0 * s
         } else {
@@ -2927,7 +2931,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
         };
         let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
-        frame.text(x, y, ts, "AP", if amber { GOLD } else { GREEN });
+        frame.text(x, y, ts, "AP", if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.
