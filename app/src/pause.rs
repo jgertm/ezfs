@@ -2279,11 +2279,18 @@ const STRIP: [(&str, &str); 11] = [
     ("airbrake", "AIRBRAKE"),
 ];
 
-/// The instruments the strip shows now: those the aircraft has, but the
-/// throttle's where the touch controls show it, on the POWER slider.
+/// With the touch controls, the strip shows only these: fewer is better
+/// on a phone, and a tablet keeps the same so that one strip is learnt.
+/// The throttle is on the POWER slider; RPM on the cockpit's tachometer;
+/// the gear and the airbrake in Aircraft Actions (MORE); G only on a
+/// desktop's strip.
+const TOUCH_READOUTS: [&str; 6] = ["ias", "alt", "hdg", "vs", "trim", "flaps"];
+
+/// The instruments the strip shows now: those the aircraft has, and with
+/// the touch controls only `TOUCH_READOUTS`.
 fn shown(app: &App) -> Vec<&'static (&'static str, &'static str)> {
     let touch = crate::touch::panel(app).is_some();
-    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && !(touch && *id == "thr")).collect()
+    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && (!touch || TOUCH_READOUTS.contains(id))).collect()
 }
 
 /// Where the menu's rows and the instruments' strip are drawn with the
