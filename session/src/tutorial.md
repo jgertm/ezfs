@@ -12,43 +12,48 @@ Format, kept stable so the edited file can be read back by a program:
 - `[NAME]`: a control's label that the game reads from its own data (key and
   button labels from `BINDINGS`, touch labels from `touch::Control::label`), drawn as a keycap.
   Keep each bracket and its contents exactly; you may move it in the sentence.
+  On `pad:` lines, `[A]` `[B]` `[X]` `[Y]` `[L1]` `[R1]` `[L2]` `[R2]` and `[START]` name a button
+  by its place on a standard pad. The game shows the name that the pad in use prints there:
+  `[START]` is `≡` on a Steam Deck, `[X]` is `□` on a PlayStation pad.
 - `(not shown)`: this device family does not see the step.
 - `done (not shown):`: what the learner must do for the step to end. Context for the editor; the learner never sees it.
 - `{n}` and `{of}`: numbers the game fills in.
 
 Steps: 00 to 12 on every device (13 steps, the intro not counted: 12), and 01K on keys only (keys: 14 steps, 13 counted).
+11b is not a step: it replaces the words of step 11 after a short press opens the Aircraft Actions list.
+A step ends when the learner has used its control and seen what it does. Only a crash, a stall that is not recovered, or the wheels off the pavement on the ground sends the learner back (TRY AGAIN).
 12b is not a step: it is the second sentence of step 12, shown in the pause menu, and the counter stays at 12/12 (13/13 on keys).
 
 ## 00 intro
-text: ALLOW ABOUT TWO MINUTES FOR YOUR FIRST FLIGHT.
+text: THIS FLIGHT TAKES ABOUT TWO MINUTES.
 done (not shown): choose START (SKIP ends the tutorial).
 
 ## 01 pitch
 keys: HOLD [S], THEN [W] TO MOVE THE ELEVATOR. IN FLIGHT, [S] RAISES THE NOSE.
 mouse: MOVE THE ELEVATOR WITH THE MOUSE: TOWARD YOU, THEN AWAY. PULL TOWARD YOU FOR NOSE UP IN FLIGHT.
 pad: MOVE [L STICK] BACK, THEN FORWARD TO MOVE THE ELEVATOR. IN FLIGHT, BACK RAISES THE NOSE.
-touch: MOVE [PITCH · ROLL] DOWN, THEN UP TO MOVE THE ELEVATOR. IN FLIGHT, DOWN RAISES THE NOSE.
+touch: MOVE [PITCH · ROLL] DOWN, THEN UP. IN FLIGHT, DOWN RAISES THE NOSE.
 done (not shown): pull and push the pitch control past half its force, each way. The aircraft is parked, so the nose does not move: the learner sees the elevator (bracketed, on the tail, in the chase view) move with the control, and two squares fill, one for each way.
 
 ## 01K tap
-keys: HOLD FOR FULL FORCE OR RELEASE TO STOP THE PULL. TAP QUICKLY FOR A SMALL PULL. TAP [S] TO KEEP THE BAR ON THE MARK.
+keys: HOLD FOR FULL FORCE OR RELEASE TO STOP THE PULL. TAP QUICKLY FOR A SMALL PULL. TAP [S] TO PUT THE BAR ON THE MARK.
 mouse: (not shown)
 pad: (not shown)
 touch: (not shown)
-done (not shown): by tapping S, keep the pitch force (shown as a bar) on a mark between one fifth and two fifths of full for 2 s. Facts the words must stay true to: a held key builds to full force in 2/3 s; released, the force is gone within 1/3 s and the nose stops being pulled (it does not spring back).
+done (not shown): with taps of S, put the pitch force (shown as a bar) on a mark between 15 % and 45 % of full for 1 s in all; the times need not be one. Facts the words must stay true to: a held key builds to full force in 2/3 s; released, the force is gone within 1/3 s and the nose stops being pulled (it does not spring back).
 
 ## 02 roll
 keys: HOLD [A], THEN [D] TO MOVE THE AILERONS. IN FLIGHT, THEY TILT THE WINGS.
 mouse: MOVE THE MOUSE LEFT, THEN RIGHT TO MOVE THE AILERONS. IN FLIGHT, THEY TILT THE WINGS.
 pad: MOVE [L STICK] LEFT, THEN RIGHT TO MOVE THE AILERONS. IN FLIGHT, THEY TILT THE WINGS.
-touch: MOVE [PITCH · ROLL] LEFT, THEN RIGHT TO MOVE THE AILERONS. IN FLIGHT, THEY TILT THE WINGS.
+touch: MOVE [PITCH · ROLL] LEFT, THEN RIGHT. IN FLIGHT, THE WINGS TILT.
 done (not shown): move the roll control past half its force, each way. The aircraft is parked, so the wings do not tilt: the learner sees the ailerons (bracketed, at the wing tips) move with the control.
 
 ## 03 yaw
 keys: HOLD [Q], THEN [E] TO MOVE THE RUDDER. THIS ALSO STEERS THE NOSE WHEEL.
 mouse: HOLD [Q], THEN [E] TO MOVE THE RUDDER. THIS ALSO STEERS THE NOSE WHEEL.
 pad: PRESS [L2], THEN [R2] TO MOVE THE RUDDER. THIS ALSO STEERS THE NOSE WHEEL.
-touch: MOVE [YAW] LEFT, THEN RIGHT TO MOVE THE RUDDER. THIS ALSO STEERS THE NOSE WHEEL.
+touch: MOVE [YAW] LEFT, THEN RIGHT. IT MOVES THE RUDDER AND NOSE WHEEL.
 done (not shown): move the rudder past half its force, each way. The aircraft is parked, so the nose does not turn: the learner sees the rudder (bracketed, on the tail fin) and the nose wheel move. The rudder pedals also steer the nose wheel, which step 06 uses.
 
 ## 04 brake
@@ -70,14 +75,14 @@ keys: TAP [Q] OR [E] TO FOLLOW THE LINE AS AIRSPEED (IAS) RISES.
 mouse: TAP [Q] OR [E] TO FOLLOW THE LINE AS AIRSPEED (IAS) RISES.
 pad: STEER STRAIGHT WITH [L2] AND [R2] AS AIRSPEED (IAS) RISES.
 touch: STEER STRAIGHT WITH [YAW] AS AIRSPEED (IAS) RISES.
-done (not shown): stay on the runway until the indicated airspeed (IAS) is 50 kt.
+done (not shown): the indicated airspeed (IAS) at 50 kt. The centre of the aircraft past the pavement's edge is a mistake: one main wheel is then on the grass.
 
 ## 07 rotate
 keys: AT 55 KNOTS, TAP [S] UNTIL THE NOSE RISES.
 mouse: AT 55 KNOTS, GENTLY MOVE THE MOUSE TOWARD YOU.
 pad: AT 55 KNOTS, GENTLY PULL [L STICK] BACK.
 touch: AT 55 KNOTS, GENTLY SLIDE [PITCH · ROLL] DOWN.
-done (not shown): at 55 kt raise the nose gently until all wheels are off the ground for 2 s.
+done (not shown): all wheels off the ground for 2 s. There is no speed or pitch limit; a tail strike is a crash and is a mistake.
 
 ## 08 climb
 keys: TAP [S] OR [W] FOR NOSE JUST ABOVE THE HORIZON AS ALT RISES.
@@ -87,25 +92,32 @@ touch: KEEP THE NOSE JUST ABOVE THE HORIZON (ALT RISES, VS SHOWS CLIMB RATE).
 done (not shown): climb to 300 ft above the runway. ALT is altitude, VS is vertical speed.
 
 ## 09 turn
-keys: TAP [A] TO TURN LEFT. WHEN HDG IS ABOUT 10 LESS, TAP [D] TO LEVEL.
-mouse: MOVE THE MOUSE LEFT. WHEN HDG IS ABOUT 10 LESS, MOVE RIGHT TO LEVEL.
-pad: MOVE [L STICK] LEFT. WHEN HDG IS ABOUT 10 LESS, MOVE RIGHT TO LEVEL.
-touch: SLIDE [PITCH · ROLL] LEFT. WHEN HDG IS ABOUT 10 LESS, SLIDE RIGHT TO LEVEL.
-done (not shown): turn LEFT until the heading (HDG) has changed by 10 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. A heading more than 20 degrees left of the runway's is a mistake: further left, the flight at the end goes to the hills.
+keys: TAP [A] TO BANK LEFT. HDG CHANGES. TAP [D] TO LEVEL THE WINGS.
+mouse: MOVE THE MOUSE LEFT TO BANK. HDG CHANGES. MOVE RIGHT TO LEVEL THE WINGS.
+pad: MOVE [L STICK] LEFT TO BANK. HDG CHANGES. MOVE RIGHT TO LEVEL THE WINGS.
+touch: SLIDE [PITCH · ROLL] LEFT TO BANK. HDG CHANGES. SLIDE RIGHT TO LEVEL.
+done (not shown): a bank of 10 degrees or more, the heading (HDG) changed by 5 degrees or more either way, then the wings within 20 degrees of level. On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. The heading after the turn is free.
 
 ## 10 level
-keys: KEEP HDG STEADY WITH [A] OR [D]. AT 1000 FT, TAP [W] FOR NOSE ON THE HORIZON (VS NEAR 0).
-mouse: MOVE THE MOUSE SIDEWAYS TO HOLD HDG. AT 1000 FT, SET THE NOSE ON THE HORIZON (VS NEAR 0).
-pad: HOLD HDG WITH [L STICK]. AT 1000 FT, SET THE NOSE ON THE HORIZON (VS NEAR 0).
-touch: HOLD HDG WITH [PITCH · ROLL]. AT 1000 FT, SET THE NOSE ON THE HORIZON.
-done (not shown): above 900 ft, keep the vertical speed within 200 ft/min of zero for 3 s.
+keys: TAP [W] TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS NEAR 0).
+mouse: MOVE THE MOUSE AWAY TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS NEAR 0).
+pad: PUSH [L STICK] TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS (VS NEAR 0).
+touch: SLIDE [PITCH · ROLL] UP TO PUT THE NOSE ON THE HORIZON. THE CLIMB STOPS.
+done (not shown): at 500 ft above the runway or higher, the vertical speed within 300 ft/min of zero for 1 s. The step starts at 850 ft. The altitude and heading are free.
 
 ## 11 hold
-keys: PRESS [\] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
-mouse: PRESS [\] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
-pad: USE [HOLD X] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
-touch: HOLD [MORE] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
-done (not shown): engage the autopilot (wings level, altitude hold, full power). Keys: a press of its key; pad: a long press of X (the label "HOLD X" comes from the game); touch: a long press of MORE. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
+keys: PRESS [\] FOR AUTOPILOT (AP). IT KEEPS THE WINGS LEVEL AND ALT. PITCH OR ROLL STOPS IT.
+mouse: PRESS [\] FOR AUTOPILOT (AP). IT KEEPS THE WINGS LEVEL AND ALT. MOVE THE MOUSE TO STOP IT.
+pad: HOLD [X] FOR HALF A SECOND FOR AUTOPILOT (AP). IT KEEPS WINGS LEVEL AND ALT. [L STICK] STOPS IT.
+touch: HOLD [MORE] FOR AUTOPILOT (AP). IT KEEPS WINGS LEVEL AND ALT.
+done (not shown): engage the autopilot (wings level, altitude hold, full power). AP, bracketed, lights green. Keys: a press of its key; pad: a press of X for 0.5 s (a shorter press opens the Aircraft Actions list, see 11b); touch: a press of MORE for 0.5 s. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
+
+## 11b hold longer
+keys: (not shown)
+mouse: (not shown)
+pad: A SHORT PRESS OPENS A LIST. HOLD [X] UNTIL AP SHOWS.
+touch: A TAP OPENS A LIST. HOLD [MORE] UNTIL AP SHOWS.
+done (not shown): shown in step 11 in place of its words after a short press opened the Aircraft Actions list. The tutorial closes the list.
 
 ## 12 menu
 keys: PRESS [P] TO PAUSE FOR RESTART OR TUTORIAL OPTIONS.
@@ -130,11 +142,11 @@ done (not shown): the two rows under the intro sentence.
 
 ## again
 text: TRY AGAIN.
-done (not shown): shown for 1 s after a mistake (off the runway, a stall, too slow or too fast, a bank over 60 degrees, the ground); then the step starts again from its start position.
+done (not shown): shown for 1 s after a mistake (a crash, a stall for 3 s, the wheels off the pavement on the ground); then the step starts again from its start position.
 
 ## end
-text: MOVE THE STICK TO DISCONNECT THE AUTOPILOT.
-done (not shown): shown for 2 s after the tutorial ends; then nothing. The autopilot stays on until the learner moves the stick or the trim.
+text: AP HOLDS ALT, NOT HDG. MOVE THE STICK TO DISCONNECT IT.
+done (not shown): shown for 2 s after the tutorial ends; then nothing. The autopilot stays on until the learner moves the stick or the trim. It does not steer: the learner must turn away from the hills.
 
 ## pause menu rows
 text: TUTORIAL

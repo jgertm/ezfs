@@ -222,9 +222,9 @@ rust_library(
 [
     rust_test(
         name = "headless_%s_test" % name,
-        size = "small",
-        # The tutorial's test flies two learners at once, one a thread.
-        tags = ["cpu:2"] if name == "tutorial" else [],
+        size = "medium" if name == "tutorial" else "small",
+        # The tutorial's test flies six learners at once, one a thread.
+        tags = ["cpu:6"] if name == "tutorial" else [],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
