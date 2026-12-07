@@ -229,7 +229,11 @@ rust_library(
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
         compile_data = ["//native:libasound"],
-        data = ["//native:libasound"],
+        data = [
+            # The airports' index, read by the airport's test.
+            "//assets/airports",
+            "//native:libasound",
+        ],
         edition = "2024",
         env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"},
         rustc_flags = [
@@ -239,10 +243,13 @@ rust_library(
         deps = [
             ":headless",
             "//input",
+            "//session",
+            "//sim",
             "@crates//:serde_json",
         ],
     )
     for name in [
+        "airport",
         "flies",
         "gamepad",
         "pause",
