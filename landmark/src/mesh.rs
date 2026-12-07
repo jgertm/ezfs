@@ -140,11 +140,20 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// Exclusive upper bound of a landmark material byte. The first 19 IDs
-    /// are the original surfaces; 19..96 index FINISHES in materials.wgsl.
+    /// are the original surfaces; 19..99 index FINISHES in materials.wgsl.
     /// A generator can assign a reserved row without changing this crate or
-    /// either wire layout. IDs at and above 96 are outside this format
+    /// either wire layout. IDs at and above 99 are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = 96;
+    pub const COUNT: u8 = 99;
+    /// Pale ribbed roof sheets, used as siding.
+    pub const PALE_ROOF_SHEETS: u8 = 58;
+    /// A tunnel lamp's lit face, as bright by day as by night
+    /// (`landmark/tunnel`).
+    pub const TUNNEL_LAMP: u8 = 96;
+    /// Concrete inside a tunnel, lit by the tunnel's lamps.
+    pub const TUNNEL_CONCRETE: u8 = 97;
+    /// A painted bay inside a tunnel, lit by the tunnel's lamps.
+    pub const TUNNEL_BAY: u8 = 98;
     /// Architectural facade textures count storeys and bays from their survey.
     pub const CURTAIN_WALL: u8 = 29;
     pub const QUARTZ_WINDOWS: u8 = 30;

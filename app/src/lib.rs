@@ -342,6 +342,11 @@ type Shared = Rc<RefCell<App>>;
 /// terrain tiles that are loaded, and the sea where none is, in the
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+    with_obstacles(geoid, tiles, weather, &[], f)
+}
+
+/// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
+fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, obstacles: &[sim::obstacle::Tube], f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -352,6 +357,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather
         ground: &ground,
         sea_level: &sea_level,
         weather,
+        obstacles,
     })
 }
 

@@ -1005,6 +1005,61 @@ halls = rule(
     },
 )
 
+def _tunnel_impl(ctx):
+    name = ctx.label.name
+    entry = ctx.actions.declare_file(name + ".landmark.json")
+    solid = ctx.actions.declare_file(name + ".solid.json")
+    meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
+    # The hall that the tunnel follows already owns the mapped way.
+    ownership = ctx.actions.declare_file(name + ".ownership.json")
+    ctx.actions.write(ownership, '{"osm_ways": [], "osm_relations": []}\n')
+    args = ctx.actions.args()
+    args.add("--survey", ctx.file.survey)
+    args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+    args.add("--eastward-grade=" + ctx.attr.eastward_grade)
+    args.add("--clear", ctx.attr.clear)
+    args.add("--fascia-share", ctx.attr.fascia_share)
+    args.add("--rib-pitch", ctx.attr.rib_pitch)
+    args.add("--bays", ctx.attr.bays)
+    args.add("--name", ctx.attr.title)
+    args.add("--entry", entry)
+    args.add("--solid", solid)
+    args.add_joined("--tolerances", ctx.attr.tolerances, join_with = ",")
+    args.add_joined("--out", meshes, join_with = ",")
+    args.add_joined("--path", [mesh.short_path for mesh in meshes], join_with = ",")
+    ctx.actions.run(
+        executable = ctx.executable._modeller,
+        arguments = [args],
+        inputs = [ctx.file.survey] + ctx.files.terrain,
+        outputs = [entry, solid] + meshes,
+        mnemonic = "Tunnel",
+        progress_message = "Modelling the tunnel %{label}",
+    )
+    return [
+        DefaultInfo(files = depset(meshes + [solid])),
+        OutputGroupInfo(ownership = depset([ownership]), entry = depset([entry]), solid = depset([solid])),
+        LandmarkInfo(entry = entry, ownership = ownership, meshes = meshes + [solid]),
+    ]
+
+# A fly-through tunnel along a surveyed straight hall: a game element,
+# drawn in place of the hall when its scenery option is on
+# (landmark/tunnel/README.md). Its collision volume is `<name>.solid.json`.
+tunnel = rule(
+    implementation = _tunnel_impl,
+    attrs = {
+        "survey": attr.label(allow_single_file = True, mandatory = True),
+        "terrain": attr.label(mandatory = True),
+        "title": attr.string(mandatory = True),
+        "eastward_grade": attr.string(mandatory = True),
+        "clear": attr.string(mandatory = True),
+        "fascia_share": attr.string(mandatory = True),
+        "rib_pitch": attr.string(mandatory = True),
+        "bays": attr.string(mandatory = True),
+        "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
+        "_modeller": attr.label(default = "//landmark/tunnel:modeller_tunnel", executable = True, cfg = "exec"),
+    },
+)
+
 port_terminal = rule(
     implementation = _surveyed_meshes_impl,
     attrs = {

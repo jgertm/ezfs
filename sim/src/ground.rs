@@ -198,7 +198,8 @@ pub fn ground_loads(
         vel: to_ned * s.vel,
         omega: s.omega,
     };
-    let hull_hit = ac.hull.points.iter().any(|&p| m.depth(p) > 0.0);
+    let hull_hit = ac.hull.points.iter().any(|&p| m.depth(p) > 0.0)
+        || crate::obstacle::hit(earth.obstacles, ac.hull.points.iter().map(|&p| s.pos + s.att * p));
     let collapsed = ac
         .contacts
         .iter()
