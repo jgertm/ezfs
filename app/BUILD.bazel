@@ -816,3 +816,27 @@ browser_test(
         "@crates//:serde_json",
     ],
 )
+
+# Pictures of today's controls screens on each family of input (keys,
+# a Steam Deck's pad, a phone both ways, a tablet), for designing the
+# controls page: in its outputs, a directory to each. Nothing is built
+# from them: manual.
+browser_test(
+    name = "controls_pictures_test",
+    srcs = [
+        "tests/controls_pictures.rs",
+        "tests/page.rs",
+    ],
+    apart = 5,
+    crate_root = "tests/controls_pictures.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
