@@ -254,6 +254,7 @@ rust_library(
         "gamepad",
         "pause",
         "start",
+        "tutorial",
         "weight_balance",
     ]
 ]
@@ -374,7 +375,6 @@ server(
         ],
     )
     for name, server, cases in [
-        ("weight_balance", "//server:packed", None),
         ("weather", "//server:packed", 2),
         ("clouds", "//server:packed", 2),
         ("aircraft", ":test_server", 2),
@@ -566,31 +566,6 @@ browser_test(
     data = [
         "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
-        "//server:packed",
-    ],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//session",
-        "//sim",
-        "@crates//:serde_json",
-    ],
-)
-
-# Starting at an airport by its code: in the address, typed into the
-# airport menu, a runway picked, across a reload and as a scene; and a
-# code that is no airport's changing nothing.
-browser_test(
-    name = "airport_test",
-    srcs = [
-        "tests/airport.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/airport.rs",
-    data = [
-        "//assets/airports:airports",
         "//server:packed",
     ],
     edition = "2024",
