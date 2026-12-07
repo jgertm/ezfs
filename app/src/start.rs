@@ -106,6 +106,9 @@ pub struct Start {
     pub camera: Camera,
     pub paused: bool,
     pub bare: bool,
+    /// Offer the tutorial as on a first visit though the address says
+    /// when it is (`tutorial::offer`): for its test.
+    pub offer: bool,
     /// Draw nothing until the picture is complete. Loading is then not
     /// held up by frames nobody looks at, which matters where a frame
     /// takes a second to draw.
@@ -219,6 +222,7 @@ impl Default for Start {
             camera: Camera::Chase,
             paused: false,
             bare: false,
+            offer: false,
             still: false,
             trace_buildings: false,
             stepped: None,
@@ -365,6 +369,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "paused" => start.paused = true,
             "autopilot" => start.autopilot = true,
             "bare" => start.bare = true,
+            "offer" => start.offer = true,
             "opt" => {}
             "still" => start.still = true,
             "trace-buildings" => start.trace_buildings = true,
