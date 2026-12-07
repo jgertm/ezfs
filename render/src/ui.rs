@@ -667,6 +667,19 @@ mod polygon_tests {
     }
 }
 
+#[cfg(test)]
+mod glyph_tests {
+    /// The glyphs drawn by hand into the font (`font/rasterize.py`,
+    /// `EXTRA`) are there, and drawn: no `?` in their place.
+    #[test]
+    fn the_controls_glyphs_are_in_the_font() {
+        assert!(super::missing_glyphs("↔ ↺ ○ ● ≡").is_empty());
+        for c in ['↔', '↺', '○', '●', '≡'] {
+            assert_ne!(super::glyph(c), super::glyph('?'), "{c}");
+        }
+    }
+}
+
 #[cfg(all(test, feature = "naga"))]
 mod tests {
     #[test]

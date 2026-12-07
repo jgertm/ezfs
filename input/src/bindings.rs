@@ -163,9 +163,9 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyD", "ArrowRight"], &["KeyA", "ArrowLeft"]),
         keys_label: "A D / ← →",
         pad: Some(PadInput::Axis(0)),
-        pad_label: "left stick ← →",
+        pad_label: "left stick ↔",
     },
-    Binding { action: Action::LookYaw, what: "pan camera horizontally", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Axis(2)), pad_label: "right stick ← →" },
+    Binding { action: Action::LookYaw, what: "pan camera horizontally", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Axis(2)), pad_label: "right stick ↔" },
     Binding { action: Action::LookPitch, what: "pan camera vertically", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Axis(3)), pad_label: "right stick ↕" },
     Binding { action: Action::ListBack, what: "close Aircraft Actions", keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(1)), pad_label: "B" },
     Binding {
