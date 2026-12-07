@@ -7,14 +7,14 @@
   },
   "width": 3024,
   "height": 1724,
-  "triangles": 2510264,
-  "draw_calls": 502,
-  "memory_mib": 1100,
+  "triangles": 2317664,
+  "draw_calls": 440,
+  "memory_mib": 1102,
   "bytes_written": 1043197288,
-  "overdraw": 1.292,
-  "fragment_operations": 21701580832,
-  "shadow_triangles": 193020,
-  "shadow_draw_calls": 14,
+  "overdraw": 1.293,
+  "fragment_operations": 21817953696,
+  "shadow_triangles": 0,
+  "shadow_draw_calls": 0,
   "passes": [
     {
       "name": "sky view",
@@ -50,40 +50,40 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 1,
-      "triangles": 6144,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 2,
-      "triangles": 8750,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 3,
-      "triangles": 11428,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 2,
-      "triangles": 48516,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 6,
-      "triangles": 118182,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -106,8 +106,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 163,
-      "triangles": 1878893,
+      "draw_calls": 115,
+      "triangles": 1879313,
       "pixels": 5213376,
       "samples": 4,
       "bytes_written": 500484096
@@ -229,7 +229,7 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 1860,
+      "operations": 1873,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -237,7 +237,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1899,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -262,8 +262,7 @@
       "pass": "shadow cascade 0",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 6144
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -284,8 +283,7 @@
       "pass": "shadow cascade 1",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 8750
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -306,8 +304,7 @@
       "pass": "shadow cascade 2",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 9014
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -321,16 +318,14 @@
       "pass": "shadow cascade 2",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 2414
+      "coverage": null
     },
     {
       "name": "landmark shadow",
       "pass": "shadow cascade 3",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 23952
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -344,16 +339,14 @@
       "pass": "shadow cascade 3",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 24564
+      "coverage": null
     },
     {
       "name": "landmark shadow",
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 56594
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -367,8 +360,7 @@
       "pass": "shadow cascade 4",
       "operations": 2,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 61588
+      "coverage": null
     },
     {
       "name": "sea state",
@@ -415,10 +407,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1349,
-      "texture_reads": 21,
+      "operations": 1449,
+      "texture_reads": 25,
       "coverage": 0.03,
-      "work": 4895.0,
+      "work": 4995.0,
       "triangles": 16620
     },
     {
@@ -504,19 +496,28 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2067,
+      "operations": 2093,
       "texture_reads": 15,
-      "coverage": 0.022,
-      "work": 2085.0,
-      "triangles": 1308029
+      "coverage": 0.006,
+      "work": 2102.0,
+      "triangles": 159607
+    },
+    {
+      "name": "placed landmarks",
+      "pass": "scene thin",
+      "operations": 3407,
+      "texture_reads": 14,
+      "coverage": 0.017,
+      "work": 3074.0,
+      "triangles": 1148842
     },
     {
       "name": "bridges",
@@ -530,10 +531,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",
@@ -660,8 +661,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 13.0,
-      "screen_gpu_ms": 22.46,
+      "gpu_ms": 12.46,
+      "screen_gpu_ms": 21.53,
       "screen": [
         1920,
         1080
@@ -671,8 +672,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 13.0,
-      "screen_gpu_ms": 22.44,
+      "gpu_ms": 12.46,
+      "screen_gpu_ms": 21.51,
       "screen": [
         1920,
         1080

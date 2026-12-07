@@ -12,7 +12,7 @@
   "memory_mib": 347,
   "bytes_written": 229591560,
   "overdraw": 1.477,
-  "fragment_operations": 5321471514,
+  "fragment_operations": 5323157018,
   "shadow_triangles": 65124,
   "shadow_draw_calls": 12,
   "passes": [
@@ -157,7 +157,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1899,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -338,10 +338,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1349,
-      "texture_reads": 21,
+      "operations": 1449,
+      "texture_reads": 25,
       "coverage": 0.003,
-      "work": 4602.0,
+      "work": 4702.0,
       "triangles": 2974
     },
     {
@@ -427,10 +427,10 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
@@ -462,10 +462,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",
