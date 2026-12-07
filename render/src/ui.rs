@@ -221,15 +221,35 @@ impl Frame {
     }
 }
 
+/// Departure Mono's glyph for `c`, as `font/rasterize.py` wrote it; `?`
+/// for a character the font has none of, which `missing_glyphs` and the
+/// build (`//render:glyphs_checked`) keep from being drawn.
 fn glyph(c: char) -> &'static [u8] {
-    const FONT: &[u8] = include_bytes!("../font/glyphs.bin");
-    const RECORD: usize = 34;
-    let records = FONT.as_chunks::<RECORD>().0;
-    let lookup = |code| records.binary_search_by_key(&code, |r| {
-        u32::from_le_bytes(r[..4].try_into().unwrap())
-    });
-    let index = lookup(c as u32).unwrap_or_else(|_| lookup('?' as u32).unwrap());
+    let records = glyph_records();
+    let index = glyph_index(c).unwrap_or_else(|| glyph_index('?').unwrap());
     &records[index][4..]
+}
+
+fn glyph_records() -> &'static [[u8; 34]] {
+    const FONT: &[u8] = include_bytes!("../font/glyphs.bin");
+    FONT.as_chunks::<34>().0
+}
+
+fn glyph_index(c: char) -> Option<usize> {
+    glyph_records()
+        .binary_search_by_key(&(c as u32), |r| u32::from_le_bytes(r[..4].try_into().unwrap()))
+        .ok()
+}
+
+/// The characters of `text` that the menus' font (`Frame::text`) has no
+/// glyph for, as they are drawn: upper case. A space or a line's end is
+/// not drawn and never missing.
+pub fn missing_glyphs(text: &str) -> Vec<char> {
+    let mut missing: Vec<char> = font::display_chars(text)
+        .filter(|&c| c != '\n' && glyph_index(c).is_none())
+        .collect();
+    missing.dedup();
+    missing
 }
 
 pub(crate) struct Overlay {

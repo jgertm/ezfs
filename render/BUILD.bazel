@@ -205,3 +205,38 @@ exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = 
 
 # The Steam artwork writes the name in the HUD's font (//brand).
 exports_files(["font/glyphs.bin"], visibility = ["//brand:__pkg__"])
+
+# Every string literal of the crates whose text the page draws, each
+# character in the menus' font, or the build fails naming the string:
+# the font draws a character it lacks as "?" (glyphs_checked.rs). The
+# page is built with the stamp (//app:app_wasm), so it cannot ship one.
+rust_binary(
+    name = "check_glyphs",
+    srcs = ["glyphs_checked.rs"],
+    crate_root = "glyphs_checked.rs",
+    edition = "2024",
+    deps = [
+        ":render",
+        "@crates//:clap",
+    ],
+)
+
+rust_test(
+    name = "check_glyphs_test",
+    size = "small",
+    crate = ":check_glyphs",
+    edition = "2024",
+)
+
+genrule(
+    name = "glyphs_checked",
+    srcs = [
+        "//app:drawn_strings",
+        "//input:drawn_strings",
+        "//session:drawn_strings",
+    ] + glob(["src/**/*.rs"]),
+    outs = ["glyphs_checked.txt"],
+    cmd = "$(execpath :check_glyphs) --out $@ $(SRCS)",
+    tools = [":check_glyphs"],
+    visibility = ["//app:__pkg__"],
+)

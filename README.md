@@ -57,7 +57,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | | Keyboard | Gamepad |
 |---|---|---|
 | pitch (S, stick back: nose up) | W S / ↑ ↓ | left stick ↕ |
-| roll | A D / ← → | left stick ↔ |
+| roll | A D / ← → | left stick ← → |
 | rudder, nose wheel | Q E | analog R2 minus L2 |
 | throttle up, down | R F | R1, L1: tap 5%, hold to ramp, double tap full/idle |
 | trim nose down, up | T G | d-pad ↑ ↓ |
@@ -442,6 +442,18 @@ the flight is held, as a pause holds it, and the keys go to the menu's
 fields. Weight and balance and the weather take effect on Apply (or
 Enter); Close or Escape leaves everything as it was. They have no
 gamepad buttons: a menu needs a pointer or a keyboard anyway.
+
+A row too long for the screen, as a binding's on a phone held upright,
+wraps onto up to three lines in its row, broken at a column's gap where
+it can be, and a longer one (a credit's citation) goes onto rows of its
+own (`pause::row_text`, `pause::split`); nothing is cut off at the
+edge. The menus' letters are Departure Mono's (`render/font`), which
+draws a character it has no glyph for as "?": the build reads every
+string literal of the crates that draw text and fails on one with such
+a character (`//render:glyphs_checked`, which the page is built with),
+and the menu says what it draws in `data-pause`'s `drawn`, which
+`//app:menu_fit_test` holds whole and on the screen at phone and tablet
+sizes.
 
 - **Weight and balance** (B). A field for each loading station of the
   aircraft flying, from its flight model file (`loading`, built from

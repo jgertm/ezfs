@@ -80,6 +80,8 @@ rust_shared_library(
     compile_data = [
         "//render:prepared",
         "//render:shaders",
+        # Not read: the page is not built with a string its font lacks.
+        "//render:glyphs_checked",
     ],
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
@@ -301,6 +303,25 @@ browser_test(
         "tests/page.rs",
     ],
     crate_root = "tests/gamepad.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# The pause menu's rows whole on the screen, in letters its font has,
+# on phones both ways, a tablet and a Deck.
+browser_test(
+    name = "menu_fit_test",
+    srcs = [
+        "tests/menu_fit.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/menu_fit.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
@@ -865,4 +886,36 @@ browser_test(
         "//gallery",
         "@crates//:serde_json",
     ],
+)
+
+# Pictures of today's controls screens on each family of input (keys,
+# a Steam Deck's pad, a phone both ways, a tablet), for designing the
+# controls page: in its outputs, a directory to each. Nothing is built
+# from them: manual.
+browser_test(
+    name = "controls_pictures_test",
+    srcs = [
+        "tests/controls_pictures.rs",
+        "tests/page.rs",
+    ],
+    apart = 5,
+    crate_root = "tests/controls_pictures.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# Its sources, whose strings the build checks the menus' font can draw
+# (//render:glyphs_checked).
+filegroup(
+    name = "drawn_strings",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//render:__pkg__"],
 )
