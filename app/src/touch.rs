@@ -615,6 +615,11 @@ fn draw(app: &mut App) {
     }
 }
 
+/// Where the controls are, CSS pixels, while they are shown.
+pub(crate) fn layout(app: &App) -> Option<&input::touch::Layout> {
+    app.touch.shown.then_some(&app.touch.layout)
+}
+
 /// Where the menus, the Aircraft Actions list and the instruments go
 /// while the controls are shown (`pause::draw`), CSS pixels, with the
 /// viewport's width and whether it is upright (`Layout::panel`).

@@ -81,8 +81,10 @@ pub fn script() -> &'static [Section] {
     SECTIONS.get_or_init(|| parse(SCRIPT).expect("tutorial.md"))
 }
 
+/// The section `id`: its id, or its whole heading where the heading has
+/// no number (`intro choices`).
 fn section(id: &str) -> &'static Section {
-    script().iter().find(|s| s.id == id).unwrap_or_else(|| panic!("tutorial.md has no section {id}"))
+    script().iter().find(|s| s.id == id || format!("{} {}", s.id, s.name) == id).unwrap_or_else(|| panic!("tutorial.md has no section {id}"))
 }
 
 /// The words of a step for a family, or None where the family does not
@@ -249,6 +251,49 @@ pub const STEPS: &[Step] = &[
     step("12", "menu", Hold::Live, Place::Level { feet: LEVEL }, Done::PausedThenResumed, TURNED),
 ];
 
+/// What a step brackets on the screen, by identity: the page finds
+/// where each is now. A control is the touch controls' (and none
+/// without them); a readout is the strip's, by its id; a part is the
+/// aircraft's, moved by that control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Stick,
+    Brake,
+    /// The POWER slider with the touch controls; else the THR readout.
+    Power,
+    Yaw,
+    Act,
+    Menu,
+    Readout(&'static str),
+    Elevator,
+    AileronLeft,
+    AileronRight,
+    Rudder,
+    /// The horizon, across the picture.
+    Horizon,
+}
+
+/// A step's targets, the first the one the panel's line leads to.
+pub fn targets(name: &str) -> &'static [Target] {
+    use Target::*;
+    match name {
+        "pitch" => &[Stick, Elevator],
+        "tap" => &[Elevator],
+        "roll" => &[Stick, AileronLeft, AileronRight],
+        "yaw" => &[Yaw, Rudder],
+        "brake" => &[Brake, Readout("brake")],
+        "power" => &[Brake, Power],
+        "roll-out" => &[Readout("ias"), Yaw],
+        "rotate" => &[Readout("ias"), Stick],
+        "climb" => &[Readout("alt"), Readout("vs"), Horizon],
+        "turn" => &[Readout("hdg"), Stick],
+        "level" => &[Readout("alt"), Readout("vs")],
+        "hold" => &[Act],
+        "menu" => &[Menu],
+        _ => &[],
+    }
+}
+
 /// The step called `name` in the address.
 pub fn named(name: &str) -> Option<usize> {
     STEPS.iter().position(|s| s.name == name)
@@ -336,7 +381,8 @@ pub fn field(world: &World) -> f64 {
     (world.earth.ground)(start.lat, start.lon) - (world.earth.sea_level)(start.lat, start.lon)
 }
 
-fn axis(controls: &Controls, axis: Axis) -> f64 {
+/// Where the controls put `axis`, -1 to 1.
+pub fn axis(controls: &Controls, axis: Axis) -> f64 {
     match axis {
         Axis::Pitch => controls.pitch,
         Axis::Roll => controls.roll,
@@ -543,6 +589,13 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
     if asked.paused {
         return (Run { progress: Progress { paused: true, ..run.progress }, ..*run }, *flight);
     }
+    // A step the family does not see (01K away from the keys), as an
+    // address or a change of input leaves it: the next, from its place.
+    if !shown(run.progress.step, run.family) {
+        if let Some(n) = next(run.progress.step, run.family) {
+            return (Run { progress: Progress::new(n), place: true, again: 0.0, ..*run }, *flight);
+        }
+    }
     let step = &STEPS[run.progress.step];
     if run.again > 0.0 {
         let again = run.again - dt;
@@ -623,6 +676,13 @@ mod tests {
                     assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_page_finds_each_text_it_draws() {
+        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2), ("first visit", 0)] {
+            assert!(!text(id, n).is_empty(), "{id}");
         }
     }
 

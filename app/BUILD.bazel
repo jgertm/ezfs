@@ -313,8 +313,29 @@ browser_test(
     ],
 )
 
+# The autopilot engaged by a long press of the Actions key on touch and
+# of a made-up pad's button, and by its key; a short press opens the
+# list instead; the stick disconnects it.
+browser_test(
+    name = "autopilot_test",
+    srcs = [
+        "tests/autopilot.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/autopilot.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # A pad's tuning, from the address and from the browser's storage by
-# the pad's id, felt in the controls at once.
+# the pad's id, felt in the controls at once; the Gamepad screen's live
+# readout.
 browser_test(
     name = "tuning_test",
     srcs = [
@@ -540,6 +561,30 @@ browser_test(
         "//browser",
         "//gallery",
         "//input",
+        "@crates//:serde_json",
+    ],
+)
+
+# Pictures of the first-flight tutorial's panel and brackets over the
+# flight, each step with the keys at a desktop's size, a pad at the
+# Deck's and the touch controls on a phone, for its design. Nothing is
+# built from them: manual.
+browser_test(
+    name = "tutorial_pictures_test",
+    # A case to each family, each in a Chrome of its own, side by side.
+    apart = 3,
+    srcs = [
+        "tests/page.rs",
+        "tests/tutorial_pictures.rs",
+    ],
+    crate_root = "tests/tutorial_pictures.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
         "@crates//:serde_json",
     ],
 )
@@ -885,7 +930,7 @@ rust_test(
     crate_root = "src/editors.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
 )
 
 rust_test(
@@ -923,7 +968,7 @@ browser_test(
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+    deps = ["//browser", "//gallery", "@crates//:flate2", "@crates//:serde_json"],
 )
 
 # Traces of the page's fidelity (render::scale, README "Render scale") on

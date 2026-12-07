@@ -9,6 +9,7 @@ pub mod bindings;
 pub mod gamepad;
 pub mod layout;
 pub mod mouse;
+pub mod press;
 pub mod readout;
 pub mod setup;
 pub mod steps;

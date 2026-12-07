@@ -26,7 +26,13 @@ pub enum Command {
     StartInAir,
     ToggleCamera,
     RecenterLook,
+    /// Opens or closes the Aircraft Actions list: a short press of its
+    /// button (`press`), on release.
     ToggleActions,
+    /// Engages or disconnects the autopilot, the wing leveller
+    /// (`session::autopilot`): a long press of the Actions button
+    /// (`press`), or its key.
+    ToggleAutopilot,
     TogglePause,
     /// Shows or hides the help panel: the page's affair, not the flight's.
     ToggleHelp,
@@ -146,6 +152,15 @@ const fn keys(
     KeyInput { positive, negative }
 }
 
+/// Whether a button's command waits to see how long it is held: the
+/// Actions button opens the list on a short press and toggles the
+/// autopilot on a long one (`press`), so `gamepad::poll` does not give
+/// its command as it goes down; the session works it out
+/// (`session::actions::input`).
+pub fn held_apart(command: Command) -> bool {
+    command == Command::ToggleActions
+}
+
 /// Shared keyboard and standard-layout controller bindings. The right stick
 /// pans the camera; bumpers step/ramp throttle and double taps set idle/full.
 pub const BINDINGS: &[Binding] = &[
@@ -244,6 +259,14 @@ pub const BINDINGS: &[Binding] = &[
         action: Action::Do(Command::ToggleActions),
         what: "Aircraft Actions (right stick or D-pad select/change, R3 or A apply, B close)",
         keys: keys(&[], &[]), keys_label: "", pad: Some(PadInput::Button(2)), pad_label: "X",
+    },
+    Binding {
+        action: Action::Do(Command::ToggleAutopilot),
+        what: "autopilot: wings level, nose on the horizon, full power",
+        keys: keys(&["Backslash"], &[]),
+        keys_label: "\\",
+        pad: None,
+        pad_label: "hold X",
     },
     Binding {
         action: Action::Do(Command::RecenterLook),

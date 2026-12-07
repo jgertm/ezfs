@@ -242,3 +242,20 @@ fn turning_on_towards_the_hills_starts_the_turn_again() -> Result<(), String> {
     assert!((tutorial::HILLS..tutorial::HILLS + 3.0).contains(&left), "TRY AGAIN at {left:.1} degrees left");
     Ok(())
 }
+
+#[test]
+fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let tap = tutorial::named("tap").unwrap();
+    let flight = Flight::on_runway(&ac, EARTH, &site);
+    let mut run = tutorial::begin(tap, Family::Pad);
+    let mut now = flight;
+    let keys = Keys::new();
+    let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+    for _ in 0..3 {
+        (run, now) = tutorial::frame(world, tutorial::field(world), &run, &now, &inputs, &Asked::default(), FRAME);
+    }
+    assert_eq!(STEPS[run.progress.step].name, "roll");
+    Ok(())
+}

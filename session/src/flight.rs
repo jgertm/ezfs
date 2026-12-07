@@ -82,6 +82,9 @@ pub struct Flight {
     /// The aircraft's own lights' switches.
     #[serde(default)]
     pub lights: Switches,
+    /// The autopilot, the wing leveller (`autopilot`).
+    #[serde(default)]
+    pub autopilot: crate::autopilot::Autopilot,
 }
 
 /// The switches of an aircraft's own lights. A 172S has one each for
@@ -147,6 +150,7 @@ impl Flight {
             spool: 0.0,
             parking_brake: true,
             lights: Switches::default(),
+            autopilot: Default::default(),
         }
     }
 
@@ -206,6 +210,11 @@ pub fn apply(
     match command {
         Command::ToggleActions => Flight { actions: crate::actions::State { open: !flight.actions.open, ..flight.actions }, ..*flight },
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
+        Command::ToggleAutopilot if flight.paused => *flight,
+        Command::ToggleAutopilot => {
+            let (autopilot, controls) = crate::autopilot::toggle(ac, earth, &flight.autopilot, &flight.state, &flight.controls);
+            Flight { autopilot, controls, ..*flight }
+        }
         // Solved over the frames that follow, in `fly`.
         Command::LevelTrim => Flight {
             leveling: Some(crate::level_trim::start(ac, earth, &flight.state, flight.controls)),
@@ -343,18 +352,30 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         next.actions.level = None;
         next.leveling = Some(crate::level_trim::start(ac, earth, &next.state, next.controls));
     }
+    // Asked for from the long press or the list: as the command does.
+    if std::mem::take(&mut next.actions.autopilot) {
+        (next.autopilot, next.controls) = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
+    }
     let inputs = &Inputs::new(inputs.keys, &filtered);
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
+    // The pilot's hands against the autopilot's: a deliberate input
+    // disconnects it; while it flies, it holds the throttle.
+    let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
     let parking_brake = flight.parking_brake && controls.throttle <= 0.0 && controls.brake <= 0.0;
     let controls = Controls { brake: if parking_brake { 1.0 } else { controls.brake }, ..controls };
     let time = flight.leftover + dt;
     let steps = (time / DT).floor();
-    let state = (0..steps as usize)
-        .fold(flight.state, |s, _| step(ac, earth, &s, &controls, DT));
+    // The autopilot works its forces out before each step.
+    let (state, autopilot) = (0..steps as usize).fold((flight.state, autopilot), |(s, ap), _| {
+        let (ap, flown) = crate::autopilot::fly(ac, earth, &ap, &s, &controls, DT);
+        (step(ac, earth, &s, &flown, DT), ap)
+    });
+    // The trim it has run the force off into is the aircraft's.
+    let controls = if autopilot.engaged { Controls { trim: autopilot.trim, ..controls } } else { controls };
 
     let telemetry = sim::telemetry(ac, earth, &state);
     let heading = telemetry.heading;
@@ -373,6 +394,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         utc: flight.utc + simulated,
         parking_brake,
         trim_holds,
+        autopilot,
         ..next
     }
 }
