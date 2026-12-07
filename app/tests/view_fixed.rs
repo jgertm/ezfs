@@ -2,13 +2,18 @@
 //! where the camera looks: the same place, the same time, drawn pitched
 //! and banked, every pixel read (`probe`) and gathered by the direction
 //! it looks in, in bins of `AZIMUTH` by `ELEVATION` degrees. Each bin's
-//! mean luminance under each attitude is held to the level view's.
+//! mean luminance under an attitude, over the level view's, is a ratio.
+//! A row of bins at one elevation is held to the level view: the median
+//! of its ratios within `TOLERANCE` of 1.
 //!
 //! The fault it guards against is a quantity of the drawn picture held
-//! in screen space at a coarse resolution and read at the pixel: a
-//! pattern of light and dark over distant hills that moved with the
-//! view (the haze volume, render/shaders/atmosphere.wgsl, `along`). A
-//! headless test cannot check it: it is in the pixels the GPU draws.
+//! in screen space at a coarse resolution: bands of light and dark over
+//! distant hills that moved with the view. The haze volume had rows
+//! across the picture, and its rays stopped at the sea-level sphere
+//! (render/shaders/aerial_perspective.wgsl). The bands lay along the
+//! horizon, so a row's median finds them; a silhouette's edge or fine
+//! detail changes single bins, which the median passes over. A headless
+//! test cannot check it: it is in the pixels the GPU draws.
 //!
 //! Over the Bay east of San Francisco airport, 300 m up, looking south
 //! west at the Santa Cruz Mountains and north east at Mount Diablo.
@@ -33,10 +38,13 @@ const SIZE: (u32, u32) = (480, 270);
 /// The fewest pixels a bin needs under both attitudes to be compared.
 const FEWEST: usize = 4;
 
-/// How far a bin's mean may stray from the level view's: 2 %. The
-/// pictures differ a little for reasons that are not the fault: a bin's
-/// pixels are not the same pixels, and the terrain's detail and a
-/// silhouette's edge fall differently among them.
+/// The fewest bins a row needs to be held to the tolerance.
+const ROW: usize = 8;
+
+/// How far the median ratio of a row may stray from 1: 2 %. A bin's
+/// pixels are not the same pixels under two attitudes, and the terrain's
+/// detail falls differently among them: rows drawn with the fix stray
+/// by up to 1.2 %, and with the fault by up to 7.3 % (2026-12-07).
 const TOLERANCE: f64 = 0.02;
 
 /// Bins `(azimuth, elevation)` of the drawn picture, and their pixels'
@@ -102,12 +110,12 @@ fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
     let mut table = String::from("view,attitude,azimuth,elevation,level,attitude_mean,ratio,pixels\n");
     let mut worst = (0.0f64, String::new());
     for (view, heading) in [("santa-cruz", 225), ("diablo", 60)] {
-        let place = format!("camera=cockpit&lat=37.62&lon=-122.30&agl=300&heading={heading}&{}{}", page::DAY, env::var("EXTRA").unwrap_or_default());
+        let place = format!("camera=cockpit&lat=37.62&lon=-122.30&agl=300&heading={heading}&{}", page::DAY);
         let level = probe(chrome, server.port, &format!("{place}&pitch=0&bank=0"))?;
         for (pitch, bank) in [(4.0, 0.0), (-4.0, 0.0), (0.0, 20.0), (2.0, -25.0)] {
             let attitude = format!("pitch {pitch} bank {bank}");
             let turned = probe(chrome, server.port, &format!("{place}&pitch={pitch}&bank={bank}"))?;
-            let mut compared = 0;
+            let mut rows: BTreeMap<i64, Vec<f64>> = BTreeMap::new();
             for (key, a) in &level {
                 let Some(b) = turned.get(key) else { continue };
                 if a.len() < FEWEST || b.len() < FEWEST || spread(a) > 0.5 {
@@ -116,13 +124,22 @@ fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
                 let (az, el) = (key.0 as f64 * AZIMUTH, key.1 as f64 * ELEVATION);
                 let ratio = mean(b) / mean(a);
                 table += &format!("{view},{attitude},{az},{el},{},{},{ratio},{}\n", mean(a), mean(b), a.len().min(b.len()));
-                compared += 1;
-                if (ratio - 1.0).abs() > worst.0 {
-                    worst = ((ratio - 1.0).abs(), format!("{view}, {attitude}: {az} to {} degrees round, {el:.1} up: {:.4e} against {:.4e} cd/m²", az + AZIMUTH, mean(b), mean(a)));
+                rows.entry(key.1).or_default().push(ratio);
+            }
+            let mut held = 0;
+            for (row, mut ratios) in rows {
+                if ratios.len() < ROW {
+                    continue;
+                }
+                ratios.sort_by(f64::total_cmp);
+                let median = ratios[ratios.len() / 2];
+                held += 1;
+                if (median - 1.0).abs() > worst.0 {
+                    worst = ((median - 1.0).abs(), format!("{view}, {attitude}: {:.1} degrees up, {} bins, median ratio {median:.4}", row as f64 * ELEVATION, ratios.len()));
                 }
             }
-            println!("{view}, {attitude}: {compared} bins; the most so far {:.2}%", 100.0 * worst.0);
-            assert!(compared > 200, "{view}, {attitude}: only {compared} bins compared");
+            println!("{view}, {attitude}: {held} rows; the most so far {:.2}%", 100.0 * worst.0);
+            assert!(held > 40, "{view}, {attitude}: only {held} rows compared");
         }
     }
     if let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
