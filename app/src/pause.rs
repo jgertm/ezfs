@@ -716,7 +716,9 @@ fn rows(app: &App) -> Vec<Row> {
     if p.screen != Screen::Root {
         out.push(row("Back", Action::Back));
     }
-    out
+    // (The edit grid returned above.)
+    let width = line_chars(app, row_width(app, p));
+    out.into_iter().flat_map(|r| split(r, width)).collect()
 }
 fn loads(d: &Draft) -> sim::loading::Loads {
     let Some(l) = &d.base.description.loading else {
@@ -1439,6 +1441,131 @@ fn chart(frame: &mut Frame, d: &Draft) {
 }
 const HUD_LABEL_HEIGHT: f32 = 8.0;
 
+/// Whether the weight-and-balance chart, or the aircraft's picture, is
+/// drawn beside the rows.
+fn beside(app: &App, p: &State) -> (bool, bool) {
+    let pn = panel(app);
+    let w = app.renderer.size().0 as f32;
+    (p.screen == Screen::Loading && p.edit.is_none() && w > 700.0 && !pn.touch,
+     p.screen == Screen::Aircraft && p.edit.is_none())
+}
+
+/// How wide a row is drawn, renderer pixels: the panel's, or half of it
+/// beside a chart or a picture.
+fn row_width(app: &App, p: &State) -> f32 {
+    let pn = panel(app);
+    let (chart, preview) = beside(app, p);
+    if chart || preview { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+}
+
+/// A row's label as drawn: from `x`, its first line's top at `y`, in
+/// lines `pitch` apart, of letters `size` high.
+struct RowText {
+    x: f32,
+    y: f32,
+    size: f32,
+    pitch: f32,
+    lines: Vec<String>,
+}
+
+/// The most lines a row holds: three of the label's size, 11 apart, in
+/// its 34.
+const ROW_LINES: usize = 3;
+
+/// A row's label laid out in the row: on one line if it fits, and else
+/// wrapped onto as many as it needs, up to `ROW_LINES`, inside the
+/// row's margins, never cut off: on a phone held upright a binding's
+/// row ("R F   R1 L1 (tap/hold; …)   throttle up, down") is longer than
+/// the screen is wide. A key of the edit grid is its one character.
+fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_width: f32) -> RowText {
+    let s = panel(app).s;
+    let size = HUD_LABEL_HEIGHT * s;
+    let row_height = 36.0 * s - 2.0 * s;
+    let x = left + 16.0 * s;
+    let advance = 7.0 * size / 8.0;
+    let mut label = label.to_string();
+    if p.screen == Screen::Root && p.edit.is_none() {
+        label.make_ascii_uppercase();
+    }
+    let lines = if p.edit.is_some() {
+        let chars = ((cell_width - 16.0 * s) / advance).floor() as usize;
+        vec![label.chars().take(chars).collect()]
+    } else {
+        wrap(&label, line_chars(app, cell_width), ROW_LINES)
+    };
+    let pitch = 11.0 * s;
+    let block = size + (lines.len() - 1) as f32 * pitch;
+    RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines }
+}
+
+/// How many characters a line of a row `cell_width` wide holds, with a
+/// margin on the right as on the left.
+fn line_chars(app: &App, cell_width: f32) -> usize {
+    let s = panel(app).s;
+    ((cell_width - 32.0 * s) / (7.0 * HUD_LABEL_HEIGHT * s / 8.0)).floor().max(1.0) as usize
+}
+
+/// Characters as the menu's font draws them: upper case, which can be
+/// more than one.
+fn drawn_len(text: &str) -> usize {
+    text.chars().flat_map(char::to_uppercase).count()
+}
+
+/// `text` in lines of at most `width` characters as drawn, slices of
+/// it: broken at a column's gap (three spaces) where one comes late
+/// enough in the line, else at the last space, else within a word (an
+/// address).
+fn lines(text: &str, width: usize) -> Vec<&str> {
+    let mut lines = Vec::new();
+    let mut rest = text.trim();
+    while drawn_len(rest) > width {
+        // Byte offsets of the breaks within the first `width` characters.
+        let fits: Vec<(usize, char)> = rest.char_indices().take_while(|(i, _)| drawn_len(&rest[..*i]) <= width).collect();
+        let at = |i: usize| rest[i..].starts_with("   ");
+        let gap = fits.iter().rev().find(|(i, c)| *c == ' ' && at(*i) && drawn_len(&rest[..*i]) * 2 >= width).map(|(i, _)| *i);
+        let space = fits.iter().rev().find(|(i, c)| *c == ' ' && *i > 0).map(|(i, _)| *i);
+        let end = gap.or(space).unwrap_or_else(|| rest.char_indices().nth(width).map_or(rest.len(), |(i, _)| i));
+        lines.push(rest[..end].trim_end());
+        rest = rest[end..].trim_start();
+    }
+    lines.push(rest);
+    lines
+}
+
+/// `text` in at most `most` lines (`lines`), what is beyond the last
+/// ending it in "…": never, for a row `rows` has split (`split`).
+fn wrap(text: &str, width: usize, most: usize) -> Vec<String> {
+    let all = lines(text, width);
+    if all.len() <= most {
+        return all.into_iter().map(str::to_string).collect();
+    }
+    let rest = &text[offset(text, all[most - 1])..];
+    let cut: String = rest.chars().take(width.saturating_sub(1)).collect();
+    all[..most - 1].iter().map(|l| l.to_string()).chain([format!("{}…", cut.trim_end())]).collect()
+}
+
+/// Where `part`, a slice of `text`, starts in it.
+fn offset(text: &str, part: &str) -> usize {
+    part.as_ptr() as usize - text.as_ptr() as usize
+}
+
+/// A row too long for its lines (`ROW_LINES`) at the menu's width, as
+/// rows of as many lines each, which do what it does: a credit's long
+/// citation on a phone.
+fn split(row: Row, width: usize) -> Vec<Row> {
+    let all = lines(&row.label, width);
+    if all.len() <= ROW_LINES {
+        return vec![row];
+    }
+    all.chunks(ROW_LINES)
+        .map(|chunk| {
+            let (start, last) = (offset(&row.label, chunk[0]), chunk[chunk.len() - 1]);
+            let end = offset(&row.label, last) + last.len();
+            Row { label: row.label[start..end].to_string(), action: row.action.clone() }
+        })
+        .collect()
+}
+
 /// Where the Aircraft Actions list goes with the touch controls shown,
 /// renderer pixels (left, top, width, scale): in the column between them,
 /// as tall as the screen allows. None: where it always is.
@@ -1589,13 +1716,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             },
             INK,
         );
-        let chart_shown = p.screen == Screen::Loading && p.edit.is_none() && w > 700.0 && !pn.touch;
-        let preview_shown = p.screen == Screen::Aircraft && p.edit.is_none();
-        let row_width = if chart_shown || preview_shown {
-            pn.width * 0.52
-        } else {
-            pn.width - 2.0 * pn.margin
-        };
+        let (chart_shown, preview_shown) = beside(app, p);
+        let row_width = row_width(app, p);
         let r = rows(app);
         let f = focus(p).min(r.len() - 1);
         let (_, top, height, capacity, start) = geometry(app);
@@ -1612,19 +1734,10 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left, row_top, cell_width, row_height, [0.4, 0.56, 0.68, 0.20]);
                 frame.rect(left, row_top, 2.0 * s, row_height, GOLD);
             }
-            let label_size = HUD_LABEL_HEIGHT * s;
-            let chars = ((cell_width - 16.0 * s) / (7.0 * label_size / 8.0)).floor() as usize;
-            let mut label: String = row.label.chars().take(chars).collect();
-            if p.screen == Screen::Root && p.edit.is_none() {
-                label.make_ascii_uppercase();
+            let t = row_text(app, p, &row.label, left, row_top, cell_width);
+            for (i, line) in t.lines.iter().enumerate() {
+                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, if j == f { INK } else { DIM });
             }
-            frame.text(
-                left + 16.0 * s,
-                row_top + (row_height - label_size) * 0.5,
-                label_size,
-                &label,
-                if j == f { INK } else { DIM },
-            );
         }
         if preview_shown {
             let selected = r
@@ -1837,6 +1950,27 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
 }
 
 /// A platform-neutral inspection surface for end-to-end tests and hosts.
+/// The rows on the screen as they are drawn, for the tests: each one's
+/// lines, the right end of its longest, and the characters the font
+/// lacks of any row; renderer pixels, with the picture's width and the
+/// panel's left and right.
+fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
+    let r = rows(app);
+    let (s, top, height, capacity, start) = geometry(app);
+    let width = row_width(app, p);
+    let text = (start..r.len().min(start + capacity)).map(|j| {
+        let (left, y, cell) = row_bounds(app, j, start, top, height);
+        let t = row_text(app, p, &r[j].label, left, y - 9.0 * s, if p.edit.is_some() { cell } else { width });
+        let longest = t.lines.iter().map(|l| drawn_len(l)).max().unwrap_or(0);
+        serde_json::json!({"row": j, "lines": t.lines, "right": t.x + longest as f32 * 7.0 * t.size / 8.0})
+    }).collect::<Vec<_>>();
+    let missing = r.iter().filter_map(|row| {
+        let m = render::ui::missing_glyphs(&row.label);
+        (!m.is_empty()).then(|| serde_json::json!({"label": row.label, "missing": m.iter().collect::<String>()}))
+    }).collect::<Vec<_>>();
+    let pn = panel(app);
+    serde_json::json!({"text": text, "missing": missing, "width": app.renderer.size().0, "panel": [pn.left, pn.left + pn.width]})
+}
 pub(crate) fn publish(app: &App) {
     let state=app.pause.as_ref().map(|p| {
         let actions=rows(app).iter().map(|r| {
@@ -1854,7 +1988,7 @@ pub(crate) fn publish(app: &App) {
             serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
         });
         let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
-        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>()})
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(|r|r.label.clone()).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
     });
     platform::set_body(
         &app.window,

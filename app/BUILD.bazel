@@ -312,6 +312,25 @@ browser_test(
     ],
 )
 
+# The pause menu's rows whole on the screen, in letters its font has,
+# on phones both ways, a tablet and a Deck.
+browser_test(
+    name = "menu_fit_test",
+    srcs = [
+        "tests/menu_fit.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/menu_fit.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # A crash far from the runway, one press of View, and a take-off, with
 # a made-up gamepad in the pinned headless Chrome.
 browser_test(
