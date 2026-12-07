@@ -127,8 +127,8 @@ impl Control {
             Control::Up if flying => "TRIM\nDN",
             Control::Down if flying => "TRIM\nUP",
             Control::Level => "TRIM\nLEVEL",
-            Control::Left if flying => "FLAP ▲",
-            Control::Right if flying => "FLAP ▼",
+            Control::Left if flying => "FLAPS\nUP",
+            Control::Right if flying => "FLAPS\nDN",
             Control::Up => "▲",
             Control::Down => "▼",
             // The page's font has ▲ and ▼, not ◀ and ▶.
@@ -254,9 +254,11 @@ const FLIGHT: &[(Control, [f64; 4])] = &[
     (Control::Fullscreen, cell(2.0, 5.0, 1.0)),
 ];
 /// The d-pad beside the pad: flaps up and down below, trim above.
-/// A tablet's flaps: FLAP ▼ (d-pad right) under FLAP ▲ (left), beside
-/// the trims. Named the other way round here: the right side swaps the
-/// d-pad's left and right (`Layout::new`).
+/// The flaps on every device: FLAPS DN (d-pad right) under FLAPS UP
+/// (left), as the lever moves, beside the trims. Named the other way
+/// round here: the right side swaps the d-pad's left and right
+/// (`Layout::new`). With a list open a phone's d-pad works it, and these
+/// are not shown; a tablet's are its ◄ ►.
 const SHORTCUTS: &[(Control, [f64; 4])] = &[
     (Control::Left, cell(3.0, 1.0, 1.0)),
     (Control::Right, cell(3.0, 2.0, 1.0)),
@@ -299,7 +301,7 @@ const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
     TRIMS[0],
     TRIMS[1],
     TRIMS[2],
-    (Control::Fullscreen, cell(3.0, 1.0, 1.0)),
+    (Control::Fullscreen, cell(3.0, 4.0, 1.0)),
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
@@ -342,16 +344,28 @@ pub const STICK_ZONE: [f64; 4] = [0.0, 0.0, 20.0 + STICK_TRAVEL, 40.0];
 /// not. With the list open there is no CTR: its button, R3, applies the
 /// list's row then, as a pad's right stick's click does
 /// (`session::actions::input`).
-pub fn design(mode: Mode, tablet: bool, short: bool) -> Vec<(Control, [f64; 4])> {
+/// A phone upright: the flaps in the second column, over the trims, where
+/// two columns of keys leave room for the stick beside them.
+const UPRIGHT_FLAPS: &[(Control, [f64; 4])] = &[
+    (Control::Left, cell(2.0, 4.0, 1.0)),
+    (Control::Right, cell(2.0, 5.0, 1.0)),
+];
+
+pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Control, [f64; 4])> {
     match mode {
         Mode::Menu if short => MENU_SHORT.to_vec(),
         Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
-        Mode::Flight if short && !tablet => FLIGHT_SHORT.to_vec(),
+        Mode::Flight if short && !tablet => FLIGHT_SHORT.iter().chain(SHORTCUTS).copied().collect(),
+        // Upright, FULL takes the sixth row of the first column.
+        Mode::Flight if upright && !tablet => FLIGHT
+            .iter()
+            .map(|&(c, r)| if c == Control::Fullscreen { (c, cell(1.0, 6.0, 1.0)) } else { (c, r) })
+            .chain(UPRIGHT_FLAPS.iter().copied())
+            .collect(),
+        Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Menu => MENU.to_vec(),
         Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
-        Mode::Flight if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Actions => LIST.to_vec(),
-        Mode::Flight => FLIGHT.to_vec(),
     }
 }
 
@@ -426,7 +440,7 @@ impl Layout {
         };
         let short = (height - insets.top - insets.bottom) / mm < SHORT;
         let portrait = height > width;
-        let design = design(mode, tablet, short);
+        let design = design(mode, tablet, short, portrait);
         // Every control on the right: the left is the stick alone.
         let side = Side::Right;
         let controls: Vec<(Side, Control, Rect)> = design
@@ -962,7 +976,7 @@ mod tests {
         for (w, h) in [(667.0, 375.0), (1210.0, 834.0)] {
             let side = Side::Right;
             let has = |mode, c| Layout::new(w, h, Insets::default(), mode).controls.iter().any(|&(s, k, _)| s == side && k == c);
-            for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::Up, Control::Down, Control::Level, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
+            for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::Up, Control::Down, Control::Level, Control::Left, Control::Right, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
                 assert!(has(Mode::Flight, c), "{w}: {c:?}");
             }
             for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
@@ -980,9 +994,8 @@ mod tests {
             let l = Layout::new(w, h, Insets::default(), Mode::Flight);
             assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_none(), "the stick's ring alone");
         }
-        // A phone flies with eleven controls, the pitch trims among them;
-        // a tablet has its flaps too.
-        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 11);
+        // A phone flies with thirteen controls, a tablet the same.
+        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 13);
         assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 13);
     }
 
@@ -1163,7 +1176,7 @@ mod tests {
     #[test]
     fn a_tap_shorter_than_a_frame_presses_for_one() {
         for (mode, controls) in [
-            (Mode::Flight, &[Control::View, Control::Pause, Control::Brake, Control::Actions, Control::Recenter, Control::Up, Control::Down, Control::Level][..]),
+            (Mode::Flight, &[Control::View, Control::Pause, Control::Brake, Control::Actions, Control::Recenter, Control::Up, Control::Down, Control::Level, Control::Left, Control::Right][..]),
             (Mode::Actions, &[Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake][..]),
             (Mode::Menu, &[Control::Back, Control::Up, Control::Brake][..]),
         ] {
