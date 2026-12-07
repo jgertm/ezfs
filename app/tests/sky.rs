@@ -43,7 +43,6 @@
 
 use std::f64::consts::PI;
 use std::path::Path;
-use std::time::Duration;
 use std::{env, io};
 
 use browser::Chrome;

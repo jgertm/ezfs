@@ -453,12 +453,29 @@ browser_test(
     ],
 )
 
-# Draws the sky by day and by night in the pinned headless Chrome and
-# holds its luminance to measurements of the real one.
+# What the page draws, read back from the picture and held to an
+# independent reference (tests/probes.rs): the sky's luminance against
+# measurements of the real one (tests/sky.rs), a kept sky-view table
+# against one made where the camera is (tests/sky_view_kept.rs), the sea
+# against the sky it mirrors (tests/water.rs), and thin paint against
+# the area of its triangles (tests/paint.rs). One action on the GPU
+# worker for the four: each waits once in the worker's queue. The cases
+# run three at a time, each with its own Chrome.
 browser_test(
-    name = "sky_test",
-    srcs = ["tests/sky.rs"],
+    name = "probes_test",
+    srcs = [
+        "tests/paint.rs",
+        "tests/probes.rs",
+        "tests/sky.rs",
+        "tests/sky_view_kept.rs",
+        "tests/water.rs",
+    ],
+    aliases = {"//landmark/airports": "landmark"},
+    args = ["--test-threads=3"],
+    crate_root = "tests/probes.rs",
     data = [
+        "//assets/airports:ksql_pavement",
+        "//assets/landmarks",
         "//assets/sky:atmosphere",
         "//server:stage",
     ],
@@ -470,25 +487,11 @@ browser_test(
     deps = [
         "//browser",
         "//gallery",
+        "//landmark/airports",
+        "//render",
         "//sim",
         "//sky",
-        "@crates//:serde_json",
-    ],
-)
-
-# The sky drawn from a sky-view table made as far off as the renderer's
-# rule keeps it for, against one made for where the camera is:
-# tests/sky_view_kept.rs.
-browser_test(
-    name = "sky_view_kept_test",
-    srcs = ["tests/sky_view_kept.rs"],
-    data = ["//server:stage"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:stage)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//render",
+        "@crates//:glam",
         "@crates//:serde_json",
     ],
 )
@@ -505,46 +508,6 @@ browser_test(
     deps = [
         "//browser",
         "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
-# Draws the open sea in a calm and in wind in the pinned headless Chrome
-# and holds the water to the sky it mirrors, by the optics of
-# render/src/water.rs.
-browser_test(
-    name = "water_test",
-    srcs = ["tests/water.rs"],
-    data = ["//server:stage"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:stage)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//render",
-        "@crates//:serde_json",
-    ],
-)
-
-# Draws San Carlos's runway 30 from short final with the paint as its
-# cover, reads its thin taxiway lines back and holds what they cover of
-# their pixels to the area of their triangles in the picture.
-browser_test(
-    name = "paint_test",
-    srcs = ["tests/paint.rs"],
-    aliases = {"//landmark/airports": "landmark"},
-    data = [
-        "//assets/airports:ksql_pavement",
-        "//assets/landmarks",
-        "//server:stage",
-    ],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:stage)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//landmark/airports",
-        "@crates//:glam",
         "@crates//:serde_json",
     ],
 )
