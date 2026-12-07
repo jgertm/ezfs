@@ -1,7 +1,6 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load(":files.bzl", "files")
 
 # The site's data, its files alone: files.bzl.
@@ -207,7 +206,6 @@ filegroup(
         # What a phone or tablet makes of the page added to its home
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
-        "icon.svg",
         ":icons",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
@@ -310,7 +308,6 @@ filegroup(
         "watchdog.js",
         "//sound:wasm",
         "manifest.webmanifest",
-        "icon.svg",
         ":icons",
         ":shipped_assets_aircraft_manifest",
         ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
@@ -343,7 +340,6 @@ filegroup(
         # What a phone or tablet makes of the page added to its home
         # screen: full screen, in landscape (app/src/fullscreen.rs).
         "manifest.webmanifest",
-        "icon.svg",
         ":icons",
         # The aircraft, and the list of them the page reads.
         ":shipped_assets_aircraft_manifest",
@@ -371,41 +367,17 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# The icon as PNGs for a phone's home screen: web/src/icons.rs.
-rust_binary(
-    name = "render_icon",
-    srcs = ["src/icons.rs"],
-    crate_name = "icons",
-    edition = "2024",
-    deps = [
-        "@crates//:clap",
-        "@crates//:resvg",
-    ],
-)
-
-rust_test(
-    name = "icons_test",
-    size = "small",
-    crate = ":render_icon",
-    edition = "2024",
-)
-
-[
-    genrule(
-        name = "icon_" + size,
-        srcs = ["icon.svg"],
-        outs = ["icon-%s.png" % size],
-        cmd = "$(execpath :render_icon) --svg $(execpath icon.svg) --size %s --out $@" % size,
-        tools = [":render_icon"],
-    )
-    for size in ["192", "512"]
-]
-
+# The page's icons, all drawn from the logo (//brand): the tab's, a
+# phone's home screen's (the manifest's and iOS's).
 filegroup(
     name = "icons",
     srcs = [
-        ":icon_192",
-        ":icon_512",
+        "//brand:apple_touch_icon",
+        "//brand:favicon",
+        "//brand:icon_192",
+        "//brand:icon_512",
+        "//brand:icon_maskable_512",
+        "//brand:logo.svg",
     ],
 )
 

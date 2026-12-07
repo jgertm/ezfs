@@ -25,6 +25,7 @@
 //! | `hide-aircraft` | present: the aircraft flown is not drawn and casts no shadow: the view from the cockpit without the nose and propeller across it | absent |
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
+//! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -153,6 +154,8 @@ pub struct Start {
     /// carried flight's grows, e-folds a second; and its angle, degrees.
     pub rpm: Option<(f64, f64)>,
     pub propeller_angle: f64,
+    /// A start in the air with its gear up (`gear=up`).
+    pub gear_up: bool,
     /// Each frame's exposure, s, where the page fixes it.
     pub shutter: Option<f64>,
     /// The ordinary buildings are drawn (`buildings=none`: not, for
@@ -274,6 +277,7 @@ impl Default for Start {
             hide_aircraft: false,
             rpm: None,
             propeller_angle: 0.0,
+            gear_up: false,
             shutter: None,
             buildings: true,
             vegetation: true,
@@ -332,7 +336,7 @@ pub const HOME: &str = "KPAO";
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
-    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights", "rpm", "propeller-angle",
+    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights", "rpm", "propeller-angle", "gear",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -459,6 +463,13 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 start.rpm = Some((number(key, speed)?.max(0.0), number(key, rate)?));
             }
             "propeller-angle" => start.propeller_angle = number(key, value)?,
+            "gear" => {
+                start.gear_up = match value {
+                    "up" => true,
+                    "down" => false,
+                    _ => return Err(format!("gear={value}: up or down")),
+                }
+            }
             "shutter" => match number(key, value)? {
                 t if t > 0.0 && t <= 1.0 => start.shutter = Some(t),
                 _ => return Err(format!("shutter={value}: an exposure, s, over 0 and at most 1")),
@@ -805,7 +816,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
-        let controls = Controls { throttle: 0.6, ..Controls::default() };
+        let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
         let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
         // Nose up is a turn about the body's right, its y axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians());

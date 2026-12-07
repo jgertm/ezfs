@@ -202,3 +202,6 @@ browser_test(
 )
 
 exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])
+
+# The Steam artwork writes the name in the HUD's font (//brand).
+exports_files(["font/glyphs.bin"], visibility = ["//brand:__pkg__"])

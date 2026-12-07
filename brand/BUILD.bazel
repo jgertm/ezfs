@@ -1,0 +1,106 @@
+# The logo, brand/logo.svg, and everything drawn from it: the page's
+# icons, the native program's window icon, the Steam library's artwork.
+# README, "The logo".
+
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+exports_files(
+    ["logo.svg"],
+    visibility = ["//visibility:public"],
+)
+
+rust_binary(
+    name = "brand",
+    srcs = ["src/main.rs"],
+    edition = "2024",
+    deps = [
+        "@crates//:clap",
+        "@crates//:resvg",
+    ],
+)
+
+rust_test(
+    name = "brand_test",
+    size = "small",
+    compile_data = ["logo.svg"],
+    crate = ":brand",
+    edition = "2024",
+)
+
+# Square PNGs: `square` without the rounded corners, for platforms that
+# round an icon themselves (iOS's home screen, Android's maskable icons).
+[
+    genrule(
+        name = name,
+        srcs = ["logo.svg"],
+        outs = [out],
+        cmd = "$(execpath :brand) png --svg $(execpath logo.svg) --size %d %s --out $@" % (size, "--square" if square else ""),
+        tools = [":brand"],
+        visibility = ["//visibility:public"],
+    )
+    for name, out, size, square in [
+        ("icon_192", "icon-192.png", 192, False),
+        ("icon_512", "icon-512.png", 512, False),
+        ("icon_maskable_512", "icon-maskable-512.png", 512, True),
+        ("apple_touch_icon", "apple-touch-icon.png", 180, True),
+        # The native program's window (native/src/window.rs).
+        ("window_icon", "window-icon.png", 64, False),
+    ]
+]
+
+genrule(
+    name = "favicon",
+    srcs = ["logo.svg"],
+    outs = ["favicon.ico"],
+    cmd = "$(execpath :brand) ico --svg $(execpath logo.svg) --sizes 16,32,48 --out $@",
+    tools = [":brand"],
+    visibility = ["//visibility:public"],
+)
+
+# The Steam library's artwork for the Deck's shortcut (deck/install/):
+# the capsules and the hero from a picture of the gallery.
+genrule(
+    name = "steam",
+    srcs = [
+        "logo.svg",
+        "//gallery:reference/gpu/bay-dusk-chase.png",
+        "//render:font/glyphs.bin",
+    ],
+    outs = ["steam/" + name for name in [
+        "capsule.png",
+        "wide.png",
+        "hero.png",
+        "logo.png",
+        "icon.png",
+    ]],
+    cmd = "$(execpath :brand) steam --svg $(execpath logo.svg) --photo $(execpath //gallery:reference/gpu/bay-dusk-chase.png) " +
+          "--glyphs $(execpath //render:font/glyphs.bin) --out-dir $(RULEDIR)/steam",
+    tools = [":brand"],
+    visibility = ["//visibility:public"],
+)
+
+# The icons side by side, to look at: bazel-bin/brand/sheet.png.
+genrule(
+    name = "sheet",
+    srcs = ["logo.svg"],
+    outs = ["sheet.png"],
+    cmd = "$(execpath :brand) sheet --svg $(execpath logo.svg) --out $@",
+    tags = ["manual"],
+    tools = [":brand"],
+)
+
+# To look at: every size side by side is not built by anything.
+filegroup(
+    name = "pictures",
+    srcs = [
+        ":apple_touch_icon",
+        ":favicon",
+        ":icon_192",
+        ":icon_512",
+        ":icon_maskable_512",
+        ":steam",
+        ":sheet",
+        ":window_icon",
+    ],
+    tags = ["manual"],
+)
