@@ -1264,7 +1264,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
-        "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),
+        "actions_rows": session::actions::listed(&app.aircraft).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1421,16 +1421,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
             tutorial::draw(app, &view, &mut frame);
-            if app.flight.actions.open && app.pause.is_none() {
-                let rows = session::actions::rows(&app.aircraft, &app.flight);
-                let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
-                let selected = session::actions::index(&app.aircraft, &app.flight);
-                let aircraft = app.entries[app.entry].icao_type.clone();
-                match pause::actions_place(app, render::ui::actions_lines(&labels)) {
-                    Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale),
-                    None => frame.actions(&labels, selected, &aircraft),
-                }
-            }
+            pause::draw_actions(app, &mut frame);
             frame
         });
         app.renderer.set_ui(ui);
