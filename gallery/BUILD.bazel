@@ -1234,6 +1234,9 @@ gallery(
             time = "07:00",
             camera = "cockpit",
             native = True,
+            # The terrain and the sea draw more tiles at this canvas at
+            # night than the native budget allows for.
+            cost_limits = {"draw_calls": 460, "memory_mib": 1120},
         ),
         scene(
             name = "kpao-runway-night",
@@ -1395,6 +1398,8 @@ name = "golden-gate-marine",
             time = "23:30",
             wind = "285,15",
             marine = "250,200",
+            # Open sea to the horizon: the water's tiles are drawn twice.
+            cost_limits = {"draw_calls": 400},
         ),
         scene(
             name = "south-bay-cumulus",
