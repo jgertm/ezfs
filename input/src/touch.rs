@@ -49,6 +49,8 @@ pub enum Control {
     Right,
     /// The throttle strip.
     Throttle,
+    /// Trim for level flight at this power: L3 (`Command::LevelTrim`).
+    Level,
     /// The rudder and nose wheel: a horizontal slider along the bottom
     /// of the right side, sprung to centre (the pedals).
     Yaw,
@@ -67,6 +69,7 @@ impl Control {
             Control::View => 3,
             Control::Pause => 9,
             Control::Recenter => 11,
+            Control::Level => 10,
             Control::Up => 12,
             Control::Down => 13,
             Control::Left => 14,
@@ -90,6 +93,7 @@ impl Control {
             Control::Right => "right",
             Control::Throttle => "throttle",
             Control::Yaw => "yaw",
+            Control::Level => "level",
             Control::Fullscreen => "fullscreen",
         }
     }
@@ -109,8 +113,11 @@ impl Control {
             Control::View => "VIEW",
             Control::Recenter => "CTR",
             Control::Pause => "MENU",
-            Control::Up if flying => "TRIM ▼",
-            Control::Down if flying => "TRIM ▲",
+            // The pitch trim's pair, the upper key nose down as the stick
+            // pushed up is: the words carry it, the order agrees.
+            Control::Up if flying => "TRIM\nDN",
+            Control::Down if flying => "TRIM\nUP",
+            Control::Level => "TRIM\nLEVEL",
             Control::Left if flying => "FLAP ▲",
             Control::Right if flying => "FLAP ▼",
             Control::Up => "▲",
@@ -216,10 +223,21 @@ const THROTTLE: [f64; 4] = [0.0, 27.6, BUTTON, 5.0 * PITCH + BUTTON];
 /// The pedals: the bottom row of the right side, three columns, where
 /// the right thumb rests.
 const YAW: [f64; 4] = [PITCH, 0.0, 3.0 * PITCH + BUTTON, BUTTON];
+/// The pitch trim on every device, beside the brakes, the thumb's
+/// nearest keys: TRIM UP under TRIM DN, TRIM LEVEL beside them. With a
+/// list open the pair is its ▲ ▼.
+const TRIMS: [(Control, [f64; 4]); 3] = [
+    (Control::Level, cell(1.0, 2.0, 1.0)),
+    (Control::Down, cell(2.0, 1.0, 1.0)),
+    (Control::Up, cell(2.0, 2.0, 1.0)),
+];
 const FLIGHT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE),
     (Control::Yaw, YAW),
     (Control::Brake, cell(1.0, 1.0, 1.0)),
+    TRIMS[0],
+    TRIMS[1],
+    TRIMS[2],
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
@@ -227,11 +245,12 @@ const FLIGHT: &[(Control, [f64; 4])] = &[
     (Control::Fullscreen, cell(2.0, 5.0, 1.0)),
 ];
 /// The d-pad beside the pad: flaps up and down below, trim above.
+/// A tablet's flaps: FLAP ▼ (d-pad right) under FLAP ▲ (left), beside
+/// the trims. Named the other way round here: the right side swaps the
+/// d-pad's left and right (`Layout::new`).
 const SHORTCUTS: &[(Control, [f64; 4])] = &[
     (Control::Left, cell(3.0, 1.0, 1.0)),
-    (Control::Right, cell(4.0, 1.0, 1.0)),
-    (Control::Down, cell(3.0, 2.0, 1.0)),
-    (Control::Up, cell(3.0, 3.0, 1.0)),
+    (Control::Right, cell(3.0, 2.0, 1.0)),
 ];
 /// A phone with the Aircraft Actions list open: the d-pad over the pad,
 /// where VIEW and CTR were, beside ACT and MENU, so that the list has the
@@ -240,12 +259,13 @@ const LIST: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE),
     (Control::Yaw, YAW),
     (Control::Brake, cell(1.0, 1.0, 1.0)),
+    TRIMS[0],
+    TRIMS[1],
+    TRIMS[2],
     (Control::Left, cell(1.0, 3.0, 1.0)),
     (Control::Right, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
-    (Control::Down, cell(2.0, 4.0, 1.0)),
     (Control::Pause, cell(1.0, 5.0, 1.0)),
-    (Control::Up, cell(2.0, 5.0, 1.0)),
 ];
 const MENU: &[(Control, [f64; 4])] = &[
     (Control::Brake, cell(1.0, 0.0, 2.0)),
@@ -267,6 +287,9 @@ const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE_SHORT),
     (Control::Yaw, YAW),
     (Control::Brake, cell(1.0, 1.0, 1.0)),
+    TRIMS[0],
+    TRIMS[1],
+    TRIMS[2],
     (Control::Fullscreen, cell(3.0, 1.0, 1.0)),
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
@@ -277,8 +300,9 @@ const LIST_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE_SHORT),
     (Control::Yaw, YAW),
     (Control::Brake, cell(1.0, 1.0, 1.0)),
-    (Control::Down, cell(3.0, 1.0, 1.0)),
-    (Control::Up, cell(3.0, 2.0, 1.0)),
+    TRIMS[0],
+    TRIMS[1],
+    TRIMS[2],
     (Control::Left, cell(1.0, 3.0, 1.0)),
     (Control::Right, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
@@ -929,7 +953,7 @@ mod tests {
         for (w, h) in [(667.0, 375.0), (1210.0, 834.0)] {
             let side = Side::Right;
             let has = |mode, c| Layout::new(w, h, Insets::default(), mode).controls.iter().any(|&(s, k, _)| s == side && k == c);
-            for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
+            for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::Up, Control::Down, Control::Level, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
                 assert!(has(Mode::Flight, c), "{w}: {c:?}");
             }
             for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
@@ -947,9 +971,10 @@ mod tests {
             let l = Layout::new(w, h, Insets::default(), Mode::Flight);
             assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_none(), "the stick's ring alone");
         }
-        // A phone flies with eight controls, a tablet keeps the d-pad.
-        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 8);
-        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 12);
+        // A phone flies with eleven controls, the pitch trims among them;
+        // a tablet has its flaps too.
+        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 11);
+        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 13);
     }
 
     #[test]
@@ -1129,7 +1154,7 @@ mod tests {
     #[test]
     fn a_tap_shorter_than_a_frame_presses_for_one() {
         for (mode, controls) in [
-            (Mode::Flight, &[Control::View, Control::Pause, Control::Brake, Control::Actions, Control::Recenter][..]),
+            (Mode::Flight, &[Control::View, Control::Pause, Control::Brake, Control::Actions, Control::Recenter, Control::Up, Control::Down, Control::Level][..]),
             (Mode::Actions, &[Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake][..]),
             (Mode::Menu, &[Control::Back, Control::Up, Control::Brake][..]),
         ] {

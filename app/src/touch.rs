@@ -154,7 +154,7 @@ fn mode_of(app: &App) -> Mode {
 }
 
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
-const CONTROLS: [Control; 13] = [
+const CONTROLS: [Control; 14] = [
     Control::Brake,
     Control::Back,
     Control::Actions,
@@ -167,6 +167,7 @@ const CONTROLS: [Control; 13] = [
     Control::Right,
     Control::Throttle,
     Control::Yaw,
+    Control::Level,
     Control::Fullscreen,
 ];
 

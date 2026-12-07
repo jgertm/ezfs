@@ -318,6 +318,30 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The instruments' overlay flying with the touch controls: at the foot
+/// of the picture, within the safe area, so that the top is clear; its
+/// readouts at the reduced size (a font pixel one and a half device
+/// pixels, rounded down, at least two), its labels at the one size; and
+/// no aileron or rudder trim in it.
+fn overlay(chrome: &mut Chrome, when: &str) -> io::Result<()> {
+    let v = chrome.evaluate(
+        "({drawn: JSON.parse(document.body.dataset.touch).drawn, height: innerHeight, ratio: devicePixelRatio, \
+           safe: document.getElementById('touch-safe').getBoundingClientRect().bottom})",
+    )?;
+    let strip: Vec<f64> = v["drawn"]["strip"].as_array().unwrap_or_else(|| panic!("{when}: no strip")).iter().map(|x| x.as_f64().unwrap()).collect();
+    let (height, safe) = (v["height"].as_f64().unwrap(), v["safe"].as_f64().unwrap());
+    assert!(strip[3] <= safe + 0.5, "{when}: the strip at {strip:?} below the safe area's foot {safe}");
+    assert!(strip[1] >= 0.3 * height, "{when}: the strip at {strip:?} in the top of the picture");
+    assert!(strip[3] >= 0.45 * height, "{when}: the strip at {strip:?} not at the foot");
+    let k = v["ratio"].as_f64().unwrap().round().max(1.0);
+    let sizes: Vec<f64> = v["drawn"]["sizes"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+    let readout = 8.0 * (1.5 * k).floor().max(2.0) / v["ratio"].as_f64().unwrap();
+    assert!((sizes[0] - readout).abs() < 0.05 && (sizes[1] - 8.0 * k / v["ratio"].as_f64().unwrap()).abs() < 0.05, "{when}: sizes {sizes:?}");
+    let shows = v["drawn"]["shows"].to_string();
+    assert!(!shows.contains("AIL TRIM") && !shows.contains("RUD TRIM") && shows.contains("TRIM"), "{when}: the strip shows {shows}");
+    Ok(())
+}
+
 fn number(chrome: &mut Chrome, expression: &str) -> io::Result<f64> {
     page::number(chrome, expression)
 }
@@ -400,6 +424,18 @@ fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
     hands.lift(chrome, 1)?;
     step(chrome)?;
     assert_eq!(control(chrome, "pitch")?, 0.0, "the stick centres when the thumb lifts");
+    // TRIM LEVEL: the pitch trim set for level flight at this power, a
+    // few frames after the tap.
+    let trim = control(chrome, "trim")?;
+    let key = at(chrome, Side::Right, "level")?;
+    hands.tap(chrome, 3, key)?;
+    for _ in 0..10 {
+        if control(chrome, "trim")? != trim {
+            break;
+        }
+        page::frames(chrome, 2)?;
+    }
+    assert_ne!(control(chrome, "trim")?, trim, "TRIM LEVEL sets the trim");
     Ok(())
 }
 
@@ -517,14 +553,29 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     step(chrome)?;
     assert_eq!((control(chrome, "brake")?, control(chrome, "yaw")?), (0.0, 0.0), "{s}: the brakes off");
 
-    // Flaps a notch down and trim nose down, through Aircraft Actions:
-    // on a phone they have no buttons of their own.
-    assert!(hidden(chrome, side, "up")?, "{s}: no d-pad flying on a phone");
+    // The pitch trim from its keys, held: TRIM UP noses up while it is
+    // held, TRIM DN down; each says so.
+    let labels = chrome.evaluate("['down', 'up', 'level'].map(c => document.querySelector(`#touch .tc[data-side=right][data-control=${c}] span`).textContent)")?;
+    assert_eq!(labels, json!(["TRIM\nUP", "TRIM\nDN", "TRIM\nLEVEL"]), "{s}: the trims' keys");
     let trim = control(chrome, "trim")?;
+    let key = at(chrome, side, "down")?;
+    hands.press(chrome, 1, key)?;
+    steps(chrome, 10)?;
+    hands.lift(chrome, 1)?;
+    step(chrome)?;
+    let up = control(chrome, "trim")?;
+    assert!(up > trim, "{s}: TRIM UP held, the trim {trim} to {up}");
+    let key = at(chrome, side, "up")?;
+    hands.press(chrome, 1, key)?;
+    steps(chrome, 20)?;
+    hands.lift(chrome, 1)?;
+    step(chrome)?;
+    assert!(control(chrome, "trim")? < trim, "{s}: TRIM DN held");
+
+    // Flaps a notch down and back, through Aircraft Actions: on a phone
+    // they have no keys of their own yet.
     in_the_list(chrome, hands, side, "Flaps", 1)?;
     assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch");
-    in_the_list(chrome, hands, side, "PitchTrim", -2)?;
-    assert!(control(chrome, "trim")? < trim, "{s}: trim nose down");
     in_the_list(chrome, hands, side, "Flaps", -1)?;
     assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up");
 
@@ -759,6 +810,7 @@ fn pictures() -> io::Result<()> {
         settle(chrome)?;
         clear(chrome, &format!("{name} flying"))?;
         labelled(chrome, &format!("{name} flying"))?;
+        overlay(chrome, &format!("{name} flying"))?;
         snapshot(chrome, &format!("{name}-flight"))?;
         if name == "phone" {
             let mm = mm(chrome)?;
@@ -844,6 +896,7 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             assert_eq!(inside, json!(true), "{name}: every control in the picture's safe area");
             placed_as_laid_out(chrome, name)?;
             clear(chrome, &format!("{name} flying"))?;
+            overlay(chrome, &format!("{name} flying"))?;
             if i == 1 {
                 // The controls have followed the resize; a still page
                 // draws its picture again only once the scene is set again.

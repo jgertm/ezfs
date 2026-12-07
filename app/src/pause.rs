@@ -2176,6 +2176,33 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
     Some((pn.left, y, pn.width, scale))
 }
 
+/// The instruments' overlay, switched in one place: where it goes with
+/// the touch controls shown, and how large its readouts are, everywhere.
+/// The aileron and rudder trims are not in it (they are in Aircraft
+/// Actions, where they are set); the pitch trim is.
+struct Overlay {
+    /// With the touch controls, at the foot of the column between the
+    /// stick and the right side, so that the top of the picture is clear;
+    /// else at its top, as before 2026-12-07.
+    touch_at_bottom: bool,
+    /// The readouts at about one and a half times the one text size,
+    /// on whole device pixels; else twice it, as before 2026-12-07.
+    reduced: bool,
+}
+const OVERLAY: Overlay = Overlay { touch_at_bottom: true, reduced: true };
+
+/// The instruments' readouts, renderer pixels of cap height. Reduced, a
+/// font pixel is one and a half device pixels a CSS pixel, rounded
+/// down, and never under two device pixels: 1.33 times the one text size
+/// on a phone at three device pixels a CSS pixel, 1.5 on a retina screen
+/// at two, and twice it at one (a desktop, the Deck), where once would be
+/// an 8 px cap, too small to read at arm's length.
+fn readout_size(app: &App) -> f32 {
+    let k = (text_size(app) / 8.0).round().max(1.0);
+    let pixel = if OVERLAY.reduced { (1.5 * k).floor().max(2.0) } else { 2.0 * k };
+    8.0 * pixel
+}
+
 /// The instruments' strip with the touch controls shown: in rows within
 /// the column between them, at sizes read on a phone, above the notice
 /// at the foot. Renderer pixels: the backing (left, top, width,
@@ -2192,22 +2219,25 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     let k = pn.k;
     // Shorter on a short screen: an iPhone in Safari in landscape.
     let short = (pn.bottom - pn.y) / k < 320.0;
-    // The readouts at twice the one text size, their labels at it.
+    // The readouts at `readout_size`, their labels at the one text size.
     let ts = text_size(app);
-    let (value, label) = (2.0 * ts, ts);
+    let (value, label) = (readout_size(app), ts);
     let room = pn.width - 2.0 * pn.margin;
     // As few rows as fit, as even as they can be: a cell holds five
-    // characters of a readout (+0.0%).
-    let most = ((room / (if short { 66.0 } else { 72.0 } * k)).floor() as usize).clamp(1, n.max(1));
+    // characters of a readout (+0.0%) or a label's ten (CEILING FT), the
+    // font 7/8 of its cap wide.
+    let fits = (5.0 * value).max(10.0 * label) * 7.0 / 8.0 + 8.0 * k;
+    let most = ((room / fits).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
     let per_row = n.div_ceil(rows.max(1)).max(1);
-    let cell = (room / per_row as f32).min(90.0 * k);
+    let cell = (room / per_row as f32).min(fits * 1.25);
     let row_height = value + label + if short { 6.0 } else { 9.0 } * k;
     let height = rows as f32 * row_height + 6.0 * k;
     let width = cell * per_row as f32 + 12.0 * k;
     let left = pn.left + (pn.width - width) / 2.0;
-    // At the top of the panel, where the picture is sky, not the aircraft.
-    let top = pn.y + 6.0 * k;
+    // At the foot of the column, above the notice's line, so that the
+    // top of the picture is clear (`OVERLAY`); else at its top.
+    let top = if OVERLAY.touch_at_bottom { pn.bottom - 12.0 * k - 6.0 * k - height } else { pn.y + 6.0 * k };
     let cells = (0..n)
         .map(|i| {
             let (row, column) = (i / per_row, i % per_row);
@@ -2223,7 +2253,7 @@ fn touch_strip(app: &App, n: usize) -> Strip {
 /// upright under the instruments, in landscape at the column's foot.
 fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
     pn.touch.then(|| {
-        if pn.portrait && app.pause.is_none() {
+        if pn.portrait && app.pause.is_none() && !OVERLAY.touch_at_bottom {
             let n = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).count();
             let b = touch_strip(app, n).backing;
             b[1] + b[3] + 8.0 * pn.k
@@ -2234,7 +2264,7 @@ fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
 }
 
 /// The instruments the strip shows, in its order, with their labels.
-const STRIP: [(&str, &str); 14] = [
+const STRIP: [(&str, &str); 12] = [
     ("ias", "IAS KT"),
     ("alt", "ALT FT"),
     ("hdg", "HDG"),
@@ -2244,8 +2274,6 @@ const STRIP: [(&str, &str); 14] = [
     ("thr", "THR %"),
     ("rpm", "RPM"),
     ("trim", "TRIM"),
-    ("aileron_trim", "AIL TRIM"),
-    ("rudder_trim", "RUD TRIM"),
     ("flaps", "FLAPS"),
     ("gear", "GEAR"),
     ("airbrake", "AIRBRAKE"),
@@ -2285,7 +2313,10 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         let n = session::actions::rows(&app.aircraft, &app.flight).len();
         actions_place(app, n).map(|(x, y, width, scale)| css_rect(x, y, width, (n as f32 + 2.0) * 30.0 * scale))
     }).flatten();
-    serde_json::json!({"rows": rows, "strip": strip, "list": list})
+    // What the strip shows, and its readouts' and labels' cap heights.
+    let shows: Vec<&str> = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).map(|(_, label)| *label).collect();
+    let sizes = [readout_size(app) / k, text_size(app) / k];
+    serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
 }
 
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
@@ -2557,7 +2588,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             for (i, (id, label)) in visible.iter().enumerate() {
                 let text = app.hud.text(id);
                 let x = left + cell * (i as f32 + 0.5);
-                let value_size = 2.0 * ts;
+                let value_size = readout_size(app);
                 let label_size = ts;
                 frame.text(
                     x - text.chars().count() as f32 * value_size * 7.0 / 16.0,
@@ -2591,7 +2622,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 h - 117.0 * s
             } else {
                 let b = touch_strip(app, visible.len()).backing;
-                b[1] + b[3] + 22.0 * pn.k
+                if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
             },
             ts,
             app.hud.text("brake"),
