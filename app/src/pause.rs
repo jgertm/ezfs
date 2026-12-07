@@ -5,16 +5,16 @@ use crate::{App, Command, Visual, assets, editors, menus, platform};
 use render::ui::Frame;
 use std::collections::HashMap;
 
-const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
-const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
-const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+pub(crate) const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
+pub(crate) const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
+pub(crate) const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
 /// The panels the menus' text is on, #090E14 at 92%, and the scrim over
 /// the frozen scene, #05090E at 58%: text never on the scrim.
-const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
-const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
+pub(crate) const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
+pub(crate) const SCRIM: [f32; 4] = [0.02, 0.035, 0.055, 0.58];
 /// The focused row's fill, #1E2B38, and the text on the amber chip.
-const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
-const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
+pub(crate) const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
+pub(crate) const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
 
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
 /// once a pad flies; others while a value is typed, or a date's or a

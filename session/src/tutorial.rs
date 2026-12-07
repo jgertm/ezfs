@@ -81,8 +81,10 @@ pub fn script() -> &'static [Section] {
     SECTIONS.get_or_init(|| parse(SCRIPT).expect("tutorial.md"))
 }
 
+/// The section `id`: its id, or its whole heading where the heading has
+/// no number (`intro choices`).
 fn section(id: &str) -> &'static Section {
-    script().iter().find(|s| s.id == id).unwrap_or_else(|| panic!("tutorial.md has no section {id}"))
+    script().iter().find(|s| s.id == id || format!("{} {}", s.id, s.name) == id).unwrap_or_else(|| panic!("tutorial.md has no section {id}"))
 }
 
 /// The words of a step for a family, or None where the family does not
@@ -336,7 +338,8 @@ pub fn field(world: &World) -> f64 {
     (world.earth.ground)(start.lat, start.lon) - (world.earth.sea_level)(start.lat, start.lon)
 }
 
-fn axis(controls: &Controls, axis: Axis) -> f64 {
+/// Where the controls put `axis`, -1 to 1.
+pub fn axis(controls: &Controls, axis: Axis) -> f64 {
     match axis {
         Axis::Pitch => controls.pitch,
         Axis::Roll => controls.roll,
@@ -623,6 +626,13 @@ mod tests {
                     assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_page_finds_each_text_it_draws() {
+        for (id, n) in [("panel", 1), ("intro choices", 1), ("again", 0), ("end", 0), ("12b", 0), ("pause menu rows", 2), ("first visit", 0)] {
+            assert!(!text(id, n).is_empty(), "{id}");
         }
     }
 
