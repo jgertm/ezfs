@@ -232,12 +232,10 @@ fn cases() -> Vec<Case> {
 
 /// The most bank and heading change over 20 s hands off after it is
 /// disconnected, deg, in still air. With aileron and rudder trims (the
-/// PC-21) the aircraft is in trim. What is left is its spiral mode, and
-/// the trims still catching up where the speed still grows (a slow climb
-/// at full power, accelerating through 290 kt). Without those trims (the
-/// 172S) the rudder force it held goes, and the aircraft rolls at about
-/// half a degree a second.
-const AFTER: [(f64, f64); 2] = [(10.0, 8.0), (15.0, 20.0)];
+/// PC-21) the aircraft is in trim, and what is left is its spiral mode.
+/// Without those trims (the 172S) the rudder force it held goes, and
+/// the aircraft rolls slowly.
+const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
 
 /// The altitude it holds after it takes it, ft either way: in still
 /// air, and in moderate turbulence.
@@ -360,6 +358,32 @@ fn it_holds_the_wings_level_and_the_altitude() {
         failed.extend(failures.into_iter().map(|f| format!("{}: {f}", case.name)));
     }
     assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// Above its ceiling, where full power cannot hold level flight (the
+/// 172S's published service ceiling is 14,000 ft): it holds the nose
+/// above the stall margin and sinks, and shows amber while it does,
+/// engaged, never stalling, never at its `FAIL` flow.
+#[test]
+fn where_full_power_cannot_hold_the_altitude_it_sinks_above_the_stall() {
+    let ac = aircraft("c172sp");
+    let f = trimmed(&ac, 18_000.0, 75.0, 1.0);
+    let (keys, tracking) = (Keys::new(), Tracking::default());
+    let mut f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
+    let (mut least, mut amber, mut climb) = (1.0f64, 0, 0.0);
+    let frames = (120.0 / FRAME).round() as usize;
+    for _ in 0..frames {
+        f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &tracking), FRAME);
+        let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
+        assert!(f.autopilot.engaged && !t.stalled, "disconnected or stalled");
+        least = least.min(t.attached);
+        amber += f.autopilot.amber(f.state.time) as usize;
+        climb = t.vertical_speed / FOOT * 60.0;
+    }
+    println!("above the ceiling: least flow {least:.2}, amber {:.0}% of the time, {climb:+.0} ft/min at the end", 100.0 * amber as f64 / frames as f64);
+    assert!(least > autopilot::FAIL, "the flow went to {least:.2}");
+    assert!(amber > frames / 2, "amber for only {amber} of {frames} frames");
+    assert!(climb < 0.0, "it holds its height at 18,000 ft: {climb:+.0} ft/min");
 }
 
 #[test]

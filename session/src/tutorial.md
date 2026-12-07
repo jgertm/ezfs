@@ -105,7 +105,7 @@ keys: PRESS [\] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
 mouse: PRESS [\] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
 pad: USE [HOLD X] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
 touch: HOLD [MORE] FOR AUTOPILOT UNTIL YOU MOVE THE STICK OR TRIM.
-done (not shown): engage the autopilot (wings level, nose on the horizon, full power). Keys: a press of its key; pad: a long press of X (the label "HOLD X" comes from the game); touch: a long press of MORE. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
+done (not shown): engage the autopilot (wings level, altitude hold, full power). Keys: a press of its key; pad: a long press of X (the label "HOLD X" comes from the game); touch: a long press of MORE. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
 
 ## 12 menu
 keys: PRESS [P] TO PAUSE FOR RESTART OR TUTORIAL OPTIONS.
