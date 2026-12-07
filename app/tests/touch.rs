@@ -334,13 +334,12 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         assert!(contrast >= 7.0, "{when}: {name}'s label reads {contrast:.1} : 1 against its halo");
         // The glyphs are on the halo: over black, what is bright is the
         // same over white, but for a tenth (YAW's knob, under its label,
-        // is a control's own part and shows the backdrop at its edges).
+        // is a control's own part and shows the backdrop at its edges). Each
+        // label's contrast is printed: `--test_arg=--nocapture`.
         let bright = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0).count();
         let loose = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0 && !same(i)).count();
         assert!(loose * 10 <= bright, "{when}: {name}: {loose} of its {bright} glyph pixels show the backdrop through");
-        if std::env::var_os("TOUCH_CONTRAST").is_some() {
-            eprintln!("{when}: {name} {contrast:.1} : 1, {loose} of {bright} loose");
-        }
+        println!("{when}: {name} {contrast:.1} : 1, {loose} of {bright} loose");
     }
     Ok(())
 }
