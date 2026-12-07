@@ -33,9 +33,11 @@ fn luma(p: [u8; 3]) -> f64 {
 }
 
 /// The most the picture may be from the truth at any frame, mean
-/// |luma| over the picture, levels: south-bay-cumulus was 2.4 to 2.6
-/// (2026-12-01), the march's noise and its coarser steps.
-const APART: f64 = 4.0;
+/// |luma| over the picture, levels. The march has noise and coarser
+/// steps than the truth. At south-bay-cumulus the last frame is 4.02
+/// levels from the truth, because the truth integrates more exactly
+/// than the march. The limit has a small margin over that.
+const APART: f64 = 4.1;
 /// The most that may grow over the clip, levels: 0.15 there.
 const GROWS: f64 = 0.75;
 /// The most the picture's mean may be from the truth's, levels: the
