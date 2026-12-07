@@ -1,0 +1,44 @@
+# Touch controls
+
+The touch controls make one gamepad from two thumbs (`src/touch.rs`, `../app/src/touch.rs`).
+The page shows them when the pointer is a finger. A gamepad hides them until the next touch.
+The design and its pictures at each screen size are on the touch design canvas ("ezfs touch UI").
+
+## Layout
+
+Each function has one control. The position of a thumb sets its function. The order of the thumbs does not.
+
+- The left side has only the stick, PITCH · ROLL. A thumb in the lower left area is the stick. The stick centres where the thumb lands. It moves 12 mm to its stop and centres when the thumb lifts.
+- The right side has all other controls. They hang from the lower right corner of the safe area on a grid of 8.4 mm. Each key is 7.6 mm.
+- YAW is a slider along the bottom of the right side. It moves 12 mm to full rudder in each direction from where the thumb lands. It centres when the thumb lifts. With no thumb on YAW, the rudder is centred in the air. On the ground, the roll of the stick steers the nose wheel.
+- POWER is a slider on the outer edge. Drag it 30 mm from idle to full. It stays where the thumb leaves it. A handle shows the setting, and the value shows next to the handle. When a thumb holds it, the value shows at twice the size, next to the slider.
+- BRAKE is above YAW. Slide a thumb on BRAKE to the side to steer while you brake. When the parking brake is set, BRAKE shows PARK in amber.
+- TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the trim for level flight at the current power.
+- With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list.
+- A drag on the sky turns the view. CTR centres the view.
+
+Sizes are in millimetres. A thumb moves the same distance on a tablet and on a phone.
+`reach` in `src/touch.rs` keeps each control within the reach of its thumb on each device in its tests.
+
+## Labels
+
+Each control has a label at the one text size of the menus: Departure Mono at 11 CSS px, on whole device pixels.
+A label is 86 % white with a dark halo. A key has a thin outline. Nothing shows at reduced opacity.
+An amber key or label shows a state that is on.
+`//app:touch_test` measures each label against its halo in the page pixels. The minimum contrast is 4.5 : 1.
+
+## Instruments
+
+With the touch controls, the instruments show IAS, ALT, HDG, VS, TRIM and FLAPS. POWER shows the throttle. The cockpit tachometer shows RPM. Aircraft Actions shows the gear and the airbrake.
+
+The instruments go where the picture is least important for the pilot:
+
+- Cockpit view: no instruments. The panel shows them.
+- Chase view: at the bottom, above the attribution line. They cover the ground below the aircraft, not the runway ahead or the horizon.
+- Observer view: at the bottom, over the foreground.
+
+`pause::OVERLAY` in `../app/src/pause.rs` sets the position and the size of the readouts.
+
+## Pictures
+
+`bazelisk test //app:touch_pictures_test` (manual) writes pictures of the touch controls at the sizes of real phones and tablets, by day and by night, and of each view on approach and in cruise.
