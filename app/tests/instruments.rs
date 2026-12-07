@@ -9,8 +9,12 @@ fn camera_round_trip() -> io::Result<()> {
     let mut chrome = browser::Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
     for (aircraft, pitch) in [("c172sp", 12), ("pc21", -8)] {
         chrome.open(&format!("http://localhost:{}/?paused&camera=cockpit&aircraft={aircraft}&agl=450&pitch={pitch}&scale=0.6&meter=off&{}", server.port, page::DAY))?;
+        // The loading screen covers the picture until its first complete
+        // frame (web/page.html, `body.loading`): since 2026-12-05 this
+        // waited only for the app's code and photographed the loading
+        // screen.
         chrome.wait_for(
-            "typeof window.ezfsBusy === 'function'",
+            "typeof window.ezfsBusy === 'function' && !document.body.classList.contains('loading')",
             chrome.patience(),
         )?;
         for (n, camera) in ["cockpit", "observer", "chase", "cockpit"].into_iter().enumerate() {
