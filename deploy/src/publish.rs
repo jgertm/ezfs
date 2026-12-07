@@ -151,6 +151,22 @@ impl Served for StandIn<'_> {
     }
 }
 
+/// The release's assets that are not what is served.
+fn assets_wrong(served: &dyn Served, release: &Release) -> Result<Vec<String>, String> {
+    let mut wrong = vec![];
+    for chunk in release.assets.chunks(200) {
+        let got = served.assets(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>())?;
+        for (entry, got) in chunk.iter().zip(got) {
+            match got {
+                None => wrong.push(format!("asset {}: missing", entry.path)),
+                Some(bytes) if sha256_hex(&bytes) != entry.sha256 => wrong.push(format!("asset {}: other bytes", entry.path)),
+                Some(_) => {}
+            }
+        }
+    }
+    Ok(wrong)
+}
+
 /// Compares what is served with the release: every asset, and every
 /// object or `check_objects` of them chosen across the list. The
 /// differences, none if it is the release.
@@ -169,11 +185,7 @@ pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize
             }
         }
     };
-    let assets: Vec<&Entry> = release.assets.iter().collect();
-    for chunk in assets.chunks(200) {
-        let got = served.assets(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>())?;
-        compare(chunk, got, &mut wrong, "asset");
-    }
+    wrong.extend(assets_wrong(served, release)?);
     let step = check_objects.map_or(1, |n| (release.objects.len() / n.max(1)).max(1));
     let objects: Vec<&Entry> = release.objects.iter().step_by(step).collect();
     let progress = Progress::new("checked on the live site", objects.len(), 0);
@@ -313,11 +325,14 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     println!("{} is live: version {version}", host.describe());
 
     // 3. What is served is the release, or the version before goes back.
-    // A new version takes a moment to be what every edge serves: the
-    // site is checked once it says this build, or as it is after a
-    // minute of saying another.
+    // A new version takes a moment to be what every edge serves, and
+    // the Worker says its build before the assets are the new ones (on
+    // 2026-12-07 `/` said the build at once and `app_bg.wasm` was still
+    // the old one): the site is checked once it says this build and
+    // serves its assets, or as it is after a minute of not.
     let began = Instant::now();
-    while served.build().ok().flatten().as_deref() != Some(release.build.as_str()) && began.elapsed() < Duration::from_secs(60) {
+    let arrived = || served.build().ok().flatten().as_deref() == Some(release.build.as_str()) && assets_wrong(served, release).is_ok_and(|wrong| wrong.is_empty());
+    while !arrived() && began.elapsed() < Duration::from_secs(60) {
         std::thread::sleep(Duration::from_secs(2));
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
