@@ -9,7 +9,6 @@ const WHITE: Color = [0.91, 0.93, 0.89, 1.0];
 const FACE: Color = [0.015, 0.019, 0.022, 1.0];
 const GOLD: Color = [1.0, 0.66, 0.13, 1.0];
 const SKY: Color = [0.12, 0.42, 0.7, 1.0];
-const GROUND: Color = [0.47, 0.24, 0.09, 1.0];
 
 use render::ui::Font as Face;
 
@@ -65,46 +64,6 @@ fn disc(f: &mut Frame, x: f32, y: f32, r: f32, pitch: f32, bank: f32, colors: [C
             f.polygon(&sky, colors[0]);
         }
     }
-}
-
-fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
-    let pitch = t.pitch.to_degrees() as f32 * r / 35.;
-    disc(f, x, y, r, pitch, t.roll as f32, [SKY, GROUND]);
-    let (s, c) = (t.roll as f32).sin_cos();
-    for deg in [-20, -10, 0, 10, 20] {
-        let h = pitch - deg as f32 * r / 35.;
-        if h.abs() > r * 0.91 {
-            continue;
-        }
-        let w = if deg == 0 {
-            (r * r - h * h).sqrt()
-        } else {
-            r * 0.23
-        };
-        f.line(
-            [x - c * w + s * h, y + s * w + c * h],
-            [x + c * w + s * h, y - s * w + c * h],
-            2.,
-            WHITE,
-        );
-    }
-    for angle in [-60., -30., -20., -10., 0., 10., 20., 30., 60.] {
-        radial(
-            f,
-            x,
-            y,
-            angle - t.roll.to_degrees() as f32,
-            r - 5.,
-            r,
-            1.5,
-            WHITE,
-        );
-    }
-    radial(f, x, y, 0., r - 10., r - 6., 3., GOLD);
-    for sign in [-1., 1.] {
-        f.line([x + sign * r * 0.48, y], [x + sign * r * 0.10, y], 3., GOLD);
-    }
-    f.rect(x - 2., y - 2., 4., 4., GOLD);
 }
 
 fn airspeed_angle(knots: f32) -> f32 {
@@ -237,6 +196,10 @@ fn knob(f: &mut Frame, x: f32, y: f32) {
     }
 }
 
+/// The 172's attitude drum: its sky and ground.
+const DRUM_SKY: Color = [0.09, 0.28, 0.36, 1.];
+const DRUM_GROUND: Color = [0.27, 0.18, 0.105, 1.];
+
 fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
     let (x, y, r) = (168., 60., 38.);
     let pitch = t.pitch.to_degrees() as f32 * r / 35.;
@@ -249,7 +212,7 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
         r,
         pitch,
         t.roll as f32,
-        [[0.09, 0.28, 0.36, 1.], [0.27, 0.18, 0.105, 1.]],
+        [DRUM_SKY, DRUM_GROUND],
     );
     for deg in (-20_i32..=20).step_by(5) {
         let h = pitch - deg as f32 * r / 35.;
@@ -585,54 +548,115 @@ pub fn draw(
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
 
+/// An attitude face, for a test of what covers it: the aircraft, its
+/// pilot's eye (`pilot_eye` of the aircraft's `model.py`, m, in the
+/// model's axes), the face's centre and radius in panel pixels, and its
+/// sky and ground colours.
+pub struct AttitudeFace {
+    pub aircraft: &'static str,
+    eye: [f32; 3],
+    centre: [f32; 2],
+    radius: f32,
+    pub colors: [Color; 2],
+}
+
+pub const FACES: [AttitudeFace; 2] = [
+    AttitudeFace { aircraft: "pc21", eye: [0., 1.25, 4.3], centre: [113., 80.], radius: 52., colors: [SKY, pc21::GROUND] },
+    AttitudeFace {
+        aircraft: "c172sp",
+        eye: [-14. * 0.0254, 13. * 0.0254, 37. * 0.0254],
+        centre: [168., 60.],
+        radius: 38.,
+        colors: [DRUM_SKY, DRUM_GROUND],
+    },
+];
+
+/// The cockpit camera's vertical field of view (`scene::camera`).
+const COCKPIT_FOV: f32 = 70. * std::f32::consts::PI / 180.;
+
+/// A picture's telemetry at `pitch` and `roll`, degrees, in level
+/// cruise.
+fn cruise(pitch: f64, roll: f64) -> Telemetry {
+    Telemetry {
+        lat: 0.,
+        lon: 0.,
+        ias: 60.,
+        tas: 60.,
+        mach: 0.2,
+        altitude: 300.,
+        height: 300.,
+        vertical_speed: 0.,
+        ground_speed: 60.,
+        heading: 1.,
+        pitch: pitch.to_radians(),
+        roll: roll.to_radians(),
+        alpha: 0.,
+        beta: 0.,
+        rpm: 2000.,
+        flap: 0.,
+        flap_angle: 0.,
+        gear: None,
+        airbrake: None,
+        attached: 1.,
+        stalled: false,
+        on_ground: false,
+        aileron_trim: false,
+        rudder_trim: false,
+    }
+}
+
+impl AttitudeFace {
+    fn eye(&self) -> glam::Vec3 {
+        glam::Vec3::from_array(self.eye)
+    }
+
+    /// The panel as the cockpit camera, looking ahead, draws it in a
+    /// picture of `size` pixels, at `pitch` and `roll`, degrees.
+    pub fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
+        let mut frame = Frame::new(size, false);
+        draw(&mut frame, self.aircraft, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV);
+        frame
+    }
+
+    /// Where that picture has a panel pixel, in device pixels: by the
+    /// program's own projection.
+    fn seen(&self, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
+        let (panel_size, origin, scale) = placement(self.aircraft).unwrap();
+        let mut panel = Frame::new(panel_size, false);
+        panel.rect(at[0], at[1], 0., 0., WHITE);
+        let mut frame = Frame::new(size, false);
+        frame.project_panel(panel, origin - self.eye(), glam::Quat::IDENTITY, scale, COCKPIT_FOV);
+        let [x, y, w] = frame.triangles()[0].0[0];
+        [((x / w + 1.) * 0.5 * size.0 as f32) as f64, ((1. - y / w) * 0.5 * size.1 as f32) as f64]
+    }
+
+    /// The face's centre and radius in that picture, device pixels.
+    pub fn circle(&self, size: (u32, u32)) -> ([f64; 2], f64) {
+        let centre = self.seen(size, self.centre);
+        let edge = self.seen(size, [self.centre[0] + self.radius, self.centre[1]]);
+        (centre, edge[0] - centre[0])
+    }
+
+    /// The device pixels whose centres are more than `inset` device
+    /// pixels within the face's circle.
+    pub fn pixels(&self, size: (u32, u32), inset: f64) -> Vec<[u32; 2]> {
+        let (centre, radius) = self.circle(size);
+        let radius = radius - inset;
+        let (x0, x1) = ((centre[0] - radius).floor() as u32, (centre[0] + radius).ceil() as u32);
+        let (y0, y1) = ((centre[1] - radius).floor() as u32, (centre[1] + radius).ceil() as u32);
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| [x, y]))
+            .filter(|&[x, y]| (x as f64 + 0.5 - centre[0]).hypot(y as f64 + 0.5 - centre[1]) < radius)
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The aircraft, its pilot's eye (`pilot_eye` of its `model.py`, m),
-    /// and its attitude face: centre and radius in panel pixels, and the
-    /// sky and ground colours.
-    const FACES: [(&str, [f32; 3], [f32; 3], [Color; 2]); 2] = [
-        ("pc21", [0., 1.25, 4.3], [113., 80., 52.], [SKY, [0.32, 0.23, 0.11, 1.]]),
-        (
-            "c172sp",
-            [-14. * 0.0254, 13. * 0.0254, 37. * 0.0254],
-            [168., 60., 38.],
-            [[0.09, 0.28, 0.36, 1.], [0.27, 0.18, 0.105, 1.]],
-        ),
-    ];
-
     /// The Steam Deck's screen, and a television at 1080p and 4K.
     const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (3840, 2160)];
-
-    fn telemetry(pitch: f64, roll: f64) -> Telemetry {
-        Telemetry {
-            lat: 0.,
-            lon: 0.,
-            ias: 60.,
-            tas: 60.,
-            mach: 0.2,
-            altitude: 300.,
-            height: 300.,
-            vertical_speed: 0.,
-            ground_speed: 60.,
-            heading: 1.,
-            pitch: pitch.to_radians(),
-            roll: roll.to_radians(),
-            alpha: 0.,
-            beta: 0.,
-            rpm: 2000.,
-            flap: 0.,
-            flap_angle: 0.,
-            gear: None,
-            airbrake: None,
-            attached: 1.,
-            stalled: false,
-            on_ground: false,
-            aileron_trim: false,
-            rudder_trim: false,
-        }
-    }
 
     /// A clip position in device pixels, snapped to the 1/256 pixel grid
     /// of a GPU's rasteriser.
@@ -641,34 +665,18 @@ mod tests {
         [snap((p[0] / p[2] + 1.) * 0.5 * size.0 as f32), snap((1. - p[1] / p[2]) * 0.5 * size.1 as f32)]
     }
 
-    /// Where the cockpit camera, looking ahead, puts a panel pixel, in
-    /// device pixels: by the program's own projection.
-    fn seen(id: &str, eye: glam::Vec3, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
-        let (panel_size, origin, scale) = placement(id).unwrap();
-        let mut panel = Frame::new(panel_size, false);
-        panel.rect(at[0], at[1], 0., 0., WHITE);
-        let mut frame = Frame::new(size, false);
-        frame.project_panel(panel, origin - eye, glam::Quat::IDENTITY, scale, 70f32.to_radians());
-        device(frame.triangles()[0].0[0], size)
-    }
-
-    /// The device pixels inside the attitude face that no sky or ground
-    /// triangle covers. A pixel is inside when its centre is more than
-    /// `inset` device pixels within the face's circle. A pixel centre on a
-    /// triangle's edge counts as covered: the GPU's fill rule gives it
-    /// to one of the two triangles on a shared edge.
-    fn gaps(face: usize, size: (u32, u32), pitch: f64, roll: f64, inset: f64) -> Vec<[u32; 2]> {
-        let (id, eye, [x, y, r], colors) = FACES[face];
-        let eye = glam::Vec3::from_array(eye);
-        let mut frame = Frame::new(size, false);
-        draw(&mut frame, id, &telemetry(pitch, roll), glam::DVec3::ZERO, eye, glam::Quat::IDENTITY, 70f32.to_radians());
-        let centre = seen(id, eye, size, [x, y]);
-        let radius = seen(id, eye, size, [x + r, y])[0] - centre[0] - inset;
-        let (left, top) = ((centre[0] - radius).floor() as i64, (centre[1] - radius).floor() as i64);
-        let side = (2. * radius).ceil() as i64 + 2;
+    /// The pixels of `face` that no sky or ground triangle covers, at
+    /// `pitch` and `roll`, degrees. A pixel centre on a triangle's edge
+    /// counts as covered: the GPU's fill rule gives it to one of the
+    /// two triangles on a shared edge.
+    fn gaps(face: &AttitudeFace, size: (u32, u32), pitch: f64, roll: f64) -> usize {
+        let pixels = face.pixels(size, 0.05);
+        let [left, top] = pixels.iter().fold([u32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+        let side = pixels.iter().map(|p| (p[0] - left).max(p[1] - top)).max().unwrap() as i64 + 1;
+        let (left, top) = (left as i64, top as i64);
         let mut covered = vec![false; (side * side) as usize];
-        for (corners, color) in frame.triangles() {
-            if !colors.contains(&color) {
+        for (corners, color) in face.panel(size, pitch, roll).triangles() {
+            if !face.colors.contains(&color) {
                 continue;
             }
             let [a, b, c] = corners.map(|p| device(p, size));
@@ -682,23 +690,13 @@ mod tests {
             for py in y0.max(top)..y1.min(top + side) {
                 for px in x0.max(left)..x1.min(left + side) {
                     let s = [px as f64 + 0.5, py as f64 + 0.5];
-                    let inside = [edge(a, b, s), edge(b, c, s), edge(c, a, s)].iter().all(|e| e * area.signum() >= 0.);
-                    if inside {
+                    if [edge(a, b, s), edge(b, c, s), edge(c, a, s)].iter().all(|e| e * area.signum() >= 0.) {
                         covered[((py - top) * side + px - left) as usize] = true;
                     }
                 }
             }
         }
-        let mut out = Vec::new();
-        for py in top..top + side {
-            for px in left..left + side {
-                let d = (px as f64 + 0.5 - centre[0]).hypot(py as f64 + 0.5 - centre[1]);
-                if d < radius && !covered[((py - top) * side + px - left) as usize] {
-                    out.push([px as u32, py as u32]);
-                }
-            }
-        }
-        out
+        pixels.iter().filter(|p| !covered[((p[1] as i64 - top) * side + p[0] as i64 - left) as usize]).count()
     }
 
     /// The attitude faces' sky and ground cover every device pixel of
@@ -706,25 +704,23 @@ mod tests {
     /// upright and inverted, on the Deck's screen and on a television.
     #[test]
     fn attitude_fills_leave_no_gap() {
-        let cases: Vec<(usize, (u32, u32), f64)> = (0..FACES.len())
-            .flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch))))
-            .collect();
+        let cases: Vec<(&AttitudeFace, (u32, u32), f64)> =
+            FACES.iter().flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch)))).collect();
         let found: Vec<String> = std::thread::scope(|scope| {
             let handles: Vec<_> = cases
                 .iter()
                 .map(|&(face, size, pitch)| {
                     scope.spawn(move || {
-                        let mut total = 0;
-                        let mut worst = (0, 0.);
+                        let (mut total, mut worst) = (0, (0, 0.));
                         for step in -360..=360 {
                             let roll = step as f64 * 0.5;
-                            let n = gaps(face, size, pitch, roll, 0.05).len();
+                            let n = gaps(face, size, pitch, roll);
                             total += n;
                             if n > worst.0 {
                                 worst = (n, roll);
                             }
                         }
-                        (total > 0).then(|| format!("{} {}x{} pitch {pitch}: {total} gap pixels, most {} at bank {}", FACES[face].0, size.0, size.1, worst.0, worst.1))
+                        (total > 0).then(|| format!("{} {}x{} pitch {pitch}: {total} gap pixels, most {} at bank {}", face.aircraft, size.0, size.1, worst.0, worst.1))
                     })
                 })
                 .collect();
