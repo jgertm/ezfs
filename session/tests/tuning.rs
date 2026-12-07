@@ -1,7 +1,7 @@
 //! A pad's tuning (`input::tuning`) felt in flight, through the path the
 //! page takes: the pad polled with its tuning by its id, then a frame of
 //! the flight. A pad tuned otherwise flies otherwise; one that is not
-//! tuned flies as before; every axis can be turned round.
+//! is not tuned flies with the default; every axis can be turned round.
 use input::tuning::{Invert, Preset, Tuning, Tunings};
 use input::{Inputs, Keys, Pad, Saved, Tracking};
 use session::flight::{self, Camera, Flight};
@@ -55,7 +55,7 @@ fn inverted(set: impl Fn(&mut Invert)) -> Tuning {
 }
 
 #[test]
-fn an_untuned_pad_flies_as_before() {
+fn an_untuned_pad_flies_with_the_default() {
     let f = fly(Tuning::default(), &[], &[(1, 0.5)], 1);
     assert!((f.controls.pitch - input::gamepad::curve((0.5 - 0.12) / 0.88)).abs() < 1e-9, "{}", f.controls.pitch);
 }

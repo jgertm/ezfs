@@ -1,7 +1,6 @@
 //! How a pad's sticks and triggers are shaped, and which of its axes are
 //! turned round: one `Tuning` per pad, by the pad's id (`Tunings`). The
-//! default is what every pad had before tuning existed, and needs
-//! nothing set (README, "The controls page").
+//! default is the Standard preset. It needs nothing set.
 //!
 //! The pad that flies carries its tuning (`Pad::tuning`), put there by
 //! `gamepad::poll`, which also turns round the axes the tuning inverts;
@@ -10,8 +9,8 @@
 //! the mouse are pads too, with ids of their own, so they are tuned the
 //! same way.
 //!
-//! In the page's address (`app/src/settings.rs`), at the default nothing
-//! is written:
+//! The page's address holds the tuning of the pad that flies
+//! (`app/src/settings.rs`). A value at its default is not written:
 //!
 //! | Key | Value | Default |
 //! |---|---|---|
@@ -95,7 +94,7 @@ impl Default for Tuning {
 pub enum Preset {
     /// A worn stick, a shaky thumb, a phone.
     Relaxed,
-    /// What every pad had before tuning.
+    /// The default.
     Standard,
     /// A good stick and a practised hand.
     Direct,
