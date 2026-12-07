@@ -22,7 +22,10 @@ pub fn saved_tuning(window: &Window, id: &str) -> Option<input::tuning::Tuning> 
 }
 
 pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
-    if let Ok(json) = serde_json::to_string(tuning) {
+    // A pad at the default has none, as in the page.
+    if *tuning == input::tuning::Tuning::default() {
+        window.layouts.borrow_mut().remove(&format!("tune:{id}"));
+    } else if let Ok(json) = serde_json::to_string(tuning) {
         window.layouts.borrow_mut().insert(format!("tune:{id}"), json);
     }
 }
@@ -33,7 +36,11 @@ pub fn saved_mouse(window: &Window) -> Option<input::mouse::Tuning> {
 }
 
 pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
-    window.layouts.borrow_mut().insert("mouse".into(), format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+    if *tuning == input::mouse::Tuning::default() {
+        window.layouts.borrow_mut().remove("mouse");
+    } else {
+        window.layouts.borrow_mut().insert("mouse".into(), format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+    }
 }
 
 pub fn forget_layout(window: &Window, id: &str) {

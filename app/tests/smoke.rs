@@ -2,13 +2,14 @@
 //! the wiring between it and the simulator. A key, a touch, a gamepad
 //! and a click each reach the simulator through the page's own
 //! listeners; a link opens a tab; a setting applied is written to the
-//! address; a reload starts from that address; and the browser's
-//! storage keeps a pad's layout and that the tutorial was offered.
+//! address; a reload starts from that address; the browser's storage
+//! keeps a pad's layout and that the tutorial was offered; and a click
+//! on the picture locks the pointer.
 //!
 //! What the simulator does with each of these is tested without a
 //! browser (`headless_*.rs`). A browser test: the listeners, the
-//! Gamepad API, `window.open`, the history and local storage are the
-//! browser's.
+//! Gamepad API, `window.open`, the history, local storage and the
+//! pointer lock are the browser's.
 
 mod page;
 
@@ -89,6 +90,7 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
 
     // A setting applied: the address says it, with no reload.
     let before = c.evaluate("location.search")?;
+    let clock = flight(c)?["utc"].as_f64().expect("a clock");
     focus_row(c, "Time")?;
     press(c, "Enter")?;
     focus_row(c, "Noon")?;
@@ -100,6 +102,8 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.wait_for("!document.body.dataset.menu", patience)?;
     let address = c.evaluate("location.search")?;
     assert_ne!(address, before);
+    // The flight takes the new time in the frame after the menu closes.
+    c.wait_for(&format!("Math.abs(JSON.parse(document.body.dataset.flight).utc - {clock}) > 600"), patience)?;
     let utc = flight(c)?["utc"].as_f64().expect("a clock");
 
     // A reload: the page starts from its address, at the time set, and
@@ -112,6 +116,14 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     assert!((again - utc).abs() < 600.0, "the clock at {again}, set to {utc}");
     frames(c, 5)?;
     assert_eq!(c.evaluate("document.body.dataset.tutorial ?? null")?, Value::Null);
+
+    // A click on the picture: the browser locks the pointer to it, and
+    // Escape lets it go.
+    c.click(320.0, 240.0)?;
+    c.wait_for("document.pointerLockElement?.id === 'view' && JSON.parse(document.body.dataset.mouse ?? '{}').captured === true", patience)?;
+    press(c, "Escape")?;
+    c.wait_for("document.pointerLockElement === null && JSON.parse(document.body.dataset.mouse).captured === false", patience)?;
+    assert_eq!(menu(c)?, "");
 
     let _ = server;
     let problems = gallery::problems(c);

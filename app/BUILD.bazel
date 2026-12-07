@@ -253,9 +253,11 @@ rust_library(
         "airport",
         "flies",
         "gamepad",
+        "mouse",
         "pause",
         "stall",
         "start",
+        "tuning",
         "tutorial",
         "weight_balance",
     ]
@@ -564,21 +566,20 @@ browser_test(
     ],
 )
 
-# Where the page starts a flight, opened as a pilot opens it: on the centreline of runway 31 with the parking brake set, after
-# the 1 key and another aircraft too, and not where a flight carried
-# across reloads from a build with another runway was.
+# A page of one build reloads into the build served, and a page of the
+# next build flies with the tiles the browser kept: the build stamp, the
+# server's refusal, the browser's cache and the reload. Where a flight
+# starts is held without a browser (tests/headless_start.rs).
 browser_test(
     name = "start_test",
     srcs = [
         "tests/page.rs",
         "tests/start.rs",
     ],
-    # Four cases, each a Chrome at a MacBook's window: 2.9 GiB of the
-    # GPU's memory when three ran side by side in one action.
-    apart = 4,
+    # Two cases, each a Chrome at a MacBook's window.
+    apart = 2,
     crate_root = "tests/start.rs",
     data = [
-        "//assets/aircraft/c172sp:flight",
         "//assets/airports:kpao_runways",
         "//server:packed",
     ],
@@ -588,7 +589,6 @@ browser_test(
         "//browser",
         "//gallery",
         "//session",
-        "//sim",
         "@crates//:serde_json",
     ],
 )
@@ -684,27 +684,6 @@ browser_test(
         "//browser",
         "//gallery",
         "@crates//:base64",
-        "@crates//:serde_json",
-    ],
-)
-
-# The mouse as a yoke in the page: the pointer locked by a click, the
-# stick, look, the wheel, Escape and a menu letting go, and a take-off
-# and a turn flown with it.
-browser_test(
-    name = "mouse_test",
-    srcs = [
-        "tests/mouse.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/mouse.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//input",
         "@crates//:serde_json",
     ],
 )
