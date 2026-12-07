@@ -1,19 +1,41 @@
 # Cockpit instruments
 
-Both hosts draw the instrument faces with the GPU UI primitives. Layout coordinates describe a flat panel in the model's axes at a fixed aircraft station. Projection uses the model’s current design eye. The camera projects its triangles for every frame, including during a head pan. Panel dimensions and placements are estimates. The panel is composited over the scene and has no scene depth or dynamic lighting. Mechanical relief is represented by overlapping artwork, offset hand shadows, shaded bevels and recessed apertures.
+The native and browser programs draw the panel with the same GPU primitives.
+The panel uses aircraft coordinates. The camera projects it from the design eye each frame, including during a head turn.
+Panel dimensions and placement use estimates. The panel draws above the scene without depth or dynamic light.
 
-The Cessna’s opaque dashboard closes the inside of the fuselage from the windshield base to the instrument face. Its outline follows the airframe cross-sections.
+## Cessna 172S
 
-The Cessna follows the analog 172S panel. The pilot’s six circular instruments occupy the left side, with the attitude indicator over the directional gyro. The reference panel extends to engine gauges, a center radio stack and a right glove box. Those details and the yokes are omitted. [Cessna 172S POH, figure 7-2](https://opwkqodbn2mrcgok.public.blob.vercel-storage.com/rle/C172SP_POH.pdf#page=170)
+The six circular flight instruments occupy the left side of the panel.
+The opaque dashboard follows the fuselage between the windscreen and the instrument faces.
+The model omits engine gauges, the radio stack, the glove box, and the yokes.
 
-The six-pack artwork uses recessed black bezels with mounting screws, fine scale subdivisions and white mechanical pointers. The clockwise airspeed scale and compass-card aircraft symbol follow photographs of an [actual C172 airspeed indicator](https://commons.wikimedia.org/wiki/File:CessnaAirSpeed.jpg) and an [analogue C172 panel](https://northstarvfr.com/blogs/news/how-to-get-an-instrument-rating-7-steps-to-follow). The vertical-speed dial reads hundreds of feet per minute, with 20 representing 2,000 ft/min. The altimeter has conventional hundreds, thousands and ten-thousands hands; its recessed pressure scale is fixed at standard pressure and is not an adjustable control.
+The airspeed arcs use the handbook markings.
+The altimeter hands turn once per 1,000, 10,000, and 100,000 feet. The pressure scale stays at standard pressure.
+The vertical-speed scale shows hundreds of feet per minute. The turn index indicates three degrees per second.
+The ball uses sideslip to estimate lateral balance.
 
-The airspeed arcs follow the 172S handbook markings transcribed in the aircraft asset. The broad short altimeter hand turns once per 10,000 feet, the long hand once per 1,000 feet, and the thin outer index once per 100,000 feet. The turn instrument shows heading rate with 3 degrees per second at the index. Its ball approximates lateral balance with sideslip. [Cessna speed references](../../assets/aircraft/c172sp/reference/speeds.toml)
+## PC-21
 
-The PC-21 central PFD follows the round electronic attitude, circular speed and altitude scales, and lower compass rose in the supplier’s cockpit photograph. The speed window reads indicated knots, the altitude window reads MSL feet and its pointer repeats every thousand feet, with scale labels in hundreds of feet. True heading and vertical speed retain their existing values. White primary figures, smaller cyan captions, yellow aircraft/index marks, recessed portrait glass and four-sided bezel keys follow the photograph’s hierarchy. The 6-by-8-inch portrait displays sit between two inoperative MFDs. Bezel keys and knurled lower controls are represented without interaction. PFD captions and scale figures use the shared Display face at eight to nine panel pixels, with ten to eleven pixel primary readouts and fewer numbered ticks to keep the pilot-eye view readable, with a larger compass rose and finer pitch and heading graduations. Pitch marks are ten degrees apart. The magenta altitude-trend bar retains the previous six-second projection and 26 pixels per 100 feet scale; this linear overlay is a simulator convention rather than a copied feature of the photographed round altimeter. The secondary display, up-front controller and optical HUD are omitted. Scale limits, layout dimensions and lettering are estimates, and the display does not reproduce a particular customer’s software configuration. [PC-21 supplier cockpit photograph and display description, page 2](https://assets.markallengroup.com/article-images/20063/CWCEC-WP-Pilatus.pdf#page=2) Instrument conventions follow the [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments).
+The central primary flight display has a round attitude display, circular speed and altitude scales, and a compass rose.
+The altitude pointer turns once per 1,000 feet. Pitch marks have ten-degree intervals.
+The altitude-trend bar projects altitude six seconds ahead. It uses 26 panel pixels per 100 feet.
 
-Both panels use the simulator's equivalent airspeed for IAS, geometric MSL altitude, and true heading. The instruments respond immediately, without pressure-setting adjustments, magnetic variation, gyro drift, or instrument lag.
+Two inactive multifunction displays flank the primary display. The bezel keys and lower controls have no function.
+The model omits the secondary display, up-front controller, and optical head-up display.
+Dimensions, lettering, and scale limits use estimates.
 
-The cockpit lettering is original stroke artwork distributed with this project. The analog dials use narrow, heavier numerals with rounded bowls and an open four. The PFD uses wider, regularly spaced numerals with chamfered corners. These approximate the markings in the cited cockpit references. Neither reference identifies a proprietary font.
+## Indications
 
-Instrument stroke lettering uses analytic capsule coverage for anti-aliased edges after panel projection. The bitmap UI face keeps its pixel artwork. Small secondary legends are abbreviated where necessary to avoid crowding the primary scales at pilot-eye resolution.
+Both panels show equivalent airspeed, geometric altitude above mean sea level, and true heading.
+Indications respond immediately. They omit magnetic variation, gyro drift, pressure adjustment, and instrument lag.
+The project supplies its own stroke lettering for the panel and a separate bitmap face for the interface.
+
+## Sources
+
+- [Cessna 172S POH, figure 7-2](https://opwkqodbn2mrcgok.public.blob.vercel-storage.com/rle/C172SP_POH.pdf#page=170)
+- [actual C172 airspeed indicator](https://commons.wikimedia.org/wiki/File:CessnaAirSpeed.jpg)
+- [analogue C172 panel](https://northstarvfr.com/blogs/news/how-to-get-an-instrument-rating-7-steps-to-follow)
+- [Cessna speed references](../../assets/aircraft/c172sp/reference/speeds.toml)
+- [PC-21 supplier cockpit photograph and display description, page 2](https://assets.markallengroup.com/article-images/20063/CWCEC-WP-Pilatus.pdf#page=2)
+- [FAA Pilot’s Handbook, chapter 8](https://www.faa.gov/regulationspolicies/handbooksmanuals/aviation/phak/chapter-8-flight-instruments)

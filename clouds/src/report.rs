@@ -1,5 +1,5 @@
-//! What a pilot is told of the clouds at a place: the visibility, the
-//! ceiling and a METAR's groups, from the field the renderer draws.
+//! What a pilot is told of the clouds at a place: the visibility and a
+//! METAR's groups, from the field the renderer draws.
 
 use glam::DVec3;
 
@@ -18,10 +18,6 @@ pub struct Report {
     /// The meteorological optical range there, cloud and haze together,
     /// m.
     pub visibility: f64,
-    /// How high the base of the lowest broken or overcast cloud above
-    /// the point's ground is above that ground, m; 0 where cloud is on
-    /// the ground. None for no ceiling.
-    pub ceiling: Option<f64>,
     /// The cloud groups and visibility a METAR at the point would give,
     /// heights above its ground: `9999 SCT030 BKN045`.
     pub metar: String,
@@ -49,7 +45,6 @@ pub fn report(setup: &Setup, map: Option<&MarineMap>, offset: DVec3, height: f64
         }
     }
     groups.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let ceiling = groups.iter().filter(|(_, oktas)| *oktas >= 5).map(|(above, _)| above.max(0.0)).next();
     let mut metar = vec![if visibility >= 9999.0 { "9999".to_string() } else { format!("{:04}", (visibility / 50.0).floor() as u32 * 50) }];
     if visibility < 1000.0 && groups.first().is_some_and(|(above, _)| *above <= 0.0) {
         metar.push("FG".into());
@@ -66,7 +61,7 @@ pub fn report(setup: &Setup, map: Option<&MarineMap>, offset: DVec3, height: f64
     if groups.is_empty() {
         metar.push("NSC".into());
     }
-    Report { extinction: sigma, visibility, ceiling, metar: metar.join(" "), sunlight: sunlight(setup, map, offset, height, sun) }
+    Report { extinction: sigma, visibility, metar: metar.join(" "), sunlight: sunlight(setup, map, offset, height, sun) }
 }
 
 /// How much of the sun's light the clouds let through to a point:
