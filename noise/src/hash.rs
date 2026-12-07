@@ -1,19 +1,12 @@
-//! The one hash everything random comes from: XXH32.
+//! XXH32 hashes little-endian 32-bit words with arithmetic modulo 2^32.
+//! The CPU and shader must return identical bits.
 //!
-//! Yann Collet's xxHash, 32-bit variant, as its specification defines it
-//! ("xxHash fast digest algorithm", version 0.2.0,
-//! https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md), over
-//! an input of whole 32-bit words read little-endian. Jarzynski and
-//! Olano, "Hash Functions for GPU Rendering", Journal of Computer
-//! Graphics Techniques 9(3), 20-38, 2020, measured hashes of
-//! neighbouring lattice coordinates with TestU01's BigCrush and by their
-//! speed on a GPU: xxhash32 is on their Pareto frontier for every number
-//! of inputs to one output, and is what they call a good default for
-//! three inputs to one.
+//! The five primes and the round function come from Yann Collet, “xxHash fast digest algorithm,” version 0.2.0.
+//! See https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md.
+//! Jarzynski and Olano compare lattice hash functions in “Hash Functions for GPU Rendering,” JCGT 9(3), 20–38, 2020.
+//! Their results support XXH32 for three inputs and one output.
 //!
-//! It is integer arithmetic modulo 2^32 and nothing else, which is the
-//! same on every CPU and GPU. `render/shaders/noise.wgsl` has it again
-//! for one to four words; `//noise:wgsl_test` holds the two together.
+//! The shader accepts one to four words. `//noise:wgsl_test` checks it against Rust.
 
 /// The specification's five primes.
 pub const PRIME_1: u32 = 0x9E37_79B1;

@@ -1,28 +1,10 @@
-//! When a value is: UTC in whole-numbered epochs.
+//! The simulation clock supplies UTC in POSIX seconds. Field values depend only on this time.
+//! A pause, a late start, or a change in frame rate gives the same result at the same instant.
 //!
-//! Time is the simulation's clock, `Flight::utc`: UTC in seconds since
-//! 1970 as POSIX counts them (`sky::time`). Nothing here is carried from
-//! one frame to the next. A field at a time is worked out from that time
-//! alone, so it is the same after a pause, for a player who joined late,
-//! and for one whose frames are twice as long.
-//!
-//! Epoch `n` of a period is the instant `n * period`. At any time two
-//! epochs matter, the last and the next, and what is wanted is each
-//! epoch's own value, mixed by `weight`:
-//!
-//! - **A field that changes slowly** is a different field at every epoch
-//!   (`Key::epoch`), and one fades into the next.
-//! - **A field that moves with the wind** is, for each epoch, the field
-//!   as it was at that epoch's instant, carried by the wind for the time
-//!   since: `advected`. It cannot simply be carried from 1970, because
-//!   the wind is not the same everywhere and for ever, and places an
-//!   hour apart downwind would be torn apart by the smallest difference.
-//!   So each epoch carries its field only for a period either way, and
-//!   fades out as the next fades in.
-//!
-//! `blended` does both. A field of lattice noise that only has to change
-//! smoothly can take time as a lattice axis instead (`lattice::timed`),
-//! which is the same idea without the dip described at `blended`.
+//! Epoch `n` starts at `n * period`. The two adjacent epochs have independent keys.
+//! Use `blended` to interpolate their fields. Use `advected` to displace each field with the wind over its local time interval.
+//! This bounded interval limits separation where wind speed varies.
+//! For a smoothly changing field, `lattice::timed` can use time as another axis.
 
 use glam::DVec3;
 
