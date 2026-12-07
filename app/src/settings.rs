@@ -29,7 +29,9 @@
 //! | `touch` | Controls | the touch stick's travel, mm | `12` |
 //! | `invert` | Controls | the flying pad's axes turned round, as `pitch,look-y` | none |
 //!
-//! The last five are one `input::tuning::Tuning`. The address gives it to
+//! | `mouse` | Controls, the mouse flying | the mouse yoke's `travel,deadzone,wheel`: CSS pixels from centre to the stop and still centre, and wheel pixels a trim step, negative to turn the wheel round; any may be empty, as `600` or `,,-40` | `400,8,40` |
+//!
+//! `stick` to `invert` are one `input::tuning::Tuning`. The address gives it to
 //! every pad of the page; without them each pad has the tuning stored
 //! for it (`tunings.rs`).
 //!
@@ -78,7 +80,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "tutorial", "slac-tunnel", "stick", "trigger", "look", "touch", "invert",
+    "marine", "load", "sound", "tutorial", "slac-tunnel", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +126,8 @@ pub struct Settings {
     pub slac_tunnel: bool,
     /// The flying pad's tuning, if the address gives one.
     pub tuning: Option<input::tuning::Tuning>,
+    /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
+    pub mouse: input::mouse::Tuning,
 }
 
 impl Default for Settings {
@@ -147,6 +151,7 @@ impl Default for Settings {
             tutorial: None,
             slac_tunnel: false,
             tuning: None,
+            mouse: input::mouse::Tuning::default(),
         }
     }
 }
@@ -285,6 +290,10 @@ impl Settings {
                 "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
                 "look" => s.tuning.get_or_insert_default().parse_look(value)?,
                 "touch" => s.tuning.get_or_insert_default().parse_touch(value)?,
+                "mouse" => {
+                    s.mouse = input::mouse::Tuning::parse(value)
+                        .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
+                }
                 "invert" => s.tuning.get_or_insert_default().parse_invert(value)?,
                 _ => unreachable!("a key of KEYS"),
             }
@@ -331,6 +340,10 @@ impl Settings {
                     out.push((key, value));
                 }
             }
+        }
+        let m = self.mouse;
+        if m != input::mouse::Tuning::default() {
+            out.push(("mouse", format!("{},{},{}", m.travel, m.deadzone, m.trim_px)));
         }
         out
     }
@@ -480,6 +493,11 @@ mod tests {
                         t
                     })
                     .filter(|t| *t != input::tuning::Tuning::default()),
+                mouse: input::mouse::Tuning {
+                    travel: 100.0 + (u(i, 44) * 22.0).round() * 50.0,
+                    deadzone: (u(i, 45) * 20.0).round(),
+                    trim_px: if u(i, 46) < 0.5 { 40.0 } else { -40.0 },
+                },
             };
             let text = printed(&s);
             let again = read(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
@@ -513,7 +531,7 @@ mod tests {
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
             "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere", "slac-tunnel=yes",
             "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere",
-            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "mouse=10", "mouse=400,500", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();
             assert!(Settings::default().read(key, value).unwrap().is_err(), "{bad}");

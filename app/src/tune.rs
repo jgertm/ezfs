@@ -25,6 +25,9 @@ pub(crate) enum Knob {
     Look,
     /// The touch stick's travel: the touch controls' alone.
     Stick,
+    /// The mouse yoke's travel and its wheel's way: the mouse's alone.
+    Travel,
+    Wheel,
     /// An axis by its index in `Invert::AXES`.
     Invert(usize),
     ResetAll,
@@ -51,6 +54,7 @@ pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)>
     let Some((_, t)) = current(app) else { return Vec::new() };
     let d = Tuning::default();
     let touch = app.pads.pad.as_ref().is_some_and(|p| p.id == input::touch::ID);
+    let mouse = app.pads.pad.as_ref().is_some_and(|p| p.id == input::mouse::ID);
     let feel = t.preset().map_or("Custom", |p| match p {
         Preset::Relaxed => "Relaxed",
         Preset::Standard => "Standard",
@@ -66,12 +70,19 @@ pub(crate) fn rows(app: &App) -> Vec<(String, Knob, String, &'static str, bool)>
     ];
     // The touch controls have no triggers and look by a drag; their stick
     // has a size.
-    if touch {
+    if touch || mouse {
         rows.retain(|r| !matches!(r.1, Knob::Trigger | Knob::Look));
+    }
+    if touch {
         rows.push(("Stick size".into(), Knob::Stick, format!("{}", t.stick.round() as i64), "mm", t.stick != d.stick));
     }
+    if mouse {
+        let (m, dm) = (app.mouse.tuning, input::mouse::Tuning::default());
+        rows.push(("Travel".into(), Knob::Travel, format!("{}", m.travel.round() as i64), "px", m.travel != dm.travel));
+        rows.push(("Reverse wheel".into(), Knob::Wheel, if m.trim_px < 0.0 { "on" } else { "off" }.into(), "", m.trim_px < 0.0));
+    }
     for (i, name) in Invert::AXES.iter().enumerate() {
-        if touch && name.starts_with("look") {
+        if (touch || mouse) && name.starts_with("look") {
             continue;
         }
         let on = t.invert.get(name) == Some(true);
@@ -90,8 +101,29 @@ fn set(app: &mut App, change: impl FnOnce(&mut Tuning)) {
     crate::set_tuning(app, &id, t);
 }
 
+/// The mouse yoke's travel: CSS pixels, from the least to the most, by.
+const TRAVEL: (f64, f64, f64) = (100.0, 1200.0, 50.0);
+
+fn mouse(app: &mut App, knob: Knob, up: Option<bool>) {
+    let mut m = app.mouse.tuning;
+    let d = input::mouse::Tuning::default();
+    match (knob, up) {
+        (Knob::Travel, Some(up)) => {
+            let step = if up { TRAVEL.2 } else { -TRAVEL.2 };
+            m.travel = ((m.travel / TRAVEL.2).round() * TRAVEL.2 + step).clamp(TRAVEL.0.max(m.deadzone + TRAVEL.2), TRAVEL.1);
+        }
+        (Knob::Travel, None) => m.travel = d.travel,
+        (Knob::Wheel, _) => m.trim_px = -m.trim_px,
+        _ => return,
+    }
+    crate::set_mouse(app, m);
+}
+
 /// Left or right on a row.
 pub(crate) fn step(app: &mut App, knob: Knob, up: bool) {
+    if matches!(knob, Knob::Travel | Knob::Wheel) {
+        return mouse(app, knob, Some(up));
+    }
     let sign = if up { 1.0 } else { -1.0 };
     let by = |v: f64, (lo, hi, step): (f64, f64, f64)| ((v / step).round() * step + sign * step).clamp(lo, hi);
     set(app, |t| match knob {
@@ -116,13 +148,16 @@ pub(crate) fn step(app: &mut App, knob: Knob, up: bool) {
             let on = t.invert.get(name) == Some(true);
             t.invert.set(name, !on);
         }
-        Knob::ResetAll => {}
+        Knob::ResetAll | Knob::Travel | Knob::Wheel => {}
     });
 }
 
 /// A or Enter on a row: an inversion turns, a value changed goes back
 /// to its default; RESET ALL is held instead (`hold`).
 pub(crate) fn choose(app: &mut App, knob: Knob) {
+    if matches!(knob, Knob::Travel | Knob::Wheel) {
+        return mouse(app, knob, None);
+    }
     let d = Tuning::default();
     set(app, |t| match knob {
         Knob::Feel => *t = t.with_preset(Preset::Standard),
@@ -137,7 +172,7 @@ pub(crate) fn choose(app: &mut App, knob: Knob) {
             let on = t.invert.get(name) == Some(true);
             t.invert.set(name, !on);
         }
-        Knob::ResetAll => {}
+        Knob::ResetAll | Knob::Travel | Knob::Wheel => {}
     });
 }
 
@@ -153,6 +188,9 @@ pub(crate) fn hold(app: &mut App, held: bool) {
             app.tune_hold = Some(f64::INFINITY);
             if let Some((id, _)) = current(app) {
                 crate::set_tuning(app, &id, Tuning::default());
+                if id == input::mouse::ID {
+                    crate::set_mouse(app, input::mouse::Tuning::default());
+                }
             }
         }
         (true, Some(_)) => {}

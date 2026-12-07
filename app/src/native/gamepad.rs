@@ -27,6 +27,15 @@ pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
     }
 }
 
+/// The mouse yoke's tuning, kept while the program runs.
+pub fn saved_mouse(window: &Window) -> Option<input::mouse::Tuning> {
+    input::mouse::Tuning::parse(window.layouts.borrow().get("mouse")?)
+}
+
+pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
+    window.layouts.borrow_mut().insert("mouse".into(), format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     window.layouts.borrow_mut().remove(id);
 }

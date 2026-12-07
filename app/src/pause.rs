@@ -944,7 +944,7 @@ fn screen_rows(app: &App) -> Vec<Row> {
                 .into_iter()
                 .map(|(label, knob, value, unit, changed)| match knob {
                     // An axis turned round: a switch, as the menus draw one.
-                    crate::tune::Knob::Invert(_) => row(label, Action::Tune(knob)).switch(changed),
+                    crate::tune::Knob::Invert(_) | crate::tune::Knob::Wheel => row(label, Action::Tune(knob)).switch(changed),
                     _ => row(label, Action::Tune(knob)).with(value, unit).staged(changed),
                 })
                 .collect();

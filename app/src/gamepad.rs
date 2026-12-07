@@ -56,6 +56,23 @@ pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
     }
 }
 
+/// The mouse yoke's tuning, as the address writes it (`settings.rs`):
+/// `ezfs.mouse.v1`; none at the default.
+const MOUSE_KEY: &str = "ezfs.mouse.v1";
+
+pub fn saved_mouse(window: &Window) -> Option<input::mouse::Tuning> {
+    input::mouse::Tuning::parse(&storage(window)?.get_item(MOUSE_KEY).ok()??)
+}
+
+pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
+    let Some(storage) = storage(window) else { return };
+    if *tuning == input::mouse::Tuning::default() {
+        let _ = storage.remove_item(MOUSE_KEY);
+    } else {
+        let _ = storage.set_item(MOUSE_KEY, &format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+    }
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     if let Some(storage) = storage(window) {
         let _ = storage.remove_item(&format!("{LAYOUT_KEY}{id}"));

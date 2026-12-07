@@ -2321,6 +2321,15 @@ fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
     remember(app, &[]);
 }
 
+/// The mouse yoke's tuning changed in the menu: felt at once, kept, and
+/// in the address while it is not the default.
+fn set_mouse(app: &mut App, tuning: input::mouse::Tuning) {
+    app.mouse.tuning = tuning;
+    app.start.settings.mouse = tuning;
+    gamepad::save_mouse(&app.window, &tuning);
+    remember(app, &[]);
+}
+
 /// The sound on or off, from the menu or J: the setting with it.
 fn toggle_sound(app: &mut App) {
     app.audio.toggle_mute();
@@ -2685,6 +2694,11 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let hud = Hud::new(&window);
     let natural = natural_scrolling(&window);
+    // The mouse yoke's tuning: the address's, else the one kept.
+    let mut start = start;
+    if start.settings.mouse == input::mouse::Tuning::default() {
+        start.settings.mouse = gamepad::saved_mouse(&window).unwrap_or_default();
+    }
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
@@ -2729,7 +2743,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
-        mouse: mouse::Page::new(start.mouse, natural),
+        mouse: mouse::Page::new(start.settings.mouse, natural),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),

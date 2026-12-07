@@ -460,7 +460,7 @@ browser_test(
         "tests/tuning.rs",
     ],
     # A case to each Chrome, side by side.
-    apart = 4,
+    apart = 5,
     crate_root = "tests/tuning.rs",
     data = ["//server:packed"],
     edition = "2024",

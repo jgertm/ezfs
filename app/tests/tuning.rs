@@ -285,3 +285,46 @@ fn the_touch_stick_is_tried_and_sized_on_the_gamepad_screen() -> io::Result<()> 
     assert!((less - 6.0 / 13.0).abs() < 0.02, "{less}");
     Ok(())
 }
+
+/// With the mouse flying: its travel and its wheel's way are rows, kept
+/// in the address's `mouse=` and in the browser.
+#[test]
+fn the_mouse_yoke_is_tuned_on_the_gamepad_screen() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    chrome.open(&format!("http://localhost:{}/?still&mouse=600&{}", server.port, page::DAY))?;
+    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+    // A click on the picture flies by mouse; a move makes it the pad.
+    let click = |chrome: &mut Chrome, kind: &str| {
+        chrome.devtools("Input.dispatchMouseEvent", serde_json::json!({"type": kind, "x": 640, "y": 400, "button": "left", "clickCount": 1}))
+    };
+    click(chrome, "mousePressed")?;
+    click(chrome, "mouseReleased")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.mouse ?? '{}').captured === true", chrome.patience())?;
+    chrome.evaluate("document.dispatchEvent(new MouseEvent('mousemove', {movementX: 60, movementY: 0, bubbles: true})); true")?;
+    page::frames(chrome, 3)?;
+    // The first Escape lets go of the mouse; the screen's helper pauses.
+    page::press(chrome, "Escape")?;
+    page::frames(chrome, 2)?;
+    gamepad_screen(chrome)?;
+    assert_eq!(readout(chrome)?["name"], "mouse");
+    assert_eq!(row(chrome, "Travel")?, "Travel   600 px");
+    assert_eq!(row(chrome, "Reverse wheel")?, "Reverse wheel   off");
+    assert_eq!(row(chrome, "Trigger dead zone")?, "", "a mouse has no triggers");
+
+    page::focus_row(chrome, "Travel")?;
+    page::press(chrome, "ArrowRight")?;
+    assert_eq!(row(chrome, "Travel")?, "Travel   650 px");
+    page::focus_row(chrome, "Reverse wheel")?;
+    page::press(chrome, "Enter")?;
+    assert_eq!(row(chrome, "Reverse wheel")?, "Reverse wheel   on");
+    assert!(search(chrome)?.contains("mouse=650,8,-40"), "{}", search(chrome)?);
+    let kept = chrome.evaluate("localStorage.getItem('ezfs.mouse.v1')")?;
+    assert_eq!(kept.as_str(), Some("650,8,-40"));
+    // Enter on Travel: back to its default.
+    page::focus_row(chrome, "Travel")?;
+    page::press(chrome, "Enter")?;
+    assert_eq!(row(chrome, "Travel")?, "Travel   400 px");
+    Ok(())
+}
