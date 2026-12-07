@@ -12,7 +12,7 @@
 //! them beyond each mode opening: the test is `manual`.
 //!
 //! Fast by the house rules: four cases (day, night, and each bare), each
-//! a page loaded once and its picture waited for once; then every
+//! a page loaded once and its first complete picture waited for once; then every
 //! viewport is set in that page. The flight is held (`stepped`) but drawn
 //! each frame, so a new size is drawn at once, without setting the scene
 //! again and without waiting for anything to settle. The pictures are in
@@ -153,7 +153,9 @@ fn case(when: &str, prefix: &str, bare: bool) -> io::Result<()> {
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     chrome.wait_for(&format!("innerWidth === {}", first.width), chrome.patience())?;
-    chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+    // The first complete picture, not a settled one: a flight drawn each
+    // frame meters its exposure on, and by night never settles.
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     if !bare {
         tap(chrome, (first.width as f64 / 2.0, first.height as f64 / 3.0))?;
         chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
