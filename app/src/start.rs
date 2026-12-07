@@ -79,6 +79,7 @@
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
+//! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground | off |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -198,6 +199,8 @@ pub struct Start {
     pub manifest: String,
     /// The aircraft's own lights' switches.
     pub lights: crate::flight::Switches,
+    /// The autopilot engaged at the start, where it can be.
+    pub autopilot: bool,
     /// The engine's sound's level (README, "Sound").
     pub volume: f64,
     /// What the pause menu changes: the aircraft, where, when, the
@@ -254,6 +257,7 @@ impl Default for Start {
             probe: Vec::new(),
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
+            autopilot: false,
             volume: 1.0,
             settings: crate::settings::Settings::default(),
         }
@@ -359,6 +363,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "paused" => start.paused = true,
+            "autopilot" => start.autopilot = true,
             "bare" => start.bare = true,
             "opt" => {}
             "still" => start.still = true,
@@ -695,6 +700,12 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         },
         spool: start.rpm.map_or(0.0, |(_, rate)| rate),
         ..placed
+    };
+    let placed = if start.autopilot {
+        let (autopilot, controls) = session::autopilot::toggle(ac, earth, &placed.autopilot, &placed.state, &placed.controls);
+        Flight { autopilot, controls, ..placed }
+    } else {
+        placed
     };
     Flight {
         camera: start.camera,

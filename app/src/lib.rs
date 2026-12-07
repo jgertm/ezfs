@@ -1221,6 +1221,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
         "actions": flight.actions.open,
+        // The autopilot: engaged, and its annunciation amber.
+        "autopilot": flight.autopilot.engaged,
+        "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
         "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),

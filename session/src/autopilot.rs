@@ -108,7 +108,7 @@ const FORCE_RATE: f64 = 2.0;
 
 /// The trim: of its travel a second, for each of the pilot's whole force
 /// held, and the most it moves a second (2%: at cruise a climb of 400
-/// fpm a second in the 172S, README "Controls").
+/// fpm a second in the 172S, `input::trim`).
 const K_TRIM: f64 = 0.1;
 pub const TRIM_RATE: f64 = 0.02;
 
