@@ -27,12 +27,15 @@ const PAD_AND_TRACE: &str = r#"
     true
 "#;
 
+/// A second of the pan, and twelve frames of it at least: a slow page
+/// (a worker with other pages on its GPU) pans for longer.
 const SWEEP: &str = r#"
     new Promise(done => {
         const until = performance.now() + 1000;
+        let frames = 0;
         function step() {
-            if (performance.now() >= until) done(true);
-            else requestAnimationFrame(step);
+            if (performance.now() >= until && frames >= 12) done(true);
+            else { frames += 1; requestAnimationFrame(step); }
         }
         step();
     })

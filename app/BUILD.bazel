@@ -279,6 +279,9 @@ rust_wasm_bindgen(
 optimised(
     name = "opt_page",
     page = ":app",
+    # Built for a publish, the Deck's bundle and the timing tests, which
+    # are manual: a change to the page does not build it in `//...`.
+    tags = ["manual"],
     visibility = ["//visibility:public"],
 )
 

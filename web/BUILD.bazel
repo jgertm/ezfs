@@ -304,12 +304,14 @@ genrule(
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) " +
           "--code app/app/app --sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files_opt)",
+    tags = ["manual"],
     tools = [":stamp"],
     visibility = ["//deploy:__pkg__"],
 )
 
 filegroup(
     name = "build_files_opt",
+    tags = ["manual"],
     srcs = [
         ":bridges_root",
         ":buildings_root",

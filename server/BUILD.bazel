@@ -81,6 +81,8 @@ server(
 # server (//deck:bundle).
 server(
     name = "opt",
+    # Only manual targets use it: //app:opt_page says why.
+    tags = ["manual"],
     data = [
         "//app:opt_page",
         "//web:bench_scenes",
