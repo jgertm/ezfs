@@ -138,6 +138,19 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert!(!after_three.contains(&tile), "the first build's tile is gone");
     assert!(after_three.contains(&object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 2"))));
 
+    // The third published again, as after a publish that failed late:
+    // a second list for the same build. The second build is still the
+    // one before it, and its objects stay; of the third's two lists the
+    // earlier, which names nothing the later does not, goes.
+    let third = bucket.list(publish::MANIFESTS).unwrap().into_iter().find(|k| k.ends_with("-build00000000003.json")).unwrap();
+    let again = format!("{}{:012}-build00000000003.json", publish::MANIFESTS, publish::now() + 1);
+    let list = bucket.get(&[third.clone()]).unwrap().remove(0).unwrap();
+    bucket.put(&[Put { key: again.clone(), bytes: list, meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() } }]).unwrap();
+    assert_eq!(publish::collect(&bucket, 2), Ok(1));
+    let after_again = bucket.list("").unwrap();
+    assert!(after_again.contains(&object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 2"))), "the second build's tile is kept");
+    assert!(after_again.contains(&again) && !after_again.contains(&third), "{after_again:?}");
+
     // Rolled back: the second build is live.
     let back = publish::roll_back(&state, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
     assert_eq!(back.build, "build00000000002");

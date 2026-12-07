@@ -380,18 +380,50 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     Ok(deployment)
 }
 
+/// The build a manifest's key says it is of: `_manifests/<time>-<build>.json`.
+fn manifest_build(key: &str) -> &str {
+    let name = key.strip_prefix(MANIFESTS).unwrap_or(key);
+    let build = name.split_once('-').map_or(name, |(_, build)| build);
+    build.strip_suffix(".json").unwrap_or(build)
+}
+
 /// Removes the objects that none of the newest `keep` builds' manifests
-/// names, and the older manifests: a page of a build kept finds every
-/// file it asks for by digest.
+/// names, and the manifests of older builds: a page of a build kept
+/// finds every file it asks for by digest. A build published more than
+/// once (a publish made again after it failed late, or the same code
+/// with other data) has a manifest for each time and counts once:
+/// counted by manifest, three publishes of one build left `keep = 3`
+/// keeping that build alone. Every manifest of a kept build is read; an
+/// earlier one that names nothing the build's newest does not is that
+/// publish made again, and goes.
 pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
     let mut manifests = bucket.list(MANIFESTS)?;
     manifests.sort();
-    let kept: Vec<String> = manifests.iter().rev().take(keep.max(1)).cloned().collect();
+    let mut builds: Vec<&str> = vec![];
+    for key in manifests.iter().rev() {
+        let build = manifest_build(key);
+        if !builds.contains(&build) && builds.len() < keep.max(1) {
+            builds.push(build);
+        }
+    }
+    // Newest first, so that a build's newest manifest is met before its others.
+    let read: Vec<String> = manifests.iter().rev().filter(|key| builds.contains(&manifest_build(key))).cloned().collect();
+    let mut kept: Vec<String> = vec![];
     let mut named: BTreeSet<String> = BTreeSet::new();
-    for (key, bytes) in kept.iter().zip(bucket.get(&kept)?) {
+    let mut newest: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (key, bytes) in read.iter().zip(bucket.get(&read)?) {
         let bytes = bytes.ok_or_else(|| format!("{key}: gone"))?;
         let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{key}: {e}"))?;
-        named.extend(manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)));
+        let keys: BTreeSet<String> = manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect();
+        match newest.get(manifest_build(key)) {
+            Some(newest) if keys.is_subset(newest) => continue,
+            Some(_) => {}
+            None => {
+                newest.insert(manifest_build(key), keys.clone());
+            }
+        }
+        kept.push(key.clone());
+        named.extend(keys);
     }
     let gone: Vec<String> = bucket
         .list("")?
@@ -402,7 +434,7 @@ pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
         bucket.delete(chunk)?;
     }
     if !gone.is_empty() {
-        println!("removed {} objects no kept build names (the newest {keep} builds are kept)", gone.len());
+        println!("removed {} objects no kept build names (the newest {keep} builds are kept: {})", gone.len(), builds.join(", "));
     }
     Ok(gone.len())
 }
