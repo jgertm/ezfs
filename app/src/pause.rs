@@ -2690,7 +2690,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if p.screen == Screen::Pad && !typing(p) {
             let mut shown = crate::readout::shown(app);
             use crate::tune::Knob;
-            shown.graph = matches!(r.get(f).map(|r| &r.action), Some(Action::Tune(Knob::Feel | Knob::Deadzone | Knob::Curve | Knob::Snap)));
+            shown.graph = matches!(r.get(f).map(|r| &r.action), Some(Action::Tune(Knob::Deadzone | Knob::Curve | Knob::Snap)));
             if room {
                 // The panel first, as tall as the readout: measured by
                 // drawing it once where it is not shown.

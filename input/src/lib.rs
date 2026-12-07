@@ -6,6 +6,7 @@
 //! `controls` below combines the two devices.
 
 pub mod bindings;
+pub mod family;
 pub mod gamepad;
 pub mod layout;
 pub mod mouse;

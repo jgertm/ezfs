@@ -190,6 +190,9 @@ fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size, pad: bool) -> io
                              fake.buttons[3] = {pressed: true, touched: true, value: 1}; fake.timestamp = performance.now(); true")?;
             page::frames(chrome, 3)?;
             shots.take(chrome, "gamepad-live")?;
+            // On CURVE: the stick's response, the stick's dot on it.
+            page::focus_row(chrome, "Curve")?;
+            shots.take(chrome, "gamepad-curve")?;
             chrome.evaluate("fake.axes = [0, 0, 0, 0]; fake.buttons[7] = {pressed: false, touched: false, value: 0}; \
                              fake.buttons[3] = {pressed: false, touched: false, value: 0}; fake.timestamp = performance.now(); true")?;
             page::frames(chrome, 3)?;

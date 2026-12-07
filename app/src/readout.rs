@@ -9,7 +9,8 @@
 //! and the value taken a dot, a line between. A trigger is a thin bar as
 //! reported, its dead zone marked, over a thick bar as taken.
 
-use input::readout::Readout;
+use input::family::Family;
+use input::readout::{LEFT, RIGHT, Readout, STICK_L, STICK_R, signed, unsigned};
 use render::ui::{Font, Frame};
 
 use crate::App;
@@ -21,11 +22,37 @@ const TRACK: [f32; 4] = [0.141, 0.188, 0.235, 1.0];
 const RULE: [f32; 4] = [0.165, 0.22, 0.275, 1.0];
 const ON_LIVE: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
 
-/// The standard layout's buttons, as the readout names them.
-const BUTTONS: [(usize, &str); 16] = [
-    (0, "A"), (1, "B"), (2, "X"), (3, "Y"), (4, "L1"), (5, "R1"), (6, "L2"), (7, "R2"),
-    (8, "VIEW"), (9, "MENU"), (10, "L3"), (11, "R3"), (12, "↑"), (13, "↓"), (14, "←"), (15, "→"),
-];
+/// Where a family's controls are, of the body's width and height: the
+/// body's height to its width; the left and right sticks, the d-pad,
+/// the face buttons, VIEW and MENU; Deck's screen or PlayStation's
+/// touchpad, if it has one.
+struct Shape {
+    aspect: f32,
+    left: [f32; 2],
+    right: [f32; 2],
+    dpad: [f32; 2],
+    face: [f32; 2],
+    view: [f32; 2],
+    menu: [f32; 2],
+    panel: Option<[f32; 4]>,
+}
+
+fn shape(family: Family) -> Shape {
+    match family {
+        Family::Deck => Shape {
+            aspect: 0.42, left: [0.2, 0.3], right: [0.8, 0.3], dpad: [0.085, 0.32], face: [0.915, 0.32],
+            view: [0.235, 0.12], menu: [0.765, 0.12], panel: Some([0.28, 0.1, 0.44, 0.8]),
+        },
+        Family::PlayStation => Shape {
+            aspect: 0.6, left: [0.36, 0.66], right: [0.64, 0.66], dpad: [0.2, 0.38], face: [0.8, 0.38],
+            view: [0.3, 0.16], menu: [0.7, 0.16], panel: Some([0.37, 0.08, 0.26, 0.34]),
+        },
+        Family::Xbox | Family::Nintendo | Family::Generic => Shape {
+            aspect: 0.6, left: [0.24, 0.36], right: [0.64, 0.64], dpad: [0.36, 0.64], face: [0.76, 0.36],
+            view: [0.42, 0.36], menu: [0.58, 0.36], panel: None,
+        },
+    }
+}
 
 /// What the page shows of the pad that flies: its readout, the
 /// controls the aircraft takes from it now, and its name.
@@ -36,6 +63,9 @@ pub(crate) struct Shown {
     /// The stick's response drawn in place of the buttons: while a row
     /// of the stick's tuning has the focus.
     pub graph: bool,
+    /// The family of the pad that flies; none for the touch controls and
+    /// the mouse, which have no pad to draw.
+    pub family: Option<Family>,
 }
 
 pub(crate) fn shown(app: &App) -> Shown {
@@ -45,22 +75,8 @@ pub(crate) fn shown(app: &App) -> Shown {
     let inputs = input::Inputs::new(&app.keys, &app.pads);
     let controls = input::controls(&app.flight.controls, &app.flight.trim_holds, &inputs, 0.0).0;
     let name = app.pads.pad.as_ref().map_or(String::new(), |p| input::gamepad::name(&p.id).to_string());
-    Shown { readout, controls, name, graph: false }
-}
-
-/// A value of -1..1 as the readout writes it: its sign, two decimals,
-/// no leading zero: five characters always.
-pub(crate) fn signed(v: f64) -> String {
-    let s = format!("{:.2}", v.abs());
-    let s = s.strip_prefix('0').unwrap_or(&s);
-    let sign = if v.abs() < 0.005 { ' ' } else if v < 0.0 { '−' } else { '+' };
-    format!("{sign}{s}")
-}
-
-/// A value of 0..1, as `signed` but with no sign.
-pub(crate) fn unsigned(v: f64) -> String {
-    let s = format!("{:.2}", v.clamp(0.0, 1.0));
-    if s == "1.00" { s } else { s.strip_prefix('0').unwrap_or(&s).to_string() }
+    let family = app.pads.pad.as_ref().filter(|p| p.id != input::touch::ID && p.id != input::mouse::ID).map(|p| Family::of(&p.id));
+    Shown { readout, controls, name, graph: false, family }
 }
 
 fn circle(frame: &mut Frame, c: [f32; 2], r: f32, width: f32, color: [f32; 4]) {
@@ -158,6 +174,128 @@ fn graph(frame: &mut Frame, s: &input::readout::Stick, t: &input::tuning::Tuning
     frame.text(x + side + 12.0 * u, y + line, ts, "- - STANDARD", DIM);
 }
 
+/// A rounded rectangle's outline.
+fn rounded(frame: &mut Frame, [x, y, w, h]: [f32; 4], r: f32, width: f32, color: [f32; 4]) {
+    let r = r.min(w / 2.0).min(h / 2.0);
+    frame.smooth_line([x + r, y], [x + w - r, y], width, color);
+    frame.smooth_line([x + r, y + h], [x + w - r, y + h], width, color);
+    frame.smooth_line([x, y + r], [x, y + h - r], width, color);
+    frame.smooth_line([x + w, y + r], [x + w, y + h - r], width, color);
+    for (cx, cy, from) in [(x + r, y + r, 180.0f32), (x + w - r, y + r, 270.0), (x + w - r, y + h - r, 0.0), (x + r, y + h - r, 90.0)] {
+        for k in 0..6 {
+            let a = |k: usize| (from + 15.0 * k as f32).to_radians();
+            frame.smooth_line([cx + r * a(k).cos(), cy + r * a(k).sin()], [cx + r * a(k + 1).cos(), cy + r * a(k + 1).sin()], width, color);
+        }
+    }
+}
+
+/// The pad in hand, drawn after its family, each control lit while it is
+/// held, and what each does written beside it.
+fn drawing(frame: &mut Frame, family: Family, r: &Readout, [x0, y0, w]: [f32; 3], ts: f32, u: f32, line: f32) {
+    let font = Font::DepartureMono;
+    let s = shape(family);
+    let column = LEFT.iter().chain(RIGHT.iter()).map(|(_, l)| font.width(l, ts)).fold(0.0, f32::max) + 12.0 * u;
+    let bw = w - 2.0 * column;
+    let bh = bw * s.aspect;
+    let height = 8.0 * line;
+    let (bx, by) = (x0 + column, y0 + (height - bh).max(0.0) / 2.0 + 10.0 * u);
+    let at = |p: [f32; 2]| [bx + p[0] * bw, by + p[1] * bh];
+    let held = |i: usize| r.held.get(i).copied().unwrap_or(false);
+    let lit = |on: bool| if on { LIVE } else { DIM };
+    // The shoulders and triggers on the top edge, a trigger filled as far
+    // as it is pulled.
+    for (i, left) in [(4usize, true), (5, false), (6, true), (7, false)] {
+        let trigger = i >= 6;
+        let (bx0, bw0) = if left { (bx + 0.06 * bw, 0.2 * bw) } else { (bx + 0.74 * bw, 0.2 * bw) };
+        let y = by - if trigger { 12.0 * u } else { 5.0 * u };
+        let pulled = if trigger { r.triggers[if left { 0 } else { 1 }].raw as f32 } else if held(i) { 1.0 } else { 0.0 };
+        frame.rect(bx0, y, bw0 * pulled, 4.0 * u, LIVE);
+        rounded(frame, [bx0, y, bw0, 4.0 * u], 2.0 * u, u, lit(pulled > 0.0));
+    }
+    rounded(frame, [bx, by, bw, bh], bh * 0.28, 1.5 * u, DIM);
+    if let Some([px, py, pw, ph]) = s.panel {
+        rounded(frame, [bx + px * bw, by + py * bh, pw * bw, ph * bh], 3.0 * u, u, RULE);
+    }
+    // The sticks: the knob where the stick is, lit while it is out of its
+    // dead zone or pressed.
+    let sr = (0.055 * bw).max(6.0 * u);
+    for (c, st, press) in [(s.left, &r.left, 10usize), (s.right, &r.right, 11)] {
+        let c = at(c);
+        let on = st.out != [0.0, 0.0] || held(press);
+        circle(frame, c, sr, u, lit(on));
+        disc(frame, [c[0] + st.raw[0] as f32 * sr * 0.6, c[1] + st.raw[1] as f32 * sr * 0.6], sr * 0.55, if on { LIVE } else { [DIM[0], DIM[1], DIM[2], 0.35] });
+    }
+    // The d-pad, a key each way.
+    let k = (0.03 * bw).max(4.0 * u);
+    let d = at(s.dpad);
+    for (i, dx, dy) in [(12usize, 0.0f32, -1.0f32), (13, 0.0, 1.0), (14, -1.0, 0.0), (15, 1.0, 0.0)] {
+        let (cx, cy) = (d[0] + dx * k * 1.2, d[1] + dy * k * 1.2);
+        if held(i) {
+            frame.rect(cx - k * 0.6, cy - k * 0.6, k * 1.2, k * 1.2, LIVE);
+        }
+        rounded(frame, [cx - k * 0.6, cy - k * 0.6, k * 1.2, k * 1.2], u, u, lit(held(i)));
+    }
+    // The face buttons by place, with the family's names.
+    let fr = (0.032 * bw).max(ts * 0.75);
+    let f = at(s.face);
+    for (i, dx, dy) in [(0usize, 0.0f32, 1.0f32), (1, 1.0, 0.0), (2, -1.0, 0.0), (3, 0.0, -1.0)] {
+        let c = [f[0] + dx * fr * 1.6, f[1] + dy * fr * 1.6];
+        if held(i) {
+            disc(frame, c, fr, LIVE);
+        }
+        circle(frame, c, fr, u, lit(held(i)));
+        let name = family.name(i);
+        frame.text(c[0] - font.width(name, ts) / 2.0, c[1] - ts / 2.0, ts, name, if held(i) { ON_LIVE } else { DIM });
+    }
+    for (i, p) in [(8usize, s.view), (9, s.menu)] {
+        let c = at(p);
+        if held(i) {
+            frame.rect(c[0] - 3.0 * u, c[1] - 2.0 * u, 6.0 * u, 4.0 * u, LIVE);
+        }
+        rounded(frame, [c[0] - 3.0 * u, c[1] - 2.0 * u, 6.0 * u, 4.0 * u], u, u, lit(held(i)));
+    }
+    // What each does, beside the pad, a line to its control.
+    let place = |i: usize| -> [f32; 2] {
+        match i {
+            STICK_L | 10 => at(s.left),
+            STICK_R | 11 => at(s.right),
+            4 | 6 => [bx + 0.16 * bw, by - if i == 6 { 10.0 * u } else { 3.0 * u }],
+            5 | 7 => [bx + 0.84 * bw, by - if i == 7 { 10.0 * u } else { 3.0 * u }],
+            8 => at(s.view),
+            9 => at(s.menu),
+            12 | 13 => [d[0], d[1] - k * 1.2],
+            14 | 15 => [d[0] - k * 1.2, d[1]],
+            0 => [f[0], f[1] + fr * 1.6],
+            1 => [f[0] + fr * 1.6, f[1]],
+            2 => [f[0] - fr * 1.6, f[1]],
+            3 => [f[0], f[1] - fr * 1.6],
+            _ => at(s.face),
+        }
+    };
+    let on = |i: usize| match i {
+        STICK_L => r.left.out != [0.0, 0.0],
+        STICK_R => r.right.out != [0.0, 0.0],
+        6 | 7 => r.triggers[i - 6].out > 0.0,
+        12 => held(12) || held(13),
+        14 => held(14) || held(15),
+        _ => held(i),
+    };
+    for (side, list) in [(0, &LEFT[..]), (1, &RIGHT[..])] {
+        for (n, (i, label)) in list.iter().enumerate() {
+            let y = y0 + n as f32 * line;
+            let color = if on(*i) { LIVE } else { INK };
+            let (tx, from) = if side == 0 {
+                let tx = x0 + column - 12.0 * u - font.width(label, ts);
+                (tx, [x0 + column - 8.0 * u, y + ts / 2.0])
+            } else {
+                (x0 + w - column + 12.0 * u, [x0 + w - column + 8.0 * u, y + ts / 2.0])
+            };
+            frame.text(tx, y, ts, label, color);
+            frame.smooth_line(from, place(*i), if on(*i) { 1.5 * u } else { u }, if on(*i) { LIVE } else { RULE });
+        }
+    }
+}
+
 /// Draws the readout in `rect` ([x, y, width, height], renderer
 /// pixels), letters `ts` high, `u` a font pixel; the height it took.
 pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32; 4]) -> f32 {
@@ -187,7 +325,8 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     let ch = ts + 8.0 * u;
     let sticks = |radius: f32| line + 2.0 * radius + 12.0 * u + 2.0 * line + 8.0 * u;
     let side = (w * 0.5).min(160.0 * u);
-    let buttons_h = if shown.graph { side + line + 24.0 * u } else { 2.0 * ch + gap + 16.0 * u };
+    let _ = (per_row, gap, ch);
+    let buttons_h = if shown.graph { side + line + 24.0 * u } else if shown.family.is_some() { 8.0 * line + 24.0 * u } else { 0.0 };
     let (triggers_h, aircraft_h) = (line + 18.0 * u, 7.0 * line + 4.0 * u);
     let room = rect[3] - (y - y0) - pad;
     let largest = ((w / 2.0 - 16.0 * u) / 2.0).min(64.0 * u);
@@ -239,20 +378,8 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     if show_buttons && shown.graph {
         graph(frame, &r.left, &t, [x0 + 24.0 * u, y + 8.0 * u, side], ts, u, line);
         y += buttons_h;
-    } else if show_buttons {
-        let cw = (w - gap * (per_row - 1) as f32) / per_row as f32;
-        for (k, (index, name)) in BUTTONS.iter().enumerate() {
-            let (cx, cy) = (x0 + (k % per_row) as f32 * (cw + gap), y + (k / per_row) as f32 * (ch + gap));
-            let held = r.held.get(*index).copied().unwrap_or(false);
-            if held {
-                frame.rect(cx, cy, cw, ch, LIVE);
-            } else {
-                for (rx, ry, rw, rh) in [(cx, cy, cw, u), (cx, cy + ch - u, cw, u), (cx, cy, u, ch), (cx + cw - u, cy, u, ch)] {
-                    frame.rect(rx, ry, rw, rh, RULE);
-                }
-            }
-            frame.text(cx + (cw - font.width(name, ts)) / 2.0, cy + 4.0 * u, ts, name, if held { ON_LIVE } else { DIM });
-        }
+    } else if let (true, Some(family)) = (show_buttons, shown.family) {
+        drawing(frame, family, r, [x0, y + 8.0 * u, w], ts, u, line);
         y += buttons_h;
     }
     if show_aircraft {
@@ -286,19 +413,4 @@ pub(crate) fn published(shown: &Shown) -> serde_json::Value {
         "name": shown.name,
         "controls": {"pitch": c.pitch, "roll": c.roll, "yaw": c.yaw, "throttle": c.throttle, "brake": c.brake, "trim": c.trim},
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values_are_five_characters() {
-        assert_eq!(signed(0.48), "+.48");
-        assert_eq!(signed(-0.25), "−.25");
-        assert_eq!(signed(0.0), " .00");
-        assert_eq!(signed(1.0), "+1.00");
-        assert_eq!(unsigned(0.62), ".62");
-        assert_eq!(unsigned(1.0), "1.00");
-    }
 }
