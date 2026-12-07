@@ -196,6 +196,7 @@ rust_test(
     deps = [
         ":session",
         "//input",
+        "//noise",
         "//sim",
     ],
 )

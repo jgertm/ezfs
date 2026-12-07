@@ -11,10 +11,10 @@ pub const LINES: usize = 2;
 pub const TOP: f32 = 6.0;
 
 /// Whether a step's panel has a foot under its words: the two squares
-/// of a control moved both ways, or the bar of a steady one.
+/// of a control moved both ways, or the squares and bar of the taps.
 pub fn foot(done: &session::tutorial::Done) -> bool {
     use session::tutorial::Done;
-    matches!(done, Done::BothWays(..) | Done::Steady { .. })
+    matches!(done, Done::BothWays(..) | Done::Taps { .. })
 }
 
 /// The band a step's panel takes at the top with the touch controls,

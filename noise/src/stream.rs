@@ -85,6 +85,9 @@ streams! {
     HOUSE_FORM = 14, version 1;
     /// Installed azimuthal phase of a wind turbine rotor.
     TURBINE_PHASE = 15, version 1;
+    /// How unevenly a scripted learner in a test presses a key: how long
+    /// and how far apart, keyed by the press's number. Not in the world.
+    LEARNER = 16, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

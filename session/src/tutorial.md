@@ -36,11 +36,11 @@ touch: MOVE [PITCH · ROLL] DOWN, THEN UP. IN FLIGHT, DOWN RAISES THE NOSE.
 done (not shown): pull and push the pitch control past half its force, each way. The aircraft is parked, so the nose does not move: the learner sees the elevator (bracketed, on the tail, in the chase view) move with the control, and two squares fill, one for each way.
 
 ## 01K tap
-keys: HOLD FOR FULL FORCE. RELEASE TO STOP THE PULL. TAP FOR A SMALL PULL. TAP [S] TO PUT THE BAR ON THE MARK.
+keys: HOLD FOR FULL FORCE. RELEASE TO STOP THE PULL. TAP FOR A SMALL PULL. TAP [S] THREE TIMES.
 mouse: (not shown)
 pad: (not shown)
 touch: (not shown)
-done (not shown): with taps of S, put the pitch force (shown as a bar) on a mark between 15 % and 45 % of full for 1 s in all; the times need not be one. Facts the words must stay true to: a held key builds to full force in 2/3 s; released, the force is gone within 1/3 s and the nose stops being pulled (it does not spring back).
+done (not shown): three taps of S, each let go before the pitch force reaches full (held under 2/3 s). Or six presses of any length, or 12 s in the step once a press has been let go: the learner has seen the bar rise and fall. The bar shows the force rise while the key is held and fall when it is let go; a square fills for each tap. Nothing here is a mistake, and the step shows no failure. Facts the words must stay true to: a held key builds to full force in 2/3 s; released, the force is gone within 1/3 s and the nose stops being pulled (it does not spring back).
 
 ## 02 roll
 keys: HOLD [A], THEN [D] TO MOVE THE AILERONS. IN FLIGHT, THEY TILT THE WINGS.
