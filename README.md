@@ -1266,6 +1266,7 @@ The tests that drive Chrome, `//app:*_test`, `//gallery:bench_test` and
     bazelisk test //gallery/...                # draw, and compare with gallery/reference/<renderer>/
     bazelisk build //gallery:kpao-runway       # one scene: bazel-bin/gallery/kpao-runway.png
     bazelisk run //gallery:accept              # make gallery/reference/<renderer>/ what is drawn now; a picture the tests count the same is kept (-- --all takes those too)
+    bazelisk run //gallery:accept -- --scenes a,b   # only those scenes; every other reference stays as it is
     bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
 
 Each scene has a test, `//gallery:<scene>_test`, that fails when the
