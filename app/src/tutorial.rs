@@ -122,6 +122,7 @@ fn shown(run: Option<(&Run, Option<String>)>, ran: bool, focus: usize) -> String
         "tapped": run.progress.tapped,
         "again": run.again > 0.0,
         "ways": run.progress.ways,
+        "taps": run.progress.taps,
         "mistakes": run.mistakes,
         "focus": focus,
     })
@@ -197,7 +198,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let gap = 6.0 * u;
     let ways = matches!(spec.done, tutorial::Done::BothWays(..));
     let bar = match spec.done {
-        tutorial::Done::Steady { axis, lo, hi, .. } => Some((axis, lo, hi)),
+        tutorial::Done::Taps { axis, times, .. } => Some((axis, times)),
         _ => None,
     };
     let foot = if ways || bar.is_some() { gap + 8.0 * u } else { 0.0 };
@@ -257,12 +258,22 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
             outline(frame, x, y, 8.0 * u, 8.0 * u, u, GOLD);
         }
     }
-    if let Some((axis, lo, hi)) = bar {
+    // A square for each tap, then the bar: the force, as it rises while
+    // the key is held and falls when it is let go.
+    if let Some((axis, times)) = bar {
         y += gap;
+        for i in 0..times {
+            let x = x0 + i as f32 * 13.0 * u;
+            if i < run.progress.taps {
+                frame.rect(x, y, 8.0 * u, 8.0 * u, GOLD);
+            }
+            outline(frame, x, y, 8.0 * u, 8.0 * u, u, GOLD);
+        }
+        let left = x0 + times as f32 * 13.0 * u + 5.0 * u;
+        let long = x0 + inner - left;
         let value = tutorial::axis(&app.flight.controls, axis).clamp(0.0, 1.0) as f32;
-        frame.rect(x0, y, inner, 8.0 * u, TRACK);
-        frame.rect(x0, y, inner * value, 8.0 * u, BAR);
-        outline(frame, x0 + inner * lo as f32, y - 3.0 * u, inner * (hi - lo) as f32, 14.0 * u, u, GOLD);
+        frame.rect(left, y, long, 8.0 * u, TRACK);
+        frame.rect(left, y, long * value, 8.0 * u, BAR);
     }
     if intro {
         for (i, choice) in [tutorial::text("intro choices", 0), tutorial::text("intro choices", 1)].iter().enumerate() {

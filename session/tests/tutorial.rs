@@ -76,7 +76,8 @@ fn learn(world: &World, style: Style, run: &Run, flight: &Flight, mind: Mind) ->
             idle
         }
         "pitch" => Wanted { pitch: both(p.ways), ..idle },
-        "tap" => Wanted { pitch: 0.3, ..idle },
+        // A tap of 0.1 s every half second.
+        "tap" => Wanted { pitch: if mind.frames % 30 < 6 { 1.0 } else { 0.0 }, ..idle },
         "roll" => Wanted { roll: both(p.ways), ..idle },
         "yaw" => Wanted { yaw: both(p.ways), ..idle },
         "brake" => Wanted { brake: true, ..idle },
@@ -351,5 +352,48 @@ fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
         (run, now) = tutorial::frame(world, tutorial::field(world), &run, &now, &inputs, &Asked::default(), FRAME);
     }
     assert_eq!(STEPS[run.progress.step].name, "roll");
+    Ok(())
+}
+
+/// A first-timer's taps: uneven, some held too long, at uneven gaps,
+/// keyed by the learner's and the press's number (`noise::LEARNER`).
+/// Each learner finishes the tap step within `FEW` seconds, with no
+/// mistake.
+#[test]
+fn uneven_taps_finish_the_tap_step_in_a_few_seconds() -> Result<(), String> {
+    const FEW: f64 = 12.0;
+    let (ac, site) = (aircraft(), runway_31());
+    let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+    let field = tutorial::field(world);
+    let step = tutorial::named("tap").unwrap();
+    let start = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
+    let unit = |learner: u32, press: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[learner, press, what]) as f64 / 4_294_967_296.0;
+    let mut slowest = (0.0, 0);
+    let mut times = Vec::new();
+    for learner in 0..40 {
+        let (mut run, mut now) = (tutorial::start(world, step, Family::Keys, &start), start);
+        // Each press 0.05 to 0.6 s long, then a gap of 0.05 to 0.7 s:
+        // half the presses pass half the force (1/3 s) and do not count.
+        let (mut press, mut until, mut down, mut time) = (0, 0.0, false, 0.0);
+        while STEPS[run.progress.step].name == "tap" {
+            if time >= until {
+                down = !down;
+                until = time + if down { 0.05 + 0.55 * unit(learner, press, 0) } else { 0.05 + 0.65 * unit(learner, press, 1) };
+                press += !down as u32;
+            }
+            let keys: Keys = if down { ["KeyS".to_string()].into_iter().collect() } else { Keys::new() };
+            let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+            (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
+            time += FRAME;
+            assert_eq!(run.mistakes, 0, "learner {learner}");
+            assert!(time < FEW, "learner {learner}: {} taps after {FEW} s, {press} presses", run.progress.taps);
+        }
+        times.push(time);
+        if time > slowest.0 {
+            slowest = (time, learner);
+        }
+    }
+    times.sort_by(f64::total_cmp);
+    println!("40 uneven learners: half done by {:.1} s, the slowest {:.1} s (learner {})", times[20], slowest.0, slowest.1);
     Ok(())
 }

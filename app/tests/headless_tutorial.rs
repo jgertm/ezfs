@@ -183,7 +183,8 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway, style: Style) -> (Mind, Want) 
     let wanted = match name {
         "intro" => Want { controls: None, press: (mind.frames == 15).then_some(Press::Choose) },
         "pitch" => want(Wanted { pitch: both, ..idle }),
-        "tap" => want(Wanted { pitch: 0.3, ..idle }),
+        // A tap of 0.1 s every half second.
+        "tap" => Want { controls: (mind.frames % 15 < 3).then_some(Wanted { pitch: 1.0, ..idle }), press: None },
         "roll" => want(Wanted { roll: both, ..idle }),
         "yaw" => want(Wanted { yaw: both, ..idle }),
         "brake" => want(Wanted { brake: true, ..idle }),

@@ -149,9 +149,10 @@ pub enum Done {
     Chosen,
     /// The control past this fraction of its travel, each way.
     BothWays(Axis, f64),
-    /// The control, averaged over half a second, between `lo` and `hi`
-    /// for `for_s` seconds in all: the times need not be one.
-    Steady { axis: Axis, lo: f64, hi: f64, for_s: f64 },
+    /// `times` taps: each a press of the control let go before its force
+    /// passes `most` of full. A longer press does not count, and does
+    /// nothing else.
+    Taps { axis: Axis, times: u32, most: f64 },
     /// The brakes held for this long, s.
     Brakes(f64),
     /// The brakes let go and the throttle at this fraction or more.
@@ -190,6 +191,12 @@ pub enum Mistake {
     Crash,
 }
 
+/// The taps step 01K asks for. A held key builds to full force in 2/3 s
+/// and a released one loses it in 1/3 s (`input`), so a tap that counts
+/// takes at most 1/3 s held and 1/3 s to fall back: three take about
+/// 2 s.
+pub const TAPS: u32 = 3;
+
 /// The altitude step 10 suggests, and the flight the later steps start
 /// from, ft above sea level. Step 10 is done at any height from
 /// `SENSIBLE` up.
@@ -224,7 +231,7 @@ const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, don
 pub const STEPS: &[Step] = &[
     step("00", "intro", Hold::Held, Place::Runway, Done::Chosen, &[]),
     step("01", "pitch", Hold::Parked, Place::Runway, Done::BothWays(Axis::Pitch, 0.5), &[]),
-    Step { only: Some(Family::Keys), ..step("01K", "tap", Hold::Parked, Place::Runway, Done::Steady { axis: Axis::Pitch, lo: 0.15, hi: 0.45, for_s: 1.0 }, &[]) },
+    Step { only: Some(Family::Keys), ..step("01K", "tap", Hold::Parked, Place::Runway, Done::Taps { axis: Axis::Pitch, times: TAPS, most: 0.5 }, &[]) },
     step("02", "roll", Hold::Parked, Place::Runway, Done::BothWays(Axis::Roll, 0.5), &[]),
     step("03", "yaw", Hold::Parked, Place::Runway, Done::BothWays(Axis::Yaw, 0.5), &[]),
     step("04", "brake", Hold::Parked, Place::Runway, Done::Brakes(0.5), &[]),
@@ -317,10 +324,14 @@ pub struct Progress {
     /// How long the step has run, s.
     pub since: f64,
     /// Each way done, for `BothWays`; the bank, then the heading's
-    /// change, for `Turned`.
+    /// change, for `Turned`; a press under way, for `Taps`.
     pub ways: [bool; 2],
-    /// The control, averaged over half a second, for `Steady`.
+    /// For `Taps`: the control a frame before, and the most it reached
+    /// in the press now.
     pub mean: f64,
+    pub peak: f64,
+    /// For `Taps`, how many have counted.
+    pub taps: u32,
     /// How long the step's condition has held, s.
     pub held: f64,
     /// The heading when the step began, rad.
@@ -337,7 +348,7 @@ pub struct Progress {
 impl Progress {
     /// The start of `step`, nothing done.
     pub fn new(step: usize) -> Progress {
-        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false }
+        Progress { step, since: 0.0, ways: [false; 2], mean: 0.0, peak: 0.0, taps: 0, held: 0.0, from_heading: 0.0, paused: false, stalled: 0.0, tapped: false }
     }
 
     /// The start of `step` with the flight as it is.
@@ -426,12 +437,20 @@ pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: 
             p.ways[1] |= value <= -past;
             p.ways == [true; 2]
         }
-        Done::Steady { axis: a, lo, hi, for_s } => {
-            p.mean += (axis(&flight.controls, a) - p.mean) * (dt / 0.5).min(1.0);
-            if (lo..=hi).contains(&p.mean) {
-                p.held += dt;
+        Done::Taps { axis: a, times, most } => {
+            // A press: the force rises. Let go: it falls. A press ends
+            // the first frame it falls, and counts if it stayed under
+            // `most`.
+            let value = axis(&flight.controls, a).max(0.0);
+            if value > p.mean + 1e-9 {
+                p.peak = if p.ways[0] { p.peak.max(value) } else { value };
+                p.ways[0] = true;
+            } else if value < p.mean - 1e-9 && p.ways[0] {
+                p.ways[0] = false;
+                p.taps += (p.peak <= most) as u32;
             }
-            p.held >= for_s
+            p.mean = value;
+            p.taps >= times
         }
         Done::Brakes(for_s) => {
             let on = !flight.parking_brake && flight.controls.brake > 0.5;
