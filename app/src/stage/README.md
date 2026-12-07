@@ -10,6 +10,13 @@ The files in this directory replace those modules with empty functions.
 A change to an omitted module does not change the scene page code. Bazel then reuses each gallery draw from its cache.
 A change in `session` that the flight step calls does change the scene page code.
 
+## Choose a server for a browser test
+
+- Use `//server:stage` for a test of the picture or of the data that the page fetches.
+- Use `//server:shaders` for a test of one shader. That site holds only the shaders and the wave tiles.
+- Use `//server:packed` only for a test that reads a menu, a touch control, the tutorial, or an element of the shipped page.
+- Add a test of the scene page to `//app:drawing_test` or `//app:probes_test`. Each is one action on the GPU worker.
+
 ## Add a function to an omitted module
 
 1. Add the function to the module of the shipped page.
