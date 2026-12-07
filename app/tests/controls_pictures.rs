@@ -161,7 +161,7 @@ fn settle(chrome: &mut Chrome) -> io::Result<()> {
 
 fn open_pause(chrome: &mut Chrome, size: Size) -> io::Result<()> {
     if size.touch {
-        tap(chrome, "left", "pause")?;
+        tap(chrome, "right", "pause")?;
     } else {
         press(chrome, "Escape")?;
     }
