@@ -289,7 +289,7 @@ pub fn targets(name: &str) -> &'static [Target] {
         "rotate" => &[Readout("ias"), Stick],
         "climb" => &[Readout("alt"), Readout("vs"), Horizon],
         "turn" => &[Readout("hdg"), Stick],
-        "level" => &[Readout("alt"), Readout("vs")],
+        "level" => &[Readout("hdg"), Readout("alt"), Readout("vs")],
         "hold" => &[Act],
         "menu" => &[Menu],
         _ => &[],

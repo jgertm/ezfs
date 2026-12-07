@@ -1090,6 +1090,16 @@ rust_test(
     deps = ["//clouds", "//session", "//sim", "//sky"],
 )
 
+# Every step's words, for every family, in two lines on every screen.
+rust_test(
+    name = "tutorial_words_test",
+    srcs = ["src/tutorial_words.rs"],
+    crate_root = "src/tutorial_words.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//input", "//render:render_lean", "//session"],
+)
+
 rust_test(
     name = "stream_worker_test",
     srcs = ["src/platform/worker.rs"],

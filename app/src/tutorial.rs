@@ -28,6 +28,7 @@ use session::tutorial::{self, Family, Run, STEPS};
 
 use render::ui::Frame;
 
+use crate::tutorial_words as typeset;
 use crate::{App, start::Start};
 
 /// The tutorial a page starts with: the one its address asks for, at the
@@ -117,65 +118,24 @@ const BAR: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
 /// The dark edge under a bracket and the line, for a light picture.
 const SHADE: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 
-/// A word of the panel's sentence: a keycap's name or a plain word, and
-/// whether it follows the last with no space, as punctuation after a
-/// keycap does.
-struct Word<'a> {
-    text: &'a str,
-    cap: bool,
-    joined: bool,
-}
-
-/// The words of `sentence`, a `[name]` a keycap.
-fn split(sentence: &str) -> Vec<Word<'_>> {
-    let mut out = Vec::new();
-    for (i, part) in sentence.split(['[', ']']).enumerate() {
-        if i % 2 == 1 {
-            out.push(Word { text: part, cap: true, joined: false });
-        } else {
-            for (j, word) in part.split_whitespace().enumerate() {
-                out.push(Word { text: word, cap: false, joined: i > 0 && j == 0 && !part.starts_with(' ') });
-            }
-        }
-    }
-    out
-}
-
 /// Where the panel goes and its unit: left, top, width and the font's
 /// pixel, renderer pixels. Top centre, 460 font pixels wide at most; with
-/// the touch controls, at the top of the column between their sides.
-fn place(app: &App, frame: &Frame) -> (f32, f32, f32, f32) {
+/// the touch controls, in the band across the top clear of them
+/// (`band` font pixels tall: `typeset::band`), or with no band, for the
+/// intro, which sits lower, in the column between their sides.
+fn place(app: &App, frame: &Frame, band: Option<f32>) -> (f32, f32, f32, f32) {
     let (w, _) = (frame.size.0 as f32, frame.size.1 as f32);
     let u = frame.text_size / 8.0;
-    let (left, right, top) = match crate::touch::panel(app) {
-        Some((r, css, _)) => {
-            let k = w / css as f32;
-            (r.left as f32 * k, r.right as f32 * k, r.top as f32 * k + 8.0 * u)
+    let (left, right, top) = match crate::touch::layout(app) {
+        Some(layout) => {
+            let r = band.map_or_else(|| layout.panel(), |b| layout.band(b as f64));
+            let k = w / layout.width as f32;
+            (r.left as f32 * k, r.right as f32 * k, r.top as f32 * k + typeset::TOP * u)
         }
         None => (0.0, w, 24.0 * u),
     };
-    let width = (460.0 * u).min(right - left - 2.0 * 19.0 * u);
+    let width = typeset::width(right - left, u);
     ((left + right - width) / 2.0, top, width, u)
-}
-
-/// The sentence laid out in lines inside `width`: each word's place from
-/// the first line's left, and the number of lines.
-fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>, usize) {
-    let font = render::ui::Font::DepartureMono;
-    let space = 7.0 * u;
-    let (mut x, mut line, mut out) = (0.0, 0, Vec::new());
-    for (i, word) in words.iter().enumerate() {
-        let w = font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 };
-        let gap = if i == 0 || word.joined { 0.0 } else { space };
-        if x > 0.0 && x + gap + w > width && !word.joined {
-            (x, line) = (0.0, line + 1);
-        } else {
-            x += gap;
-        }
-        out.push((x, line));
-        x += w;
-    }
-    (out, line + 1)
 }
 
 /// The tutorial's panel over the flight: its title and count, the step's
@@ -203,16 +163,16 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
     let spec = &STEPS[step];
     let intro = step == 0;
     let size = frame.text_size;
-    let (left, mut top, width, u) = place(app, frame);
+    let (left, mut top, width, u) = place(app, frame, (!intro).then(|| typeset::band(typeset::foot(&spec.done))));
     let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
     if intro {
         frame.rect(0.0, 0.0, w, h, SCRIM);
         top = (h * 0.4 - 65.0 * u).max(top);
     }
     let sentence = if intro { tutorial::text(spec.id, 0) } else { tutorial::words(spec.id, run.family).unwrap_or("") };
-    let words = split(sentence);
-    let inner = width - 24.0 * u;
-    let (places, lines) = lay_out(&words, inner, size, u);
+    let words = typeset::split(sentence);
+    let inner = typeset::inner(width, u);
+    let (places, lines) = typeset::lay_out(&words, inner, size, u);
     let line = 16.0 * u;
     let gap = 6.0 * u;
     let ways = matches!(spec.done, tutorial::Done::BothWays(..));
@@ -314,7 +274,7 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     let size = frame.text_size;
     let u = size / 8.0;
     let ([left, _, width, bottom], touch) = crate::pause::menu_place(app);
-    let words = split(tutorial::text("12b", 0));
+    let words = typeset::split(tutorial::text("12b", 0));
     let (panel_w, x, y) = if touch {
         (width - 24.0 * u, left + 12.0 * u, 0.0)
     } else {
@@ -324,8 +284,8 @@ fn draw_resume(app: &App, frame: &mut Frame) {
     if panel_w < 120.0 * u {
         return;
     }
-    let inner = panel_w - 24.0 * u;
-    let (places, lines) = lay_out(&words, inner, size, u);
+    let inner = typeset::inner(panel_w, u);
+    let (places, lines) = typeset::lay_out(&words, inner, size, u);
     let line = 16.0 * u;
     let height = 8.0 * u + line + 6.0 * u + lines as f32 * line + 10.0 * u;
     let y = if touch { bottom - height - 8.0 * u } else { y };
@@ -367,7 +327,7 @@ const END: f64 = 2.0;
 /// The first visit's control: one quiet TUTORIAL chip where the panel
 /// goes.
 fn draw_offer(app: &App, frame: &mut Frame) {
-    let (left, top, width, u) = place(app, frame);
+    let (left, top, width, u) = place(app, frame, Some(typeset::band(false)));
     let size = frame.text_size;
     let label = tutorial::text("first visit", 0);
     let w = render::ui::Font::DepartureMono.width(label, size) + 20.0 * u;

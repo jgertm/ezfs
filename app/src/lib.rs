@@ -84,6 +84,7 @@ mod settings;
 mod start;
 #[cfg(not(stage))]
 mod tutorial;
+mod tutorial_words;
 #[cfg(stage)]
 #[path = "stage/tutorial.rs"]
 mod tutorial;

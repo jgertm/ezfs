@@ -94,10 +94,10 @@ touch: SLIDE [PITCH · ROLL] LEFT. WHEN HDG IS ABOUT 10 LESS, SLIDE RIGHT TO LEV
 done (not shown): turn LEFT until the heading (HDG) has changed by 10 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. A heading more than 20 degrees left of the runway's is a mistake: further left, the flight at the end goes to the hills.
 
 ## 10 level
-keys: AT 1000 FT, TAP [W] FOR NOSE ON THE HORIZON (VS NEAR 0).
-mouse: AT 1000 FT, PUT THE NOSE ON THE HORIZON (VS NEAR 0).
-pad: AT 1000 FT, PUT THE NOSE ON THE HORIZON (VS NEAR 0).
-touch: AT 1000 FT, PUT THE NOSE ON THE HORIZON (VS NEAR 0).
+keys: KEEP HDG STEADY WITH [A] OR [D]. AT 1000 FT, TAP [W] FOR NOSE ON THE HORIZON (VS NEAR 0).
+mouse: MOVE THE MOUSE SIDEWAYS TO HOLD HDG. AT 1000 FT, SET THE NOSE ON THE HORIZON (VS NEAR 0).
+pad: HOLD HDG WITH [L STICK]. AT 1000 FT, SET THE NOSE ON THE HORIZON (VS NEAR 0).
+touch: HOLD HDG WITH [PITCH · ROLL]. AT 1000 FT, SET THE NOSE ON THE HORIZON.
 done (not shown): above 900 ft, keep the vertical speed within 200 ft/min of zero for 3 s.
 
 ## 11 hold

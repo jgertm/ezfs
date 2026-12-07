@@ -495,6 +495,28 @@ impl Layout {
     /// go, clear of the controls by `GAP`, CSS pixels: in landscape the
     /// column between the sides, the whole height of the safe area; in
     /// portrait the band above them, the whole width.
+    /// A band `height` CSS pixels tall at the top of the safe area,
+    /// clear of each control and pad that reaches into it: in landscape
+    /// the controls hang from the bottom, so the top is wider than the
+    /// column between them (`panel`). Upright, the column itself.
+    pub fn band(&self, height: f64) -> Rect {
+        let panel = self.panel();
+        if self.portrait {
+            return panel;
+        }
+        let bottom = self.insets.top + height;
+        let gap = GAP * self.mm;
+        let (mut left, mut right) = (self.insets.left, self.width - self.insets.right);
+        let all = self.controls.iter().map(|&(s, _, r)| (s, r)).chain(self.pads.iter().copied());
+        for (side, r) in all.filter(|(_, r)| r.top < bottom) {
+            match side {
+                Side::Left => left = left.max(r.right),
+                Side::Right => right = right.min(r.left),
+            }
+        }
+        Rect { left: left + gap, right: right - gap, top: self.insets.top, bottom }
+    }
+
     pub fn panel(&self) -> Rect {
         let all: Vec<(Side, Rect)> = self.controls.iter().map(|&(s, _, r)| (s, r)).chain(self.pads.iter().copied()).collect();
         let gap = GAP * self.mm;
@@ -791,6 +813,46 @@ pub mod reach {
         pub insets: Insets,
     }
 
+    /// Real devices in landscape. CSS pixels a millimetre from each
+    /// one's pixels an inch over its device pixel ratio (apple.com
+    /// "Tech Specs"; store.google.com; samsung.com), and the safe area
+    /// iOS and Android report in landscape. Each also with the browser's
+    /// bar over the top where it has one: the controls hang from the
+    /// bottom, so the bar only takes height.
+    pub fn devices() -> Vec<Device> {
+        let mm = |per_inch: f64| 25.4 / per_inch;
+        let bottom = |b: f64| Insets { bottom: b, ..Insets::default() };
+        let sides = |s: f64, b: f64| Insets { left: s, right: s, bottom: b, top: 0.0 };
+        vec![
+            // 4.7-inch, 326 ppi at 2: a small phone.
+            Device { name: "iPhone SE", width: 667.0, height: 375.0, mm_per_px: mm(163.0), insets: Insets::default() },
+            Device { name: "iPhone SE in Safari", width: 667.0, height: 325.0, mm_per_px: mm(163.0), insets: Insets::default() },
+            // 6.7-inch, 460 ppi at 3, a notch each side in landscape.
+            Device { name: "iPhone 15 Pro Max", width: 932.0, height: 430.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
+            Device { name: "iPhone 15 Pro Max in Safari", width: 932.0, height: 380.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
+            // 6.2-inch, 428 ppi at 2.625, the camera's cutout one side.
+            Device { name: "Pixel 8", width: 915.0, height: 412.0, mm_per_px: mm(428.0 / 2.625), insets: sides(24.0, 0.0) },
+            // 8.3-inch, 326 ppi at 2: an iPad by its points, a phone's.
+            Device { name: "iPad mini", width: 1133.0, height: 744.0, mm_per_px: mm(163.0), insets: bottom(20.0) },
+            // 11-inch and 13-inch, 264 ppi at 2.
+            Device { name: "iPad Pro 11-inch", width: 1210.0, height: 834.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
+            Device { name: "iPad Pro 13-inch", width: 1376.0, height: 1032.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
+            // 11-inch, 274 ppi at 2.
+            Device { name: "Galaxy Tab S9", width: 1280.0, height: 800.0, mm_per_px: mm(137.0), insets: Insets::default() },
+            // 6.1-inch, 460 ppi at 3, the notch a side in landscape: as
+            // Safari leaves it, the toolbar showing (844 by 280, measured
+            // on the user's iPhone, 2026-12-05), and from the home screen,
+            // the whole screen with its home indicator.
+            Device { name: "iPhone 14 in Safari", width: 844.0, height: 280.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 0.0) },
+            Device { name: "iPhone 14 from the home screen", width: 844.0, height: 390.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 21.0) },
+            // The same in portrait: under Safari's bars, and whole, the
+            // status bar's 47 and the home indicator's 34 kept clear.
+            Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() } },
+            Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() } },
+            Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() } },
+        ]
+    }
+
     /// How far a point of the screen is from each thumb's base, mm.
     pub fn distance(device: &Device, side: Side, (x, y): (f64, f64)) -> f64 {
         let outward = match side {
@@ -902,46 +964,6 @@ mod tests {
     use super::reach::*;
     use super::*;
     use crate::gamepad;
-
-    /// Real devices in landscape. CSS pixels a millimetre from each
-    /// one's pixels an inch over its device pixel ratio (apple.com
-    /// "Tech Specs"; store.google.com; samsung.com), and the safe area
-    /// iOS and Android report in landscape. Each also with the browser's
-    /// bar over the top where it has one: the controls hang from the
-    /// bottom, so the bar only takes height.
-    fn devices() -> Vec<Device> {
-        let mm = |per_inch: f64| 25.4 / per_inch;
-        let bottom = |b: f64| Insets { bottom: b, ..Insets::default() };
-        let sides = |s: f64, b: f64| Insets { left: s, right: s, bottom: b, top: 0.0 };
-        vec![
-            // 4.7-inch, 326 ppi at 2: a small phone.
-            Device { name: "iPhone SE", width: 667.0, height: 375.0, mm_per_px: mm(163.0), insets: Insets::default() },
-            Device { name: "iPhone SE in Safari", width: 667.0, height: 325.0, mm_per_px: mm(163.0), insets: Insets::default() },
-            // 6.7-inch, 460 ppi at 3, a notch each side in landscape.
-            Device { name: "iPhone 15 Pro Max", width: 932.0, height: 430.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
-            Device { name: "iPhone 15 Pro Max in Safari", width: 932.0, height: 380.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
-            // 6.2-inch, 428 ppi at 2.625, the camera's cutout one side.
-            Device { name: "Pixel 8", width: 915.0, height: 412.0, mm_per_px: mm(428.0 / 2.625), insets: sides(24.0, 0.0) },
-            // 8.3-inch, 326 ppi at 2: an iPad by its points, a phone's.
-            Device { name: "iPad mini", width: 1133.0, height: 744.0, mm_per_px: mm(163.0), insets: bottom(20.0) },
-            // 11-inch and 13-inch, 264 ppi at 2.
-            Device { name: "iPad Pro 11-inch", width: 1210.0, height: 834.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
-            Device { name: "iPad Pro 13-inch", width: 1376.0, height: 1032.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
-            // 11-inch, 274 ppi at 2.
-            Device { name: "Galaxy Tab S9", width: 1280.0, height: 800.0, mm_per_px: mm(137.0), insets: Insets::default() },
-            // 6.1-inch, 460 ppi at 3, the notch a side in landscape: as
-            // Safari leaves it, the toolbar showing (844 by 280, measured
-            // on the user's iPhone, 2026-12-05), and from the home screen,
-            // the whole screen with its home indicator.
-            Device { name: "iPhone 14 in Safari", width: 844.0, height: 280.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 0.0) },
-            Device { name: "iPhone 14 from the home screen", width: 844.0, height: 390.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 21.0) },
-            // The same in portrait: under Safari's bars, and whole, the
-            // status bar's 47 and the home indicator's 34 kept clear.
-            Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() } },
-            Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() } },
-            Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() } },
-        ]
-    }
 
     const MODES: [Mode; 3] = [Mode::Flight, Mode::Actions, Mode::Menu];
 
