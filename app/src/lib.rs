@@ -54,6 +54,7 @@ mod land;
 mod roads;
 mod measure;
 mod credits;
+mod editors;
 mod menus;
 mod mouse;
 #[cfg(not(target_arch = "wasm32"))]

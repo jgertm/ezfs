@@ -47,10 +47,11 @@ const PADDED: [Size; 2] = [
 
 /// The pause menu's screens, by the rows that lead to them from Paused,
 /// and their titles: OpenStreetMap's credit says the most.
-const SCREENS: [&[(&str, &str)]; 10] = [
+const SCREENS: [&[(&str, &str)]; 11] = [
     &[("Aircraft", "Aircraft")],
     &[("Airport / runway", "Airport / runway")],
     &[("Weather", "Weather")],
+    &[("Weather", "Weather"), ("Haze", "Haze")],
     &[("Time of day", "Time of day")],
     &[("Weight & balance", "Weight & balance")],
     &[("Controls", "Controls")],

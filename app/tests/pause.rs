@@ -86,14 +86,14 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     assert_eq!(page::flight(&mut c)?["utc"], frozen);
     choose(&mut c, "Weather")?;
     assert_eq!(state(&mut c)?["fields"]["wind-speed"], "1");
-    choose(&mut c, "Preset / Coastal marine layer")?;
+    page::pick(&mut c, "weather-preset", "Coastal marine layer")?;
     assert_eq!(state(&mut c)?["fields"]["marine"], "427,300");
-    choose(&mut c, "Preset / Scattered cumulus")?;
+    page::pick(&mut c, "weather-preset", "Scattered cumulus")?;
     assert_eq!(state(&mut c)?["fields"]["clouds"], "SCT035CU/065");
     assert_eq!(state(&mut c)?["fields"]["marine"], "none");
-    choose(&mut c, "Preset / High scattered cirrus")?;
+    page::pick(&mut c, "weather-preset", "High scattered cirrus")?;
     assert_eq!(state(&mut c)?["fields"]["clouds"], "SCT250CI/300");
-    choose(&mut c, "Preset / Clear and calm")?;
+    page::pick(&mut c, "weather-preset", "Clear and calm")?;
     assert_eq!(state(&mut c)?["fields"]["marine"], "none");
     assert_eq!(state(&mut c)?["fields"]["wind-speed"], "0");
     assert_eq!(c.evaluate("JSON.parse(document.body.dataset.weather)")?, before);
@@ -251,17 +251,16 @@ fn notes_belong_to_their_screen() -> io::Result<()> {
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Weather")?;
     assert_eq!(state(&mut c)?["note"], "", "the airport's note on Weather");
-    // A value stepped keeps its decimals, and no more: 1.1 km stepped
-    // down is 0.1, which f64 arithmetic makes 0.10000000000000009.
-    page::fill(&mut c, "visibility", "1.1")?;
+    // A value stepped keeps its decimals, and no more: 5.5 km stepped
+    // down is 5.0, to the step's multiple (before 2026-12-07, 1.1 less
+    // one was 0.10000000000000009).
+    page::fill(&mut c, "visibility", "5.5")?;
     let before = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
-    assert_eq!(before, "1.1");
+    assert_eq!(before, "5.5");
     page::focus_row(&mut c, "Visibility")?;
     page::press(&mut c, "ArrowLeft")?;
     let after = state(&mut c)?["fields"]["visibility"].as_str().unwrap().to_string();
-    let decimals = |t: &str| t.split_once('.').map_or(0, |(_, d)| d.len());
-    assert_eq!(decimals(&after), decimals(&before), "{before} stepped is {after}");
-    assert!((before.parse::<f64>().unwrap() - after.parse::<f64>().unwrap() - 1.0).abs() < 1e-9, "{before} stepped is {after}");
+    assert_eq!(after, "5.0", "{before} stepped");
     page::press(&mut c, "Escape")?;
     // Back to the code it had, so that the flight can resume.
     choose(&mut c, "Discard")?;

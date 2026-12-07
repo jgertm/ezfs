@@ -32,7 +32,7 @@ fn screen(c: &mut Chrome, label: &str) -> io::Result<()> {
     if page::menu(c)?.is_empty() {
         page::press(c, "Escape")?;
     }
-    if page::menu(c)? != "Paused" {
+    while page::menu(c)? != "Paused" {
         page::press(c, "Escape")?;
     }
     page::pause_action(c, "row", label)
@@ -131,12 +131,14 @@ fn the_address_is_the_session() -> io::Result<()> {
         ("temperature", "10"),
         ("pressure", "1020"),
         ("visibility", "40"),
-        ("haze-height", "1500"),
         ("clouds", "FEW030"),
         ("marine", "none"),
     ] {
         page::fill(&mut c, key, value)?;
     }
+    // The haze, behind a row of its own.
+    page::pause_action(&mut c, "row", "Haze")?;
+    page::fill(&mut c, "haze-height", "1500")?;
     page::pause_action(&mut c, "field", "aerosol")?;
     let aerosol = page::pause(&mut c)?["fields"]["aerosol"].as_str().unwrap().to_string();
     assert_ne!(aerosol, "maritime-clean");

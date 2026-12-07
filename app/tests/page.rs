@@ -225,6 +225,12 @@ pub fn focus_row(chrome: &mut Chrome, label: &str) -> io::Result<()> {
 }
 
 pub fn pause_action(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<()> {
+    pause_focus(chrome, kind, value)?;
+    press(chrome, "Enter")
+}
+
+/// Focuses the row of an action, by its kind and value, with the arrows.
+pub fn pause_focus(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<()> {
     let state = pause(chrome)?;
     let actions = state["actions"]
         .as_array()
@@ -240,7 +246,22 @@ pub fn pause_action(chrome: &mut Chrome, kind: &str, value: &str) -> io::Result<
         press(chrome, key)?;
     }
     assert_eq!(pause(chrome)?["focus"].as_u64(), Some(target as u64));
-    press(chrome, "Enter")
+    Ok(())
+}
+
+/// Turns a picker, the field `id`'s row, with → until its row says
+/// `value`: the haze's type, the weather's preset.
+pub fn pick(chrome: &mut Chrome, id: &str, value: &str) -> io::Result<()> {
+    pause_focus(chrome, "field", id)?;
+    for _ in 0..16 {
+        let state = pause(chrome)?;
+        let label = state["actions"].as_array().and_then(|a| a.iter().find(|a| a["kind"] == "field" && a["value"] == id)).and_then(|a| a["label"].as_str()).unwrap_or("").to_string();
+        if label.to_lowercase().ends_with(&value.to_lowercase()) {
+            return Ok(());
+        }
+        press(chrome, "ArrowRight")?;
+    }
+    Err(io::Error::other(format!("{id} never came to {value}")))
 }
 
 pub fn pause_resume(chrome: &mut Chrome) -> io::Result<()> {

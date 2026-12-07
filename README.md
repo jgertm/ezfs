@@ -530,6 +530,25 @@ goes on its own line under the label. The page tells tests each row as
 its label, three spaces and its value and unit (`data-pause`'s
 `rows`), and each action whether it is staged.
 
+**Editors.** Left and right step a number by what its field needs
+(`app/src/editors.rs`): the wind's direction by 10° round the compass,
+its speed by a knot, the temperature by a degree, the pressure by a
+hectopascal, the visibility by 1 km under 10, 5 under 50 and 10 above,
+the haze's height by 100 m, a loading station by 10 lb, 5 kg or one
+of its own unit, each to the step's multiple and within what the
+settings take; the date by a day and the time by an hour. A picker
+turns both ways: the haze's type, and the weather's preset, whose row
+says which preset the fields are ("as set" for none) and which stages
+every field it sets. Weather is in groups (the wind, the air, the sky,
+the preset); the haze, its type, height and optical depth, is behind a
+row of its own. A date or a time is edited in its row, part by part:
+left and right go from part to part, up and down step the part (a day
+carries into the month and year, the day kept within its month; the
+hour and minute go round), digits type, Enter is done. Anything else
+is typed on a key grid under the field's row, eleven keys a row, ← and
+↵ keys of their own; a keyboard types into it at once. An airport's
+code shows the airport it finds as it is typed.
+
 **The paused screen.** Over the frozen, blurred scene a light scrim
 (#05090E at 58%), and the text only on panels (#090E14 at 92%): never
 on the scrim, so that it reads over a white sky as at night. On a

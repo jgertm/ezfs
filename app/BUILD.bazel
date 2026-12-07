@@ -857,6 +857,18 @@ browser_test(
 # The settings the pause menu changes, read from an address and printed
 # into one, alone: what is printed reads back as itself, to the bit.
 rust_test(
+    name = "editors_test",
+    srcs = [
+        "src/editors.rs",
+        "src/settings.rs",
+    ],
+    crate_root = "src/editors.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//clouds", "//session", "//sim", "//sky"],
+)
+
+rust_test(
     name = "settings_test",
     srcs = ["src/settings.rs"],
     crate_root = "src/settings.rs",

@@ -397,8 +397,13 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     retype(chrome, "SCT035CU BKN080SC/095")?;
     shots.take(chrome, size, "weather-clouds-editing")?;
     press(chrome, "Escape")?;
-    pause_action(chrome, "preset", "Coastal marine layer")?;
+    page::pick(chrome, "weather-preset", "Coastal marine layer")?;
     shots.take(chrome, size, "weather-preset-staged")?;
+    choose_label(chrome, "Haze")?;
+    wait_menu(chrome, "Haze")?;
+    shots.take(chrome, size, "weather-haze")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Weather")?;
     focus_on(chrome, "back", "")?;
     shots.take(chrome, size, "weather-bottom")?;
     press(chrome, "Escape")?;
@@ -410,6 +415,7 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     pause_action(chrome, "preset", "dusk")?;
     shots.take(chrome, size, "time-dusk-staged")?;
     pause_action(chrome, "field", "time")?;
+    press(chrome, "ArrowUp")?;
     shots.take(chrome, size, "time-editing")?;
     press(chrome, "Escape")?;
     press(chrome, "Escape")?;

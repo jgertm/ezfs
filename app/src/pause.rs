@@ -1,7 +1,7 @@
 //! Shared pause transaction, navigation and GPU layout for browser and native.
 //! Screen navigation never mutates the flight. Resume prepares every asset
 //! before committing the draft; failures leave the draft available to correct.
-use crate::{App, Command, Visual, assets, menus, platform};
+use crate::{App, Command, Visual, assets, editors, menus, platform};
 use render::ui::Frame;
 use std::collections::HashMap;
 
@@ -17,13 +17,16 @@ const FOCUS: [f32; 4] = [0.118, 0.169, 0.22, 1.0];
 const INK_ON_GOLD: [f32; 4] = [0.043, 0.067, 0.094, 1.0];
 
 /// The keycaps at the foot of a menu: the keys, or the pad's buttons
-/// once a pad flies; another set while a value is typed.
-fn legend(pad: bool, editing: bool) -> &'static [(&'static str, &'static str)] {
-    match (pad, editing) {
-        (false, false) => &[("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("↵", "SELECT"), ("ESC", "BACK"), ("P", "RESUME")],
-        (true, false) => &[("D-PAD", "MOVE"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME")],
-        (false, true) => &[("A-Z 0-9", "TYPE"), ("←", "ERASE"), ("↵", "DONE"), ("ESC", "CANCEL")],
-        (true, true) => &[("D-PAD", "KEY"), ("A", "TYPE"), ("B", "CANCEL")],
+/// once a pad flies; others while a value is typed, or a date's or a
+/// time's parts are stepped.
+fn legend(pad: bool, p: &State) -> &'static [(&'static str, &'static str)] {
+    match (pad, p.edit.is_some(), typing(p)) {
+        (false, false, _) => &[("↑ ↓", "MOVE"), ("← →", "CHANGE"), ("↵", "SELECT"), ("ESC", "BACK"), ("P", "RESUME")],
+        (true, false, _) => &[("D-PAD", "MOVE"), ("A", "SELECT"), ("B", "BACK"), ("START", "RESUME")],
+        (false, true, true) => &[("A-Z 0-9", "TYPE"), ("←", "ERASE"), ("↵", "DONE"), ("ESC", "CANCEL")],
+        (true, true, true) => &[("D-PAD", "KEY"), ("A", "TYPE"), ("B", "CANCEL")],
+        (false, true, false) => &[("← →", "PART"), ("↑ ↓", "STEP"), ("0-9", "TYPE"), ("↵", "DONE"), ("ESC", "CANCEL")],
+        (true, true, false) => &[("D-PAD", "PART, STEP"), ("A", "DONE"), ("B", "CANCEL")],
     }
 }
 const NEARBY_AIRPORT_RADIUS_NM: f64 = 25.0;
@@ -34,6 +37,8 @@ pub(crate) enum Screen {
     Airport,
     NearbyAirports,
     Weather,
+    /// The haze: its type, its height and the optical depth they give.
+    Haze,
     Time,
     Loading,
     Help,
@@ -54,6 +59,7 @@ impl Screen {
             Self::Airport => "Airport / runway",
             Self::NearbyAirports => "Nearby Airports",
             Self::Weather => "Weather",
+            Self::Haze => "Haze",
             Self::Time => "Time of day",
             Self::Loading => "Weight & balance",
             Self::Help => "Controls",
@@ -69,6 +75,7 @@ impl Screen {
             Self::Root => None,
             Self::NearbyAirports => Some(Self::Airport),
             Self::Keys => Some(Self::Help),
+            Self::Haze => Some(Self::Weather),
             Self::Source(_) | Self::Crates => Some(Self::Credits),
             _ => Some(Self::Root),
         }
@@ -87,10 +94,12 @@ fn heading(app: &App, screen: Screen) -> String {
 }
 /// Where a screen is, from the menu: MENU / CREDITS / OPENSTREETMAP.
 fn crumb(app: &App, screen: Screen) -> String {
-    let mut path = vec![heading(app, screen)];
+    // Not "Airport / runway", which read as two levels.
+    let name = |s: Screen| if s == Screen::Airport { "Airport".into() } else { heading(app, s) };
+    let mut path = vec![name(screen)];
     let mut at = screen;
     while let Some(up) = at.parent().filter(|&s| s != Screen::Root) {
-        path.push(heading(app, up));
+        path.push(name(up));
         at = up;
     }
     path.push("Menu".into());
@@ -128,6 +137,12 @@ struct WeatherPreset {
     fields: &'static [(&'static str, &'static str)],
 }
 
+/// The weather's preset picker's field: no setting, the presets' fields.
+const PRESET: &str = "weather-preset";
+/// The preset the draft's weather is, field for field.
+fn weather_preset(d: &Draft) -> Option<&'static WeatherPreset> {
+    WEATHER_PRESETS.iter().find(|p| p.fields.iter().all(|&(k, v)| field(d, k) == v))
+}
 const WEATHER_PRESETS: &[WeatherPreset] = &[
     WeatherPreset {
         name: "Clear and calm",
@@ -179,7 +194,6 @@ enum Action {
     Lookup,
     NearbyAirport(String),
     Preset(&'static str),
-    WeatherPreset(&'static WeatherPreset),
     Restart(bool),
     Back,
     Char(char),
@@ -278,6 +292,16 @@ impl Row {
 /// number as it is, so that a field left alone is the setting unchanged.
 /// What is staged: the screens whose changes Resume will apply, each
 /// once.
+/// The pad that flies, by its name, or else the last one to have
+/// changed; none.
+fn gamepad_name(app: &App) -> String {
+    let flying = app.pads.pad.as_ref().map(|pad| pad.index);
+    app.raw_pads
+        .iter()
+        .find(|pad| Some(pad.index) == flying)
+        .or_else(|| app.raw_pads.iter().max_by(|a, b| a.timestamp.total_cmp(&b.timestamp)))
+        .map_or_else(|| "none".into(), |pad| input::gamepad::name(&pad.id).to_string())
+}
 fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
     let (now, _) = fields_now(app);
     let differs = |keys: &[&str]| keys.iter().any(|k| field(d, k) != now.get(*k).cloned().unwrap_or_default());
@@ -572,30 +596,44 @@ pub(crate) fn back(app: &mut App) {
 fn field(d: &Draft, key: &str) -> String {
     d.fields.get(key).cloned().unwrap_or_default()
 }
+/// Whether a value is being typed on the key grid: its field's row and
+/// the grid are then the rows. A date or a time is edited part by part
+/// in its row, among the screen's (`editors::parts`).
+fn typing(p: &State) -> bool {
+    matches!(&p.edit, Some((id, _, _)) if editors::parts(id).is_empty())
+}
 fn rows(app: &App) -> Vec<Row> {
     let p = app.pause.as_ref().unwrap();
-    if let Some((_, text, _)) = &p.edit {
-        let mut rows = vec![
-            row(format!("Value: {text}"), Action::None),
-            row("Done", Action::Done),
-            row("Delete last character", Action::Erase),
-        ];
-        rows.extend(
-            "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:/-+"
-                .chars()
-                .map(|c| {
-                    row(
-                        if c == ' ' {
-                            "Space".into()
-                        } else {
-                            c.to_string()
-                        },
-                        Action::Char(c),
-                    )
-                }),
-        );
-        return rows;
+    match &p.edit {
+        Some((id, text, _)) if typing(p) => edit_rows(app, id, text),
+        _ => screen_rows(app),
     }
+}
+/// Typing a value: the field's row, by its name, the text typed and,
+/// for an airport's code, the airport it finds as it is typed; and the
+/// key grid under it (`editors::grid`).
+fn edit_rows(app: &App, id: &str, text: &str) -> Vec<Row> {
+    let label = screen_rows(app)
+        .into_iter()
+        .find(|r| matches!(&r.action, Action::Field(f) if f == id))
+        .map_or_else(|| id.to_string(), |r| r.label);
+    let found = if id == "airport-code" {
+        session::index::code(text).and_then(|c| app.index.as_ref()?.airport(&c)).map(|a| a.name.clone()).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let mut rows = vec![row(label, Action::None).with(text, found)];
+    rows.extend(editors::grid().into_iter().map(|(key, ..)| {
+        row(key.label(), match key {
+            editors::Key::Char(c) => Action::Char(c),
+            editors::Key::Erase => Action::Erase,
+            editors::Key::Done => Action::Done,
+        })
+    }));
+    rows
+}
+fn screen_rows(app: &App) -> Vec<Row> {
+    let p = app.pause.as_ref().unwrap();
     let d = &p.draft;
     let (now, _) = fields_now(app);
     let changed = |id: &str| field(d, id) != now.get(id).cloned().unwrap_or_default();
@@ -604,8 +642,12 @@ fn rows(app: &App) -> Vec<Row> {
     let fields = |list: &[(&str, &str, &str)]| {
         list.iter()
             .map(|(id, label, unit)| {
-                let value = field(d, id);
-                let value = if value.is_empty() { "none".to_string() } else { value };
+                // A date or a time being edited part by part, as it is.
+                let value = match &p.edit {
+                    Some((editing, text, _)) if editing == id => text.clone(),
+                    _ => field(d, id),
+                };
+                let value = if value.is_empty() { "none".to_string() } else if *id == "aerosol" { value.replace('-', " ") } else { value };
                 row(*label, Action::Field((*id).into())).with(value, *unit).staged(changed(id))
             })
             .collect::<Vec<_>>()
@@ -720,25 +762,37 @@ fn rows(app: &App) -> Vec<Row> {
             vec![row(status, Action::None)]
         }),
         Screen::Weather => {
-            // The readouts that were rows of their own are units: the
-            // temperature's difference from ISA, the haze's optical depth.
+            // In groups: the wind, the air, the sky, the preset; on a
+            // desktop an empty row between them. The temperature's
+            // difference from ISA is its unit.
             let w = weather(app, d);
             let isa = format!("°C ISA{:+.0}", w.temperature_offset);
-            let depth = format!("M OD {:.2}", sky::atmosphere::aerosol_optical_depth(&w));
-            let mut r = fields(&[
-                ("wind-from", "Wind from", "°T"),
-                ("wind-speed", "Wind speed", "KT"),
-                ("temperature", "Temperature", isa.as_str()),
-                ("pressure", "Pressure", "HPA"),
-                ("visibility", "Visibility", "KM"),
-                ("aerosol", "Haze type", ""),
-                ("haze-height", "Haze height", depth.as_str()),
-                ("clouds", "Clouds", ""),
-                ("marine", "Marine layer", ""),
-            ]);
-            for preset in WEATHER_PRESETS {
-                r.push(row(format!("Preset / {}", preset.name), Action::WeatherPreset(preset)));
-            }
+            let apart = !panel(app).touch;
+            let mut r: Vec<Row> = Vec::new();
+            let mut group = |rows: Vec<Row>| {
+                if apart && !r.is_empty() {
+                    r.push(row("", Action::None));
+                }
+                r.extend(rows);
+            };
+            group(fields(&[("wind-from", "Wind from", "°T"), ("wind-speed", "Wind speed", "KT")]));
+            group(fields(&[("temperature", "Temperature", isa.as_str()), ("pressure", "Pressure", "HPA")]));
+            let mut sky = fields(&[("visibility", "Visibility", "KM")]);
+            sky.push(
+                row("Haze", Action::Screen(Screen::Haze))
+                    .with(field(d, "aerosol").replace('-', " "), "")
+                    .staged(changed("aerosol") || changed("haze-height")),
+            );
+            sky.extend(fields(&[("clouds", "Clouds", ""), ("marine", "Marine layer", "")]));
+            group(sky);
+            // One picker: the preset the fields are, if any.
+            group(vec![row("Preset", Action::Field(PRESET.into())).with(weather_preset(d).map_or("as set", |p| p.name), "")]);
+            r
+        }
+        Screen::Haze => {
+            let w = weather(app, d);
+            let mut r = fields(&[("aerosol", "Type", ""), ("haze-height", "Height", "M")]);
+            r.push(row("Optical depth", Action::None).with(format!("{:.2}", sky::atmosphere::aerosol_optical_depth(&w)), ""));
             r
         }
         Screen::Time => {
@@ -821,7 +875,7 @@ fn rows(app: &App) -> Vec<Row> {
                 // Three rows. Gamepad is the seam for the controls and
                 // mapping page to come: its row is this one.
                 let mut r = vec![
-                    row("Gamepad", Action::Setup).with(if app.raw_pads.is_empty() { "none" } else { "" }, ""),
+                    row("Gamepad", Action::Setup).with(gamepad_name(app), ""),
                     row("Keys", Action::Screen(Screen::Keys)),
                     row("Invert look", Action::InvertLook).with(on(app.flight.look.invert_vertical), ""),
                 ];
@@ -947,20 +1001,13 @@ fn activate(app: &mut App, action: Action) {
             p.draft = d;
             p.note = "Staged changes discarded".into();
         }
+        // A picker steps on; a date or a time is edited part by part,
+        // from its first; anything else is typed, on the grid from A.
+        Action::Field(id) if id == "aerosol" || id == PRESET => pick(app, &id, true),
         Action::Field(id) => {
             let p = app.pause.as_mut().unwrap();
-            if id == "aerosol" {
-                let all = sim::atmosphere::AerosolKind::ALL;
-                let i = all
-                    .iter()
-                    .position(|k| k.id() == field(&p.draft, &id))
-                    .unwrap_or(0);
-                p.draft
-                    .fields
-                    .insert(id, all[(i + 1) % all.len()].id().into());
-            } else {
-                p.edit = Some((id.clone(), field(&p.draft, &id), 0));
-            }
+            let start = if editors::parts(&id).is_empty() { 1 } else { 0 };
+            p.edit = Some((id.clone(), field(&p.draft, &id), start));
         }
         Action::Done => {
             let p = app.pause.as_mut().unwrap();
@@ -1058,13 +1105,6 @@ fn activate(app: &mut App, action: Action) {
                 p.draft.airport = Some((app.code.clone(), app.airport.clone(), end));
             }
             p.note = "Runway staged".into();
-        }
-        Action::WeatherPreset(preset) => {
-            let p = app.pause.as_mut().unwrap();
-            for &(key, value) in preset.fields {
-                p.draft.fields.insert(key.into(), value.into());
-            }
-            p.note = format!("{} staged; Resume to apply", preset.name);
         }
         Action::Preset(name) => {
             let p = app.pause.as_mut().unwrap();
@@ -1266,18 +1306,21 @@ fn resume(app: &mut App) {
     });
 }
 
+/// The row focused: a key of the grid while typing; else the screen's
+/// row (a date's or time's part edited is the edit's own).
 fn focus(p: &State) -> usize {
-    if let Some((_, _, i)) = &p.edit {
-        *i
-    } else {
-        *p.focus.get(&p.screen).unwrap_or(&0)
+    match &p.edit {
+        Some((_, _, i)) if typing(p) => *i,
+        _ => *p.focus.get(&p.screen).unwrap_or(&0),
     }
 }
 fn set_focus(p: &mut State, i: usize) {
-    if let Some((_, _, focus)) = &mut p.edit {
-        *focus = i;
-    } else {
-        p.focus.insert(p.screen, i);
+    let typing = typing(p);
+    match &mut p.edit {
+        Some((_, _, focus)) if typing => *focus = i,
+        _ => {
+            p.focus.insert(p.screen, i);
+        }
     }
 }
 fn move_focus(app: &mut App, delta: isize) {
@@ -1291,34 +1334,26 @@ fn move_focus(app: &mut App, delta: isize) {
         }
     }
 }
+/// A step on the key grid (the field's row, first, is not a key), or,
+/// editing a date or a time, to the part before or after, or the part
+/// stepped up or down.
 fn edit_move(app: &mut App, delta: isize, vertical: bool) {
-    let n = rows(app).len();
     let p = app.pause.as_mut().unwrap();
-    let i = focus(p);
-    let next = if !vertical {
-        if i < 3 {
-            if i == 1 { 2 } else { 1 }
+    if typing(p) {
+        let i = focus(p);
+        let next = if i == 0 { 1 } else { editors::grid_move(i - 1, delta, vertical) + 1 };
+        set_focus(p, next);
+    } else if let Some((id, text, part)) = &mut p.edit {
+        let n = editors::parts(id).len();
+        if vertical {
+            // Up is more.
+            if let Some(next) = editors::step_part(id, text, *part, delta < 0) {
+                *text = next;
+            }
         } else {
-            3 + (i as isize - 3 + delta).rem_euclid((n - 3) as isize) as usize
+            *part = (*part as isize + delta).clamp(0, n as isize - 1) as usize;
         }
-    } else if i < 3 {
-        if delta > 0 {
-            if i == 2 { 8 } else { 3 }
-        } else {
-            1
-        }
-    } else if delta < 0 {
-        if i >= 13 {
-            i - 10
-        } else {
-            if (i - 3) % 10 < 5 { 1 } else { 2 }
-        }
-    } else if i + 10 < n {
-        i + 10
-    } else {
-        if (i - 3) % 10 < 5 { 1 } else { 2 }
-    };
-    set_focus(p, next.min(n - 1));
+    }
 }
 pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
     if app.pause.is_some() && app.setup.is_some() {
@@ -1381,15 +1416,64 @@ pub(crate) fn key(app: &mut App, code: &str, key: &str, repeat: bool) -> bool {
     publish(app);
     true
 }
+/// A picker's field stepped one way or the other: the haze's type, or
+/// the weather's preset, which stages every field it sets.
+fn pick(app: &mut App, id: &str, up: bool) {
+    let p = app.pause.as_mut().unwrap();
+    let turn = |i: Option<usize>, n: usize| match (i, up) {
+        (Some(i), true) => (i + 1) % n,
+        (Some(i), false) => (i + n - 1) % n,
+        (None, true) => 0,
+        (None, false) => n - 1,
+    };
+    if id == PRESET {
+        let at = weather_preset(&p.draft).and_then(|w| WEATHER_PRESETS.iter().position(|x| std::ptr::eq(x, w)));
+        let preset = &WEATHER_PRESETS[turn(at, WEATHER_PRESETS.len())];
+        for &(key, value) in preset.fields {
+            p.draft.fields.insert(key.into(), value.into());
+        }
+    } else {
+        let all = sim::atmosphere::AerosolKind::ALL;
+        let at = all.iter().position(|k| k.id() == field(&p.draft, id));
+        p.draft.fields.insert(id.into(), all[turn(at, all.len())].id().into());
+    }
+}
+/// Left or right on a row: a picker picks, a number steps as its field
+/// does (`editors::step`), a loading station by 10 lb, 5 kg or one of
+/// its own unit, a date by a day and a time by an hour.
 fn adjust(app: &mut App, delta: f64) {
     let r = rows(app);
+    let up = delta > 0.0;
+    let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+    let Action::Field(id) = &r[i].action else {
+        return;
+    };
+    if id == "aerosol" || id == PRESET {
+        return pick(app, id, up);
+    }
     let p = app.pause.as_mut().unwrap();
-    let i = focus(p).min(r.len() - 1);
-    if let Action::Field(id) = &r[i].action {
-        let text = field(&p.draft, id);
-        if let Ok(value) = text.parse::<f64>() {
-            p.draft.fields.insert(id.clone(), stepped(&text, value + delta));
-        }
+    let text = field(&p.draft, id);
+    let next = if let Some(part) = editors::parts(id).len().checked_sub(1) {
+        // The day, or the hour.
+        let part = if id == "time" { 0 } else { part };
+        editors::step_part(id, &text, part, up)
+    } else if let (Ok(value), Some(station)) = (text.parse::<f64>(), id.strip_prefix("load-").and_then(|i| i.parse::<usize>().ok())) {
+        p.draft.base.description.loading.as_ref().and_then(|l| l.stations.get(station).map(|s| (l, s))).map(|(l, s)| {
+            let per = s.unit.as_ref().map_or(l.units.mass_kg, |(_, per)| *per);
+            let by = match s.unit {
+                Some(_) => 1.0,
+                None if l.units.mass.eq_ignore_ascii_case("lb") => 10.0,
+                None => 5.0,
+            };
+            stepped(&text, editors::step_load(value, by, s.max.map(|m| m / per), up))
+        })
+    } else if let Ok(value) = text.parse::<f64>() {
+        editors::step(id, value, up).map(|v| stepped(&text, v))
+    } else {
+        None
+    };
+    if let Some(next) = next {
+        p.draft.fields.insert(id.clone(), next);
     }
 }
 /// A value stepped by left or right, written with as many decimals as
@@ -1437,7 +1521,9 @@ pub(crate) fn pads(app: &mut App) -> bool {
             back(app);
             break;
         }
-        if button == 0 {
+        if button == 0 && app.pause.as_ref().unwrap().edit.is_some() && !typing(app.pause.as_ref().unwrap()) {
+            activate(app, Action::Done);
+        } else if button == 0 {
             let r = rows(app);
             let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
             activate(app, r[i].action.clone());
@@ -1470,7 +1556,7 @@ fn touch_count(app: &App, pn: &Panel, p: &State, count: &str, ts: f32) -> (f32, 
     let right = pn.left + pn.width - pn.margin;
     let x = right - font.width(count, ts);
     let left = pn.left + pn.margin;
-    let title = if p.edit.is_some() { "EDIT VALUE".to_string() } else { heading(app, p.screen).to_uppercase() };
+    let title = heading(app, p.screen).to_uppercase();
     if left + font.width(&title, ts) + 12.0 * s <= x {
         (x, pn.y + 30.0 * s)
     } else if left + font.width(&format!("PAUSED   {}", crumb(app, p.screen)), ts) + 12.0 * s <= x {
@@ -1553,7 +1639,7 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     let mut capacity = ((p.bottom - top - p.reserve) / height).max(1.0) as usize;
     let r = rows(app);
     let f = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
-    if app.pause.as_ref().unwrap().edit.is_some() {
+    if typing(app.pause.as_ref().unwrap()) {
         capacity = r.len();
     }
     let start = f.saturating_sub(capacity - 1);
@@ -1562,16 +1648,12 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
 fn row_bounds(app: &App, i: usize, start: usize, top: f32, height: f32) -> (f32, f32, f32) {
     let p = panel(app);
     let (left, width) = (p.left + p.margin, p.width - 2.0 * p.margin);
-    if app.pause.as_ref().unwrap().edit.is_some() && i >= 3 {
-        let cell = width / 10.0;
-        (
-            left + ((i - 3) % 10) as f32 * cell,
-            top + (2 + (i - 3) / 10) as f32 * height,
-            cell,
-        )
-    } else if app.pause.as_ref().unwrap().edit.is_some() && i > 0 {
-        let cell = width / 2.0;
-        (left + (i - 1) as f32 * cell, top + height, cell)
+    // Typing: the field's row, and under it the grid's keys, each as
+    // many columns wide as it takes.
+    if typing(app.pause.as_ref().unwrap()) && i > 0 {
+        let cell = width / editors::COLUMNS as f32;
+        let (_, col, row, span) = editors::grid()[(i - 1).min(editors::grid().len() - 1)];
+        (left + col as f32 * cell, top + (1 + row) as f32 * height, span as f32 * cell)
     } else {
         (left, top + (i - start) as f32 * height, width)
     }
@@ -1586,6 +1668,11 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     }
     if app.pause.as_ref().unwrap().busy {
         return true;
+    }
+    // A tap anywhere ends a date's or a time's part by part edit, as
+    // done; the tap then does what it does.
+    if app.pause.as_ref().is_some_and(|p| p.edit.is_some() && !typing(p)) {
+        activate(app, Action::Done);
     }
     let (scale, top, height, capacity, start) = geometry(app);
     let pn = panel(app);
@@ -1706,8 +1793,8 @@ pub(crate) fn text_size(app: &App) -> f32 {
 fn beside(app: &App, p: &State) -> (bool, bool) {
     let pn = panel(app);
     let w = app.renderer.size().0 as f32;
-    (p.screen == Screen::Loading && p.edit.is_none() && w > 700.0 && !pn.touch,
-     p.screen == Screen::Aircraft && p.edit.is_none())
+    (p.screen == Screen::Loading && !typing(p) && w > 700.0 && !pn.touch,
+     p.screen == Screen::Aircraft && !typing(p))
 }
 
 /// How wide a row is drawn, renderer pixels: the panel's, or half of it
@@ -1765,12 +1852,12 @@ fn row_text(app: &App, p: &State, row: &Row, left: f32, row_top: f32, cell_width
     if p.screen == Screen::Root && p.edit.is_none() {
         label.make_ascii_uppercase();
     }
-    let lines = if p.edit.is_some() {
-        let chars = ((cell_width - 16.0 * s) / advance).floor() as usize;
-        vec![label.chars().take(chars).collect()]
-    } else {
-        wrap(&label, line_chars(app, cell_width), if inline || row.value.is_empty() { row_lines(app) } else { row_lines(app) - 1 })
-    };
+    // A key of the grid: its label in its middle.
+    if typing(p) && matches!(row.action, Action::Char(_) | Action::Erase | Action::Done) {
+        let x = left + (cell_width - drawn_len(&label) as f32 * advance) / 2.0;
+        return RowText { x, y: row_top + (row_height - size) * 0.5, size, pitch: 1.5 * size, lines: vec![label], value_line: 0, cells: Vec::new() };
+    }
+    let lines = wrap(&label, line_chars(app, cell_width), if inline || row.value.is_empty() { row_lines(app) } else { row_lines(app) - 1 });
     let value_line = if inline || row.value.is_empty() { 0 } else { lines.len() };
     let pitch = 1.5 * size;
     if !row.cells.is_empty() {
@@ -2069,7 +2156,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
             (start..r.len().min(start + capacity))
                 .map(|j| {
                     let (left, y, cell) = row_bounds(app, j, start, top, height);
-                    let width = if p.edit.is_some() { cell } else { row_width };
+                    let width = if typing(p) { cell } else { row_width };
                     css_rect(left, y - 9.0 * s, width, height - 2.0 * s)
                 })
                 .collect()
@@ -2107,7 +2194,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         let f = focus(p).min(r.len() - 1);
         let (_, top, height, capacity, start) = geometry(app);
         let shown = r.len().saturating_sub(start).min(capacity) as f32;
-        let crumb = crumb(app, p.screen);
+        // Typing, the field's name after the screen's.
+        let crumb = if typing(p) { format!("{} / {}", crumb(app, p.screen), r[0].label) } else { crumb(app, p.screen) };
         // The chip that says the flight is held, and where the menu is.
         let chip = |frame: &mut Frame, x: f32, y: f32| -> f32 {
             let width = font.width("PAUSED", ts) + 8.0 * u;
@@ -2136,9 +2224,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
             // The panel ends after its last row, and the note under it.
             let note = if p.note.is_empty() { 0.0 } else { ts + 16.0 * u };
-            // Typing, the rows are the value, two keys and the grid of
-            // ten to a row (`row_bounds`).
-            let lines = if p.edit.is_some() { 2.0 + (r.len().saturating_sub(3) as f32 / 10.0).ceil() } else { shown };
+            // Typing, the rows are the field's and the grid's (`row_bounds`).
+            let grid_rows = editors::grid().iter().map(|k| k.2).max().unwrap_or(0) + 1;
+            let lines = if typing(p) { 1.0 + grid_rows as f32 } else { shown };
             let end = (top - 9.0 * s + lines * height + 16.0 * u + note).min(h - 56.0 * u);
             frame.rect(pn.left, pn.y, pn.width, end - pn.y, PANEL);
             if !p.note.is_empty() {
@@ -2151,24 +2239,25 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             if pn.touch { lx(0.0) } else { pn.left + 16.0 * s },
             pn.title_y,
             ts,
-            &if p.edit.is_some() {
-                "EDIT VALUE".into()
-            } else {
-                heading(app, p.screen).to_uppercase()
-            },
+            &heading(app, p.screen).to_uppercase(),
             INK,
         );
         let (chart_shown, preview_shown) = beside(app, p);
         let row_width = row_width(app, p);
         for (j, row) in r.iter().enumerate().skip(start).take(capacity) {
             let (left, y, cell_width) = row_bounds(app, j, start, top, height);
-            let cell_width = if p.edit.is_some() {
+            let cell_width = if typing(p) {
                 cell_width
             } else {
                 row_width
             };
             let row_top = y - 9.0 * s;
             let row_height = height - 2.0 * s;
+            // The grid's keys, faintly, each a cap of its own.
+            let key = typing(p) && j > 0;
+            if key && j != f {
+                frame.rect(left + u, row_top + u, cell_width - 2.0 * u, row_height - 2.0 * u, [1.0, 1.0, 1.0, 0.05]);
+            }
             if j == f {
                 frame.rect(left, row_top, cell_width, row_height, FOCUS);
                 frame.rect(left, row_top, 3.0 * u, row_height, GOLD);
@@ -2189,13 +2278,34 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             // The value at the right, the unit after it dim; amber, and a
             // mark in the margin, where it is staged. What a screen holds
             // is dim on the row that opens it.
-            if !row.value.is_empty() {
+            // The value being typed, amber, the caret after it; a date's
+            // or a time's, amber, the part being stepped on amber.
+            let typed = typing(p) && j == 0;
+            let parted = match (&p.edit, &row.action) {
+                (Some((id, _, part)), Action::Field(f)) if !typing(p) && id == f => editors::parts(id).get(*part).copied(),
+                _ => None,
+            };
+            if !row.value.is_empty() || typed {
                 let right = left + cell_width - 16.0 * s;
                 let unit = if row.unit.is_empty() { 0.0 } else { font.width(&row.unit, ts) + 7.0 * ts / 8.0 };
                 let x = right - unit - font.width(&row.value, ts);
-                let color = if row.staged { GOLD } else if matches!(row.action, Action::Screen(_) | Action::None) { DIM } else { INK };
+                let color = if typed || parted.is_some() || row.staged {
+                    GOLD
+                } else if matches!(row.action, Action::Screen(_) | Action::None) {
+                    DIM
+                } else {
+                    INK
+                };
                 let y = t.y + t.value_line as f32 * t.pitch;
                 frame.text(x, y, ts, &row.value, color);
+                if let Some((a, b)) = parted.filter(|&(_, b)| b <= row.value.len()) {
+                    let hx = x + font.width(&row.value[..a], ts);
+                    frame.rect(hx - u, y - 2.0 * u, font.width(&row.value[a..b], ts) + 2.0 * u, ts + 4.0 * u, GOLD);
+                    frame.text(hx, y, ts, &row.value[a..b], INK_ON_GOLD);
+                }
+                if typed {
+                    frame.rect(right - unit + u, y - 2.0 * u, 2.0 * u, ts + 4.0 * u, GOLD);
+                }
                 if !row.unit.is_empty() {
                     frame.text(right - font.width(&row.unit, ts), y, ts, &row.unit, DIM);
                 }
@@ -2242,7 +2352,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
         // The width the count takes from the note's line, if it is there.
         let mut beside_note = 0.0;
-        if r.len() > capacity && p.edit.is_none() {
+        if r.len() > capacity && !typing(p) {
             // The scroll track at the panel's right, in the rows' margin,
             // its thumb where the rows shown are in the list.
             let (track_y, track_h) = (top - 9.0 * s, capacity as f32 * height - 2.0 * s);
@@ -2273,7 +2383,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         } else {
             // What the keys or the pad last used do, as keycaps: no
             // sentences.
-            let legend = legend(crate::gamepad_flies(app), p.edit.is_some());
+            let legend = legend(crate::gamepad_flies(app), p);
             // Above the attribution, which keeps the foot.
             let y = h - 28.0 * u - ts;
             let mut x = pn.left;
@@ -2456,8 +2566,8 @@ fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
     let (s, top, height, _, start) = geometry(app);
     let width = row_width(app, p);
     let text = (0..r.len()).map(|j| {
-        let (left, y, cell) = row_bounds(app, j, if p.edit.is_some() { start } else { j }, top, height);
-        let cell = if p.edit.is_some() { cell } else { width };
+        let (left, y, cell) = row_bounds(app, j, if typing(p) { start } else { j }, top, height);
+        let cell = if typing(p) { cell } else { width };
         let t = row_text(app, p, &r[j], left, y - 9.0 * s, cell);
         let longest = t.lines.iter().map(|l| drawn_len(l)).max().unwrap_or(0);
         let advance = 7.0 * t.size / 8.0;
@@ -2484,7 +2594,6 @@ pub(crate) fn publish(app: &App) {
         let actions=rows(app).iter().map(|r| {
             let (kind,value)=match &r.action {
                 Action::Field(id)=>("field",id.clone()),Action::Aircraft(i)=>("aircraft",app.entries[*i].id.clone()),Action::Runway(id)=>("runway",id.clone()),
-                Action::WeatherPreset(preset)=>("preset",preset.name.into()),
                 Action::Preset(name)=>("preset",(*name).into()),Action::Resume=>("resume",String::new()),Action::Discard=>("discard",String::new()),
                 Action::Back=>("back",String::new()),Action::Lookup=>("lookup",String::new()),
                 Action::NearbyAirport(code) => ("nearby-airport", code.clone()),
@@ -2496,7 +2605,7 @@ pub(crate) fn publish(app: &App) {
             serde_json::json!({"stations":l.stations.iter().map(|s|s.name.clone()).collect::<Vec<_>>(),"mass":b.mass,"arm":b.arm,"within":l.envelopes.iter().map(|e|e.holds(&b)).collect::<Vec<_>>()})
         });
         let airport=p.draft.airport.as_ref().map(|(code,a,r)|serde_json::json!({"code":code,"name":a.name,"runway":r,"ends":a.runways.iter().flat_map(|r|r.ends.iter().map(|e|e.id.clone())).collect::<Vec<_>>()}));
-        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,_)|serde_json::json!({"id":id,"value":value})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
+        serde_json::json!({"screen":p.screen.title(),"airports_ready":app.index.is_some(),"focus":focus(p),"busy":p.busy,"note":p.note,"fields":p.draft.fields,"entry":p.draft.entry,"previews":p.previews,"entries":app.entries,"credits":app.credits,"loading":loading,"airport":airport,"sun_elevation":time(&p.draft).map(|t|sky::day::sun_elevation(t,app.flight.state.pos).to_degrees()),"editing":p.edit.as_ref().map(|(id,value,part)|serde_json::json!({"id":id,"value":value,"part":(!typing(p)).then_some(*part)})),"actions":actions,"rows":rows(app).iter().map(Row::text).collect::<Vec<_>>(),"drawn":drawn_rows(app,p)})
     });
     platform::set_body(
         &app.window,
