@@ -327,9 +327,12 @@ fn an_unknown_pad_is_set_up(chrome: &mut Chrome) -> io::Result<()> {
 /// closed with the stick still over, until the stick is let go.
 fn the_right_stick_works_the_list(chrome: &mut Chrome) -> io::Result<()> {
     let flight = |chrome: &mut Chrome| page::flight(chrome);
+    // A tap: the list opens as the button comes up (held, the button
+    // is the autopilot's).
     run(chrome, "press(2, 1)")?;
-    chrome.wait_for("JSON.parse(document.body.dataset.flight).actions === true", PATIENCE)?;
+    frames(chrome, 2)?;
     run(chrome, "press(2, 0)")?;
+    chrome.wait_for("JSON.parse(document.body.dataset.flight).actions === true", PATIENCE)?;
     let view = flight(chrome)?["look"].clone();
     // The left stick held over: it flies the whole time.
     run(chrome, "push(0, -1)")?;

@@ -1,15 +1,10 @@
-//! The shape of the earth and where things are on it.
+//! Coordinate frames and the shape of the Earth.
 //!
-//! Positions are in ITRF2014 at epoch 2010.0, which WGS 84 (G2139) matches
-//! to within centimetres; this crate calls that frame WGS 84. ECEF is its
-//! earth-centred, earth-fixed axes: x through the equator at the prime
-//! meridian, z through the north pole. Geodetic coordinates are latitude,
-//! longitude and height above the WGS 84 ellipsoid. Angles are radians
-//! and lengths metres unless a name says otherwise.
+//! Positions use ITRF2014 at epoch 2010.0. WGS 84 (G2139) agrees within centimetres. This crate calls the frame WGS 84.
+//! The Earth-centred, Earth-fixed (ECEF) x-axis passes through the equator at the prime meridian. Its z-axis passes through the North Pole.
+//! Geodetic coordinates specify latitude, longitude, and height above the WGS 84 ellipsoid. Default units are radians and metres.
 //!
-//! Height above the ellipsoid is not height above sea level: sea level
-//! follows the geoid, which is up to a hundred metres above or below the
-//! ellipsoid. See `sim::Earth`.
+//! Sea level follows the geoid. Its height relative to the ellipsoid can reach approximately 100 metres in either direction. See `sim::Earth`.
 
 mod frames;
 pub mod gravity;

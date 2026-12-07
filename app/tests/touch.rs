@@ -515,6 +515,12 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let side = Side::Right;
     let s = side_name(side);
 
+    // On the runway the parking brake is set: BRAKE says PARK, in amber.
+    let brake = |chrome: &mut Chrome| chrome.evaluate(&format!(
+        "(e => [e.querySelector('span').textContent, e.classList.contains('on')])(document.querySelector('#touch .tc[data-side={s}][data-control=brake]'))"
+    ));
+    assert_eq!(brake(chrome)?, json!(["BRAKE\nPARK", true]), "{s}: BRAKE parked");
+
     // The throttle a third open.
     let strip = at(chrome, side, "throttle")?;
     hands.press(chrome, 1, strip)?;
@@ -537,6 +543,8 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     assert!((power[2].as_f64().unwrap() - throttle).abs() < 0.03, "{s}: POWER's handle at {power}");
     step(chrome)?;
     assert!(!flight(chrome)?["parking_brake"].as_bool().unwrap(), "{s}: the throttle takes the parking brake off");
+    settle(chrome)?;
+    assert_eq!(brake(chrome)?, json!(["BRAKE", false]), "{s}: BRAKE no longer parked");
 
     // The stick, on the left: back and right.
     let centre = pad(chrome, Side::Left)?;

@@ -124,8 +124,15 @@ fn house_tiles_survive_live_pan_reversal_and_return() -> io::Result<()> {
         println!("{state}: {} frames, {} missing GPU draws, {} readiness fallbacks",
             frames.len(), missing.len(), fallback.len());
         if let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
-            std::fs::write(Path::new(&out).join(format!("{state}.json")), serde_json::to_vec(&frames)?)?;
             std::fs::write(Path::new(&out).join(format!("{state}.png")), chrome.screenshot()?)?;
+            // The frames are evidence of a failure, and 20 to 40 MB a
+            // state as JSON: Bazel carries every output from the worker,
+            // so they are kept only for a state that fails, gzipped.
+            if !fallback.is_empty() || !missing.is_empty() {
+                let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+                io::Write::write_all(&mut packed, &serde_json::to_vec(&frames)?)?;
+                std::fs::write(Path::new(&out).join(format!("{state}.json.gz")), packed.finish()?)?;
+            }
         }
         assert!(fallback.is_empty(), "{state}: ready visible children replaced by coarse parents: {fallback:?}");
         assert!(missing.is_empty(), "{state}: selected tiles missing on GPU: {:?}", missing.first());
