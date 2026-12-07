@@ -224,11 +224,8 @@ fn each_level_paves_what_the_description_does_and_paints_its_marks() {
             assert!(made.paved(middle), "level of {tolerance} m: paint at {middle} is off the pavement");
         }
     }
-    // The finest level draws the trace fitted within what the survey
-    // knows of its edges (`landmark_paving::fitted`), whose sides cut
-    // across the steps of its cells: within half a percent of what it
-    // describes (on 2026-12-01, 0.27% more), and no more paint than there
-    // is.
+    // At the finest level, the fitted outline must preserve the surveyed area within 0.5 percent.
+    // Paint must stay within the area of the surveyed markings.
     let (paved, paint, _) = areas(&pavement, &levels[0]);
     assert!((paved / described - 1.0).abs() < 5e-3 && paint <= marks, "the finest level paves {paved} m² of {described}, and paints {paint} m² of {marks}");
 }
@@ -422,10 +419,7 @@ fn fringes_are_blurred_and_the_pavement_has_no_seams() {
 /// fitted to; and each edge straight: its offsets about their own
 /// least-squares line along the runway, root mean square, within half of
 /// what the fit may move an edge (0.375 m), and no further from straight
-/// than the trace's by more than 5 cm. On 2026-12-01: 21.40 m wide of
-/// 21.34 both, wandering 0.326 m traced and 0.340 m fitted, the fit's
-/// sides keeping what of the edge is larger than the survey's
-/// uncertainty.
+/// than the trace's by more than 5 cm.
 #[test]
 fn the_runway_s_edges_are_straight_and_as_wide_as_published() {
     let (pavement, airport) = (pavement(), airport());
