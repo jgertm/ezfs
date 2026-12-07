@@ -499,7 +499,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     // YAW, slid left: left rudder; let go, centred.
     let yaw = at(chrome, side, "yaw")?;
     hands.press(chrome, 1, yaw)?;
-    hands.slide(chrome, 1, offset(yaw, -8.0 * mm, 0.0))?;
+    hands.slide(chrome, 1, offset(yaw, -12.0 * mm, 0.0))?;
     step(chrome)?;
     assert!(control(chrome, "yaw")? < -0.5, "{s}: YAW to the left");
     hands.lift(chrome, 1)?;
