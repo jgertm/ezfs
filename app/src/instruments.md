@@ -25,6 +25,14 @@ Two inactive multifunction displays flank the primary display. The bezel keys an
 The model omits the secondary display, up-front controller, and optical head-up display.
 Dimensions, lettering, and scale limits use estimates.
 
+## Drawing
+
+Each round face is one polygon. Its sides are within 0.01 panel pixels of the circle.
+The attitude ground is that polygon. The attitude sky is the same polygon cut at the horizon, drawn over the ground.
+Thus the face has no gap at any bank. Bezel rings use sectors with shared corners.
+`//app:instruments_unit_test` rasterises the panels in software. `//native:panel_test` draws them on the GPU worker.
+Both sweep bank each half degree at 1280x800, 1920x1080, and 3840x2160.
+
 ## Indications
 
 Both panels show equivalent airspeed, geometric altitude above mean sea level, and true heading.

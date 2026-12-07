@@ -14,11 +14,14 @@ Use a `browser_test` for a picture, for a browser interface, or for the page lif
 4. Send input with the `Sim` functions: `key_down`, `key_up`, `set_pads`, `pointer`, and the mouse functions.
 5. Advance the simulator with `headless::frames` or `headless::until`.
 6. Read the published state with `sim.body(name)` or `headless::json(sim, name)`.
+7. Operate a menu with `headless::key`, `choose`, `act`, `pick`, and `fill`. Read the menu with `headless::menu` and `headless::pause`.
+8. Operate a gamepad with `headless::pad`, `button`, and `tap`.
+9. Read the address with `sim.address()`. Read the followed links with `sim.take_links()`.
 
 Run the test with `bazelisk test //app:headless_<name>_test`.
 
 ## Limits
 
 - The no-op device returns zero for each value that the program reads from the GPU.
-- The native build has no touch controls and no page address.
+- The native build has no touch controls.
 - The first frames load the scene data. A start to a complete picture takes approximately 10 seconds in a development build.

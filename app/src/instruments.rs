@@ -9,7 +9,6 @@ const WHITE: Color = [0.91, 0.93, 0.89, 1.0];
 const FACE: Color = [0.015, 0.019, 0.022, 1.0];
 const GOLD: Color = [1.0, 0.66, 0.13, 1.0];
 const SKY: Color = [0.12, 0.42, 0.7, 1.0];
-const GROUND: Color = [0.47, 0.24, 0.09, 1.0];
 
 use render::ui::Font as Face;
 
@@ -22,55 +21,49 @@ fn radial(f: &mut Frame, x: f32, y: f32, angle: f32, a: f32, b: f32, width: f32,
     f.line(polar(x, y, a, angle), polar(x, y, b, angle), width, color);
 }
 
-// Parallel chords bound the horizon to its circular aperture, including inverted flight.
-fn disc(f: &mut Frame, x: f32, y: f32, r: f32, pitch: f32, bank: f32, colors: [Color; 2]) {
-    let (s, c) = bank.sin_cos();
-    for row in -(r as i32)..r as i32 {
-        let h = row as f32 + 0.5;
-        let w = (r * r - h * h).max(0.).sqrt();
-        let at = |u: f32| [x + c * u + s * h, y - s * u + c * h];
-        f.line(at(-w), at(w), 1.15, colors[usize::from(h > pitch)]);
-    }
+/// A circle's corners, as a polygon whose sides are within 0.01 panel
+/// pixels of the circle.
+fn circle(x: f32, y: f32, r: f32) -> Vec<[f32; 2]> {
+    let n = (std::f32::consts::PI / (1. - 0.01 / r.max(0.02)).acos()).ceil().max(12.) as usize;
+    (0..n).map(|i| polar(x, y, r, i as f32 * 360. / n as f32)).collect()
 }
 
-fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
-    let pitch = t.pitch.to_degrees() as f32 * r / 35.;
-    disc(f, x, y, r, pitch, t.roll as f32, [SKY, GROUND]);
-    let (s, c) = (t.roll as f32).sin_cos();
-    for deg in [-20, -10, 0, 10, 20] {
-        let h = pitch - deg as f32 * r / 35.;
-        if h.abs() > r * 0.91 {
-            continue;
+/// A convex polygon's part where `side` is not positive: Sutherland and
+/// Hodgman's clip by one half-plane. The new corners lie on the
+/// polygon's sides.
+fn clip(corners: &[[f32; 2]], side: impl Fn([f32; 2]) -> f32) -> Vec<[f32; 2]> {
+    let mut out = Vec::new();
+    for (i, &a) in corners.iter().enumerate() {
+        let b = corners[(i + 1) % corners.len()];
+        let (sa, sb) = (side(a), side(b));
+        if sa <= 0. {
+            out.push(a);
         }
-        let w = if deg == 0 {
-            (r * r - h * h).sqrt()
-        } else {
-            r * 0.23
-        };
-        f.line(
-            [x - c * w + s * h, y + s * w + c * h],
-            [x + c * w + s * h, y - s * w + c * h],
-            2.,
-            WHITE,
-        );
+        if (sa <= 0.) != (sb <= 0.) {
+            let t = sa / (sa - sb);
+            out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+        }
     }
-    for angle in [-60., -30., -20., -10., 0., 10., 20., 30., 60.] {
-        radial(
-            f,
-            x,
-            y,
-            angle - t.roll.to_degrees() as f32,
-            r - 5.,
-            r,
-            1.5,
-            WHITE,
-        );
+    out
+}
+
+/// A round face, `colors[0]` above a horizon `pitch` panel pixels below
+/// its centre and `colors[1]` below, turned by `bank`, in any attitude.
+/// The face is one polygon in the lower colour. The upper colour is that
+/// polygon cut by the horizon, over it. So the face has no seam and no
+/// gap at any bank.
+fn disc(f: &mut Frame, x: f32, y: f32, r: f32, pitch: f32, bank: f32, colors: [Color; 2]) {
+    let face = circle(x, y, r);
+    f.polygon(&face, colors[1]);
+    if colors[0] != colors[1] {
+        let (s, c) = bank.sin_cos();
+        // How far below the horizon a point is, along the face's turned
+        // vertical.
+        let sky = clip(&face, |p| s * (p[0] - x) + c * (p[1] - y) - pitch);
+        if sky.len() >= 3 {
+            f.polygon(&sky, colors[0]);
+        }
     }
-    radial(f, x, y, 0., r - 10., r - 6., 3., GOLD);
-    for sign in [-1., 1.] {
-        f.line([x + sign * r * 0.48, y], [x + sign * r * 0.10, y], 3., GOLD);
-    }
-    f.rect(x - 2., y - 2., 4., 4., GOLD);
 }
 
 fn airspeed_angle(knots: f32) -> f32 {
@@ -129,13 +122,13 @@ fn dial(
 
 // Retaining lips, bevels and fasteners use directional shading to show relief.
 fn ring(f: &mut Frame, x: f32, y: f32, r: f32, width: f32, light: f32, shade: f32) {
+    // Each sector shares its corners with the next: no gap between them.
+    let (inner, outer) = (r - width * 0.5, r + width * 0.5);
     for n in 0..72 {
         let a = n as f32 * 5.;
         let value = light + shade * (a.to_radians() - 0.65).cos();
-        f.line(
-            polar(x, y, r, a),
-            polar(x, y, r, a + 5.),
-            width,
+        f.polygon(
+            &[polar(x, y, inner, a), polar(x, y, outer, a), polar(x, y, outer, a + 5.), polar(x, y, inner, a + 5.)],
             [value, value * 1.02, value * 1.04, 1.],
         );
     }
@@ -203,6 +196,10 @@ fn knob(f: &mut Frame, x: f32, y: f32) {
     }
 }
 
+/// The 172's attitude drum: its sky and ground.
+const DRUM_SKY: Color = [0.09, 0.28, 0.36, 1.];
+const DRUM_GROUND: Color = [0.27, 0.18, 0.105, 1.];
+
 fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
     let (x, y, r) = (168., 60., 38.);
     let pitch = t.pitch.to_degrees() as f32 * r / 35.;
@@ -215,7 +212,7 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
         r,
         pitch,
         t.roll as f32,
-        [[0.09, 0.28, 0.36, 1.], [0.27, 0.18, 0.105, 1.]],
+        [DRUM_SKY, DRUM_GROUND],
     );
     for deg in (-20_i32..=20).step_by(5) {
         let h = pitch - deg as f32 * r / 35.;
@@ -283,21 +280,20 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
 
 fn slip_glass(f: &mut Frame, beta: f32) {
     let curve = |u: f32| 193. - u * u * 0.012;
-    for u in -24..24 {
-        let (a, b) = (u as f32, (u + 1) as f32);
-        f.line(
-            [60. + a, curve(a) + 1.],
-            [60. + b, curve(b) + 1.],
-            9.,
-            [0., 0., 0., 1.],
-        );
-        f.line(
-            [60. + a, curve(a)],
-            [60. + b, curve(b)],
-            7.,
-            [0.40, 0.43, 0.39, 1.],
-        );
-    }
+    // The tube and its shadow are each one band: no seam between the
+    // pieces of the curve.
+    let band = |f: &mut Frame, dy: f32, width: f32, color: Color| {
+        let side = |sign: f32, u: i32| {
+            let u = u as f32;
+            let (nx, ny) = (0.024 * u, 1.);
+            let k = sign * width * 0.5 / nx.hypot(ny);
+            [60. + u + k * nx, curve(u) + dy + k * ny]
+        };
+        let corners: Vec<_> = (-24..=24).map(|u| side(-1., u)).chain((-24..=24).rev().map(|u| side(1., u))).collect();
+        f.polygon(&corners, color);
+    };
+    band(f, 1., 9., [0., 0., 0., 1.]);
+    band(f, 0., 7., [0.40, 0.43, 0.39, 1.]);
     let u = (beta * 100.).clamp(-20., 20.);
     disc(f, 60. + u, curve(u), 3.5, 0., 0., [FACE; 2]);
     for u in -24..24 {
@@ -503,7 +499,19 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     }
 }
 
+// A path relative to this file: the same in the app and in its own test crate.
+#[path = "instruments/pc21.rs"]
 mod pc21;
+
+/// An aircraft's panel: its size in panel pixels, where its centre is in
+/// the model's axes, m, and metres per panel pixel.
+fn placement(id: &str) -> Option<((u32, u32), glam::Vec3, f32)> {
+    match id {
+        "c172sp" => Some(((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118)),
+        "pc21" => Some(((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102)),
+        _ => None,
+    }
+}
 
 pub fn draw(
     frame: &mut Frame,
@@ -514,10 +522,8 @@ pub fn draw(
     rotation: glam::Quat,
     fov: f32,
 ) {
-    let (size, origin, scale) = match id {
-        "c172sp" => ((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118),
-        "pc21" => ((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102),
-        _ => return,
+    let Some((size, origin, scale)) = placement(id) else {
+        return;
     };
     let mut panel = Frame::new(size, false);
     if id == "c172sp" {
@@ -540,4 +546,186 @@ pub fn draw(
         pc21::draw(&mut panel, t);
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
+}
+
+/// An attitude face, for a test of what covers it: the aircraft, its
+/// pilot's eye (`pilot_eye` of the aircraft's `model.py`, m, in the
+/// model's axes), the face's centre and radius in panel pixels, and its
+/// sky and ground colours.
+pub struct AttitudeFace {
+    pub aircraft: &'static str,
+    eye: [f32; 3],
+    centre: [f32; 2],
+    radius: f32,
+    pub colors: [Color; 2],
+}
+
+pub const FACES: [AttitudeFace; 2] = [
+    AttitudeFace { aircraft: "pc21", eye: [0., 1.25, 4.3], centre: [113., 80.], radius: 52., colors: [SKY, pc21::GROUND] },
+    AttitudeFace {
+        aircraft: "c172sp",
+        eye: [-14. * 0.0254, 13. * 0.0254, 37. * 0.0254],
+        centre: [168., 60.],
+        radius: 38.,
+        colors: [DRUM_SKY, DRUM_GROUND],
+    },
+];
+
+/// The cockpit camera's vertical field of view (`scene::camera`).
+const COCKPIT_FOV: f32 = 70. * std::f32::consts::PI / 180.;
+
+/// A picture's telemetry at `pitch` and `roll`, degrees, in level
+/// cruise.
+fn cruise(pitch: f64, roll: f64) -> Telemetry {
+    Telemetry {
+        lat: 0.,
+        lon: 0.,
+        ias: 60.,
+        tas: 60.,
+        mach: 0.2,
+        altitude: 300.,
+        height: 300.,
+        vertical_speed: 0.,
+        ground_speed: 60.,
+        heading: 1.,
+        pitch: pitch.to_radians(),
+        roll: roll.to_radians(),
+        alpha: 0.,
+        beta: 0.,
+        rpm: 2000.,
+        flap: 0.,
+        flap_angle: 0.,
+        gear: None,
+        airbrake: None,
+        attached: 1.,
+        stalled: false,
+        on_ground: false,
+        aileron_trim: false,
+        rudder_trim: false,
+    }
+}
+
+impl AttitudeFace {
+    fn eye(&self) -> glam::Vec3 {
+        glam::Vec3::from_array(self.eye)
+    }
+
+    /// The panel as the cockpit camera, looking ahead, draws it in a
+    /// picture of `size` pixels, at `pitch` and `roll`, degrees.
+    pub fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
+        let mut frame = Frame::new(size, false);
+        draw(&mut frame, self.aircraft, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV);
+        frame
+    }
+
+    /// Where that picture has a panel pixel, in device pixels: by the
+    /// program's own projection.
+    fn seen(&self, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
+        let (panel_size, origin, scale) = placement(self.aircraft).unwrap();
+        let mut panel = Frame::new(panel_size, false);
+        panel.rect(at[0], at[1], 0., 0., WHITE);
+        let mut frame = Frame::new(size, false);
+        frame.project_panel(panel, origin - self.eye(), glam::Quat::IDENTITY, scale, COCKPIT_FOV);
+        let [x, y, w] = frame.triangles()[0].0[0];
+        [((x / w + 1.) * 0.5 * size.0 as f32) as f64, ((1. - y / w) * 0.5 * size.1 as f32) as f64]
+    }
+
+    /// The face's centre and radius in that picture, device pixels.
+    pub fn circle(&self, size: (u32, u32)) -> ([f64; 2], f64) {
+        let centre = self.seen(size, self.centre);
+        let edge = self.seen(size, [self.centre[0] + self.radius, self.centre[1]]);
+        (centre, edge[0] - centre[0])
+    }
+
+    /// The device pixels whose centres are more than `inset` device
+    /// pixels within the face's circle.
+    pub fn pixels(&self, size: (u32, u32), inset: f64) -> Vec<[u32; 2]> {
+        let (centre, radius) = self.circle(size);
+        let radius = radius - inset;
+        let (x0, x1) = ((centre[0] - radius).floor() as u32, (centre[0] + radius).ceil() as u32);
+        let (y0, y1) = ((centre[1] - radius).floor() as u32, (centre[1] + radius).ceil() as u32);
+        (y0..y1)
+            .flat_map(|y| (x0..x1).map(move |x| [x, y]))
+            .filter(|&[x, y]| (x as f64 + 0.5 - centre[0]).hypot(y as f64 + 0.5 - centre[1]) < radius)
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The Steam Deck's screen, and a television at 1080p and 4K.
+    const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (3840, 2160)];
+
+    /// A clip position in device pixels, snapped to the 1/256 pixel grid
+    /// of a GPU's rasteriser.
+    fn device(p: [f32; 3], size: (u32, u32)) -> [f64; 2] {
+        let snap = |v: f32| (v as f64 * 256.).round() / 256.;
+        [snap((p[0] / p[2] + 1.) * 0.5 * size.0 as f32), snap((1. - p[1] / p[2]) * 0.5 * size.1 as f32)]
+    }
+
+    /// The pixels of `face` that no sky or ground triangle covers, at
+    /// `pitch` and `roll`, degrees. A pixel centre on a triangle's edge
+    /// counts as covered: the GPU's fill rule gives it to one of the
+    /// two triangles on a shared edge.
+    fn gaps(face: &AttitudeFace, size: (u32, u32), pitch: f64, roll: f64) -> usize {
+        let pixels = face.pixels(size, 0.05);
+        let [left, top] = pixels.iter().fold([u32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
+        let side = pixels.iter().map(|p| (p[0] - left).max(p[1] - top)).max().unwrap() as i64 + 1;
+        let (left, top) = (left as i64, top as i64);
+        let mut covered = vec![false; (side * side) as usize];
+        for (corners, color) in face.panel(size, pitch, roll).triangles() {
+            if !face.colors.contains(&color) {
+                continue;
+            }
+            let [a, b, c] = corners.map(|p| device(p, size));
+            let edge = |p: [f64; 2], q: [f64; 2], s: [f64; 2]| (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);
+            let area = edge(a, b, c);
+            if area == 0. {
+                continue;
+            }
+            let (x0, x1) = (a[0].min(b[0]).min(c[0]).floor() as i64, a[0].max(b[0]).max(c[0]).ceil() as i64);
+            let (y0, y1) = (a[1].min(b[1]).min(c[1]).floor() as i64, a[1].max(b[1]).max(c[1]).ceil() as i64);
+            for py in y0.max(top)..y1.min(top + side) {
+                for px in x0.max(left)..x1.min(left + side) {
+                    let s = [px as f64 + 0.5, py as f64 + 0.5];
+                    if [edge(a, b, s), edge(b, c, s), edge(c, a, s)].iter().all(|e| e * area.signum() >= 0.) {
+                        covered[((py - top) * side + px - left) as usize] = true;
+                    }
+                }
+            }
+        }
+        pixels.iter().filter(|p| !covered[((p[1] as i64 - top) * side + p[0] as i64 - left) as usize]).count()
+    }
+
+    /// The attitude faces' sky and ground cover every device pixel of
+    /// the face at every bank, each half degree, at a few pitches,
+    /// upright and inverted, on the Deck's screen and on a television.
+    #[test]
+    fn attitude_fills_leave_no_gap() {
+        let cases: Vec<(&AttitudeFace, (u32, u32), f64)> =
+            FACES.iter().flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch)))).collect();
+        let found: Vec<String> = std::thread::scope(|scope| {
+            let handles: Vec<_> = cases
+                .iter()
+                .map(|&(face, size, pitch)| {
+                    scope.spawn(move || {
+                        let (mut total, mut worst) = (0, (0, 0.));
+                        for step in -360..=360 {
+                            let roll = step as f64 * 0.5;
+                            let n = gaps(face, size, pitch, roll);
+                            total += n;
+                            if n > worst.0 {
+                                worst = (n, roll);
+                            }
+                        }
+                        (total > 0).then(|| format!("{} {}x{} pitch {pitch}: {total} gap pixels, most {} at bank {}", face.aircraft, size.0, size.1, worst.0, worst.1))
+                    })
+                })
+                .collect();
+            handles.into_iter().filter_map(|h| h.join().unwrap()).collect()
+        });
+        assert!(found.is_empty(), "{}", found.join("\n"));
+    }
 }

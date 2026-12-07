@@ -181,9 +181,11 @@ impl Hud {
     }
 
     /// The help's table and the like are HTML, which a native program
-    /// does not show.
+    /// does not show: it keeps them, as it keeps a readout's text.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn set_html(&mut self, _: &str, _: &str) {}
+    pub fn set_html(&mut self, id: &str, html: &str) {
+        self.set(id, html);
+    }
 
     #[cfg(target_arch = "wasm32")]
     pub fn set(&mut self, id: &str, text: &str) {

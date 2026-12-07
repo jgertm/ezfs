@@ -31,9 +31,7 @@ pub(crate) fn text_size(_: &App) -> f32 {
     16.0
 }
 
-pub(crate) fn actions_place(_: &App, _: f32) -> Option<(f32, f32, f32, f32)> {
-    None
-}
+pub(crate) fn draw_actions(_: &App, _: &mut Frame) {}
 
 pub(crate) fn draw(_: &App, _: &mut Frame) {}
 

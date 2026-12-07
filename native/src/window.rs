@@ -1,5 +1,11 @@
 //! The winit window supports flight and performance tests. Use `--windowed` or `--size` for a window instead of full screen.
 //! Physical keys use the browser codes from W3C UI Events, “code” values.
+//!
+//! A flight draws a frame, then asks for the next at once: the display's presentation (`fifo`) paces the loop.
+//! A surface that gives no texture does not pace it. The loop then waits as `Sim::wait` says, and yields the core.
+//! A surface that stays lost is made again. The flight continues while the window is hidden or has no focus.
+//! Steam's overlay draws over the game in Gaming Mode, and the overlay expects the game to keep drawing.
+//! The program writes its events to the log (`log`). A watchdog reports a frame thread that stops (`watchdog`).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -38,7 +44,58 @@ struct Program {
     cursor: (f32, f32),
     /// The pointer is grabbed: the mouse flies (`Sim::mouse_flies`).
     grabbed: bool,
+    /// When the next frame is asked for, after a frame with no picture (`Sim::wait`).
+    next: Option<Instant>,
+    /// What the surface last said, for the log, and the frames since the log's last report (`Tally`).
+    said: &'static str,
+    tally: Tally,
 }
+
+/// The frames of a flight since the last report to the log: how many, how many had no picture, and the longest.
+#[derive(Default)]
+struct Tally {
+    since: Option<Instant>,
+    frames: u32,
+    refused: u32,
+    longest: Duration,
+    last: Option<Instant>,
+    /// Changes of what the surface said since the report; more than `CHANGES` are counted, not written.
+    changes: u32,
+}
+
+/// The time between the log's reports of the frames.
+const REPORT: Duration = Duration::from_secs(300);
+
+/// The changes of the surface written to the log between two reports.
+const CHANGES: u32 = 20;
+
+impl Tally {
+    /// Counts a frame at `now`; returns a report when one is due.
+    fn frame(&mut self, now: Instant, picture: bool) -> Option<String> {
+        let since = *self.since.get_or_insert(now);
+        if let Some(last) = self.last {
+            self.longest = self.longest.max(now - last);
+        }
+        self.last = Some(now);
+        self.frames += 1;
+        self.refused += u32::from(!picture);
+        if now - since < REPORT {
+            return None;
+        }
+        let seconds = (now - since).as_secs_f64();
+        let report = format!(
+            "frames: {} in {seconds:.0} s ({:.1}/s), {} with no picture, longest {:.0} ms, {} surface changes",
+            self.frames,
+            f64::from(self.frames) / seconds,
+            self.refused,
+            self.longest.as_secs_f64() * 1000.0,
+            self.changes
+        );
+        *self = Tally { since: Some(now), last: Some(now), ..Tally::default() };
+        Some(report)
+    }
+}
+
 
 /// A key's code as the page's `KeyboardEvent.code` has it, and its
 /// `.key` (the character it types, or its name).
@@ -111,7 +168,8 @@ impl Program {
         };
         let sim = Sim::start(options, &query)?;
         let backend = sim.renderer().backend();
-        eprintln!("ezfs: {} on {backend}, {}x{}, {:?}", sim.renderer().adapter_info().name, size.0, size.1, sim.renderer().output().0);
+        let info = sim.renderer().adapter_info().clone();
+        crate::log::line(&format!("gpu: {} on {backend}, {} {}, {}x{}, {:?}", info.name, info.driver, info.driver_info, size.0, size.1, sim.renderer().output().0));
         if let Mode::Bench { scenes, bench, .. } = &mut self.mode {
             *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout)));
         }
@@ -141,8 +199,48 @@ impl Program {
     }
 }
 
+impl Program {
+    /// After a frame of a flight: the log, the watchdog, and when the next frame is asked for.
+    fn after_frame(&mut self) {
+        let (Some(sim), Some(window)) = (self.sim.as_mut(), &self.window) else { return };
+        let now = Instant::now();
+        crate::watchdog::beat(app::native::now());
+        let said = sim.surface_said();
+        if said != self.said {
+            self.tally.changes += 1;
+            if self.tally.changes <= CHANGES {
+                crate::log::line(&format!("surface: {said}"));
+            }
+            self.said = said;
+        }
+        if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
+            crate::log::line(&report);
+        }
+        if sim.surface_lost() {
+            crate::log::line("surface: lost; made again");
+            if let Err(e) = sim.renderer_mut().replace_surface(wgpu::SurfaceTarget::from(window.clone())) {
+                crate::log::line(&format!("surface: not made again: {e}"));
+            }
+        }
+        if self.titled.elapsed() > Duration::from_secs(1) {
+            self.titled = now;
+            let fps = sim.text("fps").unwrap_or_default();
+            let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
+            window.set_title(&format!("EZFS: {fps} FPS{gpu}"));
+        }
+        match sim.wait() {
+            Duration::ZERO => {
+                self.next = None;
+                window.request_redraw();
+            }
+            wait => self.next = Some(now + wait),
+        }
+    }
+}
+
 impl ApplicationHandler for Program {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        crate::log::line("window: resumed");
         if self.window.is_none() {
             if let Err(e) = self.start(event_loop) {
                 self.fail(event_loop, e);
@@ -153,9 +251,18 @@ impl ApplicationHandler for Program {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         let Some(sim) = self.sim.as_mut() else { return };
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => sim.resize(size.width.max(1), size.height.max(1)),
+            WindowEvent::CloseRequested => {
+                crate::log::line("window: close requested");
+                event_loop.exit()
+            }
+            WindowEvent::Resized(size) => {
+                crate::log::line(&format!("window: {}x{}", size.width, size.height));
+                sim.resize(size.width.max(1), size.height.max(1))
+            }
+            WindowEvent::Occluded(hidden) => crate::log::line(&format!("window: {}", if hidden { "hidden" } else { "shown" })),
+            WindowEvent::Focused(true) => crate::log::line("window: focus"),
             WindowEvent::Focused(false) => {
+                crate::log::line("window: no focus");
                 sim.keys_lost();
                 sim.mouse_lost();
             }
@@ -198,17 +305,20 @@ impl ApplicationHandler for Program {
             }
             WindowEvent::RedrawRequested => {
                 if let Mode::Fly { pads, .. } = &mut self.mode {
+                    render::stage("pads");
                     sim.set_pads(pads.read(app::native::now()));
+                    render::stage("fly");
                     sim.fly();
-                    if let Some(window) = &self.window {
-                        if self.titled.elapsed() > Duration::from_secs(1) {
-                            self.titled = Instant::now();
-                            let fps = sim.text("fps").unwrap_or_default();
-                            let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
-                            window.set_title(&format!("EZFS: {fps} FPS{gpu}"));
+                    // A link the pilot followed: the desktop's browser.
+                    for url in sim.take_links() {
+                        let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                        if let Err(e) = std::process::Command::new(program).arg(&url).spawn() {
+                            eprintln!("ezfs: could not open {url}: {e}");
                         }
-                        window.request_redraw();
                     }
+                    render::stage("after the frame");
+                    self.after_frame();
+                    render::stage("events");
                 }
             }
             _ => {}
@@ -222,7 +332,26 @@ impl ApplicationHandler for Program {
         }
     }
 
+    fn suspended(&mut self, _: &ActiveEventLoop) {
+        crate::log::line("window: suspended");
+    }
+
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if let Mode::Fly { .. } = self.mode {
+            // A frame that waits (`after_frame`): asked for when its time comes, and the loop sleeps until then.
+            match self.next {
+                Some(next) if Instant::now() >= next => {
+                    self.next = None;
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                    event_loop.set_control_flow(ControlFlow::Wait);
+                }
+                Some(next) => event_loop.set_control_flow(ControlFlow::WaitUntil(next)),
+                None => event_loop.set_control_flow(ControlFlow::Wait),
+            }
+            return;
+        }
         let Mode::Bench { bench: Some(bench), out, .. } = &mut self.mode else { return };
         let Some(sim) = self.sim.as_mut() else { return };
         // Frames for a sixtieth of a second, then the window's events.
@@ -244,15 +373,28 @@ impl ApplicationHandler for Program {
 }
 
 fn run(program: Program) -> Result<(), String> {
+    crate::log::open(&crate::log::path());
+    crate::log::line(&format!("start: {}", crate::describe()));
+    crate::watchdog::start();
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        crate::log::line(&format!("panic: {info}, last stage {}", render::last_stage()));
+        report(info);
+    }));
     let event_loop = EventLoop::new().map_err(|e| format!("no windows here: {e}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut program = program;
-    event_loop.run_app(&mut program).map_err(|e| e.to_string())?;
-    program.failed.map_or(Ok(()), Err)
+    let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
+    let result = ran.and(program.failed.map_or(Ok(()), Err));
+    crate::log::line(&match &result {
+        Ok(()) => "end".to_string(),
+        Err(e) => format!("end: {e}"),
+    });
+    result
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default() }
 }
 
 /// Flies from the page's address's `query`.
