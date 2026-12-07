@@ -44,7 +44,7 @@ pub fn config(transfers: &[Transfer]) -> String {
             config += "next\n";
         }
         config += &format!("url = {}\nrequest = {}\noutput = {}\n", quoted(&t.url), quoted(&t.method), quoted(&t.output.to_string_lossy()));
-        config += "silent\nshow-error\nwrite-out = \"%{urlnum} %{http_code}\\n\"\nconnect-timeout = 20\nmax-time = 600\n";
+        config += "silent\nshow-error\nwrite-out = \"%{urlnum} %{http_code} connected=%{time_connect} tls=%{time_appconnect} first-byte=%{time_starttransfer} total=%{time_total} ip=%{remote_ip} http=%{http_version}\\n\"\nconnect-timeout = 20\nmax-time = 600\n";
         for (name, value) in &t.headers {
             config += &format!("header = {}\n", quoted(&format!("{name}: {value}")));
         }
@@ -74,10 +74,19 @@ pub fn run(transfers: &[Transfer]) -> Result<Vec<u16>, String> {
     child.stdin.take().expect("piped").write_all(config(transfers).as_bytes()).map_err(|e| format!("curl: {e}"))?;
     let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
-    let statuses = statuses(&String::from_utf8_lossy(&out.stdout), transfers.len()).map_err(|e| format!("{e}: {}", stderr.trim()))?;
-    // A transfer with no answer has no status to say why: curl said.
-    if statuses.contains(&0) && !stderr.trim().is_empty() {
-        eprintln!("{}", stderr.trim().lines().take(5).collect::<Vec<_>>().join("\n"));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let statuses = statuses(&stdout, transfers.len()).map_err(|e| format!("{e}: {}", stderr.trim()))?;
+    // A transfer with no answer has no status to say why: curl said,
+    // and its line says how far it got (connected, TLS, first byte) and
+    // to which address.
+    if statuses.contains(&0) {
+        if !stderr.trim().is_empty() {
+            eprintln!("{}", stderr.trim().lines().take(5).collect::<Vec<_>>().join("\n"));
+        }
+        for line in stdout.lines().filter(|l| l.split_whitespace().nth(1) == Some("000")).take(5) {
+            let n: usize = line.split_whitespace().next().and_then(|w| w.parse().ok()).unwrap_or(0);
+            eprintln!("no answer: {} {}: {line}", transfers[n].method, transfers[n].url.split('?').next().unwrap_or(""));
+        }
     }
     Ok(statuses)
 }
