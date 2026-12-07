@@ -116,6 +116,8 @@
   #touch .tpad span { position: absolute; left: 50%; bottom: 100%; margin-bottom: 0.25em; transform: translateX(-50%); white-space: nowrap;
     color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18;
     text-shadow: 0 0 1px #05090e, 0 0 1px #05090e, 0 0 3px rgba(5, 9, 14, 0.8), 0 0 6px rgba(5, 9, 14, 0.45); }
+  /* The right's pad has keys just above it: its label inside its ring. */
+  #touch .tpad[data-side="right"] span { bottom: auto; top: 0.5em; margin: 0; }
   #touch .tknob { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.5); border-radius: 50%; }
   #touch .tknob i { position: absolute; width: 2em; height: 2em; margin: -1em 0 0 -1em; border-radius: 50%;
     background: rgba(232, 238, 244, 0.55); box-shadow: 0 0 4px #0b1622; }
