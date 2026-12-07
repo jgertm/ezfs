@@ -56,9 +56,13 @@ pub enum Action {
 #[derive(Clone, Debug)]
 pub struct Row {
     pub action: Action,
+    /// Short: the list is narrow on a phone, beside the touch controls.
     pub label: &'static str,
     pub value: String,
     pub enabled: bool,
+    /// Its group: the levers, the lights and fuel, the flaps and trims,
+    /// the view. A gap is drawn between groups.
+    pub group: u8,
 }
 
 /// The rows of what the aircraft has: a control it lacks (the 172S's
@@ -88,7 +92,8 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
     vec![
         Row {
             action: Action::Gear,
-            label: "Landing gear",
+            label: "Gear",
+            group: 0,
             value: if ac.gear_time.is_none() {
                 "fixed"
             } else if c.gear > 0.5 {
@@ -102,30 +107,35 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
         Row {
             action: Action::Airbrake,
             label: "Airbrake",
-            value: on(c.airbrake > 0.5),
+            group: 0,
+            value: if c.airbrake > 0.5 { "out" } else { "in" }.into(),
             enabled: ac.airbrake_time.is_some(),
         },
         Row {
             action: Action::ExteriorLights,
-            label: "Position / anticollision lights",
+            label: "Nav & strobe",
+            group: 1,
             value: on(flight.lights.exterior),
             enabled: true,
         },
         Row {
             action: Action::LandingLights,
-            label: "Landing / taxi lights",
+            label: "Landing & taxi",
+            group: 1,
             value: on(flight.lights.landing),
             enabled: true,
         },
         Row {
             action: Action::Fuel,
-            label: "Fuel supply",
+            label: "Fuel",
+            group: 1,
             value: on(!c.cutoff),
             enabled: true,
         },
         Row {
             action: Action::Flaps,
             label: "Flaps",
+            group: 2,
             value: format!("{:.0}%", c.flaps * 100.0),
             enabled: ac
                 .description
@@ -135,12 +145,14 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
         Row {
             action: Action::PitchTrim,
             label: "Pitch trim",
+            group: 2,
             value: trim(c.trim),
             enabled: true,
         },
         Row {
             action: Action::LevelTrim,
-            label: "Trim for level flight",
+            label: "Level flight",
+            group: 2,
             // Solving, found, or none to be had: "unable", the word a
             // pilot answers with what cannot be done.
             value: match (flight.leveling.is_some(), flight.actions.level) {
@@ -155,18 +167,21 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
         Row {
             action: Action::RollTrim,
             label: "Aileron trim",
+            group: 2,
             value: trim(c.roll_trim),
             enabled: ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         },
         Row {
             action: Action::YawTrim,
             label: "Rudder trim",
+            group: 2,
             value: trim(c.yaw_trim),
             enabled: ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         },
         Row {
             action: Action::InvertLook,
-            label: "Invert vertical look",
+            label: "Invert look",
+            group: 3,
             value: on(flight.look.invert_vertical),
             enabled: true,
         },
