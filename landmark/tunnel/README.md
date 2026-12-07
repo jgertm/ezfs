@@ -38,9 +38,10 @@ The vertical margin uses 0.5 g of normal load error.
 
 1. The program fits the floor to the hall survey at the published grade of 0.5% down to the east.
 2. It lifts the floor where the drawn terrain is higher, so that no ground shows inside.
-3. It opens the tunnel under each bridge deck that crosses the axis (`--bridges`, `--bridge-summaries`).
-4. It sweeps the section along each run: shell, ribs at 20 ft, bays at each sector, lamps, and floor guide lights.
-5. It writes three levels, the index entry, and the solid.
+3. It ramps the floor up at 3% or less toward higher ground inside and up to 150 m past each end.
+4. It opens the tunnel under each bridge deck that crosses the axis (`--bridges`, `--bridge-summaries`).
+5. It sweeps the section along each run: shell, ribs at 20 ft, bays at each sector, lamps, and floor guide lights.
+6. It writes three levels, the index entry, and the solid.
 
 The I-280 decks are only 7.2 m to 7.6 m above the floor.
 Thus the tunnel has a gap of about 68 m under them.
@@ -56,14 +57,23 @@ The inside surfaces cast no shadow.
 
 ## Collision
 
-The solid holds one box for each straight piece of each run.
-A hull point inside a box but outside the clear section crashes the aircraft (`sim/src/obstacle.rs`).
+The solid holds one piece for each straight part of each run.
+Each piece has four solid boxes: two walls, the roof, and the floor slab.
+The aircraft crashes when the extent of its hull points overlaps a box (`sim/src/obstacle.rs`).
+Thus a thin wall between two hull points also stops it.
 The ends and the gaps are open.
+
+The scripted flights in `assets/landmarks/slac_tunnel_flight_test.rs` fly from 300 m west of the west portal:
+
+- The C172 at 120 kt and the PC-21 at 220 kt fly through the middle.
+- A C172 with its wing tip in the north wall crashes at the portal.
+- A C172 above the roof flies as it does with no tunnel.
 
 ## Limits
 
 - The section is about 1.6 times the real gallery.
-- The floor rises by up to 2 m where the walls meet the slopes of the I-280 cut.
+- The floor rises by up to 4.6 m above the graded base where the walls meet the slopes of the I-280 cut and near the east end.
+- The ground 400 m to 1200 m west of the west portal is 9 m to 40 m above the floor. An approach starts within 350 m of the portal.
 - The bridges, their piers, and other buildings do not crash an aircraft.
 - The model omits the gallery's exposed columns and ventilators.
 - The pause menu has no row for the setting. Use the address.

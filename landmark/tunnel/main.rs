@@ -138,10 +138,12 @@ fn gaps(spans: &PathBuf, summaries: &PathBuf, plan: &landmark_format::plan::Plan
     Ok(merged)
 }
 
-/// The floor's stations along the axis, m.
-const SPACING: f64 = 15.0;
-/// How far the floor stands above the highest drawn ground under it, m.
-const CLEARANCE: f64 = 0.05;
+/// How the floor clears the drawn ground: stations every 15 m, 5 cm
+/// above the ground. Toward higher ground, a ramp of 3%, a gentle
+/// climb at any speed, and a look 150 m beyond each end, about the
+/// distance an aircraft needs to set up its approach to the portal.
+/// Choices.
+const CLEARING: tunnel::Clearing = tunnel::Clearing { spacing: 15.0, clearance: 0.05, ramp: 0.03, beyond: 150.0 };
 /// The spacing of the ground samples under the floor, m.
 const SAMPLE: f64 = 1.5;
 
@@ -191,7 +193,7 @@ fn main() -> Result<(), String> {
         }
         high
     };
-    let (floor, lifted) = tunnel::floor_profile(&part.stations, ends, cli.eastward_grade, SPACING, CLEARANCE, ground_max);
+    let (floor, lifted) = tunnel::floor_profile(&part.stations, ends, cli.eastward_grade, CLEARING, ground_max);
     eprintln!("floor raised by up to {lifted:.2} m above the hall's graded base");
     let gaps = gaps(&cli.bridges, &cli.bridge_summaries, &plan, ends, outer)?;
     for g in &gaps {

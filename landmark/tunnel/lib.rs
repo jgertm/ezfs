@@ -143,36 +143,90 @@ impl Line {
     }
 }
 
+/// How the floor clears the drawn ground.
+#[derive(Clone, Copy, Debug)]
+pub struct Clearing {
+    /// The distance between the floor's stations, m.
+    pub spacing: f64,
+    /// How far the floor stands above the highest drawn ground, m.
+    pub clearance: f64,
+    /// The steepest grade from the floor up to ground that stands
+    /// higher, along the axis.
+    pub ramp: f64,
+    /// How far beyond each end the floor looks for that ground, m.
+    pub beyond: f64,
+}
+
 /// The floor profile: the hall's published grade fitted through its
-/// measured bases, raised where the drawn ground stands above it.
-/// `ground_max` gives the highest drawn ground in plan `z` over a
-/// stretch of the axis, across the outer width. Returns the stations
-/// and the most the floor was raised anywhere.
+/// measured bases, raised where the drawn ground stands above it. The
+/// floor also rises at no more than `ramp` toward higher ground ahead,
+/// inside or up to `beyond` past an end, so that an aircraft that holds
+/// its height above the floor can climb over that ground. `ground_max`
+/// gives the highest drawn ground in plan `z` over a stretch of the
+/// axis, across the outer width. Returns the stations and the most the
+/// floor was raised anywhere.
 pub fn floor_profile(
     stations: &[[f64; 5]],
     ends: [DVec2; 2],
     grade: f64,
-    spacing: f64,
-    clearance: f64,
+    clearing: Clearing,
     ground_max: impl Fn(f64, f64) -> f64,
 ) -> (Vec<[f64; 2]>, f64) {
+    let Clearing { spacing, clearance, ramp, beyond } = clearing;
     let axis = (ends[1] - ends[0]).normalize();
     let length = ends[0].distance(ends[1]);
     // The least-squares level of a line with the published grade.
     let along = |p: &[f64; 5]| (DVec2::new(p[0], p[1]) - ends[0]).dot(axis);
     let level = stations.iter().map(|p| p[2] - grade * along(p)).sum::<f64>() / stations.len() as f64;
     let n = (length / spacing).ceil() as usize;
+    let at = |k: usize| length * k as f64 / n as f64;
+    // The ground that the floor must clear: under it, and ahead of each end.
+    let outside = (beyond / spacing).ceil() as usize;
+    let mut high: Vec<[f64; 2]> = (0..=n)
+        .map(|k| {
+            let s = at(k);
+            [s, ground_max((s - spacing / 2.0).max(0.0), (s + spacing / 2.0).min(length)) + clearance]
+        })
+        .collect();
+    for k in 1..=outside {
+        let d = beyond * k as f64 / outside as f64;
+        high.push([-d, ground_max(-d - spacing / 2.0, -d + spacing / 2.0) + clearance]);
+        high.push([length + d, ground_max(length + d - spacing / 2.0, length + d + spacing / 2.0) + clearance]);
+    }
     let mut lifted: f64 = 0.0;
     let floor = (0..=n)
         .map(|k| {
-            let s = length * k as f64 / n as f64;
+            let s = at(k);
             let base = level + grade * s;
-            let ground = ground_max((s - spacing / 2.0).max(0.0), (s + spacing / 2.0).min(length)) + clearance;
-            lifted = lifted.max(ground - base);
-            [s, base.max(ground)]
+            let need = high.iter().map(|&[t, z]| z - ramp * (s - t).abs()).fold(f64::NEG_INFINITY, f64::max);
+            lifted = lifted.max(need - base);
+            [s, base.max(need)]
         })
         .collect();
     (floor, lifted)
+}
+
+#[cfg(test)]
+mod floor_tests {
+    use super::*;
+
+    #[test]
+    fn the_floor_ramps_up_to_higher_ground_beyond_an_end() {
+        let ends = [DVec2::ZERO, DVec2::new(300.0, 0.0)];
+        let stations = [[0.0, 0.0, 10.0, 0.0, 0.0], [300.0, 0.0, 10.0, 0.0, 0.0]];
+        let clearing = Clearing { spacing: 15.0, clearance: 0.0, ramp: 0.03, beyond: 150.0 };
+        // The ground is at 9 m under the hall and at 16 m from 30 m past its east end.
+        let ground = |_: f64, s1: f64| if s1 > 330.0 { 16.0 } else { 9.0 };
+        let (floor, lifted) = floor_profile(&stations, ends, 0.0, clearing, ground);
+        let z = |s: f64| floor.iter().find(|f| (f[0] - s).abs() < 1e-6).unwrap()[1];
+        assert_eq!(z(0.0), 10.0);
+        // 6 m above the level at the end, falling 3% toward the west.
+        assert!(lifted > 5.0 && lifted < 6.1, "{lifted}");
+        assert!((z(300.0) - 10.0 - lifted).abs() < 1e-9);
+        for w in floor.windows(2) {
+            assert!((w[1][1] - w[0][1]) / (w[1][0] - w[0][0]) <= 0.03 + 1e-9);
+        }
+    }
 }
 
 /// The collision volume of the tunnel.

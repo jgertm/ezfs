@@ -5,9 +5,13 @@
 //! and a floor slab around a clear rectangular section. Each piece runs
 //! between two points of a floor profile in the landmark's plan (east,
 //! north, up, m). The generator writes the pieces beside its meshes
-//! (`landmark/tunnel`). A hull point inside the solid part of a piece
-//! crashes the aircraft, as a hull point below the ground does
-//! (`ground::ground_loads`).
+//! (`landmark/tunnel`). The solid part of a piece is four boxes: two
+//! walls, the roof and the floor slab. The hull points span a box in the
+//! piece's axes. An aircraft whose span overlaps one of the four crashes,
+//! as a hull point below the ground does (`ground::ground_loads`). A
+//! wall thinner than the space between two hull points thus still stops
+//! the aircraft. Near a portal's edge the test can find a touch that the
+//! hull itself misses: it tests the box axes only.
 
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
@@ -52,34 +56,54 @@ pub struct Tube {
 }
 
 impl Tube {
-    /// Whether an ECEF point is in the solid part of the tube: in a
-    /// wall, the roof or the floor slab.
-    pub fn solid(&self, p: DVec3) -> bool {
-        let q = self.frame.of(p);
+    /// Whether the span of some ECEF points, a hull, touches the solid
+    /// part of the tube: a wall, the roof or the floor slab.
+    pub fn touches(&self, points: &[DVec3]) -> bool {
+        let plan: Vec<DVec3> = points.iter().map(|&p| self.frame.of(p)).collect();
+        let [outer_half, top, bottom] = self.outer;
+        let [clear_half, clear_height] = self.clear;
         self.pieces.iter().any(|piece| {
             let a = DVec3::from_array(piece.from);
             let b = DVec3::from_array(piece.to);
-            let axis = (b - a).truncate();
-            let length = axis.length();
-            let along = (q.truncate() - a.truncate()).dot(axis) / length;
-            if !(0.0..=length).contains(&along) {
-                return false;
+            let length = (b - a).truncate().length();
+            let axis = (b - a).truncate() / length;
+            // Along the axis, to the left of it, and above the floor.
+            let (mut low, mut high) = (DVec3::splat(f64::INFINITY), DVec3::splat(f64::NEG_INFINITY));
+            for q in &plan {
+                let d = q.truncate() - a.truncate();
+                let along = d.dot(axis);
+                // Beyond the piece's ends, the floor of its neighbour
+                // starts at the end's height.
+                let floor = a.z + (b.z - a.z) * along.clamp(0.0, length) / length;
+                let local = DVec3::new(along, axis.perp_dot(d), q.z - floor);
+                low = low.min(local);
+                high = high.max(local);
             }
-            let across = (q.truncate() - a.truncate()).perp_dot(axis / length).abs();
-            let floor = a.z + (b.z - a.z) * along / length;
-            let height = q.z - floor;
-            let [outer_half, top, bottom] = self.outer;
-            let [clear_half, clear_height] = self.clear;
-            let outside = across > outer_half || height > top || height < -bottom;
-            let clear = across < clear_half && height > 0.0 && height < clear_height;
-            !outside && !clear
+            let overlaps = |from: DVec3, to: DVec3| (low.cmple(to) & high.cmpge(from)).all();
+            let walls = [
+                (DVec3::new(0.0, clear_half, -bottom), DVec3::new(length, outer_half, top)),
+                (DVec3::new(0.0, -outer_half, -bottom), DVec3::new(length, -clear_half, top)),
+                (DVec3::new(0.0, -outer_half, clear_height), DVec3::new(length, outer_half, top)),
+                (DVec3::new(0.0, -outer_half, -bottom), DVec3::new(length, outer_half, 0.0)),
+            ];
+            walls.iter().any(|&(from, to)| overlaps(from, to))
         })
+    }
+
+    /// Whether one ECEF point is in the solid part of the tube.
+    pub fn solid(&self, p: DVec3) -> bool {
+        self.touches(&[p])
     }
 }
 
-/// Whether any of `points`, ECEF, is in the solid part of any tube.
+/// Whether the span of `points`, ECEF, touches the solid part of any
+/// tube.
 pub fn hit(tubes: &[Tube], points: impl IntoIterator<Item = DVec3>) -> bool {
-    points.into_iter().any(|p| tubes.iter().any(|t| t.solid(p)))
+    if tubes.is_empty() {
+        return false;
+    }
+    let points: Vec<DVec3> = points.into_iter().collect();
+    tubes.iter().any(|t| t.touches(&points))
 }
 
 #[cfg(test)]
@@ -111,5 +135,20 @@ mod tests {
         assert!(!at(50.0, 8.0, 9.75 + 3.0));
         assert!(!at(-1.0, 7.2, 13.0));
         assert!(!at(101.0, 7.2, 13.0));
+    }
+
+    #[test]
+    fn a_wall_between_two_hull_points_touches() {
+        let t = tube();
+        // A fuselage 5 m off the axis and a wing tip 5.5 m beyond it:
+        // neither point is in the 0.6 m wall, but the wing crosses it.
+        let wing = [DVec3::new(50.0, 5.0, 13.0), DVec3::new(50.0, 10.5, 13.0), DVec3::new(50.0, -0.5, 13.0)];
+        assert!(!wing.iter().any(|&p| t.solid(p)));
+        assert!(t.touches(&wing));
+        // The same wing on the axis, and above the roof.
+        let centred = wing.map(|p| p - DVec3::new(0.0, 5.0, 0.0));
+        assert!(!t.touches(&centred));
+        let above = centred.map(|p| p + DVec3::new(0.0, 0.0, 5.0));
+        assert!(!t.touches(&above));
     }
 }
