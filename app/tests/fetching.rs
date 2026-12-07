@@ -20,7 +20,7 @@
 //! finer only where it shows, its last tiles are asked for after most
 //! of the rest has come.
 
-mod page;
+use crate::page;
 
 use std::io;
 use std::path::{Path, PathBuf};

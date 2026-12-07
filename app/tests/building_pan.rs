@@ -1,5 +1,5 @@
 //! Live right-stick panning through streamed and warm neighborhoods.
-mod page;
+use crate::page;
 
 use std::{env, io, path::Path};
 use browser::Chrome;
