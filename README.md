@@ -220,9 +220,13 @@ its reasons and every size it is drawn at, on the touch design canvas
   pedals, three columns wide), a throttle strip on its outer edge, the
   brakes under the thumb above YAW, VIEW and CTR above them, ACT, MENU
   and FULL above those: 33 mm wide, nothing over the middle third of
-  the screen. Trim, flaps, gear, lights and the rest are
-  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside them
-  as well: FLAP up and down below, TRIM above.
+  the screen. The pitch trim has its keys beside the brakes on every
+  device: TRIM UP under TRIM DN (the upper key noses down, as the stick
+  pushed up does), each a d-pad button that trims while held
+  (`input/src/trim.rs`), and TRIM LEVEL beside them, trim for level
+  flight (L3); with a list open the pair is its ▲ ▼. Flaps, gear,
+  lights and the rest are in Aircraft Actions (ACT). **A tablet** has
+  its flaps' keys beside the trims as well: FLAP ▲ over FLAP ▼.
 - **With the Actions list open** the d-pad and OK work it (on a phone
   the d-pad takes VIEW and CTR's place over the pad, and FULL's; a
   tablet keeps VIEW and its d-pad and loses CTR, whose button, R3,
@@ -283,11 +287,21 @@ its reasons and every size it is drawn at, on the touch design canvas
   MENU beside ACT, the throttle strip shorter. Upright, the sides are the
   same, at the bottom corners, and the menus, the list and the
   instruments go in the band above them instead of the column between.
-- **The instruments** are drawn, with the controls shown, over the
-  picture at the top of that column or band, where it is sky, in as few
-  rows as fit, on a faint backing, values 14 CSS pixels high, 12 on a
-  short screen (`pause::touch_strip`); the Esc-to-pause hint is not
-  shown.
+- **The instruments** are drawn, with the controls shown, at the foot
+  of that column or band, just above the notice's line and within the
+  safe area, so that the top of the picture is clear; in as few rows as
+  fit, on a backing dark enough to read over the aircraft
+  (`pause::touch_strip`). Nothing of the page is at the top flying but a
+  warning while there is one. The Esc-to-pause hint is not shown.
+- **The instruments' size and contents**, with touch or without: the
+  readouts at the one text size times one and a half device pixels a
+  font pixel, rounded down and never under two (1.33 times on a phone at
+  three device pixels a CSS pixel, 1.5 on a retina screen, 2 on the Deck
+  or a desktop at one, where less would not read); their labels at the
+  one size. The aileron and rudder trims are not among them: they are in
+  Aircraft Actions, where they are set. Where they go and how large is
+  switched in one place, `pause::OVERLAY` (as before 2026-12-07: at the
+  top, at twice the size).
 - **The picture is the viewport**, fixed to it, under a notch and a home
   indicator too (`viewport-fit=cover`); the controls keep to its safe
   area. They are laid out from the canvas's own box, measured every
