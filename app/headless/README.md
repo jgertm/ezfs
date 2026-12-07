@@ -10,9 +10,9 @@ Use a `browser_test` for a picture, for a browser interface, or for the page lif
 
 1. Add `app/tests/headless_<name>.rs`.
 2. Add `<name>` to the list of headless tests in `app/BUILD.bazel`.
-3. Start the simulator with `headless::start(query, size)`. The query has the format of the page address.
+3. Start the simulator with `headless::start(query, headless::SMALL)`. The query has the format of the page address.
 4. Send input with the `Sim` functions: `key_down`, `key_up`, `set_pads`, `pointer`, and the mouse functions.
-5. Advance the simulator with `headless::frames` or `headless::until`.
+5. Advance the simulator with `headless::frames` or `headless::until`. `until` reports a wait of one second or more.
 6. Read the published state with `sim.body(name)` or `headless::json(sim, name)`.
 7. Operate a menu with `headless::key`, `choose`, `act`, `pick`, and `fill`. Read the menu with `headless::menu` and `headless::pause`.
 8. Operate a gamepad with `headless::pad`, `button`, and `tap`.
@@ -24,12 +24,25 @@ Run the test with `bazelisk test //app:headless_<name>_test`.
 
 1. Add `stepped=<rate>` to the query. Each frame then moves the simulation by one step of `1/<rate>` seconds.
 2. Call `sim.steps(1)` before each frame.
-3. Add `landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off` if the test does not use that scenery. The terrain stays.
 
-The scenery switches make a frame approximately two times faster. `app/tests/headless_tutorial.rs` is an example.
+`app/tests/headless_tutorial.rs` is an example.
+
+## Keep a test fast
+
+A start takes approximately 3 seconds. The first settled picture takes approximately 3 seconds more.
+
+- Use `headless::SMALL` for the window. The terrain detail follows the window height. Use a larger window only for a pointer position.
+- Use one simulator for each test case. Set a subsequent scene with `sim.set_scene(query)`.
+- Use `headless::settled` only if the test reads the menu or the settled state. The flight moves from the second frame.
+- Keep each test below 20 seconds when it runs alone.
+
+After the picture settles, the simulator draws one frame in 20. Each frame still moves the flight, the input, and the menus.
+Call `sim.draw_every_frame()` after the start if the test reads what a frame does with its surface.
+Each test thread has its own clock for `skip_clock`. Test cases can run in parallel.
 
 ## Limits
 
 - The no-op device returns zero for each value that the program reads from the GPU.
 - The native build has no touch controls.
-- The first frames load the scene data. A start to a complete picture takes approximately 10 seconds in a development build.
+- The first frames load the scene data.
+- A frame that comes sooner than the display rate permits is not drawn. Move the clock with `skip_clock` between frames that must be drawn.
