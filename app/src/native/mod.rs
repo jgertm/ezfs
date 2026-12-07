@@ -184,6 +184,12 @@ impl Sim {
         rate
     }
 
+    /// Whether the scene's first complete picture has been drawn: all
+    /// of the scene is loaded. The picture settles some frames later.
+    pub fn completed(&self) -> bool {
+        self.app.borrow().completed
+    }
+
     /// Draws every frame, as a window does, with a picture that goes to
     /// no screen (`render::NativeTarget::Null`): for a test of what a
     /// frame does with its surface.

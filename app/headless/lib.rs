@@ -234,7 +234,15 @@ pub fn held(sim: &mut Sim, code: &str, key: &str, steps: usize, name: &str) -> f
     moved
 }
 
-/// Starts the simulator and flies it to its first complete picture.
+/// Starts the simulator and flies it until its scene is loaded: enough
+/// for a test that reads no settled state.
+pub fn loaded(query: &str, size: (u32, u32)) -> Sim {
+    let mut sim = start(query, size);
+    until(&mut sim, 900, "the scene loaded", Sim::completed);
+    sim
+}
+
+/// Starts the simulator and flies it to its first settled picture.
 pub fn settled(query: &str, size: (u32, u32)) -> Sim {
     let mut sim = start(query, size);
     until(&mut sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));

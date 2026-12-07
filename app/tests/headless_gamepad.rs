@@ -166,10 +166,10 @@ fn a_gamepad_flies_the_simulator() {
     an_unknown_pad_is_set_up(sim);
     let saved = sim.layout(ODD).expect("the layout is kept");
 
-    // On a later run the layout is still there, and `?pad` shows the
-    // pad as it is reported.
-    let mut later = open(&format!("{QUERY}&pad"));
-    let sim = &mut later;
+    // With the address opened again the layout is still there, and
+    // `?pad` shows the pad as it is reported.
+    sim.set_scene(&format!("{QUERY}&pad")).expect("the scene");
+    until(sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim.set_layout(ODD, &saved);
     let pad = &mut odd();
     pad.axes[5] = 0.126;

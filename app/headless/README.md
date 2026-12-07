@@ -33,7 +33,7 @@ A start takes approximately 3 seconds. The first settled picture takes approxima
 
 - Use `headless::SMALL` for the window. The terrain detail follows the window height. Use a larger window only for a pointer position.
 - Use one simulator for each test case. Set a subsequent scene with `sim.set_scene(query)`.
-- Use `headless::settled` only if the test reads the menu or the settled state. The flight moves from the second frame.
+- Use `headless::loaded` if the test needs the whole scene. Use `headless::settled` only if the test reads the settled state. The flight moves from the second frame.
 - Keep each test below 20 seconds when it runs alone.
 
 After the picture settles, the simulator draws one frame in 20. Each frame still moves the flight, the input, and the menus.

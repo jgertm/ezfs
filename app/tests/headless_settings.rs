@@ -8,7 +8,7 @@
 //! That the browser's address changes with no reload and no step in its
 //! history is the browser's smoke test's (`tests/smoke.rs`).
 
-use headless::{act, choose, discard, fill, flight, json, key, menu, pause, press, resume, settled, until};
+use headless::{act, choose, discard, fill, flight, json, key, menu, loaded, pause, press, resume, until};
 use serde_json::{Value, json};
 
 type Sim = headless::Sim;
@@ -68,7 +68,7 @@ fn session(sim: &mut Sim) -> Value {
 
 #[test]
 fn the_address_is_the_session() {
-    let sim = &mut settled(&format!("?{OTHERS}&{EVERY}"), headless::SMALL);
+    let sim = &mut loaded(&format!("?{OTHERS}&{EVERY}"), headless::SMALL);
     // Starting writes nothing.
     assert_eq!(sim.address(), format!("?{OTHERS}&{EVERY}"));
 
@@ -164,7 +164,7 @@ fn the_address_is_the_session() {
 
     // Opened again, the address is the same session.
     sim.set_scene(&expected).expect("the scene");
-    until(sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    until(sim, 900, "the scene loaded", Sim::completed);
     assert_eq!(sim.address(), expected);
     assert_eq!(session(sim), changed);
     let utc = flight(sim)["utc"].as_f64().unwrap();

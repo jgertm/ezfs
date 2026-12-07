@@ -28,7 +28,7 @@ const DT: f64 = 1.0 / 30.0;
 /// a frame's time, and the terrain alone is the ground.
 const ADDRESS: &str = "?tutorial&stepped=30&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off";
 /// A small window: nothing is looked at.
-const SIZE: (u32, u32) = (320, 200);
+const SIZE: (u32, u32) = (320, 100);
 /// The most the stick moves to hold the nose, of its travel.
 const STICK: f64 = 0.6;
 
