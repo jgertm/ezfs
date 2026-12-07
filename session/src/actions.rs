@@ -179,6 +179,8 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
             label: "Autopilot",
             value: on(flight.autopilot.engaged),
             enabled: true,
+            // With the trims: it holds the attitude and trims.
+            group: 2,
         },
         Row {
             action: Action::RollTrim,
