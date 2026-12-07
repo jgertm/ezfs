@@ -132,3 +132,11 @@ rust_test(
     edition = "2024",
     deps = [":session", "//flightlab", "//input", "//sim"],
 )
+
+# Its sources, whose strings the build checks the menus' font can draw
+# (//render:glyphs_checked).
+filegroup(
+    name = "drawn_strings",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//render:__pkg__"],
+)

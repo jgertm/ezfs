@@ -79,6 +79,8 @@ rust_shared_library(
     compile_data = [
         "//render:prepared",
         "//render:shaders",
+        # Not read: the page is not built with a string its font lacks.
+        "//render:glyphs_checked",
     ],
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
@@ -839,4 +841,12 @@ browser_test(
         "//gallery",
         "@crates//:serde_json",
     ],
+)
+
+# Its sources, whose strings the build checks the menus' font can draw
+# (//render:glyphs_checked).
+filegroup(
+    name = "drawn_strings",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//render:__pkg__"],
 )
