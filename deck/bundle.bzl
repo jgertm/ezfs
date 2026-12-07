@@ -99,3 +99,58 @@ deck_tar = rule(
         "_pack": attr.label(default = "//deck:pack", executable = True, cfg = "exec"),
     },
 )
+
+def _deck_download_impl(ctx):
+    layout = ctx.attr.layout[DeckLayoutInfo]
+    out = ctx.actions.declare_directory(ctx.label.name)
+    args = ctx.actions.args()
+    args.add("--layout", layout.manifest)
+    inputs = [layout.manifest]
+    for target, directory in ctx.attr.adds.items():
+        for file in target.files.to_list():
+            args.add("--add", "%s%s=%s" % (directory, file.basename, file.path))
+            inputs.append(file)
+    for file in ctx.files.site:
+        args.add("--site", "%s=%s" % (file.basename, file.path))
+        inputs.append(file)
+    args.add("--installer", ctx.file.installer.basename)
+    args.add("--data-origin", ctx.attr.data_origin)
+    for flag, value in [("--chunk-bytes", ctx.attr.chunk_bytes), ("--big-bytes", ctx.attr.big_bytes), ("--group-bytes", ctx.attr.group_bytes)]:
+        if value:
+            args.add(flag, str(value))
+    args.add("--out", out.path)
+    ctx.actions.run(
+        executable = ctx.executable._parts,
+        arguments = [args],
+        inputs = depset(inputs, transitive = [layout.files]),
+        outputs = [out],
+        mnemonic = "DeckDownload",
+        progress_message = "Packing the Steam Deck download %{output}",
+        # Gigabytes, as the tar's: kept in this output base only.
+        execution_requirements = {"no-remote": "1", "no-remote-cache": "1"},
+        # On every core (laps::parallel).
+        resource_set = _cores,
+    )
+    return [DefaultInfo(files = depset([out]), runfiles = ctx.runfiles(files = [out]))]
+
+def _cores(_os, _inputs):
+    return {"cpu": 8}
+
+deck_download = rule(
+    implementation = _deck_download_impl,
+    doc = """The Deck's download (deck/src/parts.rs): `<name>/site/`, the
+    page, the installer and manifest.json, served at the site's `deck/`;
+    `<name>/objects/deck/`, the chunks, objects of the data bucket by
+    digest.""",
+    attrs = {
+        "layout": attr.label(mandatory = True, providers = [DeckLayoutInfo], doc = "The native program's archive: native_layout."),
+        "adds": attr.label_keyed_string_dict(allow_files = True, doc = "More files for the archive: each file of the label in the directory named, as `steam/`."),
+        "site": attr.label_list(allow_files = True, mandatory = True, doc = "The site's files of the download: the page, the installer and what downloads it."),
+        "installer": attr.label(allow_single_file = True, mandatory = True, doc = "The installer, one of `site`."),
+        "data_origin": attr.string(mandatory = True),
+        "chunk_bytes": attr.int(doc = "parts.rs's --chunk-bytes; its default without"),
+        "big_bytes": attr.int(),
+        "group_bytes": attr.int(),
+        "_parts": attr.label(default = "//deck:parts", executable = True, cfg = "exec"),
+    },
+)

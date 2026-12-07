@@ -830,7 +830,9 @@ dependencies = [
  "goblin",
  "laps",
  "libc",
+ "miniz_oxide 0.9.1",
  "serde_json",
+ "sha2",
  "tar",
 ]
 

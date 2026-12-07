@@ -4,6 +4,12 @@ load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
 load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "runtime_library", "shipped", "with_site")
 
+# The Deck download's test archive has it (//deck:install_test).
+exports_files(
+    ["README.txt"],
+    visibility = ["//deck:__pkg__"],
+)
+
 # ezfs as a native program: README, "Native".
 #
 #   bazelisk run -c opt //native -- --bench --scenes kpao-runway --windowed
@@ -49,12 +55,18 @@ pick(
     name = "libudev",
     srcs = ["@chrome//:libs"],
     basename = "libudev.so.1",
+    # What the program loads from SteamOS, for the download's test
+    # (//deck:install_test).
+    visibility = ["//deck:__pkg__"],
 )
 
 pick(
     name = "libasound",
     srcs = ["@chrome//:libs"],
     basename = "libasound.so.2",
+    # What the program loads from SteamOS, for the download's test
+    # (//deck:install_test).
+    visibility = ["//deck:__pkg__"],
 )
 
 _LINUX = "@platforms//os:linux"
@@ -92,6 +104,8 @@ rust_binary(
     edition = "2024",
     rustc_flags = _RUSTC_FLAGS,
     version = "0.1.0",
+    # Its crates are credited in the Deck's download (//credits:native).
+    visibility = ["//credits:__pkg__"],
     deps = _DEPS + select({
         "@platforms//os:macos": [":macos_sdk"],
         "//conditions:default": [],
@@ -206,6 +220,8 @@ shipped(
     name = "program_opt",
     program = ":program",
     tags = ["manual"],
+    # The download's test installs it (//deck:install_test).
+    visibility = ["//deck:__pkg__"],
 )
 
 shipped(
@@ -225,6 +241,8 @@ native_layout(
     site = _DATA,
     tags = ["manual"],
     top = "ezfs-native",
+    # And the Deck's download (//deck:download).
+    visibility = ["//deck:__pkg__"],
 )
 
 deck_tar(

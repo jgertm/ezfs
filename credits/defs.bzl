@@ -55,7 +55,8 @@ def _module(file):
 
 def _credits_impl(ctx):
     out = ctx.actions.declare_file(ctx.attr.out)
-    manifests = depset(transitive = [binary[CrateManifests].manifests for binary in ctx.attr.binary])
+    binaries = ctx.attr.binary if type(ctx.attr.binary) == "list" else [ctx.attr.binary]
+    manifests = depset(transitive = [binary[CrateManifests].manifests for binary in binaries])
     args = ctx.actions.args()
     args.use_param_file("@%s", use_always = True)
     args.set_param_file_format("multiline")
@@ -85,6 +86,27 @@ credits = rule(
             doc = "The page's wasm: the crates it links are credited.",
             aspects = [crate_manifests],
             cfg = _wasm_transition,
+            mandatory = True,
+        ),
+        "out": attr.string(mandatory = True),
+        "_gather": attr.label(
+            default = "//credits:gather",
+            executable = True,
+            cfg = "exec",
+        ),
+    },
+)
+
+native_credits = rule(
+    implementation = _credits_impl,
+    doc = """The credits of the native program (README, "Native"): the same
+    sources, and the crates the program links for this machine, as the
+    Deck's download carries them.""",
+    attrs = {
+        "sources": attr.label_list(allow_files = [".toml"], mandatory = True),
+        "binary": attr.label(
+            doc = "The native program: the crates it links are credited.",
+            aspects = [crate_manifests],
             mandatory = True,
         ),
         "out": attr.string(mandatory = True),

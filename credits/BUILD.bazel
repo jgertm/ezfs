@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
-load(":defs.bzl", "credits")
+load(":defs.bzl", "credits", "native_credits")
 
 py_binary(
     name = "gather",
@@ -7,6 +7,26 @@ py_binary(
     legacy_create_init = 0,
     visibility = ["//visibility:public"],
 )
+
+SOURCES = [
+    "@chrome//:credits.toml",
+    "@faa_dof//:credits.toml",
+    "@faa_nasr//:credits.toml",
+    "@fhwa_nbi//:credits.toml",
+    "@geoids//:credits.toml",
+    "@macos_sdk//:credits.toml",
+    "@microsoft_buildings//:credits.toml",
+    "@nasa_bmng//:credits.toml",
+    "@natural_earth//:credits.toml",
+    "@noaa_enc//:credits.toml",
+    "@noaa_etopo//:credits.toml",
+    "@noaa_lidar//:credits.toml",
+    "@usgs_ept//:credits.toml",
+    "@openstreetmap//:credits.toml",
+    "@sky_data//:credits.toml",
+    "@usgs_3dep//:credits.toml",
+    "@uswtdb//:credits.toml",
+]
 
 # What the page's Credits show, `credits.json`: the credit record of
 # every source module under third_party/, and the crates linked into the
@@ -16,26 +36,18 @@ credits(
     name = "credits",
     out = "credits.json",
     binary = "//app:app_wasm",
-    sources = [
-        "@chrome//:credits.toml",
-        "@faa_dof//:credits.toml",
-        "@faa_nasr//:credits.toml",
-        "@fhwa_nbi//:credits.toml",
-        "@geoids//:credits.toml",
-        "@macos_sdk//:credits.toml",
-        "@microsoft_buildings//:credits.toml",
-        "@nasa_bmng//:credits.toml",
-        "@natural_earth//:credits.toml",
-        "@noaa_enc//:credits.toml",
-        "@noaa_etopo//:credits.toml",
-        "@noaa_lidar//:credits.toml",
-        "@usgs_ept//:credits.toml",
-        "@openstreetmap//:credits.toml",
-        "@sky_data//:credits.toml",
-        "@usgs_3dep//:credits.toml",
-        "@uswtdb//:credits.toml",
-    ],
+    sources = SOURCES,
     visibility = ["//visibility:public"],
+)
+
+# The same for the native program, which the Deck's download carries
+# (//deck:download): the crates it links for x86-64 Linux.
+native_credits(
+    name = "native",
+    out = "native.json",
+    binary = "//native:program",
+    sources = SOURCES,
+    visibility = ["//deck:__pkg__"],
 )
 
 # Every module MODULE.bazel takes from third_party/ is credited.
