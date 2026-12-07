@@ -8,6 +8,8 @@ use std::collections::HashMap;
 pub(crate) const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
 pub(crate) const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
 pub(crate) const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+/// An autopilot engaged, as avionics annunciate it.
+const GREEN: [f32; 4] = [0.42, 0.9, 0.52, 1.0];
 /// The panels the menus' text is on, #090E14 at 92%, and the scrim over
 /// the frozen scene, #05090E at 58%: text never on the scrim.
 pub(crate) const PANEL: [f32; 4] = [0.035, 0.055, 0.078, 0.92];
@@ -2667,6 +2669,21 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 );
             }
         }
+    }
+    // The autopilot's annunciation, on the brakes' line after BRAKES, in
+    // every view: AP lit while it flies, amber for a moment when it
+    // disconnects or cannot engage (`session::autopilot`).
+    let autopilot = &app.flight.autopilot;
+    let amber = autopilot.amber(app.flight.state.time);
+    if app.pause.is_none() && (autopilot.engaged || amber) {
+        let y = if !pn.touch {
+            h - 117.0 * s
+        } else {
+            let b = touch_strip(app, shown(app).len()).backing;
+            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
+        };
+        let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
+        frame.text(x, y, ts, "AP", if amber { GOLD } else { GREEN });
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.

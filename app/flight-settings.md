@@ -15,4 +15,4 @@ Gallery images and benchmark scenes do not use this snapshot.
 
 The cockpit shows its own instruments. The chase and ground views show the instrument strip at the bottom.
 With touch controls, the strip shows airspeed, altitude, heading, vertical speed, trim, and flaps.
-Use POWER for throttle. Use MORE for gear and airbrake.
+Use POWER for throttle. Use MORE for gear and airbrake. Hold MORE to engage or disconnect the autopilot ([autopilot](../session/README.md#autopilot)).

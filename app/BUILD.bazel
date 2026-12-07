@@ -313,6 +313,26 @@ browser_test(
     ],
 )
 
+# The autopilot engaged by a long press of the Actions key on touch and
+# of a made-up pad's button, and by its key; a short press opens the
+# list instead; the stick disconnects it.
+browser_test(
+    name = "autopilot_test",
+    srcs = [
+        "tests/autopilot.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/autopilot.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # The pause menu's rows whole on the screen, in letters its font has,
 # on phones both ways, a tablet and a Deck.
 browser_test(
