@@ -3,15 +3,15 @@
 //!
 //! Inside a stratus overcast the visibility the page reports is the
 //! meteorological optical range of the cloud's extinction there, and
-//! the picture is an even grey; the weather menu sets layers as a METAR's groups, and the page
-//! reports them back as a METAR at the aircraft.
+//! the picture is an even grey. The layers set in the weather menu are
+//! held without a browser (`tests/headless_weather.rs`).
 
 mod page;
 
 use std::io;
 use std::time::Duration;
 
-use page::{fill, menu, open, text};
+use page::{open, text};
 use serde_json::Value;
 
 /// What the page says of the clouds at the aircraft: `data-clouds`.
@@ -94,36 +94,5 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
         "an even grey: the levels spread by {spread} about {mean}"
     );
     assert!(colour < 15.0, "grey: red and blue apart by {colour}");
-    Ok(())
-}
-
-#[test]
-fn layers_from_the_weather_menu() -> io::Result<()> {
-    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
-    let c = clouds(chrome)?;
-    assert_eq!(c["metar"], "9999 NSC", "{c}");
-
-    // Broken stratocumulus at 1,500 ft above sea level, and few cumulus
-    // above it.
-    page::press(chrome, "KeyO")?;
-    assert_eq!(menu(chrome)?, "Weather");
-    fill(chrome, "clouds", "BKN015SC/025 FEW040CU")?;
-    page::pause_resume(chrome)?;
-    chrome.wait_for(
-        "JSON.parse(document.body.dataset.clouds).metar !== '9999 NSC'",
-        Duration::from_secs(300),
-    )?;
-    let c = clouds(chrome)?;
-    // The airport is a metre or two above sea level: 1,493 ft above it,
-    // which a METAR gives as 1,400.
-    assert_eq!(c["metar"], "9999 BKN014 FEW039", "{c}");
-    // The menu shows them again, with their tops.
-    page::press(chrome, "KeyO")?;
-    let field = chrome.evaluate("JSON.parse(document.body.dataset.pause).fields.clouds")?;
-    assert_eq!(field, serde_json::json!("BKN015SC/025 FEW040CU/090"));
-    page::pause_discard(chrome)?;
-
-    let problems = gallery::problems(chrome);
-    assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
 }

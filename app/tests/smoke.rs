@@ -47,6 +47,12 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     let c = &mut chrome;
     let patience = c.patience();
 
+    // The credit OpenStreetMap's licence prescribes stands on the page
+    // before anything is touched.
+    let notice = c.evaluate("document.querySelector('#credits-notices a[href=\"https://www.openstreetmap.org/copyright\"]')?.textContent")?;
+    assert_eq!(notice, "© OpenStreetMap contributors");
+    let history = c.evaluate("history.length")?;
+
     // A first visit: the tutorial is offered.
     c.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').offer === true", patience)?;
 
@@ -71,6 +77,18 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.wait_for("document.body.dataset.menu === 'Paused'", patience)?;
     c.wait_for("document.getElementById('pad').textContent.includes('your layout')", patience)?;
     c.evaluate("hold(8, 0)")?;
+    // A trigger half pulled reads as half, on the Gamepad screen.
+    focus_row(c, "Controls")?;
+    press(c, "Enter")?;
+    focus_row(c, "Gamepad")?;
+    press(c, "Enter")?;
+    c.wait_for("document.body.dataset.menu === 'Gamepad'", patience)?;
+    c.evaluate("hold(7, 0.5)")?;
+    c.wait_for("JSON.parse(document.body.dataset.readout ?? '{}').pad?.triggers?.[1]?.raw === 0.5", patience)?;
+    c.evaluate("hold(7, 0)")?;
+    press(c, "Escape")?;
+    press(c, "Escape")?;
+    c.wait_for("document.body.dataset.menu === 'Paused'", patience)?;
     c.wait_for("JSON.parse(document.body.dataset.touch).shown === false", patience)?;
 
     // A link: a tab of its own, the flight staying in this one.
@@ -102,6 +120,7 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.wait_for("!document.body.dataset.menu", patience)?;
     let address = c.evaluate("location.search")?;
     assert_ne!(address, before);
+    assert_eq!(c.evaluate("history.length")?, history, "a step in the browser's history");
     // The flight takes the new time in the frame after the menu closes.
     c.wait_for(&format!("Math.abs(JSON.parse(document.body.dataset.flight).utc - {clock}) > 600"), patience)?;
     let utc = flight(c)?["utc"].as_f64().expect("a clock");

@@ -1,10 +1,11 @@
-//! The weather and time menu in the real page, in the pinned headless
-//! Chrome: a wind on the nose of the aircraft standing on the runway
-//! shows on its airspeed indicator and not over the ground, and the
-//! night preset puts the sun below the horizon and the picture in the
-//! dark, settled again at the exposure of a page opened at night. Also the help panel: hidden behind a hint, shown by "?" as the
-//! character (Shift and Slash here), listing the menus' keys from the
-//! binding table, and closed by Escape.
+//! The picture after a change of time in the menu, in the pinned
+//! headless Chrome: the night preset leaves the picture in the dark,
+//! settled again at the exposure of a page opened at night, and not at
+//! the noon's it was at.
+//!
+//! A browser test: the exposure is metered from the picture drawn. The
+//! menus, the wind and the clock are held without a browser
+//! (`tests/headless_weather.rs`).
 
 mod page;
 
@@ -29,31 +30,6 @@ fn exposure(chrome: &mut browser::Chrome) -> io::Result<f64> {
         chrome.patience(),
     )?;
     page::number(chrome, "JSON.parse(document.body.dataset.probe).ev100")
-}
-
-#[test]
-fn the_help_shows_on_a_question_mark() -> io::Result<()> {
-    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
-    assert_eq!(menu(chrome)?, "");
-    chrome.type_key("Slash", "?", true)?;
-    assert_eq!(menu(chrome)?, "Keys");
-    // Every binding, in one table.
-    let rows = page::pause(chrome)?["rows"].to_string();
-    for label in [
-        "weight and balance",
-        "weather and time of day",
-        "choose the aircraft",
-    ] {
-        assert!(rows.contains(label), "{rows}");
-    }
-    page::press(chrome, "Escape")?;
-    assert_eq!(menu(chrome)?, "Controls");
-    page::press(chrome, "Escape")?;
-    assert_eq!(menu(chrome)?, "Paused");
-    page::pause_resume(chrome)?;
-    chrome.type_key("Slash", "/", false)?;
-    assert_eq!(menu(chrome)?, "");
-    Ok(())
 }
 
 // The aircraft's own lights are off (`lights=off`) in what follows:

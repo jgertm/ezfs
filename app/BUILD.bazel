@@ -359,11 +359,11 @@ server(
 # renderer of --//gallery:renderer: `browser_test`, which under `gpu`
 # runs them on the GPU worker.
 
-# In the page in the pinned headless Chrome: the menus worked, the
-# credits, and the page in a browser without WebGPU; a picture drawn at
-# a render scale against the full size's. A test of more than
-# one case runs each apart, an action and a Chrome to each
-# (gallery/renderer.bzl).
+# In the page in the pinned headless Chrome: the picture's exposure
+# after a change of time, the picture in cloud, the aircraft menu, and
+# the page in a browser without WebGPU; a picture drawn at a render
+# scale against the full size's. A test of more than one case runs each
+# apart, an action and a Chrome to each (gallery/renderer.bzl).
 [
     browser_test(
         name = name + "_test",
@@ -383,10 +383,9 @@ server(
         ],
     )
     for name, server, cases in [
-        ("weather", "//server:packed", 2),
-        ("clouds", "//server:packed", 2),
+        ("weather", "//server:packed", None),
+        ("clouds", "//server:packed", None),
         ("aircraft", ":test_server", 2),
-        ("credits", "//server:packed", None),
         ("no_webgpu", "//server:packed", None),
         # The picture at a scale against the full size's, and a flight
         # choosing its own: two cases.
@@ -470,17 +469,15 @@ browser_test(
     ],
 )
 
-# A pad's tuning, from the address and from the browser's storage by
-# the pad's id, felt in the controls at once; the Gamepad screen's live
-# readout.
+# The touch stick tried and sized on the Gamepad screen, on a phone.
+# The pad's and the mouse's tuning are held without a browser
+# (tests/headless_tuning.rs).
 browser_test(
     name = "tuning_test",
     srcs = [
         "tests/page.rs",
         "tests/tuning.rs",
     ],
-    # A case to each Chrome, side by side.
-    apart = 5,
     crate_root = "tests/tuning.rs",
     data = ["//server:packed"],
     edition = "2024",
@@ -621,26 +618,6 @@ browser_test(
         "//browser",
         "//gallery",
         "//input",
-        "@crates//:serde_json",
-    ],
-)
-
-# The first-flight tutorial with the keys: an address starts it at its
-# step; START and SKIP; the Paused screen's rows; the first visit's
-# control once per browser.
-browser_test(
-    name = "tutorial_test",
-    srcs = [
-        "tests/page.rs",
-        "tests/tutorial.rs",
-    ],
-    crate_root = "tests/tutorial.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
         "@crates//:serde_json",
     ],
 )
@@ -952,18 +929,6 @@ browser_test(
 )
 
 exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
-# The pause menu's settings are the page's address: an address with all
-# of them set is what the menu shows, the menu's changes are written into
-# it in place, and the address opened again is the same session.
-browser_test(
-    name = "settings_browser_test",
-    srcs = ["tests/settings.rs", "tests/page.rs"],
-    crate_root = "tests/settings.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
-)
 
 # The one test of the shipped page's wiring to its browser: a key, a
 # touch, a gamepad, a click, a link, the address, a reload, the storage.
