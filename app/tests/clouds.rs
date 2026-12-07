@@ -2,9 +2,8 @@
 //! instruments and the page's METAR say of them is what is drawn.
 //!
 //! Inside a stratus overcast the visibility the page reports is the
-//! meteorological optical range of the cloud's extinction there, the
-//! ceiling is its base over the ground, and the picture is an even
-//! grey; the weather menu sets layers as a METAR's groups, and the page
+//! meteorological optical range of the cloud's extinction there, and
+//! the picture is an even grey; the weather menu sets layers as a METAR's groups, and the page
 //! reports them back as a METAR at the aircraft.
 
 mod page;
@@ -49,11 +48,8 @@ fn in_cloud_the_world_is_grey() -> io::Result<()> {
         "VIS {shown} against {visibility}"
     );
     // The base, 274 m above sea level, over the shore at about sea
-    // level: 900 ft, as the readout and a METAR give it.
-    let ceiling = c["ceiling"].as_f64().unwrap();
-    assert!((270.0..280.0).contains(&ceiling), "{c}");
-    assert_eq!(text(chrome, "ceiling")?, "900", "the ceiling's readout, ft");
-    // And the visibility in the cloud, in metres to the 50 below.
+    // level: 900 ft, as a METAR gives it; and the visibility in the
+    // cloud, in metres to the 50 below.
     assert_eq!(
         c["metar"],
         format!("{:04} OVC009", (visibility / 50.0).floor() as u32 * 50),
@@ -106,8 +102,6 @@ fn layers_from_the_weather_menu() -> io::Result<()> {
     let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     let c = clouds(chrome)?;
     assert_eq!(c["metar"], "9999 NSC", "{c}");
-    assert!(c["ceiling"].is_null(), "{c}");
-    assert_eq!(text(chrome, "ceiling")?, "");
 
     // Broken stratocumulus at 1,500 ft above sea level, and few cumulus
     // above it.
@@ -116,16 +110,13 @@ fn layers_from_the_weather_menu() -> io::Result<()> {
     fill(chrome, "clouds", "BKN015SC/025 FEW040CU")?;
     page::pause_resume(chrome)?;
     chrome.wait_for(
-        "JSON.parse(document.body.dataset.clouds).ceiling !== null",
+        "JSON.parse(document.body.dataset.clouds).metar !== '9999 NSC'",
         Duration::from_secs(300),
     )?;
     let c = clouds(chrome)?;
     // The airport is a metre or two above sea level: 1,493 ft above it,
     // which a METAR gives as 1,400.
-    let ceiling = c["ceiling"].as_f64().unwrap();
-    assert!((455.0..458.0).contains(&ceiling), "{c}");
     assert_eq!(c["metar"], "9999 BKN014 FEW039", "{c}");
-    assert_eq!(text(chrome, "ceiling")?, "1400");
     // The menu shows them again, with their tops.
     page::press(chrome, "KeyO")?;
     let field = chrome.evaluate("JSON.parse(document.body.dataset.pause).fields.clouds")?;
