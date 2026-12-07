@@ -63,7 +63,7 @@ genrule(
     name = "steam",
     srcs = [
         "logo.svg",
-        "//gallery:reference/gpu/bay-dusk-chase.png",
+        "//gallery:reference/gpu/golden-gate-chase.png",
         "//render:font/glyphs.bin",
     ],
     outs = ["steam/" + name for name in [
@@ -73,7 +73,7 @@ genrule(
         "logo.png",
         "icon.png",
     ]],
-    cmd = "$(execpath :brand) steam --svg $(execpath logo.svg) --photo $(execpath //gallery:reference/gpu/bay-dusk-chase.png) " +
+    cmd = "$(execpath :brand) steam --svg $(execpath logo.svg) --photo $(execpath //gallery:reference/gpu/golden-gate-chase.png) " +
           "--glyphs $(execpath //render:font/glyphs.bin) --out-dir $(RULEDIR)/steam",
     tools = [":brand"],
     visibility = ["//visibility:public"],

@@ -278,8 +278,9 @@ fn lockup(pixmap: &mut Pixmap, svg: &[u8], glyphs: &Glyphs, x: f32, y: f32, heig
 }
 
 /// The photo's aircraft, as fractions of its size: the chase view of
-/// `bay-dusk-chase` has it a little below the middle.
-const FOCUS: (f32, f32) = (0.5, 0.6);
+/// the gallery's `golden-gate-chase` has it below the middle, the bridge
+/// a quarter of the way down.
+const FOCUS: (f32, f32) = (0.5, 0.61);
 
 fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), String> {
     let save = |name: &str, pixmap: &Pixmap| -> Result<(), String> {
@@ -294,37 +295,39 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     let mut capsule = Pixmap::new(600, 900).ok_or("capsule")?;
     let sky = top_colour(photo);
     capsule.fill(sky);
-    let scale = 0.95;
+    // 1,270 pixels wide: the whole wingspan in the 600, and both towers.
+    let scale = 1270.0 / photo.width() as f32;
     let (pw, ph) = (photo.width() as f32 * scale, photo.height() as f32 * scale);
     let (x, y) = (300.0 - FOCUS.0 * pw, 900.0 - ph);
     let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
     capsule.draw_pixmap(0, 0, photo.as_ref(), &paint, Transform::from_row(scale, 0.0, 0.0, scale, x, y), None);
     blend(&mut capsule, sky, y, y + 120.0)?;
-    shade(&mut capsule, 0.0, 90, 460.0, 0)?;
-    mark(&mut capsule, svg, 200.0, 60.0, 200, false)?;
-    let pixel = 14.0;
+    shade(&mut capsule, 0.0, 90, 360.0, 0)?;
+    mark(&mut capsule, svg, 220.0, 36.0, 160, false)?;
+    let pixel = 11.0;
     let (w, _) = measure(glyphs, NAME, pixel)?;
-    write(&mut capsule, glyphs, NAME, (600.0 - w) / 2.0, 300.0, pixel, WHITE)?;
+    write(&mut capsule, glyphs, NAME, (600.0 - w) / 2.0, 220.0, pixel, WHITE)?;
     save("capsule.png", &capsule)?;
 
     // The wide capsule, 920×430, shown where the library lists games
     // in a row and as the store's header: the mark and name across
     // the sky.
     let mut wide = Pixmap::new(920, 430).ok_or("wide")?;
-    cover(&mut wide, photo, FOCUS.0, 0.42);
-    shade(&mut wide, 0.0, 120, 200.0, 0)?;
-    let height = 96;
+    cover(&mut wide, photo, FOCUS.0, 0.0);
+    shade(&mut wide, 0.0, 110, 140.0, 0)?;
+    // Over the sky, above the bridge's towers.
+    let height = 66;
     let width = {
         let mut scratch = Pixmap::new(920, 430).ok_or("scratch")?;
         lockup(&mut scratch, svg, glyphs, 0.0, 0.0, height)?
     };
-    lockup(&mut wide, svg, glyphs, (920.0 - width) / 2.0, 34.0, height)?;
+    lockup(&mut wide, svg, glyphs, (920.0 - width) / 2.0, 14.0, height)?;
     save("wide.png", &wide)?;
 
     // The hero, 1920×620, behind the game's page: the picture alone,
     // the logo drawn over it by Steam.
     let mut hero = Pixmap::new(1920, 620).ok_or("hero")?;
-    cover(&mut hero, photo, FOCUS.0, 0.45);
+    cover(&mut hero, photo, FOCUS.0, 0.47);
     save("hero.png", &hero)?;
 
     // The logo Steam draws over the hero: the lockup on nothing.
