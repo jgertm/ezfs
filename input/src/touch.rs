@@ -125,7 +125,7 @@ impl Control {
             // The page's font has ▲ and ▼, not ◀ and ▶.
             Control::Left => "<",
             Control::Right => ">",
-            Control::Throttle => "THR",
+            Control::Throttle => "POWER",
             Control::Yaw => "< YAW >",
             Control::Fullscreen => "FULL",
         }

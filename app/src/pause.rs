@@ -2226,7 +2226,7 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     // As few rows as fit, as even as they can be: a cell holds five
     // characters of a readout (+0.0%) or the longest label shown, the
     // font 7/8 of its cap wide.
-    let longest = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).map(|(_, l)| l.len()).max().unwrap_or(6) as f32;
+    let longest = shown(app).iter().map(|(_, l)| l.len()).max().unwrap_or(6) as f32;
     let fits = (5.0 * value).max(longest * label) * 7.0 / 8.0 + 8.0 * k;
     let most = ((room / fits).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
@@ -2255,7 +2255,7 @@ fn touch_strip(app: &App, n: usize) -> Strip {
 fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
     pn.touch.then(|| {
         if pn.portrait && app.pause.is_none() && !OVERLAY.touch_at_bottom {
-            let n = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).count();
+            let n = shown(app).len();
             let b = touch_strip(app, n).backing;
             b[1] + b[3] + 8.0 * pn.k
         } else {
@@ -2279,6 +2279,13 @@ const STRIP: [(&str, &str); 12] = [
     ("gear", "GEAR"),
     ("airbrake", "AIRBRAKE"),
 ];
+
+/// The instruments the strip shows now: those the aircraft has, but the
+/// throttle's where the touch controls show it, on the POWER slider.
+fn shown(app: &App) -> Vec<&'static (&'static str, &'static str)> {
+    let touch = crate::touch::panel(app).is_some();
+    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && !(touch && *id == "thr")).collect()
+}
 
 /// Where the menu's rows and the instruments' strip are drawn with the
 /// touch controls shown, CSS pixels as [left, top, right, bottom], for
@@ -2306,7 +2313,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         None => Vec::new(),
     };
     let strip = (app.pause.is_none() && !app.flight.actions.open && app.flight.camera != crate::flight::Camera::Cockpit && panel(app).touch).then(|| {
-        let n = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).count();
+        let n = shown(app).len();
         let b = touch_strip(app, n).backing;
         css_rect(b[0], b[1], b[2], b[3])
     });
@@ -2315,7 +2322,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         actions_place(app, n).map(|(x, y, width, scale)| css_rect(x, y, width, (n as f32 + 2.0) * 30.0 * scale))
     }).flatten();
     // What the strip shows, and its readouts' and labels' cap heights.
-    let shows: Vec<&str> = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).map(|(_, label)| *label).collect();
+    let shows: Vec<&str> = shown(app).iter().map(|(_, label)| *label).collect();
     let sizes = [readout_size(app) / k, text_size(app) / k];
     serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
 }
@@ -2556,11 +2563,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
     } else if app.flight.camera != crate::flight::Camera::Cockpit {
         // Keep the established strip order, labels, units and optional entries.
-        let strip = STRIP;
-        let visible = strip
-            .iter()
-            .filter(|(id, _)| !app.hud.text(id).is_empty())
-            .collect::<Vec<_>>();
+        let visible = shown(app);
         // With the touch controls the Aircraft Actions list has the
         // column, the strip's place too, while it is open: it shows the
         // trims and flaps it sets.

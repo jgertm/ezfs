@@ -256,9 +256,14 @@ its reasons and every size it is drawn at, on the touch design canvas
   its roll also steers on the ground, as the pedals would, so that one
   thumb can taxi and take off; in the air the rudder is left alone. An
   assist to the input, not a change to the flight model.
-- **Throttle.** Dragged, from where the throttle is, 30 mm idle to
-  full; it stays where it is left. Held, its setting shows large just
-  above the thumb (`Command::SetThrottle`).
+- **Throttle: POWER.** A slider at the right side's outer edge, labelled
+  POWER, with ticks at a quarter, a half and three quarters, filled up
+  to a handle at the setting, the setting beside the handle always.
+  Dragged, from where the throttle is, 30 mm idle to full; it stays
+  where it is left. Held, its setting shows at twice the size beside the
+  slider, towards the middle, where the thumb does not cover it
+  (`Command::SetThrottle`). With POWER on the screen the instruments
+  have no THR % of their own.
 - **Brakes.** A thumb that starts on them may slide sideways to steer
   while it brakes. With a list or a menu open the button is OK.
 - **Look.** A drag on the sky, away from both sides, moves the view

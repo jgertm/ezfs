@@ -116,15 +116,24 @@
   #touch .tc.lit { background: rgba(9, 14, 20, 0.45); transition: background-color 0.1s; }
   #touch .tc.down { background: rgba(232, 238, 244, 0.45); color: #0b1622; text-shadow: none; }
   #touch .tc.on { border-color: #ffba57; color: #ffba57; }
-  #touch .tc[data-control="throttle"] { align-items: flex-end; overflow: visible; }
+  /* POWER: a slider at the right side's outer edge that stays where it
+     is put. Ticks at a quarter, a half and three quarters; the fill up to
+     a handle at the setting; the setting beside the handle, always; the
+     word above it. Held, the setting at twice the size beside the slider,
+     towards the middle, where the thumb does not cover it. */
+  #touch .tc[data-control="throttle"] { align-items: flex-start; overflow: visible; background-repeat: no-repeat;
+    background-image: linear-gradient(rgba(232, 238, 244, 0.45), rgba(232, 238, 244, 0.45)),
+      linear-gradient(rgba(232, 238, 244, 0.45), rgba(232, 238, 244, 0.45)), linear-gradient(rgba(232, 238, 244, 0.45), rgba(232, 238, 244, 0.45));
+    background-size: 40% 1px; background-position: center 25%, center 50%, center 75%; }
   #touch .tc[data-control="throttle"] i { position: absolute; left: 0; right: 0; bottom: 0;
     background: rgba(232, 238, 244, 0.22); border-radius: 0 0 0.6em 0.6em; }
-  #touch .tc[data-control="throttle"] span { position: relative; margin-bottom: 0.3em; }
-  /* Held, its setting at twice the size, in the strip just above the
-     thumb, where the thumb does not cover it (the app sets its height to
-     the thumb's). */
-  #touch .tc[data-control="throttle"].down span { position: absolute; left: -0.3em; right: -0.3em; margin: 0;
-    transform: translateY(-190%); font-size: calc(2 * var(--label, 11px)); border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
+  #touch .tc[data-control="throttle"] b { position: absolute; left: -2px; right: -2px; height: 4px; margin-bottom: -2px;
+    border-radius: 2px; background: #e8eef4; box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.6); }
+  #touch .tc[data-control="throttle"] span { position: absolute; left: 0; right: 0; }
+  #touch .tc[data-control="throttle"] em { position: absolute; left: 50%; bottom: 100%; margin-bottom: 0.25em; transform: translateX(-50%);
+    font-style: normal; white-space: nowrap; }
+  #touch .tc[data-control="throttle"].down span { left: auto; right: calc(100% + 6px); transform: translateY(-50%);
+    font-size: calc(2 * var(--label, 11px)); padding: 0.1em 0.25em; border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
     color: #e8eef4; text-shadow: none; }
   /* YAW: a slider along the bottom of the right side, a line at its
      centre and a knob where the rudder is, sprung back to the line. */

@@ -339,6 +339,7 @@ fn overlay(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     assert!((sizes[0] - readout).abs() < 0.05 && (sizes[1] - 8.0 * k / v["ratio"].as_f64().unwrap()).abs() < 0.05, "{when}: sizes {sizes:?}");
     let shows = v["drawn"]["shows"].to_string();
     assert!(!shows.contains("AIL TRIM") && !shows.contains("RUD TRIM") && shows.contains("TRIM"), "{when}: the strip shows {shows}");
+    assert!(!shows.contains("THR"), "{when}: the throttle is on POWER, not in the strip: {shows}");
     Ok(())
 }
 
@@ -519,6 +520,17 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     settle(chrome)?;
     let throttle = control(chrome, "throttle")?;
     assert!((throttle - 1.0 / 3.0).abs() < 0.02, "{s}: throttle {throttle}");
+    // POWER says what it is and, at rest, where it is set: the setting
+    // beside a handle at its height.
+    settle(chrome)?;
+    let power = chrome.evaluate(&format!(
+        "(e => {{ const r = e.getBoundingClientRect(), b = e.querySelector('b').getBoundingClientRect(); \
+           return [e.querySelector('em').textContent, e.querySelector('span').textContent, (r.bottom - (b.top + b.height / 2)) / r.height]; }})\
+         (document.querySelector('#touch .tc[data-side={s}][data-control=throttle]'))"
+    ))?;
+    assert_eq!(power[0], "POWER", "{s}: POWER's word");
+    assert_eq!(power[1].as_str(), Some(format!("{:.0}", throttle * 100.0).as_str()), "{s}: POWER's setting at rest");
+    assert!((power[2].as_f64().unwrap() - throttle).abs() < 0.03, "{s}: POWER's handle at {power}");
     step(chrome)?;
     assert!(!flight(chrome)?["parking_brake"].as_bool().unwrap(), "{s}: the throttle takes the parking brake off");
 
