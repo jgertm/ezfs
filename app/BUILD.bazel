@@ -310,6 +310,25 @@ browser_test(
     ],
 )
 
+# A crash far from the runway, one press of View, and a take-off, with
+# a made-up gamepad in the pinned headless Chrome.
+browser_test(
+    name = "reset_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/reset.rs",
+    ],
+    crate_root = "tests/reset.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Draws the sky by day and by night in the pinned headless Chrome and
 # holds its luminance to measurements of the real one.
 browser_test(

@@ -1220,6 +1220,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
         "parking_brake": flight.parking_brake,
+        "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
