@@ -44,8 +44,7 @@ pub fn config(transfers: &[Transfer]) -> String {
         // their `connect-timeout`: with a first transfer of over 20 s,
         // one build's list of 310,000 objects, the others ended with
         // "Operation timed out after 20002 milliseconds with 0 bytes
-        // received", never having connected (three of six publishes,
-        // 2026-12-07).
+        // received", never having connected.
         config += &format!("parallel\nparallel-immediate\nparallel-max = {PARALLEL}\n");
     }
     for (n, t) in transfers.iter().enumerate() {

@@ -904,7 +904,7 @@ browser_test(
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+    deps = ["//browser", "//gallery", "@crates//:flate2", "@crates//:serde_json"],
 )
 
 # Traces of the page's fidelity (render::scale, README "Render scale") on

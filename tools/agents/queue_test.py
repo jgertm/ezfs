@@ -5,10 +5,12 @@ Two checkouts and one place. The Bazel here is a script that works
 worker) by a plan, and notes when it began and ended.
 """
 
+import concurrent.futures
 import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -16,7 +18,10 @@ import unittest
 WRAPPER = pathlib.Path(os.environ.get("WRAPPER", pathlib.Path(__file__).resolve().parents[1] / "bazel"))
 
 FAKE = r"""#!/usr/bin/env bash
-# Steps: `work:<cores>:<seconds>` or `wait:<seconds>`.
+# Steps: `work:<cores>:<seconds>` or `wait:<seconds>`. As Bazel's
+# client does, it says its server's pid in its output base (here its
+# own), unless told to be `FAKE_UNSEEN`.
+[[ -n ${FAKE_UNSEEN:-} ]] || { mkdir -p "${1#--output_base=}/server"; echo $$ >"${1#--output_base=}/server/server.pid.txt"; }
 echo "began $(date +%s.%N)" >>"$FAKE_NOTES"
 for step in $FAKE_PLAN; do
   IFS=: read -r what a b <<<"$step"
@@ -41,16 +46,16 @@ class Queue(unittest.TestCase):
         self.fake.chmod(0o755)
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
-    def build(self, checkout, plan):
+    def build(self, checkout, plan, **more):
         """Starts a build of a checkout: its process and where its notes go."""
         tools = self.dir / checkout / "tools"
         tools.mkdir(parents=True)
         shutil.copy(WRAPPER, tools / "bazel")
         notes = self.dir / f"{checkout}.notes"
         env = dict(os.environ, BAZEL_REAL=str(self.fake), FAKE_PLAN=plan, FAKE_NOTES=str(notes), HOME=str(self.dir), XDG_STATE_HOME=str(self.dir / "state"),
-                   EZFS_BUILD_SLOTS="1", EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2")
+                   EZFS_BUILD_SLOTS="1", EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2", **more)
         env.pop("EZFS_NO_QUEUE", None)
-        process = subprocess.Popen(["bash", str(tools / "bazel"), "build", "--renderer=software", "//..."], env=env, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(["bash", str(tools / "bazel"), f"--output_base={self.dir / checkout / 'base'}", "build", "--renderer=software", "//..."], env=env, stderr=subprocess.PIPE, text=True)
         return process, notes
 
     def ended(self, build):
@@ -78,6 +83,19 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.account("one")["gave"], 1)
         self.assertEqual(self.account("two")["gave"], 0)
 
+    def test_a_build_that_is_not_seen_whole_keeps_its_place(self):
+        # Without its server's pid the build's actions are not counted:
+        # what looks like waiting may be work.
+        first = self.build("one", "work:1:1 wait:6", FAKE_UNSEEN="1")
+        time.sleep(1)
+        second = self.build("two", "work:1:1")
+        status, said, _, first_ended = self.ended(first)
+        status_two, _, second_began, _ = self.ended(second)
+        self.assertEqual((status, status_two), (0, 0))
+        self.assertNotIn("its place goes to the next build", said)
+        self.assertGreater(second_began, first_ended, "the second build waited for the first")
+        self.assertEqual(self.account("one")["gave"], 0)
+
     def test_work_again_takes_a_place_again_and_heavy_work_is_stopped_for_it(self):
         # One works, waits, and then works on three cores; meanwhile
         # two has the place and keeps it.
@@ -98,4 +116,9 @@ class Queue(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    # The cases side by side: each has a queue of its own, and most of
+    # a case is waiting.
+    cases = list(unittest.defaultTestLoader.loadTestsFromTestCase(Queue))
+    with concurrent.futures.ThreadPoolExecutor(len(cases)) as pool:
+        results = list(pool.map(lambda case: unittest.TextTestRunner(verbosity=2).run(case), cases))
+    sys.exit(0 if all(result.wasSuccessful() for result in results) else 1)
