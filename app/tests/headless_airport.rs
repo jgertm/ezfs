@@ -17,7 +17,7 @@ use session::index::Index;
 const DAY: &str = "scale=off&date=2026-04-20&time=17:30";
 
 /// A laptop's window, pixels.
-const WINDOW: (u32, u32) = (1280, 800);
+const WINDOW: (u32, u32) = headless::SMALL;
 
 /// WGS 84's semi-major axis, m, and first eccentricity squared (NIMA
 /// TR8350.2, tables 3.1 and 3.3).

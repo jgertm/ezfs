@@ -20,7 +20,7 @@ fn heading_near(sim: &mut Sim, degrees: f64) {
 
 #[test]
 fn the_intro_starts_or_skips_and_an_address_names_the_step() {
-    let sim = &mut settled(&format!("?tutorial&wind=270,12&{DAY}"), (640, 480));
+    let sim = &mut settled(&format!("?tutorial&wind=270,12&{DAY}"), headless::SMALL);
     wait_step(sim, "intro");
     assert_eq!(tutorial(sim)["focus"], 0);
     key(sim, "ArrowDown");
@@ -48,7 +48,7 @@ fn the_intro_starts_or_skips_and_an_address_names_the_step() {
 
 #[test]
 fn the_paused_screen_starts_moves_and_ends_the_tutorial() {
-    let sim = &mut settled(&format!("?runway=13&{DAY}"), (640, 480));
+    let sim = &mut settled(&format!("?runway=13&{DAY}"), headless::SMALL);
     key(sim, "Escape");
     assert_eq!(menu(sim), "Paused");
     act(sim, "row", "TUTORIAL");

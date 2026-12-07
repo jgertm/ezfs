@@ -14,7 +14,7 @@ type Sim = headless::Sim;
 
 #[test]
 fn the_help_shows_on_a_question_mark() {
-    let sim = &mut settled("?still&date=2026-04-20&time=17:30", (640, 480));
+    let sim = &mut settled("?still&date=2026-04-20&time=17:30", headless::SMALL);
     assert_eq!(menu(sim), "");
     sim.key_down("Slash", "?", false);
     sim.key_up("Slash");
@@ -44,7 +44,7 @@ fn sun(sim: &Sim) -> f64 {
 #[test]
 fn wind_and_time_of_day() {
     // Noon at Palo Alto on the June solstice is 20:10 UTC.
-    let sim = &mut settled("?still&date=2026-06-21&time=20:10&lights=off", (640, 480));
+    let sim = &mut settled("?still&date=2026-06-21&time=20:10&lights=off", headless::SMALL);
     let heading = readout(sim, "hdg");
     // The default breeze, 5 kt from 300 (app/src/start.rs,
     // DEFAULT_WIND), nearly on the nose of an aircraft lined up on runway
@@ -89,7 +89,7 @@ fn wind_and_time_of_day() {
 
 #[test]
 fn layers_from_the_weather_menu() {
-    let sim = &mut settled("?still&date=2026-04-20&time=17:30", (640, 480));
+    let sim = &mut settled("?still&date=2026-04-20&time=17:30", headless::SMALL);
     assert_eq!(json(sim, "data-clouds")["metar"], "9999 NSC");
 
     // Broken stratocumulus at 1,500 ft above sea level, and few cumulus

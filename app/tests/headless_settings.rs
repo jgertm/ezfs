@@ -68,7 +68,7 @@ fn session(sim: &mut Sim) -> Value {
 
 #[test]
 fn the_address_is_the_session() {
-    let sim = &mut settled(&format!("?{OTHERS}&{EVERY}"), (640, 400));
+    let sim = &mut settled(&format!("?{OTHERS}&{EVERY}"), headless::SMALL);
     // Starting writes nothing.
     assert_eq!(sim.address(), format!("?{OTHERS}&{EVERY}"));
 
@@ -163,7 +163,7 @@ fn the_address_is_the_session() {
     assert_eq!(changed["runway"], json!(["30"]));
 
     // Started again, the address is the same session.
-    let sim = &mut settled(&expected, (640, 400));
+    let sim = &mut settled(&expected, headless::SMALL);
     assert_eq!(sim.address(), expected);
     assert_eq!(session(sim), changed);
     let utc = flight(sim)["utc"].as_f64().unwrap();
@@ -171,6 +171,6 @@ fn the_address_is_the_session() {
     assert!((0.0..120.0).contains(&(utc - 1_777_615_200.0)), "utc {utc}");
 
     // A setting the simulator cannot have stops it, saying which.
-    let said = headless::try_start(&format!("?{OTHERS}&date=2026-04-20&time=17:30&load=170,170"), (640, 400)).err().unwrap_or_default();
+    let said = headless::try_start(&format!("?{OTHERS}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
     assert!(said.contains("load=170,170: 5 loads"), "{said}");
 }

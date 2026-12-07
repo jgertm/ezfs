@@ -70,6 +70,41 @@ pub fn tarred(root: &Path, tars: &str) -> io::Result<Tarred> {
     Ok(files)
 }
 
+/// The index of tars as text, made once by the build (`//site:index`):
+/// a line `tar <path>` for each tar, then a line `<offset> <size>
+/// <name>` for each of its regular files. Each tar is given as the file
+/// to read and the path it has from the site's root.
+pub fn index(tars: &[(PathBuf, String)]) -> io::Result<String> {
+    let mut text = String::new();
+    for (file, path) in tars {
+        text.push_str(&format!("tar {path}\n"));
+        let here = file.to_str().ok_or_else(|| io::Error::other(format!("{}: not UTF-8", file.display())))?;
+        let mut files: Vec<_> = tarred(Path::new(""), here)?.into_iter().map(|(name, (_, offset, size))| (offset, size, name)).collect();
+        files.sort_unstable();
+        for (offset, size, name) in files {
+            text.push_str(&format!("{offset} {size} {name}\n"));
+        }
+    }
+    Ok(text)
+}
+
+/// `tarred` from the text of `index`, without a look at the tars.
+pub fn indexed(root: &Path, index: &str) -> io::Result<Tarred> {
+    let bad = |line: &str| io::Error::new(io::ErrorKind::InvalidData, format!("the tars' index: {line:?}"));
+    let mut files = Tarred::new();
+    let mut tar: Option<Arc<PathBuf>> = None;
+    for line in index.lines() {
+        if let Some(path) = line.strip_prefix("tar ") {
+            tar = Some(Arc::new(root.join(path)));
+            continue;
+        }
+        let mut parts = line.splitn(3, ' ');
+        let (Some(offset), Some(size), Some(name), Some(tar)) = (parts.next(), parts.next(), parts.next(), &tar) else { return Err(bad(line)) };
+        files.insert(name.to_string(), (tar.clone(), offset.parse().map_err(|_| bad(line))?, size.parse().map_err(|_| bad(line))?));
+    }
+    Ok(files)
+}
+
 /// The content of a file served from a tar, where `tarred` has it.
 pub fn untar(files: &Tarred, path: &str) -> Option<io::Result<Vec<u8>>> {
     files.get(path).map(read_at)
@@ -117,6 +152,11 @@ pub struct Site {
 impl Site {
     pub fn open(root: &Path, tars: &str) -> io::Result<Site> {
         Ok(Site { root: root.to_path_buf(), tarred: tarred(root, tars)? })
+    }
+
+    /// As `open`, the tars by their index (`index`).
+    pub fn open_indexed(root: &Path, index: &str) -> io::Result<Site> {
+        Ok(Site { root: root.to_path_buf(), tarred: indexed(root, index)? })
     }
 
     /// The file at `path` as the page asks for it, its query (`?v=`)

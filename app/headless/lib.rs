@@ -13,8 +13,14 @@ use std::time::Instant;
 pub use app::native::Sim;
 use serde_json::Value;
 
-/// The site's tars, as the build lists them (`:site_tars`).
-const TARS: &str = "app/headless/site_tars.txt";
+/// The index of the site's tars, which the build makes
+/// (`//web:terrain_tars_index`).
+const TARS: &str = "web/terrain_tars.index";
+
+/// A window for a test that does not use the pointer: as wide as the
+/// menus' rows need, and short. The scene's detail follows the
+/// window's height, and a short window loads fewer tiles.
+pub const SMALL: (u32, u32) = (640, 100);
 
 /// Starts the simulator as the page with `query` as its address would
 /// start, `width` by `height` pixels. The site is the test's runfiles.
@@ -30,7 +36,7 @@ pub fn start(query: &str, size: (u32, u32)) -> Sim {
 pub fn try_start(query: &str, (width, height): (u32, u32)) -> Result<Sim, String> {
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
-    let site = site::Site::open(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
+    let site = site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
     Sim::start(options, query)
 }

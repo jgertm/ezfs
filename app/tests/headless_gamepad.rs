@@ -12,7 +12,7 @@ const QUERY: &str = "?still&date=2026-04-20&time=17:30";
 const ODD: &str = "Odd Pad (Vendor: 1234 Product: abcd)";
 
 fn open(query: &str) -> headless::Sim {
-    let mut sim = headless::start(query, (480, 270));
+    let mut sim = headless::start(query, headless::SMALL);
     until(&mut sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim
 }

@@ -31,7 +31,7 @@ fn pad(held: &[usize]) -> Pad {
 
 /// Starts in the air and flies until the flight moves.
 fn airborne() -> headless::Sim {
-    let mut sim = headless::start(QUERY, (1280, 800));
+    let mut sim = headless::start(QUERY, headless::SMALL);
     let before = { headless::frames(&mut sim, 1); utc(&sim) };
     headless::until(&mut sim, 600, "the flight moves", |sim| utc(sim) > before);
     assert!(sim.body("data-pause").is_none(), "no menu holds the flight at the start: {:?}", sim.body("data-pause"));

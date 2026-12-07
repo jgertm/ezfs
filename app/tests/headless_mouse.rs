@@ -50,7 +50,7 @@ fn close(a: f64, b: f64, within: f64) -> bool {
 
 #[test]
 fn the_mouse_flies_the_simulator() {
-    let sim = &mut settled("?still&stepped&date=2026-04-20&time=17:30", (640, 480));
+    let sim = &mut settled("?still&stepped&date=2026-04-20&time=17:30", headless::SMALL);
     sim.mouse_moved(0.0, 0.0);
     step(sim);
     assert_eq!(mouse(sim)["captured"], false, "flying by mouse before a click");

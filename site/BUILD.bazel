@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # The site's files as the server serves them and the native program
 # reads them: each from the site's directory, or from its place in one
@@ -16,4 +16,16 @@ rust_test(
     size = "small",
     crate = ":site",
     edition = "2024",
+)
+
+# Writes the index of a site's tars: defs.bzl, `tars_index`.
+rust_binary(
+    name = "index",
+    srcs = ["index.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":site",
+        "@crates//:clap",
+    ],
 )

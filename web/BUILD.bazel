@@ -1,6 +1,7 @@
 load("@rules_pkg//pkg:mappings.bzl", "strip_prefix")
 load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
 load("@rules_python//python:defs.bzl", "py_binary")
+load("//site:defs.bzl", "tars_index")
 load(":files.bzl", "files")
 
 # The site's data, its files alone: files.bzl.
@@ -167,6 +168,16 @@ filegroup(
         ":terrain_bay_area",
         ":terrain_world",
     ],
+    visibility = ["//visibility:public"],
+)
+
+# Where each file is in which of the tars: read by a program that
+# serves the site, so that it does not read the tars' headers each time
+# it starts (site/defs.bzl).
+tars_index(
+    name = "terrain_tars_index",
+    out = "terrain_tars.index",
+    tars = ":terrain_tars",
     visibility = ["//visibility:public"],
 )
 

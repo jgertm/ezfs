@@ -192,20 +192,13 @@ rust_library(
 )
 
 # The simulator without a browser and without a GPU: app/headless/lib.rs.
-genrule(
-    name = "headless_site_tars",
-    srcs = ["//web:terrain_tars"],
-    outs = ["headless/site_tars.txt"],
-    cmd = "echo $(rootpaths //web:terrain_tars) > $@",
-)
-
 rust_library(
     name = "headless",
     testonly = True,
     srcs = ["headless/lib.rs"],
     data = [
-        ":headless_site_tars",
         "//web:packed_site",
+        "//web:terrain_tars_index",
     ],
     edition = "2024",
     deps = [

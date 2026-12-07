@@ -12,7 +12,7 @@ const DAY: &str = "date=2026-04-20&time=17:30";
 
 #[test]
 fn the_keyboard_flies_the_172() {
-    let sim = &mut settled(&format!("?still&stepped&{DAY}"), (640, 480));
+    let sim = &mut settled(&format!("?still&stepped&{DAY}"), headless::SMALL);
     // Standing on the runway with the engine idling.
     steps_until(sim, 100, "the engine turning", |sim| readout(sim, "rpm") > 0.0);
     assert!(readout(sim, "gs") < 3.0, "moving before the throttle is touched");
@@ -54,7 +54,7 @@ fn the_keyboard_flies_the_172() {
 /// sets it rolling.
 #[test]
 fn the_keyboard_flies_the_pc21() {
-    let sim = &mut settled(&format!("?still&stepped&aircraft=pc21&{DAY}"), (640, 480));
+    let sim = &mut settled(&format!("?still&stepped&aircraft=pc21&{DAY}"), headless::SMALL);
     assert_eq!(flight(sim)["aircraft"], "Pilatus PC-21");
     steps_until(sim, 100, "the engine turning", |sim| readout(sim, "rpm") > 0.0);
     assert!(readout(sim, "gs") < 3.0, "moving before the throttle is touched");
@@ -86,7 +86,7 @@ fn the_keyboard_flies_the_pc21() {
 #[test]
 fn one_press_of_view_after_a_crash_and_the_aircraft_takes_off() {
     // Nose down at 20 m over the city.
-    let sim = &mut settled(&format!("?lat=37.7793&lon=-122.4193&agl=20&pitch=-60&speed=50&heading=0&scale=off&stepped&{DAY}"), (640, 480));
+    let sim = &mut settled(&format!("?lat=37.7793&lon=-122.4193&agl=20&pitch=-60&speed=50&heading=0&scale=off&stepped&{DAY}"), headless::SMALL);
     steps_until(sim, 100, "the crash", |sim| flight(sim)["crashed"] == true);
     assert!(text(sim, "warning").starts_with("CRASHED"), "{}", text(sim, "warning"));
 
