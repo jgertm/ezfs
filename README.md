@@ -257,10 +257,18 @@ Aircraft Actions list open; or a menu, which holds the flight.
   touch, a turn of the screen, the page hidden or out of focus, and a
   menu opening let go of the stick, the pedals and the brakes; the
   throttle and the trims stay.
-- **Quiet at rest.** A control at rest is a faint outline with a small
-  label; with a thumb on it or within 6 mm of it, it comes up at once
-  and fades back after. The pad is a faint ring until a thumb is on
-  it, then a ring where the thumb landed and a knob where it is.
+- **Quiet at rest, and labelled.** Every control has a label, at the
+  menus' one text size: Departure Mono at 11 CSS px, a font pixel on
+  whole device pixels (`pause::text_size`), all capitals. Quiet means
+  thin, not faded: a 1 px outline at 42 % on a 1 px dark edge, a 10 %
+  fill, the label 78 % white with a dark halo hugging its glyphs, so
+  that it reads over a sunlit runway and over a city at night without
+  a box; nothing is drawn at reduced opacity. With a thumb on it or
+  within 6 mm of it, a control fills at once and empties after; on (a
+  mode it opens, full screen) it is amber. `touch_test` holds every
+  label to the size and, in the page's own pixels, to 4.5 : 1 between
+  its glyphs and their halo. The pad is a ring until a thumb is on it,
+  then a ring where the thumb landed and a knob where it is.
 - **Short and upright screens.** Where the safe area is under 52 mm
   high, as an iPhone's in landscape with Safari's toolbar showing (844 by
   280 CSS pixels), every control is in five rows: FULL beside the pad,

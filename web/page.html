@@ -83,28 +83,34 @@
     top: env(safe-area-inset-top, 0px); bottom: env(safe-area-inset-bottom, 0px); }
   #touch { position: fixed; inset: 0; pointer-events: none; z-index: 10; line-height: 1; }
   #touch [hidden], #touch[hidden], #touch [data-unplaced] { display: none !important; }
-  /* At rest a control is a faint outline with a small label; with a
-     thumb on it or near it (.lit) it comes up at once, and fades back. */
+  /* A control at rest is a thin outline with a faint label: the menu's
+     one text size (--label, set by the app: Departure Mono at 11 CSS px,
+     a font pixel on whole device pixels, pause::text_size), INK at 78 %
+     with a dark halo hugging the glyphs, so it reads over a sunlit runway
+     and over a city at night without a box. Thin, not faded: nothing at
+     rest is drawn at reduced opacity. A thumb on it or near it (.lit)
+     fills it; held (.down), it inverts; on (.on), it is amber. */
   #touch .tc { position: fixed; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-    text-align: center; border: 1px solid rgba(232, 238, 244, 0.55); border-radius: 0.6em; background: transparent;
-    color: #e8eef4; font-size: 0.8em; letter-spacing: 0.02em; opacity: 0.5;
-    text-shadow: 0 0 1px #000, 0 0 3px #000, 0 0 6px #0b1622; transition: opacity 0.6s, background-color 0.6s; }
-  /* Working a list or a menu, the controls are what works it. */
-  #touch[data-mode="menu"] .tc, #touch[data-mode="actions"] .tc { opacity: 0.8; }
-  #touch .tc.lit { opacity: 1; background: rgba(8, 16, 26, 0.3); transition: opacity 0.1s, background-color 0.1s; }
+    text-align: center; border: 1px solid rgba(232, 238, 244, 0.42); border-radius: 0.6em;
+    box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.28); background: rgba(9, 14, 20, 0.10);
+    color: rgba(232, 238, 244, 0.78); font-size: var(--label, 11px); line-height: 1.18; letter-spacing: 0; white-space: pre-line;
+    text-shadow: 0 0 1px rgba(5, 9, 14, 0.95), 0 0 3px rgba(5, 9, 14, 0.75), 0 0 6px rgba(5, 9, 14, 0.45);
+    transition: background-color 0.6s; }
+  #touch .tc.lit { background: rgba(9, 14, 20, 0.45); transition: background-color 0.1s; }
   #touch .tc.down { background: rgba(232, 238, 244, 0.45); color: #0b1622; text-shadow: none; }
-  #touch .tc.on { border-width: 2px; }
+  #touch .tc.on { border-color: #ffba57; color: #ffba57; }
   #touch .tc[data-control="throttle"] { align-items: flex-end; overflow: visible; }
   #touch .tc[data-control="throttle"] i { position: absolute; left: 0; right: 0; bottom: 0;
-    background: rgba(232, 238, 244, 0.35); border-radius: 0 0 0.6em 0.6em; }
+    background: rgba(232, 238, 244, 0.22); border-radius: 0 0 0.6em 0.6em; }
   #touch .tc[data-control="throttle"] span { position: relative; margin-bottom: 0.3em; }
-  /* Held, its setting large, in the strip just above the thumb, where
-     the thumb does not cover it (the app sets its height to the thumb's). */
+  /* Held, its setting at twice the size, in the strip just above the
+     thumb, where the thumb does not cover it (the app sets its height to
+     the thumb's). */
   #touch .tc[data-control="throttle"].down span { position: absolute; left: -0.3em; right: -0.3em; margin: 0;
-    transform: translateY(-190%); font-size: 1.5em; border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
+    transform: translateY(-190%); font-size: calc(2 * var(--label, 11px)); border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
     color: #e8eef4; text-shadow: none; }
-  #touch .tpad { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.2); border-radius: 50%;
-    transition: opacity 0.6s; }
+  #touch .tpad { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.42); border-radius: 50%;
+    box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.28); transition: opacity 0.6s; }
   #touch .tpad.touched { opacity: 0; transition: opacity 0.1s; }
   #touch .tknob { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.5); border-radius: 50%; }
   #touch .tknob i { position: absolute; width: 2em; height: 2em; margin: -1em 0 0 -1em; border-radius: 50%;
