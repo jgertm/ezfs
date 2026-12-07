@@ -261,7 +261,7 @@ Aircraft Actions list open; or a menu, which holds the flight.
   menus' one text size: Departure Mono at 11 CSS px, a font pixel on
   whole device pixels (`pause::text_size`), all capitals. Quiet means
   thin, not faded: a 1 px outline at 42 % on a 1 px dark edge, a 10 %
-  fill, the label 78 % white with a dark halo hugging its glyphs, so
+  fill, the label 86 % white with a dark halo hugging its glyphs, so
   that it reads over a sunlit runway and over a city at night without
   a box; nothing is drawn at reduced opacity. With a thumb on it or
   within 6 mm of it, a control fills at once and empties after; on (a
