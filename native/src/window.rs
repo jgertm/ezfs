@@ -200,6 +200,13 @@ impl ApplicationHandler for Program {
                 if let Mode::Fly { pads, .. } = &mut self.mode {
                     sim.set_pads(pads.read(app::native::now()));
                     sim.fly();
+                    // A link the pilot followed: the desktop's browser.
+                    for url in sim.take_links() {
+                        let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                        if let Err(e) = std::process::Command::new(program).arg(&url).spawn() {
+                            eprintln!("ezfs: could not open {url}: {e}");
+                        }
+                    }
                     if let Some(window) = &self.window {
                         if self.titled.elapsed() > Duration::from_secs(1) {
                             self.titled = Instant::now();

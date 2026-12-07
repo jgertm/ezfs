@@ -2266,7 +2266,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
 /// those it had, and of the keys `dropped`, so that the address opens
 /// the same session and a reload keeps it (`settings::address`): in
 /// place, with no reload and no step in the browser's history. A native
-/// program has no address.
+/// program keeps the address a page would have (`platform::Page`).
 pub(crate) fn remember(app: &App, dropped: &[&str]) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -2280,7 +2280,10 @@ pub(crate) fn remember(app: &App, dropped: &[&str]) {
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (app, dropped);
+    {
+        let query = settings::address(&app.window.address.borrow(), &app.start.settings, dropped);
+        *app.window.address.borrow_mut() = query;
+    }
 }
 
 /// The sound on or off, from the menu or J: the setting with it.
