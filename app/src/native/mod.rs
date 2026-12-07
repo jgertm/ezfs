@@ -68,6 +68,7 @@ impl Sim {
         platform::set_site(options.site);
         let window: Window = Rc::new(Page::default());
         window.size.set(options.size);
+        *window.address.borrow_mut() = query.to_string();
         *window.target.borrow_mut() = Some(options.target);
         window.present.set(Some(options.present));
         let build = crate::BUILD.to_string();
@@ -177,6 +178,18 @@ impl Sim {
         platform::body(&self.window, name)
     }
 
+    /// The address the page would have now: the query it started with,
+    /// with the session's settings as the menu has changed them.
+    pub fn address(&self) -> String {
+        self.window.address.borrow().clone()
+    }
+
+    /// The links the pilot has followed since the last call, for the
+    /// program to open.
+    pub fn take_links(&mut self) -> Vec<String> {
+        std::mem::take(&mut *self.window.links.borrow_mut())
+    }
+
     /// The text of a panel or readout the page would show, by its id.
     pub fn text(&self, id: &str) -> Option<String> {
         self.window.texts.borrow().get(id).cloned()
@@ -265,6 +278,17 @@ impl Sim {
     /// The gamepads as they are now, in the browser's standard layout.
     pub fn set_pads(&mut self, pads: Vec<input::Pad>) {
         *self.window.pads.borrow_mut() = pads;
+    }
+
+    /// A layout the pilot set up for the pad `id` in a run before, as it
+    /// is kept: `input::Layout` as JSON.
+    pub fn set_layout(&mut self, id: &str, layout: &str) {
+        self.window.layouts.borrow_mut().insert(id.to_string(), layout.to_string());
+    }
+
+    /// The layout kept for the pad `id`, as `set_layout` takes it.
+    pub fn layout(&self, id: &str) -> Option<String> {
+        self.window.layouts.borrow().get(id).cloned()
     }
 
     /// The window's size, pixels.

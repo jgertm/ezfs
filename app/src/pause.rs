@@ -2248,11 +2248,26 @@ fn tables(rows: Vec<Row>, width: usize, most: usize) -> Vec<Row> {
     out
 }
 
+/// The Aircraft Actions list over the flight, while it is open.
+pub(crate) fn draw_actions(app: &App, frame: &mut Frame) {
+    if !app.flight.actions.open || app.pause.is_some() {
+        return;
+    }
+    let rows = session::actions::rows(&app.aircraft, &app.flight);
+    let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let selected = session::actions::index(&app.aircraft, &app.flight);
+    let aircraft = app.entries[app.entry].icao_type.clone();
+    match actions_place(app, render::ui::actions_lines(&labels)) {
+        Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale),
+        None => frame.actions(&labels, selected, &aircraft),
+    }
+}
+
 /// Where the Aircraft Actions list goes with the touch controls shown,
 /// renderer pixels (left, top, width, scale): in the column between them,
 /// as tall as the screen allows. None: where it always is. `lines`: its
 /// height in rows (`render::ui::actions_lines`).
-pub(crate) fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32)> {
+fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32)> {
     let pn = panel(app);
     if !pn.touch {
         return None;

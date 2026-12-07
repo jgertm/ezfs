@@ -46,6 +46,12 @@ pub struct Page {
     /// The pads' layouts set up, by id, as JSON; kept while the program
     /// runs.
     pub layouts: RefCell<HashMap<String, String>>,
+    /// The address a page would have: the query the program started
+    /// with, then the session's settings as they change (`remember`).
+    pub address: RefCell<String>,
+    /// The links followed and not yet opened by the program that drives
+    /// the simulator (`crate::native::Sim::take_links`).
+    pub links: RefCell<Vec<String>>,
     /// What the renderer draws into, given once to the renderer's start,
     /// and how it presents (`crate::native::Options`).
     pub target: RefCell<Option<render::NativeTarget>>,
@@ -200,8 +206,9 @@ pub fn size_canvas(_: &Canvas, _: (u32, u32)) {}
 /// in the desktop's browser, as the credits' links are opened.
 pub const ABOUT: &str = "https://ezfs.fly/about/";
 
-/// Follow a credit with the desktop's default browser.
-pub fn open_url(_: &Window, url: &str) -> Result<(), Error> {
-    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(program).arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+/// Follows a link: the program that drives the simulator opens it
+/// (`crate::native::Sim::take_links`).
+pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
+    window.links.borrow_mut().push(url.to_string());
+    Ok(())
 }

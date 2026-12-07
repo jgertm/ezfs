@@ -131,11 +131,13 @@ impl Bucket for Watched<'_> {
 }
 
 /// A site that serves none of its objects the first `absent` times it
-/// is asked for any, as an edge that has not yet taken the deployment.
+/// is asked for any, as an edge that has not yet taken the deployment;
+/// or, with `fails`, that is not reached for them those times.
 struct Late<'a> {
     site: StandIn<'a>,
     absent: AtomicUsize,
     asked: AtomicUsize,
+    fails: bool,
 }
 
 impl Served for Late<'_> {
@@ -154,7 +156,7 @@ impl Served for Late<'_> {
     fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
         self.asked.fetch_add(1, Ordering::Relaxed);
         if self.absent.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
-            return Ok(keys.iter().map(|_| None).collect());
+            return if self.fails { Err("Connection timed out after 20001 ms".into()) } else { Ok(keys.iter().map(|_| None).collect()) };
         }
         self.site.objects(keys)
     }
@@ -270,8 +272,8 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_again.len(), ..Default::default() });
     let lost = two.objects[0].path.clone();
     bucket.delete(&[lost.clone()]).unwrap();
-    let wrong = publish::check(&StandIn { host: &host, bucket: &bucket }, &two, None).unwrap();
-    assert_eq!(wrong, [format!("object {lost}: missing")]);
+    let looked = publish::check(&StandIn { host: &host, bucket: &bucket }, &two, None);
+    assert_eq!(looked, publish::Looked { wrong: vec![format!("object {lost}: missing")], unreached: vec![] });
     assert_eq!(swept(&bucket, &state).missing, [lost.clone()]);
     // A publish goes by the lists, which name it: it is not put again,
     // the check of every object finds the site without it, and the
@@ -339,7 +341,7 @@ fn a_publish_that_ends_early_loses_nothing_and_its_leavings_are_swept() {
     assert!(!bucket.list("").unwrap().contains(&tile_one));
     assert_eq!(swept(&bucket, &state), publish::Swept { listed: found.listed - found.strays.len(), ..Default::default() });
     // And the second build's pages still find their files.
-    assert_eq!(publish::check(&StandIn { host: &host, bucket: &bucket }, &three, None).unwrap(), [""; 0]);
+    assert_eq!(publish::check(&StandIn { host: &host, bucket: &bucket }, &three, None), publish::Looked::default());
     assert!(two.objects.iter().all(|o| bucket.get(&[o.path.clone()]).unwrap()[0].is_some()));
 }
 
@@ -358,7 +360,7 @@ fn a_site_that_differs_for_a_moment_is_looked_at_again_before_it_is_rolled_back(
 
     // Twice without its objects, then with them: published.
     let (two, apex) = release(&site, 2);
-    let late = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(2), asked: AtomicUsize::new(0) };
+    let late = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(2), asked: AtomicUsize::new(0), fails: false };
     let second = publish::publish(&publishing(&site, &two, &apex, &state), &Watched::whole(&bucket), &host, &late).unwrap();
     assert_eq!(late.asked.load(Ordering::Relaxed), 3);
     assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
@@ -366,13 +368,61 @@ fn a_site_that_differs_for_a_moment_is_looked_at_again_before_it_is_rolled_back(
     // Never with them: the version before goes back, and the
     // deployment is not recorded.
     let (three, apex) = release(&site, 3);
-    let never = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(usize::MAX), asked: AtomicUsize::new(0) };
+    let never = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(usize::MAX), asked: AtomicUsize::new(0), fails: false };
     let failed = publish::publish(&publishing(&site, &three, &apex, &state), &Watched::whole(&bucket), &host, &never).unwrap_err();
     assert!(failed.contains("rolled back") && failed.contains("missing"), "{failed}");
     assert!(never.asked.load(Ordering::Relaxed) > 2, "it was looked at again");
     assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
     assert_ne!(first.version, second.version);
     assert_eq!(publish::deployments(&state).len(), 2);
+}
+
+/// A request that fails says nothing of the release. A site not reached
+/// at first and then reached is the release. One never reached stays
+/// live and is recorded as not verified, until a check reaches it.
+#[test]
+fn a_site_that_is_not_reached_is_asked_again_and_is_not_rolled_back() {
+    let site = tmp().join("unreached/site");
+    let stand_in = tmp().join("unreached/stand-in");
+    let bucket = DirBucket { root: stand_in.join("r2/data") };
+    let host = DirHost { root: stand_in.join("worker") };
+    let state = stand_in.join("state");
+    let (one, apex) = release(&site, 1);
+    publish(&site, &one, &apex, &bucket, &host, &state);
+
+    // Twice not reached, then reached: published and verified.
+    let (two, apex) = release(&site, 2);
+    let late = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(2), asked: AtomicUsize::new(0), fails: true };
+    let second = publish::publish(&publishing(&site, &two, &apex, &state), &Watched::whole(&bucket), &host, &late).unwrap();
+    assert_eq!(late.asked.load(Ordering::Relaxed), 3);
+    assert_eq!(second.unverified, [""; 0]);
+
+    // Never reached: the version stays live, and its record says what
+    // was not checked.
+    let (three, apex) = release(&site, 3);
+    let never = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(usize::MAX), asked: AtomicUsize::new(0), fails: true };
+    let third = publish::publish(&publishing(&site, &three, &apex, &state), &Watched::whole(&bucket), &host, &never).unwrap();
+    assert!(never.asked.load(Ordering::Relaxed) > 2, "it was asked again");
+    assert_eq!(host.live().unwrap().as_deref(), Some(third.version.as_str()));
+    assert_eq!(third.unverified.len(), 1, "{:?}", third.unverified);
+    assert!(third.unverified[0].contains("objects") && third.unverified[0].contains("timed out"), "{:?}", third.unverified);
+    assert_eq!(publish::deployments(&state).last().unwrap().1.unverified, third.unverified);
+
+    // A check that finds another release does not touch the record.
+    let settle = publishing(&site, &three, &apex, &state).settle;
+    let reached = StandIn { host: &host, bucket: &bucket };
+    assert!(publish::verify(&state, &reached, &two, None, settle).unwrap_err().contains("recorded last"));
+    // A site still not reached stays not verified.
+    assert_eq!(publish::verify(&state, &never, &three, None, settle).unwrap().unverified, third.unverified);
+    // Reached, it is verified, and the record says so.
+    assert_eq!(publish::verify(&state, &reached, &three, None, settle).unwrap().unverified, [""; 0]);
+    assert_eq!(publish::deployments(&state).last().unwrap().1.unverified, [""; 0]);
+    assert_eq!(publish::deployments(&state).len(), 3);
+
+    // Reached and found to differ, the check says what differs.
+    let lost = three.objects[0].path.clone();
+    bucket.delete(&[lost]).unwrap();
+    assert!(publish::verify(&state, &reached, &three, None, settle).unwrap_err().contains("missing"));
 }
 
 #[test]

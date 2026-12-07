@@ -86,6 +86,10 @@ pub struct Deployment {
     pub manifest: String,
     pub assets: Vec<(String, String)>,
     pub objects: usize,
+    /// The parts of the check the site was not reached for: none for a
+    /// deployment that is verified.
+    #[serde(default)]
+    pub unverified: Vec<String>,
 }
 
 pub fn now() -> u64 {
@@ -194,47 +198,121 @@ fn assets_wrong(served: &dyn Served, release: &Release) -> Result<Vec<String>, S
     Ok(wrong)
 }
 
-/// Compares what is served with the release: every asset, and every
-/// object or `check_objects` of them chosen across the list. The
-/// differences, none if it is the release.
-pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize>) -> Result<Vec<String>, String> {
-    let mut wrong = vec![];
-    match served.build()? {
-        Some(build) if build == release.build => {}
-        other => wrong.push(format!("/ says build {other:?}, the release is {}", release.build)),
-    }
-    let compare = |entries: &[&Entry], got: Vec<Option<Vec<u8>>>, wrong: &mut Vec<String>, what: &str| {
-        for (entry, got) in entries.iter().zip(got) {
-            match got {
-                None => wrong.push(format!("{what} {}: missing", entry.path)),
-                Some(bytes) if sha256_hex(&bytes) != entry.sha256 => wrong.push(format!("{what} {}: other bytes", entry.path)),
-                Some(_) => {}
-            }
+/// What a look at the site found.
+#[derive(Default, Debug, PartialEq)]
+pub struct Looked {
+    /// What the site serves that is not the release.
+    pub wrong: Vec<String>,
+    /// What the site was not reached for. A request that fails says
+    /// nothing of the release: not that it is served, not that it is not.
+    pub unreached: Vec<String>,
+}
+
+/// One part of a check, asked of the site in one call.
+enum Part<'a> {
+    Build,
+    Assets(&'a [Entry]),
+    Objects(Vec<&'a Entry>),
+    Smoke,
+}
+
+impl Part<'_> {
+    fn what(&self) -> String {
+        match self {
+            Part::Build => "the build / says".into(),
+            Part::Assets(entries) => format!("{} assets from {}", entries.len(), entries[0].path),
+            Part::Objects(entries) => format!("{} objects from {}", entries.len(), entries[0].path),
+            Part::Smoke => "the Worker's answers".into(),
         }
-    };
-    wrong.extend(assets_wrong(served, release)?);
+    }
+}
+
+/// The parts of a check of `release`: the build, every asset, every
+/// object or `check_objects` of them chosen across the list, and the
+/// Worker's answers.
+fn parts(release: &Release, check_objects: Option<usize>) -> Vec<Part<'_>> {
     // A sample of the site's objects, or all; and every one of the Deck's
     // download, whose parts a Deck checks whole (`deck` in release.rs).
     let step = check_objects.map_or(1, |n| (release.objects.len() / n.max(1)).max(1));
     let deck = |o: &Entry| o.path.split_once('/').is_some_and(|(_, rest)| rest.starts_with(crate::release::DECK));
     let objects: Vec<&Entry> = release.objects.iter().enumerate().filter(|(n, o)| n % step == 0 || deck(o)).map(|(_, o)| o).collect();
     let (large, small): (Vec<&Entry>, Vec<&Entry>) = objects.iter().partition(|o| o.size > LARGE);
-    let batches: Vec<&[&Entry]> = small.chunks(200).chain(large.chunks(2)).collect();
-    let progress = Progress::new("checked on the live site", objects.len(), 0);
-    let results = laps::parallel::map(&batches, |_, chunk| {
-        let checked = served.objects(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).map(|got| {
-            let mut wrong = vec![];
-            compare(chunk, got, &mut wrong, "object");
-            wrong
-        });
-        progress.add(chunk.len(), 0);
-        checked
-    });
-    for result in results {
-        wrong.extend(result?);
+    let mut parts = vec![Part::Build];
+    parts.extend(release.assets.chunks(200).map(Part::Assets));
+    parts.extend(small.chunks(200).chain(large.chunks(2)).map(|chunk| Part::Objects(chunk.to_vec())));
+    parts.push(Part::Smoke);
+    parts
+}
+
+/// Each of `parts` as the site serves it now: its differences from the
+/// release, or why the site was not reached for it.
+fn look(served: &dyn Served, release: &Release, parts: &[&Part]) -> Vec<Result<Vec<String>, String>> {
+    fn differ<'a>(what: &str, entries: impl Iterator<Item = &'a Entry>, got: Vec<Option<Vec<u8>>>) -> Vec<String> {
+        let mut wrong = vec![];
+        for (entry, got) in entries.zip(got) {
+            match got {
+                None => wrong.push(format!("{what} {}: missing", entry.path)),
+                Some(bytes) if sha256_hex(&bytes) != entry.sha256 => wrong.push(format!("{what} {}: other bytes", entry.path)),
+                Some(_) => {}
+            }
+        }
+        wrong
     }
-    wrong.extend(served.smoke(release)?);
-    Ok(wrong)
+    let paths = |entries: &mut dyn Iterator<Item = &Entry>| entries.map(|e| e.path.clone()).collect::<Vec<_>>();
+    let things = parts.iter().map(|p| if let Part::Objects(entries) = p { entries.len() } else { 0 }).sum();
+    let progress = Progress::new("checked on the live site", things, 0);
+    laps::parallel::map(parts, |_, part| match part {
+        Part::Build => Ok(match served.build()? {
+            Some(build) if build == release.build => vec![],
+            other => vec![format!("/ says build {other:?}, the release is {}", release.build)],
+        }),
+        Part::Assets(entries) => Ok(differ("asset", entries.iter(), served.assets(&paths(&mut entries.iter()))?)),
+        Part::Objects(entries) => {
+            let got = served.objects(&paths(&mut entries.iter().copied()));
+            progress.add(entries.len(), 0);
+            Ok(differ("object", entries.iter().copied(), got?))
+        }
+        Part::Smoke => served.smoke(release),
+    })
+}
+
+/// Looks at `parts`, and again at those that differ or were not
+/// reached, until none is left or `settle.wait` after the first look.
+/// The edges take a version one after another: `/` can say the build
+/// before, an asset can be the version before's, and an object just put
+/// can be absent, for some seconds. A request can fail between here
+/// and the site. Neither is the release's fault until it lasts.
+fn settled(served: &dyn Served, release: &Release, check_objects: Option<usize>, settle: Settle) -> Looked {
+    let parts = parts(release, check_objects);
+    let mut left: Vec<&Part> = parts.iter().collect();
+    let mut first = None;
+    loop {
+        let found = look(served, release, &left);
+        let since = first.get_or_insert_with(Instant::now).elapsed();
+        let mut looked = Looked::default();
+        let mut again = vec![];
+        for (part, found) in left.iter().zip(found) {
+            match found {
+                Ok(wrong) if wrong.is_empty() => continue,
+                Ok(wrong) => looked.wrong.extend(wrong),
+                Err(e) => looked.unreached.push(format!("{}: {e}", part.what())),
+            }
+            again.push(*part);
+        }
+        left = again;
+        if left.is_empty() || since >= settle.wait {
+            return looked;
+        }
+        let said = looked.wrong.first().or(looked.unreached.first()).expect("a part is left");
+        println!("{} differs in {} places and was not reached for {} parts, {said}: looking again", served.describe(), looked.wrong.len(), looked.unreached.len());
+        std::thread::sleep(settle.again);
+    }
+}
+
+/// Compares what is served with the release, once: every asset, and
+/// every object or `check_objects` of them chosen across the list.
+pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize>) -> Looked {
+    settled(served, release, check_objects, Settle { wait: Duration::ZERO, ..Settle::default() })
 }
 
 /// How far a long step is, said every few seconds: how many of its
@@ -311,6 +389,22 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Checks the live site against the release of the deployment recorded
+/// last, and records it as verified if the site serves it whole.
+pub fn verify(state: &Path, served: &dyn Served, release: &Release, check_objects: Option<usize>, settle: Settle) -> Result<Deployment, String> {
+    let (path, deployment) = deployments(state).pop().ok_or("no deployment is recorded")?;
+    if deployment.build != release.build {
+        return Err(format!("the deployment recorded last is of build {}, the release is {}", deployment.build, release.build));
+    }
+    let looked = settled(served, release, check_objects, settle);
+    if !looked.wrong.is_empty() {
+        return Err(format!("{} does not serve the release (`rollback` puts back the version before):\n  {}", served.describe(), looked.wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
+    }
+    let deployment = Deployment { unverified: looked.unreached, ..deployment };
+    fs::write(&path, serde_json::to_vec_pretty(&deployment).expect("plain data")).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(deployment)
+}
+
 /// Uploads what the bucket lacks, deploys the Worker, checks the site,
 /// rolls back if it is not the release, removes the objects no kept
 /// build names, and records the deployment.
@@ -383,20 +477,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         std::thread::sleep(p.settle.poll);
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
-    let mut wrong = check(served, release, p.check_objects)?;
-    // Cloudflare's edges take the new version one after another: `/`
-    // can say the old build again seconds after it said the new one,
-    // an asset can be the old version's, and an object just put can
-    // be absent. A rollback then would undo a good release. What
-    // differs is looked at again, for a minute at most; only what still
-    // differs then is wrong.
-    let differed = Instant::now();
-    while !wrong.is_empty() && differed.elapsed() < p.settle.wait {
-        println!("{} differs in {} places {:.0} s after the deployment, {}: looking again", served.describe(), wrong.len(), began.elapsed().as_secs_f64(), wrong[0]);
-        std::thread::sleep(p.settle.again);
-        wrong = check(served, release, p.check_objects)?;
-    }
-    if !wrong.is_empty() {
+    let looked = settled(served, release, p.check_objects, p.settle);
+    // What still differs is wrong, and the version before goes back.
+    if !looked.wrong.is_empty() {
         let back = match &previous {
             Some(previous) => {
                 host.roll_back(previous)?;
@@ -404,9 +487,15 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
             }
             None => "and there is no version before it to roll back to".into(),
         };
-        return Err(format!("{} does not serve the release, {back}:\n  {}", served.describe(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
+        return Err(format!("{} does not serve the release, {back}:\n  {}", served.describe(), looked.wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
     }
-    println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
+    // What was not reached is not known to be wrong: the version stays
+    // live, and the deployment is recorded as not verified (`verify`).
+    if looked.unreached.is_empty() {
+        println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
+    } else {
+        println!("{} was not reached for {} parts of the check, and differs in none it was reached for", served.describe(), looked.unreached.len());
+    }
 
     // 4. Objects no kept build names go.
     let step = Instant::now();
@@ -424,6 +513,7 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         manifest,
         assets: release.assets.iter().map(|a| (a.path.clone(), a.sha256.clone())).collect(),
         objects: release.objects.len(),
+        unverified: looked.unreached,
     };
     let path = record(p.state, &deployment)?;
     println!("recorded in {}", path.display());
@@ -650,11 +740,12 @@ pub fn roll_back(state: &Path, host: &dyn Host, served: &dyn Served) -> Result<D
         .or_else(|| all.iter().rev().find(|(_, d)| d.version != live))
         .ok_or("no deployment before the live one is recorded")?;
     host.roll_back(&before.1.version)?;
-    match served.build()? {
-        Some(build) if build == before.1.build => {}
-        other => return Err(format!("rolled back to version {}, and / says build {other:?}, not {}", before.1.version, before.1.build)),
-    }
-    let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.display().to_string()), ..before.1.clone() };
+    let unverified = match served.build() {
+        Ok(Some(build)) if build == before.1.build => vec![],
+        Ok(other) => return Err(format!("rolled back to version {}, and / says build {other:?}, not {}", before.1.version, before.1.build)),
+        Err(e) => vec![format!("{}: {e}", Part::Build.what())],
+    };
+    let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.display().to_string()), unverified, ..before.1.clone() };
     record(state, &deployment)?;
     println!("rolled back to build {} (version {}), from {}", deployment.build, deployment.version, before.0.display());
     Ok(deployment)

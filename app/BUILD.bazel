@@ -212,6 +212,7 @@ rust_library(
     edition = "2024",
     deps = [
         ":app_native",
+        "//input",
         "//render:render_lean",
         "//site",
         "@crates//:serde_json",
@@ -237,10 +238,15 @@ rust_library(
         ],
         deps = [
             ":headless",
+            "//input",
             "@crates//:serde_json",
         ],
     )
-    for name in ["start"]
+    for name in [
+        "gamepad",
+        "pause",
+        "start",
+    ]
 ]
 
 rust_wasm_bindgen(
@@ -1012,20 +1018,22 @@ browser_test(
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
 
-# Shared GPU pause UI, with real keyboard, canvas pointer and gamepad input.
+# The About page in the pinned headless Chrome: the build, the issues,
+# the Deck's page, the Credits.
 browser_test(
-    name = "pause_test",
-    apart = 4,
-    srcs = ["tests/pause.rs", "tests/page.rs"],
-    crate_root = "tests/pause.rs",
+    name = "about_test",
+    srcs = ["tests/about.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {
-        # The About page's link to the issues (about_opens_the_about_page).
+        # The About page's link to the issues.
         "REPOSITORY": REPOSITORY,
         "SERVER": "$(rootpath //server:packed)",
     },
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+    deps = [
+        "//browser",
+        "//gallery",
+    ],
 )
 
 # The settings the pause menu changes, read from an address and printed
