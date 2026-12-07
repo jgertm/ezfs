@@ -80,12 +80,25 @@ pub fn read_at((tar, offset, length): &(Arc<PathBuf>, u64, usize)) -> io::Result
     Ok(content)
 }
 
+/// The pages at a directory of their own: the About page (//about), and
+/// the Deck's download's page, which only the public site has.
+pub const PAGES: [&str; 2] = ["about", "deck"];
+
 /// Maps a request path to a file under `root`, refusing anything that
 /// would escape it.
 pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
-    let path = Path::new(match url_path.trim_start_matches('/') {
+    // A directory's page at the directory, with or without its slash,
+    // as the public site's static assets serve it (`html_handling`,
+    // deploy/src/publish.rs): `about/` is `about/index.html`.
+    let relative = url_path.trim_start_matches('/');
+    let page;
+    let path = Path::new(match relative {
         "" => INDEX,
         "bench" => BENCH,
+        relative if relative.ends_with('/') || PAGES.contains(&relative) => {
+            page = format!("{}/index.html", relative.trim_end_matches('/'));
+            &page
+        }
         relative => relative,
     });
     path.components().all(|c| matches!(c, Component::Normal(_))).then(|| root.join(path))
@@ -126,6 +139,9 @@ mod tests {
         assert_eq!(resolve(root, "/"), Some(root.join(INDEX)));
         assert_eq!(resolve(root, "/bench"), Some(root.join(BENCH)));
         assert_eq!(resolve(root, "/app/app/app.js"), Some(root.join("app/app/app.js")));
+        assert_eq!(resolve(root, "/about"), Some(root.join("about/index.html")));
+        assert_eq!(resolve(root, "/about/"), Some(root.join("about/index.html")));
+        assert_eq!(resolve(root, "/../"), None);
         assert_eq!(resolve(root, "/../etc/passwd"), None);
         assert_eq!(resolve(root, "//etc/passwd"), Some(root.join("etc/passwd")));
     }

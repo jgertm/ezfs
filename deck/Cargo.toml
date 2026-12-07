@@ -16,10 +16,16 @@ path = "src/launcher.rs"
 name = "pack"
 path = "src/pack.rs"
 
+[[bin]]
+name = "parts"
+path = "src/parts.rs"
+
 [dependencies]
 clap = { workspace = true }
 goblin = { workspace = true }
 laps = { path = "../laps" }
 libc = { workspace = true }
+miniz_oxide = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 tar = { workspace = true }

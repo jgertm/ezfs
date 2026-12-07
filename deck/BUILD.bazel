@@ -5,8 +5,10 @@
 # Everything here is manual: the bundle is the whole site, gigabytes,
 # and the page built with -c opt; nothing else is built from it.
 
+load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//deck:bundle.bzl", "deck_layout", "deck_tar")
+load("//deck:bundle.bzl", "deck_download", "deck_layout", "deck_tar")
+load("//native:defs.bzl", "native_layout")
 load("//gallery:renderer.bzl", "browser_test")
 
 rust_binary(
@@ -127,4 +129,137 @@ browser_test(
         "//gallery",
         "@crates//:serde_json",
     ],
+)
+
+# The download at ezfs.fly/deck: README, "The Deck download".
+#
+#   bazelisk build //deck:download     # bazel-bin/deck/download/{site,objects}
+#
+# The native program and its site (//native:deck_layout), the Steam
+# artwork and the program's credits, in parts by digest; the page, the
+# installer and the file that runs it. The release puts the site's files
+# at deck/ and the chunks in the data bucket (deploy/release.bzl).
+rust_binary(
+    name = "parts",
+    srcs = ["src/parts.rs"],
+    edition = "2024",
+    deps = [
+        "//laps",
+        "@crates//:clap",
+        "@crates//:miniz_oxide",
+        "@crates//:serde_json",
+        "@crates//:sha2",
+        "@crates//:tar",
+    ],
+)
+
+rust_test(
+    name = "parts_test",
+    size = "small",
+    crate = ":parts",
+    edition = "2024",
+)
+
+_SITE = [
+    "install/index.html",
+    "install/install.desktop",
+    "install/ezfs-deck.py",
+]
+
+_ADDS = {
+    "//brand:steam": "steam/",
+    "//credits:native": "",
+}
+
+deck_download(
+    name = "download",
+    adds = _ADDS,
+    data_origin = "https://data.ezfs.fly",
+    # The page's own code and files, which the native site carries and
+    # the program never reads.
+    exclude = [
+        "site/_main/app/",
+        "site/_main/sound/",
+        "site/_main/web/bench.html",
+        "site/_main/web/index.html",
+        "site/_main/web/manifest.webmanifest",
+        "site/_main/web/sound-worklet.js",
+        "site/_main/web/sound.js",
+        "site/_main/web/watchdog.js",
+    ],
+    installer = "install/ezfs-deck.py",
+    layout = "//native:deck_layout",
+    site = _SITE,
+    tags = ["manual"],
+    visibility = ["//deploy:__pkg__"],
+)
+
+# Two small downloads for the test: the real program and artwork, a
+# file or two for a site, chunks of 4 MiB; the second with one file
+# changed, as a newer build.
+genrule(
+    name = "test_files",
+    outs = [
+        "test/v1/data.txt",
+        "test/v2/data.txt",
+        "test/same.bin",
+    ],
+    cmd = "echo one > $(location test/v1/data.txt); echo two > $(location test/v2/data.txt); " +
+          "printf '%3000000s' x > $(location test/same.bin)",
+)
+
+native_layout(
+    name = "test_layout",
+    testonly = True,
+    program = "//native:program_opt",
+    readme = "//native:README.txt",
+    site = ["test/same.bin"],
+    tags = ["manual"],
+    top = "ezfs",
+)
+
+[
+    deck_download(
+        name = "test_download_" + version,
+        testonly = True,
+        adds = _ADDS | {"test/%s/data.txt" % version: "data/"},
+        big_bytes = 1 << 20,
+        chunk_bytes = 4 << 20,
+        data_origin = "http://127.0.0.1:1",
+        group_bytes = 1 << 20,
+        installer = "install/ezfs-deck.py",
+        layout = ":test_layout",
+        site = _SITE,
+        tags = ["manual"],
+    )
+    for version in [
+        "v1",
+        "v2",
+    ]
+]
+
+# The installer end to end, into a home of its own with a Steam of its
+# own: installed from a server here, the program started, the shortcut,
+# artwork and controller template written beside a shortcut that was
+# there; the newer build taken by the launcher; installed again in
+# place; uninstalled, the other shortcut kept.
+py_test(
+    name = "install_test",
+    size = "medium",
+    srcs = ["tests/install.py"],
+    args = [
+        "--installer $(rootpath install/ezfs-deck.py)",
+        "--v1 $(rootpath :test_download_v1)",
+        "--v2 $(rootpath :test_download_v2)",
+        "--libs $(rootpath //native:libudev) $(rootpath //native:libasound)",
+    ],
+    data = [
+        "install/ezfs-deck.py",
+        ":test_download_v1",
+        ":test_download_v2",
+        "//native:libasound",
+        "//native:libudev",
+    ],
+    legacy_create_init = 0,
+    main = "tests/install.py",
 )

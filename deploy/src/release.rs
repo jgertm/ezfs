@@ -301,7 +301,8 @@ fn read(path: &str) -> io::Result<Vec<u8>> {
 
 /// Makes the release: writes `apex/` and returns what `release.json`
 /// holds.
-pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_origin: &str, apex: &Path, max_assets: usize) -> Result<Release, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_origin: &str, apex: &Path, max_assets: usize, deck: Option<(&Path, &str)>) -> Result<Release, String> {
     let io = |e: io::Error| e.to_string();
     let build = fs::read_to_string(build).map_err(|e| format!("{}: {e}", build.display()))?.trim().to_string();
     let page = public_page(&fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?, data_origin)?;
@@ -420,8 +421,18 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
             path,
         });
     }
+    if let Some((dir, short)) = deck {
+        let (deck_assets, deck_objects) = deck_download(dir, short, apex)?;
+        assets.extend(deck_assets);
+        objects.extend(deck_objects);
+        laps::lap("the Deck's download");
+    }
     assets.sort_by(|a, b| a.path.cmp(&b.path));
     objects.sort_by(|a, b| a.path.cmp(&b.path));
+    let broken = broken_links(&assets, apex, deck.is_some())?;
+    if !broken.is_empty() {
+        return Err(format!("links to what the release does not serve: {}", broken.join(", ")));
+    }
     if assets.len() > max_assets {
         return Err(format!("{} files for the Worker's static assets; at most {max_assets}", assets.len()));
     }
@@ -431,9 +442,95 @@ pub fn make(inputs: &Inputs, index: &Path, build: &Path, robots: &Path, data_ori
     Ok(Release { build, data_origin: data_origin.to_string(), assets, objects, headers_file, headers })
 }
 
+/// The links and sources of a page, as written in its `href="…"` and
+/// `src="…"`, and what its script fetches (`fetch("…")`).
+pub fn links(page: &str) -> Vec<String> {
+    let mut found = vec![];
+    for attribute in ["href=\"", "src=\"", "fetch(\""] {
+        let mut rest = page;
+        while let Some(at) = rest.find(attribute) {
+            rest = &rest[at + attribute.len()..];
+            if let Some(end) = rest.find('"') {
+                found.push(rest[..end].to_string());
+            }
+        }
+    }
+    found
+}
+
+/// The pages at a directory of their own (`site::PAGES`) whose links
+/// within the site name no asset: the About page's to the Deck's page,
+/// the Credits, the logo. The Deck's page is there only with the Deck's
+/// download.
+fn broken_links(assets: &[Entry], apex: &Path, with_deck: bool) -> Result<Vec<String>, String> {
+    let served: std::collections::BTreeSet<&str> = assets.iter().map(|a| a.path.as_str()).collect();
+    let mut broken = vec![];
+    let pages = served.iter().filter(|path| site::PAGES.iter().any(|p| path.starts_with(&format!("{p}/")) && (path.ends_with(".html") || path.ends_with(".js"))));
+    for &page in pages {
+        let text = fs::read_to_string(apex.join(page)).map_err(|e| format!("{page}: {e}"))?;
+        for link in links(&text) {
+            let Some(path) = link.strip_prefix('/') else { continue };
+            let path = path.split(['?', '#']).next().unwrap_or("");
+            let path = if path.is_empty() || path.ends_with('/') { format!("{path}index.html") } else { path.to_string() };
+            if !served.contains(path.as_str()) && !(path == "deck/index.html" && !with_deck) {
+                broken.push(format!("{page}: {link}"));
+            }
+        }
+    }
+    Ok(broken)
+}
+
+/// Where the Deck's download is served: its page, installer and
+/// manifest under the site's `deck/`, its chunks in the bucket under
+/// their digests (deck/src/parts.rs).
+pub const DECK: &str = "deck/";
+
+/// The Deck's download (//deck:download) as assets and objects: each
+/// file of its `site/` an asset at `deck/`, copied into `apex`; each
+/// chunk of its `objects/` an object by its digest, its bytes read from
+/// the runfiles at `short`. The manifest must name every chunk by the
+/// key it gets here.
+pub fn deck_download(dir: &Path, short: &str, apex: &Path) -> Result<(Vec<Entry>, Vec<Entry>), String> {
+    let io = |e: io::Error| e.to_string();
+    let mut site = vec![];
+    expand(&Input { short: String::new(), src: dir.join("site").to_string_lossy().into_owned() }, &mut site).map_err(io)?;
+    let mut assets = vec![];
+    for file in &site {
+        let name = file.short.trim_start_matches('/');
+        let path = format!("{DECK}{name}");
+        let bytes = read(&file.src).map_err(io)?;
+        let to = apex.join(&path);
+        fs::create_dir_all(to.parent().expect("a file's directory")).map_err(io)?;
+        fs::write(&to, &bytes).map_err(io)?;
+        assets.push(Entry { sha256: sha256_hex(&bytes), size: bytes.len() as u64, content_type: site::content_type(Path::new(&path)).to_string(), source: Source::Apex(path.clone()), path });
+    }
+    let mut chunks = vec![];
+    expand(&Input { short: String::new(), src: dir.join("objects").to_string_lossy().into_owned() }, &mut chunks).map_err(io)?;
+    let hashed = laps::parallel::map(&chunks, |_, file| -> Result<Entry, String> {
+        let bytes = read(&file.src).map_err(io)?;
+        let path = file.short.trim_start_matches('/').to_string();
+        let sha256 = sha256_hex(&bytes);
+        Ok(Entry { path: object_key(&path, &sha256), sha256, size: bytes.len() as u64, content_type: site::BINARY.to_string(), source: Source::File(format!("{short}/objects/{path}")) })
+    });
+    let objects = hashed.into_iter().collect::<Result<Vec<_>, String>>()?;
+    let manifest: serde_json::Value = serde_json::from_slice(&read(&dir.join("site/manifest.json").to_string_lossy()).map_err(io)?).map_err(|e| format!("the Deck's manifest: {e}"))?;
+    let named: std::collections::BTreeSet<&str> =
+        manifest["parts"].as_array().into_iter().flatten().flat_map(|p| p["chunks"].as_array().into_iter().flatten()).filter_map(|c| c["key"].as_str()).collect();
+    let keys: std::collections::BTreeSet<&str> = objects.iter().map(|o| o.path.as_str()).collect();
+    if named != keys {
+        return Err(format!("the Deck's manifest names {} chunks, its objects are {}: not the same", named.len(), keys.len()));
+    }
+    Ok((assets, objects))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_links() {
+        assert_eq!(links(r#"<a href="/deck/">x</a><img src="/brand/logo.svg"><a href="https://x/issues">"#), ["/deck/", "https://x/issues", "/brand/logo.svg"]);
+    }
 
     #[test]
     fn the_development_code_is_replaced_by_the_optimised() {

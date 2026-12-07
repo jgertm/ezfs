@@ -79,7 +79,9 @@ rule says otherwise, files to 512 MB.
   names by digest (`path?v=<digest>`: a tile, a page of an index, a
   mesh) at `https://data.ezfs.fly/<digest>/<path>`
   (`app/src/assets.rs`, `address`), and for anything else at its own
-  origin, as before. The page learns the data origin from
+  origin, as before. The Deck's download (README, "The Deck download") is
+  there too, its chunks by digest under `<label>/deck/`, its page,
+  installer and `manifest.json` static assets at `deck/`. The page learns the data origin from
   `<meta name="ezfs-data">`, which the release fills in
   (`data_origin` of `//deploy:release`); empty, as `//server` serves
   it, nothing changes.

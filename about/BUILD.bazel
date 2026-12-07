@@ -1,0 +1,21 @@
+# The About page, ezfs.fly/about: who made it, its licence, the Credits,
+# the Deck's download, where to report an issue, the build. The pause
+# menu's About row opens it (app/src/pause.rs). README, "About".
+
+load(":defs.bzl", "page")
+
+# about/index.html, the repository's address from defs.bzl.
+page(
+    name = "page",
+    src = "page.html",
+)
+
+# Served at about/: the page and its script.
+filegroup(
+    name = "about",
+    srcs = [
+        "about.js",
+        ":page",
+    ],
+    visibility = ["//visibility:public"],
+)

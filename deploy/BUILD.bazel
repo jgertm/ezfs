@@ -64,6 +64,8 @@ rust_binary(
 release(
     name = "release",
     data_origin = "https://data.ezfs.fly",
+    # ezfs.fly/deck: README, "The Deck download".
+    deck = "//deck:download",
     index = "//web:index_opt",
     robots = "robots.txt",
     server = "//server:opt",

@@ -304,10 +304,13 @@ exports_files(
 )
 
 # The gpu references the native program's pictures are held to
-# (//native:drawn_test).
+# (//native:drawn_test); one is the Steam artwork's picture (//brand).
 exports_files(
     glob(["reference/gpu/*.png"]),
-    visibility = ["//native:__pkg__"],
+    visibility = [
+        "//brand:__pkg__",
+        "//native:__pkg__",
+    ],
 )
 
 browser_test(
@@ -1014,6 +1017,22 @@ gallery(
             time = "00:42",
             aircraft = "pc21",
             draw_aircraft = True,
+        ),
+        scene(
+            name = "golden-gate-chase",
+            title = "The PC-21 at the Golden Gate, its gear up",
+            about = "The Steam library's artwork is cut from this (//brand:steam): the PC-21 from the chase camera with its gear up, 120 m over the strait 2.5 km west of the Golden Gate Bridge, heading into the bay, the evening sun behind it on the bridge and the headlands; at the user's canvas, so that the hero and the capsules are not enlarged.",
+            lat = 37.812,
+            lon = -122.505,
+            agl = 120,
+            heading = 70,
+            camera = "chase",
+            date = "2026-06-21",
+            time = "02:45",
+            aircraft = "pc21",
+            draw_aircraft = True,
+            gear = "up",
+            native = True,
         ),
         scene(
             name = "sea-down-300",

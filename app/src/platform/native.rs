@@ -186,6 +186,10 @@ pub fn pixel_size(window: &Window, _: &Canvas) -> (u32, u32) {
 
 pub fn size_canvas(_: &Canvas, _: (u32, u32)) {}
 
+/// The About page, from the pause menu's About row: the public site's,
+/// in the desktop's browser, as the credits' links are opened.
+pub const ABOUT: &str = "https://ezfs.fly/about/";
+
 /// Follow a credit with the desktop's default browser.
 pub fn open_url(_: &Window, url: &str) -> Result<(), Error> {
     let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };

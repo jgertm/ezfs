@@ -1,12 +1,12 @@
 [package]
-name = "web"
+name = "brand"
 version = "0.1.0"
 edition = "2024"
 license.workspace = true
 
 [[bin]]
-name = "icons"
-path = "src/icons.rs"
+name = "brand"
+path = "src/main.rs"
 
 [dependencies]
 clap = { workspace = true }

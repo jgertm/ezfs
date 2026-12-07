@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install ezfs
+Comment=Installs the ezfs flight simulator from ezfs.fly and adds it to Steam
+Icon=applications-games
+Terminal=true
+Exec=python3 -c "import urllib.request as u; exec(u.urlopen('https://ezfs.fly/deck/ezfs-deck.py', timeout=60).read())" install --pause

@@ -52,6 +52,19 @@ fn codes(physical: &PhysicalKey, logical: &Key) -> Option<(String, String)> {
     Some((format!("{code:?}"), key))
 }
 
+/// The window's icon: the logo, drawn by the build (//brand:window_icon).
+fn icon() -> Option<winit::window::Icon> {
+    let decoder = png::Decoder::new(std::io::Cursor::new(include_bytes!(env!("EZFS_WINDOW_ICON"))));
+    let mut reader = decoder.read_info().ok()?;
+    let mut rgba = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut rgba).ok()?;
+    if info.color_type != png::ColorType::Rgba || info.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    rgba.truncate(info.buffer_size());
+    winit::window::Icon::from_rgba(rgba, info.width, info.height).ok()
+}
+
 impl Program {
     fn present(&self) -> wgpu::PresentMode {
         match (self.cli.present_mode, &self.mode) {
@@ -64,7 +77,16 @@ impl Program {
     }
 
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), String> {
-        let mut attributes = Window::default_attributes().with_title("EZFS");
+        let mut attributes = Window::default_attributes().with_title("EZFS").with_window_icon(icon());
+        // The class X11 and Wayland know it by: the menu entry the Deck's
+        // installer writes, ezfs.desktop, names it (StartupWMClass).
+        #[cfg(target_os = "linux")]
+        {
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            use winit::platform::x11::WindowAttributesExtX11;
+            attributes = WindowAttributesExtX11::with_name(attributes, "ezfs", "ezfs");
+            attributes = WindowAttributesExtWayland::with_name(attributes, "ezfs", "ezfs");
+        }
         // A size asked for is a window of that size, in pixels; with
         // none, the whole screen unless a window is asked for.
         match (self.cli.size, self.cli.windowed) {

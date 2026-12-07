@@ -347,6 +347,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "brand"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "resvg",
+]
+
+[[package]]
 name = "browser"
 version = "0.1.0"
 dependencies = [
@@ -822,7 +830,9 @@ dependencies = [
  "goblin",
  "laps",
  "libc",
+ "miniz_oxide 0.9.1",
  "serde_json",
+ "sha2",
  "tar",
 ]
 
@@ -4436,14 +4446,6 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
-]
-
-[[package]]
-name = "web"
-version = "0.1.0"
-dependencies = [
- "clap",
- "resvg",
 ]
 
 [[package]]

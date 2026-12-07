@@ -548,6 +548,111 @@ what it fetches by digest, at `<origin>/<digest>/<path>`
 (`app/src/assets.rs`); the page `//server` serves names none, and asks
 its own.
 
+## The logo
+
+`brand/logo.svg` is the logo, an attitude indicator in a bank, and the
+one source of every picture of it; nothing drawn from it is checked in.
+`brand` (`brand/src/main.rs`, resvg) draws, as build steps
+(`brand/BUILD.bazel`): the page's icons (the SVG itself, `favicon.ico`
+of 16, 32 and 48 pixels, `apple-touch-icon.png` 180 square, the
+manifest's 192 and 512 and a square maskable 512), the native window's
+64-pixel icon, and the Steam library's artwork for the Deck's shortcut
+(`steam/`: capsule 600×900, wide 920×430, hero 1920×620, logo, icon),
+the name written in the HUD's Departure Mono. The artwork's picture is
+the gallery's `golden-gate-chase`, the PC-21 with its gear up (`gear=up`,
+app/src/start.rs) at the user's canvas, so that it is cut down, never
+enlarged. At 48 pixels and below the pitch ladder (`.detail`) is left
+out and the lines drawn heavier; a square icon unclips `.tile`.
+`bazelisk build //brand:pictures` draws them all, `sheet.png` the icons
+side by side.
+
+## About
+
+`ezfs.fly/about` (`about/`): the author, the licence, the build being
+served (from `web/build.txt`, what to quote in an issue), the Credits
+(from `credits/credits.json`, as the Credits menu lists them), the
+Deck's page and the repository's issues. The repository's address is
+`REPOSITORY` in `about/defs.bzl`, the one place that names it. The
+pause menu's About row opens the page in a tab of its own, the flight
+staying where it is; the native program opens the public site's in the
+desktop's browser, as it opens the credits' links (in the Deck's Game
+Mode there may be none to show it). `//server` serves a directory's page
+at the directory, as the public site does (`site::PAGES`). The release
+refuses a page of these whose links within the site name nothing it
+serves (`release::broken_links`).
+
+## The Deck download
+
+`ezfs.fly/deck` offers the native program (Native, below) for a Steam
+Deck as one small file to open in Desktop Mode, `install.desktop`,
+which fetches and runs the installer, `ezfs-deck.py` (deck/install/):
+Python's standard library alone, as SteamOS has it, no root, nothing
+outside the home directory.
+
+- **What it carries**: `//native:deck_layout`, the program built with
+  -c opt and its site, less the page's own code (never read natively);
+  the Steam artwork; the credits of the program's crates
+  (`//credits:native`, `native.json`). Not the Chrome bundle (Steam
+  Deck, below): the native program is what is flown on the Deck, draws
+  on RADV directly, and carries no browser or libraries.
+- **How it is packed** (`deck/src/parts.rs`, `//deck:download`): parts,
+  each a tar of a directory's files (a big file alone), gzipped where
+  that saves a tenth, cut into chunks of at most 64 MiB, each chunk an
+  object of the data bucket by its digest, `<label>/deck/<part>.<n>`;
+  `deck/manifest.json` names them, the installer's digest and the
+  version. 2.34 GB to download, 2.53 GB unpacked, 44 parts, 70 chunks
+  (2026-12-07): almost all of it the terrain's and the land's tars,
+  compressed inside; the program is 6.5 MB gzipped.
+- **The install**, `~/Games/ezfs` (`--dir`): the manifest fetched, every
+  chunk checked against its digest, each part against its own, the
+  tars unpacked into `versions/<version>/`, `current` switched to it in
+  one rename; the launcher `ezfs`, `icon.png`, `install.json` beside
+  it; a menu entry, `~/.local/share/applications/ezfs.desktop`, with
+  Update and Uninstall actions. Then Steam: for every user, a shortcut
+  in `userdata/<user>/config/shortcuts.vdf` (kept first as
+  `shortcuts.vdf.ezfs-backup`; the others byte for byte as they were),
+  its id Steam's for that program and name, its icon; the artwork in
+  `config/grid/`; the controller template, Steam's "Gamepad with Mouse
+  Trackpad", in `configset_controller_neptune.vdf` unless the user has
+  set one.
+- **Steam running**: Steam reads its shortcuts when it starts and writes
+  them back from memory, so the installer writes them with Steam shut
+  down: it asks to restart Steam (`--steam-restart ask`, `yes`, or `no`:
+  write anyway, shown after Steam's next start, which Return to Gaming
+  Mode is). The artwork is plain files, read when Steam draws the
+  library.
+- **Updates**: the launcher, which the shortcut starts, asks the site
+  for the manifest (3 s at most) each time; a newer version is taken
+  before the program starts, with zenity's progress bar (shown in Game
+  Mode too), fetching only the parts the installed version lacks and
+  linking the rest. Offline, or failing, the installed one starts.
+  `EZFS_NO_UPDATE=1` skips it. The version before is kept; older ones go.
+  Running the installer again updates in place; `uninstall` removes the
+  install, the shortcut, the artwork, the template and the menu entry
+  (what the program keeps in `~/.local/share/ezfs` stays).
+- **On the site**: the release (`deploy/release.bzl`, `deck`) serves the
+  page, the installer, `install.desktop` and the manifest at `deck/` and
+  puts the chunks in the data bucket; `publish` checks every chunk's
+  bytes on the live site, and puts and checks large objects one or two
+  to a call. Objects stay while a kept build names them, as the site's.
+- **Tests**: `//deck:install_test` installs a small download (the real
+  program and artwork, chunks of 4 MiB) from a server here into a home
+  of its own with a Steam that has a shortcut already, starts the
+  program, checks the shortcut, artwork, template and menu entry; the
+  launcher then takes a newer build fetching only the changed part;
+  installing again changes nothing; a wrong chunk is refused;
+  uninstalling leaves `shortcuts.vdf` byte for byte as it was.
+  `//deck:parts_test` holds the grouping, chunks and gzip framing.
+- **On the user's Deck** (2026-12-07, SteamOS, Steam running in Game
+  Mode): installed into `~/ezfs-deck-test` from this machine through an
+  SSH tunnel in 53 s, `--steam-restart no`; the shortcut written beside
+  the 139 there, which stayed byte for byte; the launcher's update check
+  and a headless `--bench` on RADV (kpao-runway 16.1 ms, golden-gate
+  21.3 ms at 1280×800); an update to a newer build fetched 1 part of 44.
+  Not yet seen: the shortcut and artwork in Steam's library (they show
+  after Steam restarts), the install from the browser's download, and
+  zenity's bar in Game Mode.
+
 ## Steam Deck
 
 `bazelisk build //deck:bundle` makes `bazel-bin/deck/bundle.tar`, the

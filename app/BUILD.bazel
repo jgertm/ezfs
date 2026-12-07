@@ -3,6 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_l
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:renderer.bzl", "browser_test")
 load(":optimised.bzl", "optimised")
+load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
 
 config_setting(
@@ -752,7 +753,11 @@ browser_test(
     crate_root = "tests/pause.rs",
     data = ["//server:packed"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    env = {
+        # The About page's link to the issues (about_opens_the_about_page).
+        "REPOSITORY": REPOSITORY,
+        "SERVER": "$(rootpath //server:packed)",
+    },
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
 
