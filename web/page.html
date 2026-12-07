@@ -109,9 +109,20 @@
   #touch .tc[data-control="throttle"].down span { position: absolute; left: -0.3em; right: -0.3em; margin: 0;
     transform: translateY(-190%); font-size: calc(2 * var(--label, 11px)); border-radius: 0.3em; background: rgba(8, 16, 26, 0.7);
     color: #e8eef4; text-shadow: none; }
+  /* YAW: a slider along the bottom of the right side, a line at its
+     centre and a knob where the rudder is, sprung back to the line. */
+  #touch .tc[data-control="yaw"] { background-image: linear-gradient(to right, transparent calc(50% - 0.5px),
+    rgba(232, 238, 244, 0.45) calc(50% - 0.5px), rgba(232, 238, 244, 0.45) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+  #touch .tc[data-control="yaw"] i { position: absolute; top: 3px; bottom: 3px; left: 50%; width: 6px; margin-left: -3px;
+    border-radius: 3px; background: rgba(232, 238, 244, 0.5); box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.5); }
+  #touch .tc[data-control="yaw"].lit i { background: #e8eef4; }
   #touch .tpad { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.42); border-radius: 50%;
     box-shadow: 0 0 0 1px rgba(5, 9, 14, 0.28); transition: opacity 0.6s; }
   #touch .tpad.touched { opacity: 0; transition: opacity 0.1s; }
+  /* The pad's label, above its ring, as the controls' labels. */
+  #touch .tpad span { position: absolute; left: 50%; bottom: 100%; margin-bottom: 0.25em; transform: translateX(-50%); white-space: nowrap;
+    color: rgba(232, 238, 244, 0.86); font-size: var(--label, 11px); line-height: 1.18;
+    text-shadow: 0 0 1px #05090e, 0 0 1px #05090e, 0 0 3px rgba(5, 9, 14, 0.8), 0 0 6px rgba(5, 9, 14, 0.45); }
   #touch .tknob { position: fixed; box-sizing: border-box; border: 1px solid rgba(232, 238, 244, 0.5); border-radius: 50%; }
   #touch .tknob i { position: absolute; width: 2em; height: 2em; margin: -1em 0 0 -1em; border-radius: 50%;
     background: rgba(232, 238, 244, 0.55); box-shadow: 0 0 4px #0b1622; }

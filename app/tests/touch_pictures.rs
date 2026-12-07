@@ -174,11 +174,11 @@ fn case(when: &str, prefix: &str, bare: bool) -> io::Result<()> {
             take(chrome, device, &format!("{prefix}-actions"))?;
             tap_control(chrome, "right", "actions")?;
             mode(chrome, "flight")?;
-            tap_control(chrome, "left", "pause")?;
+            tap_control(chrome, "right", "pause")?;
             chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
             mode(chrome, "menu")?;
             take(chrome, device, &format!("{prefix}-menu"))?;
-            tap_control(chrome, "left", "pause")?;
+            tap_control(chrome, "right", "pause")?;
             chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
             mode(chrome, "flight")
         })()

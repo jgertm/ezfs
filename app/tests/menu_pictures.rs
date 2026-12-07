@@ -275,7 +275,7 @@ fn set_scene(chrome: &mut Chrome, query: &str) -> io::Result<()> {
 
 fn open_pause(chrome: &mut Chrome, size: Size) -> io::Result<()> {
     if size.touch {
-        tap(chrome, "left", "pause")?;
+        tap(chrome, "right", "pause")?;
     } else {
         press(chrome, "Escape")?;
     }
