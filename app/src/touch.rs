@@ -187,7 +187,11 @@ fn build(window: &Window) {
         }
         for control in CONTROLS {
             let name = control.name();
-            let inner = if matches!(control, Control::Throttle | Control::Yaw) { "<i></i><span></span>" } else { "<span></span>" };
+            let inner = match control {
+                Control::Throttle => "<i></i><b></b><span></span><em></em>",
+                Control::Yaw => "<i></i><span></span>",
+                _ => "<span></span>",
+            };
             html += &format!("<div class=\"tc\" data-side=\"{side}\" data-control=\"{name}\" hidden>{inner}</div>");
         }
     }
@@ -559,18 +563,24 @@ fn draw(app: &mut App) {
                 }
             }
             if control == Control::Throttle {
+                // The fill and the handle at the setting; the setting beside
+                // the handle, under it when there is room, else over it.
                 if let Ok(Some(fill)) = e.query_selector("i") {
                     let _ = fill.set_attribute("style", &format!("height:{throttle:.0}%"));
                 }
-                // Held, the setting just above the thumb.
+                if let Ok(Some(handle)) = e.query_selector("b") {
+                    let _ = handle.set_attribute("style", &format!("bottom:{throttle:.0}%"));
+                }
+                if let Ok(Some(word)) = e.query_selector("em") {
+                    word.set_text_content(Some(control.label(mode)));
+                }
                 let rect = page.layout.controls.iter().find(|(s, c, _)| *s == side && *c == control).map(|&(_, _, r)| r);
-                let thumb = page.state.fingers.iter().find_map(|f| matches!(f.role, Role::Throttle { .. }).then_some(f.at));
                 if let (Ok(Some(label)), Some(r)) = (e.query_selector("span"), rect) {
-                    let style = match thumb.filter(|(x, _)| (*x < page.layout.width / 2.0) == (side == Side::Left)) {
-                        Some((_, y)) => format!("top:{}", px((y - r.top).clamp(0.0, r.height()))),
-                        None => String::new(),
-                    };
-                    let _ = label.set_attribute("style", &style);
+                    let y = r.height() * (1.0 - throttle / 100.0);
+                    let line = 13.0;
+                    let held = down.iter().any(|d| d == "throttle");
+                    let top = if held { y } else if y + 4.0 + line <= r.height() { y + 4.0 } else { y - 4.0 - line };
+                    let _ = label.set_attribute("style", &format!("top:{}", px(top)));
                 }
             }
         }
