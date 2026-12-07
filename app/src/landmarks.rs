@@ -19,7 +19,7 @@ use landmark::index::{self, FLAT_ENOUGH, Index};
 use landmark::mesh::{PlacedLevel, paint};
 use crate::platform::Error;
 
-use crate::assets;
+use crate::{assets, scenery};
 use crate::terrain_view::Eye;
 
 /// The root of the list of landmarks, which comes in pages as they are
@@ -54,6 +54,12 @@ pub struct Landmarks {
     /// Whether the vegetation is drawn: without it, a page's trees are
     /// left out as it is put in the list.
     vegetation: bool,
+    /// Whether the SLAC tunnel is drawn in place of the Klystron Gallery
+    /// (`scenery`): the setting, set before each `select`.
+    pub tunnel: bool,
+    /// The tunnel's collision volume, as the site serves it; empty
+    /// where it could not be fetched.
+    pub solids: std::rc::Rc<[sim::obstacle::Tube]>,
 }
 
 pub type Shared = Rc<RefCell<Landmarks>>;
@@ -63,6 +69,11 @@ use index::Entry;
 pub async fn open(vegetation: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_root_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
+    let solid = scenery::SLAC_TUNNEL.solid;
+    let solids: Vec<sim::obstacle::Tube> = match assets::load_text(solid).await {
+        Ok(text) => vec![serde_json::from_str(&text).map_err(|e| Error::from(&format!("{solid}: {e}")))?],
+        Err(_) => vec![],
+    };
     Ok(Rc::new(RefCell::new(Landmarks {
         index,
         arrived: Vec::new(),
@@ -73,6 +84,8 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         failed: HashSet::new(),
         pages_in_flight: HashSet::new(),
         vegetation,
+        tunnel: false,
+        solids: solids.into(),
     })))
 }
 
@@ -199,7 +212,9 @@ impl Landmarks {
     /// whose horizon hides a landmark beyond it.
     pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], cascades: &[render::shadow::Cascade; render::shadow::CASCADES]) -> Selection {
         let status = |n: usize, level: usize| {
-            if self.held.contains_key(&(n, level)) {
+            if scenery::hidden(&self.index.landmarks[n], &scenery::SLAC_TUNNEL, self.tunnel) {
+                scene::Status::Absent
+            } else if self.held.contains_key(&(n, level)) {
                 scene::Status::Ready
             } else if self.failed.contains(&(n, level)) {
                 scene::Status::Failed

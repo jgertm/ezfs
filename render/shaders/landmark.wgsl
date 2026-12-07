@@ -44,6 +44,15 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
 // (`building::rules::albedo`), with windows in bands on the walls.
+// A tunnel's lighting (landmark/tunnel/README.md). By day, the share of
+// the horizontal daylight outside that lights the inside: the k-ratio of
+// a threshold zone, 0.05 to 0.1 in CIE 88:2004, its highest taken for
+// speeds beyond the guide's. At night, lx: 10 cd/m² on a surface of
+// reflectance 0.3, the guide's brightest interior zone. A lamp's face,
+// cd/m²: an estimate for a diffused LED luminaire.
+const TUNNEL_K = 0.1;
+const TUNNEL_NIGHT = 105.0;
+const TUNNEL_LAMP_LUMINANCE = 20000.0;
 const BUILDING_WALL = 200u;
 // Windows' spacing along a wall, m: a choice.
 const BUILDING_BAY = 3.0;
@@ -852,6 +861,16 @@ fn fs(in: VsOut) -> FsOut {
         // White architectural floodlighting uses a representative reflected luminance.
         let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);
         luminance += flood * dusk * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
+    }
+    if material >= 19u && (finish.light & TUNNEL_LIT) != 0u {
+        // A tunnel's lamps light it by day as its threshold zone is lit,
+        // a share of the daylight outside, and at night as its interior
+        // zone (`TUNNEL_K`, `TUNNEL_NIGHT`).
+        let daylight = dot(in.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + in.sky, vec3f(0.2126, 0.7152, 0.0722));
+        luminance += surface.color * (1.0 - surface.metallic) / PI * max(TUNNEL_NIGHT, TUNNEL_K * daylight);
+    }
+    if material >= 19u && (finish.light & TUNNEL_LAMP) != 0u {
+        luminance += vec3f(TUNNEL_LAMP_LUMINANCE);
     }
 #endif
     let seen = luminance * in.through + in.added;

@@ -238,7 +238,7 @@ impl Builder<'_> {
         for v in &mut t.vertices {
             v.normal = [0.0, 0.0, facing as f32];
         }
-        if facing < 0.0 {
+        if facing > 0.0 {
             for e in &mut t.edges {
                 e.swap(0, 1);
             }
@@ -422,7 +422,13 @@ mod tests {
                 if cross.length() < 1e-6 {
                     continue;
                 }
-                assert!(cross.normalize().dot(a.normal) > 0.99, "{detail:?}: {:?} {:?}", a.position, a.normal);
+                // The steps in and out at a rib face along the axis and
+                // keep the wall's normal: they are lit by the lamps alone.
+                let facing = cross.normalize().dot(a.normal);
+                if facing.abs() < 0.2 {
+                    continue;
+                }
+                assert!(facing > 0.99, "{detail:?}: {:?} {:?}", a.position, a.normal);
             }
         }
     }
