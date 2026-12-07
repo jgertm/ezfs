@@ -89,7 +89,12 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | recenter current camera | | R3 |
 | live Aircraft Actions | | X; right stick or d-pad select/change, R3 or A apply, B close |
 
-Aircraft Actions lists only what the aircraft has: no gear row on a
+Aircraft Actions is titled ACTIONS and the aircraft's type, its rows in
+groups half a row apart (the levers; the lights and fuel; the flaps
+and trims; the view), short labels ("Nav & strobe", "Landing & taxi",
+"Level flight") that fit beside a phone's controls, the values in ink
+and the focused row's amber (`render::ui::Frame::actions_at`). It
+lists only what the aircraft has: no gear row on a
 172S, no airbrake, no aileron or rudder trim (`session::actions::rows`).
 The row chosen is kept by what it does, not by where it is, so a row
 added or taken away moves nothing else; the page publishes it by name

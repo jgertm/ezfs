@@ -2165,14 +2165,15 @@ fn tables(rows: Vec<Row>, width: usize, most: usize) -> Vec<Row> {
 
 /// Where the Aircraft Actions list goes with the touch controls shown,
 /// renderer pixels (left, top, width, scale): in the column between them,
-/// as tall as the screen allows. None: where it always is.
-pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f32)> {
+/// as tall as the screen allows. None: where it always is. `lines`: its
+/// height in rows (`render::ui::actions_lines`).
+pub(crate) fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32)> {
     let pn = panel(app);
     if !pn.touch {
         return None;
     }
     let y = pn.y + pn.margin;
-    let scale = pn.s.min((pn.bottom - y - pn.margin) / ((rows as f32 + 2.0) * 30.0));
+    let scale = pn.s.min((pn.bottom - y - pn.margin) / (lines * 30.0));
     Some((pn.left, y, pn.width, scale))
 }
 
@@ -2318,8 +2319,10 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         css_rect(b[0], b[1], b[2], b[3])
     });
     let list = (app.pause.is_none() && app.flight.actions.open).then(|| {
-        let n = session::actions::rows(&app.aircraft, &app.flight).len();
-        actions_place(app, n).map(|(x, y, width, scale)| css_rect(x, y, width, (n as f32 + 2.0) * 30.0 * scale))
+        let rows = session::actions::rows(&app.aircraft, &app.flight);
+        let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+        let lines = render::ui::actions_lines(&labels);
+        actions_place(app, lines).map(|(x, y, width, scale)| css_rect(x, y, width, lines * 30.0 * scale))
     }).flatten();
     // What the strip shows, and its readouts' and labels' cap heights.
     let shows: Vec<&str> = shown(app).iter().map(|(_, label)| *label).collect();
