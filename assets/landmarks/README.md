@@ -1,0 +1,111 @@
+# Landmark accuracy
+
+Lidar measures visible surfaces. A gap in a survey needs a separate source or a geometric estimate.
+The site tests in this directory identify the source and the allowed error for each measured feature.
+Facade materials, occupied windows, weathering, and small fixtures usually use estimates.
+
+## Structures and terrain
+
+| Site | Limit visible in the simulator |
+|---|---|
+| NVIDIA and Meta | Roof glazing and office bays use representative dimensions. Tree crowns can combine several survey returns. Paths and species are approximate. |
+| Shoreline Amphitheatre and Ames wind tunnel | The venue omits seats, rigging, and event lights. The inlet grille omits fine mesh and horizontal supports. |
+| de Young Museum and California Academy of Sciences | The survey defines the roofs. The models omit individual perforations, panes, and some canopy detail. |
+| Caltrain stations | Platforms use a straight grade. Canopies omit columns and wires. Lamps and interiors use representative values. The models omit trains and platform furniture. |
+| Stanford Dish | The reflector stays at one measured tilt. The distant model replaces the open grid with a solid bowl. |
+| Downtown Palo Alto | Floor bands, balcony edges, and window divisions repeat. The model groups small roof fittings. |
+| Marin County Civic Center | The model repeats arcade bays. Spire height above the last lidar return uses the mapped height. Bridges, ornament, and landscaping have limited detail. |
+| Ferry Building | The clock faces omit hands and numerals. Slips, passenger bridges, and boats use the regional scenery. |
+| Candlestick Point | The survey cannot separate all pier piles. The shore omits riprap, individual planks, and trees. |
+| Mount Diablo | The summit beacon uses an estimated pulse and vertical beam spread. The lookout omits small antennas, stairs, and rails. |
+| Lick Observatory | Five domes remain closed. Shutter seams, roof divisions, and windows have limited detail. |
+| Mount Umunhum | The tower omits individual sealed openings and restoration details. |
+| Hoover Tower and SLAC | Carved ornament is unresolved. The western 285 m of the accelerator extend beyond the survey. |
+| Hangar One | The model omits panel seams, window strips, and door tracks. The airfield supplies the night light. |
+| Coit Tower | Flutes disappear with distance. The model omits entrance relief, glazing, the interior, and special-event light colours. |
+| Sutro Tower | The antenna profiles follow the 2010 survey. Regular lattice panels replace unresolved members. The model omits small dishes and stays. |
+| Palace of Fine Arts | Shafts and planters use representative dimensions. The model omits capitals, sculptures, and trees. Architectural light uses estimated reflected luminance. |
+| Pillar Point and Mount Tamalpais | Neither dome has local lidar coverage. Pedestal dimensions use photographs. The regional terrain rounds cliffs and breakwaters at Pillar Point. |
+| Alcatraz | The cellhouse repeats a roof section. The tank bottom and braces use estimates. The lighthouse uses an assumed pulse. The terrain rounds the cliffs. |
+| Port of Oakland | Crane positions follow the survey. Frame proportions and unresolved rail gauges use typical dimensions. Container stacks represent plausible storage. They omit actual yard inventory. |
+| Pier 80 | Dimensions from two crane types represent all four machines. The apron has one surface. The model omits ships, cables, and machinery detail. |
+| Cow Palace | The hall cross-sections stay constant along the ridges. The model omits interior framing and individual fittings. |
+| Transamerica Pyramid | Windows use a repeating pattern. A steady light represents the spire. The night scene omits special-event colours. |
+| Salesforce Tower | The crown has steady luminance. The model omits individual sunshades, crown perforations, and the animated artwork. |
+| Apple Park and KGO towers | The campus uses uniform floor heights and glazing. The antenna towers use regular bracing and estimated paint. |
+
+## Bridges
+
+| Crossing | Limit |
+|---|---|
+| Dumbarton road bridge | The survey omits the central 440 m. Interpolation can give a deck height error of 1.75 m. Most pier positions use design rules. |
+| Dumbarton and Newark Slough rail bridges | Both swing spans stay open. The western trestle has incomplete lidar coverage. Cabins, submerged piles, and steel sections use estimates. |
+| Richmond–San Rafael | Survey gaps require mirrored trusses and interpolated grades. The piers and steel sections omit local detail. |
+| San Mateo–Hayward | The channel uses charted clearance and a local tide benchmark. The low trestle and girders use typical sections beyond the surveyed approaches. |
+| San Francisco–Oakland Bay | The roadway crosses a lidar gap. Some towers and cables use measurements from their counterparts. The separate crossings use different source coverage. |
+| Golden Gate | Towers use rectangular portal sections. One member represents each hanger pair. Side cables follow parabolas. The model omits fine trusses and the Fort Point arch. |
+
+A regional bridge uses design rules for missing pier locations, girder depth, and section shape.
+The road joins the terrain over the last 10 m of the deck.
+OpenStreetMap has no coordinate epoch. The 2010 Dumbarton check treats NAD 83(NSRS2007) as NAD 83(2011).
+That approximation can shift a position by a decimetre. Local clearance checks approximate mean sea level with EGM2008.
+
+## Stadiums
+
+Terrain cells include the banks around recessed fields. The model raises the field to clear those cells.
+Banks can intersect lower stands. Stands have no individual spectators, live screens, or event lights.
+The table gives the difference between the drawn field and the surveyed turf in metres.
+
+| Venue | Height difference (m) |
+|---|---:|
+| Stanford | 5.11 |
+| California Memorial | 5.22 |
+| PayPal Park | 1.31 |
+| CEFCU | 4.36 |
+| Kezar | 3.61 |
+| Oakland Coliseum | 2.50 |
+| Oracle Park | 0.92 |
+| Levi’s Stadium | 0.91 |
+
+Unresolved rows use representative seat depths. CEFCU uses an estimated facade height and plaza level.
+Oakland Arena omits entrances, stairs, and the court. Chase Center divides the entrance glass equally between its entrances.
+The Oakland parking lots use the regional ground material. Oracle Park omits chalk and bases.
+Levi’s Stadium omits open steel concourses. Its display housings follow the survey footprint.
+
+## Source references
+
+- [Architectural Record stadium design study](https://www.usmodernist.org/AR/AR-1931-01-06.pdf)
+- [roof engineer](https://abbae.com/project/sap-center/)
+- [Harbour photograph](https://www.shltrip.com/Devil_Slide_To_Half_Moon_Bay.html)
+- [Coast Pilot 7, chapter 6, paragraph 285](https://nauticalcharts.noaa.gov/publications/coast-pilot/files/cp7/CPB7_C06_WEB.pdf#page=15)
+- [Coastal Commission visual review, page 7](https://documents.coastal.ca.gov/reports/2008/5/F19a-5-2008.pdf#page=7)
+- [Landscape photograph](https://gotbooks.miracosta.edu/gonp/3Dbayarea/html/MtTamalpais.htm)
+- [PNNL’s bridge lighting measurements](https://www.pnnl.gov/main/publications/external/technical_reports/PNNL-21894.pdf)
+- [Port inventory](https://www.portofoakland.com/wp-content/uploads/2025/07/FY-2026-Port-of-Oakland-Budget-Summary-Secured.pdf)
+- [TraPac commissioning](https://www.portofoakland.com/port-of-oakland-and-trapac-celebrate-new-electric-cranes)
+- [SSA yard lighting](https://www.awlighting.com/projects/ssa-marine)
+
+### Survey and design sources
+
+| Feature | Sources |
+|---|---|
+| Landmarks | [Holy Cross section map](https://holycrosscemeteries.com/wp-content/uploads/2019/12/HCC-Colma-Map.pdf), [Oakland's Mountain View environmental review](https://oaklandca.s3.us-west-1.amazonaws.com/government/o/PBN/OurServices/Application/oak059237.pdf), [Mitsubishi specification, §3.1](https://www.usedwindturbines.co.uk/wp-content/uploads/2011/06/Mitsubishi-Main-MWT100062A-Specification.pdf), [Vestas V47 specification](https://www.ledsjovind.se/ventosum/Vestas_V47.pdf), [Siemens SWT-2.3-101 specification](https://patternenergy.com/wp-content/uploads/2021/08/09_South_Kent_Wind_Turbine_Specification_Report.pdf), [GE 1.x-100 specification](https://www.livingstoncounty-il.org/wordpress/wp-content/uploads/2014/11/PR-Ex.-13-GE-1.79-100-specs.pdf), [GE 2.3-116 specification](https://documents.dps.ny.gov/public/Common/ViewDoc.aspx?DocRefId=%7B16846E85-3E3C-451B-AB23-CC3789412160%7D), [GE 2.0–2.7-116 specification](https://cerrogordo.gov/files/meeting_assets/kevinlyndon_sutcliffe_garydonna_sutcliffe_special_use_2019-05-28_96750.pdf), [FAA AC 70/7460-1M, wind turbine lighting diagram](https://www.faa.gov/documentLibrary/media/Advisory_Circular/AC_70-7460-1M_Change_1_POST.pdf#page=106), [FAA AIP, ENR 5.3](https://www.faa.gov/air_traffic/publications/atpubs/aip_html/part2_enr_section_5.3.html), [Vasco Winds environmental report](https://www.contracosta.ca.gov/DocumentCenter/View/5349/Vasco-Winds-Repowering-DEIR?bidId=) |
+| Stadium bowls | [ballpark history](https://www.mlb.com/giants/history/ballpark), [The 49ers’ 2025 screen replacement](https://www.anc.com/project/levis-stadium-san-francisco-49ers), [the stadium's green roof](https://levisstadium.com/sustainability/), [Field contractor’s aerial photograph](https://mcguireandhester.com/oakland-roots-sc-coliseum-field-conversion/), [Roots field orientation](https://www.oaklandrootssc.com/news/2024/08/22/oakland-roots-sports-club-announces-field-orientation-and-general-capacity-for-2025-at-the-oakland-coliseum/), [architect’s project](https://www.som.com/projects/oakland-alameda-county-coliseum/), [Sharks arena guide and exterior photograph](https://media.d3.nhle.com/image/private/t_document/prd/g6mcjieqwnynj1sjailm.pdf), [Stanford Athletics](https://gostanford.com/facilities/stanford-stadium), [California Memorial Stadium, Structural Engineers Association of Northern California](https://legacy.seaonc.org/structure/uc-berkeley-california-memorial-stadium/), [Earthquakes venue photographs](https://www.sjearthquakes.com/paypalpark/) |
+| NVIDIA headquarters | [Structural grid](https://www.aisc.org/awards-and-honors/ideas-awards-archive/nvidia-phase-ii-voyager/), [NVIDIA fact sheet](https://media.iprsoftware.com/219/files/20174/NVIDIA%20New%20Corporate%20Campus%20Fact%20Sheet.pdf), [Gensler photographs](https://www.gensler.com/projects/nvidia) |
+| Shoreline Amphitheatre | [venue photographs](https://specialevents.livenation.com/venues/shoreline-amphitheatre) |
+| Ames wind tunnel | [City landmark nomination and photographs](https://ohp.parks.ca.gov/pages/1067/files/CHL_San%20Francisco_Palace%20of%20Fine%20Arts.pdf) |
+| Oracle at Redwood Shores | [Oracle campus plan](https://www.oracle.com/a/ocom/docs/olsc24-na-sf-driving-directions.pdf), [Engineer’s description and photograph](https://imegcorp.com/project/high-profile-headquarters-campus/), [leasing floor plans](https://www.loopnet.com/Listing/100-Oracle-Pky-Redwood-City-CA/33616621/), [council staff report, p. 11](https://cms6.revize.com/revize/burlingamecity/document_center/Planning/CC%20Staff%20Report%20-%2006.18.12.pdf#page=11) |
+| Stanford Dish | [SRI’s description and photograph](https://www.sri.com/press/story/sris-the-dish-and-its-long-history/) |
+| Downtown Palo Alto towers | [City historic resource evaluation](https://www.cityofpaloalto.org/files/assets/public/v/1/planning-amp-development-services/historic-preservation/historic-inventory/universityavenue_525.pdf), [commission minutes](https://www.cityofpaloalto.org/files/assets/public/v/1/agendas-minutes-reports/agendas-minutes/planning-and-transportation-commission/00-archived-agendas-minutes-and-reports/2012-agendas-minutes-staff-reports/oct24mins.pdf) |
+| Marin County Civic Center | [County architectural history](https://www.marincounty.gov/departments/cultural-services/frank-lloyd-wright/history-frank-lloyd-wright-marin), [roof restoration photographs](https://rainbow415.com/projects/marin-county-civic-center/) |
+| The Music Concourse | [architect’s photographs](https://www.herzogdemeuron.com/projects/173-de-young-museum/), [Academy living roof](https://www.calacademy.org/exhibits/living-roof), [engineer’s description](https://www.arup.com/en-us/projects/california-academy-of-sciences/) |
+| Hoover Tower and the Stanford linear accelerator | [Stanford night photographs](https://arts.stanford.edu/artwork/hoover-tower-day-and-night/), [SLAC's length measurement](https://ahro.slac.stanford.edu/resources/slac-history/history-bits), [SLAC archival aerial photograph](https://ahro.slac.stanford.edu/resources/images) |
+| Hangar One at Moffett Field | [NASA restoration photographs](https://www.nasa.gov/centers-and-facilities/ames/hangar-one-restoration-project/) |
+| Coit Tower | [city height](https://sfrecpark.org/m/newsflash/Archive/Item/539?arcId=520), [preservation report](https://commissions.sfplanning.org/hpcpackets/2017-015688FED.pdf), [exterior photograph](https://www.loc.gov/item/2011632122/) |
+| San Francisco–Oakland Bay Bridge | [Caltrans account of the original span's removal](https://dot.ca.gov/news-releases/news-release-2018-067) |
+| Palace of Fine Arts | [footlighting described by Architectural Lighting](https://www.usmodernist.org/AL/AL-1991-04.pdf) |
+| Alcatraz | [Water tower](https://www.nps.gov/places/000/alcatraz-water-tower.htm), [lighthouse](https://www.nps.gov/places/000/alcatraz-lighthouse.htm), [US Coast Guard Light List, volume VI](https://navcen.uscg.gov/sites/default/files/pdf/lightLists/LightList_V6_2025.pdf#page=29), [IALA R0202](https://www.iala.int/product/r0202/) |
+| Transamerica Pyramid | [lighting designer](https://www.lightstyleus.com/transamerica) |
+| Apple Park | [Ring facade engineer](https://www.eocengineers.com/projects/apple-campus/), [theater facade contractor](https://www.frener-reifer.com/references/steve-jobs-theater/) |
+| Airports | [FAA Order JO 6850.2C, chapter 2](https://www.faa.gov/documentLibrary/media/Order/FAA_Order_6850.2C.pdf), [FAA airport diagram](https://aeronav.faa.gov/d-tpp/2612/09219ad.pdf), [SamTrans existing conditions, chapter 4](https://www.samtrans.com/files/samtrans/Assets/Dumbarton%2BRail%2BCorridor/PDFs/171120%2BDTCS%2B-%2BFull%2BReport.pdf#page=62), [the Dumbarton Rail Corridor archive](https://www.sjsu.edu/metropolitanstudies/initiatives/dumbarton-rail-corridor-archive/bibliography-and-other-resources.php), [Schneider's original elevation](https://upload.wikimedia.org/wikipedia/commons/b/bc/Proceedings39amer_0211.jpg), [Go and colleagues’ field inspection](https://www.arema.org/files/library/2009_Conference_Proceedings/Retrofit_and_Replacement_of_Dumbarton_Railroad_Bridges.pdf), [USCG notice 24/26](https://navcen.uscg.gov/sites/default/files/pdf/lnms/lnm11242026.pdf#page=12), [33 CFR 118.70](https://www.ecfr.gov/current/title-33/chapter-I/subchapter-J/part-118/subpart-B/section-118.70) |
+| Bridges | [Engineering elevation and pier sections](https://pubs.usgs.gov/pp/1552b/report.pdf#page=131) |

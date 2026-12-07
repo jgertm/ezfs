@@ -1,63 +1,33 @@
-# Blender as a build step
+# Build aircraft with Blender
 
-Aircraft models are written in Python and built by Blender, headless, as
-ordinary Bazel actions. No `.blend` file is checked in.
+1. Build the aircraft model.
 
-    bazelisk build //assets/aircraft/c172sp            # the .glb
-    bazelisk build //assets/aircraft/c172sp:c172sp_preview
+   ```sh
+   bazelisk build //assets/aircraft/c172sp
+   ```
 
-## The pinned Blender
+2. Build the preview images.
 
-`pins.bzl` names one Blender release (4.5 LTS) with the SHA-256 of its
-archive. The `blender` module extension in `repo.bzl` downloads it into
-the `@blender` repository; nothing is taken from the machine.
+   ```sh
+   bazelisk build //assets/aircraft/c172sp:c172sp_preview
+   ```
 
-The official Linux build is linked against a few X11 and OpenGL client
-libraries even when it never opens a window, and not every machine has
-them (NixOS has none). They are pinned too, as Debian packages from
-snapshot.debian.org, unpacked next to Blender and put on
-`LD_LIBRARY_PATH` for the action. The only things still taken from the
-host are the C library and the dynamic loader.
+## Input and output
 
-Only `linux-x86_64` is pinned so far. To add a platform, add its archive
-to `BLENDER_ARCHIVES`; to move to another release, change the version and
-hashes. Rendering uses Cycles on the CPU, so no GPU is needed.
+An aircraft script implements `build(airframe)`. It returns named parts, pivots, meshes, and articulation records.
+Keep model scripts independent of `bpy`. See the [description format](ezfs_blender/description.py) and [geometry functions](ezfs_blender/geometry.py).
 
-Each render runs on a fixed number of threads, `RENDER_THREADS` in
-`defs.bzl`, and its action declares as many CPUs, so that Bazel runs
-only as many renders at once as the machine has room for. The count
-does not change the picture: Cycles' samples are seeded per pixel, and
-the files are the same byte for byte at any count, because
-`render_model.py` turns off Blender's metadata stamps and drops the
-render timings Cycles writes into every PNG.
+The `blender_model` rule calls the script and exports a binary glTF file.
+The exporter sets outward normals and single-sided materials.
+The `blender_render` rule poses the model and writes named views as PNG files.
+Use `focus` for a close view of selected nodes. Use `sheet` for a single image of all views.
 
-## Rules
+## Build environment
 
-`defs.bzl` has two rules; `//assets:aircraft/aircraft.bzl` wraps them in
-one macro per aircraft.
+The [pins](pins.bzl) identify the Blender archive and the libraries for Linux x86-64.
+The action uses the host C library and dynamic loader. Cycles renders on the CPU.
+The [rules](defs.bzl) declare the number of CPUs for each render.
+The image writer removes timing metadata so repeated builds give identical bytes.
 
-| Rule | Does |
-|---|---|
-| `blender_model` | Runs `build_model.py`: calls `build(airframe)` in a model script and exports the description it returns as a glTF binary |
-| `blender_render` | Runs `render_model.py`: reads a `.glb` back, poses it through its articulation records, stands it in its ground attitude (`ground_pitch`) and renders named views to PNG; with `sheet`, also all of them on one picture. `focus` frames the listed nodes instead of the whole model, for a close look at one part |
-
-Both scripts take their arguments after Blender's `--` and parse them
-with argparse; run either with `--help` to see them.
-
-## Model descriptions
-
-A model script is a pure function from data to data. It never touches
-`bpy`: it returns a description (`ezfs_blender/description.py`
-documents the shape) made of named parts, each with a pivot, meshes,
-and for a moving part an articulation record. `ezfs_blender/
-geometry.py` has the building blocks, also pure: aerofoil sections,
-lifting surfaces that can be cut into a fixed part and a control surface
-that meet exactly, lofted bodies with rows of points pinned to given
-heights, bodies of revolution.
-
-`build_model.py` is the only place a description meets Blender. It makes
-one object per part, recomputes normals so that every closed piece faces
-outwards, marks sharp edges and exports. Materials are single sided,
-which the simulator's renderer relies on.
-
-The output is reproducible: building twice gives the same bytes.
+Add a platform archive to `BLENDER_ARCHIVES` to support another host.
+Update the version and checksums together for a release change.

@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -105,7 +106,30 @@ pub struct Publishing<'a> {
     pub keep: usize,
     /// Every object's bytes checked, or this many of them.
     pub check_objects: Option<usize>,
+    /// What the bucket has is taken from a listing of it, not from the
+    /// kept builds' lists: for a bucket that has lost objects they name
+    /// (`sweep` says so).
+    pub list: bool,
+    pub settle: Settle,
     pub state: &'a Path,
+}
+
+/// How long a deployment is given to be what every edge serves.
+#[derive(Clone, Copy)]
+pub struct Settle {
+    /// The longest the site is waited for to say the build and serve its
+    /// assets, and the longest what differs after that is looked at again.
+    pub wait: Duration,
+    /// Between two looks at whether it says the build.
+    pub poll: Duration,
+    /// Between two checks of a site that differs.
+    pub again: Duration,
+}
+
+impl Default for Settle {
+    fn default() -> Settle {
+        Settle { wait: Duration::from_secs(60), poll: Duration::from_secs(2), again: Duration::from_secs(15) }
+    }
 }
 
 /// The header that names the build a site serves, and the one releases
@@ -293,12 +317,21 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
 pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
     let release = p.release;
     // 1. The objects the bucket lacks.
-    // Each step says how long it took: a publish is minutes, and which
-    // step they are in was not known (2026-12-07).
-    println!("listing {}", bucket.describe());
+    // What it has is what the kept builds' lists name (`kept`): the
+    // bucket is not listed. Listing it was 115 to 186 s of a publish,
+    // and again as long to find what to remove (2026-12-07). An object
+    // put by a publish that ended before its list was written is not
+    // named and is put again, the same bytes at the same key.
+    // Each step says how long it took.
     let step = Instant::now();
-    let present: BTreeSet<String> = bucket.list("")?.into_iter().collect();
-    println!("listed {} objects in {:.0} s", present.len(), step.elapsed().as_secs_f64());
+    let before = kept(bucket, p.state, p.keep)?;
+    let present: BTreeSet<String> = if p.list {
+        println!("listing {}", bucket.describe());
+        bucket.list_all()?.into_iter().map(|o| o.key).collect()
+    } else {
+        before.named
+    };
+    println!("{} has {} objects, by {}, in {:.0} s", bucket.describe(), present.len(), if p.list { "its listing".to_string() } else { format!("the lists of its {} kept builds", before.builds.len()) }, step.elapsed().as_secs_f64());
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
     println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
@@ -325,13 +358,11 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     results.into_iter().collect::<Result<Vec<()>, String>>()?;
     // This build's list of objects, which keeps them while it is kept.
     let time = now();
-    let manifest = format!("{MANIFESTS}{time:012}-{}.json", release.build);
+    let manifest = manifest_key(time, &release.build);
     let keys: Vec<&str> = release.objects.iter().map(|o| o.path.as_str()).collect();
-    bucket.put(&[Put {
-        key: manifest.clone(),
-        bytes: serde_json::to_vec(&json!({"build": release.build, "time": time, "keys": keys})).expect("plain data"),
-        meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() },
-    }])?;
+    let list = pack(&serde_json::to_vec(&json!({"build": release.build, "time": time, "keys": keys})).expect("plain data"));
+    keep_copy(p.state, &manifest, &list);
+    bucket.put(&[Put { key: manifest.clone(), bytes: list, meta: Meta { content_type: "application/gzip".into(), cache_control: "no-store".into() } }])?;
 
     // 2. The Worker: live at once.
     println!("deploying {}", host.describe());
@@ -348,8 +379,8 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // serves its assets, or as it is after a minute of not.
     let began = Instant::now();
     let arrived = || served.build().ok().flatten().as_deref() == Some(release.build.as_str()) && assets_wrong(served, release).is_ok_and(|wrong| wrong.is_empty());
-    while !arrived() && began.elapsed() < Duration::from_secs(60) {
-        std::thread::sleep(Duration::from_secs(2));
+    while !arrived() && began.elapsed() < p.settle.wait {
+        std::thread::sleep(p.settle.poll);
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
     let mut wrong = check(served, release, p.check_objects)?;
@@ -360,9 +391,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // differs is looked at again, for a minute at most; only what still
     // differs then is wrong.
     let differed = Instant::now();
-    while !wrong.is_empty() && differed.elapsed() < Duration::from_secs(60) {
+    while !wrong.is_empty() && differed.elapsed() < p.settle.wait {
         println!("{} differs in {} places {:.0} s after the deployment, {}: looking again", served.describe(), wrong.len(), began.elapsed().as_secs_f64(), wrong[0]);
-        std::thread::sleep(Duration::from_secs(15));
+        std::thread::sleep(p.settle.again);
         wrong = check(served, release, p.check_objects)?;
     }
     if !wrong.is_empty() {
@@ -379,7 +410,7 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
 
     // 4. Objects no kept build names go.
     let step = Instant::now();
-    let gone = collect(bucket, p.keep)?;
+    let gone = collect(bucket, p.state, p.keep)?;
     println!("looked for objects no kept build names in {:.0} s: {gone} removed", step.elapsed().as_secs_f64());
 
     let deployment = Deployment {
@@ -399,63 +430,211 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     Ok(deployment)
 }
 
-/// The build a manifest's key says it is of: `_manifests/<time>-<build>.json`.
+/// The key of a build's list of objects, its manifest, written at
+/// `time`: the JSON `{"build", "time", "keys"}`, gzipped. Until
+/// 2026-12-07 they were plain, `.json`, 30 MB for 310,000 keys and
+/// over 20 s to read; those are read as they are.
+pub fn manifest_key(time: u64, build: &str) -> String {
+    format!("{MANIFESTS}{time:012}-{build}.json.gz")
+}
+
+/// The build a manifest's key says it is of.
 fn manifest_build(key: &str) -> &str {
     let name = key.strip_prefix(MANIFESTS).unwrap_or(key);
     let build = name.split_once('-').map_or(name, |(_, build)| build);
+    let build = build.strip_suffix(".gz").unwrap_or(build);
     build.strip_suffix(".json").unwrap_or(build)
 }
 
-/// Removes the objects that none of the newest `keep` builds' manifests
-/// names, and the manifests of older builds: a page of a build kept
-/// finds every file it asks for by digest. A build published more than
-/// once (a publish made again after it failed late, or the same code
-/// with other data) has a manifest for each time and counts once:
-/// counted by manifest, three publishes of one build left `keep = 3`
-/// keeping that build alone. Every manifest of a kept build is read; an
-/// earlier one that names nothing the build's newest does not is that
-/// publish made again, and goes.
-pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
-    let mut manifests = bucket.list(MANIFESTS)?;
-    manifests.sort();
-    let mut builds: Vec<&str> = vec![];
-    for key in manifests.iter().rev() {
-        let build = manifest_build(key);
-        if !builds.contains(&build) && builds.len() < keep.max(1) {
-            builds.push(build);
-        }
+fn pack(json: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(json).expect("to memory");
+    encoder.finish().expect("to memory")
+}
+
+/// The keys a manifest names, from its bytes as the bucket has them.
+fn keys_of(key: &str, bytes: &[u8]) -> Result<BTreeSet<String>, String> {
+    let mut json = vec![];
+    if key.ends_with(".gz") {
+        flate2::read::GzDecoder::new(bytes).read_to_end(&mut json).map_err(|e| format!("{key}: {e}"))?;
+    } else {
+        json.extend_from_slice(bytes);
     }
+    let manifest: Value = serde_json::from_slice(&json).map_err(|e| format!("{key}: {e}"))?;
+    let keys = manifest["keys"].as_array().ok_or_else(|| format!("{key}: no keys"))?;
+    keys.iter().map(|k| k.as_str().map(str::to_string).ok_or_else(|| format!("{key}: a key that is not text"))).collect()
+}
+
+/// The objects the bucket's newest manifest names: the build last
+/// published (`//deploy:load -- --keys live`).
+pub fn newest_keys(bucket: &dyn Bucket) -> Result<Vec<String>, String> {
+    let newest = bucket.list(MANIFESTS)?.into_iter().max().ok_or("the data bucket has no manifest")?;
+    let bytes = bucket.get(std::slice::from_ref(&newest))?.pop().flatten().ok_or("the manifest is gone")?;
+    Ok(keys_of(&newest, &bytes)?.into_iter().collect())
+}
+
+/// Where this machine keeps a manifest it wrote or read: a manifest is
+/// named for its time and build and never changes, so one read once is
+/// not read from the bucket again.
+fn copy(state: &Path, key: &str) -> PathBuf {
+    state.join("manifests").join(key.strip_prefix(MANIFESTS).unwrap_or(key))
+}
+
+fn keep_copy(state: &Path, key: &str, bytes: &[u8]) {
+    let path = copy(state, key);
+    // A copy that cannot be kept is read from the bucket next time.
+    let _ = fs::create_dir_all(path.parent().expect("in a directory")).and_then(|()| fs::write(&path, bytes));
+}
+
+/// The keys each of the bucket's `manifests` names: from this machine's
+/// copy where it has one, from the bucket otherwise.
+fn named_by(bucket: &dyn Bucket, state: &Path, manifests: &[String]) -> Result<Vec<BTreeSet<String>>, String> {
+    let began = Instant::now();
+    let mut bytes: Vec<Option<Vec<u8>>> = manifests.iter().map(|key| fs::read(copy(state, key)).ok()).collect();
+    let absent: Vec<String> = manifests.iter().zip(&bytes).filter(|(_, b)| b.is_none()).map(|(key, _)| key.clone()).collect();
+    let mut fetched = bucket.get(&absent)?.into_iter();
+    for (key, bytes) in manifests.iter().zip(&mut bytes).filter(|(_, b)| b.is_none()) {
+        let got = fetched.next().flatten().ok_or_else(|| format!("{key}: gone"))?;
+        keep_copy(state, key, &got);
+        *bytes = Some(got);
+    }
+    let bytes: Vec<Vec<u8>> = bytes.into_iter().flatten().collect();
+    let named = laps::parallel::map(&bytes, |n, bytes| keys_of(&manifests[n], bytes)).into_iter().collect::<Result<Vec<_>, String>>()?;
+    if !manifests.is_empty() {
+        let size: usize = bytes.iter().map(Vec::len).sum();
+        println!("read {} builds' lists of objects, {:.1} MB, {} of them from the bucket, in {:.1} s", manifests.len(), size as f64 / 1e6, absent.len(), began.elapsed().as_secs_f64());
+    }
+    Ok(named)
+}
+
+/// What the bucket keeps and what of it may go, by its manifests alone.
+pub struct Kept {
+    /// The newest `keep` builds, newest first.
+    pub builds: Vec<String>,
+    /// Their manifests.
+    pub manifests: Vec<String>,
+    /// Every object they name: what the bucket has for certain. A
+    /// manifest is written once its objects are all put, and an object
+    /// is removed only once no manifest left names it (`collect`).
+    pub named: BTreeSet<String>,
+    /// The manifests that go: older builds', and a kept build's earlier
+    /// one that names nothing its newest does not.
+    pub gone: Vec<String>,
+    /// The objects only those name.
+    pub unnamed: BTreeSet<String>,
+}
+
+/// Reads the bucket's manifests. A build published more than once (a
+/// publish made again after it failed late, or the same code with other
+/// data) has a manifest for each time and counts once: counted by
+/// manifest, three publishes of one build left `keep = 3` keeping that
+/// build alone.
+pub fn kept(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<Kept, String> {
+    let mut all = bucket.list(MANIFESTS)?;
     // Newest first, so that a build's newest manifest is met before its others.
-    let read: Vec<String> = manifests.iter().rev().filter(|key| builds.contains(&manifest_build(key))).cloned().collect();
-    let mut kept: Vec<String> = vec![];
-    let mut named: BTreeSet<String> = BTreeSet::new();
-    let mut newest: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
-    for (key, bytes) in read.iter().zip(bucket.get(&read)?) {
-        let bytes = bytes.ok_or_else(|| format!("{key}: gone"))?;
-        let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{key}: {e}"))?;
-        let keys: BTreeSet<String> = manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect();
-        match newest.get(manifest_build(key)) {
-            Some(newest) if keys.is_subset(newest) => continue,
-            Some(_) => {}
-            None => {
-                newest.insert(manifest_build(key), keys.clone());
-            }
+    all.sort_by(|a, b| b.cmp(a));
+    let mut builds: Vec<String> = vec![];
+    for key in &all {
+        let build = manifest_build(key);
+        if !builds.iter().any(|b| b == build) && builds.len() < keep.max(1) {
+            builds.push(build.to_string());
         }
-        kept.push(key.clone());
-        named.extend(keys);
     }
-    let gone: Vec<String> = bucket
-        .list("")?
-        .into_iter()
-        .filter(|key| if key.starts_with(MANIFESTS) { !kept.contains(key) } else { !named.contains(key) })
-        .collect();
-    for chunk in gone.chunks(200) {
+    let mut kept = Kept { builds, manifests: vec![], named: BTreeSet::new(), gone: vec![], unnamed: BTreeSet::new() };
+    let mut newest: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    let mut others: Vec<BTreeSet<String>> = vec![];
+    for (key, keys) in all.iter().zip(named_by(bucket, state, &all)?) {
+        let build = manifest_build(key);
+        let stays = kept.builds.iter().any(|b| b == build) && newest.get(build).is_none_or(|newest| !keys.is_subset(newest));
+        if stays {
+            newest.entry(build).or_insert_with(|| keys.clone());
+            kept.manifests.push(key.clone());
+            kept.named.extend(keys);
+        } else {
+            kept.gone.push(key.clone());
+            others.push(keys);
+        }
+    }
+    kept.unnamed = others.into_iter().flatten().filter(|key| !kept.named.contains(key)).collect();
+    Ok(kept)
+}
+
+/// Removes the manifests of builds no longer kept and the objects only
+/// they name: a page of a build kept finds every file it asks for by
+/// digest. The manifests go first, so that no manifest in the bucket
+/// ever names an object that is gone; ended between the two, the
+/// objects are left for `sweep`. The bucket is not listed.
+pub fn collect(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<usize, String> {
+    let kept = kept(bucket, state, keep)?;
+    for chunk in kept.gone.chunks(200) {
         bucket.delete(chunk)?;
     }
-    if !gone.is_empty() {
-        println!("removed {} objects no kept build names (the newest {keep} builds are kept: {})", gone.len(), builds.join(", "));
+    for key in &kept.gone {
+        let _ = fs::remove_file(copy(state, key));
     }
-    Ok(gone.len())
+    let unnamed: Vec<String> = kept.unnamed.into_iter().collect();
+    let chunks: Vec<&[String]> = unnamed.chunks(200).collect();
+    laps::parallel::map(&chunks, |_, chunk| bucket.delete(chunk)).into_iter().collect::<Result<Vec<()>, String>>()?;
+    let gone = kept.gone.len() + unnamed.len();
+    if gone > 0 {
+        println!("removed {} lists and {} objects no kept build names (the newest {keep} builds are kept: {})", kept.gone.len(), unnamed.len(), kept.builds.join(", "));
+    }
+    Ok(gone)
+}
+
+/// What a sweep found.
+#[derive(Debug, Default, PartialEq)]
+pub struct Swept {
+    /// Objects in the bucket, manifests among them.
+    pub listed: usize,
+    /// Objects no kept build names, and manifests not kept, put longer
+    /// ago than the sweep was told to spare.
+    pub strays: Vec<String>,
+    /// Those put more lately: a publish under way has put its objects
+    /// and not yet written its manifest.
+    pub young: usize,
+    /// Objects a kept build names that the bucket does not have.
+    pub missing: Vec<String>,
+    pub removed: usize,
+}
+
+/// Lists the whole bucket and compares it with the kept builds'
+/// manifests: what a publish no longer does. Strays are what a publish
+/// left that ended early (objects put and never named; objects whose
+/// manifest went before they did); with `remove` they go, manifests
+/// first, but not those put within `spare`. Missing objects are a
+/// bucket that has lost what a manifest names: `publish --list` puts
+/// them again.
+pub fn sweep(bucket: &dyn Bucket, state: &Path, keep: usize, spare: Duration, remove: bool) -> Result<Swept, String> {
+    let began = Instant::now();
+    let listed = bucket.list_all()?;
+    println!("listed {} objects of {} in {:.1} s", listed.len(), bucket.describe(), began.elapsed().as_secs_f64());
+    let kept = kept(bucket, state, keep)?;
+    let young = now().saturating_sub(spare.as_secs());
+    let mut swept = Swept { listed: listed.len(), ..Swept::default() };
+    let mut has: BTreeSet<&str> = BTreeSet::new();
+    for object in &listed {
+        has.insert(&object.key);
+        let stays = if object.key.starts_with(MANIFESTS) { kept.manifests.contains(&object.key) } else { kept.named.contains(&object.key) };
+        if stays {
+        } else if object.modified > young {
+            swept.young += 1;
+        } else {
+            swept.strays.push(object.key.clone());
+        }
+    }
+    swept.missing = kept.named.iter().filter(|key| !has.contains(key.as_str())).cloned().collect();
+    if remove {
+        // Manifests first, as `collect` removes them.
+        let (manifests, objects): (Vec<String>, Vec<String>) = swept.strays.iter().cloned().partition(|key| key.starts_with(MANIFESTS));
+        for chunk in manifests.chunks(200) {
+            bucket.delete(chunk)?;
+        }
+        let chunks: Vec<&[String]> = objects.chunks(200).collect();
+        laps::parallel::map(&chunks, |_, chunk| bucket.delete(chunk)).into_iter().collect::<Result<Vec<()>, String>>()?;
+        swept.removed = swept.strays.len();
+    }
+    Ok(swept)
 }
 
 /// Makes the deployment before the last one live again, checks that the

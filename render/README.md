@@ -1,0 +1,57 @@
+# Image limits
+
+The hybrid renderer uses one sample per pixel for terrain, water, pavement, and sky.
+It smooths their edges before it draws buildings, landmarks, bridges, and aircraft with four samples.
+It draws lights with one sample. The `samples` setting also accepts `1` or `4` for the whole scene.
+
+## Light and exposure
+
+- Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.
+- Shadow maps limit the sharpness and range of shadows. They omit the solar penumbra. One thin member can darken another.
+- Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.
+- Exposure follows the whole image. The model omits slow dark adaptation. It responds to the mean brightness of a flashing light.
+- With four samples, foreground ground can hide part of the glare around a runway light.
+- Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
+- Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.
+- Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
+- The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
+- Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
+- Aircraft lights use minimum regulatory intensities and representative beams. They cast no shadows. The landing light does not illuminate the aircraft itself.
+
+## Sky and clouds
+
+- Haze has one aerosol type and one height profile for the scene. It omits humidity growth and high-altitude background aerosols.
+- The atmosphere follows a sphere fitted at the camera. It uses a fixed ground reflectance and an approximate ozone profile.
+- Air transmits light at 16 wavelengths. Surfaces use three channels. The approximation for higher scattering orders assumes equal scattering in all directions.
+- Refraction changes the apparent direction of the Sun and Moon. It does not bend sunlight through the scene or flatten the solar disc.
+- The night sky omits the Milky Way, zodiacal light, and variable airglow. The Moon omits earthshine, eclipses, and the surge near full Moon.
+- A solar eclipse uses the obscuration at the camera throughout the scene. Stars omit refraction and annual aberration.
+- The clock approximates UT1 with UTC. It omits polar motion and uses a fixed TAI offset before 1972.
+- METAR layers apply throughout the scene. Cumulus coverage uses the vertical footprint rather than the full sky visible to an observer.
+- The cloud model omits fronts, convection, precipitation, icing, and forces on the aircraft. Tower heights have a flat upper limit.
+- Cloud shapes use repeated noise textures, prescribed profiles, estimated droplet size, and a fixed optical depth for cirrus.
+- Instrument visibility and the cloud image can differ near an edge. The CPU omits edge erosion and filters the noise at a different precision.
+- Cloud illumination samples a limited distance towards the light. Diffuse light uses average layer cover. Ground shadows lack fine cloud detail.
+- Narrow terrain gaps can disappear from the marine layer. The layer ends at the coarse heightfield boundary, about 61 km from the camera.
+- The renderer reuses earlier cloud samples. Rapid changes can leave traces, and thin cloud edges can show grain.
+
+The CPU calculates visibility at the aircraft and METAR groups above the ground below it.
+The simulator shows visibility without a separate ceiling readout.
+
+## Water and ground
+
+- Wave slopes change the reflected light. The water surface stays flat. Crests do not hide distant objects.
+- Waves shorter than 25 cm contribute only through their statistics. The model omits swell, shallow-water effects, and bottom visibility.
+- The spectrum uses local wind and an estimate of fetch from the coarse heightfield. Outside that field it assumes fully developed waves.
+- Slope statistics approximate a Gaussian distribution. Reflections can be too dark near the horizon and too bright below the aircraft.
+- Foam follows high points. It does not drift or fade behind a breaking wave. Strong winds exceed the range of the whitecap measurements.
+- Lakes, bays, and oceans share one open-ocean colour, salinity, and temperature. Water reflects the sky. It omits terrain, aircraft, and individual stars.
+- The reflection calculation samples a limited set of directions. It omits light that reflects from one wave to another.
+- Seasonal ground colours use observations from 2004. The global images lack valley-scale detail. Three bands approximate the spectrum.
+- The land reflects light as a matt surface. Its correction for slope can remove differences in vegetation on opposing slopes.
+- Tidal flats and salt marshes lack distinct materials. The sky model uses constant ground reflectance, which can make haze too bright over dark land.
+
+## Aircraft image
+
+The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.
+At an almost edge-on angle, the blurred disc is too thin. The four-sample mode can draw clouds over the disc.

@@ -1,0 +1,101 @@
+"""The machine's queue (`tools/bazel`), with a made-up Bazel.
+
+Two checkouts and one place. The Bazel here is a script that works
+(spins on some cores) and waits (sleeps, as a build does for the GPU
+worker) by a plan, and notes when it began and ended.
+"""
+
+import os
+import pathlib
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+
+WRAPPER = pathlib.Path(os.environ.get("WRAPPER", pathlib.Path(__file__).resolve().parents[1] / "bazel"))
+
+FAKE = r"""#!/usr/bin/env bash
+# Steps: `work:<cores>:<seconds>` or `wait:<seconds>`.
+echo "began $(date +%s.%N)" >>"$FAKE_NOTES"
+for step in $FAKE_PLAN; do
+  IFS=: read -r what a b <<<"$step"
+  if [[ $what == wait ]]; then
+    sleep "$a"
+  else
+    for _ in $(seq "$a"); do
+      timeout "$b" bash -c 'while :; do :; done' &
+    done
+    wait
+  fi
+done
+echo "ended $(date +%s.%N)" >>"$FAKE_NOTES"
+"""
+
+
+class Queue(unittest.TestCase):
+    def setUp(self):
+        self.dir = pathlib.Path(tempfile.mkdtemp(dir=os.environ.get("TEST_TMPDIR")))
+        self.fake = self.dir / "fake-bazel"
+        self.fake.write_text(FAKE)
+        self.fake.chmod(0o755)
+        self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
+
+    def build(self, checkout, plan):
+        """Starts a build of a checkout: its process and where its notes go."""
+        tools = self.dir / checkout / "tools"
+        tools.mkdir(parents=True)
+        shutil.copy(WRAPPER, tools / "bazel")
+        notes = self.dir / f"{checkout}.notes"
+        env = dict(os.environ, BAZEL_REAL=str(self.fake), FAKE_PLAN=plan, FAKE_NOTES=str(notes), HOME=str(self.dir), XDG_STATE_HOME=str(self.dir / "state"),
+                   EZFS_BUILD_SLOTS="1", EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2")
+        env.pop("EZFS_NO_QUEUE", None)
+        process = subprocess.Popen(["bash", str(tools / "bazel"), "build", "--renderer=software", "//..."], env=env, stderr=subprocess.PIPE, text=True)
+        return process, notes
+
+    def ended(self, build):
+        """A build's exit status, what the queue said of it, and when its Bazel began and ended."""
+        process, notes = build
+        _, said = process.communicate(timeout=120)
+        times = dict(line.split() for line in notes.read_text().splitlines())
+        return process.returncode, said, float(times["began"]), float(times["ended"])
+
+    def account(self, checkout):
+        """The queue's own line of a checkout's build, as a dict."""
+        lines = (self.dir / "state/ezfs/queue/log").read_text().splitlines()
+        line = next(line for line in lines if line.split()[1] == checkout)
+        return {key: int(value) for key, value in (word.split("=") for word in line.split()[3:])}
+
+    def test_a_build_that_only_waits_gives_its_place_to_the_next(self):
+        first = self.build("one", "work:1:2 wait:12")
+        time.sleep(1)
+        second = self.build("two", "work:1:1")
+        status, said, _, first_ended = self.ended(first)
+        status_two, _, second_began, _ = self.ended(second)
+        self.assertEqual((status, status_two), (0, 0))
+        self.assertIn("its place goes to the next build", said)
+        self.assertLess(second_began, first_ended, "the second build began while the first waited")
+        self.assertEqual(self.account("one")["gave"], 1)
+        self.assertEqual(self.account("two")["gave"], 0)
+
+    def test_work_again_takes_a_place_again_and_heavy_work_is_stopped_for_it(self):
+        # One works, waits, and then works on three cores; meanwhile
+        # two has the place and keeps it.
+        first = self.build("one", "work:1:2 wait:4 work:3:8")
+        time.sleep(1)
+        second = self.build("two", "work:1:16")
+        status, said, _, first_ended = self.ended(first)
+        status_two, _, _, second_ended = self.ended(second)
+        self.assertEqual((status, status_two), (0, 0))
+        self.assertIn("its place goes to the next build", said)
+        self.assertIn("processes are stopped until", said)
+        self.assertIn("work here again: a place after", said)
+        self.assertGreater(first_ended, second_ended, "the first build went on once the second had ended")
+        account = self.account("one")
+        self.assertEqual(account["gave"], 1)
+        self.assertGreater(account["stopped"], 0)
+        self.assertFalse(list((self.dir / "state/ezfs/queue").glob("stopped.*")), "nothing is left stopped")
+
+
+if __name__ == "__main__":
+    unittest.main()

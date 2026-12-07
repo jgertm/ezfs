@@ -34,7 +34,7 @@
 //!   gradient has it. Only the GPU has it: this field is the low
 //!   frequencies, the GPU's at the cloud's inside, where the erosion
 //!   leaves the cloud as it is (`cumulus`), so that the visibility and
-//!   ceiling reported at the aircraft are the drawn cloud's; at the
+//!   METAR reported at the aircraft are the drawn cloud's; at the
 //!   edges the drawn cloud is a little less.
 //! - **The water** sets how much light the cloud takes out, by height
 //!   above the base (`optics`).
