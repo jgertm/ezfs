@@ -122,6 +122,34 @@ rust_test(
     ],
 )
 
+# The autopilot, the wing leveller, end to end in each aircraft: from
+# cruise, an upset, a slow climb and in turbulence, to wings level and
+# the nose on the horizon; refused on the ground; the long and short
+# press of the Actions button; the pilot's input disconnecting it.
+rust_test(
+    name = "autopilot_test",
+    size = "small",
+    srcs = ["tests/autopilot.rs"],
+    data = [
+        "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/pc21:flight",
+        "//assets/airports:kpao_runways",
+    ],
+    edition = "2024",
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        ":session",
+        "//flightlab",
+        "//input",
+        "//laps",
+        "//noise",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
 # A steady high-g turn flown with a pad's thumb through the input path:
 # the bank holds while the thumb holds the pull.
 rust_test(

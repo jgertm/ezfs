@@ -59,7 +59,9 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
     let mut tracking = Tracking::default();
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
+    // The list opens as X comes up: held, X is the autopilot's.
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     assert!(f.actions.open);
     let t = f.state.time;
     // A toggles gear; the same input cannot apply the brake. The left
@@ -84,7 +86,9 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     f = frame(&ac, f, &mut tracking, pad(&[0, 15], &[]));
     assert_eq!(f.controls.brake, 1.0);
     assert_eq!(f.controls.flaps, 1.0 / 3.0);
+    // The list opens as X comes up: held, X is the autopilot's.
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
+    f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     assert!(f.actions.open);
     assert_eq!(actions::selected(&ac, &f), actions::Action::Airbrake);
 }

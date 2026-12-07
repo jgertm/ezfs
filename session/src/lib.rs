@@ -15,6 +15,7 @@ pub mod snapshot;
 pub mod sound;
 
 pub mod actions;
+pub mod autopilot;
 pub mod level_trim;
 pub mod look;
 pub mod observer;

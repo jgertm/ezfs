@@ -36,6 +36,15 @@ pub struct State {
     /// one held over to look as the list opens moves nothing in it.
     #[serde(skip)]
     pub stick_armed: bool,
+    /// The Actions button's press: short opens or closes the list, long
+    /// toggles the autopilot (`input::press`).
+    #[serde(skip)]
+    pub press: input::press::Press,
+    /// The autopilot asked for, on or off, from the long press or the
+    /// list, to be toggled by the flight, which has the earth to see
+    /// whether it can be (`flight::fly`).
+    #[serde(skip)]
+    pub autopilot: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,6 +58,7 @@ pub enum Action {
     Flaps,
     PitchTrim,
     LevelTrim,
+    Autopilot,
     RollTrim,
     YawTrim,
     InvertLook,
@@ -153,6 +163,12 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
             enabled: true,
         },
         Row {
+            action: Action::Autopilot,
+            label: "Autopilot",
+            value: on(flight.autopilot.engaged),
+            enabled: true,
+        },
+        Row {
             action: Action::RollTrim,
             label: "Aileron trim",
             value: trim(c.roll_trim),
@@ -196,6 +212,7 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         }
         Action::PitchTrim => c.trim = (c.trim + step).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
+        Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
         Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
@@ -227,6 +244,17 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
         |b| down(inputs.pad, b) && inputs.pad_before.is_some() && !down(inputs.pad_before, b);
     let rest = |p: &input::Pad| input::gamepad::stick(p, 2) == 0.0 && input::gamepad::stick(p, 3) == 0.0;
     let at_rest = inputs.pad.is_none_or(rest);
+    // The Actions button: a short press opens or closes the list, on
+    // release; a long one toggles the autopilot, and leaves the list as
+    // it is (`input::press`).
+    let was = inputs.pad_before.map(|p| down(Some(p), 2));
+    let (press, gesture) = input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt);
+    flight.actions.press = press;
+    match gesture {
+        Some(input::press::Gesture::Short) => flight.actions.open = !flight.actions.open,
+        Some(input::press::Gesture::Long) => flight.actions.autopilot = true,
+        None => {}
+    }
     if flight.actions.open {
         flight.captured |= CAPTURE;
         flight.actions.stick_held = true;
