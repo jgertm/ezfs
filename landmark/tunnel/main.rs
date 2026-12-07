@@ -138,12 +138,13 @@ fn gaps(spans: &PathBuf, summaries: &PathBuf, plan: &landmark_format::plan::Plan
     Ok(merged)
 }
 
-/// How the floor clears the drawn ground: stations every 15 m, 5 cm
-/// above the ground. Toward higher ground, a ramp of 3%, a gentle
+/// How the floor clears the drawn ground: stations every 15 m, 0.3 m
+/// above the ground, which a coarser level of the drawn terrain can
+/// stand above the samples by. Toward higher ground, a ramp of 3%, a gentle
 /// climb at any speed, and a look 150 m beyond each end, about the
 /// distance an aircraft needs to set up its approach to the portal.
 /// Choices.
-const CLEARING: tunnel::Clearing = tunnel::Clearing { spacing: 15.0, clearance: 0.05, ramp: 0.03, beyond: 150.0 };
+const CLEARING: tunnel::Clearing = tunnel::Clearing { spacing: 15.0, clearance: 0.3, ramp: 0.03, beyond: 150.0 };
 /// The spacing of the ground samples under the floor, m.
 const SAMPLE: f64 = 1.5;
 

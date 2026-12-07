@@ -166,7 +166,7 @@ const FLOOD_WHITE = 8u;
 const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 // Lit by a tunnel's lamps, by day and by night (`TUNNEL_K`, landmark.wgsl).
 const TUNNEL_LIT = 16u;
-// A tunnel lamp's face, at its own luminance (`TUNNEL_LAMP`, landmark.wgsl).
+// A tunnel lamp's face, brighter than what it lights (`TUNNEL_LAMP_GAIN`, landmark.wgsl).
 const TUNNEL_LAMP = 32u;
 // The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw

@@ -349,6 +349,19 @@ pub fn model(line: &Line, section: &Section, tolerance: f64, detail: Detail) -> 
         let stations = line.stations_in(&thinned, r0, r1);
         let length = r1 - r0;
         let s = *section;
+        // The long faces near the eye split every two ribs: the renderer
+        // works out the haze at the corners of a face, and a face
+        // hundreds of metres long would show a distant corner's haze
+        // close up.
+        let split = if detail == Detail::Full {
+            let n = (length / (2.0 * s.rib[0])).ceil() as usize;
+            let mut all: Vec<f64> = (0..=n).map(|k| r0 + length * k as f64 / n as f64).chain(stations.iter().copied()).collect();
+            all.sort_by(f64::total_cmp);
+            all.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+            all
+        } else {
+            stations.clone()
+        };
         let [ch, cv] = s.clear;
         let (wi, ci) = (ch + s.recess[0], cv + s.recess[1]);
         let (oh, top) = (s.outer_half(), s.top());
@@ -368,7 +381,7 @@ pub fn model(line: &Line, section: &Section, tolerance: f64, detail: Detail) -> 
             (p(oh, top), p(oh, eave), heavy),
             (p(oh, eave), p(oh, -EMBED), siding),
         ]);
-        let rings = stations.iter().map(|&x| b.ring(x, -EMBED, shell_half)).collect();
+        let rings = split.iter().map(|&x| b.ring(x, -EMBED, shell_half)).collect();
         b.sweep(shell, rings);
 
         // The inside: walls and ceiling behind the ribs, and the floor.
@@ -388,7 +401,7 @@ pub fn model(line: &Line, section: &Section, tolerance: f64, detail: Detail) -> 
         };
         // Rings at the floor's stations, and four at each rib: the step in
         // to its face, its face, and the step back out.
-        let mut marks: Vec<(f64, [f64; 2])> = stations.iter().map(|&x| (x, inner_half)).collect();
+        let mut marks: Vec<(f64, [f64; 2])> = split.iter().map(|&x| (x, inner_half)).collect();
         for &r in &ribs {
             let (a, z) = (r - s.rib[1] / 2.0, r + s.rib[1] / 2.0);
             marks.retain(|m| m.0 <= a || m.0 >= z);
@@ -399,7 +412,7 @@ pub fn model(line: &Line, section: &Section, tolerance: f64, detail: Detail) -> 
         b.sweep(inner(material::TUNNEL_CONCRETE), rings);
         let floor_half = [wi, 1.0];
         let floor = faces(floor_half, 0.0, &[(p(-wi, 0.0), p(wi, 0.0), material::TUNNEL_CONCRETE)]);
-        let rings = stations.iter().map(|&x| b.ring(x, 0.0, floor_half)).collect();
+        let rings = split.iter().map(|&x| b.ring(x, 0.0, floor_half)).collect();
         b.sweep(floor, rings);
 
         // Each end: the face of the walls and roof round the opening.

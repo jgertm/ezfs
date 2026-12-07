@@ -52,8 +52,9 @@ In the gap, the aircraft flies over the terrain under the bridge.
 The inside surfaces have the `TUNNEL_LIT` finish (`render/shaders/materials.wgsl`).
 By day, they receive 0.1 of the horizontal daylight outside: the threshold zone of CIE 88:2004.
 At night, they receive 105 lx.
-The lamps have the `TUNNEL_LAMP` finish at 20000 cd/m².
-The inside surfaces cast no shadow.
+The floor receives all of it, the walls 0.7, and the ceiling 0.4.
+The lamp faces have the `TUNNEL_LAMP` finish at 8 times the luminance of a white surface under that light.
+The inside surfaces cast no shadow. They receive no sun, sky, or ground light, only that of the tunnel and of the aircraft's lamps.
 
 ## Collision
 

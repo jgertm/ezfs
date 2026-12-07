@@ -44,11 +44,14 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 // the horizontal daylight outside that lights the inside: the k-ratio of
 // a threshold zone, 0.05 to 0.1 in CIE 88:2004, its highest taken for
 // speeds beyond the guide's. At night, lx: 10 cd/m² on a surface of
-// reflectance 0.3, the guide's brightest interior zone. A lamp's face,
-// cd/m²: an estimate for a diffused LED luminaire.
+// reflectance 0.3, the guide's brightest interior zone. A lamp's face
+// is that light's luminance on a white surface times a gain, a choice:
+// bright enough to read as a lamp, and dim enough at night that the
+// meter's cap on the brightest 2% (`HIGHLIGHT_EXPOSED`, metering.rs)
+// leaves the walls in sight.
 const TUNNEL_K = 0.1;
 const TUNNEL_NIGHT = 105.0;
-const TUNNEL_LAMP_LUMINANCE = 20000.0;
+const TUNNEL_LAMP_GAIN = 8.0;
 
 #if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
@@ -792,7 +795,16 @@ fn fs(in: VsOut) -> FsOut {
         luminance += detail * spot_light(surface, normal, normalize(-in.position), in.position);
     }
 #else
-    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit) + spot_light(surface, normal, normalize(-in.position), in.position);
+    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+#if PLACED
+    // A tunnel's inside is lit by its own lamps (`TUNNEL_LIT` below):
+    // not by the sun, the sky or the sunlit ground, which its shell and
+    // its shadows do not keep out well enough.
+    if material >= 19u && (finish.light & TUNNEL_LIT) != 0u {
+        luminance = vec3f(0.0);
+    }
+#endif
+    luminance += spot_light(surface, normal, normalize(-in.position), in.position);
 #endif
 #if BATCH
     // The map's bridges, all in one draw, have no lights of their own;
@@ -863,15 +875,21 @@ fn fs(in: VsOut) -> FsOut {
         let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);
         luminance += flood * dusk * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
     }
-    if material >= 19u && (finish.light & TUNNEL_LIT) != 0u {
+    if material >= 19u && (finish.light & (TUNNEL_LIT | TUNNEL_LAMP)) != 0u {
         // A tunnel's lamps light it by day as its threshold zone is lit,
         // a share of the daylight outside, and at night as its interior
-        // zone (`TUNNEL_K`, `TUNNEL_NIGHT`).
+        // zone (`TUNNEL_K`, `TUNNEL_NIGHT`). Their faces dim with them.
         let daylight = dot(in.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + in.sky, vec3f(0.2126, 0.7152, 0.0722));
-        luminance += surface.color * (1.0 - surface.metallic) / PI * max(TUNNEL_NIGHT, TUNNEL_K * daylight);
-    }
-    if material >= 19u && (finish.light & TUNNEL_LAMP) != 0u {
-        luminance += vec3f(TUNNEL_LAMP_LUMINANCE);
+        let level = max(TUNNEL_NIGHT, TUNNEL_K * daylight) / PI;
+        if (finish.light & TUNNEL_LIT) != 0u {
+            // The lamps on the walls light the floor most, the walls
+            // less and the ceiling least: a choice, which also lets the
+            // eye tell the faces apart.
+            let facing = 0.7 + 0.3 * dot(normal, up);
+            luminance += surface.color * (1.0 - surface.metallic) * level * facing;
+        } else {
+            luminance += vec3f(TUNNEL_LAMP_GAIN * level);
+        }
     }
 #endif
     let seen = luminance * in.through + in.added;
