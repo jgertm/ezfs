@@ -144,19 +144,9 @@ fn relayout(page: &mut Page) {
     page.layout.stick_travel = travel;
 }
 
-/// What the controls are for now.
+/// What the controls are for now (`input::touch::view::mode_of`).
 fn mode_of(app: &App) -> Mode {
-    // The Gamepad screen keeps the controls flying: the stick is tried
-    // there, and the rows are tapped.
-    if crate::pause::tries_controls(app) {
-        Mode::Flight
-    } else if app.pause.is_some() {
-        Mode::Menu
-    } else if app.flight.actions.open {
-        Mode::Actions
-    } else {
-        Mode::Flight
-    }
+    touch::view::mode_of(crate::pause::tries_controls(app), app.pause.is_some(), app.flight.actions.open)
 }
 
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
@@ -506,118 +496,76 @@ pub(crate) fn after(app: &mut App, ground: bool) {
     publish(app);
 }
 
-/// The labels, which controls are lit and down, the throttle and the
-/// thumbs' knobs: written when they change.
+/// Writes what the controls show (`input::touch::view`) to their
+/// elements, when it changes.
 fn draw(app: &mut App) {
     let window = app.window.clone();
     let page = &app.touch;
-    let mode = page.mode;
-    let fullscreen = crate::fullscreen::available(&window);
-    let on = crate::fullscreen::active(&window);
-    let throttle = (app.flight.controls.throttle * 100.0).round();
-    // The parking brake, set at a start on the runway until the throttle
-    // opens or the brakes are touched: BRAKE says PARK, in amber.
-    let parked = app.flight.parking_brake;
-    let lit = touch::lit(&page.state, &page.layout);
-    let down: Vec<String> = page
-        .state
-        .fingers
-        .iter()
-        .filter_map(|f| match f.role {
-            Role::Button(c) => Some(c.name().to_string()),
-            Role::Brake { .. } => Some("brake".into()),
-            Role::Throttle { .. } => Some("throttle".into()),
-            _ => None,
-        })
-        .collect();
-    // A thumb on the stick: its ring where it landed, its knob where it
-    // is, and the resting ring gone. The pedals are YAW's own knob.
-    let knobs: Vec<(&str, Option<((f64, f64), (f64, f64))>)> = ["stick", "pedals"]
-        .iter()
-        .map(|&role| {
-            let at = page.state.fingers.iter().find_map(|f| match (role, f.role) {
-                ("stick", Role::Stick { from }) => Some((from, f.at)),
-                _ => None,
-            });
-            (role, at)
-        })
-        .collect();
-    let pedals = page.state.fingers.iter().find_map(|f| match f.role {
-        Role::Pedals { from } => Some(f.at.0 - from.0),
-        _ => None,
-    });
-    let touched: Vec<Side> = knobs.iter().filter_map(|(_, k)| k.and_then(|(from, _)| page.layout.side_at(from))).collect();
-    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{parked}{lit:?}{down:?}{knobs:?}{pedals:?}{touched:?}{}", page.placed.len());
+    let status = touch::view::Status {
+        mode: page.mode,
+        throttle: app.flight.controls.throttle,
+        parked: app.flight.parking_brake,
+        fullscreen_available: crate::fullscreen::available(&window),
+        fullscreen: crate::fullscreen::active(&window),
+    };
+    let view = touch::view::view(&page.layout, &page.state, &status);
+    let signature = format!("{view:?}{}", page.placed.len());
     if signature == app.touch.drawn {
         return;
     }
     app.touch.drawn = signature;
-    let page = &app.touch;
-    let travel = page.layout.stick_travel * page.layout.mm;
     for (side, name) in SIDES {
         for control in CONTROLS {
             let Some(e) = element(&window, &format!("#touch .tc[data-side={name}][data-control={}]", control.name())) else { continue };
-            let shown = page.layout.controls.iter().any(|(s, c, _)| *s == side && *c == control) && (control != Control::Fullscreen || fullscreen);
-            let _ = if shown { e.remove_attribute("hidden") } else { e.set_attribute("hidden", "") };
+            let Some(c) = view.get(side, control) else {
+                let _ = e.set_attribute("hidden", "");
+                continue;
+            };
+            let _ = e.remove_attribute("hidden");
             let classes = e.class_list();
-            let _ = classes.toggle_with_force("lit", lit.contains(&(side, control)) || touch::closes(control, mode));
-            let _ = classes.toggle_with_force("down", down.iter().any(|d| d == control.name()) && lit.contains(&(side, control)));
-            let parking = control == Control::Brake && mode == touch::Mode::Flight && parked;
-            let _ = classes.toggle_with_force("on", (control == Control::Fullscreen && on) || parking);
+            let _ = classes.toggle_with_force("lit", c.lit);
+            let _ = classes.toggle_with_force("down", c.down);
+            let _ = classes.toggle_with_force("on", c.on);
             if let Ok(Some(label)) = e.query_selector("span") {
-                let text = match control {
-                    Control::Throttle => format!("{throttle:.0}"),
-                    _ if parking => format!("{}\nPARK", control.label(mode)),
-                    _ => control.label(mode).to_string(),
-                };
-                label.set_text_content(Some(&text));
+                label.set_text_content(Some(&c.label));
             }
-            if control == Control::Yaw {
-                // Its knob where the rudder is: off centre by the thumb's
-                // slide, to the stop at the pedals' travel.
-                let reach = touch::PEDAL_TRAVEL * page.layout.mm;
-                let off = pedals.unwrap_or(0.0).clamp(-reach, reach);
-                let _ = classes.toggle_with_force("lit", pedals.is_some() || lit.contains(&(side, control)));
-                if let Ok(Some(knob)) = e.query_selector("i") {
-                    let _ = knob.set_attribute("style", &format!("left:calc(50% + {})", px(off)));
+            match &c.slider {
+                Some(touch::view::Slider::Yaw { offset }) => {
+                    if let Ok(Some(knob)) = e.query_selector("i") {
+                        let _ = knob.set_attribute("style", &format!("left:calc(50% + {})", px(*offset)));
+                    }
                 }
+                Some(touch::view::Slider::Power { setting, value_top, word }) => {
+                    if let Ok(Some(fill)) = e.query_selector("i") {
+                        let _ = fill.set_attribute("style", &format!("height:{setting:.0}%"));
+                    }
+                    if let Ok(Some(handle)) = e.query_selector("b") {
+                        let _ = handle.set_attribute("style", &format!("bottom:{setting:.0}%"));
+                    }
+                    if let Ok(Some(w)) = e.query_selector("em") {
+                        w.set_text_content(Some(word));
+                    }
+                    if let Ok(Some(label)) = e.query_selector("span") {
+                        let _ = label.set_attribute("style", &format!("top:{}", px(*value_top)));
+                    }
+                }
+                None => {}
             }
-            if control == Control::Throttle {
-                // The fill and the handle at the setting; the setting beside
-                // the handle, under it when there is room, else over it.
-                if let Ok(Some(fill)) = e.query_selector("i") {
-                    let _ = fill.set_attribute("style", &format!("height:{throttle:.0}%"));
-                }
-                if let Ok(Some(handle)) = e.query_selector("b") {
-                    let _ = handle.set_attribute("style", &format!("bottom:{throttle:.0}%"));
-                }
-                if let Ok(Some(word)) = e.query_selector("em") {
-                    word.set_text_content(Some(control.label(mode)));
-                }
-                let rect = page.layout.controls.iter().find(|(s, c, _)| *s == side && *c == control).map(|&(_, _, r)| r);
-                if let (Ok(Some(label)), Some(r)) = (e.query_selector("span"), rect) {
-                    let y = r.height() * (1.0 - throttle / 100.0);
-                    let line = 13.0;
-                    let held = down.iter().any(|d| d == "throttle");
-                    let top = if held { y } else if y + 4.0 + line <= r.height() { y + 4.0 } else { y - 4.0 - line };
-                    let _ = label.set_attribute("style", &format!("top:{}", px(top)));
-                }
-            }
-        }
-        if let Some(e) = element(&window, &format!("#touch .tpad[data-side={name}]")) {
-            let _ = e.class_list().toggle_with_force("touched", touched.contains(&side));
         }
     }
-    for (role, knob) in knobs {
-        let Some(e) = element(&window, &format!("#touch .tknob[data-role={role}]")) else { continue };
-        match knob {
-            Some(((x0, y0), (x, y))) => {
+    if let Some(e) = element(&window, "#touch .tpad[data-side=left]") {
+        let _ = e.class_list().toggle_with_force("touched", view.ring_touched);
+    }
+    if let Some(e) = element(&window, "#touch .tknob[data-role=pedals]") {
+        let _ = e.set_attribute("hidden", "");
+    }
+    if let Some(e) = element(&window, "#touch .tknob[data-role=stick]") {
+        match view.knob {
+            Some(k) => {
                 let _ = e.remove_attribute("hidden");
-                let _ = e.set_attribute("style", &format!("left:{};top:{};width:{};height:{}", px(x0 - travel), px(y0 - travel), px(2.0 * travel), px(2.0 * travel)));
-                let (dx, dy) = (x - x0, y - y0);
-                let scale = if dx == 0.0 && dy == 0.0 { 1.0 } else { (travel / dx.hypot(dy)).min(1.0) };
+                let _ = e.set_attribute("style", &rect_style(&k.ring));
                 if let Ok(Some(dot)) = e.query_selector("i") {
-                    let _ = dot.set_attribute("style", &format!("left:{};top:{}", px(travel + dx * scale), px(travel + dy * scale)));
+                    let _ = dot.set_attribute("style", &format!("left:{};top:{}", px(k.at.0 - k.ring.left), px(k.at.1 - k.ring.top)));
                 }
             }
             None => {

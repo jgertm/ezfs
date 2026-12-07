@@ -25,6 +25,8 @@
 
 use crate::Pad;
 
+pub mod view;
+
 /// What a touch control is. The face buttons and the d-pad are the
 /// standard layout's buttons (`bindings.rs`), named for what they do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

@@ -2,6 +2,15 @@
 
 The touch controls make one gamepad from two thumbs (`src/touch.rs`, `../app/src/touch.rs`).
 The page shows them when the pointer is a finger. A gamepad hides them until the next touch.
+
+The model has no browser in it, and its unit tests run on the build machine:
+
+- `touch::Layout` places each control for a viewport, its safe area and a mode.
+- `touch::down`, `moved`, `up` and `sample` give the function of each thumb and the gamepad that the thumbs make.
+- `touch::view::view` gives what each control shows: its place, label, state, slider parts and the knob of the stick.
+- `touch::view::mode_of` gives the mode from the state of the page.
+
+`../app/src/touch.rs` measures the page, sends the pointer events to the model, and writes the view to the page elements.
 The design and its pictures at each screen size are on the touch design canvas ("ezfs touch UI").
 
 ## Layout

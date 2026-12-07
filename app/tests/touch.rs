@@ -510,9 +510,9 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, ti
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     settle(chrome)?;
-    // Its way out says so, lit, on both sides.
-    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=actions]')].map(e => [e.textContent, e.classList.contains('lit')])")?;
-    assert_eq!(closing, json!([["CLOSE", true], ["CLOSE", true]]), "{side:?}: the list's way out");
+    // Its way out says so, lit: one key, on the right.
+    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=actions]:not([hidden])')].map(e => [e.dataset.side, e.textContent, e.classList.contains('lit')])")?;
+    assert_eq!(closing, json!([["right", "CLOSE", true]]), "{side:?}: the list's way out");
     for _ in 0..12 {
         let f = flight(chrome)?;
         let selected = f["actions_row"].as_str().unwrap();
