@@ -19,7 +19,9 @@
 //! with the direction held, as the d-pad moves it.
 //!
 //! The thresholds are of the axes as the pad reports them, before the
-//! stick's deadzone and curve (`gamepad::stick`).
+//! stick's deadzone, its curve and its snap to an axis
+//! (`gamepad::stick`, `gamepad::ANGULAR_DEADZONE`): taking one axis at a
+//! time is this rule's own.
 
 /// Past this, of the stick's travel, it holds a direction; below `OFF`
 /// along that direction it lets go.

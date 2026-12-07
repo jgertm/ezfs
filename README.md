@@ -156,7 +156,9 @@ as A does. One direction at a time: pushed past half its travel, the
 stick takes the direction of the axis it is pushed furthest along, so a
 diagonal moves or changes, never both; it keeps it, whatever the other
 axis does, until it is back under 0.3 along it, and moves nothing more
-until it is pushed past half again. A push is one step; held, a second
+until it is pushed past half again. It reads the axes as the pad gives
+them, before the sticks' deadzones and their 7-degree snap to an axis
+(Sticks, below): its own rule already takes one axis. A push is one step; held, a second
 step comes 0.4 s after the first, then 6 a second, the rate growing
 e-fold a second up to 20 a second. How many steps a hold makes is a
 function of how long it is held, the same at any frame rate. On a trim's
