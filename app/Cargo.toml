@@ -41,6 +41,8 @@ wgpu = { workspace = true }
 cpal = { workspace = true }
 futures-executor = { workspace = true }
 site = { path = "../site" }
+# The no-op backend: a device that draws nothing, for tests without a GPU.
+wgpu = { workspace = true, features = ["noop"] }
 
 [dependencies.web-sys]
 workspace = true

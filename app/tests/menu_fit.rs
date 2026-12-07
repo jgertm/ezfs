@@ -49,10 +49,10 @@ const PADDED: [Size; 2] = [
 /// and their titles: OpenStreetMap's credit says the most.
 const SCREENS: [&[(&str, &str)]; 11] = [
     &[("Aircraft", "Aircraft")],
-    &[("Airport / runway", "Airport / runway")],
+    &[("Airport", "Airport")],
     &[("Weather", "Weather")],
     &[("Weather", "Weather"), ("Haze", "Haze")],
-    &[("Time of day", "Time of day")],
+    &[("Time", "Time")],
     &[("Weight & balance", "Weight & balance")],
     &[("Controls", "Controls")],
     &[("Controls", "Controls"), ("Keys", "Keys")],

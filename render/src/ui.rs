@@ -188,14 +188,40 @@ impl Frame {
             }
             // A label that would run into its value is cut short: only in
             // a list narrower than its labels and values need.
-            let value_width = font::display_chars(value).count() as f32 * advance;
+            // On and off as a switch; anything else as it reads.
+            let switch = matches!(*value, "on" | "off");
+            let value_width = if switch { 5.0 * advance + 2.0 * ts } else { font::display_chars(value).count() as f32 * advance };
             let room = width - 41.0 * scale - value_width;
             let fits = (room / advance).max(0.0) as usize;
             let label: String = font::display_chars(label).take(fits).collect();
             self.text(x + 16.0 * scale, at, ts, &label, INK);
-            self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else { INK });
+            if switch {
+                self.switch(x + width - 16.0 * scale, at, ts, *value == "on");
+            } else {
+                self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else { INK });
+            }
             at += line;
         }
+    }
+    /// An on-off switch, ON | OFF, ending at `right`, its letters' top
+    /// at `y`, `size` their cap height: the side it is on lit, dark
+    /// letters on ink, the other dim, in a thin outline. Its width.
+    pub fn switch(&mut self, right: f32, y: f32, size: f32, on: bool) -> f32 {
+        let u = size / 8.0;
+        let advance = 7.0 * size / 8.0;
+        let pad = 4.0 * u;
+        let (w_on, w_off) = (2.0 * advance + 2.0 * pad, 3.0 * advance + 2.0 * pad);
+        let (x, top, h) = (right - w_on - w_off, y - 2.0 * u, size + 4.0 * u);
+        let edge = [0.227, 0.29, 0.353, 1.0];
+        let (lit_x, lit_w) = if on { (x, w_on) } else { (x + w_on, w_off) };
+        self.rect(lit_x, top, lit_w, h, [0.91, 0.94, 0.97, 1.0]);
+        for [a, b] in [[[x, top], [right, top]], [[x, top + h], [right, top + h]], [[x, top], [x, top + h]], [[right, top], [right, top + h]]] {
+            self.line(a, b, u, edge);
+        }
+        let (dark, dim) = ([0.043, 0.067, 0.094, 1.0], [0.42, 0.49, 0.56, 1.0]);
+        self.text(x + pad, y, size, "ON", if on { dark } else { dim });
+        self.text(x + w_on + pad, y, size, "OFF", if on { dim } else { dark });
+        w_on + w_off
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
         Font::DepartureMono.draw(self, x, y, size, text, color);

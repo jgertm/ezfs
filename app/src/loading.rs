@@ -89,6 +89,9 @@ fn show(loading: &mut Loading) {
         };
         count.set_text_content(Some(&text));
     }
+    if let Some(step) = document.get_element_by_id("loading-step") {
+        step.set_text_content(Some(&format!("Step {} / {}", s.doing().step(), progress::STEPS)));
+    }
     if let Some(element) = document.get_element_by_id("loading") {
         let _ = element.set_attribute("data-progress", &format!("{shown:.4}"));
     }

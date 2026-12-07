@@ -345,8 +345,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     wait_menu(chrome, "Paused")?;
 
     // The airport, a code typed, another airport staged and a runway.
-    choose_label(chrome, "Airport / runway")?;
-    wait_menu(chrome, "Airport / runway")?;
+    choose_label(chrome, "Airport")?;
+    wait_menu(chrome, "Airport")?;
     chrome.wait_for("JSON.parse(document.body.dataset.pause).airports_ready", chrome.patience())?;
     shots.take(chrome, size, "airport")?;
     pause_action(chrome, "field", "airport-code")?;
@@ -368,8 +368,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     shots.take(chrome, size, "airport-unknown-code")?;
 
     // Nearby airports, from the top and scrolled.
-    choose_label(chrome, "Nearby Airports")?;
-    wait_menu(chrome, "Nearby Airports")?;
+    choose_label(chrome, "Nearby")?;
+    wait_menu(chrome, "Nearby")?;
     chrome.wait_for(
         "JSON.parse(document.body.dataset.pause).actions.some(a => a.kind === 'nearby-airport')",
         chrome.patience(),
@@ -380,7 +380,7 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     }
     shots.take(chrome, size, "nearby-scrolled")?;
     press(chrome, "Escape")?;
-    wait_menu(chrome, "Airport / runway")?;
+    wait_menu(chrome, "Airport")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
@@ -410,8 +410,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
-    choose_label(chrome, "Time of day")?;
-    wait_menu(chrome, "Time of day")?;
+    choose_label(chrome, "Time")?;
+    wait_menu(chrome, "Time")?;
     shots.take(chrome, size, "time")?;
     pause_action(chrome, "preset", "dusk")?;
     shots.take(chrome, size, "time-dusk-staged")?;

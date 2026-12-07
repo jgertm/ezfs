@@ -117,7 +117,7 @@ fn wind_and_time_of_day() -> io::Result<()> {
     // the menu's, and the picture dark.
     page::press(chrome, "KeyO")?;
     page::press(chrome, "Escape")?;
-    page::pause_action(chrome, "row", "Time of day")?;
+    page::pause_action(chrome, "row", "Time")?;
     page::pause_action(chrome, "preset", "night")?;
     let fields = chrome.evaluate(
         "(p => [p.fields.date,p.fields.time])(JSON.parse(document.body.dataset.pause))",

@@ -56,14 +56,24 @@ thread_local! {
     /// The work that waits for data: run by `run_until_stalled`, each
     /// frame, and `block_on` for the start.
     static POOL: RefCell<LocalPool> = RefCell::new(LocalPool::new());
-    static SPAWNER: LocalSpawner = POOL.with(|pool| pool.borrow().spawner());
+    static SPAWNER: RefCell<LocalSpawner> = POOL.with(|pool| RefCell::new(pool.borrow().spawner()));
     /// The site the files come from.
     static SITE: RefCell<Option<Arc<site::Site>>> = const { RefCell::new(None) };
 }
 
 /// Runs work that waits, on this thread, when the program next lets it.
 pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
-    SPAWNER.with(|spawner| spawner.spawn_local(work).expect("the pool runs as long as the thread"));
+    SPAWNER.with(|spawner| spawner.borrow().spawn_local(work).expect("the pool runs as long as the thread"));
+}
+
+/// Ends the work that waits, when the simulator ends. Work that is
+/// dropped reads this thread's own state (`gate::Slot`), which is gone
+/// by the time the thread's pool would drop it.
+pub fn end() {
+    let pool = LocalPool::new();
+    SPAWNER.with(|spawner| *spawner.borrow_mut() = pool.spawner());
+    let ended = POOL.with(|old| old.replace(pool));
+    drop(ended);
 }
 
 /// Runs every piece of work until none can go on.
