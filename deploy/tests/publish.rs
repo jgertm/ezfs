@@ -2,17 +2,20 @@
 //! by the release step itself, published, published again with a tile
 //! changed (only that tile goes up; the build before keeps its objects),
 //! and again (the oldest build's objects go), rolled back, and checked
-//! when the bucket has lost an object; and telemetry pulled down into
-//! the server's files.
+//! when the bucket has lost an object; publishes that end early, and
+//! the sweep after them; a site that takes a moment to serve the
+//! release; and telemetry pulled down into the server's files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use deploy::host::{DirHost, Host};
-use deploy::publish::{self, Publishing, Served, StandIn};
+use deploy::publish::{self, Publishing, Served, Settle, StandIn};
 use deploy::release::{Release, object_key, sha256_hex};
-use deploy::store::{Bucket, DirBucket, Meta, Put};
+use deploy::store::{Bucket, DirBucket, Listed, Meta, Put};
 use serde_json::json;
 
 fn tmp() -> PathBuf {
@@ -76,8 +79,88 @@ fn release(site: &Path, n: u32) -> (Release, PathBuf) {
     (serde_json::from_slice(&fs::read(out.join("release.json")).unwrap()).unwrap(), out.join("apex"))
 }
 
-fn publish(site: &Path, release: &Release, apex: &Path, bucket: &DirBucket, host: &DirHost, state: &Path) -> publish::Deployment {
-    let p = Publishing {
+/// The stand-in bucket, which a publish may not list, and which can be
+/// made to fail as a publish that ends early finds it: at a put of a
+/// key under `no_put`, or at any delete of an object (not a manifest).
+struct Watched<'a> {
+    bucket: &'a DirBucket,
+    no_put: &'a str,
+    no_delete: bool,
+}
+
+impl<'a> Watched<'a> {
+    fn whole(bucket: &'a DirBucket) -> Watched<'a> {
+        Watched { bucket, no_put: "\0", no_delete: false }
+    }
+}
+
+impl Bucket for Watched<'_> {
+    fn describe(&self) -> String {
+        self.bucket.describe()
+    }
+
+    fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
+        if prefix != publish::MANIFESTS {
+            return Err(format!("a publish listed the bucket under {prefix:?}"));
+        }
+        self.bucket.list(prefix)
+    }
+
+    fn list_all(&self) -> Result<Vec<Listed>, String> {
+        Err("a publish listed the whole bucket".into())
+    }
+
+    fn put(&self, objects: &[Put]) -> Result<(), String> {
+        match objects.iter().find(|o| o.key.starts_with(self.no_put)) {
+            Some(object) => Err(format!("{}: the put failed", object.key)),
+            None => self.bucket.put(objects),
+        }
+    }
+
+    fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        self.bucket.get(keys)
+    }
+
+    fn delete(&self, keys: &[String]) -> Result<(), String> {
+        match keys.iter().find(|key| self.no_delete && !key.starts_with(publish::MANIFESTS)) {
+            Some(key) => Err(format!("{key}: the delete failed")),
+            None => self.bucket.delete(keys),
+        }
+    }
+}
+
+/// A site that serves none of its objects the first `absent` times it
+/// is asked for any, as an edge that has not yet taken the deployment.
+struct Late<'a> {
+    site: StandIn<'a>,
+    absent: AtomicUsize,
+    asked: AtomicUsize,
+}
+
+impl Served for Late<'_> {
+    fn describe(&self) -> String {
+        self.site.describe()
+    }
+
+    fn build(&self) -> Result<Option<String>, String> {
+        self.site.build()
+    }
+
+    fn assets(&self, paths: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        self.site.assets(paths)
+    }
+
+    fn objects(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        if self.absent.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1)).is_ok() {
+            return Ok(keys.iter().map(|_| None).collect());
+        }
+        self.site.objects(keys)
+    }
+}
+
+fn publishing<'a>(site: &'a Path, release: &'a Release, apex: &'a Path, state: &'a Path) -> Publishing<'a> {
+    Publishing {
         release,
         site,
         apex,
@@ -87,9 +170,24 @@ fn publish(site: &Path, release: &Release, apex: &Path, bucket: &DirBucket, host
         dirty: false,
         keep: 2,
         check_objects: None,
+        list: false,
+        // A site that differs is looked at again at once here, for a
+        // third of a second at most.
+        settle: Settle { wait: Duration::from_millis(300), poll: Duration::from_millis(5), again: Duration::from_millis(20) },
         state,
-    };
-    publish::publish(&p, bucket, host, &StandIn { host, bucket }).unwrap()
+    }
+}
+
+/// Publishes to the stand-in, through a bucket that fails if the
+/// publish lists it.
+fn publish(site: &Path, release: &Release, apex: &Path, bucket: &DirBucket, host: &DirHost, state: &Path) -> publish::Deployment {
+    publish::publish(&publishing(site, release, apex, state), &Watched::whole(bucket), host, &StandIn { host, bucket }).unwrap()
+}
+
+/// The whole of the bucket compared with the kept builds' lists, with
+/// nothing spared for being young and nothing removed.
+fn swept(bucket: &DirBucket, state: &Path) -> publish::Swept {
+    publish::sweep(bucket, state, 2, Duration::ZERO, false).unwrap()
 }
 
 #[test]
@@ -142,11 +240,11 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     // a second list for the same build. The second build is still the
     // one before it, and its objects stay; of the third's two lists the
     // earlier, which names nothing the later does not, goes.
-    let third = bucket.list(publish::MANIFESTS).unwrap().into_iter().find(|k| k.ends_with("-build00000000003.json")).unwrap();
-    let again = format!("{}{:012}-build00000000003.json", publish::MANIFESTS, publish::now() + 1);
+    let third = bucket.list(publish::MANIFESTS).unwrap().into_iter().find(|k| k.ends_with("-build00000000003.json.gz")).unwrap();
+    let again = publish::manifest_key(publish::now() + 1, "build00000000003");
     let list = bucket.get(&[third.clone()]).unwrap().remove(0).unwrap();
     bucket.put(&[Put { key: again.clone(), bytes: list, meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() } }]).unwrap();
-    assert_eq!(publish::collect(&bucket, 2), Ok(1));
+    assert_eq!(publish::collect(&Watched::whole(&bucket), &state, 2), Ok(1));
     let after_again = bucket.list("").unwrap();
     assert!(after_again.contains(&object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 2"))), "the second build's tile is kept");
     assert!(after_again.contains(&again) && !after_again.contains(&third), "{after_again:?}");
@@ -165,11 +263,115 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_eq!(StandIn { host: &host, bucket: &bucket }.build().unwrap().as_deref(), Some("build00000000002"));
     fs::write(&live, renamed).unwrap();
 
-    // A bucket that has lost an object is found out.
+    // A bucket that has lost an object is found out: by the check of
+    // what is served, and by the sweep, which compares the bucket with
+    // the lists a publish goes by.
+    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_again.len(), ..Default::default() });
     let lost = two.objects[0].path.clone();
     bucket.delete(&[lost.clone()]).unwrap();
     let wrong = publish::check(&StandIn { host: &host, bucket: &bucket }, &two, None).unwrap();
     assert_eq!(wrong, [format!("object {lost}: missing")]);
+    assert_eq!(swept(&bucket, &state).missing, [lost.clone()]);
+    // A publish goes by the lists, which name it: it is not put again,
+    // the check of every object finds the site without it, and the
+    // version before goes back.
+    let (two, apex) = release(&site, 2);
+    let live = host.live().unwrap();
+    let failed = publish::publish(&publishing(&site, &two, &apex, &state), &Watched::whole(&bucket), &host, &StandIn { host: &host, bucket: &bucket }).unwrap_err();
+    assert!(failed.contains(&format!("object {lost}: missing")) && failed.contains("rolled back"), "{failed}");
+    assert_eq!(host.live().unwrap(), live);
+    // Told to list the bucket, it puts what is not there.
+    let listing = Publishing { list: true, ..publishing(&site, &two, &apex, &state) };
+    publish::publish(&listing, &bucket, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
+    assert_eq!(swept(&bucket, &state).missing, [""; 0]);
+}
+
+/// Publishes that end early leave the bucket with everything the kept
+/// builds name, and what they leave besides is what the sweep finds.
+#[test]
+fn a_publish_that_ends_early_loses_nothing_and_its_leavings_are_swept() {
+    let site = tmp().join("early/site");
+    let stand_in = tmp().join("early/stand-in");
+    let bucket = DirBucket { root: stand_in.join("r2/data") };
+    let host = DirHost { root: stand_in.join("worker") };
+    let state = stand_in.join("state");
+    let served = StandIn { host: &host, bucket: &bucket };
+    let (one, apex) = release(&site, 1);
+    publish(&site, &one, &apex, &bucket, &host, &state);
+    let after_one = bucket.list("").unwrap();
+
+    // The second ends when its list of objects is to be written: its
+    // objects are there, no list names them, the first is still live.
+    let (two, apex) = release(&site, 2);
+    let no_list = Watched { no_put: publish::MANIFESTS, ..Watched::whole(&bucket) };
+    let failed = publish::publish(&publishing(&site, &two, &apex, &state), &no_list, &host, &served).unwrap_err();
+    assert!(failed.contains("the put failed"), "{failed}");
+    assert_eq!(served.build().unwrap().as_deref(), Some("build00000000001"));
+    let tile_two = object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 2"));
+    let found = swept(&bucket, &state);
+    assert_eq!((found.strays.len(), found.missing.len()), (2, 0), "{found:?}");
+    assert!(found.strays.contains(&tile_two), "{found:?}");
+    // Put a moment ago, they are what a publish under way looks like,
+    // and a sweep that spares the young leaves them.
+    let sparing = publish::sweep(&bucket, &state, 2, Duration::from_secs(3600), true).unwrap();
+    assert_eq!((sparing.strays.len(), sparing.young, sparing.removed), (0, 2, 0));
+    // Made again, it puts them again and names them.
+    publish(&site, &two, &apex, &bucket, &host, &state);
+    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_one.len() + 3, ..Default::default() });
+
+    // The third ends while it removes the first build's objects: the
+    // first's list went before them, so no list names what is gone.
+    let (three, apex) = release(&site, 3);
+    let no_delete = Watched { no_delete: true, ..Watched::whole(&bucket) };
+    let failed = publish::publish(&publishing(&site, &three, &apex, &state), &no_delete, &host, &served).unwrap_err();
+    assert!(failed.contains("the delete failed"), "{failed}");
+    assert_eq!(served.build().unwrap().as_deref(), Some("build00000000003"));
+    let tile_one = object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 1"));
+    let manifests = bucket.list(publish::MANIFESTS).unwrap();
+    assert!(manifests.iter().all(|m| !m.contains("build00000000001")), "{manifests:?}");
+    let found = swept(&bucket, &state);
+    assert_eq!(found.missing.len(), 0, "{found:?}");
+    assert!(found.strays.contains(&tile_one), "{found:?}");
+    // The sweep removes what the publish did not get to.
+    let removed = publish::sweep(&bucket, &state, 2, Duration::ZERO, true).unwrap();
+    assert_eq!(removed.removed, found.strays.len());
+    assert!(!bucket.list("").unwrap().contains(&tile_one));
+    assert_eq!(swept(&bucket, &state), publish::Swept { listed: found.listed - found.strays.len(), ..Default::default() });
+    // And the second build's pages still find their files.
+    assert_eq!(publish::check(&StandIn { host: &host, bucket: &bucket }, &three, None).unwrap(), [""; 0]);
+    assert!(two.objects.iter().all(|o| bucket.get(&[o.path.clone()]).unwrap()[0].is_some()));
+}
+
+/// The edges take a deployment one after another: a site that differs
+/// at first and then serves the release is the release, and one that
+/// goes on differing is rolled back.
+#[test]
+fn a_site_that_differs_for_a_moment_is_looked_at_again_before_it_is_rolled_back() {
+    let site = tmp().join("late/site");
+    let stand_in = tmp().join("late/stand-in");
+    let bucket = DirBucket { root: stand_in.join("r2/data") };
+    let host = DirHost { root: stand_in.join("worker") };
+    let state = stand_in.join("state");
+    let (one, apex) = release(&site, 1);
+    let first = publish(&site, &one, &apex, &bucket, &host, &state);
+
+    // Twice without its objects, then with them: published.
+    let (two, apex) = release(&site, 2);
+    let late = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(2), asked: AtomicUsize::new(0) };
+    let second = publish::publish(&publishing(&site, &two, &apex, &state), &Watched::whole(&bucket), &host, &late).unwrap();
+    assert_eq!(late.asked.load(Ordering::Relaxed), 3);
+    assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
+
+    // Never with them: the version before goes back, and the
+    // deployment is not recorded.
+    let (three, apex) = release(&site, 3);
+    let never = Late { site: StandIn { host: &host, bucket: &bucket }, absent: AtomicUsize::new(usize::MAX), asked: AtomicUsize::new(0) };
+    let failed = publish::publish(&publishing(&site, &three, &apex, &state), &Watched::whole(&bucket), &host, &never).unwrap_err();
+    assert!(failed.contains("rolled back") && failed.contains("missing"), "{failed}");
+    assert!(never.asked.load(Ordering::Relaxed) > 2, "it was looked at again");
+    assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
+    assert_ne!(first.version, second.version);
+    assert_eq!(publish::deployments(&state).len(), 2);
 }
 
 #[test]

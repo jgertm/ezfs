@@ -43,6 +43,13 @@ enum Commands {
     PullTelemetry(PullArgs),
     /// Says whether the API token has the permissions publishing needs
     CheckToken(Target),
+    /// Lists the whole data bucket and compares it with the kept
+    /// builds' lists of objects, which a publish goes by without
+    /// listing: says what no kept build names (strays, left by a publish
+    /// that ended early) and what one names that is not there
+    /// (missing: `publish --list` puts it again). Changes nothing
+    /// unless told to `--remove`
+    Sweep(SweepArgs),
 }
 
 #[derive(Args)]
@@ -126,6 +133,30 @@ struct PublishArgs {
     /// Publish from a tree with changes not committed
     #[arg(long)]
     allow_dirty: bool,
+    /// Find what the bucket has by listing it, not from the kept
+    /// builds' lists of objects: for a bucket `sweep` says has lost
+    /// objects they name
+    #[arg(long)]
+    list: bool,
+}
+
+#[derive(Args)]
+struct SweepArgs {
+    #[command(flatten)]
+    target: Target,
+    /// How many builds' objects the bucket keeps, as for `publish`
+    #[arg(long, default_value_t = 3)]
+    keep: usize,
+    /// Remove the strays
+    #[arg(long)]
+    remove: bool,
+    /// Leave strays put within this many minutes: a publish under way
+    /// has put its objects and not yet written its list
+    #[arg(long, default_value_t = 60)]
+    spare_minutes: u64,
+    /// List a page after another, not in parts side by side: to compare
+    #[arg(long)]
+    serial: bool,
 }
 
 #[derive(Args)]
@@ -225,7 +256,7 @@ fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
 }
 
 fn r2(c: &Credentials, token_id: &str, bucket: &str) -> R2Bucket {
-    R2Bucket { account: c.account.clone(), bucket: bucket.into(), access_key: token_id.into(), secret: sha256_hex(c.token.as_bytes()), scratch: scratch() }
+    R2Bucket { account: c.account.clone(), bucket: bucket.into(), access_key: token_id.into(), secret: sha256_hex(c.token.as_bytes()), scratch: scratch(), serial: false }
 }
 
 /// The stand-in's bucket and Worker.
@@ -400,6 +431,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 dirty,
                 keep: a.keep,
                 check_objects: a.check_objects,
+                list: a.list,
+                settle: publish::Settle::default(),
                 state: &state,
             };
             let deployment = if a.target.dry_run {
@@ -438,6 +471,28 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             println!("{kept} records kept, {dropped} dropped as not records");
             Ok(())
+        }
+        Commands::Sweep(a) => {
+            let spare = std::time::Duration::from_secs(a.spare_minutes * 60);
+            let swept = if a.target.dry_run {
+                let (bucket, _) = stand_in(&a.target, &a.target.data_bucket);
+                publish::sweep(&bucket, &home(&a.target.stand_in).join("state"), a.keep, spare, a.remove)?
+            } else {
+                let c = credentials(&home(&a.target.config))?;
+                let id = check_token(&c, &a.target.data_bucket)?;
+                let bucket = R2Bucket { serial: a.serial, ..r2(&c, &id, &a.target.data_bucket) };
+                publish::sweep(&bucket, &home(&a.target.state), a.keep, spare, a.remove)?
+            };
+            println!("{} objects: {} strays ({}), {} more put within {} minutes and left", swept.listed, swept.strays.len(), if a.remove { "removed" } else { "--remove removes them" }, swept.young, a.spare_minutes);
+            for key in swept.strays.iter().take(10) {
+                println!("  stray: {key}");
+            }
+            if swept.missing.is_empty() {
+                println!("every object the kept builds name is there");
+                Ok(())
+            } else {
+                Err(format!("the bucket lacks {} objects the kept builds name, {} among them: `publish --list` puts them again", swept.missing.len(), swept.missing[0]))
+            }
         }
         Commands::CheckToken(t) => check_token(&credentials(&home(&t.config))?, &t.data_bucket).map(|_| ()),
     }
