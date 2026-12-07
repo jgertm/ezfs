@@ -81,6 +81,7 @@ mod resume;
 #[path = "native/resume.rs"]
 mod resume;
 mod scene;
+mod scenery;
 mod settings;
 mod start;
 #[cfg(not(stage))]
@@ -379,6 +380,11 @@ type Shared = Rc<RefCell<App>>;
 /// terrain tiles that are loaded, and the sea where none is, in the
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+    with_obstacles(geoid, tiles, weather, &[], f)
+}
+
+/// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
+fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, obstacles: &[sim::obstacle::Tube], f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -389,6 +395,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather
         ground: &ground,
         sea_level: &sea_level,
         weather,
+        obstacles,
     })
 }
 
@@ -828,9 +835,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
+    let obstacles = if app.start.settings.slac_tunnel { app.landmarks.borrow().solids.clone() } else { std::rc::Rc::from([]) };
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -988,6 +996,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
         // Over the horizon the ground drawn makes: hidden by it.
         let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
+        landmarks.tunnel = app.start.settings.slac_tunnel;
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -2470,7 +2479,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
+            futures_util::future::try_join4(landmarks::open(start.vegetation, start.settings.slac_tunnel), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
