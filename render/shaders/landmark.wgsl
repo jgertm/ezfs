@@ -488,7 +488,7 @@ fn vs(in: VsIn) -> VsOut {
     let light = lighting_at(position, height, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let at = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
-    let haze = haze(at, normalize(position), length(position));
+    let haze = haze(normalize(position), length(position));
     var texture = in.texture;
 #if PLACED
     let finish = in.material & 255u;

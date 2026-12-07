@@ -22,13 +22,13 @@ use std::{env, io};
 use browser::Chrome;
 use serde_json::Value;
 
-/// The size of a bin of directions, degrees: about two pixels high and
-/// five across at `SIZE`, small against the pattern.
+/// The size of a bin of directions, degrees: at least one and a half
+/// pixels high and four across at `SIZE`, small against the pattern.
 const AZIMUTH: f64 = 1.0;
 const ELEVATION: f64 = 0.4;
 
 /// The canvas, pixels.
-const SIZE: (u32, u32) = (320, 180);
+const SIZE: (u32, u32) = (480, 270);
 
 /// The fewest pixels a bin needs under both attitudes to be compared.
 const FEWEST: usize = 4;
@@ -48,17 +48,28 @@ fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Bins> {
     let search = format!("?paused&bare&still&hide-aircraft&{}&pixels={}x{}&probe={points}&{query}", page::SCALE, SIZE.0, SIZE.1);
     page::fixed(&search);
     let loaded = chrome.evaluate(&format!("location.port === '{port}' && typeof window.ezfsScene === 'function'"))?;
-    if loaded.as_bool() == Some(true) {
-        chrome.evaluate(&format!("window.ezfsScene({search:?}); true"))?;
-    } else {
-        chrome.open(&format!("http://localhost:{port}/{search}"))?;
+    if loaded.as_bool() != Some(true) {
+        // Opened without the pixels: an address that lists them all is
+        // longer than the browser opens.
+        chrome.open(&format!("http://localhost:{port}/?paused&bare&still&hide-aircraft&{}&pixels={}x{}&{query}", page::SCALE, SIZE.0, SIZE.1))?;
+        chrome.wait_for("typeof window.ezfsScene === 'function'", chrome.patience())?;
     }
+    chrome.evaluate(&format!("window.ezfsScene({search:?}); true"))?;
     chrome.wait_for("document.body?.dataset.probe ? true : false", chrome.patience())?;
-    // East, north, up and luminance, gathered in the page: the reading
-    // whole is larger than the browser hands over at once.
-    let reading = chrome.evaluate("JSON.parse(document.body.dataset.probe).points.map(p => [...p.direction, p.luminance])")?;
+    // East, north, up and luminance, taken a part at a time: the
+    // reading whole is larger than the browser hands over at once.
+    chrome.evaluate("window.probed = JSON.parse(document.body.dataset.probe).points.map(p => [...p.direction, p.luminance]); true")?;
+    let mut reading = Vec::new();
+    loop {
+        let part = chrome.evaluate("probed.splice(0, 20000)")?;
+        let part = part.as_array().expect("points");
+        if part.is_empty() {
+            break;
+        }
+        reading.extend(part.iter().cloned());
+    }
     let mut bins = Bins::new();
-    for p in reading.as_array().expect("points") {
+    for p in &reading {
         let v: Vec<f64> = p.as_array().expect("a point").iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect();
         let azimuth = v[0].atan2(v[1]).to_degrees().rem_euclid(360.0);
         let elevation = v[2].clamp(-1.0, 1.0).asin().to_degrees();
@@ -91,10 +102,10 @@ fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
     let mut table = String::from("view,attitude,azimuth,elevation,level,attitude_mean,ratio,pixels\n");
     let mut worst = (0.0f64, String::new());
     for (view, heading) in [("santa-cruz", 225), ("diablo", 60)] {
-        let place = format!("camera=cockpit&lat=37.62&lon=-122.30&agl=300&heading={heading}&{}", page::DAY);
+        let place = format!("camera=cockpit&lat=37.62&lon=-122.30&agl=300&heading={heading}&{}{}", page::DAY, env::var("EXTRA").unwrap_or_default());
         let level = probe(chrome, server.port, &format!("{place}&pitch=0&bank=0"))?;
         for (pitch, bank) in [(4.0, 0.0), (-4.0, 0.0), (0.0, 20.0), (2.0, -25.0)] {
-            let attitude = format!("pitch {pitch}, bank {bank}");
+            let attitude = format!("pitch {pitch} bank {bank}");
             let turned = probe(chrome, server.port, &format!("{place}&pitch={pitch}&bank={bank}"))?;
             let mut compared = 0;
             for (key, a) in &level {

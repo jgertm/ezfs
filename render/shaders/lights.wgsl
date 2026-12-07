@@ -207,7 +207,7 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     }
     let ndc = clip.xy / clip.w;
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
-    let through = haze(pixel, dir, distance).transmittance;
+    let through = haze(dir, distance).transmittance;
     let illuminance = intensity * through / (distance * distance);
     let mean_illuminance = mean * luminance_of(through) / (distance * distance);
 
