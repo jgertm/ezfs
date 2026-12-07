@@ -36,16 +36,9 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
     let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     assert_eq!(menu(chrome)?, "");
     chrome.type_key("Slash", "?", true)?;
-    assert_eq!(menu(chrome)?, "Controls");
-    let mut rows = String::new();
-    loop {
-        let state = page::pause(chrome)?;
-        let next = state["rows"].as_array().unwrap().iter().filter_map(|r| r.as_str())
-            .find(|r| r.contains("Next page")).unwrap();
-        if rows.contains(next) { break; }
-        rows.push_str(&state["rows"].to_string());
-        page::pause_action(chrome, "row", next)?;
-    }
+    assert_eq!(menu(chrome)?, "Keys");
+    // Every binding, in one table.
+    let rows = page::pause(chrome)?["rows"].to_string();
     for label in [
         "weight and balance",
         "weather and time of day",
@@ -53,6 +46,8 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
     ] {
         assert!(rows.contains(label), "{rows}");
     }
+    page::press(chrome, "Escape")?;
+    assert_eq!(menu(chrome)?, "Controls");
     page::press(chrome, "Escape")?;
     assert_eq!(menu(chrome)?, "Paused");
     page::pause_resume(chrome)?;

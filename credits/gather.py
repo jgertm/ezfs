@@ -40,9 +40,13 @@ A record with neither, with both, or with a field missing or unknown is
 an error. Each `--crate` is the manifest of a crate linked into the
 page; its name, version and licence go into the list of crates.
 
+Each source also gets its licence's short name, `licence_short`, from
+`SHORT`, for the Credits menu's column: a licence without one is an
+error.
+
 The output, which app/src/credits.rs reads:
 
-    {"sources": [{"module": "openstreetmap", "name": ..., ...}],
+    {"sources": [{"module": "openstreetmap", "name": ..., "licence_short": "ODbL 1.0", ...}],
      "not_in_page": [{"module": "chrome", "reason": ...}],
      "crates": [{"name": "glam", "version": "0.34.3", "licence": "MIT OR Apache-2.0"}]}
 """
@@ -54,6 +58,21 @@ import tomllib
 
 REQUIRED = {"name", "provider", "licence", "licence_statement", "licence_source", "licence_checked", "url", "use"}
 OPTIONAL = {"licence_url", "changes", "attribution", "attribution_url"}
+
+# The short name of each licence in check.py's LICENCES: the SPDX
+# identifier's words where it has one (https://spdx.org/licenses/), the
+# publisher's own short name otherwise.
+SHORT = {
+    "Public domain": "Public domain",
+    "Public domain (U.S. Government work)": "Public domain",
+    "Public domain (CC0 1.0 Universal)": "CC0 1.0",
+    "Creative Commons Attribution 4.0 International": "CC BY 4.0",
+    "Creative Commons Attribution-ShareAlike 4.0 International": "CC BY-SA 4.0",
+    "Open Database License 1.0": "ODbL 1.0",
+    "NOAA ENC User Agreement": "NOAA ENC",
+    "Community Data License Agreement – Permissive, Version 2.0": "CDLA-Permissive 2.0",
+    "No licence stated": "None stated",
+}
 
 
 def parse_args(argv):
@@ -86,7 +105,9 @@ def record(module, path):
             raise ValueError(f"{path}: {source['name']}: every field is a line of text")
         if ("attribution" in source) != ("attribution_url" in source):
             raise ValueError(f"{path}: {source['name']}: attribution and attribution_url go together")
-    return [{"module": module, **source} for source in sources], reason
+        if source["licence"] not in SHORT:
+            raise ValueError(f"{path}: {source['name']}: no short name for {source['licence']!r} in SHORT")
+    return [{"module": module, **source, "licence_short": SHORT[source["licence"]]} for source in sources], reason
 
 
 def crate(path):

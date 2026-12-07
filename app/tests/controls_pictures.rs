@@ -168,23 +168,19 @@ fn open_pause(chrome: &mut Chrome, size: Size) -> io::Result<()> {
     wait_menu(chrome, "Paused")
 }
 
-/// The controls screen, every page of its bindings, and the setup.
+/// The controls screen, its keys, and the setup.
 fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     open_pause(chrome, size)?;
     shots.take(chrome, "pause")?;
     choose(chrome, "Controls")?;
     wait_menu(chrome, "Controls")?;
     shots.take(chrome, "controls")?;
-    let pages = pause(chrome)?["actions"]
-        .as_array()
-        .and_then(|a| a.iter().find_map(|a| a["label"].as_str().and_then(|l| l.split_once("Bindings ")).map(|(_, r)| r.to_string())))
-        .and_then(|r| r.split_once('/').and_then(|(_, n)| n.split_whitespace().next().and_then(|n| n.parse::<usize>().ok())))
-        .unwrap_or(1);
-    for page in 2..=pages {
-        choose(chrome, "Next page")?;
-        shots.take(chrome, &format!("controls-page-{page}"))?;
-    }
-    choose(chrome, "Set up gamepad")?;
+    choose(chrome, "Keys")?;
+    wait_menu(chrome, "Keys")?;
+    shots.take(chrome, "keys")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Controls")?;
+    choose(chrome, "Gamepad")?;
     shots.take(chrome, "setup")?;
     press(chrome, "Escape")?;
     page::frames(chrome, 2)?;

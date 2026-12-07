@@ -37,7 +37,14 @@ pub(crate) enum Screen {
     Time,
     Loading,
     Help,
+    /// The key and pad bindings, a table (Controls).
+    Keys,
     Credits,
+    /// One credited source: who, its licence, what it is used for, its
+    /// links. `None` is the menu's font, which is not a build's source.
+    Source(Option<usize>),
+    /// The crates linked into the page.
+    Crates,
 }
 impl Screen {
     fn title(self) -> &'static str {
@@ -50,9 +57,45 @@ impl Screen {
             Self::Time => "Time of day",
             Self::Loading => "Weight & balance",
             Self::Help => "Controls",
+            Self::Keys => "Keys",
             Self::Credits => "Credits",
+            Self::Source(_) => "Source",
+            Self::Crates => "Rust crates",
         }
     }
+    /// The screen Back goes to, and the crumb names.
+    fn parent(self) -> Option<Screen> {
+        match self {
+            Self::Root => None,
+            Self::NearbyAirports => Some(Self::Airport),
+            Self::Keys => Some(Self::Help),
+            Self::Source(_) | Self::Crates => Some(Self::Credits),
+            _ => Some(Self::Root),
+        }
+    }
+}
+/// The menu's font, which is credited first and is not one of the
+/// build's sources.
+const FONT: (&str, &str, &str, &str) = ("Departure Mono", "Helena Zhang", "SIL OFL 1.1", "https://departuremono.com/");
+/// A screen's name as its title and its crumb draw it: a source's own.
+fn heading(app: &App, screen: Screen) -> String {
+    match screen {
+        Screen::Source(None) => FONT.0.into(),
+        Screen::Source(Some(i)) => app.credits.sources.get(i).map_or("Source".into(), |s| s.name.clone()),
+        s => s.title().into(),
+    }
+}
+/// Where a screen is, from the menu: MENU / CREDITS / OPENSTREETMAP.
+fn crumb(app: &App, screen: Screen) -> String {
+    let mut path = vec![heading(app, screen)];
+    let mut at = screen;
+    while let Some(up) = at.parent().filter(|&s| s != Screen::Root) {
+        path.push(heading(app, up));
+        at = up;
+    }
+    path.push("Menu".into());
+    path.reverse();
+    path.join(" / ")
 }
 #[derive(Clone)]
 struct Draft {
@@ -77,7 +120,6 @@ pub(crate) struct State {
     edit: Option<(String, String, usize)>,
     pub(crate) busy: bool,
     note: String,
-    help_page: usize,
     previews: HashMap<usize, Option<(u32, u32)>>,
     nearby_airports: Option<Vec<Row>>,
 }
@@ -126,9 +168,9 @@ enum Action {
     Screen(Screen),
     Resume,
     Setup,
-    HelpPage(usize),
     Url(String),
     Sound,
+    InvertLook,
     Fullscreen,
     Discard,
     Aircraft(usize),
@@ -155,6 +197,9 @@ struct Row {
     unit: String,
     /// Changed and not yet applied: an amber mark and an amber value.
     staged: bool,
+    /// A table's row: its cells, in the screen's columns (`tables`); the
+    /// label is the first's text. Empty for every other row.
+    cells: Vec<Cell>,
 }
 fn row(label: impl Into<String>, action: Action) -> Row {
     Row {
@@ -163,6 +208,41 @@ fn row(label: impl Into<String>, action: Action) -> Row {
         value: String::new(),
         unit: String::new(),
         staged: false,
+        cells: Vec::new(),
+    }
+}
+/// A row of a table: its cells, each in a column of the screen's.
+fn table_row(action: Action, cells: Vec<Cell>) -> Row {
+    Row { cells, ..row(String::new(), action) }.labelled()
+}
+/// A table's cell: its text, and how its column is drawn. `tables` lays
+/// it out: where its column starts and how wide it is, characters, and
+/// its text in lines of that width.
+#[derive(Clone, Default)]
+struct Cell {
+    text: String,
+    /// Drawn dim: what describes the row, not what it is.
+    dim: bool,
+    /// Drawn at its column's right: a number.
+    right: bool,
+    /// The column that takes the width the others leave: one a table.
+    flex: bool,
+    at: usize,
+    width: usize,
+    lines: Vec<String>,
+}
+fn cell(text: impl Into<String>) -> Cell {
+    Cell { text: text.into(), ..Cell::default() }
+}
+impl Cell {
+    fn dim(self) -> Cell {
+        Cell { dim: true, ..self }
+    }
+    fn right(self) -> Cell {
+        Cell { right: true, ..self }
+    }
+    fn flex(self) -> Cell {
+        Cell { flex: true, ..self }
     }
 }
 impl Row {
@@ -175,9 +255,18 @@ impl Row {
         self.staged = staged;
         self
     }
+    /// A table's row is known by its first cell's text.
+    fn labelled(mut self) -> Row {
+        self.label = self.cells.first().map(|c| c.text.clone()).unwrap_or_default();
+        self
+    }
     /// The row as the page tells tests: its label, and its value and
-    /// unit after three spaces where it has one.
+    /// unit after three spaces where it has one; a table's, its cells
+    /// two spaces apart.
     fn text(&self) -> String {
+        if !self.cells.is_empty() {
+            return self.cells.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join("  ");
+        }
         match (self.value.is_empty(), self.unit.is_empty()) {
             (true, _) => self.label.clone(),
             (false, true) => format!("{}   {}", self.label, self.value),
@@ -291,7 +380,6 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
             edit: None,
             busy: false,
             note: String::new(),
-            help_page: 0,
             previews: HashMap::new(),
             nearby_airports: None,
         });
@@ -362,9 +450,9 @@ fn refresh_nearby_airports(app: &mut App) {
         airports
             .into_iter()
             .map(|(airport, nm)| {
-                row(
-                    format!("{}  {nm:.1} NM  {}", airport.icao, airport.name),
+                table_row(
                     Action::NearbyAirport(airport.icao.clone()),
+                    vec![cell(airport.icao.clone()), cell(format!("{nm:.1} NM")).dim().right(), cell(airport.name.clone()).flex()],
                 )
             })
             .collect()
@@ -473,10 +561,9 @@ pub(crate) fn back(app: &mut App) {
         // to the Controls screen it was asked from.
         p.note.clear();
         app.setup_note = "";
-        match p.screen {
-            Screen::Root => resume(app),
-            Screen::NearbyAirports => open(app, Screen::Airport),
-            _ => open(app, Screen::Root),
+        match p.screen.parent() {
+            None => resume(app),
+            Some(up) => open(app, up),
         }
     } else {
         open(app, Screen::Root)
@@ -730,67 +817,80 @@ fn rows(app: &App) -> Vec<Row> {
                     .map(|s| row(s, Action::None))
                     .collect()
             } else {
+                let on = |b: bool| if b { "on" } else { "off" };
+                // Three rows. Gamepad is the seam for the controls and
+                // mapping page to come: its row is this one.
                 let mut r = vec![
-                    // The seam for the controls and mapping page to come:
-                    // its row is this one.
-                    row("Set up gamepad", Action::Setup),
+                    row("Gamepad", Action::Setup).with(if app.raw_pads.is_empty() { "none" } else { "" }, ""),
+                    row("Keys", Action::Screen(Screen::Keys)),
+                    row("Invert look", Action::InvertLook).with(on(app.flight.look.invert_vertical), ""),
                 ];
-                let bindings = input::help(crate::gamepad_flies(app));
-                let pages = bindings.chunks(5).collect::<Vec<_>>();
-                let page = p.help_page % pages.len();
-                r.push(row(format!("Bindings {}/{}  /  Next page", page + 1, pages.len()),
-                           Action::HelpPage((page + 1) % pages.len())));
-                r.extend(pages[page].iter().map(|r| row(r.join("   "), Action::None)));
-                r.push(row("Previous bindings page", Action::HelpPage((page + pages.len() - 1) % pages.len())));
                 if !app.setup_note.is_empty() {
                     r.push(row(app.setup_note, Action::None));
                 }
                 r
             }
         }
+        // What each binding does, then its keys and, with a pad that
+        // flies, its pad's.
+        Screen::Keys => input::help(crate::gamepad_flies(app))
+            .into_iter()
+            .map(|b| {
+                let (what, rest) = b.split_last().expect("a binding does something");
+                let mut cells = vec![cell(*what).flex()];
+                cells.extend(rest.iter().map(|c| cell(*c).dim()));
+                table_row(Action::None, cells)
+            })
+            .collect(),
+        // A row a source, its licence beside it; each opens the source.
+        // The crates, one row that opens their list.
         Screen::Credits => {
-            let mut r = vec![row("Departure Mono / Helena Zhang / SIL OFL 1.1",
-                                 Action::Url("https://departuremono.com/".into()))];
-            for s in &app.credits.sources {
-                r.push(row(
-                    format!("{} / {} / {}", s.name, s.provider, s.licence),
-                    Action::None,
-                ));
-                for line in [
-                    Some(s.used_for.as_str()),
-                    s.changes.as_deref(),
-                    s.attribution.as_deref(),
-                    s.attribution_url.as_deref(),
-                    Some(s.url.as_str()),
-                    s.licence_url.as_deref(),
-                ] {
-                    if let Some(line) = line {
-                        r.push(row(
-                            line,
-                            if line.starts_with("https://") || line.starts_with("http://") {
-                                Action::Url(line.into())
-                            } else {
-                                Action::None
-                            },
-                        ));
-                    }
-                }
+            let mut r = vec![table_row(Action::Screen(Screen::Source(None)), vec![cell(FONT.0).flex(), cell(FONT.2).dim()])];
+            for (i, s) in app.credits.sources.iter().enumerate() {
+                r.push(table_row(Action::Screen(Screen::Source(Some(i))), vec![cell(s.name.clone()).flex(), cell(s.licence_short.clone()).dim()]));
             }
-            for c in &app.credits.crates {
-                r.push(row(
-                    format!("{} {} / {}", c.name, c.version, c.licence),
-                    Action::None,
-                ));
-            }
+            r.push(table_row(Action::Screen(Screen::Crates), vec![cell("Rust crates").flex(), cell(app.credits.crates.len().to_string()).dim()]));
             r
         }
+        Screen::Source(which) => {
+            let fact = |what: &str, text: &str, action: Action| table_row(action, vec![cell(what).dim(), cell(text).flex()]);
+            match which.map(|i| app.credits.sources.get(i)) {
+                None => vec![
+                    fact("By", FONT.1, Action::None),
+                    fact("Licence", FONT.2, Action::None),
+                    fact("Source", FONT.3, Action::Url(FONT.3.into())),
+                ],
+                Some(None) => Vec::new(),
+                Some(Some(s)) => {
+                    let mut r = vec![fact("By", &s.provider, Action::None), fact("Licence", &s.licence, Action::None), fact("Used for", &s.used_for, Action::None)];
+                    if let Some(changes) = &s.changes {
+                        r.push(fact("Changes", changes, Action::None));
+                    }
+                    if let Some(credit) = &s.attribution {
+                        r.push(fact("Credit", credit, s.attribution_url.clone().map_or(Action::None, Action::Url)));
+                    }
+                    r.push(fact("Source", &s.url, Action::Url(s.url.clone())));
+                    if let Some(url) = &s.licence_url {
+                        r.push(fact("Terms", url, Action::Url(url.clone())));
+                    }
+                    r
+                }
+            }
+        }
+        Screen::Crates => app
+            .credits
+            .crates
+            .iter()
+            .map(|c| table_row(Action::None, vec![cell(c.name.clone()).flex(), cell(c.version.clone()).dim(), cell(c.licence.clone()).dim()]))
+            .collect(),
     };
     if p.screen != Screen::Root {
         out.push(row("Back", Action::Back));
     }
     // (The edit grid returned above.)
     let width = line_chars(app, row_width(app, p));
-    out.into_iter().flat_map(|r| split(r, width)).collect()
+    let most = row_lines(app);
+    tables(out, width, most).into_iter().flat_map(|r| split(r, width, most)).collect()
 }
 fn loads(d: &Draft) -> sim::loading::Loads {
     let Some(l) = &d.base.description.loading else {
@@ -831,7 +931,7 @@ fn activate(app: &mut App, action: Action) {
             open(app, s)
         }
         Action::Setup => crate::set_up_pad(app),
-        Action::HelpPage(n) => app.pause.as_mut().unwrap().help_page = n,
+        Action::InvertLook => app.flight.look.invert_vertical = !app.flight.look.invert_vertical,
         Action::Url(url) => {
             if let Err(e) = platform::open_url(&app.window, &url) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
@@ -1364,16 +1464,16 @@ pub(crate) fn pads(app: &mut App) -> bool {
 /// pixels: at the right of the title's line if it fits beside the title,
 /// else of the line above it, else at the right of the foot, the note
 /// then wrapped short of it: they ran into each other.
-fn touch_count(pn: &Panel, p: &State, count: &str, ts: f32) -> (f32, f32) {
+fn touch_count(app: &App, pn: &Panel, p: &State, count: &str, ts: f32) -> (f32, f32) {
     let s = pn.s;
     let font = render::ui::Font::DepartureMono;
     let right = pn.left + pn.width - pn.margin;
     let x = right - font.width(count, ts);
     let left = pn.left + pn.margin;
-    let title = if p.edit.is_some() { "EDIT VALUE".to_string() } else { p.screen.title().to_ascii_uppercase() };
+    let title = if p.edit.is_some() { "EDIT VALUE".to_string() } else { heading(app, p.screen).to_uppercase() };
     if left + font.width(&title, ts) + 12.0 * s <= x {
         (x, pn.y + 30.0 * s)
-    } else if left + font.width(&format!("FLIGHT / {}", p.screen.title()), ts) + 12.0 * s <= x {
+    } else if left + font.width(&format!("PAUSED   {}", crumb(app, p.screen)), ts) + 12.0 * s <= x {
         (x, pn.y + 14.0 * s)
     } else {
         // At the foot; the note keeps clear of it.
@@ -1629,14 +1729,25 @@ struct RowText {
     /// The line the value is drawn on, at the row's right: the label's
     /// first, or under the label where both do not fit on one line.
     value_line: usize,
+    /// A table's row: each cell's lines, where each starts, and whether
+    /// it is dim. `lines` then has them all, a cell after another.
+    cells: Vec<(Vec<f32>, Vec<String>, bool)>,
 }
 
-/// The most lines a row holds: three of the label's size, 12 apart, in
-/// its 34.
-const ROW_LINES: usize = 3;
+/// The most lines a row holds: as many of the one text size, a line
+/// and a half apart, as its height has room for with a font pixel to
+/// spare at each edge; two at least (a label and its value under it),
+/// three at most. Two on a desktop, three with the touch controls: a
+/// constant three overprinted the next row on a desktop.
+fn row_lines(app: &App) -> usize {
+    let pn = panel(app);
+    let size = text_size(app);
+    let room = 36.0 * pn.s - 2.0 * pn.s - 2.0 * pn.u;
+    (((room - size) / (1.5 * size)).floor().max(0.0) as usize + 1).clamp(2, 3)
+}
 
 /// A row's label laid out in the row: on one line if it fits, and else
-/// wrapped onto as many as it needs, up to `ROW_LINES`, inside the
+/// wrapped onto as many as it needs, up to `row_lines`, inside the
 /// row's margins, never cut off: on a phone held upright a binding's
 /// row ("R F   R1 L1 (tap/hold; …)   throttle up, down") is longer than
 /// the screen is wide. A key of the edit grid is its one character.
@@ -1658,12 +1769,26 @@ fn row_text(app: &App, p: &State, row: &Row, left: f32, row_top: f32, cell_width
         let chars = ((cell_width - 16.0 * s) / advance).floor() as usize;
         vec![label.chars().take(chars).collect()]
     } else {
-        wrap(&label, line_chars(app, cell_width), if inline || row.value.is_empty() { ROW_LINES } else { ROW_LINES - 1 })
+        wrap(&label, line_chars(app, cell_width), if inline || row.value.is_empty() { row_lines(app) } else { row_lines(app) - 1 })
     };
     let value_line = if inline || row.value.is_empty() { 0 } else { lines.len() };
     let pitch = 1.5 * size;
+    if !row.cells.is_empty() {
+        let cells: Vec<(Vec<f32>, Vec<String>, bool)> = row
+            .cells
+            .iter()
+            .map(|c| {
+                let xs = c.lines.iter().map(|l| x + (c.at + if c.right { c.width.saturating_sub(drawn_len(l)) } else { 0 }) as f32 * advance).collect();
+                (xs, c.lines.clone(), c.dim)
+            })
+            .collect();
+        let tall = row.cells.iter().map(|c| c.lines.len()).max().unwrap_or(1).max(1);
+        let block = size + (tall - 1) as f32 * pitch;
+        let lines = row.cells.iter().flat_map(|c| c.lines.clone()).collect();
+        return RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines, value_line: 0, cells };
+    }
     let block = size + (lines.len().max(value_line + 1) - 1) as f32 * pitch;
-    RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines, value_line }
+    RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines, value_line, cells: Vec::new() }
 }
 
 /// How many characters a line of a row `cell_width` wide holds, with a
@@ -1747,13 +1872,17 @@ fn components((from, speed): (f64, f64), heading: f64) -> String {
     format!("{along} · CROSS {:.0}{side}", across.abs())
 }
 
-/// A row too long for its lines (`ROW_LINES`) at the menu's width, as
+/// A row too long for its lines (`row_lines`, `most`) at the menu's width, as
 /// rows of as many lines each, which do what it does: a credit's long
 /// citation on a phone.
-fn split(row: Row, width: usize) -> Vec<Row> {
+fn split(row: Row, width: usize, lines_most: usize) -> Vec<Row> {
+    // A table's rows are laid out, and split, by `tables`.
+    if !row.cells.is_empty() {
+        return vec![row];
+    }
     let all = lines(&row.label, width);
     // A value takes a line of its own under a label too long for both.
-    let most = if row.value.is_empty() || drawn_len(&row.label) + value_chars(&row) <= width { ROW_LINES } else { ROW_LINES - 1 };
+    let most = if row.value.is_empty() || drawn_len(&row.label) + value_chars(&row) <= width { lines_most } else { lines_most - 1 };
     if all.len() <= most {
         return vec![row];
     }
@@ -1764,9 +1893,74 @@ fn split(row: Row, width: usize) -> Vec<Row> {
             let (start, last) = (offset(&row.label, chunk[0]), chunk[chunk.len() - 1]);
             let end = offset(&row.label, last) + last.len();
             let (value, unit) = if i == 0 { (row.value.clone(), row.unit.clone()) } else { Default::default() };
-            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged }
+            Row { label: row.label[start..end].to_string(), action: row.action.clone(), value, unit, staged: row.staged, cells: Vec::new() }
         })
         .collect()
+}
+
+/// The characters between a table's columns.
+const COLUMN_GAP: usize = 2;
+
+/// A screen's table laid out `width` characters wide: each column as
+/// wide as its longest cell, the flexible one (`Cell::flex`) taking what
+/// the others leave; where they do not all fit, the flexible one keeps
+/// two fifths, or what it needs if less, and the others share the rest
+/// as they need it. Each cell's text is wrapped to its column (`lines`),
+/// whole, never cut: a row of more than `most` lines becomes rows
+/// of as many, which do what it does. The other rows pass as they are.
+fn tables(rows: Vec<Row>, width: usize, most: usize) -> Vec<Row> {
+    let table: Vec<&Row> = rows.iter().filter(|r| !r.cells.is_empty()).collect();
+    let Some(first) = table.first() else {
+        return rows;
+    };
+    let n = first.cells.len();
+    let longest: Vec<usize> = (0..n).map(|j| table.iter().filter_map(|r| r.cells.get(j)).map(|c| drawn_len(&c.text)).max().unwrap_or(0)).collect();
+    let flex = first.cells.iter().position(|c| c.flex).unwrap_or(n - 1);
+    let room = width.saturating_sub(COLUMN_GAP * (n - 1)).max(n);
+    let others: usize = (0..n).filter(|&j| j != flex).map(|j| longest[j]).sum();
+    let mut widths = longest.clone();
+    let kept = longest[flex].min(room * 2 / 5).max(1);
+    if others + kept <= room {
+        widths[flex] = room - others;
+    } else {
+        let rest = room - kept;
+        for j in (0..n).filter(|&j| j != flex) {
+            widths[j] = (longest[j] * rest / others.max(1)).max(1);
+        }
+        widths[flex] = room - (0..n).filter(|&j| j != flex).map(|j| widths[j]).sum::<usize>().min(room - 1);
+    }
+    let at: Vec<usize> = widths.iter().scan(0, |x, w| {
+        let here = *x;
+        *x += w + COLUMN_GAP;
+        Some(here)
+    }).collect();
+    let mut out = Vec::with_capacity(rows.len());
+    for mut r in rows {
+        if r.cells.is_empty() {
+            out.push(r);
+            continue;
+        }
+        for (j, c) in r.cells.iter_mut().enumerate() {
+            c.at = at.get(j).copied().unwrap_or(0);
+            c.width = widths.get(j).copied().unwrap_or(1);
+            c.lines = if c.text.is_empty() { Vec::new() } else { lines(&c.text, c.width).into_iter().map(str::to_string).collect() };
+        }
+        let tall = r.cells.iter().map(|c| c.lines.len()).max().unwrap_or(0);
+        if tall <= most {
+            out.push(r);
+            continue;
+        }
+        for k in (0..tall).step_by(most) {
+            let mut part = r.clone();
+            for c in &mut part.cells {
+                c.lines = c.lines.iter().skip(k).take(most).cloned().collect();
+                c.text = c.lines.join(" ");
+            }
+            // The first keeps the row's name; the rest are its lines.
+            out.push(if k == 0 { Row { label: r.label.clone(), ..part } } else { part.labelled() });
+        }
+    }
+    out
 }
 
 /// Where the Aircraft Actions list goes with the touch controls shown,
@@ -1913,7 +2107,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         let f = focus(p).min(r.len() - 1);
         let (_, top, height, capacity, start) = geometry(app);
         let shown = r.len().saturating_sub(start).min(capacity) as f32;
-        let crumb = format!("MENU / {}", p.screen.title());
+        let crumb = crumb(app, p.screen);
         // The chip that says the flight is held, and where the menu is.
         let chip = |frame: &mut Frame, x: f32, y: f32| -> f32 {
             let width = font.width("PAUSED", ts) + 8.0 * u;
@@ -1960,7 +2154,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             &if p.edit.is_some() {
                 "EDIT VALUE".into()
             } else {
-                p.screen.title().to_ascii_uppercase()
+                heading(app, p.screen).to_uppercase()
             },
             INK,
         );
@@ -1982,8 +2176,15 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             let t = row_text(app, p, row, left, row_top, cell_width);
             // Resume, the row most chosen, in amber.
             let ink = if matches!(row.action, Action::Resume) { GOLD } else { INK };
-            for (i, line) in t.lines.iter().enumerate() {
-                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
+            if t.cells.is_empty() {
+                for (i, line) in t.lines.iter().enumerate() {
+                    frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
+                }
+            }
+            for (xs, lines, dim) in &t.cells {
+                for (i, (x, line)) in xs.iter().zip(lines).enumerate() {
+                    frame.text(*x, t.y + i as f32 * t.pitch, t.size, line, if *dim { DIM } else { ink });
+                }
             }
             // The value at the right, the unit after it dim; amber, and a
             // mark in the margin, where it is staged. What a screen holds
@@ -2041,9 +2242,19 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
         // The width the count takes from the note's line, if it is there.
         let mut beside_note = 0.0;
+        if r.len() > capacity && p.edit.is_none() {
+            // The scroll track at the panel's right, in the rows' margin,
+            // its thumb where the rows shown are in the list.
+            let (track_y, track_h) = (top - 9.0 * s, capacity as f32 * height - 2.0 * s);
+            let x = pn.left + pn.width - 7.0 * u;
+            let thumb_h = (track_h * capacity as f32 / r.len() as f32).max(8.0 * u);
+            let thumb_y = track_y + (track_h - thumb_h) * start as f32 / (r.len() - capacity) as f32;
+            frame.rect(x, track_y, 2.0 * u, track_h, [DIM[0], DIM[1], DIM[2], 0.25]);
+            frame.rect(x, thumb_y, 2.0 * u, thumb_h, DIM);
+        }
         if r.len() > capacity {
             let count = format!("{} / {}", f + 1, r.len());
-            let (x, y) = if pn.touch { touch_count(&pn, p, &count, ts) } else { (pn.left + pn.width - 16.0 * s - font.width(&count, ts), pn.title_y) };
+            let (x, y) = if pn.touch { touch_count(app, &pn, p, &count, ts) } else { (pn.left + pn.width - 16.0 * s - font.width(&count, ts), pn.title_y) };
             if pn.touch && y >= pn.bottom - 26.0 * s {
                 beside_note = pn.left + pn.width - x + 12.0 * s;
             }
@@ -2235,21 +2446,30 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
 }
 
 /// A platform-neutral inspection surface for end-to-end tests and hosts.
-/// The rows on the screen as they are drawn, for the tests: each one's
+/// The screen's rows as they are drawn, for the tests: each one's
 /// lines, the right end of its longest, and the characters the font
 /// lacks of any row; renderer pixels, with the picture's width and the
-/// panel's left and right.
+/// panel's left and right. Every row, scrolled into view or not, as it
+/// is drawn when it is: a long list is checked whole at once.
 fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
     let r = rows(app);
-    let (s, top, height, capacity, start) = geometry(app);
+    let (s, top, height, _, start) = geometry(app);
     let width = row_width(app, p);
-    let text = (start..r.len().min(start + capacity)).map(|j| {
-        let (left, y, cell) = row_bounds(app, j, start, top, height);
+    let text = (0..r.len()).map(|j| {
+        let (left, y, cell) = row_bounds(app, j, if p.edit.is_some() { start } else { j }, top, height);
         let cell = if p.edit.is_some() { cell } else { width };
         let t = row_text(app, p, &r[j], left, y - 9.0 * s, cell);
         let longest = t.lines.iter().map(|l| drawn_len(l)).max().unwrap_or(0);
-        // A value ends at the row's right margin.
-        let right = if r[j].value.is_empty() { t.x + longest as f32 * 7.0 * t.size / 8.0 } else { left + cell - 16.0 * s };
+        let advance = 7.0 * t.size / 8.0;
+        // A value ends at the row's right margin; a table's row where
+        // its furthest line does.
+        let right = if !t.cells.is_empty() {
+            t.cells.iter().flat_map(|(xs, lines, _)| xs.iter().zip(lines).map(|(x, l)| x + drawn_len(l) as f32 * advance)).fold(t.x, f32::max)
+        } else if r[j].value.is_empty() {
+            t.x + longest as f32 * advance
+        } else {
+            left + cell - 16.0 * s
+        };
         serde_json::json!({"row": j, "lines": t.lines, "value": r[j].value, "unit": r[j].unit, "right": right})
     }).collect::<Vec<_>>();
     let missing = r.iter().filter_map(|row| {

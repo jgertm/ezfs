@@ -31,6 +31,8 @@ pub struct Source {
     pub name: String,
     pub provider: String,
     pub licence: String,
+    /// Its short name, for the Credits menu's column (`credits/gather.py`).
+    pub licence_short: String,
     pub licence_url: Option<String>,
     pub url: String,
     /// What the simulator uses it for.

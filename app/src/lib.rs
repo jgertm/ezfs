@@ -2174,7 +2174,7 @@ fn obey(app: &mut App, command: Command) {
     match command {
         Command::TogglePause => return pause::back(app),
         Command::Menu(menu) => return pause::menu(app, menu),
-        Command::ToggleHelp => return pause::open(app, pause::Screen::Help),
+        Command::ToggleHelp => return pause::open(app, pause::Screen::Keys),
         Command::ToggleFullscreen => return fullscreen::toggle(app),
         _ if app.pause.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),

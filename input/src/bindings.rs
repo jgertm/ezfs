@@ -368,7 +368,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyJ"], &[]),
         keys_label: "J",
         pad: None,
-        pad_label: "Start / Controls / Toggle sound",
+        pad_label: "Start / Sound",
     },
     Binding {
         action: Action::Do(Command::SetUpPad),
@@ -376,7 +376,7 @@ pub const BINDINGS: &[Binding] = &[
         keys: keys(&["KeyM"], &[]),
         keys_label: "M",
         pad: None,
-        pad_label: "Start / Controls / Set up gamepad",
+        pad_label: "Start / Controls / Gamepad",
     },
     Binding {
         action: Action::Do(Command::ToggleFullscreen),

@@ -429,27 +429,38 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
-    // Controls and help: the bindings over their pages, the sound and a
-    // gamepad's setup asked for with none.
+    // Controls: its three rows, the keys' table from the top and
+    // scrolled, and a gamepad's setup asked for with none.
     choose_label(chrome, "Controls")?;
     wait_menu(chrome, "Controls")?;
     shots.take(chrome, size, "help")?;
-    choose_label(chrome, "Next page")?;
-    shots.take(chrome, size, "help-page-2")?;
-    choose_label(chrome, "Next page")?;
-    shots.take(chrome, size, "help-page-3")?;
-    choose_label(chrome, "Set up gamepad")?;
+    choose_label(chrome, "Keys")?;
+    wait_menu(chrome, "Keys")?;
+    shots.take(chrome, size, "keys")?;
+    focus_on(chrome, "back", "")?;
+    shots.take(chrome, size, "keys-scrolled")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Controls")?;
+    choose_label(chrome, "Gamepad")?;
     shots.take(chrome, size, "help-setup-no-pad")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
+    // Credits: the sources, scrolled, one source's, and the crates.
     choose_label(chrome, "Credits")?;
     wait_menu(chrome, "Credits")?;
     shots.take(chrome, size, "credits")?;
-    for _ in 0..30 {
-        press(chrome, "ArrowDown")?;
-    }
+    choose_label(chrome, "OpenStreetMap")?;
+    wait_menu(chrome, "Source")?;
+    shots.take(chrome, size, "credits-source")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Credits")?;
     shots.take(chrome, size, "credits-scrolled")?;
+    choose_label(chrome, "Rust crates")?;
+    wait_menu(chrome, "Rust crates")?;
+    shots.take(chrome, size, "credits-crates")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Credits")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
@@ -591,7 +602,12 @@ fn desktop() -> io::Result<()> {
     choose_label(chrome, "Controls")?;
     wait_menu(chrome, "Controls")?;
     shots.take(chrome, DESKTOP, "help-with-pad")?;
-    choose_label(chrome, "Set up gamepad")?;
+    choose_label(chrome, "Keys")?;
+    wait_menu(chrome, "Keys")?;
+    shots.take(chrome, DESKTOP, "keys-with-pad")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Controls")?;
+    choose_label(chrome, "Gamepad")?;
     shots.take(chrome, DESKTOP, "gamepad-setup")?;
     // Esc abandons the setup, and then goes back.
     press(chrome, "Escape")?;

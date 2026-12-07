@@ -80,9 +80,9 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | weather and time of day | O | Start / Weather or Time |
 | choose the aircraft | L | Start / Aircraft |
 | choose the airport | I | Start / Airport |
-| sound off, on | J | Start / Controls / Sound |
+| sound off, on | J | Start / Sound |
 | show, hide the keys | ? | pause menu |
-| set up a gamepad | M | Start / Controls / Set up gamepad |
+| set up a gamepad | M | Start / Controls / Gamepad |
 | full screen on, off (browser only) | Y | Start / Full screen |
 
 | persistent camera pan / orbit | | right stick |
@@ -485,8 +485,26 @@ go full screen and is not yet; not in the native program or the Deck's
 kiosk, which are full screen already, nor on an iPhone, nor once the
 page is full screen (Escape or the system's gesture leaves it). On a
 desktop an empty row parts the groups; with the touch controls the
-rows are spacing enough. Controls holds the gamepad's setup and the
-bindings, and is where the controls and mapping page will go.
+rows are spacing enough. Controls has three rows: Gamepad, its setup,
+which is where the controls and mapping page will go; Keys, the
+bindings; and Invert look, which switches at once, as Sound does.
+
+**Tables.** Nearby airports (code, distance, name), Keys (what a
+binding does, its keys and, with a pad that flies, its pad's), Credits
+(each source with its licence's short name, and a row for the crates)
+and what is behind it (a source's provider, licence, use, changes,
+credit and links; the crates, each with its version and licence) are
+tables (`pause::tables`). Each column is as wide as its longest cell
+and one, the name's, takes what the others leave; where they do not
+fit, it keeps two fifths and the others share the rest. A cell wraps
+in its column, whole: a row holds as many lines as its height has room
+for (`pause::row_lines`: two on a desktop, three with the touch
+controls), and a longer one goes on in rows of its own that do what it
+does. A list longer than its panel has a track at the panel's right,
+its thumb where the rows shown are, beside the count. The page tells
+tests a table's row as its cells two spaces apart; Back goes to the
+screen above (Keys to Controls, a source to Credits, Nearby to
+Airport), which the crumb names. ? opens Keys.
 
 **Rows with values.** A row says what it holds at its right, its unit
 after it, dim: the weather's fields (the temperature with its
@@ -9746,9 +9764,12 @@ aircraft's own lights and draws it.
 
 The page says whose work it is made from. A small "Credits" control at
 the foot of the picture opens the Credits menu: every source the build
-downloads, with who provides it, its licence, where it comes from and
-what the simulator uses it for, and under them the third-party Rust
-crates linked into the page with their licences. Its Close button and
+downloads with its licence, each opening a screen of who provides it,
+its licence in full, what the simulator uses it for, how the build
+changed it, and its links; and a row for the third-party Rust crates
+linked into the page, which opens their list with their licences. A
+licence's short name, for the list, is the build's (`SHORT` in
+`credits/gather.py`); a licence without one fails the build. Its Close button and
 Escape close it; like the other menus it holds the flight while open,
 and it has no key. Beside the control, at all times, stand the credits
 whose licence prescribes their words and wants them seen without anyone

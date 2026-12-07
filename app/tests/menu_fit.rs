@@ -3,8 +3,10 @@
 //! a tablet with the touch controls shown, which narrow the menu to the
 //! column between them and are a pad of their own (so the bindings have
 //! their pad column, the longest); then with a made-up pad picked up,
-//! which hides them, on a Deck and a phone upright. Every page of
-//! "Controls" and the first screen of every other menu.
+//! which hides them, on a Deck and a phone upright. Every menu's first
+//! screen, and the tables behind them: the keys, a source's credit and
+//! the crates. Each screen's rows are checked whole, scrolled into view
+//! or not (`drawn`).
 //!
 //! Before 2026-12-07 a phone held upright cut each binding's row off at
 //! the right edge ("R F   R1 L1 (TAP/HOLD; DOUBLE TAP FULL/" and no
@@ -43,15 +45,19 @@ const PADDED: [Size; 2] = [
     Size { name: "iPhone upright with a pad", width: 390, height: 844 },
 ];
 
-/// The pause menu's screens, by their rows on the first.
-const SCREENS: [&str; 7] = [
-    "Aircraft",
-    "Airport / runway",
-    "Weather",
-    "Time of day",
-    "Weight & balance",
-    "Controls",
-    "Credits",
+/// The pause menu's screens, by the rows that lead to them from Paused,
+/// and their titles: OpenStreetMap's credit says the most.
+const SCREENS: [&[(&str, &str)]; 10] = [
+    &[("Aircraft", "Aircraft")],
+    &[("Airport / runway", "Airport / runway")],
+    &[("Weather", "Weather")],
+    &[("Time of day", "Time of day")],
+    &[("Weight & balance", "Weight & balance")],
+    &[("Controls", "Controls")],
+    &[("Controls", "Controls"), ("Keys", "Keys")],
+    &[("Credits", "Credits")],
+    &[("Credits", "Credits"), ("OpenStreetMap", "Source")],
+    &[("Credits", "Credits"), ("Rust crates", "Rust crates")],
 ];
 
 const PAD: &str = "
@@ -106,13 +112,9 @@ fn pick_up_pad(chrome: &mut Chrome) -> io::Result<()> {
 /// Every screen at a size: what is wrong with it.
 fn screens(chrome: &mut Chrome, size: &Size) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
-    for title in SCREENS {
-        open_screen(chrome, title)?;
-        if title == "Controls" {
-            out.extend(help_pages(chrome, size)?);
-        } else {
-            out.extend(faults(chrome, size)?);
-        }
+    for path in SCREENS {
+        open_screen(chrome, path)?;
+        out.extend(faults(chrome, size)?);
     }
     while !menu(chrome)?.is_empty() {
         if menu(chrome)? == "Paused" {
@@ -155,35 +157,18 @@ fn faults(chrome: &mut Chrome, size: &Size) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
-fn open_screen(chrome: &mut Chrome, title: &str) -> io::Result<()> {
+fn open_screen(chrome: &mut Chrome, path: &[(&str, &str)]) -> io::Result<()> {
     if menu(chrome)?.is_empty() {
         press(chrome, "Escape")?;
     }
     while menu(chrome)? != "Paused" {
         press(chrome, "Escape")?;
     }
-    pause_action(chrome, "row", title)?;
-    chrome.wait_for(&format!("document.body.dataset.menu === {title:?}"), chrome.patience())?;
-    Ok(())
-}
-
-/// Every page of the bindings, by their "Next page" row, until it comes
-/// round to the first.
-fn help_pages(chrome: &mut Chrome, size: &Size) -> io::Result<Vec<String>> {
-    let mut out = Vec::new();
-    let mut seen = Vec::new();
-    loop {
-        let rows = pause(chrome)?["rows"].clone();
-        let next = rows.as_array().unwrap().iter().filter_map(Value::as_str).find(|r| r.contains("Next page")).unwrap().to_string();
-        if seen.contains(&next) {
-            break;
-        }
-        out.extend(faults(chrome, size)?);
-        seen.push(next.clone());
-        pause_action(chrome, "row", &next)?;
+    for (row, title) in path {
+        pause_action(chrome, "row", row)?;
+        chrome.wait_for(&format!("document.body.dataset.menu === {title:?}"), chrome.patience())?;
     }
-    assert!(seen.len() > 1, "{seen:?}");
-    Ok(out)
+    Ok(())
 }
 
 #[test]
