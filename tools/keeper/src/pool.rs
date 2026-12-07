@@ -353,6 +353,9 @@ impl Pool {
                     started.elapsed().as_secs_f64(),
                     lease.price()
                 ));
+                // What the worker is, for a later look at a change in the
+                // pictures or in the speed.
+                self.journal.write(&format!("worker {} up: {}", self.name(), lease.describe()));
                 let connections = Arc::new(Connections::new(lease.ports()));
                 *state = State::Up { lease, connections: connections.clone() };
                 // A new worker starts with a clean slate.

@@ -46,6 +46,11 @@ pub struct Offer {
     pub cpus: f64,
     /// The GPU's memory, MiB (`gpu_ram`).
     pub gpu_mib: f64,
+    /// The GPU's model (`gpu_name`) and the CPU's (`cpu_name`), as the
+    /// host says them: for the journal, to tell a change in the pictures
+    /// or in the speed from a change of machine.
+    pub gpu: String,
+    pub cpu: String,
     pub driver: String,
     pub place: String,
     /// The machine's public address.
@@ -172,6 +177,8 @@ impl Vast {
                 reliability: number(offer, "reliability2"),
                 cpus: number(offer, "cpu_cores_effective"),
                 gpu_mib: number(offer, "gpu_ram"),
+                gpu: offer["gpu_name"].as_str().unwrap_or("?").to_string(),
+                cpu: offer["cpu_name"].as_str().unwrap_or("?").to_string(),
                 driver: offer["driver_version"].as_str().unwrap_or("?").to_string(),
                 place: offer["geolocation"].as_str().unwrap_or("?").to_string(),
                 ip: offer["public_ipaddr"].as_str().unwrap_or("").trim().to_string(),

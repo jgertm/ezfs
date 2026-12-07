@@ -10,6 +10,7 @@ The first remote action requests a worker. Local actions use the build queue.
 | Configuration flags | `bazelisk run //tools/keeper -- --help` |
 
 The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/`.
+The journal has a `worker <pool> up:` line for each rental. The line and `status` give the GPU model, its memory, the driver version, and the CPU model.
 The service can outlive the build that starts it. The keeper detects a stalled worker and replaces it.
 Keep the keeper active while other checkouts use it.
 

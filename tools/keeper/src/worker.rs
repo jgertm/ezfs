@@ -641,8 +641,18 @@ impl Lease for VastLease {
     fn describe(&self) -> String {
         let worker = &self.worker;
         format!(
-            "instance {} on machine {} in {}, ${:.3}/h, driver {}, SSH at {}:{}",
-            worker.instance, worker.offer.machine, worker.offer.place, worker.offer.price, worker.offer.driver, worker.ssh.host, worker.ssh.port
+            "instance {} on machine {} in {}, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
+            worker.instance,
+            worker.offer.machine,
+            worker.offer.place,
+            worker.offer.price,
+            worker.offer.gpu,
+            worker.offer.gpu_mib,
+            worker.offer.driver,
+            worker.offer.cpus,
+            worker.offer.cpu,
+            worker.ssh.host,
+            worker.ssh.port
         )
     }
 
