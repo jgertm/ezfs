@@ -1,7 +1,7 @@
 """Stamp the page with the build it belongs to.
 
     stamp --page page.html --out index.html --build-out build.txt \
-        [--sized FILE...] [--start PATH...] -- FILE...
+        --code PATH [--sized FILE...] [--start PATH...] -- FILE...
 
 The build id is a digest of the files given, the site as the browser
 loads it: the wasm and its JavaScript, and every file of data whose
@@ -14,6 +14,10 @@ It is written to `build.txt`, which the server reads to say what build
 it serves (server/src/main.rs), and into the page in place of every
 `{{BUILD}}`: the page's `<meta name="ezfs-build">`, and the
 addresses it loads its code from. README, "One build at a time".
+
+In place of `{{CODE}}` goes the served path of the code the page
+loads, without its endings (`--code app/app/app` for `app/app/app.js`
+and `app/app/app_bg.wasm`).
 
 In place of `{{START}}` goes what the loading bar counts
 (app/progress/src/lib.rs): a JSON object of each served path given with
@@ -37,6 +41,7 @@ def parse_args(argv):
     parser.add_argument("--page", required=True, help="the page, with {{BUILD}} where the id goes")
     parser.add_argument("--out", required=True, help="the stamped page")
     parser.add_argument("--build-out", required=True, help="where to write the id")
+    parser.add_argument("--code", required=True, help="served path of the code the page loads, without .js and _bg.wasm")
     parser.add_argument("--sized", nargs="*", default=[], help="more files whose sizes may be asked for")
     parser.add_argument("--start", nargs="*", default=[], help="served paths of the files a start asks for by name")
     parser.add_argument("files", nargs="+", help="the files the build is made of, by their served paths")
@@ -100,13 +105,16 @@ def main(argv):
         return 1
     files = {served(path): path for path in every_file(args.files + args.sized)}
     sizes = {name: os.path.getsize(path) for name, path in files.items()}
+    if "{{CODE}}" not in page:
+        print("{}: no {{{{CODE}}}} to stamp".format(args.page), file=sys.stderr)
+        return 1
     missing = [path for path in args.start if path not in sizes]
     if missing:
         print("stamp: the start's files are not among those given: {}".format(", ".join(missing)), file=sys.stderr)
         return 1
     start = json.dumps({path: [sizes[path], wire(path, files[path])] for path in sorted(args.start)}, separators=(",", ":"))
     with open(args.out, "w") as f:
-        f.write(page.replace("{{BUILD}}", build).replace("{{START}}", start))
+        f.write(page.replace("{{BUILD}}", build).replace("{{CODE}}", args.code).replace("{{START}}", start))
     with open(args.build_out, "w") as f:
         f.write(build + "\n")
     return 0

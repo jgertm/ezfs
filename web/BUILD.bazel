@@ -282,7 +282,7 @@ genrule(
         "build.txt",
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) " +
-          "--sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files)",
+          "--code app/app/app --sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files)",
     tools = [":stamp"],
     # build.txt: what //gallery:bench_worker keeps its parts by.
     visibility = ["//gallery:__pkg__"],
@@ -303,7 +303,7 @@ genrule(
         "opt/build.txt",
     ],
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath opt/index.html) --build-out $(execpath opt/build.txt) " +
-          "--sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files_opt)",
+          "--code app/app/app --sized $(execpaths :start_sized) --start app/opt/app.js app/opt/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files_opt)",
     tools = [":stamp"],
     visibility = ["//deploy:__pkg__"],
 )
@@ -426,6 +426,73 @@ filegroup(
         ":terrain_index",
         ":terrain_tars",
     ],
+    visibility = ["//visibility:public"],
+)
+
+# The lifecycle page's site: the shipped page (page.html, its loader,
+# its loading screen, its watchdog) with the scene page's code
+# (//app:stage) in the place of the build's own. For a test of how the
+# page starts, loads, reports and recovers, which reads no menu, touch
+# control or tutorial: a change to those leaves every action with this
+# site as input as it was. No About page and no /bench.
+_LIFECYCLE_FILES = [
+    ":bridges_root",
+    ":buildings_root",
+    ":land_index",
+    ":roads_index",
+    ":terrain_index",
+    "//app:stage",
+    "sound.js",
+    "sound-worklet.js",
+    "watchdog.js",
+    "//sound:wasm",
+    "manifest.webmanifest",
+    ":icons",
+    ":shipped_assets_aircraft_manifest",
+    ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
+    ":shipped_assets_aircraft_pc21_pc21_thumbnail",
+    ":shipped_assets_airports_airports",
+    ":shipped_assets_airports_kpao_runways",
+    ":shipped_assets_clouds_noise",
+    ":shipped_assets_waves_tiles",
+    ":shipped_assets_geoid_egm2008",
+    ":shipped_assets_landmarks",
+    ":shipped_assets_sky_atmosphere",
+    ":shipped_assets_sky_stars",
+    ":shipped_credits",
+]
+
+# The page and the build's id in a directory of their own, which
+# //server:lifecycle serves at / (server/defs.bzl, `page`).
+genrule(
+    name = "lifecycle_index",
+    srcs = [
+        "page.html",
+        ":start_sized",
+    ] + _LIFECYCLE_FILES,
+    outs = [
+        "lifecycle/index.html",
+        "lifecycle/build.txt",
+    ],
+    cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath lifecycle/index.html) --build-out $(execpath lifecycle/build.txt) " +
+          "--code app/stage/stage --sized $(execpaths :start_sized) --start app/stage/stage.js app/stage/stage_bg.wasm " + " ".join(START) +
+          " -- " + " ".join(["$(execpaths %s)" % f for f in _LIFECYCLE_FILES]),
+    tools = [":stamp"],
+)
+
+filegroup(
+    name = "lifecycle_site",
+    srcs = [
+        "//render:font/DepartureMono-Regular.woff",
+        "//render:font/LICENSE",
+        ":lifecycle_index",
+        ":shipped_assets_aircraft_c172sp",
+        ":shipped_assets_aircraft_c172sp_flight",
+        ":shipped_assets_aircraft_pc21",
+        ":shipped_assets_aircraft_pc21_flight",
+        ":shipped_render_shaders",
+        ":terrain_tars",
+    ] + _LIFECYCLE_FILES,
     visibility = ["//visibility:public"],
 )
 

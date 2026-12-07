@@ -73,23 +73,43 @@ struct Telemetry {
     written: Mutex<BTreeMap<String, u64>>,
 }
 
-/// Tars this server serves files from as well, beside the files in its
-/// directory: their runfiles paths, separated by spaces, given when it
-/// is built (`//server:packed`). Each is read once, at start, for where
-/// its files are; a file is then served from its place in the tar.
-const TARS: Option<&str> = option_env!("SITE_TARS");
+/// The index of the tars this server serves files from as well, beside
+/// the files in its directory: its runfiles path, given when the server
+/// is built (`//server:packed`; site/defs.bzl, `tars_index`). It says
+/// where each file is in which tar, so a start reads no tar.
+const TARS_INDEX: Option<&str> = option_env!("SITE_TARS_INDEX");
 
-/// The tars: `TARS` as built, or for a server built without them, the
-/// Mac worker's (`//server:portable`, built for the Mac while the site is
-/// built here: tools/mac_worker/defs.bzl), `SITE_TARS` in its
-/// environment, which its test sets.
-fn tars() -> String {
-    TARS.map(str::to_string).or_else(|| std::env::var("SITE_TARS").ok()).unwrap_or_default()
+/// The files in tars: by `TARS_INDEX` as built, or for a server built
+/// without it, the Mac worker's (`//server:portable`, built for the Mac
+/// while the site is built here: tools/mac_worker/defs.bzl), from the
+/// tars `SITE_TARS` in its environment names, which its test sets.
+fn tars(root: &Path) -> io::Result<Tarred> {
+    match TARS_INDEX {
+        Some(index) => site::indexed(root, &std::fs::read_to_string(root.join(index)).map_err(|e| io::Error::new(e.kind(), format!("{index}: {e}")))?),
+        None => tarred(root, &std::env::var("SITE_TARS").unwrap_or_default()),
+    }
 }
+
+/// The directory of the page served at `/` and of its build's id, if
+/// they are not the site's own (`web/index.html`, `web/build.txt`):
+/// given when the server is built (`//server:lifecycle`).
+const PAGE: Option<&str> = option_env!("SITE_PAGE");
 
 /// The id of the build the site is, written beside the page by
 /// web/stamp.py: README, "One build at a time".
-const BUILD: &str = "web/build.txt";
+fn build_file(root: &Path) -> PathBuf {
+    root.join(PAGE.unwrap_or("web")).join("build.txt")
+}
+
+/// The file a request path asks for: `site::resolve`, with `PAGE`'s
+/// page at `/`.
+fn file_of(root: &Path, url_path: &str) -> Option<PathBuf> {
+    match PAGE {
+        Some(page) if url_path == "/" => Some(root.join(page).join("index.html")),
+        _ => resolve(root, url_path),
+    }
+}
+
 /// The header every file is served with, naming the build it is of.
 const BUILD_HEADER: &str = "x-ezfs-build";
 
@@ -141,7 +161,7 @@ async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Respons
         let latency = site.latency;
         let _ = tokio::task::spawn_blocking(move || std::thread::sleep(latency)).await;
     }
-    let build = tokio::fs::read_to_string(site.root.join(BUILD)).await.map(|b| b.trim().to_string()).unwrap_or_default();
+    let build = tokio::fs::read_to_string(build_file(&site.root)).await.map(|b| b.trim().to_string()).unwrap_or_default();
     let asked = uri.query().into_iter().flat_map(|q| q.split('&')).find_map(|pair| pair.strip_prefix("build="));
     let (mut response, sent) = match asked {
         Some(asked) if asked != build => (
@@ -163,7 +183,7 @@ async fn file(State(site): State<Site>, uri: Uri, headers: HeaderMap) -> Respons
 /// are in it.
 async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize) {
     let missing = || (StatusCode::NOT_FOUND.into_response(), 0);
-    let Some(path) = resolve(&site.root, uri.path()) else {
+    let Some(path) = file_of(&site.root, uri.path()) else {
         return missing();
     };
     let body = match tokio::fs::read(&path).await {
@@ -337,7 +357,7 @@ async fn serve() -> io::Result<()> {
     let cli = Cli::parse();
     let root = std::env::current_dir()?;
     let site = Site {
-        tarred: Arc::new(tarred(&root, &tars())?),
+        tarred: Arc::new(tars(&root)?),
         root: Arc::new(root),
         log_requests: cli.log_requests,
         latency: std::time::Duration::from_millis(cli.latency_ms),

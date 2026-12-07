@@ -335,11 +335,12 @@
   async function start() {
     // `?opt` loads the page built with -c opt, where the server has it
     // (//server:opt; README, Performance); otherwise the build's own.
-    const code = new URLSearchParams(location.search).has("opt") ? "/app/opt" : "/app/app";
-    const { default: init } = await import(`${code}/app.js?build=${build}`);
-    const js = sent(`${code}/app.js`, Infinity);
+    // The build's own code is where the stamp says (web/stamp.py, `--code`).
+    const code = new URLSearchParams(location.search).has("opt") ? "/app/opt/app" : "/{{CODE}}";
+    const { default: init } = await import(`${code}.js?build=${build}`);
+    const js = sent(`${code}.js`, Infinity);
     show(js);
-    await init({ module_or_path: download(`${code}/app_bg.wasm?build=${build}`, `${code}/app_bg.wasm`, js) });
+    await init({ module_or_path: download(`${code}_bg.wasm?build=${build}`, `${code}_bg.wasm`, js) });
   }
   start().catch(async (error) => {
     const now = await served();

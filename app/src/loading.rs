@@ -53,7 +53,8 @@ impl Loading {
             .sizes
             .iter()
             .map(|(path, &(stored, wire))| {
-                let code = path.ends_with("/app.js") || path.ends_with("/app_bg.wasm");
+                // The code is under `app/`: the build's own, or the scene page's.
+                let code = path.starts_with("app/") && (path.ends_with(".js") || path.ends_with("_bg.wasm"));
                 let come = if code { stored } else { self.received.get(path).copied().unwrap_or(0).min(stored) };
                 if stored == 0 { wire } else { (wire as f64 * come as f64 / stored as f64) as u64 }
             })

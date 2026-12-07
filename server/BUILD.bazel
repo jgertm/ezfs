@@ -50,6 +50,16 @@ server(
     ],
 )
 
+# The server of the lifecycle page (//web:lifecycle_site): the shipped
+# page with the scene page's code. What a test of the page's start,
+# loading, telemetry and recovery starts, if it reads no menu.
+server(
+    name = "lifecycle",
+    data = ["//web:lifecycle_site"],
+    page = "web/lifecycle",
+    visibility = ["//app:__pkg__"],
+)
+
 # The server of the shaders alone (//web:shaders_site): what a test of a
 # shader starts. Such a test needs a page with WebGPU and the shader's
 # text. A change to the simulator leaves the test's inputs as they were.
