@@ -1,0 +1,40 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+rust_library(
+    name = "tunnel",
+    srcs = ["lib.rs"],
+    crate_name = "tunnel",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//landmark/format",
+        "//sim",
+        "@crates//:glam",
+    ],
+)
+
+rust_test(
+    name = "tunnel_test",
+    size = "small",
+    crate = ":tunnel",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "modeller_tunnel",
+    srcs = ["main.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tunnel",
+        "//geodesy",
+        "//landmark:ground",
+        "//landmark/format",
+        "//laps",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
