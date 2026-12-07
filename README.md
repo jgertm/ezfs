@@ -446,7 +446,15 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
 - **Sticks.** A deflected stick is the control's position at once. A
   round deadzone of 0.12 of the travel is taken out and the rest
   stretched over the whole travel, then shaped by
-  0.3 x³ + 0.7 x, which is gentler around the centre.
+  0.3 x³ + 0.7 x, which is gentler around the centre. A stick within 7
+  degrees of one of its axes is taken as along it, and the directions
+  between are spread over the rest of the quarter, so a diagonal stays
+  one: a thumb pulling back wanders a few degrees either way, and that
+  sideways part, a roll force, rocked the wings in a steep turn, where
+  a real stick's breakout would have held it
+  (`input::gamepad::ANGULAR_DEADZONE`; `//session:high_g_turn_test`
+  flies a PC-21 turn at 4 and 5 g with a thumb wandering 4 degrees and
+  holds the bank's swing to what it is with the thumb held straight).
 - **Throttle and trim** move while the trigger or d-pad is held and stay
   where they are left: the throttle over its whole travel in two
   seconds, less fast on a trigger pressed part of the way. Triggers that
@@ -4870,7 +4878,9 @@ hidden in the code: the module named says the same.
 - **Controls** (`sim/src/controls.rs`). A surface is where the forces
   on it balance, at once: it has no inertia, the control system no
   friction or breakout (NASA TN D-3726 measured about 6 lb in pitch, 2
-  in roll and 20 in yaw on the light aircraft it tested), the elevator
+  in roll and 20 in yaw on the light aircraft it tested; a pad's stick
+  has an angular deadzone that stands in for it in roll and pitch,
+  Controls, "Sticks"), the elevator
   no weight to swing under g and no bobweight or downspring, and an
   actuator no rate limit. A boosted control's actuator holds whatever
   its moment allows at once. The hinge moments are linear in the
