@@ -19,6 +19,8 @@ pub struct Audio {
     target: Arc<Mutex<Target>>,
     aircraft: sound::Aircraft,
     volume: f64,
+    /// Sound asked for (`sound=off` not), and muted (J, the menu).
+    enabled: bool,
     muted: bool,
 }
 
@@ -33,7 +35,7 @@ impl Audio {
             eprintln!("Sound unavailable: {e}");
             None
         });
-        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), volume, muted: false }
+        Audio { _stream: stream, target, aircraft: sound::Aircraft::from_words(&[0.0; sound::AIRCRAFT_WORDS]), volume, enabled, muted: false }
     }
 
     pub fn set_aircraft(&mut self, ac: &sim::Aircraft, flight_json: &str) {
@@ -43,8 +45,19 @@ impl Audio {
         };
     }
 
+    /// Mutes or unmutes; with `sound=off`, opens the output first.
     pub fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
+        if self.enabled {
+            self.muted = !self.muted;
+        } else {
+            self.enabled = true;
+            self._stream = open(self.target.clone()).map_err(|e| eprintln!("Sound unavailable: {e}")).ok();
+        }
+    }
+
+    /// Whether the sound is on: the settings' `sound`.
+    pub fn on(&self) -> bool {
+        self.enabled && !self.muted
     }
 
     pub fn frame(&mut self, inputs: &sound::Inputs, paused: bool) {

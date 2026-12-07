@@ -743,6 +743,17 @@ browser_test(
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
 
+# The settings the pause menu changes, read from an address and printed
+# into one, alone: what is printed reads back as itself, to the bit.
+rust_test(
+    name = "settings_test",
+    srcs = ["src/settings.rs"],
+    crate_root = "src/settings.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//clouds", "//session", "//sim", "//sky"],
+)
+
 rust_test(
     name = "stream_worker_test",
     srcs = ["src/platform/worker.rs"],

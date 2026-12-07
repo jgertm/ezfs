@@ -1,12 +1,13 @@
 //! Where and how a session starts, from the page's query string.
 //!
 //! With no query the flight starts on the runway. A query places the
-//! aircraft anywhere, which is how the gallery's scenes are set up:
+//! aircraft anywhere, which is how the gallery's scenes are set up. The
+//! settings the pause menu changes (`aircraft`, `airport`, `runway`,
+//! `date`, `time`, the weather's, `load`, `sound`) are read and printed
+//! by `settings`, whose table lists them; the rest are here:
 //!
 //! | Key | Meaning | Default |
 //! |---|---|---|
-//! | `airport` | the airport, by its four-letter location indicator, of any case: one of the index of airports (`session::index`), which the page then fetches | Palo Alto, `KPAO`, from its own file |
-//! | `runway` | the end of the airport's runway to start from, as `31` or `28R` | at Palo Alto with no `airport`, 31; otherwise the end most into the wind (`session::airport::Airport::into_wind`) |
 //! | `lat`, `lon` | position, degrees | the runway, `DOWN_THE_RUNWAY` from its end |
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
@@ -72,25 +73,15 @@
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
-//! | `date` | the date, UTC, as `2026-06-21` | today |
-//! | `time` | the time of day, UTC, as `05:42` or `05:42:30` | now |
-//! | `wind` | where the wind blows from, degrees true, and its speed, kt, as `270,15`; `0,0` for a calm | `DEFAULT_WIND`: 5 kt from 300 |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
-//! | `visibility` | the visibility at sea level, km: how much haze there is | 32 |
-//! | `aerosol` | what the haze is, an OPAC type: `continental-clean`, `continental-average`, `continental-polluted`, `urban`, `desert`, `maritime-clean`, `maritime-polluted`, `maritime-tropical`, `arctic`, `antarctic` | `continental-average` |
-//! | `haze-height` | the haze's scale height, m | 1200 |
-//! | `clouds` | layers of cloud as a METAR's groups, heights in hundreds of feet above mean sea level, `+` or `,` between them: `SCT035CU+BKN080SC/095` (`clouds::Clouds::parse_layers`) | none |
-//! | `marine` | the marine layer: `summer`, the central coast's (`clouds::Marine::SUMMER`), its inversion and thickness, m, as `427,300`, or `none` | none |
-//! | `aircraft` | the aircraft, by its id in the list of aircraft (`assets/aircraft.json`) | the first in the list |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
-//! | `sound` | `off`: no sound, and no audio is asked of the browser (README, "Sound") | on, from the first key, click or press of a pad |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
 
-use sim::atmosphere::{Aerosol, AerosolKind, Weather};
+use sim::atmosphere::Weather;
 use sim::{Aircraft, Controls, Earth, Geodetic, State};
 
 use crate::airport::{Airport, Site};
@@ -195,32 +186,17 @@ pub struct Start {
     /// Seconds the page's thread is held once its picture is complete:
     /// for a test of the watchdog.
     pub freeze: Option<f64>,
-    /// The date, UTC: year, month, day.
-    pub date: Option<(i64, u32, u32)>,
-    /// The time of day, UTC, s.
-    pub time: Option<f64>,
-    /// The wind: see `sim::atmosphere::Weather`.
-    pub wind: glam::DVec3,
     /// Pixels whose luminance to read.
     pub probe: Vec<(u32, u32)>,
-    /// The haze.
-    pub aerosol: Aerosol,
-    /// The clouds.
-    pub clouds: clouds::Clouds,
-    /// The aircraft's id in the list of aircraft.
-    pub aircraft: Option<String>,
     /// Where the list of aircraft is.
     pub manifest: String,
     /// The aircraft's own lights' switches.
     pub lights: crate::flight::Switches,
-    /// The airport, by its location indicator in capitals; None for
-    /// Palo Alto from its own file.
-    pub airport: Option<String>,
-    /// The end of the runway to start from.
-    pub runway: Option<String>,
-    /// The engine's sound, and its level (README, "Sound").
-    pub sound: bool,
+    /// The engine's sound's level (README, "Sound").
     pub volume: f64,
+    /// What the pause menu changes: the aircraft, where, when, the
+    /// weather, the loading and the sound (`settings`).
+    pub settings: crate::settings::Settings,
 }
 
 impl Default for Start {
@@ -267,19 +243,11 @@ impl Default for Start {
             lose: None,
             freeze: None,
             fresh: false,
-            date: None,
-            time: None,
-            wind: default_wind(),
             probe: Vec::new(),
-            aerosol: Aerosol::CLEAR,
-            clouds: clouds::Clouds::CLEAR,
-            aircraft: None,
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
-            airport: None,
-            runway: None,
-            sound: true,
             volume: 1.0,
+            settings: crate::settings::Settings::default(),
         }
     }
 }
@@ -299,7 +267,8 @@ pub const HOME: &str = "KPAO";
 /// reload without starting it afresh.
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
-    "wind", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "lights", "rpm", "propeller-angle",
+    "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
+    "propeller-angle",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -318,50 +287,25 @@ pub struct Chosen {
 /// default 31 at Palo Alto and elsewhere the end most into the start's
 /// wind.
 pub fn chosen(start: &Start, home: &Airport, index: Option<&session::index::Index>) -> Result<Chosen, String> {
-    let (code, airport) = match &start.airport {
+    let (code, airport) = match &start.settings.airport {
         None => (HOME.to_string(), home.clone()),
         Some(code) => {
             let index = index.ok_or("the index of airports is not loaded")?;
             (code.clone(), index.airport(code).ok_or(format!("airport={code}: not an airport the simulator has"))?)
         }
     };
-    let runway = match (&start.runway, &start.airport) {
+    let runway = match (&start.settings.runway, &start.settings.airport) {
         (Some(runway), _) => runway.clone(),
         (None, None) => RUNWAY.to_string(),
-        (None, Some(_)) => airport.into_wind(start.wind).ok_or(format!("{code}: no runway"))?.id.clone(),
+        (None, Some(_)) => airport.into_wind(start.settings.weather().wind).ok_or(format!("{code}: no runway"))?.id.clone(),
     };
     let site = airport.takeoff(&runway).ok_or(format!("runway={runway}: no such runway at {code}"))?;
     Ok(Chosen { code, airport, runway, site })
 }
 
-/// The wind the page's flights start in, unless the address says
-/// otherwise: where it blows from, degrees true, and its speed, kt. A
-/// placeholder until the weather comes from data or from a generated
-/// field: a light breeze from the north-west, the Bay Area's prevailing
-/// sea breeze, nearly down Palo Alto's runway 31, so that the default
-/// take-off has a light headwind and almost no crosswind, and the water
-/// is not the mirror a dead calm makes it. `sim::atmosphere::Weather::STANDARD`
-/// stays calm: the flight model's tests and the handbook's figures are
-/// flown in still air.
-pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
-
-/// `DEFAULT_WIND` as the air's velocity, north, east and down, m/s.
-pub fn default_wind() -> glam::DVec3 {
-    sim::atmosphere::Weather::wind_from(DEFAULT_WIND.0.to_radians(), DEFAULT_WIND.1 * crate::menus::KNOT)
-}
-
 /// The widest and the tallest canvas `pixels` may ask for: what WebGPU
 /// guarantees for a texture (`maxTextureDimension2D`).
 const MAX_PIXELS: u32 = 8192;
-
-/// The visibilities, km, and the haze's scale heights, m, that may be
-/// asked for: from a haze just short of mist (WMO: mist and haze below
-/// 1 km are fog) to air cleaner than any OPAC type, and from a layer
-/// lying on the sea to one through the troposphere.
-pub const MIN_VISIBILITY: f64 = 1.0;
-pub const MAX_VISIBILITY: f64 = 250.0;
-pub const MIN_HAZE_HEIGHT: f64 = 100.0;
-pub const MAX_HAZE_HEIGHT: f64 = 10_000.0;
 
 /// The fewest and the most steps a second `stepped` may ask for: a step
 /// is never longer than the longest frame the page flies, `MAX_FRAME`.
@@ -616,9 +560,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
-            "sound" if value == "off" => start.sound = false,
-            "sound" if value == "on" || value.is_empty() => start.sound = true,
-            "sound" => return Err(format!("sound={value}: off or on")),
             "volume" => {
                 start.volume = value
                     .parse::<f64>()
@@ -635,28 +576,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "lose" if value == "device" => start.lose = Some(Lose::Always),
             "lose" if value == "once" => start.lose = Some(Lose::Once),
             "lose" => return Err(format!("lose={value}: device, or once")),
-            "date" => start.date = Some(date(value).ok_or_else(|| format!("date={value}: a date, as 2026-06-21"))?),
-            "time" => start.time = Some(time_of_day(value).ok_or_else(|| format!("time={value}: a time, as 05:42 or 05:42:30"))?),
-            "wind" => {
-                let parts = value.split_once(',').and_then(|(from, speed)| Some((from.parse::<f64>().ok()?, speed.parse::<f64>().ok()?)));
-                let (from, speed) = parts
-                    .filter(|(from, speed)| from.is_finite() && speed.is_finite() && *speed >= 0.0)
-                    .ok_or_else(|| format!("wind={value}: where from, degrees, and the speed, kt, as 270,15"))?;
-                start.wind = sim::atmosphere::Weather::wind_from(from.to_radians(), speed * crate::menus::KNOT);
-            }
-            "visibility" => start.aerosol.visibility = number(key, value)?.clamp(MIN_VISIBILITY, MAX_VISIBILITY) * 1000.0,
-            "aerosol" => {
-                start.aerosol.kind = AerosolKind::from_id(value).ok_or_else(|| format!("aerosol={value}: an OPAC type, as continental-average"))?
-            }
-            "clouds" => start.clouds.layers = clouds::Clouds::parse_layers(value).map_err(|e| format!("clouds={value}: {e}"))?,
-            "marine" if value == "none" => start.clouds.marine = None,
-            "marine" => start.clouds.marine = Some(marine(value).ok_or_else(|| format!("marine={value}: summer, or the inversion and thickness, m, as 427,300"))?),
-            "haze-height" => start.aerosol.scale_height = number(key, value)?.clamp(MIN_HAZE_HEIGHT, MAX_HAZE_HEIGHT),
-            "airport" => start.airport = Some(session::index::code(value).ok_or_else(|| format!("airport={value}: four letters, as KSQL"))?),
-            "runway" if value.is_empty() => return Err("runway=: needs a value".into()),
-            "runway" => start.runway = Some(value.to_ascii_uppercase()),
-            "aircraft" | "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
-            "aircraft" => start.aircraft = Some(value.into()),
+            "manifest" if value.is_empty() => return Err(format!("{key}=: needs a value")),
             "manifest" => start.manifest = value.into(),
             "lights" => {
                 let mut on = crate::flight::Switches { exterior: false, landing: false };
@@ -669,7 +589,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
                 start.lights = on;
             }
-            _ => return Err(format!("{key}: not a known setting")),
+            _ => start.settings.read(key, value).unwrap_or_else(|| Err(format!("{key}: not a known setting")))?,
         }
     }
     start.place = match (lat, lon) {
@@ -680,63 +600,28 @@ pub fn parse(query: &str) -> Result<Start, String> {
     Ok(start)
 }
 
-/// The lowest and highest inversion a marine layer may have, m, and the
-/// thinnest and thickest deck: from a layer lying on the sea to the
-/// deepest the coast sees (Iacobellis and Cayan 2013, table 2, has
-/// Oakland's on frontal days at 828 m).
-pub const MIN_INVERSION: f64 = 50.0;
-pub const MAX_INVERSION: f64 = 2000.0;
-pub const MAX_DECK: f64 = 1000.0;
-
-/// A marine layer as `summer` or `427,300`.
-pub fn marine(value: &str) -> Option<clouds::Marine> {
-    if value == "summer" {
-        return Some(clouds::Marine::SUMMER);
-    }
-    let (inversion, thickness) = value.split_once(',')?;
-    let (inversion, thickness): (f64, f64) = (inversion.trim().parse().ok()?, thickness.trim().parse().ok()?);
-    (inversion.is_finite() && thickness.is_finite() && thickness > 0.0).then(|| clouds::Marine {
-        inversion: inversion.clamp(MIN_INVERSION, MAX_INVERSION),
-        thickness: thickness.min(MAX_DECK),
-    })
-}
-
-/// A date as `2026-06-21`.
-fn date(value: &str) -> Option<(i64, u32, u32)> {
-    let mut parts = value.splitn(3, '-');
-    let year: i64 = parts.next()?.parse().ok()?;
-    let month: u32 = parts.next()?.parse().ok()?;
-    let day: u32 = parts.next()?.parse().ok()?;
-    let valid = (1..=12).contains(&month)
-        && (1..=31).contains(&day)
-        && sky::time::civil_from_days(sky::time::days_from_civil(year, month, day)) == (year, month, day);
-    valid.then_some((year, month, day))
-}
-
-/// A time of day as `05:42` or `05:42:30`, s.
-fn time_of_day(value: &str) -> Option<f64> {
-    let parts: Vec<&str> = value.split(':').collect();
-    let (h, m, s) = match parts.as_slice() {
-        [h, m] => (h, m, &"0"),
-        [h, m, s] => (h, m, s),
-        _ => return None,
-    };
-    let (h, m, s): (u32, u32, f64) = (h.parse().ok()?, m.parse().ok()?, s.parse().ok()?);
-    (h < 24 && m < 60 && (0.0..60.0).contains(&s)).then_some((h * 3600 + m * 60) as f64 + s)
-}
-
 /// The time to start at, UTC POSIX seconds: the date and time asked
 /// for, each defaulting to that of `now`.
 pub fn utc(start: &Start, now: f64) -> f64 {
     let today = (now / sky::time::DAY).floor();
-    let day = start.date.map_or(today, |(y, m, d)| sky::time::days_from_civil(y, m, d) as f64);
-    let time = start.time.unwrap_or(now - today * sky::time::DAY);
+    let day = start.settings.date.map_or(today, |(y, m, d)| sky::time::days_from_civil(y, m, d) as f64);
+    let time = start.settings.time.unwrap_or(now - today * sky::time::DAY);
     day * sky::time::DAY + time
 }
 
 /// The weather to start in.
 pub fn weather(start: &Start) -> Weather {
-    Weather { wind: start.wind, aerosol: start.aerosol, clouds: start.clouds, ..Weather::STANDARD }
+    start.settings.weather()
+}
+
+/// The aircraft as the settings load it (`load`), and its loads, kg a
+/// station: `base` and None at its reference loading.
+pub fn loaded(start: &Start, base: &Aircraft) -> Result<(Aircraft, Option<sim::loading::Loads>), String> {
+    let loads = start.settings.loads(base.description.loading.as_ref())?;
+    Ok(match loads.and_then(|l| base.load(&l)) {
+        Some(ac) => (ac, loads),
+        None => (base.clone(), None),
+    })
 }
 
 /// The point whose terrain must be loaded before `flight` can be called.

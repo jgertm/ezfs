@@ -69,6 +69,7 @@ mod resume;
 #[path = "native/resume.rs"]
 mod resume;
 mod scene;
+mod settings;
 mod start;
 mod terrain_view;
 mod tiles;
@@ -2146,7 +2147,7 @@ fn obey(app: &mut App, command: Command) {
         Command::ToggleFullscreen => return fullscreen::toggle(app),
         _ if app.pause.is_some() => return,
         Command::SetUpPad => return set_up_pad(app),
-        Command::ToggleSound => return app.audio.toggle_mute(),
+        Command::ToggleSound => return toggle_sound(app),
         _ => {}
     }
     let cache = app.terrain.borrow();
@@ -2188,24 +2189,32 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
     app.aircraft = ac;
 }
 
-/// Puts settings in the page's address in place of those of the keys
-/// `dropped`, so that a reload keeps them: the aircraft's id, so that
-/// it is what flies, and the airport and runway, so that the flight
-/// starts there.
-#[cfg(target_arch = "wasm32")]
-fn remember(window: &Window, dropped: &[&str], settings: &[(&str, &str)]) {
-    let location = window.location();
-    let (Ok(path), Ok(search)) = (location.pathname(), location.search()) else { return };
-    let mut pairs: Vec<String> = search
-        .trim_start_matches('?')
-        .split('&')
-        .filter(|p| !p.is_empty() && !p.split('=').next().is_some_and(|key| dropped.contains(&key)))
-        .map(String::from)
-        .collect();
-    pairs.extend(settings.iter().map(|(key, value)| format!("{key}={value}")));
-    if let Ok(history) = window.history() {
-        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}?{}", pairs.join("&"))));
+/// Writes the session's settings into the page's address in place of
+/// those it had, and of the keys `dropped`, so that the address opens
+/// the same session and a reload keeps it (`settings::address`): in
+/// place, with no reload and no step in the browser's history. A native
+/// program has no address.
+fn remember(app: &App, dropped: &[&str]) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let location = app.window.location();
+        let (Ok(path), Ok(search), Ok(hash)) = (location.pathname(), location.search(), location.hash()) else { return };
+        let query = settings::address(&search, &app.start.settings, dropped);
+        if query != search {
+            if let Ok(history) = app.window.history() {
+                let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&format!("{path}{query}{hash}")));
+            }
+        }
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (app, dropped);
+}
+
+/// The sound on or off, from the menu or J: the setting with it.
+fn toggle_sound(app: &mut App) {
+    app.audio.toggle_mute();
+    app.start.settings.sound = app.audio.on();
+    remember(app, &[]);
 }
 
 /// Mandatory linked attribution is also accessible to assistive technology.
@@ -2226,7 +2235,7 @@ async fn load_model(path: &str) -> Result<model::Model, platform::Error> {
 /// model file and model.
 async fn load_aircraft(start: &start::Start) -> Result<(Vec<assets::Entry>, usize, String, model::Model), platform::Error> {
     let entries = assets::manifest(&start.manifest).await?;
-    let entry = match &start.aircraft {
+    let entry = match &start.settings.aircraft {
         Some(id) => entries
             .iter()
             .position(|e| &e.id == id)
@@ -2317,7 +2326,7 @@ async fn run() -> Result<(), JsValue> {
         return Err(error(render::NO_WEBGPU));
     }
     loading::ended("webgpu", "");
-    let audio = audio::Audio::new(&window, start.sound, start.volume);
+    let audio = audio::Audio::new(&window, start.settings.sound, start.volume);
     let app = begin(window.clone(), canvas, start, &build, audio).await?;
     hooks(&app);
     Ok(())
@@ -2335,7 +2344,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // link the round trips would otherwise queue up behind each other.
     // The index of airports only when the address names an airport.
     let index = async {
-        match start.airport {
+        match start.settings.airport {
             Some(_) => assets::airports().await.map(|index| Some(Rc::new(index))),
             None => Ok(None),
         }
@@ -2358,6 +2367,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     .await?;
     mark(&window, "assets");
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
+    let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
     audio.set_aircraft(&base, &text);
     let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
@@ -2543,7 +2553,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     mark(&window, "ground");
     let flight = restored.unwrap_or_else(|| {
         with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
-            start::flight(&start, &base, earth, &site, utc)
+            flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
         })
     });
     // A flight carried across a reload keeps its loading.
@@ -2791,7 +2801,7 @@ fn hooks(app: &Shared) {
 /// whoever asks loads the page instead.
 async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let start = start::parse(query).map_err(error)?;
-    let unindexed = start.airport.is_some() && shared.borrow().index.is_none();
+    let unindexed = start.settings.airport.is_some() && shared.borrow().index.is_none();
     if unindexed {
         let index = assets::airports().await?;
         shared.borrow_mut().index = Some(Rc::new(index));
@@ -2803,7 +2813,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     let (terrain, (lat, lon)) = {
         let app = shared.borrow();
         let flying = &app.entries[app.entry].id;
-        if start.aircraft.as_ref().is_some_and(|id| id != flying) || (start.aircraft.is_none() && app.entry != 0) {
+        if start.settings.aircraft.as_ref().is_some_and(|id| id != flying) || (start.settings.aircraft.is_none() && app.entry != 0) {
             return Err(error("another aircraft"));
         }
         if start.driven != app.driven || start.manifest != app.start.manifest || start.buildings != app.start.buildings || start.vegetation != app.start.vegetation {
@@ -2814,8 +2824,9 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     tiles::load_at(&terrain, lat, lon).await?;
     let app = &mut *shared.borrow_mut();
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
+    let (loaded, loads) = start::loaded(&start, &app.base).map_err(error)?;
     let flight = with_earth(&app.geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
-        start::flight(&start, &app.base, earth, &chosen.site, utc)
+        flight::Flight { loads, ..start::flight(&start, &loaded, earth, &chosen.site, utc) }
     });
     app.code = chosen.code;
     app.airport = chosen.airport;
@@ -2823,7 +2834,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.site = chosen.site;
     app.renderer.set_atmosphere(&render_atmosphere(&app.atmosphere, &flight.weather));
     app.renderer.set_stars(&render_stars(&app.stars, utc));
-    app.aircraft = app.base.clone();
+    app.aircraft = loaded;
     app.visual = Visual::new(app.visual.model.clone(), &app.aircraft);
     app.flight = flight;
     app.pause = None;
