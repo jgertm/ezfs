@@ -9,6 +9,7 @@
 mod bench;
 mod log;
 mod pads;
+mod panel;
 mod scenes;
 mod watchdog;
 mod window;
@@ -101,6 +102,16 @@ pub struct Cli {
     /// How long a scene may take to be complete and settled, s
     #[arg(long, default_value_t = 600)]
     timeout: u64,
+
+    /// Draw only this aircraft's cockpit panel, at each bank, and count
+    /// the pixels of its attitude face that are left uncovered; no site
+    /// needed (`panel.rs`)
+    #[arg(long, value_name = "AIRCRAFT")]
+    panel_sweep: Option<String>,
+
+    /// With --panel-sweep, degrees between banks
+    #[arg(long, default_value_t = 0.5)]
+    bank_step: f64,
 
     /// List the GPUs wgpu finds, with their graphics APIs and drivers,
     /// and stop
@@ -201,6 +212,9 @@ fn adapters() -> Result<(), String> {
 fn run(cli: Cli) -> Result<(), String> {
     if cli.adapters {
         return adapters();
+    }
+    if let Some(aircraft) = &cli.panel_sweep {
+        return panel::sweep(aircraft, cli.size.unwrap_or((1280, 720)), cli.bank_step, cli.out.as_deref());
     }
     let root = site_root(&cli);
     if let Some(path) = &cli.profile_stream {

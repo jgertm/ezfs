@@ -989,6 +989,29 @@ browser_test(
     ],
 )
 
+# Manual diagnostic: gaps in the PC-21's attitude face as Chrome draws
+# it on the GPU worker (tests/pfd_gaps.rs). //native:panel_test holds
+# the property.
+browser_test(
+    name = "pfd_gaps_test",
+    size = "large",
+    srcs = [
+        "tests/page.rs",
+        "tests/pfd_gaps.rs",
+    ],
+    crate_root = "tests/pfd_gaps.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:png",
+        "@crates//:serde_json",
+    ],
+)
+
 # How the land's colour sits under the meter in a few of the gallery's
 # scenes: printed, to compare two builds by hand. README, "The land's
 # colour".
@@ -1165,4 +1188,15 @@ filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//render:__pkg__"],
+)
+
+# The cockpit panels drawn and rasterised in software: the attitude
+# faces' fills cover the face at every bank (src/instruments.rs).
+rust_test(
+    name = "instruments_unit_test",
+    srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
+    crate_root = "src/instruments.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean", "//sim", "@crates//:glam"],
 )

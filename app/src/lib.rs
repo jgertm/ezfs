@@ -45,7 +45,7 @@ mod touch;
 mod touch;
 mod heightfield;
 mod hud;
-mod instruments;
+pub mod instruments;
 #[cfg(not(stage))]
 mod pause;
 #[cfg(stage)]
