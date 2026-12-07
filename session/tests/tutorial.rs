@@ -355,45 +355,57 @@ fn a_step_the_family_does_not_see_moves_on_to_the_next() -> Result<(), String> {
     Ok(())
 }
 
-/// A first-timer's taps: uneven, some held too long, at uneven gaps,
-/// keyed by the learner's and the press's number (`noise::LEARNER`).
-/// Each learner finishes the tap step within `FEW` seconds, with no
-/// mistake.
-#[test]
-fn uneven_taps_finish_the_tap_step_in_a_few_seconds() -> Result<(), String> {
-    const FEW: f64 = 12.0;
+/// Learners at the keyboard in the tap step, keyed by the learner's
+/// and the press's number (`noise::LEARNER`): each press `press` s long,
+/// within the range, then a gap of 0.05 to 0.7 s. Each finishes, with no
+/// mistake; returns the time half of them took, and the slowest.
+fn tap_step(press: (f64, f64), learners: u32) -> Result<(f64, f64), String> {
     let (ac, site) = (aircraft(), runway_31());
     let world = &World { aircraft: &ac, earth: EARTH, site: &site };
     let field = tutorial::field(world);
     let step = tutorial::named("tap").unwrap();
     let start = tutorial::place(world, &Flight::on_runway(&ac, EARTH, &site), STEPS[step].from)?;
-    let unit = |learner: u32, press: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[learner, press, what]) as f64 / 4_294_967_296.0;
-    let mut slowest = (0.0, 0);
+    let unit = |learner: u32, n: u32, what: u32| noise::xxh32(noise::LEARNER.key().0, &[learner, n, what]) as f64 / 4_294_967_296.0;
     let mut times = Vec::new();
-    for learner in 0..40 {
+    for learner in 0..learners {
         let (mut run, mut now) = (tutorial::start(world, step, Family::Keys, &start), start);
-        // Each press 0.05 to 0.6 s long, then a gap of 0.05 to 0.7 s:
-        // half the presses pass half the force (1/3 s) and do not count.
-        let (mut press, mut until, mut down, mut time) = (0, 0.0, false, 0.0);
+        let (mut n, mut until, mut down, mut time) = (0, 0.0, false, 0.0);
         while STEPS[run.progress.step].name == "tap" {
             if time >= until {
                 down = !down;
-                until = time + if down { 0.05 + 0.55 * unit(learner, press, 0) } else { 0.05 + 0.65 * unit(learner, press, 1) };
-                press += !down as u32;
+                until = time + if down { press.0 + (press.1 - press.0) * unit(learner, n, 0) } else { 0.05 + 0.65 * unit(learner, n, 1) };
+                n += !down as u32;
             }
             let keys: Keys = if down { ["KeyS".to_string()].into_iter().collect() } else { Keys::new() };
             let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
             (run, now) = tutorial::frame(world, field, &run, &now, &inputs, &Asked::default(), FRAME);
             time += FRAME;
             assert_eq!(run.mistakes, 0, "learner {learner}");
-            assert!(time < FEW, "learner {learner}: {} taps after {FEW} s, {press} presses", run.progress.taps);
+            assert!(time < 20.0, "learner {learner}: still in the step after 20 s, {} taps of {n} presses", run.progress.taps);
         }
         times.push(time);
-        if time > slowest.0 {
-            slowest = (time, learner);
-        }
     }
     times.sort_by(f64::total_cmp);
-    println!("40 uneven learners: half done by {:.1} s, the slowest {:.1} s (learner {})", times[20], slowest.0, slowest.1);
+    Ok((times[times.len() / 2], times[times.len() - 1]))
+}
+
+/// A first-timer told to tap: presses of 0.05 to 0.6 s, all quick
+/// enough to count.
+#[test]
+fn uneven_taps_finish_the_tap_step_in_a_few_seconds() -> Result<(), String> {
+    let (half, slowest) = tap_step((0.05, 0.6), 40)?;
+    println!("40 uneven tappers: half done by {half:.1} s, the slowest {slowest:.1} s");
+    assert!(slowest < 6.0, "the slowest uneven tapper took {slowest:.1} s");
+    Ok(())
+}
+
+/// A slow presser who holds every press 0.8 to 1.5 s, past full force:
+/// no press counts as a tap, and the step still ends, after six presses
+/// or 12 s.
+#[test]
+fn a_slow_presser_is_not_kept_in_the_tap_step() -> Result<(), String> {
+    let (half, slowest) = tap_step((0.8, 1.5), 40)?;
+    println!("40 slow pressers: half done by {half:.1} s, the slowest {slowest:.1} s");
+    assert!(slowest <= 12.0 + 1.5 + 0.1, "the slowest slow presser took {slowest:.1} s");
     Ok(())
 }
