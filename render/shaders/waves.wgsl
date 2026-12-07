@@ -69,10 +69,8 @@ fn wave_region(base: NoiseAt3, b: u32) -> NoiseAt3 {
 const WAVE_TURN = 0.2;
 // tan WAVE_TURN.
 const WAVE_TURN_TAN = 0.20271003550867248;
-// The tangent of the angle: evenly within tan WAVE_TURN either way. No
-// sine or cosine, which cost the M1 Pro 0.6 to 0.9 ms (2026-12-01); the
-// cosine is 1 / sqrt(1 + t²), worked out where it is used, so that only
-// the tangent is held through the corner's reads.
+// Use a tangent uniformly distributed between -tan(WAVE_TURN) and tan(WAVE_TURN).
+// Derive the cosine from 1 / sqrt(1 + t²) at the point of use. Only the tangent must survive the corner reads.
 fn wave_turn(hash: u32) -> f32 {
     let r = (hash * 0x9E3779B9u) >> 8u;
     return (f32(r) / 16777216.0 * 2.0 - 1.0) * WAVE_TURN_TAN;

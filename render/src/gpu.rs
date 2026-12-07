@@ -68,15 +68,8 @@ fn format_of(desc: &TargetDesc) -> wgpu::TextureFormat {
     Scene::now().format(desc)
 }
 
-/// Whether the scene is drawn in two passes (`Tuning::hybrid`): the
-/// solid surfaces, whose shaders are dear and whose interiors need no
-/// samples, with one sample a pixel; and what is thin, or has edges the
-/// eye follows, with four, laid over them. On the M1 Pro a pixel of
-/// terrain shaded with four samples cost six to nine times one with one
-/// (2026-11-30), where a full-screen pass cost the same.
-/// The default since 2026-12-01: on the M1 Pro it held the scoreboard's
-/// views at a quarter to a half of four samples' time, its pictures within
-/// a third of a percent of their pixels (README, "The hybrid scene").
+/// Hybrid sampling uses one sample per pixel for solid surfaces.
+/// It draws thin geometry and edges over them with four samples per pixel. This is the default.
 static SCENE_HYBRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 fn hybrid() -> bool {
@@ -6892,10 +6885,7 @@ impl Renderer {
         // shadow maps' size the start's.
         let tuning = Tuning { day: self.tuning.day, cascade_size: self.tuning.cascade_size, ..tuning };
         let resample = tuning.samples != self.tuning.samples || tuning.narrow != self.tuning.narrow || tuning.hybrid != self.tuning.hybrid || tuning.depth_first != self.tuning.depth_first || tuning.edge_mask != self.tuning.edge_mask;
-        // Every variant of a shader the tuning chooses, and what else of
-        // a pipeline it sets (`pipeline_key`): a scene set in the page
-        // with a variant drew with the shaders before where its field was
-        // left out of a list here (`registers=probe` until 2026-12-01).
+        // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
         self.tuning = tuning;

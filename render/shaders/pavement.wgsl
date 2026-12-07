@@ -389,10 +389,7 @@ fn fs(in: VsOut) -> PavementOut {
         plain.distance = vec4f(plain.distance.xyz * cover, cover);
         return PavementOut(plain.color, plain.distance);
     }
-    // The shadows only dim the sun's light (`lit`; the moon casts none):
-    // where none of it reaches, as all night, they are not looked up, and
-    // the picture is the same. At san-jose-night on the user's Mac the
-    // lookups were 2.3 ms a frame (2026-12-01).
+    // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
     var sunlit = 1.0;
     if any(in.sun > vec3f(0.0)) {
         sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
