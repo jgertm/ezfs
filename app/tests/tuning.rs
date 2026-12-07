@@ -139,3 +139,91 @@ fn the_gamepad_screen_reads_the_pad_out_live() -> io::Result<()> {
     assert_eq!((out[0].as_f64(), out[1].as_f64()), (Some(0.0), Some(0.0)), "{r}");
     Ok(())
 }
+
+/// The Gamepad screen's row that starts with `label`, as the page tells.
+fn row(chrome: &mut Chrome, label: &str) -> io::Result<String> {
+    let rows = page::pause(chrome)?["rows"].clone();
+    Ok(rows
+        .as_array()
+        .and_then(|r| r.iter().filter_map(|r| r.as_str()).find(|r| r.starts_with(label)))
+        .unwrap_or("")
+        .to_string())
+}
+
+fn search(chrome: &mut Chrome) -> io::Result<String> {
+    Ok(chrome.evaluate("location.search")?.as_str().unwrap_or("").to_string())
+}
+
+#[test]
+fn the_gamepad_screen_tunes_the_pad() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    open(chrome, server.port, "", ID)?;
+    gamepad_screen(chrome)?;
+    // Good to go: every row at its default.
+    assert_eq!(row(chrome, "Feel")?, "Feel   Standard");
+    assert_eq!(row(chrome, "Dead zone")?, "Dead zone   12 %");
+    assert_eq!(row(chrome, "Invert pitch")?, "Invert pitch   off");
+
+    // A preset writes its numbers into the rows, felt at once, kept in
+    // the address and for the pad.
+    page::focus_row(chrome, "Feel")?;
+    page::press(chrome, "ArrowLeft")?;
+    assert_eq!(row(chrome, "Feel")?, "Feel   Relaxed");
+    assert_eq!(row(chrome, "Dead zone")?, "Dead zone   18 %");
+    assert_eq!(row(chrome, "Curve")?, "Curve   50 %");
+    assert_eq!(row(chrome, "Snap")?, "Snap   10 °");
+    assert!(search(chrome)?.contains("stick=relaxed"), "{}", search(chrome)?);
+    let stored = chrome.evaluate(&format!("localStorage.getItem({:?})", format!("ezfs.tune.v1:{ID}")))?;
+    assert!(stored.as_str().is_some_and(|s| s.contains("0.18")), "{stored}");
+    chrome.evaluate("push(1, 0.15); true")?;
+    page::frames(chrome, 3)?;
+    let out = readout(chrome)?["pad"]["left"]["out"][1].as_f64();
+    assert_eq!(out, Some(0.0), "inside relaxed's dead zone");
+    chrome.evaluate("push(1, 0); true")?;
+
+    // A number changed: the feel is custom; Enter puts it back.
+    page::focus_row(chrome, "Curve")?;
+    page::press(chrome, "ArrowRight")?;
+    assert_eq!(row(chrome, "Curve")?, "Curve   55 %");
+    assert_eq!(row(chrome, "Feel")?, "Feel   Custom");
+    assert!(search(chrome)?.contains("stick=18,55,10"), "{}", search(chrome)?);
+    page::press(chrome, "Enter")?;
+    assert_eq!(row(chrome, "Curve")?, "Curve   30 %");
+
+    // Pitch turned round, felt in the aircraft's controls.
+    page::focus_row(chrome, "Invert pitch")?;
+    page::press(chrome, "Enter")?;
+    assert_eq!(row(chrome, "Invert pitch")?, "Invert pitch   on");
+    assert!(search(chrome)?.contains("invert=pitch"), "{}", search(chrome)?);
+    chrome.evaluate("push(1, 0.6); true")?;
+    page::frames(chrome, 3)?;
+    let pitch = readout(chrome)?["controls"]["pitch"].as_f64().unwrap();
+    assert!(pitch < 0.0, "{pitch}");
+    chrome.evaluate("push(1, 0); true")?;
+
+    // Kept for the pad: a page without the address has it.
+    open(chrome, server.port, "", ID)?;
+    gamepad_screen(chrome)?;
+    assert_eq!(row(chrome, "Invert pitch")?, "Invert pitch   on");
+    assert_eq!(row(chrome, "Dead zone")?, "Dead zone   18 %");
+
+    // RESET ALL: a press does nothing; held, everything is the default.
+    page::focus_row(chrome, "Reset all")?;
+    chrome.evaluate("press(0, 1); true")?;
+    page::frames(chrome, 2)?;
+    assert_eq!(row(chrome, "Dead zone")?, "Dead zone   18 %", "not yet");
+    chrome.wait_for(
+        "JSON.parse(document.body.dataset.pause).rows.includes('Dead zone   12 %')",
+        chrome.patience(),
+    )?;
+    chrome.evaluate("press(0, 0); true")?;
+    page::frames(chrome, 2)?;
+    assert_eq!(row(chrome, "Invert pitch")?, "Invert pitch   off");
+    let s = search(chrome)?;
+    assert!(!s.contains("stick=") && !s.contains("invert="), "{s}");
+    let stored = chrome.evaluate(&format!("localStorage.getItem({:?})", format!("ezfs.tune.v1:{ID}")))?;
+    assert!(stored.is_null(), "{stored}");
+    Ok(())
+}

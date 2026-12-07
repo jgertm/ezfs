@@ -190,8 +190,9 @@ enum Action {
     Setup,
     Url(String),
     Sound,
-    InvertLook,
     Fullscreen,
+    /// A row of the pad's tuning (`tune.rs`).
+    Tune(crate::tune::Knob),
     Discard,
     Aircraft(usize),
     Field(String),
@@ -870,13 +871,10 @@ fn screen_rows(app: &App) -> Vec<Row> {
                     .map(|s| row(s, Action::None))
                     .collect()
             } else {
-                let on = |b: bool| if b { "on" } else { "off" };
-                // Three rows. Gamepad is the seam for the controls and
-                // mapping page to come: its row is this one.
+                // The pad that flies, live, and its tuning; the keys.
                 let mut r = vec![
                     row("Gamepad", Action::Screen(Screen::Pad)).with(gamepad_name(app), ""),
                     row("Keys", Action::Screen(Screen::Keys)),
-                    row("Invert look", Action::InvertLook).with(on(app.flight.look.invert_vertical), ""),
                 ];
                 if !app.setup_note.is_empty() {
                     r.push(row(app.setup_note, Action::None));
@@ -885,7 +883,14 @@ fn screen_rows(app: &App) -> Vec<Row> {
             }
         }
         // The pad that flies: the readout is beside the rows (`draw`).
-        Screen::Pad => vec![row("Set up gamepad", Action::Setup)],
+        Screen::Pad => {
+            let mut r: Vec<Row> = crate::tune::rows(app)
+                .into_iter()
+                .map(|(label, knob, value, unit, changed)| row(label, Action::Tune(knob)).with(value, unit).staged(changed))
+                .collect();
+            r.push(row("Set up gamepad", Action::Setup));
+            r
+        }
         // What each binding does, then its keys and, with a pad that
         // flies, its pad's.
         Screen::Keys => input::help(crate::gamepad_flies(app))
@@ -985,7 +990,7 @@ fn activate(app: &mut App, action: Action) {
             open(app, s)
         }
         Action::Setup => crate::set_up_pad(app),
-        Action::InvertLook => app.flight.look.invert_vertical = !app.flight.look.invert_vertical,
+        Action::Tune(knob) => crate::tune::choose(app, knob),
         Action::Url(url) => {
             if let Err(e) = platform::open_url(&app.window, &url) {
                 app.pause.as_mut().unwrap().note = format!("Could not open link: {e:?}");
@@ -1451,6 +1456,9 @@ fn adjust(app: &mut App, delta: f64) {
     let r = rows(app);
     let up = delta > 0.0;
     let i = focus(app.pause.as_ref().unwrap()).min(r.len() - 1);
+    if let Action::Tune(knob) = r[i].action {
+        return crate::tune::step(app, knob, up);
+    }
     let Action::Field(id) = &r[i].action else {
         return;
     };
@@ -1510,6 +1518,17 @@ pub(crate) fn pads(app: &mut App) -> bool {
                 edges.push(button);
             }
         }
+    }
+    // RESET ALL acts only held: A, or Enter, kept down on its row.
+    if active {
+        let r = rows(app);
+        let p = app.pause.as_ref().unwrap();
+        let on_reset = p.screen == Screen::Pad && matches!(r.get(focus(p)).map(|r| &r.action), Some(Action::Tune(crate::tune::Knob::ResetAll)));
+        let held = on_reset
+            && (app.pads.pad.as_ref().is_some_and(|pad| pad.buttons.get(0).copied().unwrap_or(0.0) > 0.5)
+                || app.keys.contains("Enter")
+                || app.keys.contains("NumpadEnter"));
+        crate::tune::hold(app, held);
     }
     for button in edges {
         if button == 9 {
@@ -2570,7 +2589,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             }
         }
         if p.screen == Screen::Pad && !typing(p) {
-            let shown = crate::readout::shown(app);
+            let mut shown = crate::readout::shown(app);
+            use crate::tune::Knob;
+            shown.graph = matches!(r.get(f).map(|r| &r.action), Some(Action::Tune(Knob::Feel | Knob::Deadzone | Knob::Curve | Knob::Snap)));
             if room {
                 // The panel first, as tall as the readout: measured by
                 // drawing it once where it is not shown.

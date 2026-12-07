@@ -11,6 +11,8 @@ The browser stores the gamepad layout on the device.
 
 The browser also stores the tuning of each gamepad, by the gamepad's name.
 The tuning changes how the sticks and triggers respond. It applies at once.
+Open Controls › Gamepad to see the gamepad live and to change its tuning.
+A preset sets the dead zone, curve, and snap. Each axis can be inverted. Hold Reset all to go back to the defaults.
 The address holds the tuning of the gamepad that flies, when it differs from the default:
 
 | Key | Value | Default |

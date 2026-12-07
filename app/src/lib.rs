@@ -45,6 +45,7 @@ mod hud;
 mod instruments;
 mod pause;
 mod readout;
+mod tune;
 mod bridges;
 mod buildings;
 mod casters;
@@ -196,6 +197,8 @@ struct App {
     /// its id; the address's tuning, if it has one, is in place of all
     /// of them (`start.settings.tuning`).
     tunings: input::tuning::Tunings,
+    /// When RESET ALL began to be held (`tune::hold`), ms.
+    tune_hold: Option<f64>,
     looked_up: HashSet<String>,
     /// The gamepad setup, while one is under way, and what the page
     /// says in its place when it could not begin.
@@ -2036,6 +2039,11 @@ fn watch_keyboard(app: &Shared) {
                 event.prevent_default();
                 return;
             }
+            // Enter is kept as held while the menu has it: RESET ALL is
+            // held (`tune::hold`).
+            if code == "Enter" || code == "NumpadEnter" {
+                app.keys.insert(code.clone());
+            }
             if pause::key(app, &code, &key, event.repeat()) {
                 event.prevent_default();
                 return;
@@ -2280,7 +2288,6 @@ pub(crate) fn remember(app: &App, dropped: &[&str]) {
 
 /// A pad's tuning changed in the menu: felt at once, stored for the pad,
 /// and in the address while it is not the default.
-#[allow(dead_code)]
 fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
     let tuning = tuning.clamped();
     app.tunings.insert(id.to_string(), tuning);
@@ -2698,6 +2705,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
         tunings: input::tuning::Tunings::new(),
+        tune_hold: None,
         looked_up: HashSet::new(),
         setup: None,
         setup_note: "",

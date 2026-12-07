@@ -33,6 +33,9 @@ pub(crate) struct Shown {
     pub readout: Option<Readout>,
     pub controls: sim::Controls,
     pub name: String,
+    /// The stick's response drawn in place of the buttons: while a row
+    /// of the stick's tuning has the focus.
+    pub graph: bool,
 }
 
 pub(crate) fn shown(app: &App) -> Shown {
@@ -42,7 +45,7 @@ pub(crate) fn shown(app: &App) -> Shown {
     let inputs = input::Inputs::new(&app.keys, &app.pads);
     let controls = input::controls(&app.flight.controls, &app.flight.trim_holds, &inputs, 0.0).0;
     let name = app.pads.pad.as_ref().map_or(String::new(), |p| input::gamepad::name(&p.id).to_string());
-    Shown { readout, controls, name }
+    Shown { readout, controls, name, graph: false }
 }
 
 /// A value of -1..1 as the readout writes it: its sign, two decimals,
@@ -117,6 +120,44 @@ fn bar(frame: &mut Frame, x: f32, y: f32, w: f32, h: f32, v: f64, centred: bool,
     }
 }
 
+/// The stick's response: how far it is pushed (raw, across) against what
+/// is taken (out, up), the dead zone shaded, the standard response
+/// dashed behind, and the stick's dot on the curve.
+fn graph(frame: &mut Frame, s: &input::readout::Stick, t: &input::tuning::Tuning, [x, y, side]: [f32; 3], ts: f32, u: f32, line: f32) {
+    let font = Font::DepartureMono;
+    frame.rect(x, y, side, side, [0.035, 0.055, 0.078, 0.6]);
+    for g in [0.25f32, 0.5, 0.75] {
+        frame.rect(x + g * side, y, u, side, RULE);
+        frame.rect(x, y + side - g * side, side, u, RULE);
+    }
+    frame.rect(x, y, side * t.deadzone as f32, side, [DIM[0], DIM[1], DIM[2], 0.16]);
+    let response = |d: f64, dz: f64, curve: f64| input::gamepad::curve_with(input::gamepad::rescale(d, dz).min(1.0), curve);
+    let at = |d: f64, v: f64| [x + d as f32 * side, y + side - v.clamp(0.0, 1.0) as f32 * side];
+    let n = 48;
+    let standard = input::tuning::Tuning::default();
+    for i in 0..n {
+        let (a, b) = (i as f64 / n as f64, (i + 1) as f64 / n as f64);
+        if i % 2 == 0 {
+            frame.smooth_line(at(a, response(a, standard.deadzone, standard.curve)), at(b, response(b, standard.deadzone, standard.curve)), 1.5 * u, DIM);
+        }
+        frame.smooth_line(at(a, response(a, t.deadzone, t.curve)), at(b, response(b, t.deadzone, t.curve)), 2.5 * u, LIVE);
+    }
+    let d = s.raw[0].hypot(s.raw[1]).min(1.0);
+    let p = at(d, response(d, t.deadzone, t.curve));
+    frame.rect(p[0] - 0.5 * u, p[1], u, y + side - p[1], [INK[0], INK[1], INK[2], 0.5]);
+    frame.rect(x, p[1] - 0.5 * u, p[0] - x, u, [INK[0], INK[1], INK[2], 0.5]);
+    disc(frame, p, 4.0 * u, LIVE);
+    circle(frame, p, 6.0 * u, 1.5 * u, INK);
+    // Read off the axes.
+    let raw = unsigned(d);
+    let out = unsigned(response(d, t.deadzone, t.curve));
+    frame.text(x + side + 12.0 * u, y + side - ts, ts, "RAW", DIM);
+    frame.text(x + side + 12.0 * u + font.width("RAW ", ts), y + side - ts, ts, &raw, INK);
+    frame.text(x + side + 12.0 * u, y, ts, "OUT", LIVE);
+    frame.text(x + side + 12.0 * u + font.width("OUT ", ts), y, ts, &out, LIVE);
+    frame.text(x + side + 12.0 * u, y + line, ts, "- - STANDARD", DIM);
+}
+
 /// Draws the readout in `rect` ([x, y, width, height], renderer
 /// pixels), letters `ts` high, `u` a font pixel; the height it took.
 pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32; 4]) -> f32 {
@@ -145,7 +186,9 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
     let gap = 4.0 * u;
     let ch = ts + 8.0 * u;
     let sticks = |radius: f32| line + 2.0 * radius + 12.0 * u + 2.0 * line + 8.0 * u;
-    let (triggers_h, buttons_h, aircraft_h) = (line + 18.0 * u, 2.0 * ch + gap + 16.0 * u, 7.0 * line + 4.0 * u);
+    let side = (w * 0.5).min(160.0 * u);
+    let buttons_h = if shown.graph { side + line + 24.0 * u } else { 2.0 * ch + gap + 16.0 * u };
+    let (triggers_h, aircraft_h) = (line + 18.0 * u, 7.0 * line + 4.0 * u);
     let room = rect[3] - (y - y0) - pad;
     let largest = ((w / 2.0 - 16.0 * u) / 2.0).min(64.0 * u);
     let smallest = 24.0 * u;
@@ -193,7 +236,10 @@ pub(crate) fn draw(frame: &mut Frame, shown: &Shown, ts: f32, u: f32, rect: [f32
         }
         y += triggers_h;
     }
-    if show_buttons {
+    if show_buttons && shown.graph {
+        graph(frame, &r.left, &t, [x0 + 24.0 * u, y + 8.0 * u, side], ts, u, line);
+        y += buttons_h;
+    } else if show_buttons {
         let cw = (w - gap * (per_row - 1) as f32) / per_row as f32;
         for (k, (index, name)) in BUTTONS.iter().enumerate() {
             let (cx, cy) = (x0 + (k % per_row) as f32 * (cw + gap), y + (k / per_row) as f32 * (ch + gap));

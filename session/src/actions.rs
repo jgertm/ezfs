@@ -61,7 +61,6 @@ pub enum Action {
     Autopilot,
     RollTrim,
     YawTrim,
-    InvertLook,
 }
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -196,13 +195,6 @@ fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
             value: trim(c.yaw_trim),
             enabled: ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
         },
-        Row {
-            action: Action::InvertLook,
-            label: "Invert look",
-            group: 3,
-            value: on(flight.look.invert_vertical),
-            enabled: true,
-        },
     ]
 }
 
@@ -232,7 +224,6 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
-        Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
     }
 }
 
