@@ -1468,7 +1468,7 @@ struct RowText {
     lines: Vec<String>,
 }
 
-/// The most lines a row holds: three of the label's size, 11 apart, in
+/// The most lines a row holds: three of the label's size, 12 apart, in
 /// its 34.
 const ROW_LINES: usize = 3;
 
@@ -1493,7 +1493,7 @@ fn row_text(app: &App, p: &State, label: &str, left: f32, row_top: f32, cell_wid
     } else {
         wrap(&label, line_chars(app, cell_width), ROW_LINES)
     };
-    let pitch = 11.0 * s;
+    let pitch = 12.0 * s;
     let block = size + (lines.len() - 1) as f32 * pitch;
     RowText { x, y: row_top + (row_height - block) * 0.5, size, pitch, lines }
 }
