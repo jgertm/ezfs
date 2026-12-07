@@ -685,8 +685,9 @@ browser_test(
 # built from them: manual.
 browser_test(
     name = "tutorial_pictures_test",
-    # A case to each family, each in a Chrome of its own, side by side.
-    apart = 3,
+    # A case to a shard, each in a Chrome of its own, side by side: one
+    # to each family, and the desktop's extras.
+    apart = 4,
     srcs = [
         "tests/page.rs",
         "tests/tutorial_pictures.rs",

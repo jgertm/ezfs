@@ -106,7 +106,15 @@ fn keys_at_a_desktop() -> io::Result<()> {
     let (server, mut chrome) = open(1440, 900)?;
     let chrome = &mut chrome;
     load(chrome, &server)?;
-    steps(chrome, "desktop", "keys")?;
+    steps(chrome, "desktop", "keys")
+}
+
+/// The extras at a desktop: a case of its own, to keep each shard short.
+#[test]
+fn keys_at_a_desktop_in_between() -> io::Result<()> {
+    let (server, mut chrome) = open(1440, 900)?;
+    let chrome = &mut chrome;
+    load(chrome, &server)?;
     // One way of the elevator done: the first square filled.
     show(chrome, "pitch", "keys")?;
     chrome.key("KeyS", true)?;
