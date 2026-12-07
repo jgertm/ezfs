@@ -87,3 +87,55 @@ fn a_tuning_is_felt_and_kept_by_the_pad() -> io::Result<()> {
     assert!(close(p, standard(0.5)), "another pad: {p}");
     Ok(())
 }
+
+fn readout(chrome: &mut Chrome) -> io::Result<serde_json::Value> {
+    chrome.evaluate("JSON.parse(document.body.dataset.readout ?? 'null')")
+}
+
+/// Opens Controls › Gamepad from the pause menu with the keys.
+fn gamepad_screen(chrome: &mut Chrome) -> io::Result<()> {
+    page::press(chrome, "Escape")?;
+    chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
+    page::pause_action(chrome, "row", "Controls")?;
+    chrome.wait_for("document.body.dataset.menu === 'Controls'", chrome.patience())?;
+    page::pause_action(chrome, "row", "Gamepad")?;
+    chrome.wait_for("document.body.dataset.menu === 'Gamepad'", chrome.patience())?;
+    Ok(())
+}
+
+#[test]
+fn the_gamepad_screen_reads_the_pad_out_live() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let chrome = &mut Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    open(chrome, server.port, "&invert=roll", ID)?;
+    gamepad_screen(chrome)?;
+    let focus = page::pause(chrome)?["focus"].clone();
+
+    // The left stick back and right, R2 half in, X held: raw beside out.
+    chrome.evaluate("push(0, 0.35); push(1, 0.6); press(7, 0.5); press(2, 1); true")?;
+    page::frames(chrome, 4)?;
+    let r = readout(chrome)?;
+    let pad = &r["pad"];
+    assert_eq!((pad["left"]["raw"][0].as_f64(), pad["left"]["raw"][1].as_f64()), (Some(0.35), Some(0.6)), "{r}");
+    let out = |i: usize| pad["left"]["out"][i].as_f64().unwrap();
+    // Roll turned round: out the other way; pitch as it comes, shaped.
+    assert!(out(0) < 0.0 && out(1) > 0.0 && out(1) < 0.6, "{r}");
+    assert_eq!(pad["triggers"][1]["raw"].as_f64(), Some(0.5));
+    assert!(close(pad["triggers"][1]["out"].as_f64().unwrap(), (0.5 - 0.12) / 0.88), "{r}");
+    assert_eq!(pad["held"][2], true, "{r}");
+    // What the aircraft takes: the pitch out, the rudder from R2.
+    assert!(close(r["controls"]["pitch"].as_f64().unwrap(), out(1)), "{r}");
+    assert!(r["controls"]["yaw"].as_f64().unwrap() > 0.0, "{r}");
+    // The sticks, the triggers and X work nothing in the menu.
+    assert_eq!(page::pause(chrome)?["focus"], focus);
+    assert_eq!(page::menu(chrome)?, "Gamepad");
+
+    // Let go: centred, the flight held where it was.
+    chrome.evaluate("push(0, 0); push(1, 0); press(7, 0); press(2, 0); true")?;
+    page::frames(chrome, 3)?;
+    let r = readout(chrome)?;
+    let out = &r["pad"]["left"]["out"];
+    assert_eq!((out[0].as_f64(), out[1].as_f64()), (Some(0.0), Some(0.0)), "{r}");
+    Ok(())
+}

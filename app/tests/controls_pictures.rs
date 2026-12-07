@@ -169,7 +169,7 @@ fn open_pause(chrome: &mut Chrome, size: Size) -> io::Result<()> {
 }
 
 /// The controls screen, its keys, and the setup.
-fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
+fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size, pad: bool) -> io::Result<()> {
     open_pause(chrome, size)?;
     shots.take(chrome, "pause")?;
     choose(chrome, "Controls")?;
@@ -180,12 +180,29 @@ fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()
     shots.take(chrome, "keys")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Controls")?;
+    // The Gamepad screen: the pad's live readout beside its rows, at rest
+    // and with the left stick back and right, R2 half in and A held.
     choose(chrome, "Gamepad")?;
-    shots.take(chrome, "setup")?;
-    press(chrome, "Escape")?;
-    page::frames(chrome, 2)?;
-    if page::menu(chrome)? == "Controls" {
+    if page::menu(chrome)? == "Gamepad" {
+        shots.take(chrome, "gamepad")?;
+        if pad {
+            chrome.evaluate("fake.axes = [0.35, 0.6, -0.3, 0.08]; fake.buttons[7] = {pressed: true, touched: true, value: 0.5}; \
+                             fake.buttons[3] = {pressed: true, touched: true, value: 1}; fake.timestamp = performance.now(); true")?;
+            page::frames(chrome, 3)?;
+            shots.take(chrome, "gamepad-live")?;
+            chrome.evaluate("fake.axes = [0, 0, 0, 0]; fake.buttons[7] = {pressed: false, touched: false, value: 0}; \
+                             fake.buttons[3] = {pressed: false, touched: false, value: 0}; fake.timestamp = performance.now(); true")?;
+            page::frames(chrome, 3)?;
+        }
+    } else {
+        shots.take(chrome, "setup")?;
+    }
+    for _ in 0..3 {
+        if page::menu(chrome)? == "Paused" {
+            break;
+        }
         press(chrome, "Escape")?;
+        page::frames(chrome, 2)?;
     }
     wait_menu(chrome, "Paused")?;
     page::pause_resume(chrome)
@@ -231,7 +248,7 @@ fn run(size: Size, pad: bool) -> io::Result<()> {
         shots.take(chrome, "actions")?;
         tap(chrome, "right", "actions")?;
     }
-    controls(chrome, shots, size)?;
+    controls(chrome, shots, size, pad)?;
     eprintln!("{} pictures in {}", shots.count, shots.dir.display());
     Ok(())
 }

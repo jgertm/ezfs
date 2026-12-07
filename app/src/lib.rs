@@ -44,6 +44,7 @@ mod heightfield;
 mod hud;
 mod instruments;
 mod pause;
+mod readout;
 mod bridges;
 mod buildings;
 mod casters;

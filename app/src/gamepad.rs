@@ -89,9 +89,12 @@ pub fn read(window: &Window) -> Vec<Pad> {
                 .iter()
                 .map(|button| {
                     // A switch is pressed or not; some browsers give
-                    // its value as 0 either way.
+                    // its value as 0 either way. An analogue trigger is
+                    // pressed from a small value on (Chrome: past 30 of
+                    // 255): its value, not 1, is how far it is pulled.
                     let button = button.unchecked_into::<GamepadButton>();
-                    button.value().max(button.pressed() as u8 as f64)
+                    let value = button.value();
+                    if value > 0.0 { value } else { button.pressed() as u8 as f64 }
                 })
                 .collect(),
             tuning: Default::default(),

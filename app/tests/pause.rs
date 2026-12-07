@@ -267,7 +267,11 @@ fn notes_belong_to_their_screen() -> io::Result<()> {
     choose(&mut c, "Discard")?;
     choose(&mut c, "Controls")?;
     choose(&mut c, "Gamepad")?;
+    c.wait_for("document.body.dataset.menu === 'Gamepad'", Duration::from_secs(45))?;
+    choose(&mut c, "Set up gamepad")?;
     assert!(page::text(&mut c, "setup")?.contains("No gamepad"), "the want of a pad is said");
+    page::press(&mut c, "Escape")?;
+    c.wait_for("document.body.dataset.menu === 'Controls'", Duration::from_secs(45))?;
     page::press(&mut c, "Escape")?;
     c.wait_for("document.body.dataset.menu === 'Paused'", Duration::from_secs(45))?;
     choose(&mut c, "Resume")?;
