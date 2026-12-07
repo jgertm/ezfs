@@ -6,4 +6,5 @@ mod page;
 mod paint;
 mod sky;
 mod sky_view_kept;
+mod view_fixed;
 mod water;
