@@ -30,23 +30,9 @@ fn scenes() -> &'static [&'static str] {
     if env::var("RENDERER").as_deref() == Ok("software") { &SCENES[..1] } else { &SCENES }
 }
 
-/// The most of a picture that may differ from Chrome's by more than 4
-/// levels in a channel, and the most the mean of a channel may move,
-/// levels of 255, on each renderer.
-///
-/// On the worker's RTX 3060 the program draws what Chrome draws there:
-/// the four scenes 0.000%, 0.010%, 0.000% and 0.017% apart, no mean
-/// moved by a thousandth of a level (2026-12-02), though its shaders are
-/// translated by naga to SPIR-V where Chrome's are by Tint. It is held
-/// as the gallery holds a picture to its reference (`gallery::SAME`,
-/// `SHIFT`), with five times the share: naga and Tint may order a
-/// floating-point sum differently, which the gallery's one Chrome never
-/// does.
-///
-/// SwiftShader is held to the gpu references too, which it was not
-/// drawn for: kpao-runway 0.45% apart, its mean 0.07 levels;
-/// bay-north 0.15%, downtown-san-francisco-night 0.63%. The software
-/// references are not kept up (CLAUDE.md), so are no better a measure.
+/// Limits for the fraction of pixels with a channel difference above four levels and for the change in mean channel value.
+/// Use GPU references for both renderers. Channel values range from 0 to 255.
+/// Allow a larger pixel fraction than `gallery::SAME` because naga and Tint can evaluate sums in different orders.
 fn bounds() -> (f64, f64) {
     if env::var("RENDERER").as_deref() == Ok("software") { (0.02, 0.5) } else { (0.001, 0.1) }
 }
