@@ -1,6 +1,7 @@
 # Flight settings
 
 Use the pause menu to select an aircraft, airport, runway, weather, time, or load.
+For how the menus work, see the [menu guide](menus.md).
 Resume the flight to apply the settings. Copy the address to share the selected settings.
 
 For example, `?airport=KSQL&runway=30&wind=270,15` selects San Carlos runway 30 with a 15-knot wind from 270 degrees true.

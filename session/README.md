@@ -62,9 +62,19 @@ At more than 60° of bank, the autopilot rolls before it pulls.
 
 ### Trim
 
-The autopilot moves the pitch trim to remove the pitch force that it holds, at a maximum of 2 % of the trim travel per second.
-After a disconnect, the aircraft is in trim for full throttle with the nose on the horizon.
-Trim input from the pilot disconnects the autopilot. Thus the pilot trim and the autopilot trim do not move against each other.
+The autopilot moves each trim that the cockpit has, to remove the force that it holds on that axis.
+The PC-21 has pitch, aileron, and rudder trims. The 172S has only a pitch trim.
+On an axis without a trim, the autopilot continues to hold the force.
+
+The autopilot measures the effect of each trim every 0.1 s, as it measures the effect of each force.
+It moves each trim toward the position that gives the effect of the held force.
+The time constant is 3 s. The maximum rate is 2 % of the trim travel per second.
+While the pilot moves the rudder, the rudder trim stays where it is.
+
+After a disconnect, the PC-21 is in trim on all three axes for full throttle with the nose on the horizon.
+The 172S is in trim in pitch only. When the pilot releases the rudder force that the autopilot held, it rolls at approximately 0.5° per second.
+Trim input from the pilot on any axis disconnects the autopilot. Thus the pilot trim and the autopilot trim do not move against each other.
+Aircraft Actions shows the aileron trim and the rudder trim as they move.
 
 ### Limits
 
@@ -82,5 +92,9 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 
 ### Tests
 
-- `//session:autopilot_test` flies each aircraft from cruise, from a 45° bank and 15° pitch upset, from a 60° bank and 10° nose-down upset, from a slow climb at full power, and in moderate turbulence. It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
+- `//session:autopilot_test` flies each aircraft from cruise, from a 45° bank and 15° pitch upset, from a 60° bank and 10° nose-down upset, from a slow climb at full power, in a crosswind, and in moderate turbulence.
+  After 60 s, it disconnects the autopilot and flies 20 s hands off.
+  In still air, the bank and heading changes stay below 10° and 8° in the PC-21, and below 15° and 20° in the 172S.
+  Each trim stays within its travel. The trimmed forces at the disconnect are less than 0.01.
+  It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.

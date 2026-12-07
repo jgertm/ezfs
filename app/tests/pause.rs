@@ -68,7 +68,7 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
         Duration::from_secs(45),
     )?;
     page::press(&mut c, "Escape")?;
-    choose(&mut c, "Time of day")?;
+    choose(&mut c, "Time")?;
     choose(&mut c, "Noon")?;
     page::press(&mut c, "Escape")?;
     choose(&mut c, "Weight & balance")?;

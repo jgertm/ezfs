@@ -49,7 +49,7 @@ fn rows(c: &mut Chrome) -> io::Result<Vec<String>> {
 fn session(c: &mut Chrome) -> io::Result<Value> {
     let weather = eval(c, "JSON.parse(document.body.dataset.weather)")?;
     let flight = page::flight(c)?;
-    screen(c, "Airport / runway")?;
+    screen(c, "Airport")?;
     let p = page::pause(c)?;
     // The end chosen is the one marked.
     let runway: Vec<String> = p["actions"].as_array().into_iter().flatten()
@@ -61,7 +61,7 @@ fn session(c: &mut Chrome) -> io::Result<Value> {
     }
     // The sound's row is on the first screen.
     page::press(c, "Escape")?;
-    let sound: Vec<String> = rows(c)?.into_iter().filter(|r| r.starts_with("Sound: ")).collect();
+    let sound: Vec<String> = rows(c)?.into_iter().filter(|r| r.starts_with("Sound   ")).collect();
     page::pause_discard(c)?;
     Ok(serde_json::json!({
         "weather": weather,
@@ -107,7 +107,7 @@ fn the_address_is_the_session() -> io::Result<()> {
     }
     assert_eq!(before["entry"], "c172sp");
     assert_eq!(before["runway"], serde_json::json!(["12"]));
-    assert_eq!(before["sound"], serde_json::json!(["Sound: off"]));
+    assert_eq!(before["sound"], serde_json::json!(["Sound   off"]));
     // And the flight is in it: 22.5 °C is ISA + 7.5, 1002 hPa.
     let w = &before["weather"];
     assert!((w["temperature_offset"].as_f64().unwrap() - 7.5).abs() < 1e-9, "{w}");
@@ -142,7 +142,7 @@ fn the_address_is_the_session() -> io::Result<()> {
     page::pause_action(&mut c, "field", "aerosol")?;
     let aerosol = page::pause(&mut c)?["fields"]["aerosol"].as_str().unwrap().to_string();
     assert_ne!(aerosol, "maritime-clean");
-    screen(&mut c, "Time of day")?;
+    screen(&mut c, "Time")?;
     page::fill(&mut c, "date", "2026-05-01")?;
     page::fill(&mut c, "time", "06:00")?;
     screen(&mut c, "Weight & balance")?;
@@ -151,13 +151,13 @@ fn the_address_is_the_session() -> io::Result<()> {
     let loads: Vec<String> = (0..stations)
         .map(|i| page::pause(&mut c).map(|p| p["fields"][format!("load-{i}")].as_str().unwrap().to_string()))
         .collect::<io::Result<_>>()?;
-    screen(&mut c, "Airport / runway")?;
+    screen(&mut c, "Airport")?;
     page::fill(&mut c, "airport-code", "KHAF")?;
     c.wait_for("JSON.parse(document.body.dataset.pause).airport?.code === 'KHAF'", c.patience())?;
     page::pause_action(&mut c, "runway", "30")?;
     // The sound, at once: it is not staged.
-    screen(&mut c, "Sound: off")?;
-    assert!(rows(&mut c)?.contains(&"Sound: on".to_string()));
+    screen(&mut c, "Sound")?;
+    assert!(rows(&mut c)?.contains(&"Sound   on".to_string()));
     page::pause_resume(&mut c)?;
     c.wait_for("JSON.parse(document.body.dataset.flight).datum_height < 5", c.patience())?;
 
@@ -174,7 +174,7 @@ fn the_address_is_the_session() -> io::Result<()> {
     let changed = session(&mut c)?;
     // A visit to the menu that changes nothing writes nothing.
     assert_eq!(search(&mut c)?, expected);
-    assert_eq!(changed["sound"], serde_json::json!(["Sound: on"]));
+    assert_eq!(changed["sound"], serde_json::json!(["Sound   on"]));
     assert_eq!(changed["runway"], serde_json::json!(["30"]));
 
     // Opened again, the address is the same session.

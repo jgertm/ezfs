@@ -110,7 +110,20 @@ fn keys_at_a_desktop() -> io::Result<()> {
     chrome.key("KeyE", true)?;
     chrome.wait_for("JSON.parse(document.body.dataset.tutorial).again === true", chrome.patience())?;
     chrome.key("KeyE", false)?;
-    save(chrome, "desktop", "22-again")
+    save(chrome, "desktop", "22-again")?;
+    // The Paused screen with the tutorial's rows.
+    show(chrome, "climb", "keys")?;
+    page::press(chrome, "Escape")?;
+    chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
+    page::focus_row(chrome, "TUTORIAL")?;
+    save(chrome, "desktop", "23-paused")?;
+    page::press(chrome, "Escape")?;
+    // The first visit's control, in a page that asks for it.
+    let q = format!("offer&{}&{}", page::SCALE, page::DAY);
+    chrome.open(&format!("http://localhost:{}/?{q}", server.port))?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
+    chrome.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').offer === true", chrome.patience())?;
+    save(chrome, "desktop", "24-first-visit")
 }
 
 #[test]
