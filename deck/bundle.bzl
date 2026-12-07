@@ -115,6 +115,7 @@ def _deck_download_impl(ctx):
         inputs.append(file)
     args.add("--installer", ctx.file.installer.basename)
     args.add("--data-origin", ctx.attr.data_origin)
+    args.add_all(ctx.attr.exclude, before_each = "--exclude")
     for flag, value in [("--chunk-bytes", ctx.attr.chunk_bytes), ("--big-bytes", ctx.attr.big_bytes), ("--group-bytes", ctx.attr.group_bytes)]:
         if value:
             args.add(flag, str(value))
@@ -148,6 +149,7 @@ deck_download = rule(
         "site": attr.label_list(allow_files = True, mandatory = True, doc = "The site's files of the download: the page, the installer and what downloads it."),
         "installer": attr.label(allow_single_file = True, mandatory = True, doc = "The installer, one of `site`."),
         "data_origin": attr.string(mandatory = True),
+        "exclude": attr.string_list(doc = "Paths under the archive's top left out of the download."),
         "chunk_bytes": attr.int(doc = "parts.rs's --chunk-bytes; its default without"),
         "big_bytes": attr.int(),
         "group_bytes": attr.int(),

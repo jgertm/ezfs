@@ -70,6 +70,10 @@ struct Cli {
     big_bytes: u64,
     #[arg(long, default_value_t = 64 << 20)]
     group_bytes: u64,
+    /// Paths under the top left out: what the archive has and the
+    /// program never reads (the page's own code)
+    #[arg(long)]
+    exclude: Vec<String>,
     /// The directory to write
     #[arg(long)]
     out: PathBuf,
@@ -346,6 +350,11 @@ fn main() -> io::Result<()> {
     for add in &cli.add {
         let (path, src) = pair(add)?;
         expand(path, src, &mut files)?;
+    }
+    let before = files.len();
+    files.retain(|f| !cli.exclude.iter().any(|e| f.path.starts_with(e.as_str())));
+    if !cli.exclude.is_empty() && files.len() == before {
+        return Err(io::Error::other("--exclude left nothing out: are its paths the archive's?"));
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
     if let Some(twice) = files.windows(2).find(|w| w[0].path == w[1].path) {

@@ -175,6 +175,18 @@ deck_download(
     name = "download",
     adds = _ADDS,
     data_origin = "https://data.ezfs.fly",
+    # The page's own code and files, which the native site carries and
+    # the program never reads.
+    exclude = [
+        "site/_main/app/",
+        "site/_main/sound/",
+        "site/_main/web/bench.html",
+        "site/_main/web/index.html",
+        "site/_main/web/manifest.webmanifest",
+        "site/_main/web/sound-worklet.js",
+        "site/_main/web/sound.js",
+        "site/_main/web/watchdog.js",
+    ],
     installer = "install/ezfs-deck.py",
     layout = "//native:deck_layout",
     site = _SITE,
