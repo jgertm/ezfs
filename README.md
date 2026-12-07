@@ -2,47 +2,38 @@
 
 # ezfs
 
-A flight simulator that runs in the browser. Rust compiled to WebAssembly,
-drawn with wgpu on WebGPU, built with Bazel.
+ezfs is a flight simulator for the browser and for native systems.
+The browser uses WebGPU. The native program uses Vulkan or Metal.
+The two programs share the flight model, the renderer, and the aircraft data.
 
-WebGPU is the only graphics API it draws with. A browser without WebGPU
-gets a message saying so, and nothing else: there is no fallback.
+[Open the simulator](https://ezfs.fly).
 
-## Running
+## Run a local flight
 
-The only prerequisite is [bazelisk](https://github.com/bazelbuild/bazelisk);
-the Rust and C toolchains are downloaded by Bazel.
+1. Install [Bazelisk](https://github.com/bazelbuild/bazelisk).
+2. Start the server from the repository root.
 
-    bazelisk run //server         # the server, port 8765
-    tools/ibazel run //server     # the same, built and started again after each save
-    bazelisk test //...           # scripted flights, data checks, pictures of the page in a browser
-    bazelisk run -c opt //flightlab:bench                  # time the simulation step
-    bazelisk run //assets/aircraft/c172sp:flight_fit       # fit the flight model to the handbook
+   ```sh
+   bazelisk run //server -- --address 127.0.0.1
+   ```
 
-`bazelisk run //server -- 9000` picks another port. The server listens
-on all interfaces, so that another machine can reach it; `--address
-127.0.0.1` keeps it to this one, as the gallery and the browser tests do.
-With `--log-requests` it prints each file it is asked for, which shows
-what a page load costs in requests; `--latency-ms` answers each file
-late, as a farther network would; `--telemetry-dir` says where telemetry
-is kept (Telemetry).
+3. Open <http://127.0.0.1:8765> in a browser with WebGPU.
 
-There is one server, the same for development and for the public: the
-page as it is shipped, from the site it was built with and nothing
-outside it (`//server:server_test` asks for files outside the site every
-way a path can climb out of it). It serves files and takes in telemetry
-(`POST /telemetry`), and nothing else. Under `tools/ibazel` a save
-rebuilds it and ibazel stops the server and starts the new one; reload
-the browser's tab to see the change. A tab left open finds the new build
-by itself at its next fetch of a file, and reloads, the flight resumed
-("One build at a time", "A reload resumes the flight").
+Bazel downloads the compilers and the source data.
+To serve other devices on your network, omit `--address 127.0.0.1`.
+For a list of server options, run `bazelisk run //server -- --help`.
 
-The pictures and the browser tests draw on a GPU rented from vast.ai by
-default, which needs a key (The GPU worker, below). Without one, or
-offline, add `--//gallery:renderer=software` (or `--renderer=software`)
-to draw on this machine's CPU instead:
+## Build and test
 
-    bazelisk test //... --renderer=software
+| Task | Command |
+|---|---|
+| Build the server and its site | `bazelisk build //server` |
+| Restart the local server after a source change | `tools/ibazel run //server` |
+| Run the automated tests | `bazelisk test //...` |
+| Measure the flight model | `bazelisk run -c opt //flightlab:bench` |
+
+The browser tests and the gallery use a remote GPU by default.
+See the [build rules](CLAUDE.md#running) for worker access and the software renderer.
 
 ## Controls
 
@@ -9948,86 +9939,18 @@ advice.
 
 ## Layout
 
-| Path | What |
+| To find | Open |
 |---|---|
-| `sim/` | Flight model: pure functions over plain data, no browser dependencies |
-| `flightlab/` | Scripted flights, trim, measurements, the fit of a flight model to published figures, and the step benchmark |
-| `geodesy/` | The ellipsoid, coordinate conversions and reference frame transformations |
-| `clouds/` | Clouds as weather: METAR layers, the marine layer, the field of cloud water the renderer draws and the instruments report, and where the marine layer reaches over the terrain |
-| `noise/` | Everything random, as pure functions of place and time: the hash, the streams, the earth-fixed lattice, noise fields; no browser or GPU dependencies |
-| `sky/` | Time scales, the sun, the moon and the stars, and the atmosphere's coefficients from published spectra; build tools for the sky's files |
-| `terrain/` | Terrain tile and geoid model formats; Bazel rules for building them |
-| `tiler/` | Build tool that cuts elevation data into tiles, finds what is water from OpenStreetMap's coastline and outlines, and builds the geoid model |
-| `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and measures it in lidar |
-| `modeller/` | Build tool that makes a landmark's plan, its meshes and the list of landmarks |
-| `road/` | Roads and railways as data: what a way of OpenStreetMap is taken to be, the rules for width and paint by jurisdiction, the tile format, and the table the terrain's shader reads; the Bazel rule that builds the tiles |
-| `gazetteer/` | Build tool that writes the index of airports flights can start at from the FAA's airport data (`session/src/index.rs`) |
-| `paver/` | Build tool that cuts the roads and railways of an OpenStreetMap file into tiles and writes their index; the roads a deck carries stop at it |
-| `landmark/` | Landmarks as data, in crates by kind (`format`, `records`, `bridges`, `airports`; the modules' files are all in `landmark/src/`): the formats of a measured bridge and a measured airport, a piece of OpenStreetMap, an inventory record and an FAA airport record; a girder bridge's and an airport's plan and generators; the mesh format, an airport's pavement and paint as flat shapes and as meshes laid on the ground (`landmark_paving`), and the list the page reads; Bazel rules for building them |
-| `surveyor/` | Build tool that cuts OpenStreetMap down to a place, finds a bridge in the National Bridge Inventory and an airport in the FAA's data, and measures them in lidar |
-| `modeller/` | Build tool that makes a landmark's plan, its meshes, an airport's pavement and paint and the list of landmarks |
-| `model/` | Aircraft models: reads glTF, poses moving parts, fits shadow boxes |
-| `scene/` | What is drawn, at what level of detail, what casts a shadow and what is fetched: one kind of node, a bounding volume and an error, and one traversal for the camera and each shadow cascade; no GPU, no browser |
-| `render/` | wgpu renderer and WGSL shaders |
-| `input/` | Keyboard and gamepad to controls: the bindings table and the mapping, no browser dependencies |
-| `session/` | The state of a flight and how a frame advances it, where flights start, and a pilot at the keyboard for tests: no browser dependencies |
-| `sound/` | An aircraft's sound from its state: the model of what is heard at a listener, the synthesiser, the wasm module the page's AudioWorklet runs, and `listen`, which writes WAVs of the PC-21 |
-| `app/` | The simulator around one piece of state, for the page and for the native program: reads keys and gamepads, HUD, menus, sound; what differs between the two in `app/src/platform/` |
-| `credits/` | Gathers the credit records of the source modules and the licences of the page's crates into what the Credits menu shows |
-| `server/` | The server: the site as shipped, the terrain from tars, and the telemetry posted to it; nothing outside the site |
-| `browser/` | Drives headless Chrome for tests and screenshots, on SwiftShader or a GPU |
-| `deploy/` | The public site on Cloudflare: the release laid out, the Worker's script, publishing, rolling back and pulling telemetry, and their tests (deploy/README.md) |
-| `web/` | The page's HTML, the sound's script and worklet, the manifest and its icons, and the stamp of the build |
-| `deck/` | The Steam Deck bundle: its launcher, what goes where, the tar, and its tests (Steam Deck) |
-| `native/` | The simulator as a native program, on Vulkan or Metal: flying, the bench, gamepads, the archives for the Deck and the Mac, and their tests (Native) |
-| `site/` | The site's files as the server serves them and the native program reads them: from the directory or its tars |
-| `gallery/` | Fixed scenes, their reference pictures and records, the tests that draw them and hold them to a budget |
-| `perf/` | Benchmarks of real devices, their file format, and the model that predicts GPU time from counts |
-| `telemetry/` | What a page opened with `telemetry` sends the server: the record's shape and the functions that make it; `tools/telemetry` reads it |
-| `assets/aircraft/` | Aircraft: flight models, airframe data, model scripts, published reference data |
-| `tools/aircraft/` | Builds an aircraft's flight model file; checks of an aircraft's files against each other |
-| `tools/blender/` | Bazel rules that build and render models with a pinned Blender |
-| `tools/keeper/` | Rents the GPU worker for Bazel's remote execution and gives it back |
-| `tools/bazel` | What bazelisk runs instead of Bazel: starts the keeper under the gpu renderer |
-| `assets/terrain/` | The tile sets and their index |
-| `assets/geoid/` | The sea-level model |
-| `assets/roads/` | The roads' tiles and their index, and the tests that hold them to the real world and to their budget |
-| `assets/bridges/` | Every bridge of the map: measured, planned, made and filed into the tree the page draws them from, and the tests that hold them to the real world |
-| `assets/landmarks/` | The landmarks: so far the Dumbarton Bridge, measured, planned and made, and the tests that hold each step to the real world and to the one before |
-| `assets/landmarks/` | The landmarks: the Dumbarton Bridge, measured, planned and made, the tests that hold each step to the real world and to the one before, and the list of all landmarks |
-| `assets/airports/` | The airports: so far Palo Alto's, measured, planned and made, and its tests |
-| `assets/sky/` | The stars and the atmosphere the page loads |
-| `third_party/usgs_3dep/` | Bazel module declaring the source elevation downloads |
-| `third_party/geoids/` | Bazel module declaring the geoid model downloads |
-| `third_party/noaa_etopo/` | Bazel module declaring the global relief model download |
-| `third_party/natural_earth/` | Bazel module declaring the lake outline download |
-| `third_party/openstreetmap/` | Bazel module declaring the OpenStreetMap snapshot: the landmarks' plans, and the terrain's coastline and waters |
-| `third_party/noaa_lidar/` | Bazel module declaring the lidar point clouds |
-| `third_party/fhwa_nbi/` | Bazel module declaring the National Bridge Inventory download |
-| `third_party/faa_nasr/` | Bazel module declaring the FAA's airport data of one 28-day cycle |
-| `third_party/faa_dof/` | Bazel module declaring the FAA's Digital Obstacle File of one 56-day cycle |
-| `lights/` | Lights that are points, as data: each fixture's photometry from its standard, colours, flashes, the file of a set of lights |
-| `third_party/sky_data/` | Bazel module declaring the star catalogue, colour-matching functions and spectra the sky is built from |
-| `third_party/chrome/` | Bazel module declaring headless Chrome, the full Chrome of the same version for the Steam Deck, and the libraries each needs |
-| `third_party/macos_sdk/` | Bazel module declaring the macOS SDK, whose frameworks' stubs the native program for the Mac links against |
-
-## Conventions
-
-- **No deferred correctness.** The simulator is meant to become world-wide
-  and to fly many kinds of aircraft, supersonic ones included. A shortcut
-  that is only right for one region or one flight regime, such as treating
-  two datums as the same, is fixed when it is found, not noted for later.
-  What remains simplified is listed under World.
-- **Command lines.** Every binary parses its arguments with a command-line
-  library: `clap` in Rust. No hand-written argument parsing.
-- **Builds.** Everything is a Bazel target, data included. Source data is
-  downloaded by Bazel, pinned by checksum, and never committed.
-- **Crates.** Third-party crates are in the root `Cargo.toml`: one set
-  for everything, one lockfile. A crate gets the features anything in
-  the workspace asks of it, so a new dependency can change what the
-  page's wasm and the tiler are compiled from, and with them every
-  picture and every tile: that is a rebuild, not a reason for a second
-  set.
+| Flight dynamics, aircraft systems, and model tests | [Flight model](sim/), [flight tests](flightlab/), [aircraft data](assets/aircraft/README.md) |
+| Controls, flight state, and instruments | [Controls](input/), [flight session](session/), [instruments](app/src/instruments.md) |
+| Native program and Steam Deck installation | [Native guide](native/README.txt), [Steam Deck guide](deck/README.txt) |
+| Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |
+| Coordinate systems and elevation data | [Geodesy](geodesy/), [tile formats](terrain/), [tile generator](tiler/) |
+| Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
+| Sky, clouds, lights, and sound | [Sky](sky/), [clouds](clouds/), [lights](lights/), [sound](sound/) |
+| Graphics and visual tests | [Scene](scene/), [renderer](render/), [gallery](gallery/), [performance data](perf/) |
+| Data sources and licences | [Source records](third_party/), [credits](credits/) |
+| Development rules | [Contributor guide](CONTRIBUTING.md), [project rules](CLAUDE.md) |
 
 ### Randomness
 
