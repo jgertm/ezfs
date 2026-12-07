@@ -234,3 +234,40 @@ fn it_stands_still_on_its_parking_brake() {
     let failures: Vec<String> = failures.into_iter().flatten().collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// A crash, a start afresh on the runway, as the gamepad's View button
+/// and the pause menu ask for it, and a take-off: nothing of the crash
+/// is left in the flight, whatever was set when it crashed. Over a
+/// smooth earth: that the start waits for the real ground under it is
+/// `//app:reset_test`'s to show.
+#[test]
+fn each_aircraft_takes_off_after_one_start_afresh_from_a_crash() {
+    let site = runway_31();
+    let cases = [("c172sp", 55.0, 8.0), ("pc21", 100.0, 10.0)];
+    let failures = laps::parallel::map(&cases, |_, &(id, rotation, attitude)| {
+        let ac = aircraft(id);
+        let world = &World { aircraft: &ac, earth: EARTH, site: &site };
+        // Flaps down, the gear lever up, and the nose pushed into the
+        // ground.
+        let mut flight = press(world, &press(world, &Flight::in_air(&ac, EARTH, &site), "KeyX"), "KeyU");
+        let mut frames = 0;
+        while !flight.state.crashed && frames < 60 * 60 {
+            let keys = session::pilot::hands(&session::pilot::Wanted { pitch: -1.0, roll: 0.0, yaw: 0.0, throttle: 1.0, brake: false }, &flight.controls);
+            flight = session::pilot::frame(world, &flight, &keys);
+            frames += 1;
+        }
+        if !flight.state.crashed {
+            return Some(format!("{id}: did not crash"));
+        }
+        let flight = session::flight::apply(&ac, EARTH, &site, &flight, input::Command::StartOnRunway);
+        let away = accelerate(world, flight, site.heading, 1.0, rotation * KNOT, 60.0)
+            .and_then(|flight| rotate(world, flight.clone(), site.heading, attitude.to_radians(), clear(world, &flight, 15.0), 30.0));
+        match away {
+            Ok(flight) if !flight.state.crashed => None,
+            Ok(_) => Some(format!("{id}: crashed")),
+            Err(e) => Some(format!("{id}: {e}")),
+        }
+    });
+    let failures: Vec<String> = failures.into_iter().flatten().collect();
+    assert!(failures.is_empty(), "{failures:#?}");
+}

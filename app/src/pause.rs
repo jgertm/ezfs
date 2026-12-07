@@ -1,7 +1,7 @@
 //! Shared pause transaction, navigation and GPU layout for browser and native.
 //! Screen navigation never mutates the flight. Resume prepares every asset
 //! before committing the draft; failures leave the draft available to correct.
-use crate::{App, Command, Visual, assets, flight, menus, platform};
+use crate::{App, Command, Visual, assets, menus, platform};
 use render::ui::Frame;
 use std::collections::HashMap;
 
@@ -1009,27 +1009,19 @@ fn resume(app: &mut App) {
             app.flight.utc = utc;
             app.flight.paused = false;
             if reposition {
+                let placing = if d.airport.is_none() && d.aircraft_restart && !d.restart {
+                    crate::Placing::Start
+                } else if field(&d, "start-air") == "true" {
+                    crate::Placing::Command(Command::StartInAir)
+                } else {
+                    crate::Placing::Command(Command::StartOnRunway)
+                };
                 let before = app.flight;
                 let cache = app.terrain.borrow();
-                app.flight = crate::with_earth(&app.geoid, &cache.tiles, w, |earth| {
-                    if d.airport.is_none() && d.aircraft_restart && !d.restart {
-                        let fresh =
-                            crate::start::flight(&app.start, &app.aircraft, earth, &app.site, utc);
-                        flight::Flight {
-                            camera: before.camera,
-                            lights: before.lights,
-                            loads: before.loads,
-                            ..fresh
-                        }
-                    } else {
-                        let command = if field(&d, "start-air") == "true" {
-                            Command::StartInAir
-                        } else {
-                            Command::StartOnRunway
-                        };
-                        flight::apply(&app.aircraft, earth, &app.site, &before, command)
-                    }
-                });
+                let flight = crate::with_earth(&app.geoid, &cache.tiles, w, |earth| crate::placed(app, earth, &before, placing));
+                drop(cache);
+                app.flight = flight;
+                app.placing = Some(placing);
             }
             app.renderer
                 .set_atmosphere(&crate::render_atmosphere(&app.atmosphere, &w));
