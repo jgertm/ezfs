@@ -120,13 +120,8 @@ pub struct Controls {
     pub roll_trim: f64,
     #[serde(default)]
     pub yaw_trim: f64,
-    /// `pitch`, `roll` and `yaw` are where the pilot holds the controls,
-    /// not forces: the stick from where the elevator floats, the stick
-    /// and pedals sideways from where the trims set the ailerons and
-    /// rudder, 0, towards a stop, 1, as the inputs meant before the
-    /// forces were modelled. The pilot applies the force that takes, up
-    /// to all a pilot has. For scripted pilots, which fly by position;
-    /// see `controls`. Hands off is a force of 0 with this off.
+    /// Interpret pitch, roll, and yaw as position requests for a scripted pilot. See `controls` for the reference positions.
+    /// The available pilot force limits the response. For hands-off flight, disable position control and request zero force.
     #[serde(default)]
     pub by_position: bool,
 }

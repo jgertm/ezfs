@@ -144,12 +144,10 @@ fn pitch_derivatives_against_langley() {
     });
 }
 
-/// The lateral gaps against Langley's flight when found, 2026-12-01:
-/// CY_beta -39 %, Cn_beta +78 %, Cl_p +34 %.
+/// Maximum relative differences from the Langley flight measurements for CY_beta, Cn_beta, and Cl_p.
 const LATERAL_GAPS: [f64; 3] = [0.40, 0.79, 0.35];
 
-/// The gaps against flight when they were found, 2026-12-01: +203 %,
-/// +91 % and -21 %.
+/// Maximum relative differences from the measured pitching moment derivatives.
 const CM_ALPHA_GAP: f64 = 2.04;
 const CM_ELEVATOR_GAP: f64 = 0.92;
 const CM_Q_GAP: f64 = 0.22;

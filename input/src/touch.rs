@@ -59,6 +59,15 @@ pub enum Control {
     Fullscreen,
 }
 
+/// Every touch control.
+pub const CONTROLS: [Control; 14] = [
+    Control::Brake, Control::Back, Control::Actions, Control::View, Control::Recenter, Control::Pause, Control::Up, Control::Down,
+    Control::Left, Control::Right, Control::Throttle, Control::Level, Control::Yaw, Control::Fullscreen,
+];
+
+/// The words on the stick's zone, the left side's pad.
+pub const STICK_LABEL: &str = "PITCH · ROLL";
+
 impl Control {
     /// The standard-layout button the control presses, if it is one.
     pub fn button(self) -> Option<usize> {

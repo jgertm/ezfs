@@ -1,12 +1,7 @@
-//! The condition the 172S's rudder tab is rigged in, and the rigging
-//! tool: `bazelisk run //assets/aircraft/c172sp:flight_rig` bends the tab
-//! (flight.toml, `[lateral_trim.rudder]`) until the aircraft flies hands
-//! off there, and writes the setting back.
-//!
-//! A ground adjustable tab is set for the cruise the aircraft spends its
-//! time in. This is the handbook's cruise at 6000 ft, 2600 RPM on a
-//! standard day, 73 % power and 119 KTAS (figure 5-8, reference/
-//! cruise.toml), at the reference loading.
+//! Run `bazelisk run //assets/aircraft/c172sp:flight_rig` to set the ground-adjustable rudder tab.
+//! The tool adjusts the tab for hands-off cruise and writes the result to `[lateral_trim.rudder]` in `flight.toml`.
+//! Use the reference loading and standard atmospheric conditions.
+//! Handbook figure 5-8 gives 119 KTAS at 6000 ft, 2600 RPM and 73 % power (see `reference/cruise.toml`).
 
 use flightlab::lateral::Rigging;
 use flightlab::trim::Problem;

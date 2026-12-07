@@ -69,10 +69,8 @@ fn wave_region(base: NoiseAt3, b: u32) -> NoiseAt3 {
 const WAVE_TURN = 0.2;
 // tan WAVE_TURN.
 const WAVE_TURN_TAN = 0.20271003550867248;
-// The tangent of the angle: evenly within tan WAVE_TURN either way. No
-// sine or cosine, which cost the M1 Pro 0.6 to 0.9 ms (2026-12-01); the
-// cosine is 1 / sqrt(1 + t²), worked out where it is used, so that only
-// the tangent is held through the corner's reads.
+// Use a tangent uniformly distributed between -tan(WAVE_TURN) and tan(WAVE_TURN).
+// Derive the cosine from 1 / sqrt(1 + t²) at the point of use. Only the tangent must survive the corner reads.
 fn wave_turn(hash: u32) -> f32 {
     let r = (hash * 0x9E3779B9u) >> 8u;
     return (f32(r) / 16777216.0 * 2.0 - 1.0) * WAVE_TURN_TAN;
@@ -117,13 +115,8 @@ fn wave_band_read(base: NoiseAt3, b: u32, wu: vec3f, wc: vec3f, band: vec4f, hei
         let bits = vec3u(upper > vec3f(0.5));
         let weight = 1.0;
 #else
-    // The corners of nonzero weight, counted in order: on each axis
-    // outside the zone the one region it is in, on each inside it both.
-    // So the GPU's lanes, which run a loop together, all read their first
-    // corner on the first trip, and a group of them makes as many trips
-    // as its most blended lane needs, not one for every corner any of
-    // them needs (on 2026-11-30 the eight trips skipped by weight cost
-    // the open Pacific 6 ms of its waves' 14 on the M1 Pro).
+    // Visit only corners with nonzero weight. Each lane starts at its first contributing corner.
+    // The lane with the most contributing corners determines the number of iterations.
     let zone = (upper > vec3f(0.0)) & (upper < vec3f(1.0));
     let fixed = vec3u(upper >= vec3f(1.0));
     let blended = u32(zone.x) + u32(zone.y) + u32(zone.z);

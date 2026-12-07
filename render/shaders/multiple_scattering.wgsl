@@ -1,18 +1,8 @@
-// The table of light scattered more than once, Hillaire's Ψms (2020,
-// section 5.5): for each height and sun angle, the light scattered
-// once towards a point from every direction, evenly, carried to any
-// number of orders by the geometric series 1 / (1 - f_ms). Four tiles
-// side by side, each four of the wavelengths. Filled once, after the
-// transmittance.
-//
-// In slices (`SLICES`, render/src/gpu.rs `MULTIPLE_SCATTERING_SLICES`):
-// each of the eight rows of directions over the sphere is a slice, its
-// sums of the light and of the share scattered in 32-bit floats, the
-// slices one under another; then the table sums them in the order they
-// were made and finishes. A pixel marching all 64 directions at once,
-// 1,280 steps, lost an iPhone's GPU device (2026-12-05); a slice is 160.
-//
-// Lines starting with # choose between variants; see render/src/shader.rs.
+// Compute multiple scattering for each altitude and sun angle (Hillaire 2020, section 5.5, Ψms).
+// Sum single scattering over the sphere and apply the geometric series 1 / (1 - f_ms).
+// The table has four tiles with four wavelengths each. Fill it after the transmittance table.
+// Each of eight slices contains one row of directions. Store each sum in 32-bit floats and combine the slices in order.
+// Each slice takes 160 steps per pixel. Keep `SLICES` consistent with `MULTIPLE_SCATTERING_SLICES` in render/src/gpu.rs.
 
 // The directions: N by N evenly over the sphere, a slice a row of them.
 const N = 8u;

@@ -1,7 +1,5 @@
-//! The program with a window (winit): full screen, or a window with
-//! `--windowed` or `--size`, flying or timing. Its keys reach the
-//! simulator as the page's do, by `KeyboardEvent.code`: winit names its
-//! keys by the same codes (W3C UI Events, "code" values).
+//! The winit window supports flight and performance tests. Use `--windowed` or `--size` for a window instead of full screen.
+//! Physical keys use the browser codes from W3C UI Events, “code” values.
 
 use std::path::PathBuf;
 use std::sync::Arc;

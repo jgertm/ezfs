@@ -21,6 +21,7 @@
 //! | `marine` | Weather | inversion and thickness, m: `427,300`; `summer` | none |
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
+//! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
 //! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
 //! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
 //! | `look` | Controls | the flying pad's look speed, % | `100` |
@@ -75,7 +76,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "stick", "trigger", "look", "invert",
+    "marine", "load", "sound", "tutorial", "stick", "trigger", "look", "invert",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +114,10 @@ pub struct Settings {
     pub load: Option<Vec<f64>>,
     /// The engine's sound.
     pub sound: bool,
+    /// The tutorial's step that runs, by its name
+    /// (`session::tutorial::STEPS`); None when no tutorial runs. The
+    /// tutorial's own flight (`session::tutorial`) is not written here.
+    pub tutorial: Option<String>,
     /// The flying pad's tuning, if the address gives one.
     pub tuning: Option<input::tuning::Tuning>,
 }
@@ -135,6 +140,7 @@ impl Default for Settings {
             marine: None,
             load: None,
             sound: true,
+            tutorial: None,
             tuning: None,
         }
     }
@@ -259,6 +265,14 @@ impl Settings {
                 "sound" if value == "off" => s.sound = false,
                 "sound" if value == "on" || value.is_empty() => s.sound = true,
                 "sound" => return Err(format!("sound={value}: off or on")),
+                "tutorial" => {
+                    let name = if value.is_empty() { session::tutorial::STEPS[0].name } else { value };
+                    session::tutorial::named(name).ok_or_else(|| {
+                        let names: Vec<&str> = session::tutorial::STEPS.iter().map(|s| s.name).collect();
+                        format!("tutorial={value}: a step, one of {}", names.join(", "))
+                    })?;
+                    s.tutorial = Some(name.to_string());
+                }
                 "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
                 "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
                 "look" => s.tuning.get_or_insert_default().parse_look(value)?,
@@ -300,6 +314,7 @@ impl Settings {
             self.load.as_ref().map_or(String::new(), |l| l.iter().map(f64::to_string).collect::<Vec<_>>().join(",")),
         );
         put("sound", !self.sound, "off".into());
+        put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
         if let Some(t) = &self.tuning {
             for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("invert", t.print_invert())] {
                 if let Some(value) = value {
@@ -388,7 +403,7 @@ mod tests {
     /// Every setting set, each away from its default.
     const EVERY: &str = "aircraft=pc21&airport=KSQL&runway=30&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
-        &load=170,120.5,0,10,0,40&sound=off";
+        &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
     #[test]
     fn an_address_printed_reads_back_as_itself() {
@@ -436,6 +451,7 @@ mod tests {
                 marine: (u(i, 15) < 0.5).then(|| clouds::Marine { inversion: 50.0 + u(i, 16) * 1950.0, thickness: 1.0 + u(i, 17) * 999.0 }),
                 load: (u(i, 18) < 0.5).then(|| (0..1 + (u(i, 19) * 7.99) as u64).map(|k| (u(i, 20 + k) * 4000.0).round() / 10.0).collect()),
                 sound: u(i, 30) < 0.5,
+                tutorial: (u(i, 31) < 0.5).then(|| session::tutorial::STEPS[(u(i, 32) * session::tutorial::STEPS.len() as f64) as usize].name.into()),
                 tuning: (u(i, 31) < 0.5)
                     .then(|| {
                         let mut t = input::tuning::Tuning {
@@ -483,6 +499,7 @@ mod tests {
     fn bad_values_are_said() {
         for bad in [
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere",
             "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();
@@ -500,5 +517,15 @@ mod tests {
             "?telemetry&scale=off&fresh&wind=0,0&temperature=20"
         );
         assert_eq!(address("?wind=270,15", &Settings::default(), &[]), "");
+    }
+
+    #[test]
+    fn a_tutorial_is_read_by_its_step_and_the_first_without_one() {
+        assert_eq!(read("tutorial").unwrap().tutorial.as_deref(), Some("intro"));
+        assert_eq!(printed(&read("tutorial=roll-out").unwrap()), "tutorial=roll-out");
+        // Ended, it leaves the address and every other pair stays.
+        let mut s = read("aircraft=pc21&tutorial=climb").unwrap();
+        s.tutorial = None;
+        assert_eq!(address("?telemetry&aircraft=pc21&tutorial=climb", &s, &[]), "?telemetry&aircraft=pc21");
     }
 }

@@ -52,14 +52,8 @@ pub const PRESENT: Duration = Duration::from_secs(12);
 const GRACE: Duration = Duration::from_secs(8);
 const GRACE_AFTER_START: Duration = Duration::from_secs(30);
 
-/// How long after the Mac's worker was last heard from a call still waits
-/// for it to come back, rather than fail at once: a worker heard from so
-/// lately has lost its network for a moment, and comes back by itself (its
-/// supervisor starts ssh and NativeLink again every 20 s or so). On
-/// 2026-12-01 at 07:17Z the Mac's Wi-Fi dropped its association for 53 s
-/// and the worker was back 88 s after it was last heard from; a timing
-/// asked for in between failed. A Mac asleep or switched off for longer
-/// than this fails a call at once, as before.
+/// Time to wait for a worker that recently lost its connection. The supervisor retries SSH and NativeLink approximately every 20 seconds.
+/// Fail immediately if the worker has been absent longer than this interval.
 const RECENT: Duration = Duration::from_secs(180);
 
 /// How long a call waits for the keeper before this one to let go of the
@@ -223,11 +217,7 @@ impl Backend for MacBackend {
             let began = Instant::now();
             let grace = if self.started.elapsed() < GRACE_AFTER_START { GRACE } else { Duration::ZERO };
             while !(self.presence.connected() && self.presence.serving.load(Ordering::SeqCst)) {
-                // A keeper before this one finishing its Mac action holds
-                // the Mac's ports: the call waits for the Mac to come
-                // here, as long as an action may run, rather than fail
-                // and blame the Mac (2026-11-30: three minutes of calls
-                // failed so at the switch to generation 8).
+                // Wait for the previous keeper to finish its action and release the Mac ports.
                 let handing_over = self.handing_over.load(Ordering::SeqCst);
                 if handing_over && began.elapsed() >= HANDOVER {
                     return Err(format!(
@@ -392,9 +382,7 @@ impl Drop for Heard {
     fn drop(&mut self) {
         if self.connect {
             let left = self.presence.streams.fetch_sub(1, Ordering::SeqCst) - 1;
-            // A stream from before the worker connected again ends late,
-            // when its connection is torn down: it is not a second drop
-            // (2026-12-01, 07:18:39Z, 13 s after the worker was back).
+            // Ignore a late disconnect from a stream that predates the current connection.
             if left > 0 {
                 crate::log(&format!("mac: an earlier stream of the Mac's worker ended; {left} still open, {}", self.presence.last()));
             } else {

@@ -1,14 +1,6 @@
-//! Error scopes and uncaught errors, as the browser says them.
-//!
-//! wgpu 30 turns a browser's error into its own with `Error::from_js`
-//! (backend/webgpu.rs), which knows `GPUValidationError` and
-//! `GPUOutOfMemoryError` and panics on anything else: a
-//! `GPUInternalError`, which a browser gives when its own compiler or
-//! driver fails on what it was given, stopped the page with "Unexpected
-//! error" in Firefox on a Mac (2026-12-05). In a browser the scopes are
-//! pushed and popped here, on the `GPUDevice` itself, and what they
-//! catch read from it; wgpu's own are not used. On a native device they
-//! are wgpu's, which has no such fault.
+//! Read error scopes and uncaught errors from the browser GPUDevice. This preserves validation, memory, and internal errors.
+//! The wgpu 30 WebGPU backend accepts only validation and memory errors in `Error::from_js`.
+//! Use wgpu error scopes on native devices.
 
 use std::future::Future;
 use std::pin::Pin;

@@ -740,20 +740,13 @@ mod tests {
     }
 }
 
-/// The thickest building, m, drawn as a house where it is small on
-/// screen, as its tile measures a building's thickness (`building::tile`:
-/// the least of its height and the square root of its plan's area): 98%
-/// of Palo Alto's buildings (2026-12-01). Where a house is a few pixels
-/// across its window pattern, its mottling and the aircraft's light and
-/// shadow on it are faded out, and past that it is drawn with its faces'
-/// mean colours alone (`gpu::Draw::BuildingsCheap`). ESTIMATE.
+/// Maximum building thickness in metres for the simplified house model. ESTIMATE.
+/// Thickness is the smaller of the height and the square root of the footprint area (`building::tile`).
+/// At small screen sizes, the renderer fades surface detail and aircraft light and shadow. It then uses mean face colours.
 pub const HOUSE_THICKNESS: f32 = 8.0;
 
-/// The house the band where that happens is set by, m thick: the median
-/// of Palo Alto's buildings (5 m, 2026-12-01). Its detail is whole where
-/// this house is `HOUSE_DETAIL` pixels thick or more and gone where it is
-/// `HOUSE_CHEAP` or fewer, where a cell of houses is drawn cheaply
-/// (render/shaders/landmark.wgsl, `house_detail`).
+/// Reference house thickness in metres for the transition between detail levels (`house_detail` in landmark.wgsl).
+/// Full detail starts at `HOUSE_DETAIL` pixels. A cell uses mean face colours at or below `HOUSE_CHEAP` pixels.
 pub const HOUSE: f32 = 5.0;
 pub const HOUSE_DETAIL: f32 = 6.0;
 pub const HOUSE_CHEAP: f32 = 4.0;

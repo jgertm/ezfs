@@ -2165,14 +2165,15 @@ fn tables(rows: Vec<Row>, width: usize, most: usize) -> Vec<Row> {
 
 /// Where the Aircraft Actions list goes with the touch controls shown,
 /// renderer pixels (left, top, width, scale): in the column between them,
-/// as tall as the screen allows. None: where it always is.
-pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f32)> {
+/// as tall as the screen allows. None: where it always is. `lines`: its
+/// height in rows (`render::ui::actions_lines`).
+pub(crate) fn actions_place(app: &App, lines: f32) -> Option<(f32, f32, f32, f32)> {
     let pn = panel(app);
     if !pn.touch {
         return None;
     }
     let y = pn.y + pn.margin;
-    let scale = pn.s.min((pn.bottom - y - pn.margin) / ((rows as f32 + 2.0) * 30.0));
+    let scale = pn.s.min((pn.bottom - y - pn.margin) / (lines * 30.0));
     Some((pn.left, y, pn.width, scale))
 }
 
@@ -2182,7 +2183,7 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 /// Actions, where they are set); the pitch trim is.
 ///
 /// Where it goes follows where the picture matters least to the pilot
-/// (the user's rule, 2026-12-07), view by view, and never moves within a
+/// view by view, and never moves within a
 /// view: from the cockpit, nowhere, the panel's own gauges being there;
 /// from the chase camera, at the foot, over the near ground under the
 /// aircraft and at most its tail on a short phone, clear of the runway
@@ -2194,10 +2195,10 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 struct Overlay {
     /// With the touch controls, at the foot of the column between the
     /// stick and the right side, so that the top of the picture is clear;
-    /// else at its top, as before 2026-12-07.
+    /// else at its top.
     touch_at_bottom: bool,
     /// The readouts at about one and a half times the one text size,
-    /// on whole device pixels; else twice it, as before 2026-12-07.
+    /// on whole device pixels; else twice it.
     reduced: bool,
 }
 const OVERLAY: Overlay = Overlay { touch_at_bottom: true, reduced: true };
@@ -2335,8 +2336,10 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         css_rect(b[0], b[1], b[2], b[3])
     });
     let list = (app.pause.is_none() && app.flight.actions.open).then(|| {
-        let n = session::actions::rows(&app.aircraft, &app.flight).len();
-        actions_place(app, n).map(|(x, y, width, scale)| css_rect(x, y, width, (n as f32 + 2.0) * 30.0 * scale))
+        let rows = session::actions::rows(&app.aircraft, &app.flight);
+        let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+        let lines = render::ui::actions_lines(&labels);
+        actions_place(app, lines).map(|(x, y, width, scale)| css_rect(x, y, width, lines * 30.0 * scale))
     }).flatten();
     // What the strip shows, and its readouts' and labels' cap heights.
     let shows: Vec<&str> = shown(app).iter().map(|(_, label)| *label).collect();

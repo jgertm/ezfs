@@ -619,6 +619,36 @@ pub fn parse(query: &str) -> Result<Start, String> {
     Ok(start)
 }
 
+/// Palo Alto's longitude, degrees east: where the tutorial's sun is at
+/// its highest (`flown`).
+const HOME_LONGITUDE: f64 = -122.1150;
+
+/// The start a page flies: `start` itself, or with a tutorial in its
+/// address the tutorial's flight in place of the address's (the 172 on
+/// Palo Alto's runway 31, in the chase view, calm and clear, today at
+/// the sun's highest there). The address's settings are left as they
+/// are: the page prints those, and a tutorial ended leaves them.
+pub fn flown(start: &Start) -> Start {
+    let Some(tutorial) = &start.settings.tutorial else { return start.clone() };
+    let address = &start.settings;
+    let noon = (12.0 - HOME_LONGITUDE / 15.0) * 3600.0;
+    let settings = crate::settings::Settings {
+        aircraft: None,
+        airport: None,
+        runway: Some(RUNWAY.to_string()),
+        date: None,
+        time: Some(noon.rem_euclid(sky::time::DAY)),
+        wind: (0.0, 0.0),
+        clouds: String::new(),
+        marine: None,
+        load: None,
+        sound: address.sound,
+        tutorial: Some(tutorial.clone()),
+        ..crate::settings::Settings::default()
+    };
+    Start { settings, place: None, agl: 0.0, heading: None, camera: Camera::Chase, paused: false, ..start.clone() }
+}
+
 /// The time to start at, UTC POSIX seconds: the date and time asked
 /// for, each defaulting to that of `now`.
 pub fn utc(start: &Start, now: f64) -> f64 {

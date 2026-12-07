@@ -150,15 +150,19 @@ impl Frame {
     }
 
     /// Compact live Aircraft Actions panel. The caller adapts shared session
-    /// rows to (label, value, enabled); pause screens always take precedence.
-    pub fn actions(&mut self, rows: &[(&str, &str, bool)], selected: usize) {
+    /// rows to (label, value, group); pause screens always take precedence.
+    pub fn actions(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str) {
         let scale = (self.size.1 as f32 / 800.0).clamp(0.65, 1.5);
-        self.actions_at(rows, selected, 24.0 * scale, 66.0 * scale, 370.0 * scale, scale);
+        self.actions_at(rows, selected, aircraft, 24.0 * scale, 66.0 * scale, 360.0 * scale, scale);
     }
 
     /// The Aircraft Actions list at a place, width and scale of the
-    /// caller's: the page's touch controls keep it between them.
-    pub fn actions_at(&mut self, rows: &[(&str, &str, bool)], selected: usize, x: f32, y: f32, width: f32, scale: f32) {
+    /// caller's: the page's touch controls keep it between them. Its
+    /// title, ACTIONS and the aircraft's type; a row each, half a row
+    /// between groups; labels and values in ink, the focused row's value
+    /// amber.
+    #[allow(clippy::too_many_arguments)]
+    pub fn actions_at(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str, x: f32, y: f32, width: f32, scale: f32) {
         if self.paused || rows.is_empty() {
             return;
         }
@@ -166,55 +170,31 @@ impl Frame {
         // One text size, labels, values and the title alike.
         let ts = if self.text_size > 0.0 { self.text_size } else { 8.0 * scale };
         let advance = 7.0 * ts / 8.0;
-        self.rect(
-            x,
-            y,
-            width,
-            (rows.len() as f32 + 2.0) * line,
-            [0.02, 0.04, 0.07, 0.82],
-        );
-        self.text(
-            x + 16.0 * scale,
-            y + 14.0 * scale,
-            ts,
-            "AIRCRAFT ACTIONS",
-            [0.58, 0.67, 0.75, 1.0],
-        );
-        for (i, (label, value, enabled)) in rows.iter().enumerate() {
-            let at = y + (i as f32 + 1.5) * line;
+        const INK: [f32; 4] = [0.91, 0.94, 0.97, 1.0];
+        const DIM: [f32; 4] = [0.58, 0.67, 0.75, 1.0];
+        const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
+        self.rect(x, y, width, actions_lines(rows) * line, [0.035, 0.055, 0.078, 0.92]);
+        self.text(x + 16.0 * scale, y + 14.0 * scale, ts, "ACTIONS", INK);
+        let crumb = format!("/ {aircraft}");
+        self.text(x + 16.0 * scale + 8.0 * advance, y + 14.0 * scale, ts, &crumb, DIM);
+        let mut at = y + 1.5 * line;
+        for (i, (label, value, group)) in rows.iter().enumerate() {
+            if i > 0 && rows[i - 1].2 != *group {
+                at += 0.5 * line;
+            }
             if i == selected {
-                self.rect(
-                    x + 6.0 * scale,
-                    at - 7.0 * scale,
-                    width - 12.0 * scale,
-                    line - 2.0 * scale,
-                    [0.4, 0.56, 0.68, 0.24],
-                );
+                self.rect(x + 6.0 * scale, at - 7.0 * scale, width - 12.0 * scale, line - 2.0 * scale, [0.118, 0.169, 0.22, 1.0]);
+                self.rect(x + 6.0 * scale, at - 7.0 * scale, 3.0 * scale, line - 2.0 * scale, GOLD);
             }
             // A label that would run into its value is cut short: only in
-            // a list narrower than its 370 units.
+            // a list narrower than its labels and values need.
             let value_width = font::display_chars(value).count() as f32 * advance;
             let room = width - 41.0 * scale - value_width;
             let fits = (room / advance).max(0.0) as usize;
             let label: String = font::display_chars(label).take(fits).collect();
-            self.text(
-                x + 16.0 * scale,
-                at,
-                ts,
-                &label,
-                if *enabled {
-                    [0.91, 0.94, 0.97, 1.0]
-                } else {
-                    [0.4, 0.46, 0.52, 1.0]
-                },
-            );
-            self.text(
-                x + width - 16.0 * scale - value_width,
-                at,
-                ts,
-                value,
-                [1.0, 0.73, 0.34, 1.0],
-            );
+            self.text(x + 16.0 * scale, at, ts, &label, INK);
+            self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else { INK });
+            at += line;
         }
     }
     pub fn text(&mut self, x: f32, y: f32, size: f32, text: &str, color: [f32; 4]) {
@@ -607,6 +587,13 @@ fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(tex
  return color/weight;
 }
 "#;
+
+/// The Aircraft Actions list's height in rows (`Frame::actions_at`):
+/// its rows, the title's two, and half a row between groups.
+pub fn actions_lines(rows: &[(&str, &str, u8)]) -> f32 {
+    let gaps = rows.windows(2).filter(|w| w[0].2 != w[1].2).count();
+    rows.len() as f32 + 2.0 + 0.5 * gaps as f32
+}
 
 /// A simple polygon's triangles, as indices of its corners: ear
 /// clipping, which cuts off, one at a time, a corner whose triangle turns

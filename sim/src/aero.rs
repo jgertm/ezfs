@@ -344,9 +344,7 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         let asked = [c.pitch, c.roll, c.yaw][k].clamp(-1.0, 1.0);
         let free = channel.position(&balance, 0.0);
         let force = if c.by_position {
-            // As the inputs meant before the forces were modelled: the
-            // elevator from where it floats, the ailerons and rudder
-            // from where their trimmers set them, towards a stop.
+            // Position requests start at the free elevator position or the trim position for the other axes.
             let from = if axis == Axis::Pitch { free } else { balance.neutral };
             let p = if asked > 0.0 { from + asked * (1.0 - from) } else { from + asked * (1.0 + from) };
             let force = if asked.abs() >= 1.0 { asked * strength } else { channel.force_at(&balance, p) };
