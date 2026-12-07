@@ -356,12 +356,9 @@ pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Cont
         Mode::Menu if short => MENU_SHORT.to_vec(),
         Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
         Mode::Flight if short && !tablet => FLIGHT_SHORT.iter().chain(SHORTCUTS).copied().collect(),
-        // Upright, FULL takes the sixth row of the first column.
-        Mode::Flight if upright && !tablet => FLIGHT
-            .iter()
-            .map(|&(c, r)| if c == Control::Fullscreen { (c, cell(1.0, 6.0, 1.0)) } else { (c, r) })
-            .chain(UPRIGHT_FLAPS.iter().copied())
-            .collect(),
+        // Upright, the flaps take FULL's place: full screen is the pause
+        // menu's row there.
+        Mode::Flight if upright && !tablet => FLIGHT.iter().filter(|&&(c, _)| c != Control::Fullscreen).chain(UPRIGHT_FLAPS).copied().collect(),
         Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Menu => MENU.to_vec(),
         Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
