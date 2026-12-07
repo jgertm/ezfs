@@ -334,7 +334,9 @@ const BUTTONS: usize = 17;
 /// (`gamepad::STICK_DEADZONE`) is added back, so that `gamepad::stick`
 /// takes it out again and only the mouse's own, `Tuning::deadzone`, is
 /// felt. The pad's response curve stays: gentler around the centre,
-/// where an approach is flown.
+/// where an approach is flown; so does its angular deadzone
+/// (`gamepad::ANGULAR_DEADZONE`), for a hand on a mouse pulled back
+/// wanders sideways as a thumb does.
 pub fn sample(mouse: &Mouse, tuning: &Tuning, index: u32) -> (Mouse, Option<Pad>, Taken) {
     let taken = Taken { look: mouse.turned, trim: mouse.trim, throttle: mouse.throttle };
     let next = Mouse { turned: (0.0, 0.0), trim: 0.0, throttle: 0.0, ..*mouse };

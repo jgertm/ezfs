@@ -303,7 +303,9 @@ flies.
   captured is the stick's deflection: 400 CSS pixels to the stop, held
   there beyond it so that coming back moves it at once, an 8-pixel round
   dead zone, then the gamepad's response curve, gentler around the
-  centre. It stays where it is left, as a hand on a yoke would hold it,
+  centre, and its 7 degrees either side of an axis taken as along it
+  (`input::gamepad::ANGULAR_DEADZONE`): a hand pulling a mouse straight
+  back wanders sideways as a thumb does. It stays where it is left, as a hand on a yoke would hold it,
   and a click centres it. A rate (movement turning the stick) was not
   chosen: it needs the hand to keep moving to hold a force, and gives
   nothing to come back to. Nor was the pointer's place over the picture
