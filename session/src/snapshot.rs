@@ -23,8 +23,7 @@ use crate::flight::Flight;
 /// Where in session storage the snapshot is kept.
 pub const KEY: &str = "ezfs.flight";
 
-/// The format: 8, the first with the settings and the aircraft. Raised
-/// for a change to what the state means.
+/// Increase the format version when the meaning of a stored value changes.
 pub const FORMAT: u32 = 8;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
