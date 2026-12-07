@@ -375,7 +375,7 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
         (step(ac, earth, &s, &flown, DT), ap)
     });
     // The trim it has run the force off into is the aircraft's.
-    let controls = if autopilot.engaged { Controls { trim: autopilot.trim, ..controls } } else { controls };
+    let controls = if autopilot.engaged { Controls { trim: autopilot.trim, roll_trim: autopilot.roll_trim, yaw_trim: autopilot.yaw_trim, ..controls } } else { controls };
 
     let telemetry = sim::telemetry(ac, earth, &state);
     let heading = telemetry.heading;

@@ -283,10 +283,28 @@ impl Live {
             .enumerate()
             .map(|(n, (url, headers))| Transfer { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: None, form: vec![], output: dir.join(format!("got-{n}")) })
             .collect();
-        let statuses = curl::run(&transfers);
+        // A transfer with no answer says nothing of the release: it is
+        // asked again, and a site that still does not answer is an error,
+        // not a missing file.
+        let mut statuses = curl::run(&transfers);
+        for _ in 0..3 {
+            let Ok(now) = statuses.as_mut() else { break };
+            let again: Vec<usize> = (0..now.len()).filter(|&n| now[n] == 0).collect();
+            if again.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            match curl::run(&again.iter().map(|&n| transfers[n].clone()).collect::<Vec<_>>()) {
+                Ok(retried) => again.iter().zip(retried).for_each(|(&n, s)| now[n] = s),
+                Err(e) => statuses = Err(e),
+            }
+        }
         let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect::<Vec<_>>());
         let _ = fs::remove_dir_all(&dir);
-        statuses?;
+        let statuses = statuses?;
+        if let Some(n) = statuses.iter().position(|&s| s == 0) {
+            return Err(format!("{} gave no answer, asked four times: the site cannot be checked from here", transfers[n].url));
+        }
         Ok(got.expect("the statuses were"))
     }
 

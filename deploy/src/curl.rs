@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 /// One request: its body from a file, its answer to a file.
+#[derive(Clone)]
 pub struct Transfer {
     pub method: String,
     pub url: String,
@@ -52,7 +53,7 @@ pub fn config(transfers: &[Transfer]) -> String {
             config += "next\n";
         }
         config += &format!("url = {}\nrequest = {}\noutput = {}\n", quoted(&t.url), quoted(&t.method), quoted(&t.output.to_string_lossy()));
-        config += "silent\nshow-error\nwrite-out = \"%{urlnum} %{http_code} connected=%{time_connect} tls=%{time_appconnect} first-byte=%{time_starttransfer} total=%{time_total} ip=%{remote_ip} http=%{http_version}\\n\"\nconnect-timeout = 20\nmax-time = 600\n";
+        config += "silent\nshow-error\nwrite-out = \"%{urlnum} %{http_code} connected=%{time_connect} tls=%{time_appconnect} first-byte=%{time_starttransfer} total=%{time_total} ip=%{remote_ip} http=%{http_version} exit=%{exitcode}\\n\"\nconnect-timeout = 20\nmax-time = 600\n";
         for (name, value) in &t.headers {
             config += &format!("header = {}\n", quoted(&format!("{name}: {value}")));
         }
@@ -91,7 +92,7 @@ pub fn run(transfers: &[Transfer]) -> Result<Vec<u16>, String> {
         if !stderr.trim().is_empty() {
             eprintln!("{}", stderr.trim().lines().take(5).collect::<Vec<_>>().join("\n"));
         }
-        for line in stdout.lines().filter(|l| l.split_whitespace().nth(1) == Some("000")).take(5) {
+        for line in stdout.lines().filter(|l| l.split_whitespace().nth(1) == Some("000") || l.split_whitespace().any(|w| w.starts_with("exit=") && w != "exit=0")).take(5) {
             let n: usize = line.split_whitespace().next().and_then(|w| w.parse().ok()).unwrap_or(0);
             eprintln!("no answer: {} {}: {line}", transfers[n].method, transfers[n].url.split('?').next().unwrap_or(""));
         }
@@ -108,7 +109,10 @@ fn statuses(lines: &str, transfers: usize) -> Result<Vec<u16>, String> {
         let (Some(n), Some(status)) = (words.next().and_then(|w| w.parse::<usize>().ok()), words.next()) else {
             return Err(format!("curl said {line:?}"));
         };
-        *statuses.get_mut(n).ok_or_else(|| format!("curl numbered a transfer {n} of {transfers}"))? = Some(status.parse().unwrap_or(0));
+        // A transfer curl ended in an error has no answer to trust, whatever
+        // status came first: a body cut short has the status 200.
+        let ended_well = words.clone().all(|w| w.strip_prefix("exit=").is_none_or(|code| code == "0"));
+        *statuses.get_mut(n).ok_or_else(|| format!("curl numbered a transfer {n} of {transfers}"))? = Some(if ended_well { status.parse().unwrap_or(0) } else { 0 });
     }
     let answered = statuses.iter().flatten().count();
     if answered != transfers {
@@ -189,6 +193,7 @@ mod tests {
     #[test]
     fn statuses_are_put_in_the_transfers_order() {
         assert_eq!(statuses("2 404\n0 200\n1 000\n", 3), Ok(vec![200, 0, 404]));
+        assert_eq!(statuses("0 200 exit=0\n1 200 exit=18\n", 2), Ok(vec![200, 0]));
         assert!(statuses("0 200\n", 2).is_err());
         assert!(statuses("5 200\n", 2).is_err());
     }
