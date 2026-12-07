@@ -207,23 +207,28 @@ layout each frame, which goes in with the real pads
 (`input::gamepad::poll`). Everything a pad does in flight, in Aircraft
 Actions and in every menu, touch does through the same code.
 
-The two sides are mirror images. Roles go by order, not by a mode: what
-a thumb does is what it went down on, and what each side shows follows
-what is on the screen (`input::touch::Mode`): flying; flying with the
-Aircraft Actions list open; or a menu, which holds the flight.
+One input for each function, and what a thumb does goes by where it
+is, never by which thumb came first. The left side is the stick alone,
+labelled PITCH · ROLL; everything else is on the right, around the
+right thumb. What the right side shows follows what is on the screen
+(`input::touch::Mode`): flying; flying with the Aircraft Actions list
+open; or a menu, which holds the flight. The layout is designed, with
+its reasons and every size it is drawn at, on the touch design canvas
+(the "ezfs touch UI" Claude Design artifact).
 
-- **Flying, on a phone**, a side is a throttle strip on its outer edge,
-  the brakes under the thumb, the pad above them, VIEW and CTR above
-  the pad, ACT, MENU and FULL above those: 24 mm wide, nothing over the
-  middle third of the screen. Trim, flaps, gear, lights and the rest are
-  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside the pad
+- **Flying, on a phone**, the right side is YAW along its bottom (the
+  pedals, three columns wide), a throttle strip on its outer edge, the
+  brakes under the thumb above YAW, VIEW and CTR above them, ACT, MENU
+  and FULL above those: 33 mm wide, nothing over the middle third of
+  the screen. Trim, flaps, gear, lights and the rest are
+  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside them
   as well: FLAP up and down below, TRIM above.
 - **With the Actions list open** the d-pad and OK work it (on a phone
   the d-pad takes VIEW and CTR's place over the pad, and FULL's; a
   tablet keeps VIEW and its d-pad and loses CTR, whose button, R3,
   applies the list's row then); ACT reads CLOSE, at full strength, and
-  closes it. Each side has its own d-pad and OK beside its pad, so
-  either thumb works the list while the other flies. A drag on the sky
+  closes it. The d-pad and OK are the right thumb's, so the left
+  thumb flies while the right works the list. A drag on the sky
   still looks: it is not the list's, as the right stick is on a pad,
   because the d-pad is already under each thumb and a drag has no
   detents to step by. Its "Trim for level flight" row, with the pitch
@@ -231,22 +236,25 @@ Aircraft Actions list open; or a menu, which holds the flight.
   trim is solved, `set` when it is, and `unable` where the power holds
   no level flight. The list has the column between the sides, the instruments'
   strip's place too while it is open, and it shows the trims and flaps.
-- **In a menu** a side is OK, < >, ▼ and BACK, ▲, and MENU, in the
-  pad's place, MENU reading CLOSE, it and BACK at full strength; the menu is drawn in the column between the sides, and
+- **In a menu** the right side is OK, < >, ▼ and BACK, ▲, and MENU,
+  in the pad's place, and the left nothing, MENU reading CLOSE, it and BACK at full strength; the menu is drawn in the column between the sides, and
   its rows may also be tapped. The keyboard's and gamepad's help line
   is not shown.
-- **Stick and pedals.** A thumb down on either side's pad, away from its
-  buttons, is the stick (the left stick), centred where it landed:
-  12 mm to its stop, a 1.4 mm deadzone, centred when it lifts, the trim
-  kept. A thumb down on either side while the stick is held is the
-  pedals, 12 mm to full rudder, sprung to centre. With the stick alone,
+- **Stick and pedals.** A thumb down anywhere in the left's zone, 32 mm
+  in and 40 mm up from the safe area's lower left corner, is the stick
+  (the left stick), centred where it landed: 12 mm to its stop, a
+  1.4 mm deadzone, centred when it lifts, the trim kept. Its ring, 24 mm
+  across, is centred 20 mm in and 20 mm up, where the thumb rests. A
+  thumb down on YAW is the pedals, first or second: 12 mm to full
+  rudder either way from where it landed, its knob showing where the
+  rudder is, sprung to centre when it lifts (no rudder of its own then:
+  the aircraft is not coordinated for the pilot). With the stick alone,
   its roll also steers on the ground, as the pedals would, so that one
   thumb can taxi and take off; in the air the rudder is left alone. An
   assist to the input, not a change to the flight model.
 - **Throttle.** Dragged, from where the throttle is, 30 mm idle to
   full; it stays where it is left. Held, its setting shows large just
-  above the thumb. Both strips move the one throttle
-  (`Command::SetThrottle`).
+  above the thumb (`Command::SetThrottle`).
 - **Brakes.** A thumb that starts on them may slide sideways to steer
   while it brakes. With a list or a menu open the button is OK.
 - **Look.** A drag on the sky, away from both sides, moves the view
