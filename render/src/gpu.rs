@@ -2415,7 +2415,7 @@ fn atmosphere_uniform(atmosphere: &Atmosphere) -> AtmosphereUniform {
         mie_extinction: atmosphere.mie_extinction,
         ozone_absorption: atmosphere.ozone_absorption,
         to_rgb: atmosphere.to_rgb,
-        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, START.with(|o| { let o = o.borrow(); o.irradiance + 4 * o.multiple_scattering }) as f32],
+        misc: [atmosphere.mie_g, atmosphere.top, atmosphere.ground_albedo, 0.0],
         density,
     }
 }
@@ -4182,12 +4182,10 @@ fn tables(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
             format: CLOUD_NOISE_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         })
     };
-    // Copied out of only to say an upload has arrived
-    // (`Renderer::finished_reading`).
     let cloud_low = noise("cloud shapes", CLOUD_LOW);
     let cloud_high = noise("cloud detail", CLOUD_HIGH);
     let cloud_low_view = cloud_low.create_view(&Default::default());
@@ -4245,7 +4243,7 @@ fn tables(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D3,
         format: TABLE_FORMAT,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     let water_sky_view = water_sky.create_view(&Default::default());
@@ -4453,45 +4451,6 @@ impl Readback {
     }
 }
 
-/// The stages the start makes its tables in (`table <name>`, said by
-/// `Renderer::precompute_observed`): each pass made once, and the water's
-/// sky copied into three dimensions.
-pub fn table_stages() -> u32 {
-    PASSES.iter().filter(|pass| pass.when == When::Once).count() as u32 + 1
-}
-
-/// How the renderer is to start, set by the page before it starts
-/// (`set_start`): for finding what a device nobody here holds cannot
-/// take (README, "Telemetry").
-#[derive(Clone, Default)]
-pub struct StartOptions {
-    /// No timestamp queries asked for (`timestamps=off`).
-    pub no_timestamps: bool,
-    /// The adapter asked for with no power preference rather than
-    /// high-performance (`power=default`).
-    pub default_power: bool,
-    /// How the irradiance table is worked out (irradiance.wgsl, `mode`):
-    /// 0 as it is, 1 isotropic, 2 with a sixteenth of the directions
-    /// and a quarter of the steps. For finding what an iPhone's GPU
-    /// cannot take (`irradiance=isotropic`, `irradiance=small`).
-    pub irradiance: u32,
-    /// How the multiple scattering table is: 0 as it is, 1 with a
-    /// sixteenth of the directions and a fifth of the steps (`ms=small`).
-    pub multiple_scattering: u32,
-    /// Waited on after each step of the start (`bisect`): half a
-    /// second, so that a device lost by a step is said in it.
-    pub pause: Option<std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>>,
-}
-
-thread_local! {
-    static START: std::cell::RefCell<StartOptions> = std::cell::RefCell::new(StartOptions::default());
-}
-
-/// Sets how the renderers made from now on start.
-pub fn set_start(options: StartOptions) {
-    START.with(|o| *o.borrow_mut() = options);
-}
-
 /// The rows of a table made once drawn in one command buffer
 /// (`Renderer::precompute_bands`). On the worker's RTX 3070 the tables
 /// took, whole: multiple scattering 12 ms (256 texels a row, 64
@@ -4508,124 +4467,6 @@ fn band_rows(name: &str) -> u32 {
         _ => u32::MAX,
     }
 }
-
-/// A future that is ready once the GPU has done everything submitted
-/// to `queue` before it: a buffer copied after it and mapped, which a
-/// browser can only map once the copy has run. With `texel`, what is
-/// copied is that texel of that texture, and its bytes are what comes
-/// back: a table read after it is made says it holds something. An
-/// error if it did not map (a lost device's readback fails).
-fn finished(device: &wgpu::Device, queue: &wgpu::Queue, texel: Option<(&wgpu::Texture, wgpu::Origin3d)>) -> impl std::future::Future<Output = Result<Vec<u8>, String>> + 'static {
-    let bytes = texel.map_or(4, |(texture, _)| texture.format().block_copy_size(Some(wgpu::TextureAspect::All)).unwrap_or(4) as u64);
-    let read = device.create_buffer(&wgpu::BufferDescriptor { label: Some("finished"), size: bytes.max(4), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ, mapped_at_creation: false });
-    let mut encoder = device.create_command_encoder(&Default::default());
-    let source = match texel {
-        Some((texture, origin)) => {
-            encoder.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin, aspect: wgpu::TextureAspect::All },
-                wgpu::TexelCopyBufferInfo { buffer: &read, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: None, rows_per_image: None } },
-                wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            );
-            None
-        }
-        None => {
-            let source = device.create_buffer(&wgpu::BufferDescriptor { label: Some("finished"), size: 4, usage: wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
-            encoder.copy_buffer_to_buffer(&source, 0, &read, 0, 4);
-            Some(source)
-        }
-    };
-    queue.submit([encoder.finish()]);
-    let state: Arc<std::sync::Mutex<(Option<Result<(), String>>, Option<std::task::Waker>)>> = Arc::default();
-    read.map_async(wgpu::MapMode::Read, .., {
-        let state = state.clone();
-        move |result| {
-            let mut state = state.lock().expect("only waited on");
-            state.0 = Some(result.map_err(|e| e.to_string()));
-            if let Some(waker) = state.1.take() {
-                waker.wake();
-            }
-        }
-    });
-    type State = Arc<std::sync::Mutex<(Option<Result<(), String>>, Option<std::task::Waker>)>>;
-    struct Mapped(State, Option<wgpu::Buffer>, wgpu::Buffer);
-    impl std::future::Future for Mapped {
-        type Output = Result<Vec<u8>, String>;
-        fn poll(self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
-            let mut state = self.0.lock().expect("only waited on");
-            match state.0.take() {
-                Some(mapped) => {
-                    let bytes = mapped.and_then(|()| self.2.get_mapped_range(..).map(|view| view.to_vec()).map_err(|e| e.to_string()));
-                    self.2.unmap();
-                    self.2.destroy();
-                    if let Some(source) = &self.1 {
-                        source.destroy();
-                    }
-                    std::task::Poll::Ready(bytes)
-                }
-                None => {
-                    state.1 = Some(context.waker().clone());
-                    std::task::Poll::Pending
-                }
-            }
-        }
-    }
-    Mapped(state, source, read)
-}
-
-/// What `finished` brought back, for a stage's detail: the texel's bytes
-/// in hex, or why there are none.
-pub fn said_of(read: &Result<Vec<u8>, String>) -> String {
-    match read {
-        Ok(bytes) => format!("read back {}", bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()),
-        Err(e) => format!("its readback failed: {e}"),
-    }
-}
-
-/// Waits until the GPU has done everything submitted to `queue`.
-#[allow(dead_code)]
-async fn work_done(queue: &wgpu::Queue) {
-    struct Done(Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>>);
-    impl std::future::Future for Done {
-        type Output = ();
-        fn poll(self: std::pin::Pin<&mut Self>, context: &mut std::task::Context<'_>) -> std::task::Poll<()> {
-            let mut state = self.0.lock().expect("only waited on");
-            if state.0 {
-                return std::task::Poll::Ready(());
-            }
-            state.1 = Some(context.waker().clone());
-            std::task::Poll::Pending
-        }
-    }
-    let state: Arc<std::sync::Mutex<(bool, Option<std::task::Waker>)>> = Arc::default();
-    queue.on_submitted_work_done({
-        let state = state.clone();
-        move || {
-            let mut state = state.lock().expect("only waited on");
-            state.0 = true;
-            if let Some(waker) = state.1.take() {
-                waker.wake();
-            }
-        }
-    });
-    if cfg!(not(target_arch = "wasm32")) {
-        // A native device answers when polled.
-        return;
-    }
-    Done(state).await
-}
-
-/// A target on its way back to be summed up (`Renderer::inspect`): its
-/// format, width, rows and bytes a row in the buffer.
-struct Inspecting {
-    /// None for a target not read, `summary.failed` saying why.
-    read: Option<Readback>,
-    summary: crate::inspect::Summary,
-    layout: (wgpu::TextureFormat, u32, u32, u32),
-}
-
-/// The most of a target's layers `Renderer::inspect` reads, bytes: more
-/// and only its first.
-const INSPECT_BYTES: u64 = 8 << 20;
 
 /// How many frames' pass times may be on their way back from the GPU at
 /// once. A frame drawn while that many are is not timed.
@@ -5848,14 +5689,8 @@ pub struct Renderer {
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
     probing: Option<(Readback, Vec<(u32, u32)>, f32, bool)>,
-    /// Whether every target is to be read after the next frame, and
-    /// those on their way back: see `inspect`.
-    inspect_asked: bool,
-    inspecting: Vec<Inspecting>,
     /// The meter's readbacks that failed, all told.
     meter_failures: u32,
-    /// The passes of a frame drawn, if not all: `set_pass_limit`.
-    pass_limit: Option<usize>,
     /// Whether the sky has clouds, for which the cloud targets are the
     /// picture's size and the cloud passes run: `set_clouded`.
     clouded: bool,
@@ -5892,8 +5727,6 @@ pub struct Renderer {
     /// The page's clock, ms, where it has given one (`set_clock`): what
     /// `Stats::cpu_laps` are timed by.
     clock: Option<std::rc::Rc<dyn Fn() -> f64>>,
-    /// Told each step of a frame as it ends, while set (`say_laps`).
-    said_laps: Option<std::rc::Rc<dyn Fn(&'static str)>>,
 }
 
 /// Puts the stars in a buffer of instances.
@@ -6140,11 +5973,10 @@ impl Renderer {
         // and then again, a phone compiled every pipeline twice.
         let day = tuning.day;
         set_scene(tuning);
-        let options = START.with(|o| o.borrow().clone());
-        said("adapter", true, if options.default_power { "the default power" } else { "high-performance" });
+        said("adapter", true, "high-performance");
         let adapter = instance
             .request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: if options.default_power { wgpu::PowerPreference::None } else { wgpu::PowerPreference::HighPerformance },
+                power_preference: wgpu::PowerPreference::HighPerformance,
                 compatible_surface: surface.as_ref(),
                 ..Default::default()
             })
@@ -6164,7 +5996,7 @@ impl Renderer {
         let required_limits = wgpu::Limits::defaults();
         // Pass times are measured where they can be, and done without
         // elsewhere: see `Timing`.
-        let required_features = if options.no_timestamps { wgpu::Features::empty() } else { adapter.features() & wgpu::Features::TIMESTAMP_QUERY };
+        let required_features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         said("device", true, &format!("WebGPU's default limits; features: {required_features:?}"));
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
@@ -6298,7 +6130,7 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: WAVE_TILES_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         let land = LandAtlas::new(&queue, &wave_tiles);
@@ -6470,14 +6302,7 @@ impl Renderer {
         let mut took: Vec<(String, f64)> = Vec::new();
         let began = crate::aside::clock();
         let mut timer = crate::aside::after(HEARTBEAT_MS);
-        // Bisecting the start (`StartOptions::pause`): each pipeline made
-        // alone, waited for, and then the pause, so that a device lost
-        // by one is said in its step, as main's start did; otherwise all
-        // are asked for at once.
-        let pause = START.with(|o| o.borrow().pause.clone());
-        // What one pipeline's answer does: kept, or refused by name; and
-        // a device lost by now said in its step, and the start stopped
-        // there (an iPhone, 2026-12-05).
+        // What one pipeline's answer does: kept, or refused by name.
         macro_rules! answered {
             ($n:expr, $result:expr) => {{
                 let (draw, variant, pipelines, asked) = &mut made[$n];
@@ -6491,10 +6316,6 @@ impl Renderer {
                         let pipelines = made_aside(std::mem::take(pipelines), pipeline);
                         if *variant == day { built.extend(pipelines) } else { other.extend(pipelines) }
                         took.push((draw.name().to_string(), crate::aside::clock() - *asked));
-                        if let Some(lost) = failure.lock().expect("the failure is only set").clone() {
-                            said(&step, false, &format!("the device lost by now: {}", lost.message));
-                            return Err(format!("{}, by {step}", lost.message));
-                        }
                         said(&step, false, &format!("{} of {}", took.len() + refused.len(), wanted.len()));
                     }
                 }
@@ -6517,17 +6338,6 @@ impl Renderer {
             let (pipelines, aside) = make_aside(&device, &layouts, config.format, shaders, draw, Tuning { day: variant, ..tuning }, broken);
             making.push(Some(aside));
             made.push((draw, variant, pipelines?, crate::aside::clock()));
-            if let Some(pause) = &pause {
-                let n = making.len() - 1;
-                let result = loop {
-                    match crate::aside::first(&mut making[n..], &mut timer).await {
-                        Some((_, result)) => break result,
-                        None => heartbeat!(),
-                    }
-                };
-                pause().await;
-                answered!(n, result);
-            }
         }
         loop {
             let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
@@ -6665,10 +6475,7 @@ impl Renderer {
             scale,
             probe_asked: None,
             probing: None,
-            inspect_asked: false,
-            inspecting: Vec::new(),
             meter_failures: 0,
-            pass_limit: None,
             pipelines,
             targets,
             tables,
@@ -6685,7 +6492,6 @@ impl Renderer {
             field: FieldFrame::default(),
             timing,
             clock: None,
-            said_laps: None,
             counting: Counting {
                 pipelines: None,
                 asked: false,
@@ -6694,16 +6500,12 @@ impl Renderer {
         };
         renderer.note(format!("device, {} pipelines", renderer.pipelines.pipelines.len()));
         renderer.note(format!("targets {}x{}, samples {}; canvas {}x{}", renderer.picture.0, renderer.picture.1, renderer.tuning.scene_samples().name(), renderer.config.width, renderer.config.height));
-        renderer.precompute_observed(said).await?;
+        renderer.precompute();
         renderer.note("tables computed".into());
         renderer.write_coarse();
         // The other of day and night's variants, asked for now and made
-        // aside while the ground comes: not waited for. Not when the
-        // start is bisected, whose steps each have the GPU alone: then
-        // when the picture is complete (`make_spare`, from the page).
-        if START.with(|o| o.borrow().pause.is_none()) {
-            renderer.make_spare();
-        }
+        // aside while the ground comes: not waited for.
+        renderer.make_spare();
         Ok(renderer)
     }
 
@@ -6717,87 +6519,6 @@ impl Renderer {
                 self.queue.submit([buffer]);
             }
         }
-    }
-
-    /// The same at the start, each table said as it begins and as the
-    /// GPU has finished it, with how long it took: a device lost or a
-    /// page hung while the tables are made names the table.
-    async fn precompute_observed(&self, said: Said<'_>) -> Result<(), String> {
-        for (name, buffers) in self.precompute_bands() {
-            let step = format!("table {name}");
-            let bands = buffers.len();
-            said(&step, true, &format!("{bands} bands"));
-            // Each band waited for before the next goes: the browser's GPU
-            // process then never has more than one band of the tables
-            // queued, the GPU a few milliseconds of work.
-            for buffer in buffers {
-                self.queue.submit([buffer]);
-                if cfg!(target_arch = "wasm32") && bands > 1 {
-                    let _ = finished(&self.device, &self.queue, None).await;
-                }
-            }
-            // The stage's time, which the page measures, is the GPU's
-            // for the table, and the wait for its answer: a readback
-            // after it, which maps only once the GPU has run it.
-            // `onSubmittedWorkDone` said an iPhone's sixteen bands of
-            // irradiance were done in 1 ms, and its eight of multiple
-            // scattering, a third the work, in 24.
-            let detail = if cfg!(target_arch = "wasm32") {
-                // The middle texel of the table, which every table has
-                // light or columns in.
-                let texture = PASSES.iter().find(|p| p.name == name).and_then(|p| self.tables.held.iter().find(|h| h.target == p.colors[0])).map(|h| &h.texture).unwrap_or(&self.tables.water_sky);
-                let middle = wgpu::Origin3d { x: texture.width() / 2, y: texture.height() / 2, z: 0 };
-                said_of(&finished(&self.device, &self.queue, Some((texture, middle))).await)
-            } else {
-                String::new()
-            };
-            // A loss takes a moment to be said: under a bisect each step
-            // waits for it, so that it lands in the step that caused it.
-            if let Some(pause) = START.with(|o| o.borrow().pause.clone()) {
-                pause().await;
-            }
-            said(&step, false, &self.lost_or(detail));
-            if let Some(lost) = self.failure() {
-                return Err(format!("{}, by {step}", lost.message));
-            }
-        }
-        Ok(())
-    }
-
-    /// `detail`, or that the device has been lost, with what it said.
-    fn lost_or(&self, detail: String) -> String {
-        match self.failure() {
-            Some(lost) => format!("the device lost by now: {}; {detail}", lost.message),
-            None => detail,
-        }
-    }
-
-    /// The canvas cleared and presented, nothing else: a step of a
-    /// bisected start, after the tables and the uploads, so that a loss
-    /// that follows a first present is told from one the tables cause
-    /// (an iPhone lost its device 1.5 to 2.4 s after its first present
-    /// in each of three visits, in whichever table was being made then,
-    /// 2026-12-05).
-    pub fn present_clear(&self) {
-        let Output::Surface(surface) = &self.output else { return };
-        let frame = match surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(frame) | wgpu::CurrentSurfaceTexture::Suboptimal(frame) => frame,
-            _ => return,
-        };
-        let view = frame.texture.create_view(&Default::default());
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("a clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-            })],
-            ..Default::default()
-        }));
-        self.queue.submit([encoder.finish()]);
-        self.queue.present(frame);
     }
 
     /// The command buffers that fill the tables that run once, by table:
@@ -7375,12 +7096,6 @@ impl Renderer {
         self.clock = Some(clock.into());
     }
 
-    /// Has each step of the frames drawn told to `said` as it ends,
-    /// while set: the page's first frame, said step by step.
-    pub fn say_laps(&mut self, said: Option<Box<dyn Fn(&'static str)>>) {
-        self.said_laps = said.map(Into::into);
-    }
-
     /// Asks for a count of how much of the picture each draw shades. The
     /// next frame is counted as it is drawn, and the count is in the
     /// `Stats` of the frame it arrives in, a few frames on:
@@ -7404,124 +7119,6 @@ impl Renderer {
     pub fn probe(&mut self, pixels: &[(u32, u32)]) -> Result<(), String> {
         self.probe_asked = Some(pixels.to_vec());
         Ok(())
-    }
-
-    /// Ready once the GPU has done everything submitted so far (a
-    /// readback after it, mapped), or with why it failed. In the browser.
-    pub fn finished(&self) -> impl std::future::Future<Output = Result<Vec<u8>, String>> + 'static {
-        finished(&self.device, &self.queue, None)
-    }
-
-    /// The same, bringing back a texel of the clouds' noise (`which`
-    /// "clouds") or of the waves' tiles ("waves"), after their uploads.
-    pub fn finished_reading(&self, which: &str) -> impl std::future::Future<Output = Result<Vec<u8>, String>> + 'static {
-        let texture = if which == "clouds" { &self.tables.cloud_low } else { &self.wave_tiles };
-        let middle = wgpu::Origin3d { x: texture.width() / 2, y: texture.height() / 2, z: texture.depth_or_array_layers() / 2 };
-        finished(&self.device, &self.queue, Some((texture, middle)))
-    }
-
-    /// The passes of a frame, in order, by name: what `set_pass_limit`
-    /// counts.
-    pub fn frame_pass_names() -> Vec<&'static str> {
-        frame_passes().map(|pass| pass.name).collect()
-    }
-
-    /// Draws only the first `limit` passes of each frame (none: every
-    /// one), and reads nothing back (the meter, the passes' times, the
-    /// targets) while there is a limit: for finding which pass of a
-    /// frame a GPU cannot take (`?telemetry&bisect`).
-    pub fn set_pass_limit(&mut self, limit: Option<usize>) {
-        self.pass_limit = limit;
-    }
-
-    /// Asks for every target the renderer can copy out to be read after
-    /// the next frame and summed up (`render::inspect`): `Stats::inspected`
-    /// in the frame they have all arrived in. For seeing on a device
-    /// nobody here holds where the picture goes wrong.
-    pub fn inspect(&mut self) {
-        self.inspect_asked = true;
-    }
-
-    /// Copies each target that can be into a buffer of its own: every
-    /// one with `COPY_SRC`, of one sample and not depth, with its layers
-    /// one under another while they come to at most `INSPECT_BYTES`,
-    /// else its first.
-    fn copy_inspected(&self, encoder: &mut wgpu::CommandEncoder) -> Vec<(Option<wgpu::Buffer>, crate::inspect::Summary, (wgpu::TextureFormat, u32, u32, u32))> {
-        let mut copies = Vec::new();
-        for held in self.tables.held.iter().chain(&self.targets.held) {
-            let texture = &held.texture;
-            let format = texture.format();
-            let label = target_desc(held.target).map_or("?", |d| d.label).to_string();
-            let mut summary = crate::inspect::Summary {
-                label,
-                format: format!("{format:?}"),
-                size: [texture.width(), texture.height(), 0],
-                frame: 0,
-                exposure: 0.0,
-                channels: Vec::new(),
-                failed: None,
-            };
-            let texel = crate::inspect::texel_bytes(format);
-            let why = if !texture.usage().contains(wgpu::TextureUsages::COPY_SRC) {
-                Some("not copied out")
-            } else if texture.sample_count() != 1 {
-                Some("multisampled")
-            } else if texel.is_none() {
-                Some("a format not read")
-            } else {
-                None
-            };
-            if let Some(why) = why {
-                summary.failed = Some(why.to_string());
-                copies.push((None, summary, (format, 0, 0, 0)));
-                continue;
-            }
-            let (w, h) = (texture.width(), texture.height());
-            let row = (w * texel.unwrap_or(4)).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-            let layer_bytes = row as u64 * h as u64;
-            let all = texture.depth_or_array_layers();
-            let layers = if layer_bytes * all as u64 <= INSPECT_BYTES { all } else { 1 };
-            summary.size[2] = layers;
-            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("inspect"),
-                size: layer_bytes * layers as u64,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            encoder.copy_texture_to_buffer(
-                texture.as_image_copy(),
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buffer,
-                    layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(h) },
-                },
-                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
-            );
-            copies.push((Some(buffer), summary, (format, w, h * layers, row)));
-        }
-        copies
-    }
-
-    /// The targets read with `inspect`, once all have arrived, summed up.
-    fn inspected(&mut self) -> Option<Vec<crate::inspect::Summary>> {
-        if self.inspecting.is_empty() || self.inspecting.iter().any(|i| i.read.as_ref().is_some_and(|r| r.state.load(Ordering::Acquire) == WAITING)) {
-            return None;
-        }
-        let summaries = std::mem::take(&mut self.inspecting)
-            .into_iter()
-            .map(|i| {
-                let mut summary = i.summary;
-                if let Some(read) = &i.read {
-                    let (format, w, rows, row) = i.layout;
-                    match read.poll() {
-                        Read::Done(bytes) => summary.channels = crate::inspect::summarize(format, w, rows, row, &bytes),
-                        _ => summary.failed = Some("its readback failed".to_string()),
-                    }
-                    destroy(&read.buffer);
-                }
-                summary
-            })
-            .collect();
-        Some(summaries)
     }
 
     /// Copies the asked-for pixels of the scene into a new buffer, a
@@ -8726,9 +8323,7 @@ impl Renderer {
     fn render_frame(&mut self, view: &View) -> Stats {
         self.set_day(self.day(view));
         let clock = self.clock.clone();
-        let said = self.said_laps.clone();
         let mut laps = crate::Laps::new(clock.as_deref());
-        laps.said = said.as_deref();
         // A tile's vertices, and its surface's texels at every level.
         let tile_vertex_bytes = tile_bytes();
         let mut stats = Stats {
@@ -8762,7 +8357,6 @@ impl Renderer {
             gpu_frame_ms: None,
             metered: None,
             probed: None,
-            inspected: None,
             sky_view_made: false,
             glare_light: None,
             cpu_laps: Vec::new(),
@@ -8937,7 +8531,6 @@ impl Renderer {
         self.queue.write_buffer(&self.waves_buffer, 0, bytemuck::bytes_of(self.waves.1.as_ref()));
         stats.metered = self.metered();
         stats.probed = self.probed();
-        stats.inspected = self.inspected();
         // Where each part of the aircraft is. A view made for another model
         // leaves the nodes it does not cover where they were drawn.
         let nodes: Vec<[[f32; 4]; 4]> = (0..self.aircraft.node_count)
@@ -8984,8 +8577,7 @@ impl Renderer {
         let times = self.timing.as_mut().and_then(Timing::arrived);
         stats.gpu_frame_ms = times.as_ref().and_then(|(_, frame)| *frame);
         let counts = self.counts_arrived();
-        let limited = self.pass_limit.is_some();
-        let timed = self.timing.as_mut().filter(|_| !limited).and_then(|timing| timing.free.pop());
+        let timed = self.timing.as_mut().and_then(|timing| timing.free.pop());
         let counted = self.counting.asked && self.counting.reading.is_none();
 
         let surface = match (&frame, &self.output) {
@@ -8998,9 +8590,6 @@ impl Renderer {
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
         for (i, desc) in frame_passes().enumerate() {
-            if self.pass_limit.is_some_and(|limit| i >= limit) {
-                continue;
-            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
@@ -9042,14 +8631,6 @@ impl Renderer {
                     end_of_pass_write_index: Some(2 * i as u32 + 1),
                 }
             });
-            // In the first frames each pass is a command buffer of its
-            // own in error scopes of its own, so that an error, or a
-            // command buffer the GPU stops, names the pass.
-            let pass_scopes = (cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES)
-                .then(|| crate::scopes::push(&self.device));
-            if pass_scopes.is_some() {
-                self.note(format!("frame {} pass {}", self.frame + 1, desc.name));
-            }
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
@@ -9091,11 +8672,6 @@ impl Renderer {
             if desc.draws.contains(&Draw::Aerial) {
                 self.join_aerial(&mut encoder);
             }
-            if let Some(scopes) = pass_scopes {
-                let done = std::mem::replace(&mut encoder, self.device.create_command_encoder(&Default::default()));
-                self.queue.submit([done.finish()]);
-                self.scopes.push((format!("frame {}, pass {}", self.frame + 1, desc.name), scopes.pop()));
-            }
         }
         laps.lap("render: passes");
         // The meter's pixel, unless the last is still on its way.
@@ -9106,7 +8682,7 @@ impl Renderer {
         // the exposure would climb to its brightest; on 2026-12-01 the
         // picture went white and the glare's passes, which only a bright
         // light calls for, ran in every frame (+7 to +22 ms on the Mac).
-        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter && self.pass_limit.is_none()).then(|| {
+        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
@@ -9132,8 +8708,6 @@ impl Renderer {
             );
             buffer
         });
-        // Every target, once the last are back.
-        let inspect = (self.inspect_asked && self.inspecting.is_empty() && self.pass_limit.is_none()).then(|| self.copy_inspected(&mut encoder));
         // The pixels asked for, once the last are back.
         let probe = match (&self.probe_asked, &self.probing) {
             (Some(pixels), None) => Some((self.copy_probe(&mut encoder, pixels), pixels.clone())),
@@ -9160,15 +8734,6 @@ impl Renderer {
         }
         if let Some(buffer) = meter_buffer {
             self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
-        }
-        if let Some(copies) = inspect {
-            self.inspect_asked = false;
-            let exposure = uniform.exposure[0];
-            self.inspecting = copies.into_iter().map(|(buffer, mut summary, layout)| {
-                summary.frame = self.frame;
-                summary.exposure = exposure;
-                Inspecting { read: buffer.map(Readback::start), summary, layout }
-            }).collect();
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;

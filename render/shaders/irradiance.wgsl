@@ -28,24 +28,8 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     let height = height_from_coord(unit_from_texel(uv.y, IRRADIANCE_SIZE.y));
     let r = R_TABLES + max(height, 1.0);
     let sin_s = sqrt(max(1.0 - mu_s * mu_s, 0.0));
-    // How it is worked out, for finding what an iPhone's GPU cannot take
-    // (`StartOptions::irradiance`, `irradiance=` in the page's address):
-    // 0 as it is; 1 the march isotropic, without the multiple
-    // scattering table and the phase functions; 2 a sixteenth of the
-    // directions and a quarter of the steps. Not 0 is not the sky.
-    let mode = u32(atmosphere.misc.w + 0.5) % 4u;
-    var rings = RINGS;
-    var segments = 16u;
-    var steps = 16u;
-    if mode == 2u {
-        rings = 2u;
-        segments = 4u;
-        steps = 4u;
-    }
-    if i >= rings {
-        return vec4f(0.0);
-    }
-    let d_theta = 0.5 * PI / f32(rings);
+    let segments = 16u;
+    let d_theta = 0.5 * PI / f32(RINGS);
     let d_phi = 2.0 * PI / f32(segments);
     var irradiance = spectrum(0.0);
     let theta = (f32(i) + 0.5) * d_theta;
@@ -55,7 +39,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         let nu = sin(theta) * cos(phi) * sin_s + mu * mu_s;
         let sun = Light(mu_s, nu, 0.0);
         let path = through_air(r, mu, R_TABLES);
-        let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, sun, sun, steps, mode == 1u, false);
+        let g = march(r, mu, max(path.y - path.x, 0.0), R_TABLES, sun, sun, 16u, false, false);
         for (var k = 0u; k < GROUPS; k++) {
             irradiance[k] += g.first[k] * mu * sin(theta) * d_theta * d_phi;
         }

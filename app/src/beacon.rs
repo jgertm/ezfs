@@ -48,8 +48,6 @@ pub struct Sender {
     exposure: telemetry::Exposure,
     failures_sent: u32,
     failures_total: u32,
-    /// Targets summed up and not yet sent (`?inspect`).
-    inspected: std::collections::VecDeque<telemetry::Inspected>,
     /// How often a record is sent, ms: `EVERY`, or less for a quick
     /// survey (`start::Start::survey`).
     pub every: f64,
@@ -68,8 +66,6 @@ thread_local! {
     static WATCHDOG: RefCell<Option<JsValue>> = const { RefCell::new(None) };
     /// The frame last drawn, and when, on the page's clock.
     static LAST_FRAME: std::cell::Cell<(u64, f64)> = const { std::cell::Cell::new((0, 0.0)) };
-    /// Whether the browser refused the last record posted.
-    static REFUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[derive(Clone)]
@@ -190,7 +186,6 @@ fn take_said() -> Vec<(String, String)> {
 fn post(window: &Window, record: &Record) {
     let Ok(json) = serde_json::to_string(record) else { return };
     let sent = window.navigator().send_beacon_with_opt_str(ENDPOINT, Some(&json)).unwrap_or(false);
-    REFUSED.with(|r| r.set(!sent));
     if !sent {
         say("error", format!("telemetry: record {} of {} bytes was not sent", record.n, json.len()));
     }
@@ -405,7 +400,6 @@ pub async fn start(window: &Window, build: &str, canvas: (u32, u32), timestamp_q
         exposure: telemetry::Exposure::default(),
         failures_sent: 0,
         failures_total: 0,
-        inspected: Default::default(),
     }
 }
 
@@ -506,41 +500,6 @@ impl Sender {
         }
         self.failures_total = failures;
     }
-
-    /// Queues targets summed up, to be sent a few to a record.
-    pub fn inspected(&mut self, summaries: Vec<render::inspect::Summary>) {
-        let finite = |v: f64| v.is_finite().then_some(v);
-        self.inspected.extend(summaries.into_iter().map(|s| telemetry::Inspected {
-            label: s.label,
-            format: s.format,
-            size: s.size,
-            frame: s.frame,
-            exposure: s.exposure as f64,
-            failed: s.failed,
-            channels: s
-                .channels
-                .into_iter()
-                .map(|c| telemetry::InspectedChannel {
-                    min: c.min.map(f64::from).and_then(finite),
-                    max: c.max.map(f64::from).and_then(finite),
-                    mean: c.mean.and_then(finite),
-                    nan: c.nan,
-                    inf: c.inf,
-                    zero: c.zero,
-                    thumbnail: c.thumbnail.into_iter().map(|v| v.filter(|v| v.is_finite()).map(round4)).collect(),
-                })
-                .collect(),
-        }));
-    }
-}
-
-/// A float to four significant digits: the thumbnails' JSON kept short.
-fn round4(v: f32) -> f32 {
-    if v == 0.0 {
-        return 0.0;
-    }
-    let scale = 10f64.powi(3 - v.abs().log10().floor() as i32);
-    ((v as f64 * scale).round() / scale) as f32
 }
 
 /// Sends a second's record, covering the time since the last.
@@ -589,21 +548,8 @@ fn send_second(app: &mut App) -> Option<Record> {
     sender.exposure.failed = failures_now(sender);
     sender.failures_sent += sender.exposure.failed;
     second.exposure = Some(std::mem::take(&mut sender.exposure));
-    // Each target a few kB: four to a record.
-    second.inspected = (0..4).map_while(|_| sender.inspected.pop_front()).collect();
     sender.exposure = telemetry::Exposure { reading: second.exposure.as_ref().and_then(|e| e.reading), ..Default::default() };
     sender.last = now;
     sender.tally = Tally::default();
-    let record = send_at(Body::Second(second), now);
-    // Targets in a record the browser refused (a beacon over its quota
-    // of bytes in flight) go again in the next.
-    if REFUSED.with(|r| r.get())
-        && let Some(Record { body: Body::Second(s), .. }) = &record
-        && let Some(sender) = app.telemetry.as_mut()
-    {
-        for t in s.inspected.iter().rev() {
-            sender.inspected.push_front(t.clone());
-        }
-    }
-    record
+    send_at(Body::Second(second), now)
 }
