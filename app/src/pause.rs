@@ -2347,6 +2347,50 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
     serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
 }
 
+/// Where the strip draws a readout, by its id, renderer pixels as
+/// [left, top, width, height]: its value and label. `brake` is the
+/// BRAKES word above the strip. None where it is not drawn: paused, in
+/// the cockpit, behind the Actions list with the touch controls, or an
+/// instrument the strip does not show now.
+pub(crate) fn readout(app: &App, id: &str) -> Option<[f32; 4]> {
+    if app.pause.is_some() || app.flight.camera == crate::flight::Camera::Cockpit {
+        return None;
+    }
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let s = (h / 800.0).clamp(0.65, 1.5);
+    let pn = panel(app);
+    let ts = text_size(app);
+    let visible = shown(app);
+    if id == "brake" {
+        let text = app.hud.text("brake");
+        if text.is_empty() {
+            return None;
+        }
+        let y = if !pn.touch {
+            h - 117.0 * s
+        } else {
+            let b = touch_strip(app, visible.len()).backing;
+            if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
+        };
+        let x = if pn.touch { pn.left + pn.margin } else { 24.0 * s };
+        return Some([x, y, render::ui::Font::DepartureMono.width(text, ts), ts]);
+    }
+    let i = visible.iter().position(|(v, _)| *v == id)?;
+    if pn.touch {
+        if app.flight.actions.open {
+            return None;
+        }
+        let t = touch_strip(app, visible.len());
+        let (x, y) = t.cells[i];
+        let width = 5.0 * t.value * 7.0 / 8.0 + 4.0 * pn.k;
+        Some([x - width / 2.0, y, width, t.value + t.label + 4.0 * pn.k])
+    } else {
+        let cell = (74.0 * s).min((w - 40.0) / visible.len().max(1) as f32);
+        let left = (w - cell * visible.len() as f32) / 2.0;
+        Some([left + cell * i as f32 + 4.0 * s, h - 82.0 * s, cell - 8.0 * s, 54.0 * s])
+    }
+}
+
 pub(crate) fn draw(app: &App, frame: &mut Frame) {
     let size = app.renderer.size();
     let (w, h) = (size.0 as f32, size.1 as f32);

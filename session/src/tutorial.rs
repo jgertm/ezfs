@@ -251,6 +251,49 @@ pub const STEPS: &[Step] = &[
     step("12", "menu", Hold::Live, Place::Level { feet: LEVEL }, Done::PausedThenResumed, TURNED),
 ];
 
+/// What a step brackets on the screen, by identity: the page finds
+/// where each is now. A control is the touch controls' (and none
+/// without them); a readout is the strip's, by its id; a part is the
+/// aircraft's, moved by that control.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Target {
+    Stick,
+    Brake,
+    /// The POWER slider with the touch controls; else the THR readout.
+    Power,
+    Yaw,
+    Act,
+    Menu,
+    Readout(&'static str),
+    Elevator,
+    AileronLeft,
+    AileronRight,
+    Rudder,
+    /// The horizon, across the picture.
+    Horizon,
+}
+
+/// A step's targets, the first the one the panel's line leads to.
+pub fn targets(name: &str) -> &'static [Target] {
+    use Target::*;
+    match name {
+        "pitch" => &[Stick, Elevator],
+        "tap" => &[Elevator],
+        "roll" => &[Stick, AileronLeft, AileronRight],
+        "yaw" => &[Yaw, Rudder],
+        "brake" => &[Brake, Readout("brake")],
+        "power" => &[Brake, Power],
+        "roll-out" => &[Readout("ias"), Yaw],
+        "rotate" => &[Readout("ias"), Stick],
+        "climb" => &[Readout("alt"), Readout("vs"), Horizon],
+        "turn" => &[Readout("hdg"), Stick],
+        "level" => &[Readout("alt"), Readout("vs")],
+        "hold" => &[Act],
+        "menu" => &[Menu],
+        _ => &[],
+    }
+}
+
 /// The step called `name` in the address.
 pub fn named(name: &str) -> Option<usize> {
     STEPS.iter().position(|s| s.name == name)
@@ -545,6 +588,13 @@ pub fn frame(world: &World, field: f64, run: &Run, flight: &Flight, inputs: &Inp
     // Paused, the flight stands; the menu step notes the pause.
     if asked.paused {
         return (Run { progress: Progress { paused: true, ..run.progress }, ..*run }, *flight);
+    }
+    // A step the family does not see (01K away from the keys), as an
+    // address or a change of input leaves it: the next, from its place.
+    if !shown(run.progress.step, run.family) {
+        if let Some(n) = next(run.progress.step, run.family) {
+            return (Run { progress: Progress::new(n), place: true, again: 0.0, ..*run }, *flight);
+        }
     }
     let step = &STEPS[run.progress.step];
     if run.again > 0.0 {
