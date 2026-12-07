@@ -490,12 +490,16 @@ fn sky_view_radii() -> vec2f {
     return vec2f(frame.sky_x.w, frame.sky_y.w);
 }
 
-// Where a direction from the camera is kept in the sky-view table:
-// Hillaire's mapping, with texels gathered at the horizon, and around
-// it the azimuth from the sun, gathered towards the sun.
-fn sky_view_uv(dir: vec3f) -> vec2f {
-    let r = sky_view_radii().x;
-    let bottom = sky_view_radii().y;
+// Where a direction from the camera is kept in a table of the
+// directions around it, `rows` high: Hillaire's mapping, with texels
+// gathered at the horizon of a camera at radius `radii.x` over ground
+// at radius `radii.y`, and around it the azimuth from the sun, gathered
+// towards the sun. Fixed to the world, not to the view: what the table
+// holds for a direction does not change as the camera turns. The
+// sky-view table and the haze volume both use it.
+fn around_uv(dir: vec3f, radii: vec2f, rows: f32) -> vec2f {
+    let r = radii.x;
+    let bottom = radii.y;
     let up = frame.up.xyz;
     let mu = clamp(dot(dir, up), -1.0, 1.0);
     let cos_beta = sqrt(max(1.0 - (bottom / max(r, bottom)) * (bottom / max(r, bottom)), 0.0));
@@ -513,17 +517,16 @@ fn sky_view_uv(dir: vec3f) -> vec2f {
     let azimuth = atan2(dot(dir, frame.sky_y.xyz), dot(dir, frame.sky_x.xyz));
     let a = azimuth / PI;
     let u = 0.5 + 0.5 * sign(a) * sqrt(abs(a));
-    return vec2f(u, texel_coord(v, SKY_VIEW_SIZE.y));
+    return vec2f(u, texel_coord(v, rows));
 }
 
-// The direction a texel of the sky-view table is for.
-fn sky_view_dir(uv: vec2f) -> vec3f {
-    let r = sky_view_radii().x;
-    let s = sky_view_radii().y / max(r, sky_view_radii().y);
+// The direction a texel of such a table is for.
+fn around_dir(uv: vec2f, radii: vec2f, rows: f32) -> vec3f {
+    let s = radii.y / max(radii.x, radii.y);
     let cos_beta = sqrt(max(1.0 - s * s, 0.0));
     let beta = acos(cos_beta);
     let zenith_horizon = PI - beta;
-    let v = unit_from_texel(uv.y, SKY_VIEW_SIZE.y);
+    let v = unit_from_texel(uv.y, rows);
     var zenith: f32;
     if v < 0.5 {
         let c = 1.0 - 2.0 * v;
@@ -536,6 +539,24 @@ fn sky_view_dir(uv: vec2f) -> vec3f {
     let azimuth = sign(a) * a * a * PI;
     let horizontal = cos(azimuth) * frame.sky_x.xyz + sin(azimuth) * frame.sky_y.xyz;
     return cos(zenith) * frame.up.xyz + sin(zenith) * horizontal;
+}
+
+fn sky_view_uv(dir: vec3f) -> vec2f {
+    return around_uv(dir, sky_view_radii(), SKY_VIEW_SIZE.y);
+}
+
+// The direction a texel of the sky-view table is for.
+fn sky_view_dir(uv: vec2f) -> vec3f {
+    return around_dir(uv, sky_view_radii(), SKY_VIEW_SIZE.y);
+}
+
+// The haze volume's directions: around the camera where it is now.
+fn haze_uv(dir: vec3f) -> vec2f {
+    return around_uv(dir, vec2f(camera_radius(), ground_radius()), AERIAL_SIZE);
+}
+
+fn haze_dir(uv: vec2f) -> vec3f {
+    return around_dir(uv, vec2f(camera_radius(), ground_radius()), AERIAL_SIZE);
 }
 
 // The sky's luminance in a direction from the camera, sun and moon not
@@ -592,13 +613,13 @@ fn slice_distance(start: f32, slice: f32) -> f32 {
 }
 
 // The haze between the camera and a point `distance` metres away along
-// the ray `dir` through the pixel `pixel`.
-fn haze(pixel: vec2f, dir: vec3f, distance: f32) -> Haze {
+// the ray `dir`.
+fn haze(dir: vec3f, distance: f32) -> Haze {
     // No aerial perspective (`Tuning::no_aerial`): the air is not read.
     if tuned(TUNED_NO_AERIAL) {
         return Haze(vec3f(0.0), vec3f(1.0));
     }
-    let uv = clamp(pixel / frame.viewport.xy, vec2f(0.0), vec2f(1.0));
+    let uv = haze_uv(dir);
     // The inverse of slice_distance.
     let w = sqrt(max(distance - haze_start(dir), 0.0) * frame.aerial.y) * AERIAL_SIZE - 0.5;
     let slice = clamp(floor(w), -1.0, AERIAL_SIZE - 1.0);
@@ -755,7 +776,11 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     if path.y < 0.0 || distance <= path.x {
         return Haze(vec3f(0.0), vec3f(1.0));
     }
-    let end = min(path.y, distance);
+    // The haze volume's rays (`with_ground` false) go on through the
+    // sea-level sphere as through air at sea level: land beyond where a
+    // texel's ray meets that sphere is seen through haze that changes
+    // smoothly from texel to texel.
+    let end = min(select(to_sphere(r, mu, bottom + top_height()), path.y, with_ground), distance);
     let sun = camera_light(dir, frame.sun_dir.xyz, frame.sun_dir.w);
     let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
     let start = advance(r, mu, sun, moon, path.x);

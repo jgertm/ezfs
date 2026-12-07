@@ -2,6 +2,15 @@
 
 The touch controls make one gamepad from two thumbs (`src/touch.rs`, `../app/src/touch.rs`).
 The page shows them when the pointer is a finger. A gamepad hides them until the next touch.
+
+The model has no browser in it, and its unit tests run on the build machine:
+
+- `touch::Layout` places each control for a viewport, its safe area and a mode.
+- `touch::down`, `moved`, `up` and `sample` give the function of each thumb and the gamepad that the thumbs make.
+- `touch::view::view` gives what each control shows: its place, label, state, slider parts and the knob of the stick.
+- `touch::view::mode_of` gives the mode from the state of the page.
+
+`../app/src/touch.rs` measures the page, sends the pointer events to the model, and writes the view to the page elements.
 The design and its pictures at each screen size are on the touch design canvas ("ezfs touch UI").
 
 ## Layout
@@ -25,9 +34,11 @@ Sizes are in millimetres. A thumb moves the same distance on a tablet and on a p
 ## Labels
 
 Each control has a label at the one text size of the menus: Departure Mono at 11 CSS px, on whole device pixels.
-A label is 86 % white with a dark halo. A key has a thin outline. Nothing shows at reduced opacity.
-An amber key or label shows a state that is on.
-`//app:touch_test` measures each label against its halo in the page pixels. The minimum contrast is 4.5 : 1.
+A label is 86 % white on a halo. The halo is an opaque dark outline, 1 CSS px wide, under and around each glyph.
+The halo sets the contrast of the label. The picture behind the label has no effect on it.
+A key has a thin outline. Nothing shows at reduced opacity. An amber key or label shows a state that is on.
+`//app:touch_test` puts flat white, flat black and a bright gradient behind the controls in turn.
+It measures each label against its halo. The minimum contrast is 7 : 1. The test writes each value to `contrast.txt` in its outputs.
 
 ## Instruments
 

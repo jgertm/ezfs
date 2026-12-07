@@ -159,7 +159,13 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DV
             // aircraft fills the picture as any other does.
             let local = geodesy::local(state.pos);
             let r = visual.reach;
-            let orbit = flight.look.chase.orbit(flight.chase_heading, CHASE_BEHIND * r, (CHASE_ABOVE - CHASE_AIM) * r);
+            let (behind, above) = (CHASE_BEHIND * r, (CHASE_ABOVE - CHASE_AIM) * r);
+            // A start's distance and lens (`look`), the framing kept.
+            let (scale, fov) = match flight.look.chase_lens {
+                Some((distance, fov)) => (distance / behind.hypot(above), fov as f32),
+                None => (1.0, 55f32.to_radians()),
+            };
+            let orbit = flight.look.chase.orbit(flight.chase_heading, behind * scale, above * scale);
             let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
             let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
             let eye = geodesy::to_ecef(geodesy::Geodetic {
@@ -167,7 +173,7 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DV
                 ..behind
             });
             let up = local.frame * DVec3::NEG_Z;
-            (eye, look_at(eye, state.pos + up * (CHASE_AIM * r), up), 55f32.to_radians())
+            (eye, look_at(eye, state.pos + up * (CHASE_AIM * r), up), fov)
         }
     }
 }

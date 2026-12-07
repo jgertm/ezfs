@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 901247,
-  "draw_calls": 254,
-  "memory_mib": 352,
+  "triangles": 899415,
+  "draw_calls": 244,
+  "memory_mib": 353,
   "bytes_written": 229757448,
-  "overdraw": 1.111,
-  "fragment_operations": 3440736589,
-  "shadow_triangles": 184436,
+  "overdraw": 1.11,
+  "fragment_operations": 3462200090,
+  "shadow_triangles": 182604,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 1,
-      "triangles": 6294,
+      "triangles": 4462,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -106,7 +106,7 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 92,
+      "draw_calls": 82,
       "triangles": 560073,
       "pixels": 921600,
       "samples": 4,
@@ -165,7 +165,7 @@
     {
       "name": "sky view",
       "pass": "sky view",
-      "operations": 1860,
+      "operations": 1873,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -173,7 +173,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1899,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -248,7 +248,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 6294
+      "triangles": 4462
     },
     {
       "name": "landmark shadow, faint parts",
@@ -347,10 +347,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1349,
-      "texture_reads": 21,
+      "operations": 1449,
+      "texture_reads": 25,
       "coverage": 0.234,
-      "work": 4917.0,
+      "work": 5017.0,
       "triangles": 24430
     },
     {
@@ -436,19 +436,28 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2067,
+      "operations": 2093,
       "texture_reads": 15,
-      "coverage": 0.002,
-      "work": 1923.0,
-      "triangles": 292115
+      "coverage": 0.001,
+      "work": 1914.0,
+      "triangles": 144793
+    },
+    {
+      "name": "placed landmarks",
+      "pass": "scene thin",
+      "operations": 3407,
+      "texture_reads": 14,
+      "coverage": 0.0,
+      "work": 3000.0,
+      "triangles": 147322
     },
     {
       "name": "bridges",
@@ -462,10 +471,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",

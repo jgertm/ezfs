@@ -218,7 +218,7 @@ fn vs(in: VsIn) -> VsOut {
     let light = lighting_at(position, 0.0, up);
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
-    let haze = haze(pixel, ray, distance);
+    let haze = haze(ray, distance);
     let plan = position - chunk.field_origin.xyz;
     let field = (vec2f(dot(plan, chunk.field_east.xyz), dot(plan, chunk.field_north.xyz)) - vec2f(chunk.field_east.w, chunk.field_north.w))
         / (max(chunk.field_origin.w, 1e-3) * max(chunk.field_size.xy, vec2f(1.0)));

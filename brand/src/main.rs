@@ -76,6 +76,23 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Pictures side by side, each scaled to its column and named under
+    /// it: candidates or crops to compare by eye
+    Contact {
+        /// The HUD's pixel font, for the names
+        #[arg(long)]
+        glyphs: PathBuf,
+        /// The sheet's width, pixels
+        #[arg(long, default_value_t = 1400)]
+        width: u32,
+        #[arg(long, default_value_t = 2)]
+        columns: u32,
+        #[arg(long)]
+        out: PathBuf,
+        /// The pictures, as `<name>=<png>`
+        #[arg(required = true)]
+        pictures: Vec<String>,
+    },
 }
 
 /// The largest size drawn with the small icons' weights.
@@ -277,10 +294,14 @@ fn lockup(pixmap: &mut Pixmap, svg: &[u8], glyphs: &Glyphs, x: f32, y: f32, heig
     Ok(height as f32 * 1.22 + w)
 }
 
-/// The photo's aircraft, as fractions of its size: the chase view of
-/// the gallery's `golden-gate-chase` has it below the middle, the bridge
-/// a quarter of the way down.
-const FOCUS: (f32, f32) = (0.5, 0.61);
+/// The photo's aircraft, as fractions of its size: the gallery's
+/// `golden-gate-chase` has it in the middle, between the bridge's towers
+/// (0.24 and 0.67 across), the horizon at 0.59, the sun at 0.92.
+const FOCUS: (f32, f32) = (0.5, 0.5);
+
+/// Where the capsule is centred across the photo: the aircraft above
+/// the cables, the south tower and the cable's curve beside it.
+const CAPSULE_X: f32 = 0.52;
 
 fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), String> {
     let save = |name: &str, pixmap: &Pixmap| -> Result<(), String> {
@@ -289,20 +310,19 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     };
     fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
 
-    // The library's capsule, 600×900: the mark and the name in the
-    // sky, the photo below them, small enough for the whole aircraft,
-    // its sky continued above it.
+    // The library's capsule, 600×900: the photo's whole height, the
+    // mark and the name in its sky, the aircraft below them.
     let mut capsule = Pixmap::new(600, 900).ok_or("capsule")?;
     let sky = top_colour(photo);
     capsule.fill(sky);
-    // 1,270 pixels wide: the whole wingspan in the 600, and both towers.
-    let scale = 1270.0 / photo.width() as f32;
+    // The photo's whole height: the sky above the name, the water below.
+    let scale = 900.0 / photo.height() as f32;
     let (pw, ph) = (photo.width() as f32 * scale, photo.height() as f32 * scale);
-    let (x, y) = (300.0 - FOCUS.0 * pw, 900.0 - ph);
+    let (x, y) = (300.0 - CAPSULE_X * pw, 900.0 - ph);
     let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
     capsule.draw_pixmap(0, 0, photo.as_ref(), &paint, Transform::from_row(scale, 0.0, 0.0, scale, x, y), None);
     blend(&mut capsule, sky, y, y + 120.0)?;
-    shade(&mut capsule, 0.0, 90, 360.0, 0)?;
+    shade(&mut capsule, 0.0, 150, 380.0, 0)?;
     mark(&mut capsule, svg, 220.0, 36.0, 160, false)?;
     let pixel = 11.0;
     let (w, _) = measure(glyphs, NAME, pixel)?;
@@ -313,21 +333,17 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     // in a row and as the store's header: the mark and name across
     // the sky.
     let mut wide = Pixmap::new(920, 430).ok_or("wide")?;
-    cover(&mut wide, photo, FOCUS.0, 0.0);
-    shade(&mut wide, 0.0, 110, 140.0, 0)?;
-    // Over the sky, above the bridge's towers.
+    cover(&mut wide, photo, FOCUS.0, 0.5);
+    shade(&mut wide, 0.0, 120, 130.0, 0)?;
+    // In the sky's top left, clear of the aircraft's tail.
     let height = 66;
-    let width = {
-        let mut scratch = Pixmap::new(920, 430).ok_or("scratch")?;
-        lockup(&mut scratch, svg, glyphs, 0.0, 0.0, height)?
-    };
-    lockup(&mut wide, svg, glyphs, (920.0 - width) / 2.0, 14.0, height)?;
+    lockup(&mut wide, svg, glyphs, 28.0, 20.0, height)?;
     save("wide.png", &wide)?;
 
     // The hero, 1920×620, behind the game's page: the picture alone,
     // the logo drawn over it by Steam.
     let mut hero = Pixmap::new(1920, 620).ok_or("hero")?;
-    cover(&mut hero, photo, FOCUS.0, 0.47);
+    cover(&mut hero, photo, FOCUS.0, FOCUS.1);
     save("hero.png", &hero)?;
 
     // The logo Steam draws over the hero: the lockup on nothing.
@@ -377,6 +393,33 @@ fn sheet(svg: &[u8]) -> Result<Pixmap, String> {
     Ok(sheet)
 }
 
+/// Pictures in rows of `columns`, each `width / columns` wide less a
+/// margin, a row as high as its tallest, each named below in white.
+fn contact(pictures: &[(String, Pixmap)], glyphs: &Glyphs, width: u32, columns: u32) -> Result<Pixmap, String> {
+    let margin = 12.0;
+    let pixel = 2.0;
+    let label = 15.0 * pixel + margin;
+    let cell = (width as f32 - margin * (columns as f32 + 1.0)) / columns as f32;
+    let scale = |p: &Pixmap| cell / p.width() as f32;
+    let rows: Vec<&[(String, Pixmap)]> = pictures.chunks(columns as usize).collect();
+    let heights: Vec<f32> = rows.iter().map(|r| r.iter().map(|(_, p)| p.height() as f32 * scale(p)).fold(0.0, f32::max) + label).collect();
+    let height = heights.iter().sum::<f32>() + margin * (rows.len() as f32 + 1.0);
+    let mut sheet = Pixmap::new(width, height.ceil() as u32).ok_or("sheet")?;
+    sheet.fill(Color::from_rgba8(24, 24, 28, 255));
+    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
+    let mut y = margin;
+    for (row, h) in rows.iter().zip(&heights) {
+        for (n, (name, picture)) in row.iter().enumerate() {
+            let x = margin + n as f32 * (cell + margin);
+            let k = scale(picture);
+            sheet.draw_pixmap(0, 0, picture.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x, y), None);
+            write(&mut sheet, glyphs, name, x, y + picture.height() as f32 * k + margin / 2.0, pixel, WHITE)?;
+        }
+        y += h + margin;
+    }
+    Ok(sheet)
+}
+
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -392,6 +435,17 @@ fn main() -> Result<(), String> {
             let svg = read(&svg)?;
             let images = sizes.iter().map(|&s| Ok((s, png(&render(&svg, s, false)?)?))).collect::<Result<Vec<_>, String>>()?;
             write_file(&out, &ico(&images))
+        }
+        Command::Contact { glyphs, width, columns, out, pictures } => {
+            let glyphs = Glyphs::read(&read(&glyphs)?)?;
+            let pictures = pictures
+                .iter()
+                .map(|arg| {
+                    let (name, path) = arg.split_once('=').ok_or_else(|| format!("{arg}: not <name>=<png>"))?;
+                    Ok((name.to_string(), Pixmap::decode_png(&read(Path::new(path))?).map_err(|e| format!("{path}: {e}"))?))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write_file(&out, &png(&contact(&pictures, &glyphs, width, columns)?)?)
         }
         Command::Sheet { svg, out } => write_file(&out, &png(&sheet(&read(&svg)?)?)?),
         Command::Steam { svg, photo, glyphs, out_dir } => {

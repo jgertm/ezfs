@@ -197,6 +197,9 @@ def main():
     m2 = json.loads((v2 / "site" / "manifest.json").read_text())
     check(m2["version"] != m1["version"], "the second build is another version")
     inode = (current / "ezfs-native").stat().st_ino
+    # Steam's copy of the artwork as an older build left it.
+    stale = config / "grid" / f"{appid}p.png"
+    stale.write_bytes(b"an older capsule")
     Served.asked.clear()
     run(root / "ezfs", "--help")
     check(os.readlink(current) == f"versions/{m2['version']}", "the launcher took the newer build")
@@ -206,6 +209,7 @@ def main():
     fetched = {a.rsplit("/", 1)[1].rsplit(".", 1)[0] for a in Served.asked if "/deck/" in a[1:] and not a.startswith("/deck/")}
     check(fetched == changed and fetched, f"only the parts that changed were fetched: {sorted(fetched)}")
     check((root / "versions" / m1["version"]).is_dir(), "the version before is kept")
+    check(stale.read_bytes() == (current / "steam" / "capsule.png").read_bytes(), "the update refreshed Steam's artwork")
 
     # 4. Installed again: nothing fetched, nothing doubled.
     Served.asked.clear()

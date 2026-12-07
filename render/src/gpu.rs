@@ -355,7 +355,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -406,6 +406,9 @@ pub struct Tuning {
     /// The clouds marched by brute force, in fine steps everywhere at
     /// full detail: the truth the march is held to.
     pub cloud_truth: bool,
+    /// The haze in front of the land marched at each fragment, not read
+    /// from the table (`HAZE_TRUTH`): the truth the table is held to.
+    pub haze_truth: bool,
     pub no_cloud_resolve: bool,
     pub no_cloud_weather: bool,
     /// The scene's multisampled targets narrowed (`SCENE_NARROW`), to
@@ -598,6 +601,7 @@ impl Default for Tuning {
             cloud_half_steps: false,
             no_cloud_history: false,
             cloud_truth: false,
+            haze_truth: false,
 
             no_cloud_resolve: false,
             no_cloud_weather: false,
@@ -3279,6 +3283,9 @@ pub fn variants() -> Vec<Variant> {
         // The aircraft's lights worked out once (`Tuning::spot_once`),
         // drawn in either way and counted.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "SPOT_ONCE"])), (draw, false, Some(vec!["WET_ALPHA", "LIVE_PROBE", "SPOT_ONCE"])), (draw, false, Some(vec!["SPOT_ONCE"])), (draw, true, Some(vec!["SPOT_ONCE"]))]))
+        // The land's haze marched (`Tuning::haze_truth`), drawn in
+        // either way.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "HAZE_TRUTH"])), (draw, false, Some(vec!["HAZE_TRUTH"]))]))
         // The open water shaded from the sea's state, and the sea's pass
         // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
@@ -3419,6 +3426,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // water share in the colour's alpha, for its edges (terrain.wgsl).
     if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.hybrid && !counting {
         defines.push("WET_ALPHA");
+    }
+    // The land's haze marched at each fragment (`Tuning::haze_truth`).
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.haze_truth && !counting {
+        defines.push("HAZE_TRUTH");
     }
     // One more value held through the fragment (`Tuning::live_probe`).
     if PROBED.iter().enumerate().any(|(bit, &probed)| probed == draw && tuning.live_probe & (1 << bit) != 0) && !counting {
@@ -10155,6 +10166,7 @@ mod tests {
             ("cloud_half_steps", Tuning { cloud_half_steps: !base.cloud_half_steps, ..base }),
             ("no_cloud_history", Tuning { no_cloud_history: !base.no_cloud_history, ..base }),
             ("cloud_truth", Tuning { cloud_truth: !base.cloud_truth, ..base }),
+            ("haze_truth", Tuning { haze_truth: !base.haze_truth, ..base }),
             ("no_cloud_resolve", Tuning { no_cloud_resolve: !base.no_cloud_resolve, ..base }),
             ("no_cloud_weather", Tuning { no_cloud_weather: !base.no_cloud_weather, ..base }),
             ("narrow", Tuning { narrow: 1, ..base }),

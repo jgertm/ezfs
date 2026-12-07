@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 501673,
-  "draw_calls": 197,
+  "triangles": 486121,
+  "draw_calls": 193,
   "memory_mib": 284,
   "bytes_written": 229591560,
   "overdraw": 1.112,
-  "fragment_operations": 4255242982,
-  "shadow_triangles": 17056,
-  "shadow_draw_calls": 7,
+  "fragment_operations": 4311643878,
+  "shadow_triangles": 1504,
+  "shadow_draw_calls": 5,
   "passes": [
     {
       "name": "aerial perspective",
@@ -42,16 +42,16 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 1,
-      "triangles": 1920,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 1,
-      "triangles": 4224,
+      "draw_calls": 0,
+      "triangles": 0,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 1,
-      "triangles": 9984,
+      "triangles": 576,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -98,7 +98,7 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 11,
+      "draw_calls": 9,
       "triangles": 155200,
       "pixels": 921600,
       "samples": 4,
@@ -157,7 +157,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1899,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -182,8 +182,7 @@
       "pass": "shadow cascade 0",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 1920
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -204,8 +203,7 @@
       "pass": "shadow cascade 1",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 4224
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -227,7 +225,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 9984
+      "triangles": 576
     },
     {
       "name": "bridges shadow",
@@ -334,10 +332,10 @@
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1349,
-      "texture_reads": 21,
+      "operations": 1449,
+      "texture_reads": 25,
       "coverage": 0.577,
-      "work": 5332.0,
+      "work": 5432.0,
       "triangles": 117040
     },
     {
@@ -423,19 +421,28 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2067,
+      "operations": 2093,
       "texture_reads": 15,
+      "coverage": 0.0,
+      "work": 2093.0,
+      "triangles": 172
+    },
+    {
+      "name": "placed landmarks",
+      "pass": "scene thin",
+      "operations": 3407,
+      "texture_reads": 14,
       "coverage": 0.002,
-      "work": 2077.0,
-      "triangles": 85250
+      "work": 3062.0,
+      "triangles": 85078
     },
     {
       "name": "bridges",
@@ -449,10 +456,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",
@@ -515,8 +522,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 2.64,
-      "screen_gpu_ms": 4.57,
+      "gpu_ms": 2.61,
+      "screen_gpu_ms": 4.51,
       "screen": [
         1920,
         1080
@@ -526,8 +533,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.65,
-      "screen_gpu_ms": 4.57,
+      "gpu_ms": 2.62,
+      "screen_gpu_ms": 4.52,
       "screen": [
         1920,
         1080

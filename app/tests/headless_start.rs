@@ -112,3 +112,18 @@ fn the_flight_starts_on_the_centreline_of_runway_31() {
         assert_at_the_start(sim, &format!("switched to {id}"));
     }
 }
+
+/// `chase` places the chase camera: its turn about the aircraft, and
+/// its distance and lens for a long lens from far back.
+#[test]
+fn chase_places_the_chase_camera() {
+    let query = "?stepped&date=2026-04-20&time=17:30&camera=chase&agl=100&chase=10,-5,80,32&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off";
+    let sim = &mut settled(query, (640, 400));
+    let shown = flight(sim);
+    assert_eq!(shown["camera"], "Chase");
+    let look = |n: usize| shown["look"][n].as_f64().unwrap();
+    assert!((look(0) - 10f64.to_radians()).abs() < 1e-3 && (look(1) + 5f64.to_radians()).abs() < 1e-3, "{shown}");
+    assert_eq!(shown["chase_lens"], serde_json::json!([80.0, 32.0]));
+    let plain = &mut settled("?stepped&date=2026-04-20&time=17:30&camera=chase&chase=10,-5&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off", (640, 400));
+    assert_eq!(flight(plain)["chase_lens"], serde_json::Value::Null);
+}

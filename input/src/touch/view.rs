@@ -1,0 +1,298 @@
+//! What the touch controls show: for a layout, the thumbs on it and the
+//! state of the flight, each control's place, label and state, the
+//! POWER slider's handle and value, YAW's knob, and the stick's ring and
+//! knob. Plain data, no page: the page (`app/src/touch.rs`) writes it to
+//! its elements as it is, and the tests read it without a browser.
+
+use super::{Control, Layout, Mode, Rect, Role, STICK_LABEL, Side, Touch, closes, lit};
+
+/// What the controls show besides the thumbs: the flight's state that a
+/// control displays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Status {
+    /// What the controls are for (`mode_of`).
+    pub mode: Mode,
+    /// The throttle, 0 to 1.
+    pub throttle: f64,
+    /// The parking brake is set: BRAKE says PARK, in amber.
+    pub parked: bool,
+    /// The page can go full screen: FULL is shown.
+    pub fullscreen_available: bool,
+    /// The page is full screen: FULL is on.
+    pub fullscreen: bool,
+}
+
+/// A control as it is shown.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shown {
+    pub side: Side,
+    pub control: Control,
+    pub rect: Rect,
+    /// Its label: words on one or two lines, or the throttle's setting.
+    pub label: String,
+    /// A thumb on it or near it, or the way out of the open list or menu.
+    pub lit: bool,
+    /// A thumb holds it.
+    pub down: bool,
+    /// Its state is on: full screen, the parking brake. Drawn amber.
+    pub on: bool,
+    /// What only a slider has.
+    pub slider: Option<Slider>,
+}
+
+/// The sliders' moving parts, CSS pixels within the control.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slider {
+    /// POWER: the fill and the handle at `setting`, 0 to 100; its value
+    /// with its top at `value_top` from the control's top; `word` above
+    /// the slot.
+    Power { setting: f64, value_top: f64, word: &'static str },
+    /// YAW: the knob `offset` from the centre line, to the stop at the
+    /// pedals' travel either way.
+    Yaw { offset: f64 },
+}
+
+/// The stick's knob: its ring centred where the thumb landed, the
+/// stick's travel across, and the knob where the thumb is, to the ring's
+/// edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Knob {
+    pub ring: Rect,
+    pub at: (f64, f64),
+}
+
+/// Everything the touch controls show.
+#[derive(Clone, Debug, PartialEq)]
+pub struct View {
+    /// The controls shown, each once; a control not here is hidden.
+    pub controls: Vec<Shown>,
+    /// The stick's ring at rest, and its label; none in a menu.
+    pub ring: Option<(Rect, &'static str)>,
+    /// A thumb is on the stick: the resting ring is hidden.
+    pub ring_touched: bool,
+    /// The stick's knob, while a thumb is on it.
+    pub knob: Option<Knob>,
+}
+
+impl View {
+    /// The control shown at a side, if it is.
+    pub fn get(&self, side: Side, control: Control) -> Option<&Shown> {
+        self.controls.iter().find(|c| c.side == side && c.control == control)
+    }
+}
+
+/// The height of a line of the labels, CSS pixels: the POWER value's
+/// place keeps clear of its handle by it.
+const LINE: f64 = 13.0;
+
+/// What the controls show for a layout, the thumbs on it and the flight.
+pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
+    let mode = status.mode;
+    let near = lit(touch, layout);
+    let held: Vec<Control> = touch
+        .fingers
+        .iter()
+        .filter_map(|f| match f.role {
+            Role::Button(c) => Some(c),
+            Role::Brake { .. } => Some(Control::Brake),
+            Role::Throttle { .. } => Some(Control::Throttle),
+            Role::Pedals { .. } => Some(Control::Yaw),
+            _ => None,
+        })
+        .collect();
+    let pedals = touch.fingers.iter().find_map(|f| match f.role {
+        Role::Pedals { from } => Some(f.at.0 - from.0),
+        _ => None,
+    });
+    let setting = (status.throttle * 100.0).round();
+    let controls = layout
+        .controls
+        .iter()
+        .filter(|(_, c, _)| *c != Control::Fullscreen || status.fullscreen_available)
+        .map(|&(side, control, rect)| {
+            let is_lit = near.contains(&(side, control)) || closes(control, mode);
+            let parking = control == Control::Brake && mode == Mode::Flight && status.parked;
+            let label = match control {
+                Control::Throttle => format!("{setting:.0}"),
+                _ if parking => format!("{}\nPARK", control.label(mode)),
+                _ => control.label(mode).to_string(),
+            };
+            let slider = match control {
+                Control::Throttle => {
+                    let y = rect.height() * (1.0 - setting / 100.0);
+                    let value_top = if held.contains(&Control::Throttle) {
+                        y
+                    } else if y + 4.0 + LINE <= rect.height() {
+                        y + 4.0
+                    } else {
+                        y - 4.0 - LINE
+                    };
+                    Some(Slider::Power { setting, value_top, word: control.label(mode) })
+                }
+                Control::Yaw => {
+                    let reach = super::PEDAL_TRAVEL * layout.mm;
+                    Some(Slider::Yaw { offset: pedals.unwrap_or(0.0).clamp(-reach, reach) })
+                }
+                _ => None,
+            };
+            Shown {
+                side,
+                control,
+                rect,
+                label,
+                lit: is_lit || (control == Control::Yaw && pedals.is_some()),
+                down: held.contains(&control) && near.contains(&(side, control)),
+                on: (control == Control::Fullscreen && status.fullscreen) || parking,
+                slider,
+            }
+        })
+        .collect();
+    let stick = touch.fingers.iter().find_map(|f| match f.role {
+        Role::Stick { from } => Some((from, f.at)),
+        _ => None,
+    });
+    let travel = layout.stick_travel * layout.mm;
+    let knob = stick.map(|((x0, y0), (x, y))| {
+        let (dx, dy) = (x - x0, y - y0);
+        let scale = if dx == 0.0 && dy == 0.0 { 1.0 } else { (travel / dx.hypot(dy)).min(1.0) };
+        Knob { ring: Rect { left: x0 - travel, top: y0 - travel, right: x0 + travel, bottom: y0 + travel }, at: (x0 + dx * scale, y0 + dy * scale) }
+    });
+    View {
+        controls,
+        ring: layout.pad(Side::Left).map(|r| (r, STICK_LABEL)),
+        ring_touched: stick.is_some_and(|(from, _)| layout.side_at(from) == Some(Side::Left)),
+        knob,
+    }
+}
+
+/// What the controls are for: a menu holds the flight, the Aircraft
+/// Actions list open flies with it; the Gamepad screen flies, the stick
+/// tried there and its rows tapped.
+pub fn mode_of(tries_controls: bool, paused: bool, actions_open: bool) -> Mode {
+    if tries_controls {
+        Mode::Flight
+    } else if paused {
+        Mode::Menu
+    } else if actions_open {
+        Mode::Actions
+    } else {
+        Mode::Flight
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Insets, down, moved};
+    use super::*;
+
+    const PHONE: (f64, f64) = (667.0, 375.0);
+
+    fn layout(mode: Mode) -> Layout {
+        Layout::new(PHONE.0, PHONE.1, Insets::default(), mode)
+    }
+
+    fn centre(r: Rect) -> (f64, f64) {
+        ((r.left + r.right) / 2.0, (r.top + r.bottom) / 2.0)
+    }
+
+    fn all(_: Control) -> bool {
+        true
+    }
+
+    #[test]
+    fn every_control_of_the_layout_is_shown_once_with_its_label() {
+        let l = layout(Mode::Flight);
+        let v = view(&l, &Touch::default(), &Status { fullscreen_available: true, ..Status::default() });
+        assert_eq!(v.controls.len(), l.controls.len());
+        assert!(v.controls.iter().all(|c| !c.label.is_empty()));
+        assert_eq!(v.get(Side::Right, Control::Down).unwrap().label, "TRIM\nUP");
+        assert!(v.ring.is_some() && v.knob.is_none() && !v.ring_touched);
+    }
+
+    #[test]
+    fn full_screen_shows_only_where_the_page_can() {
+        let l = layout(Mode::Flight);
+        let without = view(&l, &Touch::default(), &Status::default());
+        assert!(without.get(Side::Right, Control::Fullscreen).is_none());
+        let on = view(&l, &Touch::default(), &Status { fullscreen_available: true, fullscreen: true, ..Status::default() });
+        assert!(on.get(Side::Right, Control::Fullscreen).unwrap().on);
+    }
+
+    #[test]
+    fn brake_says_park_while_the_parking_brake_is_set() {
+        let l = layout(Mode::Flight);
+        let parked = view(&l, &Touch::default(), &Status { parked: true, ..Status::default() });
+        let b = parked.get(Side::Right, Control::Brake).unwrap();
+        assert_eq!((b.label.as_str(), b.on), ("BRAKE\nPARK", true));
+        let free = view(&l, &Touch::default(), &Status::default());
+        let b = free.get(Side::Right, Control::Brake).unwrap();
+        assert_eq!((b.label.as_str(), b.on), ("BRAKE", false));
+    }
+
+    #[test]
+    fn power_shows_its_setting_beside_its_handle() {
+        let l = layout(Mode::Flight);
+        let v = view(&l, &Touch::default(), &Status { throttle: 0.6, ..Status::default() });
+        let p = v.get(Side::Right, Control::Throttle).unwrap();
+        assert_eq!(p.label, "60");
+        let Some(Slider::Power { setting, value_top, word }) = &p.slider else { panic!("{p:?}") };
+        let handle = p.rect.height() * 0.4;
+        assert_eq!((*setting, *word), (60.0, "POWER"));
+        assert!((value_top - (handle + 4.0)).abs() < 1e-9, "under the handle: {value_top} {handle}");
+        // Idle, the handle at the foot, no room under it: over it.
+        let v = view(&l, &Touch::default(), &Status { throttle: 0.0, ..Status::default() });
+        let p = v.get(Side::Right, Control::Throttle).unwrap();
+        let Some(Slider::Power { value_top, .. }) = &p.slider else { panic!() };
+        assert!((value_top - (p.rect.height() - 4.0 - LINE)).abs() < 1e-9, "{value_top}");
+    }
+
+    #[test]
+    fn yaw_s_knob_follows_the_thumb_to_its_stop_and_lights() {
+        let l = layout(Mode::Flight);
+        let at = centre(l.rect(Side::Right, Control::Yaw));
+        let t = down(&Touch::default(), &l, 1, at, Default::default(), &all);
+        let t = moved(&t, &l, 1, (at.0 - 100.0 * l.mm, at.1));
+        let v = view(&l, &t, &Status::default());
+        let y = v.get(Side::Right, Control::Yaw).unwrap();
+        assert_eq!(y.slider, Some(Slider::Yaw { offset: -super::super::PEDAL_TRAVEL * l.mm }));
+        assert!(y.lit);
+    }
+
+    #[test]
+    fn the_stick_s_knob_stays_within_its_ring() {
+        let l = layout(Mode::Flight);
+        let at = centre(l.pad(Side::Left).unwrap());
+        let t = down(&Touch::default(), &l, 1, at, Default::default(), &all);
+        let t = moved(&t, &l, 1, (at.0 + 100.0 * l.mm, at.1));
+        let v = view(&l, &t, &Status::default());
+        let k = v.knob.unwrap();
+        assert!(v.ring_touched);
+        assert!((k.at.0 - (at.0 + l.stick_travel * l.mm)).abs() < 1e-9 && (k.at.1 - at.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn the_way_out_of_a_list_or_menu_is_lit() {
+        for (mode, control) in [(Mode::Actions, Control::Actions), (Mode::Menu, Control::Pause), (Mode::Menu, Control::Back)] {
+            let v = view(&layout(mode), &Touch::default(), &Status { mode, ..Status::default() });
+            assert!(v.get(Side::Right, control).unwrap().lit, "{mode:?} {control:?}");
+        }
+        assert!(view(&layout(Mode::Menu), &Touch::default(), &Status { mode: Mode::Menu, ..Status::default() }).ring.is_none());
+    }
+
+    #[test]
+    fn a_held_key_is_down() {
+        let l = layout(Mode::Flight);
+        let t = down(&Touch::default(), &l, 1, centre(l.rect(Side::Right, Control::Up)), Default::default(), &all);
+        let v = view(&l, &t, &Status::default());
+        assert!(v.get(Side::Right, Control::Up).unwrap().down);
+        assert!(!v.get(Side::Right, Control::Down).unwrap().down);
+    }
+
+    #[test]
+    fn the_mode_follows_the_page() {
+        assert_eq!(mode_of(false, false, false), Mode::Flight);
+        assert_eq!(mode_of(false, false, true), Mode::Actions);
+        assert_eq!(mode_of(false, true, true), Mode::Menu);
+        assert_eq!(mode_of(true, true, false), Mode::Flight);
+    }
+}
