@@ -344,9 +344,9 @@ fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
     assert_eq!(control(chrome, "throttle")?, 1.0, "the throttle stays where the strip left it");
     snapshot(chrome, "takeoff")?;
 
-    // The left thumb on the stick, the right on the pedals, holding the
+    // The left thumb on the stick, the right on YAW, holding the
     // runway's heading; rotate at 55 knots and climb at about 70.
-    let (stick, pedals) = (pad(chrome, Side::Left)?, pad(chrome, Side::Right)?);
+    let (stick, pedals) = (pad(chrome, Side::Left)?, at(chrome, Side::Right, "yaw")?);
     hands.press(chrome, 1, stick)?;
     hands.press(chrome, 2, pedals)?;
     // The thumbs move every fifth of a second, as a pilot's might.
@@ -495,6 +495,16 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     hands.lift(chrome, 1)?;
     step(chrome)?;
     assert_eq!((control(chrome, "pitch")?, control(chrome, "roll")?), (0.0, 0.0), "{s}: the stick centres");
+
+    // YAW, slid left: left rudder; let go, centred.
+    let yaw = at(chrome, side, "yaw")?;
+    hands.press(chrome, 1, yaw)?;
+    hands.slide(chrome, 1, offset(yaw, -8.0 * mm, 0.0))?;
+    step(chrome)?;
+    assert!(control(chrome, "yaw")? < -0.5, "{s}: YAW to the left");
+    hands.lift(chrome, 1)?;
+    step(chrome)?;
+    assert_eq!(control(chrome, "yaw")?, 0.0, "{s}: YAW springs to centre");
 
     // The brakes, steering left as the thumb slides.
     let brake = at(chrome, side, "brake")?;

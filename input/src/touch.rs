@@ -9,8 +9,9 @@
 //! is, never by which thumb came first. The left side is the stick
 //! alone: a thumb down anywhere in its zone (`STICK_ZONE`) is the stick,
 //! centred where it landed. Everything else is on the right, around the
-//! right thumb: the pedals (a thumb down on the right's pad, sprung to
-//! centre), a throttle strip on its outer edge (dragged, from where the
+//! right thumb: the pedals (YAW, a slider along the bottom, 12 mm to
+//! full rudder either way from where the thumb lands, sprung to centre),
+//! a throttle strip on its outer edge (dragged, from where the
 //! throttle is, and left there), a brake under the thumb (a thumb that
 //! starts on it may slide sideways to steer), the d-pad and the pad's
 //! face buttons. A thumb keeps the control it started on wherever it
@@ -48,6 +49,9 @@ pub enum Control {
     Right,
     /// The throttle strip.
     Throttle,
+    /// The rudder and nose wheel: a horizontal slider along the bottom
+    /// of the right side, sprung to centre (the pedals).
+    Yaw,
     /// Full screen on and off: the page's own, not a pad button
     /// (`Command::ToggleFullscreen`).
     Fullscreen,
@@ -67,7 +71,7 @@ impl Control {
             Control::Down => 13,
             Control::Left => 14,
             Control::Right => 15,
-            Control::Throttle | Control::Fullscreen => return None,
+            Control::Throttle | Control::Yaw | Control::Fullscreen => return None,
         })
     }
 
@@ -85,6 +89,7 @@ impl Control {
             Control::Left => "left",
             Control::Right => "right",
             Control::Throttle => "throttle",
+            Control::Yaw => "yaw",
             Control::Fullscreen => "fullscreen",
         }
     }
@@ -114,6 +119,7 @@ impl Control {
             Control::Left => "<",
             Control::Right => ">",
             Control::Throttle => "THR",
+            Control::Yaw => "< YAW >",
             Control::Fullscreen => "FULL",
         }
     }
@@ -207,9 +213,13 @@ const fn cell(column: f64, row: f64, columns: f64) -> [f64; 4] {
 }
 /// Clear of the thumb's base, below it: `reach::NEAREST`.
 const THROTTLE: [f64; 4] = [0.0, 27.6, BUTTON, 5.0 * PITCH + BUTTON];
+/// The pedals: the bottom row of the right side, three columns, where
+/// the right thumb rests.
+const YAW: [f64; 4] = [PITCH, 0.0, 3.0 * PITCH + BUTTON, BUTTON];
 const FLIGHT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE),
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Yaw, YAW),
+    (Control::Brake, cell(1.0, 1.0, 1.0)),
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
@@ -218,17 +228,18 @@ const FLIGHT: &[(Control, [f64; 4])] = &[
 ];
 /// The d-pad beside the pad: flaps up and down below, trim above.
 const SHORTCUTS: &[(Control, [f64; 4])] = &[
-    (Control::Left, cell(3.0, 0.0, 1.0)),
-    (Control::Right, cell(4.0, 0.0, 1.0)),
-    (Control::Down, cell(3.0, 1.0, 1.0)),
-    (Control::Up, cell(3.0, 2.0, 1.0)),
+    (Control::Left, cell(3.0, 1.0, 1.0)),
+    (Control::Right, cell(4.0, 1.0, 1.0)),
+    (Control::Down, cell(3.0, 2.0, 1.0)),
+    (Control::Up, cell(3.0, 3.0, 1.0)),
 ];
 /// A phone with the Aircraft Actions list open: the d-pad over the pad,
 /// where VIEW and CTR were, beside ACT and MENU, so that the list has the
 /// middle of the screen.
 const LIST: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE),
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Yaw, YAW),
+    (Control::Brake, cell(1.0, 1.0, 1.0)),
     (Control::Left, cell(1.0, 3.0, 1.0)),
     (Control::Right, cell(2.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
@@ -254,7 +265,8 @@ pub const SHORT: f64 = 6.0 * PITCH + 1.6;
 const THROTTLE_SHORT: [f64; 4] = [0.0, 27.6, BUTTON, 4.0 * PITCH + BUTTON];
 const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE_SHORT),
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Yaw, YAW),
+    (Control::Brake, cell(1.0, 1.0, 1.0)),
     (Control::Fullscreen, cell(3.0, 1.0, 1.0)),
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
@@ -263,7 +275,8 @@ const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
 ];
 const LIST_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Throttle, THROTTLE_SHORT),
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
+    (Control::Yaw, YAW),
+    (Control::Brake, cell(1.0, 1.0, 1.0)),
     (Control::Down, cell(3.0, 1.0, 1.0)),
     (Control::Up, cell(3.0, 2.0, 1.0)),
     (Control::Left, cell(1.0, 3.0, 1.0)),
@@ -394,7 +407,7 @@ impl Layout {
                 (side, mirrored, place(side, at))
             })
             .collect();
-        let pads: Vec<(Side, Rect)> = if mode == Mode::Menu { Vec::new() } else { vec![(Side::Left, place(Side::Left, STICK)), (Side::Right, place(Side::Right, PAD))] };
+        let pads: Vec<(Side, Rect)> = if mode == Mode::Menu { Vec::new() } else { vec![(Side::Left, place(Side::Left, STICK))] };
         // A side's zone: the columns of its pad and its buttons above it,
         // and, beside the pad, the rows of its d-pad where it has one.
         let beside = design.iter().filter(|(_, r)| r[0] >= 3.0 * PITCH).map(|(_, r)| r[2]).fold(0.0, f64::max);
@@ -514,13 +527,14 @@ pub fn down(touch: &Touch, layout: &Layout, id: i32, at: (f64, f64), context: Co
     let role = match layout.control_at(at, shown) {
         Some((_, Control::Throttle)) => Role::Throttle { from: context.throttle, y: at.1 },
         Some((_, Control::Brake)) if context.mode == Mode::Flight => Role::Brake { from: at },
+        Some((_, Control::Yaw)) if !held(|r| matches!(r, Role::Pedals { .. })) => Role::Pedals { from: at },
+        Some((_, Control::Yaw)) => Role::Nothing,
         Some((_, control)) => Role::Button(control),
         None if context.mode == Mode::Menu => Role::Nothing,
-        // A thumb on the left is the stick, on the right the pedals:
-        // what a thumb does goes by where it is, never by which came first.
+        // A thumb on the left is the stick, on YAW the pedals: what a
+        // thumb does goes by where it is, never by which came first.
         None => match layout.side_at(at) {
             Some(Side::Left) if !held(|r| matches!(r, Role::Stick { .. })) => Role::Stick { from: at },
-            Some(Side::Right) if !held(|r| matches!(r, Role::Pedals { .. })) => Role::Pedals { from: at },
             Some(_) => Role::Nothing,
             None => Role::Look { last: at },
         },
@@ -915,10 +929,10 @@ mod tests {
         for (w, h) in [(667.0, 375.0), (1210.0, 834.0)] {
             let side = Side::Right;
             let has = |mode, c| Layout::new(w, h, Insets::default(), mode).controls.iter().any(|&(s, k, _)| s == side && k == c);
-            for c in [Control::Throttle, Control::Brake, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
+            for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
                 assert!(has(Mode::Flight, c), "{w}: {c:?}");
             }
-            for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Pause] {
+            for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
                 assert!(has(Mode::Actions, c), "{w}: {c:?} with the list open");
             }
             // R3 is the list's then.
@@ -931,11 +945,11 @@ mod tests {
                 assert!(l.controls.iter().all(|&(s, _, _)| s == Side::Right), "{w} {mode:?}: a control on the left");
             }
             let l = Layout::new(w, h, Insets::default(), Mode::Flight);
-            assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_some());
+            assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_none(), "the stick's ring alone");
         }
-        // A phone flies with seven controls, a tablet keeps the d-pad.
-        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 7);
-        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 11);
+        // A phone flies with eight controls, a tablet keeps the d-pad.
+        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 8);
+        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 12);
     }
 
     #[test]
@@ -944,9 +958,10 @@ mod tests {
         let big = Layout::new(932.0, 430.0, Insets::default(), Mode::Flight);
         let size = |l: &Layout| l.rect(Side::Right, Control::Brake).width();
         assert_eq!(size(&phone), size(&big));
-        assert_eq!(phone.rect(Side::Right, Control::Brake).bottom, 375.0);
+        assert!((size(&phone) - BUTTON * phone.mm).abs() < 1e-9);
+        assert_eq!(phone.rect(Side::Right, Control::Yaw).bottom, 375.0);
         assert_eq!(phone.rect(Side::Right, Control::Throttle).right, 667.0);
-        assert!((phone.pad(Side::Left).unwrap().width() - size(&phone) / 16.0 * 2.0 * STICK_TRAVEL).abs() < 1e-9);
+        assert!((phone.pad(Side::Left).unwrap().width() - 2.0 * STICK_TRAVEL * phone.mm).abs() < 1e-9);
         assert_eq!(big.rect(Side::Right, Control::Throttle).right, 932.0);
     }
 
@@ -1007,14 +1022,14 @@ mod tests {
         }
     }
 
-    /// What a thumb does goes by where it is: on the right's pad it is the
-    /// pedals, first or second; on the left, the stick.
+    /// What a thumb does goes by where it is: on YAW it is the pedals,
+    /// first or second; on the left, the stick.
     #[test]
-    fn a_thumb_on_the_right_pad_is_the_pedals_whichever_came_first() {
+    fn a_thumb_on_yaw_is_the_pedals_whichever_came_first() {
         let l = layout();
         for right_first in [false, true] {
             let stick = (1, pad_centre(&l, Side::Left));
-            let pedals = (2, pad_centre(&l, Side::Right));
+            let pedals = (2, centre(l.rect(Side::Right, Control::Yaw)));
             let (a, b) = if right_first { (pedals, stick) } else { (stick, pedals) };
             let t = down(&Touch::default(), &l, a.0, a.1, FLYING, &all);
             let t = down(&t, &l, b.0, b.1, FLYING, &all);
@@ -1029,14 +1044,31 @@ mod tests {
             let t = moved(&t, &l, 2, offset(at, -PEDAL_TRAVEL * l.mm / 2.0, 0.0));
             assert!((frame(&t, &l, false).1.buttons[6] - 0.5).abs() < 1e-9);
         }
-        // A second thumb on the right while the pedals are held does nothing,
+        // A second thumb on YAW while the pedals are held does nothing,
         // and the left is never the pedals.
-        let t = down(&Touch::default(), &l, 1, pad_centre(&l, Side::Right), FLYING, &all);
-        let t = down(&t, &l, 2, offset(pad_centre(&l, Side::Right), 10.0, 0.0), FLYING, &all);
+        let yaw = centre(l.rect(Side::Right, Control::Yaw));
+        let t = down(&Touch::default(), &l, 1, yaw, FLYING, &all);
+        let t = down(&t, &l, 2, offset(yaw, 10.0, 0.0), FLYING, &all);
         assert_eq!(t.fingers[1].role, Role::Nothing);
         let t = down(&Touch::default(), &l, 1, pad_centre(&l, Side::Left), FLYING, &all);
         let t = down(&t, &l, 2, offset(pad_centre(&l, Side::Left), 10.0, 0.0), FLYING, &all);
         assert_eq!(t.fingers[1].role, Role::Nothing);
+    }
+
+    /// YAW from where the thumb lands: half its travel is half rudder,
+    /// past its end full, and let go it is centred again.
+    #[test]
+    fn yaw_springs_to_centre() {
+        let l = layout();
+        let at = centre(l.rect(Side::Right, Control::Yaw));
+        let t = down(&Touch::default(), &l, 1, at, FLYING, &all);
+        let t = moved(&t, &l, 1, offset(at, PEDAL_TRAVEL * l.mm / 2.0, 0.0));
+        assert!((frame(&t, &l, false).1.buttons[7] - 0.5).abs() < 1e-9);
+        let t = moved(&t, &l, 1, offset(at, -2.0 * PEDAL_TRAVEL * l.mm, 30.0));
+        assert_eq!(frame(&t, &l, false).1.buttons[6], 1.0, "a thumb that slides off YAW keeps it");
+        let (t, _) = up(&t, 1);
+        let (_, pad) = frame(&t, &l, false);
+        assert_eq!((pad.buttons[6], pad.buttons[7]), (0.0, 0.0));
     }
 
     #[test]
@@ -1047,7 +1079,7 @@ mod tests {
         let t = moved(&t, &l, 1, offset(at, STICK_TRAVEL * l.mm, 0.0));
         assert_eq!(frame(&t, &l, true).1.buttons[7], 1.0);
         assert_eq!(frame(&t, &l, false).1.buttons[7], 0.0);
-        let t = down(&t, &l, 2, pad_centre(&l, Side::Right), FLYING, &all);
+        let t = down(&t, &l, 2, centre(l.rect(Side::Right, Control::Yaw)), FLYING, &all);
         assert_eq!(frame(&t, &l, true).1.buttons[7], 0.0);
     }
 
@@ -1193,7 +1225,8 @@ mod tests {
         assert!(near.contains(&(Side::Right, Control::View)) && near.contains(&(Side::Right, Control::Recenter)), "{near:?}");
         assert!(!near.contains(&(Side::Right, Control::Pause)) && !near.contains(&(Side::Right, Control::Brake)), "far from the thumb: {near:?}");
         let t = down(&Touch::default(), &l, 1, centre(l.rect(Side::Right, Control::Brake)), FLYING, &all);
-        assert_eq!(lit(&t, &l), vec![(Side::Right, Control::Brake)]);
+        let near = lit(&t, &l);
+        assert!(near.contains(&(Side::Right, Control::Brake)) && !near.contains(&(Side::Right, Control::View)), "{near:?}");
         let t = down(&Touch::default(), &l, 1, (PHONE.0 / 2.0, 40.0), FLYING, &all);
         assert!(lit(&t, &l).is_empty(), "the sky lights nothing");
     }

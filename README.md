@@ -216,11 +216,12 @@ open; or a menu, which holds the flight. The layout is designed, with
 its reasons and every size it is drawn at, on the touch design canvas
 (the "ezfs touch UI" Claude Design artifact).
 
-- **Flying, on a phone**, the right side is a throttle strip on its
-  outer edge, the brakes under the thumb, the pedals' pad (YAW) above
-  them, VIEW and CTR above the pad, ACT, MENU and FULL above those:
-  24 mm wide, nothing over the middle third of the screen. Trim, flaps, gear, lights and the rest are
-  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside the pad
+- **Flying, on a phone**, the right side is YAW along its bottom (the
+  pedals, three columns wide), a throttle strip on its outer edge, the
+  brakes under the thumb above YAW, VIEW and CTR above them, ACT, MENU
+  and FULL above those: 33 mm wide, nothing over the middle third of
+  the screen. Trim, flaps, gear, lights and the rest are
+  in Aircraft Actions (ACT). **A tablet** keeps a d-pad beside them
   as well: FLAP up and down below, TRIM above.
 - **With the Actions list open** the d-pad and OK work it (on a phone
   the d-pad takes VIEW and CTR's place over the pad, and FULL's; a
@@ -244,8 +245,10 @@ its reasons and every size it is drawn at, on the touch design canvas
   (the left stick), centred where it landed: 12 mm to its stop, a
   1.4 mm deadzone, centred when it lifts, the trim kept. Its ring, 24 mm
   across, is centred 20 mm in and 20 mm up, where the thumb rests. A
-  thumb down on the right's pad, away from its buttons, is the pedals,
-  first or second: 12 mm to full rudder, sprung to centre. With the stick alone,
+  thumb down on YAW is the pedals, first or second: 12 mm to full
+  rudder either way from where it landed, its knob showing where the
+  rudder is, sprung to centre when it lifts (no rudder of its own then:
+  the aircraft is not coordinated for the pilot). With the stick alone,
   its roll also steers on the ground, as the pedals would, so that one
   thumb can taxi and take off; in the air the rudder is left alone. An
   assist to the input, not a change to the flight model.

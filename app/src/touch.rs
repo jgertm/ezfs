@@ -154,7 +154,7 @@ fn mode_of(app: &App) -> Mode {
 }
 
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
-const CONTROLS: [Control; 12] = [
+const CONTROLS: [Control; 13] = [
     Control::Brake,
     Control::Back,
     Control::Actions,
@@ -166,6 +166,7 @@ const CONTROLS: [Control; 12] = [
     Control::Left,
     Control::Right,
     Control::Throttle,
+    Control::Yaw,
     Control::Fullscreen,
 ];
 
@@ -179,12 +180,13 @@ fn build(window: &Window) {
     let Some(body) = window.document().and_then(|d| d.body()) else { return };
     let mut html = String::from("<div id=\"touch-safe\"></div><div id=\"touch\" hidden>");
     for (_, side) in SIDES {
-        // The left's pad is the stick, the right's the pedals: each says so.
-        let label = if side == "left" { "PITCH · ROLL" } else { "YAW" };
-        html += &format!("<div class=\"tpad\" data-side=\"{side}\"><span>{label}</span></div>");
+        // The stick's ring, the left's one control, says what it is.
+        if side == "left" {
+            html += "<div class=\"tpad\" data-side=\"left\"><span>PITCH · ROLL</span></div>";
+        }
         for control in CONTROLS {
             let name = control.name();
-            let inner = if control == Control::Throttle { "<i></i><span></span>" } else { "<span></span>" };
+            let inner = if matches!(control, Control::Throttle | Control::Yaw) { "<i></i><span></span>" } else { "<span></span>" };
             html += &format!("<div class=\"tc\" data-side=\"{side}\" data-control=\"{name}\" hidden>{inner}</div>");
         }
     }
@@ -508,20 +510,24 @@ fn draw(app: &mut App) {
             _ => None,
         })
         .collect();
-    // A thumb on a pad: its ring where it landed, its knob where it is,
-    // and the side's resting ring gone.
+    // A thumb on the stick: its ring where it landed, its knob where it
+    // is, and the resting ring gone. The pedals are YAW's own knob.
     let knobs: Vec<(&str, Option<((f64, f64), (f64, f64))>)> = ["stick", "pedals"]
         .iter()
         .map(|&role| {
             let at = page.state.fingers.iter().find_map(|f| match (role, f.role) {
-                ("stick", Role::Stick { from }) | ("pedals", Role::Pedals { from }) => Some((from, f.at)),
+                ("stick", Role::Stick { from }) => Some((from, f.at)),
                 _ => None,
             });
             (role, at)
         })
         .collect();
+    let pedals = page.state.fingers.iter().find_map(|f| match f.role {
+        Role::Pedals { from } => Some(f.at.0 - from.0),
+        _ => None,
+    });
     let touched: Vec<Side> = knobs.iter().filter_map(|(_, k)| k.and_then(|(from, _)| page.layout.side_at(from))).collect();
-    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{lit:?}{down:?}{knobs:?}{touched:?}{}", page.placed.len());
+    let signature = format!("{mode:?}{fullscreen}{on}{throttle}{lit:?}{down:?}{knobs:?}{pedals:?}{touched:?}{}", page.placed.len());
     if signature == app.touch.drawn {
         return;
     }
@@ -540,6 +546,16 @@ fn draw(app: &mut App) {
             if let Ok(Some(label)) = e.query_selector("span") {
                 let text = if control == Control::Throttle { format!("{throttle:.0}") } else { control.label(mode).to_string() };
                 label.set_text_content(Some(&text));
+            }
+            if control == Control::Yaw {
+                // Its knob where the rudder is: off centre by the thumb's
+                // slide, to the stop at the pedals' travel.
+                let reach = touch::PEDAL_TRAVEL * page.layout.mm;
+                let off = pedals.unwrap_or(0.0).clamp(-reach, reach);
+                let _ = classes.toggle_with_force("lit", pedals.is_some() || lit.contains(&(side, control)));
+                if let Ok(Some(knob)) = e.query_selector("i") {
+                    let _ = knob.set_attribute("style", &format!("left:calc(50% + {})", px(off)));
+                }
             }
             if control == Control::Throttle {
                 if let Ok(Some(fill)) = e.query_selector("i") {
