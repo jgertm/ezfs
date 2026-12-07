@@ -1,6 +1,8 @@
-//! The autopilot: a wing leveller. Engaged, it holds the wings level,
-//! the nose on the horizon (pitch attitude 0, not a height) and the
-//! throttle at full, so that the aircraft flies straight ahead.
+//! The autopilot: a wing leveller with an altitude hold. Engaged, it
+//! holds the wings level, the altitude and the throttle at full, so that
+//! the aircraft flies straight and level. It does not hold a heading.
+//! The pitch attitude is what level flight at that speed needs: at full
+//! power a little nose down in the 172S.
 //!
 //! It flies as a pilot does, through the pilot's controls: its commands
 //! are forces on the stick and the pedals, a fraction of all a pilot has
@@ -28,26 +30,50 @@
 //!
 //! - **Roll**: the bank's rate is `-K_BANK` times the bank, at most
 //!   `ROLL_RATE` either way, through the shortest way to level.
-//! - **Pitch**: the pitch attitude's rate is `-K_PITCH` times the
-//!   pitch, at most `PITCH_RATE`, and never a pull or a push outside
-//!   `LOAD_FACTOR`. Banked past 60 degrees it does not pull: it rolls
-//!   first, as an upset is recovered from (FAA, "Airplane Upset
-//!   Recovery Training Aid", rev. 2, 2008, 2.6.3).
+//! - **Altitude**: the altitude the altimeter shows set to QNH, which in
+//!   this atmosphere is the height above sea level (`sim::atmosphere`).
+//!   Until it has one it holds the vertical speed at nothing; once the
+//!   wings are within `CAPTURE_BANK` of level and the vertical speed
+//!   within `CAPTURE_VS` of nothing, it takes the altitude there and
+//!   holds it. So engaged in level flight it holds the altitude it was
+//!   engaged at, and engaged in an upset, a climb or a dive, the one it
+//!   has brought the aircraft level at: going back to where an upset
+//!   began would be a second, steeper manoeuvre the pilot did not ask
+//!   for. Off the altitude it climbs or descends back at `K_ALT` times
+//!   the error, at most `CLIMB`.
+//! - **Pitch**: the flight path angle the vertical speed wanted needs;
+//!   the pitch attitude's rate is `K_PITCH` times what the flight path
+//!   lacks, at most `PITCH_RATE` (`HOLD_PITCH_RATE` once it holds an
+//!   altitude), and never a pull or a push outside `LOAD_FACTOR`
+//!   (`HOLD_LOAD_FACTOR` once it holds an altitude). Banked past 60
+//!   degrees it does not pull: it rolls first, as an upset is recovered
+//!   from (FAA, "Airplane Upset Recovery Training Aid", rev. 2, 2008,
+//!   2.6.3).
 //! - **Yaw**: the turn rate a coordinated turn at that bank has, and the
 //!   ball held in the middle: the lateral specific force taken out. Any
 //!   rudder of the pilot's own wins over it.
 //! - **Trim**: it trims as an autopilot with a trim servo does, so that
 //!   it hands the pilot an aircraft in trim (the Bendix/King KAP 140
-//!   and Garmin GFC 500 do the same): the pitch force it holds is run
-//!   off into the trim at `TRIM_RATE` at most. The pilot trimming while
-//!   it flies disconnects it (`Disconnect`), as the KAP 140's manual
+//!   and Garmin GFC 500 do the same): the force it holds about each
+//!   axis is run off into that axis's trim at `TRIM_RATE` at most, the
+//!   pitch trim always, the aileron and rudder trims where the aircraft
+//!   has them in the cockpit (the PC-21; the 172S has neither, and there
+//!   it holds those forces). The pilot trimming any axis while it flies
+//!   disconnects it (`DISCONNECT_ON_INPUT`), as the KAP 140's manual
 //!   electric trim does; so it never fights the pilot's trim.
 //! - **Stall**: it never pulls into a stall. Where the main wing's flow
 //!   begins to separate (its attached fraction, as the model's sections
 //!   head for it at the angle of attack they meet, under `PROTECT`) it
-//!   lowers the nose, whatever the horizon wants. Where that does not
-//!   keep the flow on (under `FAIL` for `FAIL_TIME`, or the wing stalled
-//!   as the stall warning has it) it disconnects, with the warning.
+//!   lowers the nose, whatever the altitude wants, and its annunciation
+//!   shows amber: where full power cannot hold the altitude (an aircraft
+//!   or a height without the power) it holds the best it can above the
+//!   stall margin, sinking, rather than leave the pilot near a stall.
+//!   Where that does not keep the flow on (under `FAIL` for `FAIL_TIME`,
+//!   or the wing stalled as the stall warning has it) it disconnects,
+//!   with the warning.
+//! - **Speed**: it has no speed limit. Level at full power neither
+//!   aircraft reaches its Vne or Vmo (`//assets/aircraft:speeds_test`
+//!   checks this at sea level, where the level speed is highest).
 //! - **Ground**: it cannot be engaged on the ground, and disconnects
 //!   when the wheels touch.
 
@@ -65,15 +91,31 @@ const G: f64 = sim::atmosphere::G0;
 pub const K_BANK: f64 = 1.0;
 pub const ROLL_RATE: f64 = 10.0 * std::f64::consts::PI / 180.0;
 
-/// How fast the pitch attitude is brought to the horizon, 1/s, and the
-/// most pitch rate it uses, rad/s.
+/// How fast the pitch attitude follows the flight path angle wanted,
+/// 1/s, and the most pitch rate it uses, rad/s: in a recovery, and once
+/// it holds an altitude.
 pub const K_PITCH: f64 = 0.6;
 pub const PITCH_RATE: f64 = 4.0 * std::f64::consts::PI / 180.0;
+pub const HOLD_PITCH_RATE: f64 = 2.0 * std::f64::consts::PI / 180.0;
+
+/// The altitude: how fast an error is taken out, 1/s (a time constant
+/// of 5 s, slow against the flight path's loop), and the most climb or
+/// descent it uses to do so, m/s: 500 ft a minute, a gentle climb.
+pub const K_ALT: f64 = 0.2;
+pub const CLIMB: f64 = 500.0 * 0.3048 / 60.0;
+
+/// Level enough to take the altitude: bank, rad, and vertical speed,
+/// m/s (100 ft a minute).
+pub const CAPTURE_BANK: f64 = 10.0 * std::f64::consts::PI / 180.0;
+pub const CAPTURE_VS: f64 = 100.0 * 0.3048 / 60.0;
 
 /// The load factors it keeps within, g: half a g either way of level
 /// flight, as a passenger takes it, and enough to hold the nose up in a
 /// 45-degree bank (1.41 g) while it rolls out.
 pub const LOAD_FACTOR: (f64, f64) = (0.5, 1.5);
+/// Those it asks for once it holds an altitude, g: a fifth of a g
+/// either way, which a passenger barely notices.
+pub const HOLD_LOAD_FACTOR: (f64, f64) = (0.8, 1.2);
 
 /// The inner loops' bandwidths, 1/s: how fast each body rate follows
 /// what the outer loop asks. Roll and pitch four to six times their outer
@@ -95,6 +137,8 @@ pub const UPDATE: f64 = 0.02;
 /// is measured with, of the pilot's whole force.
 pub const MEASURE: f64 = 0.1;
 const PROBE: f64 = 0.05;
+/// The trim it is measured with, of the trim's travel.
+const TRIM_PROBE: f64 = 0.01;
 
 /// The least effectiveness taken, rad/s^2 for the pilot's whole force:
 /// where a surface is at its stop or has no air on it the measure goes
@@ -106,10 +150,14 @@ const LEAST_EFFECT: f64 = 0.2;
 /// are not chased with a buzzing stick.
 const FORCE_RATE: f64 = 2.0;
 
-/// The trim: of its travel a second, for each of the pilot's whole force
-/// held, and the most it moves a second (2%: at cruise a climb of 400
-/// fpm a second in the 172S, `input::trim`).
-const K_TRIM: f64 = 0.1;
+/// The trim: how fast each trim heads for where it alone would give the
+/// moment the force it holds gives, 1/s (a time constant of 3 s, slow
+/// against the force's loops), and the most it moves a second, of its
+/// travel (2%: at cruise a climb of 400 fpm a second in the 172S,
+/// `input::trim`). Where it would give the moment is found from how much
+/// angular acceleration a little more trim gives, measured on the model
+/// as the forces' effectiveness is.
+const K_TRIM: f64 = 1.0 / 3.0;
 pub const TRIM_RATE: f64 = 0.02;
 
 /// The main wing's attached fraction (as the sections head for it at
@@ -126,6 +174,9 @@ pub const FAIL_TIME: f64 = 1.0;
 /// How long the annunciation shows amber after it disconnects, or was
 /// asked and could not engage, s.
 pub const ALERT: f64 = 3.0;
+/// How long it shows amber after the stall protection last lowered the
+/// nose, s.
+pub const LIMITED: f64 = 1.0;
 
 /// Whether a deliberate input of the pilot's on the stick (pitch or
 /// roll beyond what was held when it engaged) or on the pitch trim
@@ -145,9 +196,18 @@ pub struct Autopilot {
     pub force: [f64; 3],
     /// The pitch trim it last set: another is the pilot's.
     pub trim: f64,
+    /// The aileron and rudder trims it last set, where the aircraft has
+    /// them in the cockpit (`Aircraft::lateral_trim`); as the pitch trim.
+    #[serde(default)]
+    pub roll_trim: f64,
+    #[serde(default)]
+    pub yaw_trim: f64,
     /// Angular acceleration for the pilot's whole force about each axis,
-    /// rad/s^2: roll, pitch, yaw.
+    /// rad/s^2: pitch, roll, yaw.
     pub effect: [f64; 3],
+    /// The same for each trim's whole travel, rad/s^2.
+    #[serde(default)]
+    pub trim_effect: [f64; 3],
     /// When the forces were last worked out and the effectiveness last
     /// measured, `State::time`.
     pub worked: Option<f64>,
@@ -156,6 +216,9 @@ pub struct Autopilot {
     pub failing: f64,
     /// Until when its annunciation shows amber, `State::time`.
     pub alert: Option<f64>,
+    /// The altitude it holds, m above sea level, once it has one.
+    #[serde(default)]
+    pub altitude: Option<f64>,
 }
 
 /// Why it disconnected or did not engage.
@@ -172,6 +235,11 @@ pub enum Off {
 }
 
 impl Autopilot {
+    /// The trims it sets: pitch, aileron, rudder.
+    pub fn trims(&self) -> [f64; 3] {
+        [self.trim, self.roll_trim, self.yaw_trim]
+    }
+
     /// Whether its annunciation is amber at `time` (`State::time`).
     pub fn amber(&self, time: f64) -> bool {
         self.alert.is_some_and(|until| time < until)
@@ -212,6 +280,8 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
         held: [controls.pitch.abs(), controls.roll.abs()],
         force: [controls.pitch, controls.roll, controls.yaw],
         trim: controls.trim,
+        roll_trim: controls.roll_trim,
+        yaw_trim: controls.yaw_trim,
         ..Autopilot::default()
     })
 }
@@ -237,11 +307,12 @@ pub fn hands(ap: &Autopilot, time: f64, pilot: Controls) -> (Autopilot, Controls
         return (*ap, pilot);
     }
     let held = [ap.held[0].min(pilot.pitch.abs()), ap.held[1].min(pilot.roll.abs())];
-    let moved = pilot.pitch.abs() > ap.held[0] || pilot.roll.abs() > ap.held[1] || pilot.trim != ap.trim;
+    let trimmed = pilot.trim != ap.trim || pilot.roll_trim != ap.roll_trim || pilot.yaw_trim != ap.yaw_trim;
+    let moved = pilot.pitch.abs() > ap.held[0] || pilot.roll.abs() > ap.held[1] || trimmed;
     if DISCONNECT_ON_INPUT && moved {
         return (Autopilot::off(time), pilot);
     }
-    let controls = Controls { throttle: 1.0, trim: ap.trim, ..pilot };
+    let controls = Controls { throttle: 1.0, trim: ap.trim, roll_trim: ap.roll_trim, yaw_trim: ap.yaw_trim, ..pilot };
     (Autopilot { held, ..*ap }, controls)
 }
 
@@ -252,20 +323,22 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     if !ap.engaged {
         return (*ap, *pilot);
     }
-    let with = |force: [f64; 3], trim: f64| Controls {
+    let with = |force: [f64; 3], trims: [f64; 3]| Controls {
         pitch: force[0],
         roll: force[1],
         yaw: if pilot.yaw != 0.0 { pilot.yaw } else { force[2] },
-        trim,
+        trim: trims[0],
+        roll_trim: trims[1],
+        yaw_trim: trims[2],
         by_position: false,
         ..*pilot
     };
     let due = ap.worked.is_none_or(|t| s.time - t >= UPDATE - 1e-9);
     if !due {
-        let trim = (ap.trim + (K_TRIM * ap.force[0]).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE);
-        return (Autopilot { trim, ..*ap }, with(ap.force, trim));
+        let ap = trimmed(ac, ap, ap.force, pilot, dt);
+        return (ap, with(ap.force, ap.trims()));
     }
-    let now = with(ap.force, ap.trim);
+    let now = with(ap.force, ap.trims());
     let r = sim::rates(ac, earth, s, &now);
     if r.on_ground || r.crashed {
         return (Autopilot::off(s.time), *pilot);
@@ -278,11 +351,16 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
             let mut force = ap.force;
             let probe = if force[axis] > 0.0 { -PROBE } else { PROBE };
             force[axis] += probe;
-            let moved = sim::rates(ac, earth, s, &with(force, ap.trim));
+            let moved = sim::rates(ac, earth, s, &with(force, ap.trims()));
             // Body axes: roll about x, pitch y, yaw z; forces pitch,
             // roll, yaw.
             let about = [1, 0, 2][axis];
             ap.effect[axis] = (moved.angular_acceleration[about] - r.angular_acceleration[about]) / probe;
+            let mut trims = ap.trims();
+            let probe = if trims[axis] > 0.0 { -TRIM_PROBE } else { TRIM_PROBE };
+            trims[axis] += probe;
+            let moved = sim::rates(ac, earth, s, &with(ap.force, trims));
+            ap.trim_effect[axis] = (moved.angular_acceleration[about] - r.angular_acceleration[about]) / probe;
         }
         ap.measured = Some(s.time);
     }
@@ -291,6 +369,9 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let (_, pitch, bank) = (local.frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
     let air = sim::aero::air_at(earth, s, &local);
     let speed = air.tas.max(1.0);
+    let altitude = earth.altitude(local.geodetic.lat, local.geodetic.lon, local.geodetic.height);
+    let climb = -(local.frame.conjugate() * s.vel).z;
+    let inertial = s.vel.length().max(1.0);
     let DVec3 { x: p, y: q, z: r_ } = s.omega;
     let (sin_bank, cos_bank) = bank.sin_cos();
 
@@ -299,13 +380,21 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let bank_rate = (-K_BANK * bank).clamp(-ROLL_RATE, ROLL_RATE);
     let p_wanted = bank_rate - (q * sin_bank + r_ * cos_bank) * pitch.clamp(-1.0, 1.0).tan();
 
-    // Pitch: to the horizon, at most `PITCH_RATE`, within the load
-    // factors; banked steeply, not at all until the wings come up.
-    let pitch_rate = (-K_PITCH * pitch).clamp(-PITCH_RATE, PITCH_RATE);
+    // Altitude: taken once level, then held.
+    let held = ap.altitude.or_else(|| (bank.abs() < CAPTURE_BANK && climb.abs() < CAPTURE_VS).then_some(altitude));
+    let climb_wanted = held.map_or(0.0, |h| (K_ALT * (h - altitude)).clamp(-CLIMB, CLIMB));
+    let (rate_limit, loads) = if held.is_some() { (HOLD_PITCH_RATE, HOLD_LOAD_FACTOR) } else { (PITCH_RATE, LOAD_FACTOR) };
+
+    // Pitch: the flight path that climb needs, at most `rate_limit`,
+    // within the load factors; banked steeply, not at all until the
+    // wings come up.
+    let path = (climb / inertial).clamp(-1.0, 1.0).asin();
+    let path_wanted = (climb_wanted / inertial).clamp(-1.0, 1.0).asin();
+    let pitch_rate = (K_PITCH * (path_wanted - path)).clamp(-rate_limit, rate_limit);
     let upright = ((cos_bank - 0.5) / 0.3).clamp(0.0, 1.0);
     let mut q_wanted = upright * (pitch_rate + r_ * sin_bank) / cos_bank.max(0.5);
     let level = pitch.cos() * cos_bank;
-    q_wanted = q_wanted.clamp(G * (LOAD_FACTOR.0 - level) / speed, G * (LOAD_FACTOR.1 - level) / speed);
+    q_wanted = q_wanted.clamp(G * (loads.0 - level) / speed, G * (loads.1 - level) / speed);
     // And as the load factor is, which the angle of attack builds
     // behind the pitch rate: no more pull once at the limit.
     let n = r.load_factor();
@@ -313,8 +402,10 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // Never into the stall: where the wing's flow begins to go, the nose
     // comes down.
     let flow = wing_flow(ac, &r.evaluation);
+    let mut ap = Autopilot { altitude: held, ..ap };
     if flow < PROTECT {
         q_wanted = q_wanted.min(-K_PROTECT * (PROTECT - flow));
+        ap.alert = Some(s.time + LIMITED);
     }
     ap.failing = if flow < FAIL { ap.failing + UPDATE } else { 0.0 };
     let stalled = sim::telemetry(ac, earth, s).stalled;
@@ -339,6 +430,28 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     if pilot.yaw != 0.0 {
         force[2] = pilot.yaw;
     }
-    let trim = (ap.trim + (K_TRIM * force[0]).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE);
-    (Autopilot { force, trim, worked: Some(s.time), ..ap }, with(force, trim))
+    let ap = trimmed(ac, &Autopilot { force, worked: Some(s.time), ..ap }, force, pilot, dt);
+    (ap, with(force, ap.trims()))
+}
+
+/// The trims `dt` on: each force it holds run off into its axis's trim,
+/// at `TRIM_RATE` at most, where the aircraft has that trim in the
+/// cockpit. Where it has not (the 172S's aileron and rudder) the force
+/// stays held. Not the rudder's while the pilot's foot is on a pedal:
+/// that force is the pilot's.
+fn trimmed(ac: &Aircraft, ap: &Autopilot, force: [f64; 3], pilot: &Controls, dt: f64) -> Autopilot {
+    let run = |axis: usize, trim: f64, has: bool| {
+        // The trim that gives what the force gives; nothing where the
+        // trim does nothing measurable, or the other way to the force.
+        let ratio = ap.effect[axis] / ap.trim_effect[axis];
+        let wanted = if ratio.is_finite() && ratio > 0.0 { force[axis] * ratio } else { 0.0 };
+        if has { (trim + (K_TRIM * wanted).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE) } else { trim }
+    };
+    let cockpit = |t: Option<sim::aircraft::Trimmer>| t.is_some_and(|t| t.cockpit.is_some());
+    Autopilot {
+        trim: run(0, ap.trim, true),
+        roll_trim: run(1, ap.roll_trim, cockpit(ac.lateral_trim.aileron)),
+        yaw_trim: run(2, ap.yaw_trim, cockpit(ac.lateral_trim.rudder) && pilot.yaw == 0.0),
+        ..*ap
+    }
 }

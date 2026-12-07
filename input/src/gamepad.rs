@@ -16,6 +16,7 @@ use std::collections::HashMap;
 
 use crate::bindings::{Action, BINDINGS, Command, PadInput};
 use crate::layout::{self, KNOWN, Layout, finite};
+use crate::tuning::{self, Tuning, Tunings};
 
 /// One gamepad at one moment.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -33,6 +34,9 @@ pub struct Pad {
     pub axes: Vec<f64>,
     /// 0..1: how far each button is pressed. A switch reports 0 or 1.
     pub buttons: Vec<f64>,
+    /// How its sticks and triggers are shaped: the default until `poll`
+    /// gives the pad that flies its own (`tuning`).
+    pub tuning: Tuning,
 }
 
 /// A stick within this distance of its centre, of a travel of 1, is at
@@ -84,7 +88,12 @@ pub fn rescale(deflection: f64, deadzone: f64) -> f64 {
 /// a thumb is coarse, and still reaches full travel: half stick gives
 /// 0.39.
 pub fn curve(deflection: f64) -> f64 {
-    EXPO * deflection.powi(3) + (1.0 - EXPO) * deflection
+    curve_with(deflection, EXPO)
+}
+
+/// The response curve with `expo` parts cubic: `Tuning::curve`.
+pub fn curve_with(deflection: f64, expo: f64) -> f64 {
+    expo * deflection.powi(3) + (1.0 - expo) * deflection
 }
 
 /// A stick's position along one axis, -1..1, shaped: deadzone removed,
@@ -102,30 +111,31 @@ pub fn stick(pad: &Pad, axis: usize) -> f64 {
     let at = |i: usize| pad.axes.get(i).copied().unwrap_or(0.0);
     let (along, across) = (at(axis), at(axis ^ 1));
     let deflection = along.hypot(across);
-    let rest = rescale(deflection, STICK_DEADZONE);
+    let rest = rescale(deflection, pad.tuning.deadzone);
     if rest == 0.0 {
         return 0.0;
     }
     // A stick in a square gate reaches further than 1 in its corners;
     // there each axis is still allowed its full travel.
-    let shaped = curve(rest.min(1.0)) * rest.max(1.0);
-    (along.signum() * share(across.abs().atan2(along.abs())) * shaped).clamp(-1.0, 1.0)
+    let shaped = curve_with(rest.min(1.0), pad.tuning.curve) * rest.max(1.0);
+    let snap = pad.tuning.snap.to_radians();
+    (along.signum() * share(across.abs().atan2(along.abs()), snap) * shaped).clamp(-1.0, 1.0)
 }
 
 /// The share of a deflection an axis takes, 0 to 1, for a direction
 /// `angle` from it, 0 to pi/2: the cosine of the direction with the
 /// angular deadzone either end and what is between spread over the
 /// quarter.
-fn share(angle: f64) -> f64 {
+fn share(angle: f64, snap: f64) -> f64 {
     let quarter = std::f64::consts::FRAC_PI_2;
-    let spread = (angle - ANGULAR_DEADZONE) / (quarter - 2.0 * ANGULAR_DEADZONE);
+    let spread = (angle - snap) / (quarter - 2.0 * snap);
     if spread >= 1.0 { 0.0 } else { (spread.max(0.0) * quarter).cos() }
 }
 
 /// How far a button is pressed, 0..1, without its deadzone.
 pub fn button(pad: &Pad, index: usize) -> f64 {
     let value = pad.buttons.get(index).copied().unwrap_or(0.0);
-    rescale(value, TRIGGER_DEADZONE).min(1.0)
+    rescale(value, pad.tuning.trigger).min(1.0)
 }
 
 /// What a gamepad control reads, -1..1, on a pad in the standard layout.
@@ -217,7 +227,18 @@ pub struct Tracking {
 /// is pressed again: browsers show a pad to the page only once a button
 /// on it is pressed, and that press is not meant for the simulator.
 pub fn poll(previous: &Tracking, pads: &[Pad], saved: &Saved) -> (Tracking, Vec<Command>) {
-    let known: Vec<(Pad, Origin)> = pads.iter().filter_map(|pad| standardise(pad, saved)).collect();
+    poll_tuned(previous, pads, saved, &Tunings::new())
+}
+
+/// `poll`, each pad given its tuning by its id (`tuning::apply`): the
+/// pad that flies, and the commands, are the pad as the simulator takes
+/// it, its inverted axes turned round.
+pub fn poll_tuned(previous: &Tracking, pads: &[Pad], saved: &Saved, tunings: &Tunings) -> (Tracking, Vec<Command>) {
+    let known: Vec<(Pad, Origin)> = pads
+        .iter()
+        .filter_map(|pad| standardise(pad, saved))
+        .map(|(pad, origin)| (tuning::apply(&pad, tuning::of(tunings, &pad.id)), origin))
+        .collect();
     let strangers = pads
         .iter()
         .filter(|pad| standardise(pad, saved).is_none())
@@ -341,6 +362,7 @@ mod tests {
             timestamp: 0.0,
             axes: vec![0.0; 4],
             buttons: vec![0.0; 17],
+            tuning: Tuning::default(),
         }
     }
 

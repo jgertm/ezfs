@@ -164,11 +164,15 @@ const LIT_PANE = 2u;
 const FLOOD_WARM = 4u;
 const FLOOD_WHITE = 8u;
 const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
-// The mesh reserves IDs 19..95 inclusive. Replace an unused row when a
+// Lit by a tunnel's lamps, by day and by night (`TUNNEL_K`, landmark.wgsl).
+const TUNNEL_LIT = 16u;
+// A tunnel lamp's face, brighter than what it lights (`TUNNEL_LAMP_GAIN`, landmark.wgsl).
+const TUNNEL_LAMP = 32u;
+// The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(LOOK_WALLS[3], 0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF);
-const FINISHES = array<Finish, 77>(
+const FINISHES = array<Finish, 80>(
     Finish(vec3f(.66,.48,.30), 0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM), // 19 Palace travertine
     Finish(vec3f(.73,.72,.69), 0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE), // 20 Floodlit concrete
     Finish(vec3f(.43,.13,.055), 0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF), // 21 Terracotta
@@ -246,6 +250,9 @@ const FINISHES = array<Finish, 77>(
     Finish(vec3f(.37,.28,.105), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 93 Dry grass
     Finish(vec3f(.12,.14,.057), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 94 Salt marsh
     Finish(vec3f(.15,.205,.073), 0, .96, 0, PLAIN, NONE, SURVEY, CLOSED, OFF), // 95 Emergent reeds
+    Finish(vec3f(.90,.90,.88), 0, .30, 0, PLAIN, NONE, METRIC, CLOSED, TUNNEL_LAMP), // 96 Tunnel lamp
+    Finish(vec3f(.55,.55,.53), 0, .85, .15, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, TUNNEL_LIT), // 97 Tunnel concrete
+    Finish(vec3f(.62,.30,.06), 0, .60, .10, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, TUNNEL_LIT), // 98 Tunnel bay paint
 );
 
 fn finish_of(id: u32) -> Finish {

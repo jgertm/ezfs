@@ -163,6 +163,17 @@ rust_test(
     deps = [":session", "//flightlab", "//input", "//sim"],
 )
 
+# A pad's tuning felt in flight: presets, look speed, every axis turned
+# round, through the pad poll the page takes.
+rust_test(
+    name = "tuning_test",
+    size = "small",
+    srcs = ["tests/tuning.rs"],
+    data = ["//assets/aircraft/pc21:flight", "//assets/airports:kpao_runways"],
+    edition = "2024",
+    deps = [":session", "//input", "//sim"],
+)
+
 # Its sources and the tutorial's script, whose strings the build checks
 # the menus' font can draw (//render:glyphs_checked).
 filegroup(

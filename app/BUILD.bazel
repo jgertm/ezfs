@@ -212,6 +212,7 @@ rust_library(
     edition = "2024",
     deps = [
         ":app_native",
+        "//input",
         "//render:render_lean",
         "//site",
         "@crates//:serde_json",
@@ -224,6 +225,8 @@ rust_library(
     rust_test(
         name = "headless_%s_test" % name,
         size = "small",
+        # The tutorial's test flies two learners at once, one a thread.
+        tags = ["cpu:2"] if name == "tutorial" else [],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -236,11 +239,21 @@ rust_library(
             "-Clink-arg=-Wl,--allow-shlib-undefined",
         ],
         deps = [
+            ":app_native",
             ":headless",
+            "//input",
+            "//session",
+            "//sim",
             "@crates//:serde_json",
         ],
     )
-    for name in ["start"]
+    for name in [
+        "gamepad",
+        "pause",
+        "stall",
+        "start",
+        "tutorial",
+    ]
 ]
 
 rust_wasm_bindgen(
@@ -432,6 +445,28 @@ browser_test(
         "tests/page.rs",
     ],
     crate_root = "tests/autopilot.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# A pad's tuning, from the address and from the browser's storage by
+# the pad's id, felt in the controls at once; the Gamepad screen's live
+# readout.
+browser_test(
+    name = "tuning_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/tuning.rs",
+    ],
+    # A case to each Chrome, side by side.
+    apart = 5,
+    crate_root = "tests/tuning.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
@@ -696,8 +731,9 @@ browser_test(
 # built from them: manual.
 browser_test(
     name = "tutorial_pictures_test",
-    # A case to each family, each in a Chrome of its own, side by side.
-    apart = 3,
+    # A case to a shard, each in a Chrome of its own, side by side: one
+    # to each family, and the desktop's extras.
+    apart = 4,
     srcs = [
         "tests/page.rs",
         "tests/tutorial_pictures.rs",
@@ -997,6 +1033,29 @@ browser_test(
     ],
 )
 
+# Manual diagnostic: gaps in the PC-21's attitude face as Chrome draws
+# it on the GPU worker (tests/pfd_gaps.rs). //native:panel_test holds
+# the property.
+browser_test(
+    name = "pfd_gaps_test",
+    size = "large",
+    srcs = [
+        "tests/page.rs",
+        "tests/pfd_gaps.rs",
+    ],
+    crate_root = "tests/pfd_gaps.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:png",
+        "@crates//:serde_json",
+    ],
+)
+
 # How the land's colour sits under the meter in a few of the gallery's
 # scenes: printed, to compare two builds by hand. README, "The land's
 # colour".
@@ -1028,20 +1087,22 @@ browser_test(
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
 )
 
-# Shared GPU pause UI, with real keyboard, canvas pointer and gamepad input.
+# The About page in the pinned headless Chrome: the build, the issues,
+# the Deck's page, the Credits.
 browser_test(
-    name = "pause_test",
-    apart = 4,
-    srcs = ["tests/pause.rs", "tests/page.rs"],
-    crate_root = "tests/pause.rs",
+    name = "about_test",
+    srcs = ["tests/about.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {
-        # The About page's link to the issues (about_opens_the_about_page).
+        # The About page's link to the issues.
         "REPOSITORY": REPOSITORY,
         "SERVER": "$(rootpath //server:packed)",
     },
-    deps = ["//browser", "//gallery", "@crates//:serde_json"],
+    deps = [
+        "//browser",
+        "//gallery",
+    ],
 )
 
 # The settings the pause menu changes, read from an address and printed
@@ -1055,7 +1116,7 @@ rust_test(
     crate_root = "src/editors.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
 )
 
 rust_test(
@@ -1064,7 +1125,17 @@ rust_test(
     crate_root = "src/settings.rs",
     edition = "2024",
     size = "small",
-    deps = ["//clouds", "//session", "//sim", "//sky"],
+    deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
+)
+
+# Every step's words, for every family, in two lines on every screen.
+rust_test(
+    name = "tutorial_words_test",
+    srcs = ["src/tutorial_words.rs"],
+    crate_root = "src/tutorial_words.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//input", "//render:render_lean", "//session"],
 )
 
 rust_test(
@@ -1171,4 +1242,15 @@ filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//render:__pkg__"],
+)
+
+# The cockpit panels drawn and rasterised in software: the attitude
+# faces' fills cover the face at every bank (src/instruments.rs).
+rust_test(
+    name = "instruments_unit_test",
+    srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
+    crate_root = "src/instruments.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean", "//sim", "@crates//:glam"],
 )

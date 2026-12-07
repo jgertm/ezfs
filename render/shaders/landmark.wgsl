@@ -40,6 +40,19 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 @group(1) @binding(2) var billboard_sampler: sampler;
 #endif
 
+// A tunnel's lighting (landmark/tunnel/README.md). By day, the share of
+// the horizontal daylight outside that lights the inside: the k-ratio of
+// a threshold zone, 0.05 to 0.1 in CIE 88:2004, its highest taken for
+// speeds beyond the guide's. At night, lx: 10 cd/m² on a surface of
+// reflectance 0.3, the guide's brightest interior zone. A lamp's face
+// is that light's luminance on a white surface times a gain, a choice:
+// bright enough to read as a lamp, and dim enough at night that the
+// meter's cap on the brightest 2% (`HIGHLIGHT_EXPOSED`, metering.rs)
+// leaves the walls in sight.
+const TUNNEL_K = 0.1;
+const TUNNEL_NIGHT = 105.0;
+const TUNNEL_LAMP_GAIN = 8.0;
+
 #if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
@@ -428,7 +441,17 @@ fn landmark_up(position: vec3f) -> vec3f {
 @vertex
 #if PLACED
 fn vs(raw: VsIn, p: Placement) -> VsOut {
+#if BATCH
+    // Placed landmarks of one prototype drawn together (`Draw::Placed`):
+    // each instance names its landmark's slot among the arena's parts,
+    // as landmark_shadow.wgsl's do.
+    var in = placed_vertex(raw, p);
+    if p.scale.x != 0.0 {
+        in.material = (in.material & 255u) | (p.ordinal << 8u);
+    }
+#else
     let in = placed_vertex(raw, p);
+#endif
 #else
 fn vs(in: VsIn) -> VsOut {
 #endif
@@ -445,7 +468,18 @@ fn vs(in: VsIn) -> VsOut {
     // Gone with its road, by the size of a pixel on the ground as the
     // roads measure it: the square root of its footprint's area.
     let level = abs(dot(sight, landmark_up(middle)));
-    var cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+    // A placed landmark does not fade with a road: its part in the
+    // arena has no fade (`Draw::Placed`).
+    var fade = 1.0;
+#if BATCH
+#if PLACED
+#else
+    fade = landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#endif
+#else
+    fade = landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#endif
+    var cover = w.cover * fade;
 #if BATCH
     if (in.material & 255u) == BUILDING_WALL {
         // Level 12 drops blocks no taller than its 9.6 m tolerance
@@ -782,7 +816,16 @@ fn fs(in: VsOut) -> FsOut {
         luminance += detail * spot_light(surface, normal, normalize(-in.position), in.position);
     }
 #else
-    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit) + spot_light(surface, normal, normalize(-in.position), in.position);
+    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+#if PLACED
+    // A tunnel's inside is lit by its own lamps (`TUNNEL_LIT` below):
+    // not by the sun, the sky or the sunlit ground, which its shell and
+    // its shadows do not keep out well enough.
+    if material >= 19u && (finish.light & TUNNEL_LIT) != 0u {
+        luminance = vec3f(0.0);
+    }
+#endif
+    luminance += spot_light(surface, normal, normalize(-in.position), in.position);
 #endif
 #if BATCH
     // The map's bridges, all in one draw, have no lights of their own;
@@ -852,6 +895,22 @@ fn fs(in: VsOut) -> FsOut {
         // White architectural floodlighting uses a representative reflected luminance.
         let flood = select(vec3f(3.0, 1.6, 0.55), vec3f(3.0), finish.light == FLOOD_WHITE);
         luminance += flood * dusk * in.cover_light.y * (1.0 - max(dot(normal, up), 0.0));
+    }
+    if material >= 19u && (finish.light & (TUNNEL_LIT | TUNNEL_LAMP)) != 0u {
+        // A tunnel's lamps light it by day as its threshold zone is lit,
+        // a share of the daylight outside, and at night as its interior
+        // zone (`TUNNEL_K`, `TUNNEL_NIGHT`). Their faces dim with them.
+        let daylight = dot(in.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + in.sky, vec3f(0.2126, 0.7152, 0.0722));
+        let level = max(TUNNEL_NIGHT, TUNNEL_K * daylight) / PI;
+        if (finish.light & TUNNEL_LIT) != 0u {
+            // The lamps on the walls light the floor most, the walls
+            // less and the ceiling least: a choice, which also lets the
+            // eye tell the faces apart.
+            let facing = 0.7 + 0.3 * dot(normal, up);
+            luminance += surface.color * (1.0 - surface.metallic) * level * facing;
+        } else {
+            luminance += vec3f(TUNNEL_LAMP_GAIN * level);
+        }
     }
 #endif
     let seen = luminance * in.through + in.added;

@@ -46,6 +46,12 @@ pub struct Page {
     /// The pads' layouts set up, by id, as JSON; kept while the program
     /// runs.
     pub layouts: RefCell<HashMap<String, String>>,
+    /// The address a page would have: the query the program started
+    /// with, then the session's settings as they change (`remember`).
+    pub address: RefCell<String>,
+    /// The links followed and not yet opened by the program that drives
+    /// the simulator (`crate::native::Sim::take_links`).
+    pub links: RefCell<Vec<String>>,
     /// What the renderer draws into, given once to the renderer's start,
     /// and how it presents (`crate::native::Options`).
     pub target: RefCell<Option<render::NativeTarget>>,
@@ -157,10 +163,19 @@ pub fn set_text(window: &Window, id: &str, text: &str) {
     window.texts.borrow_mut().insert(id.to_string(), text.to_string());
 }
 
+/// How far a test has moved the clock on (`skip_clock`), ms, as `f64` bits.
+static SKIPPED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The program's clock, ms since it first looked.
 pub fn now() -> f64 {
     static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0 + f64::from_bits(SKIPPED.load(std::sync::atomic::Ordering::Acquire))
+}
+
+/// Moves the clock on by `ms`, as a process that was stopped or a machine that slept sees it: for tests.
+pub fn skip_clock(ms: f64) {
+    let skipped = f64::from_bits(SKIPPED.load(std::sync::atomic::Ordering::Acquire));
+    SKIPPED.store((skipped + ms).to_bits(), std::sync::atomic::Ordering::Release);
 }
 
 pub fn clock(_: &Window) -> f64 {
@@ -200,8 +215,9 @@ pub fn size_canvas(_: &Canvas, _: (u32, u32)) {}
 /// in the desktop's browser, as the credits' links are opened.
 pub const ABOUT: &str = "https://ezfs.fly/about/";
 
-/// Follow a credit with the desktop's default browser.
-pub fn open_url(_: &Window, url: &str) -> Result<(), Error> {
-    let program = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    std::process::Command::new(program).arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+/// Follows a link: the program that drives the simulator opens it
+/// (`crate::native::Sim::take_links`).
+pub fn open_url(window: &Window, url: &str) -> Result<(), Error> {
+    window.links.borrow_mut().push(url.to_string());
+    Ok(())
 }

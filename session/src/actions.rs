@@ -61,7 +61,6 @@ pub enum Action {
     Autopilot,
     RollTrim,
     YawTrim,
-    InvertLook,
 }
 #[derive(Clone, Debug)]
 pub struct Row {
@@ -69,148 +68,104 @@ pub struct Row {
     /// Short: the list is narrow on a phone, beside the touch controls.
     pub label: &'static str,
     pub value: String,
-    pub enabled: bool,
     /// Its group: the levers, the lights and fuel, the flaps and trims,
     /// the view. A gap is drawn between groups.
     pub group: u8,
 }
 
-/// The rows of what the aircraft has: a control it lacks (the 172S's
-/// gear, airbrake, aileron and rudder trims) is not listed.
+/// The list's order.
+const ORDER: [Action; 11] = [
+    Action::Gear,
+    Action::Airbrake,
+    Action::ExteriorLights,
+    Action::LandingLights,
+    Action::Fuel,
+    Action::Flaps,
+    Action::PitchTrim,
+    Action::LevelTrim,
+    Action::Autopilot,
+    Action::RollTrim,
+    Action::YawTrim,
+];
+
+/// Whether the aircraft has what `action` works: a control it lacks
+/// (the 172S's gear, airbrake, aileron and rudder trims) is not listed.
+fn has(ac: &Aircraft, action: Action) -> bool {
+    match action {
+        Action::Gear => ac.gear_time.is_some(),
+        Action::Airbrake => ac.airbrake_time.is_some(),
+        Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
+        Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
+        Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
+        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot => true,
+    }
+}
+
+/// What the list holds for the aircraft, in its order: what the flight
+/// goes by. `rows` is the same list as it is drawn.
+pub fn listed(ac: &Aircraft) -> Vec<Action> {
+    ORDER.into_iter().filter(|a| has(ac, *a)).collect()
+}
+
+/// The rows of what the aircraft has, as the list shows them: for what
+/// draws the list. The flight does not read them.
 pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
-    every(ac, flight).into_iter().filter(|r| r.enabled).collect()
+    listed(ac).into_iter().map(|action| row(flight, action)).collect()
 }
 
 /// The row chosen, of those listed: the first where the one chosen is
 /// not listed.
 pub fn selected(ac: &Aircraft, flight: &Flight) -> Action {
-    let rows = rows(ac, flight);
-    rows.iter().find(|r| r.action == flight.actions.selected).or(rows.first()).map_or(flight.actions.selected, |r| r.action)
+    let listed = listed(ac);
+    listed.iter().find(|a| **a == flight.actions.selected).or(listed.first()).copied().unwrap_or(flight.actions.selected)
 }
 
 /// Where the row chosen is in the list, for drawing it.
 pub fn index(ac: &Aircraft, flight: &Flight) -> usize {
     let chosen = selected(ac, flight);
-    rows(ac, flight).iter().position(|r| r.action == chosen).unwrap_or(0)
+    listed(ac).iter().position(|a| *a == chosen).unwrap_or(0)
 }
 
-fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
+/// A listed action's row: its label, its group and what it is set to.
+fn row(flight: &Flight, action: Action) -> Row {
     let c = flight.controls;
     let on = |v| if v { "on" } else { "off" }.to_string();
     // To the step: a tenth of a percent (`input::trim::STEP`).
     let trim = |v: f64| format!("{:+.1}%", v * 100.0);
-    vec![
-        Row {
-            action: Action::Gear,
-            label: "Gear",
-            group: 0,
-            value: if ac.gear_time.is_none() {
-                "fixed"
-            } else if c.gear > 0.5 {
-                "up"
-            } else {
-                "down"
-            }
-            .into(),
-            enabled: ac.gear_time.is_some(),
-        },
-        Row {
-            action: Action::Airbrake,
-            label: "Airbrake",
-            group: 0,
-            value: if c.airbrake > 0.5 { "out" } else { "in" }.into(),
-            enabled: ac.airbrake_time.is_some(),
-        },
-        Row {
-            action: Action::ExteriorLights,
-            label: "Nav & strobe",
-            group: 1,
-            value: on(flight.lights.exterior),
-            enabled: true,
-        },
-        Row {
-            action: Action::LandingLights,
-            label: "Landing & taxi",
-            group: 1,
-            value: on(flight.lights.landing),
-            enabled: true,
-        },
-        Row {
-            action: Action::Fuel,
-            label: "Fuel",
-            group: 1,
-            value: on(!c.cutoff),
-            enabled: true,
-        },
-        Row {
-            action: Action::Flaps,
-            label: "Flaps",
-            group: 2,
-            value: format!("{:.0}%", c.flaps * 100.0),
-            enabled: ac
-                .description
-                .flaps
-                .contains_key(&sim::aircraft::Input::Flap),
-        },
-        Row {
-            action: Action::PitchTrim,
-            label: "Pitch trim",
-            group: 2,
-            value: trim(c.trim),
-            enabled: true,
-        },
-        Row {
-            action: Action::LevelTrim,
-            label: "Level flight",
-            group: 2,
-            // Solving, found, or none to be had: "unable", the word a
-            // pilot answers with what cannot be done.
-            value: match (flight.leveling.is_some(), flight.actions.level) {
+    let (label, group, value) = match action {
+        Action::Gear => ("Gear", 0, if c.gear > 0.5 { "up" } else { "down" }.to_string()),
+        Action::Airbrake => ("Airbrake", 0, if c.airbrake > 0.5 { "out" } else { "in" }.to_string()),
+        Action::ExteriorLights => ("Nav & strobe", 1, on(flight.lights.exterior)),
+        Action::LandingLights => ("Landing & taxi", 1, on(flight.lights.landing)),
+        Action::Fuel => ("Fuel", 1, on(!c.cutoff)),
+        Action::Flaps => ("Flaps", 2, format!("{:.0}%", c.flaps * 100.0)),
+        Action::PitchTrim => ("Pitch trim", 2, trim(c.trim)),
+        // Solving, found, or none to be had: "unable", the word a
+        // pilot answers with what cannot be done.
+        Action::LevelTrim => (
+            "Level flight",
+            2,
+            match (flight.leveling.is_some(), flight.actions.level) {
                 (true, _) => "...",
                 (false, Some(true)) => "set",
                 (false, Some(false)) => "unable",
                 (false, None) => "",
             }
-            .into(),
-            enabled: true,
-        },
-        Row {
-            action: Action::Autopilot,
-            label: "Autopilot",
-            value: on(flight.autopilot.engaged),
-            enabled: true,
-            // With the trims: it holds the attitude and trims.
-            group: 2,
-        },
-        Row {
-            action: Action::RollTrim,
-            label: "Aileron trim",
-            group: 2,
-            value: trim(c.roll_trim),
-            enabled: ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
-        },
-        Row {
-            action: Action::YawTrim,
-            label: "Rudder trim",
-            group: 2,
-            value: trim(c.yaw_trim),
-            enabled: ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
-        },
-        Row {
-            action: Action::InvertLook,
-            label: "Invert look",
-            group: 3,
-            value: on(flight.look.invert_vertical),
-            enabled: true,
-        },
-    ]
+            .to_string(),
+        ),
+        // With the trims: it holds the attitude and trims.
+        Action::Autopilot => ("Autopilot", 2, on(flight.autopilot.engaged)),
+        Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
+        Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
+    };
+    Row { action, label, value, group }
 }
 
 /// A activates/toggles; left and right select the value explicitly for
 /// switches, or change one notch of flaps or one step of a trim
 /// (`input::trim::STEP`).
 pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32) {
-    if !rows(ac, flight).iter().any(|r| r.action == action) {
+    if !has(ac, action) {
         return;
     }
     let toggle = |v: bool| if direction == 0 { !v } else { direction > 0 };
@@ -232,16 +187,15 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
-        Action::InvertLook => flight.look.invert_vertical = toggle(flight.look.invert_vertical),
     }
 }
 
 /// The shared app can call this for keyboard/pointer UI events too.
 pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     if flight.actions.open && delta != 0 {
-        let rows = rows(ac, flight);
+        let listed = listed(ac);
         let at = index(ac, flight) as i32;
-        flight.actions.selected = rows[(at + delta).rem_euclid(rows.len() as i32) as usize].action;
+        flight.actions.selected = listed[(at + delta).rem_euclid(listed.len() as i32) as usize];
     }
 }
 
@@ -264,8 +218,13 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
     // The Actions button: a short press opens or closes the list, on
     // release; a long one toggles the autopilot, and leaves the list as
     // it is (`input::press`).
+    // A pad that is gone (disconnected, or taken by Steam's overlay) has
+    // not let go of the button: its press ends with no gesture.
     let was = inputs.pad_before.map(|p| down(Some(p), 2));
-    let (press, gesture) = input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt);
+    let (press, gesture) = match inputs.pad {
+        Some(_) => input::press::advance(flight.actions.press, down(inputs.pad, 2), was, dt),
+        None => (input::press::Press::default(), None),
+    };
     flight.actions.press = press;
     match gesture {
         Some(input::press::Gesture::Short) => flight.actions.open = !flight.actions.open,
@@ -290,8 +249,8 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                 navigate(ac, flight, 1);
             }
             let selection = selected(ac, flight);
-            if let Some(row) = rows(ac, flight).into_iter().find(|r| r.action == selection) {
-                let (action, enabled) = (row.action, row.enabled);
+            if has(ac, selection) {
+                let action = selection;
                 if matches!(action, Action::PitchTrim | Action::RollTrim | Action::YawTrim) {
                     // A trim moves as its keys do: a step on a tap,
                     // faster the longer it is held.
@@ -305,9 +264,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
                         Action::RollTrim => &mut c.roll_trim,
                         _ => &mut c.yaw_trim,
                     };
-                    if enabled {
-                        *trim = (*trim + moved).clamp(-1.0, 1.0);
-                    }
+                    *trim = (*trim + moved).clamp(-1.0, 1.0);
                 } else {
                     flight.actions.held = Default::default();
                     if pressed(14) {

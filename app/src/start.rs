@@ -12,7 +12,7 @@
 //! | `agl` | height above the ground, m; 0 stands the aircraft on it | 0 |
 //! | `heading` | true heading, degrees | the runway's |
 //! | `pitch` | pitch when airborne, degrees up: from the cockpit, where the camera looks | 0 |
-//! | `bank` | bank when airborne, degrees right wing down: from the cockpit, the view rolls with it | 0 |
+//! | `bank` | bank when airborne, degrees right, -180 to 180, after `pitch` | 0 |
 //! | `speed` | true airspeed when airborne, m/s | 60 |
 //! | `camera` | `chase`, `cockpit` or `observer` | `chase` |
 //! | `paused` | present: the flight starts paused | absent |
@@ -76,7 +76,6 @@
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
-//! | `mouse` | the mouse yoke's tuning (`input::mouse::Tuning`), `travel,deadzone,wheel`: CSS pixels of movement from centre to the stop and still centre, and of wheel to one step of trim, negative to turn the wheel round; any may be left empty, as `600` or `,,-40` | `400,8,40` |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
@@ -104,7 +103,7 @@ pub struct Start {
     pub heading: Option<f64>,
     /// Degrees up, when airborne.
     pub pitch: f64,
-    /// Bank when airborne, degrees right wing down.
+    /// Degrees right, when airborne.
     pub bank: f64,
     pub speed: f64,
     pub camera: Camera,
@@ -181,8 +180,6 @@ pub struct Start {
     pub survey_part: (usize, usize),
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
-    /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
-    pub mouse: input::mouse::Tuning,
     /// Send the server telemetry (`beacon`).
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
@@ -258,7 +255,6 @@ impl Default for Start {
             survey: None,
             survey_part: (1, 1),
             pad: false,
-            mouse: input::mouse::Tuning::default(),
             telemetry: false,
             break_shader: None,
             samples_asked: false,
@@ -598,10 +594,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
-            "mouse" => {
-                start.mouse = input::mouse::Tuning::parse(value)
-                    .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
-            }
             "volume" => {
                 start.volume = value
                     .parse::<f64>()
@@ -714,8 +706,8 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
         let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
-        // Nose up is a turn about the body's right, its y axis; right
-        // wing down, after it, about its forward x axis.
+        // Nose up is a turn about the body's right, its y axis; a bank
+        // to the right then one about its forward x axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());
         // Carried, it goes level whatever way it looks.
         let along = if start.carried { state.att } else { att };

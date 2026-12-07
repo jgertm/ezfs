@@ -21,6 +21,18 @@ Start it from Gaming Mode to use the Deck gamepad.
 On the Mac, open the program in Finder or Terminal.
 If macOS requests approval, use System Settings > Privacy & Security.
 
+Under Steam, the program reads the virtual gamepad that Steam gives to the game.
+The home button opens the Steam menu. The flight continues while the Steam menu is open.
+Press Start to pause the flight first.
+
+Report a problem
+----------------
+
+The program writes a log in ~/.local/share/ezfs/native.log.
+The log records the start, the GPU, the window, the surface, the gamepads, and a program that stops.
+A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
+Send both files with a report of a hang or a failure.
+
 Measure performance
 -------------------
 
@@ -56,6 +68,17 @@ Use the same solar time and scene with hold-exposure or lights=off to inspect ch
 The trace includes initial asset loads. The exposure meter can report an earlier frame.
 Reading pixels waits for the GPU and changes the interval between frames.
 The encoded RGB mean is not physical luminance. Offscreen output excludes the display compositor.
+
+Check the cockpit panels
+------------------------
+
+Use --panel-sweep with pc21 or c172sp to draw only that cockpit panel on this GPU.
+The program does not need the site. It sweeps bank each --bank-step degrees at four pitches.
+It counts the pixels of the attitude face that its fills leave uncovered. It prints a JSON report.
+
+    ./ezfs-native --panel-sweep pc21 --size 1280x800 --out pictures
+
+With --out, the program writes the face at the bank with the most gaps. Gap pixels are magenta.
 
 Profile asset preparation
 -------------------------

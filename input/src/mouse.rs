@@ -351,7 +351,7 @@ pub fn sample(mouse: &Mouse, tuning: &Tuning, index: u32) -> (Mouse, Option<Pad>
         axes[0] = x / r * at;
         axes[1] = y / r * at;
     }
-    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons: vec![0.0; BUTTONS] };
+    let pad = Pad { index, id: ID.into(), mapping: "standard".into(), timestamp: mouse.stamp, axes, buttons: vec![0.0; BUTTONS], tuning: Default::default() };
     (next, Some(pad), taken)
 }
 

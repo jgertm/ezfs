@@ -1034,6 +1034,10 @@ gallery(
             draw_aircraft = True,
             gear = "up",
             native = True,
+            # The aircraft close up at the user's canvas, with the bay's
+            # water and the bridge behind it: 1,130 MiB and 27.2e9
+            # fragment operations.
+            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
         ),
         scene(
             name = "sea-down-300",
@@ -2285,8 +2289,6 @@ name = "golden-gate-marine",
             lat = 37.808,
             lon = -122.337,
             agl = 550,
-            # No-yard baseline already uses 22 shadow draws; yards add none.
-            shadow_draw_calls = 22,
             heading = 65,
             pitch = -50,
             time = "00:00",
@@ -2299,8 +2301,6 @@ name = "golden-gate-marine",
             lat = 37.806,
             lon = -122.331,
             agl = 32,
-            # No-yard baseline: 20 shadow draws; containers add one.
-            shadow_draw_calls = 21,
             heading = 35,
             pitch = -8,
             time = "00:00",
@@ -2326,6 +2326,54 @@ name = "golden-gate-marine",
                 "triangles": 495000, "draw_calls": 185, "memory_mib": 325,
                 "shadow_triangles": 24500, "shadow_draw_calls": 7,
             },
+        ),
+        scene(
+            name = "slac-tunnel-entrance",
+            title = "The SLAC tunnel's west portal",
+            about = "A game element: 70 m out on the tunnel's axis at mid height, the lit frame of the west portal and the lamps inside.",
+            lat = 37.41226,
+            lon = -122.240009,
+            agl = 13.4,
+            heading = 81.5,
+            pitch = 0,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "slac-tunnel-inside",
+            title = "Inside the SLAC tunnel",
+            about = "A game element: 700 m into the tunnel at mid height, ribs, wall lamps, floor guide lights and an orange bay.",
+            lat = 37.41329,
+            lon = -122.231406,
+            agl = 3.6,
+            heading = 81.5,
+            pitch = 0,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "slac-tunnel-entrance-night",
+            title = "The SLAC tunnel's west portal at night",
+            about = "The entrance scene at midnight after the new moon: the portal frame and the lamps inside.",
+            lat = 37.41226,
+            lon = -122.240009,
+            agl = 13.4,
+            heading = 81.5,
+            pitch = 0,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "07:00",
+        ),
+        scene(
+            name = "slac-tunnel-inside-night",
+            title = "Inside the SLAC tunnel at night",
+            about = "The inside scene at midnight after the new moon, lit by the tunnel's lamps alone.",
+            lat = 37.41329,
+            lon = -122.231406,
+            agl = 3.6,
+            heading = 81.5,
+            pitch = 0,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "07:00",
         ),
         scene(
             name = "bay-horizon-sway",
@@ -2366,12 +2414,11 @@ name = "golden-gate-marine",
         # all five cascades of its shadow maps, 13 draws in all: 283
         # before them.
         draw_calls = 340,
-        # The landmarks drawn into their shadow maps, both draws of each
-        # cascade it reaches (render/src/shadow.rs): 300,050 triangles in
-        # 13 draws for the bridge from close by, every cascade holding
-        # some of it.
-        shadow_triangles = 350000,
-        shadow_draw_calls = 16,
+        # The landmarks, trees and buildings drawn into their shadow maps
+        # (render/src/shadow.rs): 492,220 triangles at music-concourse,
+        # the most, and 37 draws there, the most.
+        shadow_triangles = 600000,
+        shadow_draw_calls = 48,
         # 433 with the shadow maps, five layers of 2048 by 2048 at 3
         # bytes, 60 MiB; 373 before them. 560 since the map's bridges
         # cast shadows and run on fill: the arenas that hold their tiles

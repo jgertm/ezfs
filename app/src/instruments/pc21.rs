@@ -6,6 +6,8 @@ use sim::Telemetry;
 
 const CYAN: Color = [0.24, 0.68, 0.62, 1.];
 const INK: Color = [0.82, 0.85, 0.78, 1.];
+/// The attitude display's ground.
+pub(super) const GROUND: Color = [0.32, 0.23, 0.11, 1.];
 
 fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
     let major = 10;
@@ -88,7 +90,7 @@ fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
         r,
         pitch,
         t.roll as f32,
-        [super::SKY, [0.32, 0.23, 0.11, 1.]],
+        [super::SKY, GROUND],
     );
     let (s, c) = (t.roll as f32).sin_cos();
     // A point `u` to the right of the display's centre and `v` below it,

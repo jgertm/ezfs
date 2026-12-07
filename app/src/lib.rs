@@ -45,12 +45,14 @@ mod touch;
 mod touch;
 mod heightfield;
 mod hud;
-mod instruments;
+pub mod instruments;
 #[cfg(not(stage))]
 mod pause;
 #[cfg(stage)]
 #[path = "stage/pause.rs"]
 mod pause;
+mod readout;
+mod tune;
 mod bridges;
 mod buildings;
 mod casters;
@@ -83,6 +85,7 @@ mod settings;
 mod start;
 #[cfg(not(stage))]
 mod tutorial;
+mod tutorial_words;
 #[cfg(stage)]
 #[path = "stage/tutorial.rs"]
 mod tutorial;
@@ -151,6 +154,8 @@ struct App {
     tutorial_before: Option<tutorial::Before>,
     /// Until when, UTC seconds, the first visit's TUTORIAL control shows.
     tutorial_offer: Option<f64>,
+    /// Until when, UTC seconds, the end's line shows.
+    tutorial_end: Option<f64>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -213,6 +218,12 @@ struct App {
     /// The layouts the user has set up, of the pads seen so far, and the
     /// ids of the pads whose layout has been looked for in storage.
     saved: input::Saved,
+    /// Each pad's tuning as stored for it (`gamepad::saved_tuning`), by
+    /// its id; the address's tuning, if it has one, is in place of all
+    /// of them (`start.settings.tuning`).
+    tunings: input::tuning::Tunings,
+    /// When RESET ALL began to be held (`tune::hold`), ms.
+    tune_hold: Option<f64>,
     looked_up: HashSet<String>,
     /// The gamepad setup, while one is under way, and what the page
     /// says in its place when it could not begin.
@@ -371,6 +382,11 @@ type Shared = Rc<RefCell<App>>;
 /// terrain tiles that are loaded, and the sea where none is, in the
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+    with_obstacles(geoid, tiles, weather, &[], f)
+}
+
+/// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
+fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, obstacles: &[sim::obstacle::Tube], f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -381,6 +397,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather
         ground: &ground,
         sea_level: &sea_level,
         weather,
+        obstacles,
     })
 }
 
@@ -786,7 +803,19 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The touch controls are one more pad (`touch`).
     let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
-    let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
+    for pad in &flying {
+        if !app.tunings.contains_key(&pad.id) {
+            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_default();
+            app.tunings.insert(pad.id.clone(), tuning);
+        }
+    }
+    let (pads, commands) = match app.start.settings.tuning {
+        Some(given) => {
+            let tunings = flying.iter().map(|pad| (pad.id.clone(), given)).collect();
+            input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &tunings)
+        }
+        None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
+    };
     app.pads = pads;
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
@@ -808,9 +837,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
+    let obstacles = app.landmarks.borrow().solids.clone();
     let family = tutorial::family(app);
-    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
+    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1252,6 +1282,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         "lon": (telemetry.lon.to_degrees() * 1e7).round() / 1e7,
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
+        "pitch": (telemetry.pitch.to_degrees() * 100.0).round() / 100.0,
+        // The strip's airspeed, kt, altitude, ft, and vertical speed,
+        // ft/min, and the height over the ground, ft.
+        "ias": (telemetry.ias / 0.514_444 * 100.0).round() / 100.0,
+        "alt": (telemetry.altitude / 0.3048 * 10.0).round() / 10.0,
+        "vs": (telemetry.vertical_speed / 0.3048 * 60.0).round(),
+        "height": (telemetry.height / 0.3048 * 10.0).round() / 10.0,
+        "on_ground": telemetry.on_ground,
         "parking_brake": flight.parking_brake,
         "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
@@ -1264,7 +1302,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
-        "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),
+        "actions_rows": session::actions::listed(&app.aircraft).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1421,16 +1459,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
             tutorial::draw(app, &view, &mut frame);
-            if app.flight.actions.open && app.pause.is_none() {
-                let rows = session::actions::rows(&app.aircraft, &app.flight);
-                let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
-                let selected = session::actions::index(&app.aircraft, &app.flight);
-                let aircraft = app.entries[app.entry].icao_type.clone();
-                match pause::actions_place(app, render::ui::actions_lines(&labels)) {
-                    Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale),
-                    None => frame.actions(&labels, selected, &aircraft),
-                }
-            }
+            pause::draw_actions(app, &mut frame);
             frame
         });
         app.renderer.set_ui(ui);
@@ -2041,6 +2070,11 @@ fn watch_keyboard(app: &Shared) {
                 event.prevent_default();
                 return;
             }
+            // Enter is kept as held while the menu has it: RESET ALL is
+            // held (`tune::hold`).
+            if code == "Enter" || code == "NumpadEnter" {
+                app.keys.insert(code.clone());
+            }
             if pause::key(app, &code, &key, event.repeat()) {
                 event.prevent_default();
                 return;
@@ -2266,7 +2300,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
 /// those it had, and of the keys `dropped`, so that the address opens
 /// the same session and a reload keeps it (`settings::address`): in
 /// place, with no reload and no step in the browser's history. A native
-/// program has no address.
+/// program keeps the address a page would have (`platform::Page`).
 pub(crate) fn remember(app: &App, dropped: &[&str]) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -2280,7 +2314,29 @@ pub(crate) fn remember(app: &App, dropped: &[&str]) {
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (app, dropped);
+    {
+        let query = settings::address(&app.window.address.borrow(), &app.start.settings, dropped);
+        *app.window.address.borrow_mut() = query;
+    }
+}
+
+/// A pad's tuning changed in the menu: felt at once, stored for the pad,
+/// and in the address while it is not the default.
+fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
+    let tuning = tuning.clamped();
+    app.tunings.insert(id.to_string(), tuning);
+    gamepad::save_tuning(&app.window, id, &tuning);
+    app.start.settings.tuning = (tuning != input::tuning::Tuning::default()).then_some(tuning);
+    remember(app, &[]);
+}
+
+/// The mouse yoke's tuning changed in the menu: felt at once, kept, and
+/// in the address while it is not the default.
+fn set_mouse(app: &mut App, tuning: input::mouse::Tuning) {
+    app.mouse.tuning = tuning;
+    app.start.settings.mouse = tuning;
+    gamepad::save_mouse(&app.window, &tuning);
+    remember(app, &[]);
 }
 
 /// The sound on or off, from the menu or J: the setting with it.
@@ -2647,6 +2703,11 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let hud = Hud::new(&window);
     let natural = natural_scrolling(&window);
+    // The mouse yoke's tuning: the address's, else the one kept.
+    let mut start = start;
+    if start.settings.mouse == input::mouse::Tuning::default() {
+        start.settings.mouse = gamepad::saved_mouse(&window).unwrap_or_default();
+    }
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
@@ -2686,15 +2747,18 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_hits: Default::default(),
         tutorial_before: None,
         tutorial_offer: tutorial::offer(&start),
+        tutorial_end: None,
         flight_shown: String::new(),
         placing: None,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
-        mouse: mouse::Page::new(start.mouse, natural),
+        mouse: mouse::Page::new(start.settings.mouse, natural),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
+        tunings: input::tuning::Tunings::new(),
+        tune_hold: None,
         looked_up: HashSet::new(),
         setup: None,
         setup_note: "",

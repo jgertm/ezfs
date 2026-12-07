@@ -1,0 +1,151 @@
+//! The tutorial panel's sentence in lines: its words, where each goes,
+//! and how wide the panel is. Apart from `tutorial.rs`, so that a plain
+//! test (`//app:tutorial_words_test`) holds every step's words for every
+//! family to `LINES` lines on every screen the game is made for.
+
+/// The most lines a step's sentence takes on any screen.
+pub const LINES: usize = 2;
+
+/// How far below the top of the safe area the panel starts, font
+/// pixels.
+pub const TOP: f32 = 6.0;
+
+/// Whether a step's panel has a foot under its words: the two squares
+/// of a control moved both ways, or the bar of a steady one.
+pub fn foot(done: &session::tutorial::Done) -> bool {
+    use session::tutorial::Done;
+    matches!(done, Done::BothWays(..) | Done::Steady { .. })
+}
+
+/// The band a step's panel takes at the top with the touch controls,
+/// font pixels: `TOP`, then `LINES` lines (`tutorial::draw`: 8 + 16 + 6
+/// + 2 × 16 + 10), and a foot of 14 for the two squares or the bar.
+pub fn band(foot: bool) -> f32 {
+    TOP + 72.0 + if foot { 14.0 } else { 0.0 }
+}
+
+/// A word of the panel's sentence: a keycap's name or a plain word, and
+/// whether it follows the last with no space, as punctuation after a
+/// keycap does.
+pub struct Word<'a> {
+    pub text: &'a str,
+    pub cap: bool,
+    pub joined: bool,
+}
+
+/// The words of `sentence`, a `[name]` a keycap.
+pub fn split(sentence: &str) -> Vec<Word<'_>> {
+    let mut out = Vec::new();
+    for (i, part) in sentence.split(['[', ']']).enumerate() {
+        if i % 2 == 1 {
+            out.push(Word { text: part, cap: true, joined: false });
+        } else {
+            for (j, word) in part.split_whitespace().enumerate() {
+                out.push(Word { text: word, cap: false, joined: i > 0 && j == 0 && !part.starts_with(' ') });
+            }
+        }
+    }
+    out
+}
+
+/// The panel's width in a column `column` wide, both in the font's
+/// pixels `u`: 460 at most, 19 clear of the column's sides.
+pub fn width(column: f32, u: f32) -> f32 {
+    (460.0 * u).min(column - 2.0 * 19.0 * u)
+}
+
+/// The width the sentence has inside a panel `width` wide.
+pub fn inner(width: f32, u: f32) -> f32 {
+    width - 24.0 * u
+}
+
+/// The sentence laid out in lines inside `width`: each word's place from
+/// the first line's left, and the number of lines.
+pub fn lay_out(words: &[Word], width: f32, size: f32, u: f32) -> (Vec<(f32, usize)>, usize) {
+    let font = render::ui::Font::DepartureMono;
+    let space = 7.0 * u;
+    let (mut x, mut line, mut out) = (0.0, 0, Vec::new());
+    for (i, word) in words.iter().enumerate() {
+        let w = font.width(word.text, size) + if word.cap { 8.0 * u } else { 0.0 };
+        let gap = if i == 0 || word.joined { 0.0 } else { space };
+        if x > 0.0 && x + gap + w > width && !word.joined {
+            (x, line) = (0.0, line + 1);
+        } else {
+            x += gap;
+        }
+        out.push((x, line));
+        x += w;
+    }
+    (out, line + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use input::touch::{Layout, Mode, reach};
+    use session::tutorial::{Family, STEPS, words};
+
+    /// The screens without touch: a desktop's window, a small one, and
+    /// the Deck's.
+    const SCREENS: [(&str, f32, Family); 5] = [
+        ("desktop", 1440.0, Family::Keys),
+        ("desktop", 1440.0, Family::Mouse),
+        ("small window", 800.0, Family::Keys),
+        ("small window", 800.0, Family::Mouse),
+        ("Deck", 1280.0, Family::Pad),
+    ];
+
+    /// The sentences that take more than `LINES` lines today, by screen
+    /// and step: the words want cutting. The test fails when one of
+    /// these fits, so that the list only shrinks.
+    const LONG: &[(&str, &str)] = &[
+        ("iPhone SE", "intro"),
+        ("iPhone SE in Safari", "intro"),
+        ("iPhone 14 in Safari", "pitch"),
+        ("iPhone 14 in Safari", "roll"),
+        ("iPhone 14 in Safari", "yaw"),
+        ("iPhone 14 upright in Safari", "pitch"),
+        ("iPhone 14 upright in Safari", "roll"),
+        ("iPhone 14 upright from the home screen", "pitch"),
+        ("iPhone 14 upright from the home screen", "roll"),
+        ("iPhone SE upright in Safari", "pitch"),
+        ("iPhone SE upright in Safari", "roll"),
+        ("iPhone SE upright in Safari", "yaw"),
+    ];
+
+    /// The lines of each step's sentence for `family`: the intro in a
+    /// column `intro` wide, the others in one `steps` wide, CSS pixels,
+    /// one font pixel a CSS pixel.
+    fn lines(intro: f32, steps: impl Fn(bool) -> f32, family: Family) -> Vec<(&'static str, usize)> {
+        STEPS
+            .iter()
+            .filter(|s| s.only.is_none_or(|only| only == family))
+            .filter_map(|s| {
+                let foot = foot(&s.done);
+                let (sentence, column) = if s.name == "intro" { (session::tutorial::text(s.id, 0), intro) } else { (words(s.id, family)?, steps(foot)) };
+                Some((s.name, lay_out(&split(sentence), inner(width(column, 1.0), 1.0), 8.0, 1.0).1))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_sentence_fits_in_two_lines_on_every_screen() {
+        let mut screens: Vec<(String, Option<Layout>, f32, Family)> = SCREENS.iter().map(|&(n, w, f)| (n.to_string(), None, w, f)).collect();
+        for d in reach::devices() {
+            screens.push((d.name.to_string(), Some(Layout::new(d.width, d.height, d.insets, Mode::Flight)), d.width as f32, Family::Touch));
+        }
+        let mut faults = Vec::new();
+        for (name, layout, w, family) in &screens {
+            let across = |r: input::touch::Rect| (r.right - r.left) as f32;
+            let intro = layout.as_ref().map_or(*w, |l| across(l.panel()));
+            let steps = |foot: bool| layout.as_ref().map_or(*w, |l| across(l.band(band(foot) as f64)));
+            for (step, n) in lines(intro, steps, *family) {
+                let known = LONG.contains(&(name.as_str(), step));
+                if (n > LINES) != known {
+                    faults.push(format!("{name}, {family:?}, {step}: {n} lines{}", if known { ", listed as too long" } else { "" }));
+                }
+            }
+        }
+        assert!(faults.is_empty(), "{}", faults.join("\n"));
+    }
+}

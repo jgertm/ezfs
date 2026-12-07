@@ -85,6 +85,18 @@ impl Frame {
         }
     }
 
+    /// The triangles in drawing order: for each corner, its clip x, y
+    /// and w, and the colour. A test rasterises them in software.
+    pub fn triangles(&self) -> Vec<([[f32; 3]; 3], [f32; 4])> {
+        self.vertices.chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
+    }
+
+    /// Keeps only the triangles whose colour `keep` accepts.
+    pub fn retain(&mut self, keep: impl Fn([f32; 4]) -> bool) {
+        let kept: Vec<Vertex> = self.vertices.chunks_exact(3).filter(|t| keep(t[0].color)).flatten().copied().collect();
+        self.vertices = kept;
+    }
+
     pub fn image(&mut self, key: u64, rect: [f32; 4]) {
         self.images.push((key, rect));
     }
@@ -276,6 +288,63 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
         .collect();
     missing.dedup();
     missing
+}
+
+/// UI frames drawn over black by the overlay's own pipeline into an
+/// RGBA8 texture, and read back. A test uses it to see what the GPU's
+/// rasteriser covers.
+pub struct Pictures {
+    overlay: Overlay,
+    texture: wgpu::Texture,
+}
+
+impl Pictures {
+    /// Pictures `size` pixels across.
+    pub fn new(device: &wgpu::Device, size: (u32, u32)) -> Self {
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let mut overlay = Overlay::new(device, format);
+        overlay.scene(device, size, format);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("UI picture"),
+            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Self { overlay, texture }
+    }
+
+    /// `frame` drawn, and the pixels of `region` (x, y, width, height)
+    /// as rows of RGBA bytes. It waits for the GPU.
+    pub fn read(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: Frame, region: [u32; 4]) -> Vec<u8> {
+        self.overlay.frame = frame;
+        let [x, y, width, height] = region;
+        let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("UI picture read"),
+            size: u64::from(row) * u64::from(height),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        self.overlay.draw(device, &mut encoder, &self.texture.create_view(&Default::default()));
+        encoder.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo { texture: &self.texture, mip_level: 0, origin: wgpu::Origin3d { x, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        );
+        queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        let mapped = buffer.slice(..).get_mapped_range().expect("the read buffer is mapped");
+        let pixels = mapped.chunks(row as usize).flat_map(|r| &r[..width as usize * 4]).copied().collect();
+        drop(mapped);
+        buffer.destroy();
+        pixels
+    }
 }
 
 pub(crate) struct Overlay {
@@ -676,6 +745,19 @@ mod polygon_tests {
             assert_eq!(triangles.len(), corners.len() - 2);
             let sum: f32 = triangles.iter().map(|t| area(&t.map(|i| corners[i]))).sum();
             assert!((sum - area(corners)).abs() < 1e-3 * area(corners), "{sum} for {}", area(corners));
+        }
+    }
+}
+
+#[cfg(test)]
+mod glyph_tests {
+    /// The glyphs drawn by hand into the font (`font/rasterize.py`,
+    /// `EXTRA`) are there, and drawn: no `?` in their place.
+    #[test]
+    fn the_controls_glyphs_are_in_the_font() {
+        assert!(super::missing_glyphs("↔ ↺ ○ ● ≡").is_empty());
+        for c in ['↔', '↺', '○', '●', '≡'] {
+            assert_ne!(super::glyph(c), super::glyph('?'), "{c}");
         }
     }
 }

@@ -16,6 +16,26 @@ pub fn save_layout(window: &Window, id: &str, layout: &Layout) {
     }
 }
 
+/// Each pad's tuning, kept beside the layouts while the program runs.
+pub fn saved_tuning(window: &Window, id: &str) -> Option<input::tuning::Tuning> {
+    serde_json::from_str(window.layouts.borrow().get(&format!("tune:{id}"))?).ok()
+}
+
+pub fn save_tuning(window: &Window, id: &str, tuning: &input::tuning::Tuning) {
+    if let Ok(json) = serde_json::to_string(tuning) {
+        window.layouts.borrow_mut().insert(format!("tune:{id}"), json);
+    }
+}
+
+/// The mouse yoke's tuning, kept while the program runs.
+pub fn saved_mouse(window: &Window) -> Option<input::mouse::Tuning> {
+    input::mouse::Tuning::parse(window.layouts.borrow().get("mouse")?)
+}
+
+pub fn save_mouse(window: &Window, tuning: &input::mouse::Tuning) {
+    window.layouts.borrow_mut().insert("mouse".into(), format!("{},{},{}", tuning.travel, tuning.deadzone, tuning.trim_px));
+}
+
 pub fn forget_layout(window: &Window, id: &str) {
     window.layouts.borrow_mut().remove(id);
 }

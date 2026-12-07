@@ -1,6 +1,13 @@
 //! The gilrs adapter maps gamepads to the standard W3C Gamepad layout (see “Remapping”).
 //! Stick values increase to the right and down. Button values range from zero to one.
 //! The adapter uses `input::bindings`. Steam reports the Steam Deck controls as an Xbox gamepad.
+//!
+//! Under Steam, the program reads only the pads that Steam gives to games.
+//! Steam lists the pads it reads itself in `SDL_GAMECONTROLLER_IGNORE_DEVICES`, as `0xVVVV/0xPPPP` USB ids.
+//! Steam gives each of these pads to the game as a virtual pad. The program ignores the real pad,
+//! so a press in Steam's menu does not also reach the flight.
+//!
+//! The home button (Guide, Steam, PS) belongs to Steam and the system: its value is always zero.
 
 use gilrs::{Axis, Button, Gilrs};
 
@@ -44,28 +51,72 @@ pub fn pad(index: u32, name: &str, ids: Option<(u16, u16)>, standard: bool, time
         timestamp,
         axes: AXES.iter().zip(axes).map(|(&(_, flip), &v)| if flip { -f64::from(v) } else { f64::from(v) }).collect(),
         buttons: buttons.iter().map(|&v| f64::from(v).clamp(0.0, 1.0)).collect(),
+        tuning: Default::default(),
     }
+}
+
+/// The USB ids of the pads Steam reads itself: `SDL_GAMECONTROLLER_IGNORE_DEVICES`'s
+/// list, `0x28de/0x1205,0x2dc8/0x301b`, as SDL reads it (`SDL_LoadVIDPIDListFromHint`).
+pub fn ignored(list: &str) -> Vec<(u16, u16)> {
+    let hex = |text: &str| u16::from_str_radix(text.trim().trim_start_matches("0x").trim_start_matches("0X"), 16).ok();
+    list.split(',').filter_map(|entry| {
+        let (vendor, product) = entry.split_once('/')?;
+        Some((hex(vendor)?, hex(product)?))
+    }).collect()
 }
 
 /// Every pad connected, read from gilrs after it has taken its events.
 pub struct Pads {
     gilrs: Option<Gilrs>,
+    /// The pads Steam reads itself (`ignored`).
+    ignored: Vec<(u16, u16)>,
 }
 
 impl Pads {
     /// Pads, or none where the system gives none (no udev, say).
     pub fn new() -> Pads {
-        let gilrs = Gilrs::new().map_err(|e| eprintln!("ezfs: no gamepads: {e}")).ok();
-        Pads { gilrs }
+        let gilrs = Gilrs::new().map_err(|e| crate::log::line(&format!("no gamepads: {e}"))).ok();
+        let ignored = ignored(&std::env::var("SDL_GAMECONTROLLER_IGNORE_DEVICES").unwrap_or_default());
+        let pads = Pads { gilrs, ignored };
+        if let Some(gilrs) = &pads.gilrs {
+            for (_, gamepad) in gilrs.gamepads() {
+                crate::log::line(&format!("pad: found {}", pads.describe(&gamepad)));
+            }
+        }
+        pads
+    }
+
+    /// A pad's name, ids, and whether Steam reads it, for the log.
+    fn describe(&self, gamepad: &gilrs::Gamepad) -> String {
+        let ids = gamepad.vendor_id().zip(gamepad.product_id());
+        let ids = ids.map_or(String::new(), |(v, p)| format!(" {v:04x}:{p:04x}"));
+        let steam = if self.steam_reads(gamepad) { ", ignored: Steam reads it" } else { "" };
+        format!("{}{ids}{steam}", gamepad.name())
+    }
+
+    fn steam_reads(&self, gamepad: &gilrs::Gamepad) -> bool {
+        gamepad.vendor_id().zip(gamepad.product_id()).is_some_and(|ids| self.ignored.contains(&ids))
     }
 
     pub fn read(&mut self, now: f64) -> Vec<input::Pad> {
         let Some(gilrs) = self.gilrs.as_mut() else { return Vec::new() };
-        while gilrs.next_event().is_some() {}
+        let mut changes = Vec::new();
+        while let Some(event) = gilrs.next_event() {
+            match event.event {
+                gilrs::EventType::Connected => changes.push((event.id, "connected")),
+                gilrs::EventType::Disconnected => changes.push((event.id, "disconnected")),
+                _ => {}
+            }
+        }
+        let gilrs = self.gilrs.as_ref().expect("checked above");
+        for (id, change) in changes {
+            crate::log::line(&format!("pad: {change} {}", self.describe(&gilrs.gamepad(id))));
+        }
         gilrs
             .gamepads()
+            .filter(|(_, gamepad)| !self.steam_reads(gamepad))
             .map(|(id, gamepad)| {
-                let buttons: Vec<f32> = BUTTONS.iter().map(|&b| gamepad.button_data(b).map_or(0.0, |d| d.value())).collect();
+                let buttons: Vec<f32> = BUTTONS.iter().map(|&b| if b == Button::Mode { 0.0 } else { gamepad.button_data(b).map_or(0.0, |d| d.value()) }).collect();
                 let axes: Vec<f32> = AXES.iter().map(|&(a, _)| gamepad.axis_data(a).map_or(0.0, |d| d.value())).collect();
                 let ids = gamepad.vendor_id().zip(gamepad.product_id());
                 pad(usize::from(id) as u32, gamepad.name(), ids, gamepad.mapping_source() != gilrs::MappingSource::None, now, &buttons, &axes)
@@ -80,6 +131,13 @@ mod tests {
 
     /// A stick pushed up and right, the bottom face button and the right
     /// trigger half pressed reach the page as the browser would give them.
+    #[test]
+    fn steam_s_list_of_its_pads_reads_as_sdl_reads_it() {
+        assert_eq!(ignored("0x28de/0x1205,0x2dc8/0x301b"), [(0x28de, 0x1205), (0x2dc8, 0x301b)]);
+        assert_eq!(ignored(" 0x045E/0x028E , junk,0x1/"), [(0x045e, 0x028e)]);
+        assert!(ignored("").is_empty());
+    }
+
     #[test]
     fn a_pad_reads_as_the_browser_s_standard_layout() {
         let mut buttons = [0.0f32; 17];
