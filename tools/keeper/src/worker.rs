@@ -141,16 +141,9 @@ pub const DISK_RESERVED_GB: u32 = 12;
 /// its tiles is about 2.
 const LEAST_STORE_GB: u32 = 5;
 
-/// The store's `max_bytes` on a disk of `disk_gb`. NativeLink keeps, beside
-/// the store's `content_path`, `cas.exec`: an executable (0o555) copy of
-/// every blob an action needs as an executable, which a hard link cannot
-/// give with the store's own read-only file. It is evicted with its blob
-/// and not counted in `max_bytes`, so the two take up to twice it
-/// (`EXECUTABLE_DIR_SUFFIX` in nativelink-store/src/filesystem_store.rs,
-/// v1.9.0). Bazel's outputs are all executable, so here it is a second
-/// copy of nearly everything: on 2026-11-30 a worker of 40 GB with
-/// `max_bytes` 25 GB held cas 21 GB and cas.exec 19 GB and ran out of
-/// disk, and Chrome died of SIGBUS.
+/// NativeLink stores executable copies beside the content store. The disk limit must allow space for both.
+/// The executable copies have mode 0555. NativeLink removes them with their blobs but excludes them from `max_bytes`.
+/// See `EXECUTABLE_DIR_SUFFIX` in NativeLink v1.9.0, `nativelink-store/src/filesystem_store.rs`.
 pub fn store_bytes(disk_gb: u32) -> Result<u64, String> {
     let left = disk_gb.saturating_sub(DISK_RESERVED_GB) / 2;
     if left < LEAST_STORE_GB {
@@ -183,10 +176,7 @@ pub fn label(config: &Config, kind: Kind) -> String {
     format!("{}:{}:{}", config.label, kind.name(), std::process::id())
 }
 
-/// The labels keepers gave their instances before the project was
-/// renamed ezfs (generation 11, 2026-12-05): an instance a keeper of
-/// those rented is still a keeper's, left alone while its keeper lives
-/// and destroyed when it is gone, like one of this label.
+/// Recognize these instance labels when checking ownership. Remove an instance only after its keeper has stopped.
 pub const FORMER_LABELS: [&str; 1] = ["flightsim-gpu-worker"];
 
 /// Whose an instance is, by its label: `None` if not a keeper's,

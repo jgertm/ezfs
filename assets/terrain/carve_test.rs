@@ -266,15 +266,8 @@ fn ground(set: &str, cache: &mut HashMap<(String, TileId), Tile>, lat: f64, lon:
     cache.entry((set.into(), id)).or_insert_with(|| tile(set, id).unwrap()).height(lat, lon)
 }
 
-// The wheels on each runway's centreline against the lidar's ground on
-// it, which the survey took apart from the carve (`RunwaySection`, the
-// returns within its own reach of the line): the carve's heights are the
-// mean of the ground about each sample of its lattice, so a runway's
-// crown and its grooving are between them. TOLERANCE is what that
-// leaves: the worst of the three airports' sections, measured, rounded
-// up: San Francisco's 28R, 0.091 m, on the leaves' lattice, 7.6 by 9.5
-// m; Palo Alto's and San Carlos's, a level finer, 0.038 and 0.050 m
-// (2026-11-29).
+// Compare wheel heights on the runway centreline with independent lidar sections (`RunwaySection`).
+// The carve averages the ground around each lattice sample. Runway crowns and grooves can fall between samples.
 const TOLERANCE: f64 = 0.10;
 
 #[test]
@@ -310,17 +303,7 @@ fn the_wheels_follow_the_surveyed_profile() {
 }
 
 // The runways' profiles in the wheels' ground, against the lidar's:
-// held to `PROFILE` at every surveyed station, and over every 10 m to
-// `STEP` of the lidar's own rise. A carved tile's steps are 3.9 mm a
-// sample at this latitude on the leaves (terrain::FINE_GRADE). What is
-// left is what the lattice cannot hold of a runway: its crown. Palo
-// Alto's runway, 21 m wide on an embankment half a metre above the
-// ground beside it, was 0.130 m and 0.075 m from the lidar on the
-// leaves' lattice, the triangles under its centreline of the ridge and
-// of its flank in turn; on the finer ground its carve asks for, a level
-// below (`airport::carve_level`), 0.038 m and 0.048 m. Measured, rounded
-// up, the worst of all, San Francisco's 28R on the leaves: 0.091 m and
-// 0.065 m (2026-11-29).
+// held to `PROFILE` at each surveyed station. The rise over 10 m must agree with the lidar within `STEP`.
 const PROFILE: f64 = 0.10;
 const STEP: f64 = 0.07;
 

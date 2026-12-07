@@ -1,18 +1,8 @@
-// The sky's illuminance on level ground, Bruneton's irradiance table
-// made from Hillaire's scattering: for each height and sun angle, the
-// light the sky sends down, summed over the hemisphere above. Five
-// tiles side by side: four of four wavelengths each, then the colour.
-// Filled once, after the multiple scattering.
-//
-// In slices (`SLICES`, render/src/gpu.rs `IRRADIANCE_SLICES`): each of
-// the eight rings of directions about the zenith is a slice, its sum in
-// 32-bit floats, the slices one under another; then the table sums them
-// in the order they were made. The colour is the colour of the sum,
-// which is the sum of the slices' colours. A pixel marching all 128
-// directions at once, 2,048 steps, lost an iPhone's GPU device
-// (2026-12-05); a slice is 256.
-//
-// Lines starting with # choose between variants; see render/src/shader.rs.
+// Compute sky illuminance on level ground for each height and sun angle. Use Bruneton’s irradiance table with Hillaire’s scattering.
+// Four tiles each store four wavelengths. The fifth tile stores the colour of their sum. Fill the table after multiple scattering.
+// Sum light over the upper hemisphere in eight rings. Store each ring as a slice of 32-bit floats.
+// Combine the slices in order. Each slice takes 256 steps per pixel.
+// Keep `SLICES` consistent with `IRRADIANCE_SLICES` in render/src/gpu.rs.
 
 const RINGS = 8u;
 

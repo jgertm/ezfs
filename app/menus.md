@@ -1,0 +1,71 @@
+# Menus
+
+The pause menu and the Aircraft Actions list use the same rules on every device.
+The code is in [pause.rs](src/pause.rs), [editors.rs](src/editors.rs), and the [user interface frame](../render/src/ui.rs).
+
+## Text and panels
+
+All menu text uses Departure Mono at one size: 11 CSS px, with an 8 px cap height.
+The text size is a whole number of device pixels (`pause::text_size`).
+The instrument readouts are two times this size.
+
+A light scrim covers the paused picture. Text is always on a panel.
+On a desktop, a bar at the top shows PAUSED, the path to the screen, the number of staged screens, and the flight time in UTC.
+The menu panel is 440 font pixels wide and ends after its last row.
+Keycaps at the bottom show the keys or the gamepad buttons in use.
+With touch controls, the panel is the column between the controls, at most 480 CSS px wide.
+
+## Rows
+
+A row shows its value at the right and the unit after the value.
+An amber value and an amber mark show a staged change. Resume applies staged changes.
+An amber value without a mark shows a value outside a limit.
+An on-off value shows as an ON | OFF switch (`Frame::switch`).
+A loading station with a limit has a meter under the row. The meter is amber above the limit.
+When a label and its value do not fit on one line, the value goes on a second line.
+A label wraps onto the lines that the row has space for (`pause::row_lines`). A longer label continues in more rows.
+
+There is no Back row. Esc, gamepad B, the touch BACK control, and the path in the top bar go back one screen.
+A row that opens a screen tells tests which screen it opens (`data-pause`, `actions[].screen`).
+
+## Paused
+
+Paused has four groups: Resume; the five settings screens, each with its value; the two restarts; and Controls, Sound, Full screen, About, and Credits.
+Resume shows the number of staged screens. Discard changes shows when a change is staged.
+A restart applies staged changes, restarts the flight, and resumes.
+Full screen shows only when the page can go full screen and is not full screen.
+
+## Tables
+
+Nearby, Keys, Credits, a credited source, and Rust crates are tables (`pause::tables`).
+Each column is as wide as its longest cell. The flexible column gets the remaining width.
+A list that is longer than its panel shows a scroll track and a count.
+On a screen where no row does an action, the arrows move through all rows.
+
+## Editors
+
+Left and right step a value by the step of its field (`editors::step`), for example 10° for wind direction and 100 m for haze height.
+A picker turns in both directions: the haze type and the weather preset.
+A date or a time changes part by part in its row: left and right select the part, up and down step it.
+Other values use a key grid of 11 columns under the field. A keyboard types into the field directly.
+An airport code shows the airport that it finds while you type. The code is looked up when you finish it.
+
+## Panels beside the rows
+
+On a desktop, Aircraft shows the picture, type, and speeds of the selected aircraft.
+Airport shows the runways from their surveyed ends, the selected runway end, and the wind.
+Weight & balance shows the centre of gravity envelope and the loading point.
+These shapes use filled polygons (`Frame::polygon`).
+
+## Aircraft Actions
+
+The list title is ACTIONS and the aircraft type.
+It shows only the controls that the aircraft has, in four groups: levers; lights and fuel; flaps and trims; view.
+The focused value is amber. Tests find rows by action (`actions_row`, `actions_rows`).
+
+## Loading and errors
+
+The loading screen is HTML in [page.html](../web/page.html), at the menu text size.
+It shows the step, the progress of the step, and a bar of 24 cells for the full start.
+A failed start shows the message, Reload, and Default start. Default start opens the page without address settings.
+The frame rate shows only with `?telemetry`.

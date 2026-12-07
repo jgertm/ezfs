@@ -1,8 +1,6 @@
-//! Gamepads, through gilrs, as the browser's Gamepad API gives them to
-//! the page: the standard layout (W3C Gamepad, "Remapping"), sticks
-//! right and down positive, buttons 0 to 1. The page's bindings
-//! (`input::bindings`) then work unchanged, the Steam Deck's controls
-//! among them: Steam presents them as an Xbox pad.
+//! The gilrs adapter maps gamepads to the standard W3C Gamepad layout (see “Remapping”).
+//! Stick values increase to the right and down. Button values range from zero to one.
+//! The adapter uses `input::bindings`. Steam reports the Steam Deck controls as an Xbox gamepad.
 
 use gilrs::{Axis, Button, Gilrs};
 

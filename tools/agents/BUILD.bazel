@@ -15,3 +15,15 @@ py_test(
     size = "small",
     srcs = ["build_time_test.py", "build_time.py"],
 )
+
+# The machine's queue with a made-up Bazel: a build that only waits
+# gives its place up, and one that works again takes a place again.
+# It spins on a few cores for some twenty seconds.
+py_test(
+    name = "queue_test",
+    size = "medium",
+    srcs = ["queue_test.py"],
+    data = ["//tools:bazel"],
+    env = {"WRAPPER": "$(rootpath //tools:bazel)"},
+    tags = ["cpu:4"],
+)

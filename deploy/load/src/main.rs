@@ -480,7 +480,7 @@ fn scratch() -> PathBuf {
 fn bucket(c: &Credentials, name: &str) -> Result<deploy::store::R2Bucket, String> {
     let verified = api(c).call("GET", &format!("/accounts/{}/tokens/verify", c.account), None, vec![], None)?;
     let id = verified["result"]["id"].as_str().ok_or("the token has no id")?.to_string();
-    Ok(deploy::store::R2Bucket { account: c.account.clone(), bucket: name.into(), access_key: id, secret: deploy::release::sha256_hex(c.token.as_bytes()), scratch: scratch() })
+    Ok(deploy::store::R2Bucket { account: c.account.clone(), bucket: name.into(), access_key: id, secret: deploy::release::sha256_hex(c.token.as_bytes()), scratch: scratch(), serial: false })
 }
 
 /// The telemetry bucket's sessions: those of load tests, and the rest.
@@ -538,12 +538,7 @@ fn keys(source: &str, config: &str) -> Result<Vec<String>, String> {
     let value = if source == "live" {
         let c = credentials(config)?;
         let b = bucket(&c, "ezfs-data")?;
-        use deploy::store::Bucket;
-        let mut manifests = b.list(deploy::publish::MANIFESTS)?;
-        manifests.sort();
-        let newest = manifests.pop().ok_or("the data bucket has no manifest")?;
-        let bytes = b.get(std::slice::from_ref(&newest))?.pop().flatten().ok_or("the manifest is gone")?;
-        serde_json::from_slice(&bytes).map_err(|e| e.to_string())?
+        return deploy::publish::newest_keys(&b);
     } else {
         read_json(&home(source))?
     };

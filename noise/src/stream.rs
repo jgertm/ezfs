@@ -2,17 +2,12 @@
 
 use crate::hash::xxh32;
 
-/// The seed of the one world everybody flies in. Changing it changes
-/// every generated thing everywhere, so it does not change.
+/// Shared world seed. A different seed changes every generated field.
 pub const WORLD_SEED: u32 = 0x2026_1126;
 
-/// One use of randomness: a number of its own that is never given to
-/// another use, and a version.
-///
-/// A new use takes the next free number, which leaves every other
-/// stream as it was. Changing what a stream's values are used for, in a
-/// way that should not look like the old world, is a new version: an
-/// explicit edit of the table below.
+/// An independent use of randomness with its own identifier and version.
+/// Assign the next free identifier to each new stream. Never reuse an identifier.
+/// Increase the version when a change requires different values for this stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Stream {
     pub name: &'static str,
@@ -56,14 +51,11 @@ macro_rules! streams {
 streams! {
     /// How much of the sky clouds cover.
     CLOUD_COVER = 1, version 1;
-    /// The shapes of clouds. Version 2: the Perlin-Worley and Worley
-    /// textures of `clouds::tables`, where version 1 was value noise.
+    /// Cloud shapes for the Perlin-Worley and Worley textures in `clouds::tables`.
     CLOUD_SHAPE = 2, version 2;
     /// Gusts: the air's velocity about the mean wind.
     TURBULENCE = 3, version 1;
-    /// The phases of the waves on water. Version 2: the waves of each
-    /// band's tile and where its regions read it (`waves::tiles`), where
-    /// version 1 was plane waves at the corners of each band's cells.
+    /// Wave phases for the tiles and sample regions in `waves::tiles`.
     WAVE_PHASE = 4, version 2;
     /// The mottling of bare ground.
     GROUND_DETAIL = 5, version 1;

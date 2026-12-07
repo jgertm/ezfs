@@ -1,9 +1,5 @@
-//! For the build's tools: where a run's time went, and work shared out
-//! over the machine's cores.
-//!
-//! With `EZFS_LAPS` set, a tool says each phase's wall time on
-//! standard error as it ends (`lap`): for finding what is slow in a
-//! build step. It changes no output. README, "Profiling".
+//! Build tools use this crate to measure elapsed time and distribute work across cores.
+//! Set `EZFS_LAPS` to report the elapsed time for each phase on standard error.
 
 pub mod ids;
 pub mod parallel;
