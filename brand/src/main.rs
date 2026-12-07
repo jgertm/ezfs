@@ -76,6 +76,23 @@ enum Command {
         #[arg(long)]
         out: PathBuf,
     },
+    /// Pictures side by side, each scaled to its column and named under
+    /// it: candidates or crops to compare by eye
+    Contact {
+        /// The HUD's pixel font, for the names
+        #[arg(long)]
+        glyphs: PathBuf,
+        /// The sheet's width, pixels
+        #[arg(long, default_value_t = 1400)]
+        width: u32,
+        #[arg(long, default_value_t = 2)]
+        columns: u32,
+        #[arg(long)]
+        out: PathBuf,
+        /// The pictures, as `<name>=<png>`
+        #[arg(required = true)]
+        pictures: Vec<String>,
+    },
 }
 
 /// The largest size drawn with the small icons' weights.
@@ -377,6 +394,33 @@ fn sheet(svg: &[u8]) -> Result<Pixmap, String> {
     Ok(sheet)
 }
 
+/// Pictures in rows of `columns`, each `width / columns` wide less a
+/// margin, a row as high as its tallest, each named below in white.
+fn contact(pictures: &[(String, Pixmap)], glyphs: &Glyphs, width: u32, columns: u32) -> Result<Pixmap, String> {
+    let margin = 12.0;
+    let pixel = 2.0;
+    let label = 15.0 * pixel + margin;
+    let cell = (width as f32 - margin * (columns as f32 + 1.0)) / columns as f32;
+    let scale = |p: &Pixmap| cell / p.width() as f32;
+    let rows: Vec<&[(String, Pixmap)]> = pictures.chunks(columns as usize).collect();
+    let heights: Vec<f32> = rows.iter().map(|r| r.iter().map(|(_, p)| p.height() as f32 * scale(p)).fold(0.0, f32::max) + label).collect();
+    let height = heights.iter().sum::<f32>() + margin * (rows.len() as f32 + 1.0);
+    let mut sheet = Pixmap::new(width, height.ceil() as u32).ok_or("sheet")?;
+    sheet.fill(Color::from_rgba8(24, 24, 28, 255));
+    let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
+    let mut y = margin;
+    for (row, h) in rows.iter().zip(&heights) {
+        for (n, (name, picture)) in row.iter().enumerate() {
+            let x = margin + n as f32 * (cell + margin);
+            let k = scale(picture);
+            sheet.draw_pixmap(0, 0, picture.as_ref(), &paint, Transform::from_row(k, 0.0, 0.0, k, x, y), None);
+            write(&mut sheet, glyphs, name, x, y + picture.height() as f32 * k + margin / 2.0, pixel, WHITE)?;
+        }
+        y += h + margin;
+    }
+    Ok(sheet)
+}
+
 fn read(path: &Path) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -392,6 +436,17 @@ fn main() -> Result<(), String> {
             let svg = read(&svg)?;
             let images = sizes.iter().map(|&s| Ok((s, png(&render(&svg, s, false)?)?))).collect::<Result<Vec<_>, String>>()?;
             write_file(&out, &ico(&images))
+        }
+        Command::Contact { glyphs, width, columns, out, pictures } => {
+            let glyphs = Glyphs::read(&read(&glyphs)?)?;
+            let pictures = pictures
+                .iter()
+                .map(|arg| {
+                    let (name, path) = arg.split_once('=').ok_or_else(|| format!("{arg}: not <name>=<png>"))?;
+                    Ok((name.to_string(), Pixmap::decode_png(&read(Path::new(path))?).map_err(|e| format!("{path}: {e}"))?))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write_file(&out, &png(&contact(&pictures, &glyphs, width, columns)?)?)
         }
         Command::Sheet { svg, out } => write_file(&out, &png(&sheet(&read(&svg)?)?)?),
         Command::Steam { svg, photo, glyphs, out_dir } => {
