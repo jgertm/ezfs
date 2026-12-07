@@ -286,7 +286,7 @@ fn the_start_on_final_leads_through_the_tunnel() {
     let axis = DVec3::from_array(tube.frame.east) * guide.axis.x + DVec3::from_array(tube.frame.north) * guide.axis.y;
     let local = ned_frame(g.lat, g.lon).conjugate() * axis;
     eprintln!(
-        "start: lat={:.6}&lon={:.6}&agl={START_AGL}&heading={:.1}&speed={:.1}&slac-tunnel=on",
+        "start: lat={:.6}&lon={:.6}&agl={START_AGL}&heading={:.1}&speed={:.1}",
         g.lat.to_degrees(),
         g.lon.to_degrees(),
         local.y.atan2(local.x).to_degrees().rem_euclid(360.0),

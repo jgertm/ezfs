@@ -61,12 +61,13 @@ impl Kind {
     /// The kind of a file by its path. A set of lights is a file of its
     /// own beside its landmark or bridge (`lights::request`); a kind's
     /// index, which the page reads as it starts, is a file it starts
-    /// with; the terrain index's pages, which come as the tiles do, are
-    /// terrain.
+    /// with, and so are the landmarks' collision volumes
+    /// (`landmarks::SOLIDS`); the terrain index's pages, which come as
+    /// the tiles do, are terrain.
     pub fn of(path: &str) -> Kind {
         let path = path.split('?').next().unwrap_or(path);
         let indexes = ["terrain/terrain.json", "land/land.json", "roads/roads.json", "landmarks/index.json", "buildings/buildings.json", "bridges/bridges.json"];
-        if indexes.iter().any(|index| path == format!("assets/{index}")) {
+        if indexes.iter().any(|index| path == format!("assets/{index}")) || crate::landmarks::SOLIDS.contains(&path) {
             Kind::Start
         } else if path.starts_with("assets/landmarks/landmarks_pages/") {
             Kind::Pages
