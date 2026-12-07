@@ -2,7 +2,8 @@
 //! design: each step's panel and brackets with the keys at a desktop's
 //! size, with a pad at the Deck's, and with the touch controls on a
 //! phone in landscape; a step with one way done, the tap step's bar,
-//! and TRY AGAIN after a wheel leaves the runway. Nothing is checked of
+//! TRY AGAIN after a wheel leaves the runway, and the ending: RESUME
+//! beside the Paused screen, then the end's line. Nothing is checked of
 //! the pictures beyond each step showing for the family: the test is
 //! `manual`. Each case loads the page once; each step is a scene of its
 //! own (`window.ezfsScene`). The pictures are in the outputs.
@@ -15,7 +16,7 @@ use std::path::Path;
 use browser::Chrome;
 use serde_json::{Value, json};
 
-const STEPS: [&str; 13] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "menu"];
+const STEPS: [&str; 14] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "hold", "menu"];
 
 /// A pad at rest, reported by `getGamepads` (as `app/tests/gamepad.rs`).
 const FAKE_PAD: &str = "
@@ -72,6 +73,19 @@ fn steps(chrome: &mut Chrome, case: &str, family: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The last step paused, then resumed: the end. `press` presses what
+/// the family pauses and resumes with.
+fn ending(chrome: &mut Chrome, case: &str, family: &str, press: fn(&mut Chrome) -> io::Result<()>) -> io::Result<()> {
+    show(chrome, "menu", family)?;
+    press(chrome)?;
+    chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
+    page::frames(chrome, 3)?;
+    save(chrome, case, "30-resume")?;
+    press(chrome)?;
+    chrome.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').ended === true", chrome.patience())?;
+    save(chrome, case, "31-end")
+}
+
 fn open(width: u32, height: u32) -> io::Result<(gallery::Server, Chrome)> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
@@ -118,6 +132,7 @@ fn keys_at_a_desktop() -> io::Result<()> {
     page::focus_row(chrome, "TUTORIAL")?;
     save(chrome, "desktop", "23-paused")?;
     page::press(chrome, "Escape")?;
+    ending(chrome, "desktop", "keys", |chrome| page::press(chrome, "Escape"))?;
     // The first visit's control, in a page that asks for it.
     let q = format!("offer&{}&{}", page::SCALE, page::DAY);
     chrome.open(&format!("http://localhost:{}/?{q}", server.port))?;
@@ -137,7 +152,16 @@ fn a_pad_at_the_decks_size() -> io::Result<()> {
     page::frames(chrome, 3)?;
     chrome.evaluate("press(0, 0); true")?;
     chrome.wait_for("JSON.parse(document.body.dataset.tutorial ?? '{}').family === 'pad'", chrome.patience())?;
-    steps(chrome, "deck", "pad")
+    steps(chrome, "deck", "pad")?;
+    ending(chrome, "deck", "pad", |chrome| {
+        // Held until the menu opens or closes: a paused page may draw
+        // no frame to see the press in.
+        let was = chrome.evaluate("document.body.dataset.menu ?? ''")?;
+        chrome.evaluate("press(9, 1); true")?;
+        chrome.wait_for(&format!("(document.body.dataset.menu ?? '') !== {was}"), chrome.patience())?;
+        chrome.evaluate("press(9, 0); true")?;
+        Ok(())
+    })
 }
 
 #[test]
