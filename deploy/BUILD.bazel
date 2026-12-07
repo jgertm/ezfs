@@ -32,6 +32,7 @@ rust_library(
         "//telemetry",
         "//terrain:format",
         "@crates//:base64",
+        "@crates//:flate2",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:sha2",

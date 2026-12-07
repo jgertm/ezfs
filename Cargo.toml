@@ -61,6 +61,8 @@ png = "0.18"
 # The page's icon as PNGs for a phone's home screen (web/src/icons.rs).
 # Without text, which the icon has none of.
 resvg = { version = "0.50.0", default-features = false }
+# The data bucket's lists of objects, gzipped (deploy/src/publish.rs).
+flate2 = "1.1.11"
 # The build tools' one pool of threads (laps/).
 rayon = "1.12"
 serde = { version = "1", features = ["derive"] }

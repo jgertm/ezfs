@@ -1,0 +1,18 @@
+# GPU workers
+
+Bazelisk calls `tools/bazel`. The wrapper starts the keeper for the GPU renderer.
+The first remote action requests a worker. Local actions use the build queue.
+
+| To inspect | Command |
+|---|---|
+| Worker state and credit | `bazelisk run //tools/keeper -- status` |
+| Available hosts for the shared pool | `bazelisk run //tools/keeper -- offers` |
+| Configuration flags | `bazelisk run //tools/keeper -- --help` |
+
+The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/`.
+The service can outlive the build that starts it. The keeper detects a stalled worker and replaces it.
+Keep the keeper active while other checkouts use it.
+
+The [configuration](src/main.rs) defines the driver preference, price limits, timeouts, and idle periods.
+Pass keeper options through `EZFS_KEEPER_FLAGS`.
+Follow the [generation and remote execution rules](../../CLAUDE.md#running) for a keeper change.

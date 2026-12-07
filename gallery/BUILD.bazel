@@ -7,6 +7,7 @@ load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 #   bazelisk build //gallery:gallery_pictures   # draw what has changed
 #   bazelisk test //gallery/...                 # compare with reference/
 #   bazelisk run //gallery:accept               # make reference/ what is drawn now
+#   bazelisk run //gallery:accept -- --scenes a,b   # only those scenes
 #   bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
 #   bazelisk run //gallery:clips -- bay-low-noon           # that scene in motion, to look at
 #
@@ -2549,4 +2550,38 @@ rust_test(
         "//conditions:default": ["@platforms//:incompatible"],
     }),
     deps = [":gallery"],
+)
+
+# `:accept` takes only the scenes it is given (`-- --scenes a,b`) and
+# leaves every other reference as it is: accept_test.rs, on references
+# standing in for drawn pictures. `:accept` itself carries every drawn
+# picture, so the test runs the same program built without them.
+rust_binary(
+    name = "accept_alone",
+    srcs = ["src/accept.rs"],
+    crate_name = "accept",
+    edition = "2024",
+    deps = [
+        ":gallery",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "accept_test",
+    size = "small",
+    srcs = ["accept_test.rs"],
+    data = [
+        ":accept_alone",
+        "reference/gpu/alcatraz.json",
+        "reference/gpu/alcatraz.png",
+        "reference/gpu/bay-noon.json",
+        "reference/gpu/bay-noon.png",
+    ],
+    edition = "2024",
+    env = {
+        "ACCEPT": "$(rootpath :accept_alone)",
+        "PICTURES": "$(rootpaths reference/gpu/alcatraz.json) $(rootpaths reference/gpu/alcatraz.png) $(rootpaths reference/gpu/bay-noon.json) $(rootpaths reference/gpu/bay-noon.png)",
+    },
 )

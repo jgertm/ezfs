@@ -1,0 +1,2 @@
+# The wrapper bazelisk runs, for its test (//tools/agents:queue_test).
+exports_files(["bazel"])

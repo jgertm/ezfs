@@ -64,8 +64,7 @@ fn coliseum_has_the_roots_pitch_and_the_two_grandstands() {
         "Oakland Coliseum",
         [37.751511, -122.200698],
     );
-    // The inner turf and outer track follow the lidar all the way around.
-    // The OSM field alone used to draw grass up to the front rows.
+    // The inner turf and outer track must follow the lidar to the front rows.
     let edge: Vec<DVec2> = serde_json::from_value(s["soccer"]["turf_edge"].clone()).unwrap();
     let opening: Vec<DVec2> = serde_json::from_value(s["opening"].clone()).unwrap();
     assert_eq!(edge.len(), 128);

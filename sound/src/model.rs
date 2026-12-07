@@ -350,10 +350,7 @@ fn doppler(g: &Geometry, axis: [f64; 3], position: [f64; 3], velocity: [f64; 3],
     (1.0 - source_n - dot(velocity, n) / c) / (1.0 - source_n)
 }
 
-/// The mix for a listener outside, dB: the propeller's vortex noise and
-/// the wing's, the hiss that reads as wind, turned down from what
-/// `voices` predicts so that the engine is heard over it. The user's
-/// choice by ear (2026-12-02), not a source's: `voices` stays the model.
+/// Exterior mix adjustment in decibels. It reduces propeller and wing vortex noise relative to the engine without changing the source model in `voices`.
 pub const OUTSIDE_HISS: f64 = -8.0;
 
 /// `voices` as the page plays them: with `OUTSIDE_HISS` outside.

@@ -124,38 +124,221 @@ in_queue() {
     done
     return 1
   }
+  # Waits for a place in the order of the tickets, saying whose builds
+  # it waits for; `waited` counts the seconds.
   local waited=0
-  until [[ $(first) == "$ticket" ]] && take; do
+  place() {
+    : >"$tickets/$ticket"
+    until [[ $(first) == "$ticket" ]] && take; do
+      sleep 1
+      waited=$((waited + 1))
+      if (( waited % 15 == 0 )); then
+        echo "tools/bazel: waiting ${waited} s for one of $slots builds to finish: $(cat "$queue"/holder* 2>/dev/null | paste -sd';' || echo unknown)" >&2
+      fi
+      "$@" || return 1
+    done
+    rm -f "$tickets/$ticket"
+    echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder$suffix"
+  }
+  place :
+
+  # A place is for work on this machine. A build that only waits for
+  # the GPU worker does none, and held a place all the same: 40% of the
+  # time the places were held, 2026-12-03 to 12-07. So the build is
+  # watched: the CPU time of Bazel's server, of this client and of every
+  # process under them, a second at a time.
+  # - Under `QUIET` cores for `IDLE` seconds: its place goes to the next
+  #   build. Its checkout's lock stays, so a checkout still has one
+  #   build at most.
+  # - Over `BUSY` cores again for three seconds, without a place: it
+  #   takes a ticket and a place as any build does. While it waits for
+  #   one it says so every 15 s, and what it does beside the others is
+  #   in the queue's log.
+  # - Over `HEAVY` cores for five seconds while it waits: the processes
+  #   under the server (the actions; not the server, which goes on
+  #   talking to the worker) are stopped until it has its place, so
+  #   that no third build compiles beside two. Their timeouts go on.
+  # What Bazel's server does itself (loading, analysis) cannot be
+  # stopped and is not compiling.
+  local quiet=${EZFS_QUEUE_QUIET:-50} busy=${EZFS_QUEUE_BUSY:-80} heavy=${EZFS_QUEUE_HEAVY:-400} idle=${EZFS_QUEUE_IDLE:-20} patience=${EZFS_QUEUE_PATIENCE:-5}
+  local base=$HOME/.cache/bazel/_bazel_${USER:-$(id -un)} arg
+  for arg in "${startup[@]}"; do
+    case $arg in
+      --output_user_root=*) base=${arg#*=} ;;
+    esac
+  done
+  local server=$base/$(printf %s "$workspace" | md5sum | cut -c1-32)/server/server.pid.txt
+  for arg in "${startup[@]}"; do
+    case $arg in
+      --output_base=*) server=${arg#*=}/server/server.pid.txt ;;
+    esac
+  done
+  # The processes under those given, themselves included.
+  under() {
+    local todo=("$@") pid file kids
+    while (( ${#todo[@]} )); do
+      pid=${todo[0]}
+      todo=("${todo[@]:1}")
+      [[ -r /proc/$pid/stat ]] || continue
+      echo "$pid"
+      for file in /proc/"$pid"/task/*/children; do
+        kids=()
+        read -r -a kids 2>/dev/null <"$file" || true
+        todo+=("${kids[@]}")
+      done
+    done
+  }
+  # The CPU time those processes have used, and those they waited for,
+  # in ticks (hundredths of a second): it only grows while they all
+  # live, whichever of them ends.
+  used() {
+    local pid line total=0
+    for pid in "$@"; do
+      read -r line 2>/dev/null <"/proc/$pid/stat" || continue
+      # After the name, which may hold spaces: state, parent, ..., and
+      # the 12th to 15th are the times.
+      # shellcheck disable=SC2086 # the fields are words
+      set -- ${line##*) }
+      total=$((total + ${12} + ${13} + ${14} + ${15}))
+    done
+    echo "$total"
+  }
+  # The build's actions: what is under the server and under this
+  # client, not they themselves.
+  actions() {
+    # shellcheck disable=SC2046 # pids
+    under $(cat "$server" 2>/dev/null) | tail -n +2
+    under "$pid" | tail -n +2
+  }
+  local stopped=$queue/stopped.$(basename "$workspace")
+  proceed() {
+    [[ -s $stopped ]] || return 0
+    # shellcheck disable=SC2046 # pids
+    kill -CONT $(cat "$stopped") 2>/dev/null || true
+    rm -f "$stopped"
+  }
+  # What a build of this checkout that was killed left stopped goes on.
+  proceed
+
+  "$real" "$@" 9>&- 8>&- &
+  local pid=$!
+  trap 'kill -TERM "$pid" 2>/dev/null' TERM
+  trap 'kill -INT "$pid" 2>/dev/null' INT
+  # shellcheck disable=SC2064 # named now
+  trap "rm -f '$tickets'/*-$$; [[ -s '$stopped' ]] && kill -CONT \$(cat '$stopped') 2>/dev/null; rm -f '$stopped'" EXIT
+  local holding=1 held=0 beside=0 halted=0 gave=0 calm=0 working=0 hard=0
+  local roots before now cores at=$SECONDS since=$SECONDS
+  # shellcheck disable=SC2046,SC2207 # pids
+  roots=($(under "$pid" $(cat "$server" 2>/dev/null)))
+  before=$(used "${roots[@]}")
+  # One look at the build: how many hundredths of a core it has used
+  # since the last, and what follows from it.
+  look() {
+    # shellcheck disable=SC2046,SC2207 # pids
+    roots=($(under "$pid" $(cat "$server" 2>/dev/null)))
+    now=$(used "${roots[@]}")
+    cores=$(( (now - before) / (SECONDS - at > 0 ? SECONDS - at : 1) ))
+    (( cores >= 0 )) || cores=0
+    before=$now
+    at=$SECONDS
+    if (( cores < quiet )); then calm=$((calm + 1)); else calm=0; fi
+    if (( cores >= busy )); then working=$((working + 1)); else working=0; fi
+    if (( cores >= heavy )); then hard=$((hard + 1)); else hard=0; fi
+  }
+  # While it waits for a place again: what it does beside the others,
+  # and its actions stopped if that is heavy.
+  again() {
+    kill -0 "$pid" 2>/dev/null || { rm -f "$tickets/$ticket"; return 1; }
+    look
+    beside=$((beside + 1))
+    if [[ -s $stopped ]]; then
+      halted=$((halted + 1))
+      # What the server started since is stopped too.
+      local new
+      new=$(actions | grep -vxF -f "$stopped" || true)
+      if [[ -n $new ]]; then
+        # shellcheck disable=SC2086 # pids
+        kill -STOP $new 2>/dev/null || true
+        echo "$new" >>"$stopped"
+      fi
+    elif (( hard >= patience )); then
+      actions >"$stopped"
+      if [[ -s $stopped ]]; then
+        # shellcheck disable=SC2046 # pids
+        kill -STOP $(cat "$stopped") 2>/dev/null || true
+        echo "tools/bazel: this build has used $((cores / 100)) cores here for $patience s without a place: its $(wc -l <"$stopped") processes are stopped until one of $slots builds finishes (their timeouts go on)" >&2
+      fi
+    fi
+  }
+  while kill -0 "$pid" 2>/dev/null; do
     sleep 1
-    waited=$((waited + 1))
-    if (( waited % 15 == 0 )); then
-      echo "tools/bazel: waiting ${waited} s for one of $slots builds to finish: $(cat "$queue"/holder* 2>/dev/null | paste -sd';' || echo unknown)" >&2
+    look
+    if (( holding )); then
+      if (( calm >= idle )); then
+        : >"$queue/holder$suffix"
+        exec 9>&-
+        holding=0
+        gave=$((gave + 1))
+        held=$((held + SECONDS - since))
+        echo "tools/bazel: nothing has run here for $idle s, the build waits for the GPU worker: its place goes to the next build" >&2
+      fi
+    elif (( working >= 3 )); then
+      ticket=$(printf '%s-%d' "$(date -u +%Y%m%dT%H%M%S%N)" $$)
+      local was=$waited
+      if place again; then
+        proceed
+        holding=1
+        since=$SECONDS
+        # Stopped, it used nothing: that was not waiting for the worker.
+        calm=0
+        (( waited - was < 2 )) || echo "tools/bazel: work here again: a place after $((waited - was)) s" >&2
+      fi
     fi
   done
-  rm -f "$tickets/$ticket"
-  echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder$suffix"
-  local status=0 took=$SECONDS
-  profiled "$@" || status=$?
-  : >"$queue/holder$suffix"
+  local status=0
+  wait "$pid" || status=$?
+  trap - TERM INT
+  proceed
+  if (( holding )); then
+    : >"$queue/holder$suffix"
+    held=$((held + SECONDS - since))
+  fi
+  ok "$status" "$@"
   # What the queue cost and whom, a line for each build: the time it
   # ended, the checkout, the command, the seconds it waited for its
-  # checkout's other build and for a place, the seconds it held the
-  # place, and how it ended. (`tools/agents/build_time.py` says where
-  # the builds' time went from their profiles; this is the queue's own
-  # account.)
-  echo "$(date -u +%s) $(basename "$workspace") $command own=$own waited=$waited held=$((SECONDS - took)) status=$status" >>"$queue/log" || true
+  # checkout's other build and for a place (the first time and again),
+  # the seconds it held a place, how often it gave its place up, the
+  # seconds it worked here while waiting for one again, those of them
+  # with its actions stopped, and how it ended.
+  # (`tools/agents/build_time.py` says where the builds' time went
+  # from their profiles; this is the queue's own account.)
+  echo "$(date -u +%s) $(basename "$workspace") $command own=$own waited=$waited held=$held gave=$gave beside=$beside stopped=$halted status=$status" >>"$queue/log" || true
   exec 9>&- 8>&-
   return "$status"
 }
 
-# Bazel closes an action's trace interval even when interrupted. Its slim
-# profile may also merge short completion events. On success every action
-# finished, so record that fact beside our profile (zero bytes).
+# On success every action finished: Bazel closes an action's trace
+# interval even when interrupted, and its slim profile may merge short
+# completion events, so the fact is recorded beside our profile (zero
+# bytes). Called with Bazel's exit status and its arguments.
+ok() {
+  local status=$1 arg
+  shift
+  (( status == 0 )) || return 0
+  for arg in "$@"; do
+    [[ $arg == -- ]] && break
+    if [[ $arg == "--profile=$profiles/"*.profile.gz && -f ${arg#--profile=} ]]; then
+      local path=${arg#--profile=}
+      : >"${path%.gz}.ok"
+    fi
+  done
+}
+
+# Runs Bazel outside the queue and returns its exit status.
 profiled() {
-  # Bazel does not get the lock's descriptor: its server outlives this
-  # and would hold the lock with it. A signal to this script is passed
-  # on, so that `timeout` still stops the build.
-  "$real" "$@" 9>&- 8>&- &
+  # A signal to this script is passed on, so that `timeout` still stops
+  # the build.
+  "$real" "$@" &
   local pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null' TERM
   trap 'kill -INT "$pid" 2>/dev/null' INT
@@ -165,16 +348,7 @@ profiled() {
     kill -0 "$pid" 2>/dev/null || break
   done
   trap - TERM INT
-  if (( status == 0 )); then
-    local arg
-    for arg in "$@"; do
-      [[ $arg == -- ]] && break
-      if [[ $arg == "--profile=$profiles/"*.profile.gz && -f ${arg#--profile=} ]]; then
-        local path=${arg#--profile=}
-        : >"${path%.gz}.ok"
-      fi
-    done
-  fi
+  ok "$status" "$@"
   return "$status"
 }
 
@@ -235,14 +409,31 @@ mkdir -p "$cache" "$state"
 # later generation. Checkouts whose keepers differ otherwise, a branch
 # changing it and another not, share the one that is running, whichever
 # started it, and one behind never replaces one ahead.
+# SHA-256 of the standard input, by the first `sha256sum` on the PATH
+# that reads it. Not every one does: nixpkgs' bazelisk 1.30.0 brings a
+# `sha256sum` of its own that takes a file's name and nothing else, and
+# in a profile it comes before coreutils' (2026-12-07: every build of
+# every checkout ended here with "Usage: sha256sum <file>").
+sha256() {
+  local tool
+  for tool in $(type -ap sha256sum); do
+    # The digest of nothing.
+    if [[ $("$tool" </dev/null 2>/dev/null) == e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855* ]]; then
+      "$tool"
+      return
+    fi
+  done
+  echo "tools/bazel: no sha256sum on the PATH reads its standard input" >&2
+  return 1
+}
 generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$workspace/tools/keeper/src/main.rs")
 [[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
 version=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
-  sha256sum /dev/stdin | cut -c1-16)
+  sha256 | cut -c1-16)
 build=$(cd "$workspace" &&
   cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
-  sha256sum /dev/stdin | cut -c1-16)
+  sha256 | cut -c1-16)
 keeper=$cache/keeper-$build
 
 if [[ ! -x $keeper ]]; then
