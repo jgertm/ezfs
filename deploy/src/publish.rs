@@ -352,7 +352,19 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         std::thread::sleep(Duration::from_secs(2));
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
-    let wrong = check(served, release, p.check_objects)?;
+    let mut wrong = check(served, release, p.check_objects)?;
+    // Cloudflare's edges take the new version one after another: on
+    // 2026-12-07 `/` said the old build again 10 s after it had said the
+    // new one, three assets were the old version's and an object just
+    // put was not there yet, and a good release was rolled back. What
+    // differs is looked at again, for a minute at most; only what still
+    // differs then is wrong.
+    let differed = Instant::now();
+    while !wrong.is_empty() && differed.elapsed() < Duration::from_secs(60) {
+        println!("{} differs in {} places {:.0} s after the deployment, {}: looking again", served.describe(), wrong.len(), began.elapsed().as_secs_f64(), wrong[0]);
+        std::thread::sleep(Duration::from_secs(15));
+        wrong = check(served, release, p.check_objects)?;
+    }
     if !wrong.is_empty() {
         let back = match &previous {
             Some(previous) => {
