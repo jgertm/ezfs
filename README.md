@@ -89,6 +89,13 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | recenter current camera | | R3 |
 | live Aircraft Actions | | X; right stick or d-pad select/change, R3 or A apply, B close |
 
+Aircraft Actions lists only what the aircraft has: no gear row on a
+172S, no airbrake, no aileron or rudder trim (`session::actions::rows`).
+The row chosen is kept by what it does, not by where it is, so a row
+added or taken away moves nothing else; the page publishes it by name
+(`actions_row`, and `actions_rows` in order), and the tests find rows
+by name.
+
 Face buttons are named by position: the bottom one is A on an Xbox pad
 and B on a Nintendo-style one, as most 8BitDo pads are.
 

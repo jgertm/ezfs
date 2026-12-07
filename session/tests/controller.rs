@@ -72,7 +72,7 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     assert!(f.controls.throttle > power);
     assert!(f.state.time > t && !f.paused);
     f = frame(&ac, f, &mut tracking, pad(&[13], &[]));
-    assert_eq!(f.actions.selected, 1);
+    assert_eq!(actions::selected(&ac, &f), actions::Action::Airbrake);
     f = frame(&ac, f, &mut tracking, pad(&[0, 1, 15], &[]));
     assert!(!f.actions.open);
     assert_eq!(f.controls.brake, 0.0);
@@ -86,7 +86,7 @@ fn live_list_captures_only_its_buttons_and_requires_release_after_closing() {
     assert_eq!(f.controls.flaps, 1.0 / 3.0);
     f = frame(&ac, f, &mut tracking, pad(&[2], &[]));
     assert!(f.actions.open);
-    assert_eq!(f.actions.selected, 1);
+    assert_eq!(actions::selected(&ac, &f), actions::Action::Airbrake);
 }
 /// A menu captures the pad's flap buttons until they are let go and the
 /// flight is flown; the keyboard's flap keys are not the pad's, and move
@@ -114,13 +114,8 @@ fn a_menu_s_capture_holds_the_pad_s_flaps_and_not_the_keys() {
 fn capability_gates_and_pause_camera_boundaries() {
     let ac = aircraft("c172sp");
     let mut f = Flight::in_air(&ac, &Earth::SMOOTH, &site());
-    assert!(
-        !actions::rows(&ac, &f)
-            .iter()
-            .find(|r| r.action == actions::Action::Gear)
-            .unwrap()
-            .enabled
-    );
+    // The 172S's gear is fixed: no row for it.
+    assert!(!actions::rows(&ac, &f).iter().any(|r| r.action == actions::Action::Gear));
     actions::change(&ac, &mut f, actions::Action::Gear, 0);
     assert_eq!(f.controls.gear, 0.0);
     let mut tracking = Tracking::default();
@@ -222,7 +217,7 @@ fn the_trim_moves_alike_from_every_device_at_any_frame_rate() {
                 f = frame(f, &[], &[13]);
                 f = frame(f, &[], &[]);
             }
-            assert_eq!(f.actions.selected, pitch_trim);
+            assert_eq!(actions::selected(&ac, &f), actions::Action::PitchTrim);
         }
         let from = f.controls.trim;
         for _ in 0..frames {
@@ -275,7 +270,7 @@ fn the_list_trims_for_level_flight_or_says_it_is_unable() {
             f = frame(&ac, f, &mut tracking, pad(&[13], &[]));
             f = frame(&ac, f, &mut tracking, pad(&[], &[]));
         }
-        assert_eq!(f.actions.selected, index);
+        assert_eq!(actions::selected(&ac, &f), actions::Action::LevelTrim);
         let trim = f.controls.trim;
         f = frame(&ac, f, &mut tracking, pad(&[0], &[]));
         assert!(f.leveling.is_some(), "OK asks for it");
@@ -334,20 +329,20 @@ fn the_right_stick_works_the_list_while_the_left_stick_flies() {
             f = frame(f, &[], &[left]);
             assert!(f.controls.roll < -0.5);
         }
-        assert_eq!(f.actions.selected, flaps);
+        assert_eq!(actions::selected(&ac, &f), actions::Action::Flaps);
         // To the right, a diagonal: one notch of flaps, the row kept.
         for _ in 0..frames(0.1) {
             f = frame(f, &[], &[left, (2, 0.7), (3, 0.6)]);
         }
         f = frame(f, &[], &[left]);
-        assert_eq!((f.actions.selected, f.controls.flaps), (flaps, 1.0 / 3.0));
+        assert_eq!((actions::selected(&ac, &f), f.controls.flaps), (actions::Action::Flaps, 1.0 / 3.0));
         // Down a row, and the pitch trim held nose up a second and a
         // half: as far as its keys move it (`input::trim::travel`).
         for _ in 0..trim - flaps {
             f = frame(f, &[], &[left, (3, 1.0)]);
             f = frame(f, &[], &[left]);
         }
-        assert_eq!(f.actions.selected, trim);
+        assert_eq!(actions::selected(&ac, &f), actions::Action::PitchTrim);
         let from = f.controls.trim;
         for _ in 0..frames(1.5) {
             f = frame(f, &[], &[left, (2, 1.0)]);
@@ -364,9 +359,9 @@ fn the_right_stick_works_the_list_while_the_left_stick_flies() {
         f = frame(f, &[], &[left]);
         let up = input::steps::count(frames(1.0) as f64 * dt) as usize;
         let n = actions::rows(&ac, &f).len();
-        assert_eq!(f.actions.selected, (trim + n * up - up) % n, "{hz} Hz");
+        assert_eq!(actions::index(&ac, &f), (trim + n * up - up) % n, "{hz} Hz");
         // To the lights' row; R3 switches them off, and recentres nothing.
-        while f.actions.selected != lights {
+        while actions::selected(&ac, &f) != actions::Action::ExteriorLights {
             f = frame(f, &[], &[(3, 1.0)]);
             f = frame(f, &[], &[]);
         }
@@ -387,7 +382,7 @@ fn the_right_stick_works_the_list_while_the_left_stick_flies() {
         f = frame(f, &[], &[]);
         f = frame(f, &[], &[(2, -1.0)]);
         assert!(f.look.chase.yaw < view.yaw, "{hz} Hz: the view does not look again");
-        (f.actions.selected, f.controls.flaps, f.controls.trim, f.lights)
+        (actions::index(&ac, &f), f.controls.flaps, f.controls.trim, f.lights)
     };
     let at = [30.0, 60.0, 120.0].map(fly);
     let alike = |a: &(usize, f64, f64, flight::Switches)| (a.0, a.1, a.3) == (at[0].0, at[0].1, at[0].3) && (a.2 - at[0].2).abs() < 1e-12;
@@ -407,8 +402,9 @@ fn a_stick_held_as_the_list_opens_waits_to_be_let_go() {
     for _ in 0..60 {
         f = frame(&ac, f, &mut tracking, pad(&[], &[(3, 1.0)]));
     }
-    assert_eq!((f.actions.selected, f.look.chase.pitch), (0, view.pitch));
+    // The 172S's first row is its lights' (it has no gear or airbrake).
+    assert_eq!((actions::selected(&ac, &f), f.look.chase.pitch), (actions::Action::ExteriorLights, view.pitch));
     f = frame(&ac, f, &mut tracking, pad(&[], &[]));
     f = frame(&ac, f, &mut tracking, pad(&[], &[(3, 1.0)]));
-    assert_eq!(f.actions.selected, 1);
+    assert_eq!(actions::selected(&ac, &f), actions::Action::LandingLights);
 }

@@ -335,18 +335,18 @@ fn the_right_stick_works_the_list(chrome: &mut Chrome) -> io::Result<()> {
     run(chrome, "push(0, -1)")?;
     chrome.wait_for("JSON.parse(document.body.dataset.controls).roll === -1", PATIENCE)?;
     // Down a row at a time to the fuel's, the stick pushed and let go.
-    let fuel = 4;
+    let fuel = "Fuel";
     for _ in 0..10 {
-        let row = flight(chrome)?["actions_row"].as_u64().expect("a row");
+        let row = flight(chrome)?["actions_row"].as_str().expect("a row").to_owned();
         if row == fuel {
             break;
         }
         run(chrome, "push(3, 1)")?;
-        chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).actions_row !== {row}"), PATIENCE)?;
+        chrome.wait_for(&format!("JSON.parse(document.body.dataset.flight).actions_row !== {row:?}"), PATIENCE)?;
         run(chrome, "push(3, 0)")?;
         frames(chrome, 2)?;
     }
-    assert_eq!(flight(chrome)?["actions_row"].as_u64(), Some(fuel));
+    assert_eq!(flight(chrome)?["actions_row"].as_str(), Some(fuel));
     assert_eq!(controls(chrome)?["roll"].as_f64(), Some(-1.0));
     // R3 on it: the fuel off.
     assert_eq!(controls(chrome)?["cutoff"].as_bool(), Some(false));
