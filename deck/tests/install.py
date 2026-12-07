@@ -136,7 +136,8 @@ def main():
     steam = home / ".local" / "share" / "Steam"
     config = steam / "userdata" / "4242" / "config"
     config.mkdir(parents=True)
-    (config / "shortcuts.vdf").write_bytes(vdf_write({"shortcuts": {"0": OTHER}}) + b"\x08")
+    original = vdf_write({"shortcuts": {"0": OTHER}})
+    (config / "shortcuts.vdf").write_bytes(original)
     configset = steam / "steamapps" / "common" / "Steam Controller Configs" / "4242" / "config" / "configset_controller_neptune.vdf"
     configset.parent.mkdir(parents=True)
     configset.write_text('"controller_config"\n{\n\t"620"\n\t{\n\t\t"template"\t\t"GAME_controller_gyro_neptune.vdf"\n\t}\n}\n')
@@ -232,6 +233,7 @@ def main():
     check(not root.exists(), "the install is gone")
     shortcuts = list(vdf_read((config / "shortcuts.vdf").read_bytes())["shortcuts"].values())
     check(shortcuts == [OTHER], "only the other shortcut is left")
+    check((config / "shortcuts.vdf").read_bytes() == original, "shortcuts.vdf is byte for byte as it was")
     check(not any((config / "grid").iterdir()), "the artwork is gone")
     check('"ezfs"' not in configset.read_text() and '"620"' in configset.read_text(), "the controller template is gone, the other kept")
     check(not desktop.exists(), "the menu entry is gone")

@@ -201,7 +201,7 @@ def vdf_read(data):
                 raise Failed(f"shortcuts.vdf: an entry of kind {kind} at byte {i - 1}, which this installer does not know")
 
     top, i = read_map(0)
-    if data[i:] not in (b"", b"\x08"):
+    if data[i:]:
         raise Failed("shortcuts.vdf: bytes after its end")
     return top
 
@@ -223,8 +223,8 @@ def vdf_write(top):
                 out.extend(bytes([code]) + name + struct.pack(fmt, number))
         out.append(8)
 
+    # The file is the root map's entries and its end.
     write_map(top)
-    out.append(8)
     return bytes(out)
 
 
