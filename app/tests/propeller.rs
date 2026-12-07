@@ -18,7 +18,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-mod page;
+use crate::page;
 
 /// The scene, at a propeller's speed and angle: still, on the runway,
 /// from the chase camera, at a fixed time and a fixed exposure.

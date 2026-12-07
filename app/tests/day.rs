@@ -12,7 +12,7 @@
 //! switch making no pipeline, which would hold the GPU up for a
 //! fraction of a second each (`render::Renderer::pipelines_made`).
 
-mod page;
+use crate::page;
 
 use std::io;
 

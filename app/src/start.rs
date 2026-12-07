@@ -28,7 +28,7 @@
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
-//! | `look` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back | `0,0` |
+//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back | `0,0` |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -76,7 +76,6 @@
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
-//! | `mouse` | the mouse yoke's tuning (`input::mouse::Tuning`), `travel,deadzone,wheel`: CSS pixels of movement from centre to the stop and still centre, and of wheel to one step of trim, negative to turn the wheel round; any may be left empty, as `600` or `,,-40` | `400,8,40` |
 //! | `probe` | pixels whose luminance to read once the picture is settled, as `10,20;30,40`: see `measure.rs` | none |
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
@@ -183,8 +182,6 @@ pub struct Start {
     pub survey_part: (usize, usize),
     /// Show every gamepad as the browser reports it.
     pub pad: bool,
-    /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
-    pub mouse: input::mouse::Tuning,
     /// Send the server telemetry (`beacon`).
     pub telemetry: bool,
     /// The draw whose shader is to fail to compile.
@@ -261,7 +258,6 @@ impl Default for Start {
             survey: None,
             survey_part: (1, 1),
             pad: false,
-            mouse: input::mouse::Tuning::default(),
             telemetry: false,
             break_shader: None,
             samples_asked: false,
@@ -295,7 +291,7 @@ pub const HOME: &str = "KPAO";
 pub const DEFINING: &[&str] = &[
     "airport", "runway", "lat", "lon", "agl", "heading", "pitch", "bank", "speed", "camera", "paused", "stepped", "carried", "turn", "date", "time",
     "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine", "aircraft", "manifest", "load", "lights", "rpm",
-    "propeller-angle", "gear", "look", "slac-tunnel",
+    "propeller-angle", "gear", "chase",
 ];
 
 /// Where a flight starts: the airport, by its location indicator, its
@@ -407,7 +403,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     _ => return Err(format!("gear={value}: up or down")),
                 }
             }
-            "look" => {
+            "chase" => {
                 let parts: Vec<&str> = value.split(',').collect();
                 let numbers = parts.iter().map(|p| number(key, p)).collect::<Result<Vec<f64>, _>>()?;
                 match numbers[..] {
@@ -416,7 +412,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                         start.look = (yaw, pitch);
                         start.lens = Some((distance, lens));
                     }
-                    _ => return Err(format!("look={value}: yaw,pitch in degrees, or yaw,pitch,distance in m,lens in degrees")),
+                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m,lens in degrees")),
                 }
             }
             "shutter" => match number(key, value)? {
@@ -609,10 +605,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "pad" => start.pad = true,
-            "mouse" => {
-                start.mouse = input::mouse::Tuning::parse(value)
-                    .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
-            }
             "volume" => {
                 start.volume = value
                     .parse::<f64>()

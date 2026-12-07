@@ -237,7 +237,7 @@ fn touch_at(chrome: &mut Chrome, x: f64, y: f64) -> io::Result<()> {
 }
 
 /// A gamepad of the standard layout, which the page sees once a button
-/// on it is pressed (app/tests/gamepad.rs).
+/// on it is pressed (app/tests/headless_gamepad.rs).
 const FAKE_PAD: &str = "
     window.fake = {
         id: 'Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)',
@@ -450,7 +450,12 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     press(chrome, "Escape")?;
     wait_menu(chrome, "Controls")?;
     choose_label(chrome, "Gamepad")?;
+    wait_menu(chrome, "Gamepad")?;
+    shots.take(chrome, size, "gamepad-no-pad")?;
+    choose_label(chrome, "Set up gamepad")?;
     shots.take(chrome, size, "help-setup-no-pad")?;
+    press(chrome, "Escape")?;
+    wait_menu(chrome, "Controls")?;
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
@@ -616,11 +621,19 @@ fn desktop() -> io::Result<()> {
     press(chrome, "Escape")?;
     wait_menu(chrome, "Controls")?;
     choose_label(chrome, "Gamepad")?;
+    wait_menu(chrome, "Gamepad")?;
+    shots.take(chrome, DESKTOP, "gamepad")?;
+    choose_label(chrome, "Set up gamepad")?;
     shots.take(chrome, DESKTOP, "gamepad-setup")?;
-    // Esc abandons the setup, and then goes back.
+    // Esc abandons the setup, and then goes back, twice.
     press(chrome, "Escape")?;
     page::frames(chrome, 2)?;
-    press(chrome, "Escape")?;
+    for _ in 0..2 {
+        if page::menu(chrome)? != "Paused" {
+            press(chrome, "Escape")?;
+            page::frames(chrome, 2)?;
+        }
+    }
     wait_menu(chrome, "Paused")?;
 
     // The PC-21: chosen in the menu, then its list.

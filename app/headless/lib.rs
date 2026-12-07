@@ -18,15 +18,21 @@ const TARS: &str = "app/headless/site_tars.txt";
 
 /// Starts the simulator as the page with `query` as its address would
 /// start, `width` by `height` pixels. The site is the test's runfiles.
-pub fn start(query: &str, (width, height): (u32, u32)) -> Sim {
+pub fn start(query: &str, size: (u32, u32)) -> Sim {
+    let began = Instant::now();
+    let sim = try_start(query, size).unwrap_or_else(|e| panic!("the start with {query:?}: {e}"));
+    eprintln!("headless: started {query:?} in {:.2} s", began.elapsed().as_secs_f64());
+    sim
+}
+
+/// As `start`; an address the simulator cannot start with is the error
+/// the page would show.
+pub fn try_start(query: &str, (width, height): (u32, u32)) -> Result<Sim, String> {
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
     let site = site::Site::open(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
-    let began = Instant::now();
-    let sim = Sim::start(options, query).unwrap_or_else(|e| panic!("the start with {query:?}: {e}"));
-    eprintln!("headless: started {query:?} in {:.2} s", began.elapsed().as_secs_f64());
-    sim
+    Sim::start(options, query)
 }
 
 /// Frames of flight, as the display asks for them.
@@ -144,7 +150,7 @@ pub fn fill(sim: &mut Sim, id: &str, text: &str) {
 
 /// A gamepad in the browser's standard layout, nothing pressed.
 pub fn pad(id: &str, mapping: &str) -> input::Pad {
-    input::Pad { index: 0, id: id.into(), mapping: mapping.into(), timestamp: 1.0, axes: vec![0.0; 4], buttons: vec![0.0; 17] }
+    input::Pad { index: 0, id: id.into(), mapping: mapping.into(), timestamp: 1.0, axes: vec![0.0; 4], buttons: vec![0.0; 17], ..Default::default() }
 }
 
 /// A pad's button pressed or let go, and the frames that take it.
@@ -159,4 +165,80 @@ pub fn button(sim: &mut Sim, pad: &mut input::Pad, button: usize, down: bool) {
 pub fn tap(sim: &mut Sim, pad: &mut input::Pad, b: usize) {
     button(sim, pad, b, true);
     button(sim, pad, b, false);
+}
+
+/// Has a simulator started with `stepped` fly one more step, a tenth
+/// of a second.
+pub fn step(sim: &mut Sim) {
+    sim.set_body("data-steps", "1");
+    until(sim, 600, "a step of the flight", |sim| sim.body("data-steps").as_deref() == Some("0"));
+}
+
+/// Steps the flight until `done` says so; panics after `most` steps.
+pub fn steps_until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool) {
+    for _ in 0..most {
+        if done(sim) {
+            return;
+        }
+        step(sim);
+    }
+    panic!("{what}: not after {most} steps");
+}
+
+/// What the page says flies, and how: `data-flight`.
+pub fn flight(sim: &Sim) -> Value {
+    json(sim, "data-flight")
+}
+
+/// Where a control is: `data-controls`.
+pub fn control(sim: &Sim, name: &str) -> f64 {
+    json(sim, "data-controls")[name].as_f64().unwrap_or(f64::NAN)
+}
+
+/// A panel's or a readout's text, by its id; "" if it has none.
+pub fn text(sim: &Sim, id: &str) -> String {
+    sim.text(id).unwrap_or_default()
+}
+
+/// An instrument's readout, as a number.
+pub fn readout(sim: &Sim, id: &str) -> f64 {
+    text(sim, id).replace('+', "").parse().unwrap_or(f64::NAN)
+}
+
+/// Holds a key for `steps` of the flight and lets it go; where the
+/// control `name` was with the key still down.
+pub fn held(sim: &mut Sim, code: &str, key: &str, steps: usize, name: &str) -> f64 {
+    sim.key_down(code, key, false);
+    for _ in 0..steps {
+        step(sim);
+    }
+    let moved = control(sim, name);
+    sim.key_up(code);
+    moved
+}
+
+/// Starts the simulator and flies it to its first complete picture.
+pub fn settled(query: &str, size: (u32, u32)) -> Sim {
+    let mut sim = start(query, size);
+    until(&mut sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    sim
+}
+
+/// Resumes the flight from the menu with its key, applying what is
+/// staged.
+pub fn resume(sim: &mut Sim) {
+    press(sim, "KeyP", "p");
+    until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
+}
+
+/// Drops what is staged in the menu and resumes the flight.
+pub fn discard(sim: &mut Sim) {
+    if menu(sim) != "Paused" {
+        key(sim, "Escape");
+    }
+    // Discard is there only when something is staged.
+    if pause(sim)["actions"].as_array().is_some_and(|a| a.iter().any(|a| a["kind"] == "discard")) {
+        act(sim, "discard", "");
+    }
+    resume(sim);
 }

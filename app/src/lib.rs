@@ -51,6 +51,8 @@ mod pause;
 #[cfg(stage)]
 #[path = "stage/pause.rs"]
 mod pause;
+mod readout;
+mod tune;
 mod bridges;
 mod buildings;
 mod casters;
@@ -79,11 +81,11 @@ mod resume;
 #[path = "native/resume.rs"]
 mod resume;
 mod scene;
-mod scenery;
 mod settings;
 mod start;
 #[cfg(not(stage))]
 mod tutorial;
+mod tutorial_words;
 #[cfg(stage)]
 #[path = "stage/tutorial.rs"]
 mod tutorial;
@@ -152,6 +154,8 @@ struct App {
     tutorial_before: Option<tutorial::Before>,
     /// Until when, UTC seconds, the first visit's TUTORIAL control shows.
     tutorial_offer: Option<f64>,
+    /// Until when, UTC seconds, the end's line shows.
+    tutorial_end: Option<f64>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
     /// A start made on the terrain that was loaded, to be made again on
@@ -214,6 +218,12 @@ struct App {
     /// The layouts the user has set up, of the pads seen so far, and the
     /// ids of the pads whose layout has been looked for in storage.
     saved: input::Saved,
+    /// Each pad's tuning as stored for it (`gamepad::saved_tuning`), by
+    /// its id; the address's tuning, if it has one, is in place of all
+    /// of them (`start.settings.tuning`).
+    tunings: input::tuning::Tunings,
+    /// When RESET ALL began to be held (`tune::hold`), ms.
+    tune_hold: Option<f64>,
     looked_up: HashSet<String>,
     /// The gamepad setup, while one is under way, and what the page
     /// says in its place when it could not begin.
@@ -793,7 +803,19 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The touch controls are one more pad (`touch`).
     let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
-    let (pads, commands) = input::gamepad::poll(&app.pads, &flying, &app.saved);
+    for pad in &flying {
+        if !app.tunings.contains_key(&pad.id) {
+            let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_default();
+            app.tunings.insert(pad.id.clone(), tuning);
+        }
+    }
+    let (pads, commands) = match app.start.settings.tuning {
+        Some(given) => {
+            let tunings = flying.iter().map(|pad| (pad.id.clone(), given)).collect();
+            input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &tunings)
+        }
+        None => input::gamepad::poll_tuned(&app.pads, &flying, &app.saved, &app.tunings),
+    };
     app.pads = pads;
     let pause_input = tutorial::pads(app) || pause::pads(app);
     // A button still held from a menu or the Actions list says nothing
@@ -815,9 +837,9 @@ fn frame(app: &mut App, now: f64) -> bool {
     place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
-    let obstacles = if app.start.settings.slac_tunnel { app.landmarks.borrow().solids.clone() } else { std::rc::Rc::from([]) };
+    let obstacles = app.landmarks.borrow().solids.clone();
     let family = tutorial::family(app);
-    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
+    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
@@ -976,7 +998,6 @@ fn frame(app: &mut App, now: f64) -> bool {
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
         // Over the horizon the ground drawn makes: hidden by it.
         let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
-        landmarks.tunnel = app.start.settings.slac_tunnel;
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -1028,7 +1049,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     if terrain && !app.terrain_completed {
         app.terrain_completed = true;
         mark(&app.window, "terrain");
-        // How much of the rest had come by then (//app:fetching_test).
+        // How much of the rest had come by then (//app:drawing_test, tests/fetching.rs).
         set_body(&app.window, "data-others-before-terrain", Some(&gate::others_come().to_string()));
     }
     let complete = terrain
@@ -1261,12 +1282,23 @@ fn frame(app: &mut App, now: f64) -> bool {
         "lon": (telemetry.lon.to_degrees() * 1e7).round() / 1e7,
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
+        "pitch": (telemetry.pitch.to_degrees() * 100.0).round() / 100.0,
+        // The strip's airspeed, kt, altitude, ft, and vertical speed,
+        // ft/min, and the height over the ground, ft.
+        "ias": (telemetry.ias / 0.514_444 * 100.0).round() / 100.0,
+        "alt": (telemetry.altitude / 0.3048 * 10.0).round() / 10.0,
+        "vs": (telemetry.vertical_speed / 0.3048 * 60.0).round(),
+        "height": (telemetry.height / 0.3048 * 10.0).round() / 10.0,
+        "on_ground": telemetry.on_ground,
         "parking_brake": flight.parking_brake,
         "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
+        // The chase camera's distance, m, and lens, degrees, where a
+        // start sets them (`chase`).
+        "chase_lens": flight.look.chase_lens.map(|(distance, fov)| [distance, (fov.to_degrees() * 1e4).round() / 1e4]),
         "actions": flight.actions.open,
         // The autopilot: engaged, and its annunciation amber.
         "autopilot": flight.autopilot.engaged,
@@ -1614,7 +1646,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 app.keep_tiles = render::memory::tile_cap(app.budget, fixed, others, render::tile_bytes(), KEEP_TILES);
             }
             // The targets made, and as accounted (`render::account`):
-            // for `//app:memory_test` to hold the one to the other.
+            // for `//app:drawing_test` (tests/memory.rs) to hold the one to the other.
             if stats.target_bytes != app.targets_shown {
                 app.targets_shown = stats.target_bytes;
                 let items = render::account(app.renderer.size(), app.renderer.scale(), app.renderer.tuning(), app.renderer.clouded());
@@ -2041,6 +2073,11 @@ fn watch_keyboard(app: &Shared) {
                 event.prevent_default();
                 return;
             }
+            // Enter is kept as held while the menu has it: RESET ALL is
+            // held (`tune::hold`).
+            if code == "Enter" || code == "NumpadEnter" {
+                app.keys.insert(code.clone());
+            }
             if pause::key(app, &code, &key, event.repeat()) {
                 event.prevent_default();
                 return;
@@ -2286,6 +2323,25 @@ pub(crate) fn remember(app: &App, dropped: &[&str]) {
     }
 }
 
+/// A pad's tuning changed in the menu: felt at once, stored for the pad,
+/// and in the address while it is not the default.
+fn set_tuning(app: &mut App, id: &str, tuning: input::tuning::Tuning) {
+    let tuning = tuning.clamped();
+    app.tunings.insert(id.to_string(), tuning);
+    gamepad::save_tuning(&app.window, id, &tuning);
+    app.start.settings.tuning = (tuning != input::tuning::Tuning::default()).then_some(tuning);
+    remember(app, &[]);
+}
+
+/// The mouse yoke's tuning changed in the menu: felt at once, kept, and
+/// in the address while it is not the default.
+fn set_mouse(app: &mut App, tuning: input::mouse::Tuning) {
+    app.mouse.tuning = tuning;
+    app.start.settings.mouse = tuning;
+    gamepad::save_mouse(&app.window, &tuning);
+    remember(app, &[]);
+}
+
 /// The sound on or off, from the menu or J: the setting with it.
 fn toggle_sound(app: &mut App) {
     app.audio.toggle_mute();
@@ -2438,7 +2494,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join4(landmarks::open(start.vegetation, start.settings.slac_tunnel), roads::open(), bridges::open(), buildings::open()),
+            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
@@ -2650,6 +2706,11 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     roads.borrow_mut().buildings = buildings.borrow().root.roots.iter().map(|n| n.id()).collect();
     let hud = Hud::new(&window);
     let natural = natural_scrolling(&window);
+    // The mouse yoke's tuning: the address's, else the one kept.
+    let mut start = start;
+    if start.settings.mouse == input::mouse::Tuning::default() {
+        start.settings.mouse = gamepad::saved_mouse(&window).unwrap_or_default();
+    }
     let app = Rc::new(RefCell::new(App {
         flight,
         geoid,
@@ -2689,15 +2750,18 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         tutorial_hits: Default::default(),
         tutorial_before: None,
         tutorial_offer: tutorial::offer(&start),
+        tutorial_end: None,
         flight_shown: String::new(),
         placing: None,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
-        mouse: mouse::Page::new(start.mouse, natural),
+        mouse: mouse::Page::new(start.settings.mouse, natural),
         pads: input::Tracking::default(),
         raw_pads: Vec::new(),
         saved: input::Saved::new(),
+        tunings: input::tuning::Tunings::new(),
+        tune_hold: None,
         looked_up: HashSet::new(),
         setup: None,
         setup_note: "",

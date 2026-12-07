@@ -22,7 +22,17 @@
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
 //! | `sound` | Paused's Sound row, J | `off` | on |
 //! | `tutorial` | Paused's Tutorial row | a step's name, as `climb`; empty for the first | none |
-//! | `slac-tunnel` | none | `on`: the fly-through tunnel in place of SLAC's Klystron Gallery (`scenery`) | off |
+//! | `stick` | Controls | the flying pad's stick: dead zone %, curve %, snap °, as `12,30,7`; or `relaxed`, `direct` | `12,30,7` |
+//! | `trigger` | Controls | the flying pad's triggers' dead zone, % | `12` |
+//! | `look` | Controls | the flying pad's look speed, % | `100` |
+//! | `touch` | Controls | the touch stick's travel, mm | `12` |
+//! | `invert` | Controls | the flying pad's axes turned round, as `pitch,look-y` | none |
+//!
+//! | `mouse` | Controls, the mouse flying | the mouse yoke's `travel,deadzone,wheel`: CSS pixels from centre to the stop and still centre, and wheel pixels a trim step, negative to turn the wheel round; any may be empty, as `600` or `,,-40` | `400,8,40` |
+//!
+//! `stick` to `invert` are one `input::tuning::Tuning`. The address gives it to
+//! every pad of the page; without them each pad has the tuning stored
+//! for it (`tunings.rs`).
 //!
 //! Nothing here needs the rest of the page, so that the reader and the
 //! printer are tested alone (`//app:settings_test`).
@@ -69,7 +79,7 @@ pub const DEFAULT_WIND: (f64, f64) = (300.0, 5.0);
 /// The keys of the settings, in the order they are printed.
 pub const KEYS: &[&str] = &[
     "aircraft", "airport", "runway", "date", "time", "wind", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds",
-    "marine", "load", "sound", "tutorial", "slac-tunnel",
+    "marine", "load", "sound", "tutorial", "stick", "trigger", "look", "touch", "invert", "mouse",
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,8 +121,10 @@ pub struct Settings {
     /// (`session::tutorial::STEPS`); None when no tutorial runs. The
     /// tutorial's own flight (`session::tutorial`) is not written here.
     pub tutorial: Option<String>,
-    /// The game element `scenery::SLAC_TUNNEL` in place of the real gallery.
-    pub slac_tunnel: bool,
+    /// The flying pad's tuning, if the address gives one.
+    pub tuning: Option<input::tuning::Tuning>,
+    /// The mouse yoke's travel, dead zone and wheel (`input::mouse`).
+    pub mouse: input::mouse::Tuning,
 }
 
 impl Default for Settings {
@@ -134,7 +146,8 @@ impl Default for Settings {
             load: None,
             sound: true,
             tutorial: None,
-            slac_tunnel: false,
+            tuning: None,
+            mouse: input::mouse::Tuning::default(),
         }
     }
 }
@@ -266,9 +279,15 @@ impl Settings {
                     })?;
                     s.tutorial = Some(name.to_string());
                 }
-                "slac-tunnel" if value == "on" || value.is_empty() => s.slac_tunnel = true,
-                "slac-tunnel" if value == "off" => s.slac_tunnel = false,
-                "slac-tunnel" => return Err(format!("slac-tunnel={value}: on or off")),
+                "stick" => s.tuning.get_or_insert_default().parse_stick(value)?,
+                "trigger" => s.tuning.get_or_insert_default().parse_trigger(value)?,
+                "look" => s.tuning.get_or_insert_default().parse_look(value)?,
+                "touch" => s.tuning.get_or_insert_default().parse_touch(value)?,
+                "mouse" => {
+                    s.mouse = input::mouse::Tuning::parse(value)
+                        .ok_or_else(|| format!("mouse={value}: travel and dead zone, CSS pixels, and wheel pixels a trim step, as 400,8,40"))?
+                }
+                "invert" => s.tuning.get_or_insert_default().parse_invert(value)?,
                 _ => unreachable!("a key of KEYS"),
             }
             Ok(())
@@ -307,7 +326,17 @@ impl Settings {
         );
         put("sound", !self.sound, "off".into());
         put("tutorial", self.tutorial.is_some(), self.tutorial.clone().unwrap_or_default());
-        put("slac-tunnel", self.slac_tunnel, "on".into());
+        if let Some(t) = &self.tuning {
+            for (key, value) in [("stick", t.print_stick()), ("trigger", t.print_trigger()), ("look", t.print_look()), ("touch", t.print_touch()), ("invert", t.print_invert())] {
+                if let Some(value) = value {
+                    out.push((key, value));
+                }
+            }
+        }
+        let m = self.mouse;
+        if m != input::mouse::Tuning::default() {
+            out.push(("mouse", format!("{},{},{}", m.travel, m.deadzone, m.trim_px)));
+        }
         out
     }
 
@@ -389,7 +418,7 @@ mod tests {
     /// Every setting set, each away from its default.
     const EVERY: &str = "aircraft=pc21&airport=KSQL&runway=30&date=2026-06-21&time=05:42:30&wind=270,15&temperature=22.5\
         &pressure=1002&visibility=12&aerosol=maritime-clean&haze-height=600&clouds=SCT035CU+BKN080SC/095&marine=427,300\
-        &load=170,120.5,0,10,0,40&sound=off&tutorial=climb&slac-tunnel=on";
+        &load=170,120.5,0,10,0,40&sound=off&tutorial=climb";
 
     #[test]
     fn an_address_printed_reads_back_as_itself() {
@@ -438,7 +467,28 @@ mod tests {
                 load: (u(i, 18) < 0.5).then(|| (0..1 + (u(i, 19) * 7.99) as u64).map(|k| (u(i, 20 + k) * 4000.0).round() / 10.0).collect()),
                 sound: u(i, 30) < 0.5,
                 tutorial: (u(i, 31) < 0.5).then(|| session::tutorial::STEPS[(u(i, 32) * session::tutorial::STEPS.len() as f64) as usize].name.into()),
-                slac_tunnel: u(i, 33) < 0.5,
+                tuning: (u(i, 31) < 0.5)
+                    .then(|| {
+                        let mut t = input::tuning::Tuning {
+                            deadzone: (u(i, 32) * 30.0).round() / 100.0,
+                            curve: (u(i, 33) * 20.0).round() * 5.0 / 100.0,
+                            snap: (u(i, 34) * 15.0).round(),
+                            trigger: (u(i, 35) * 30.0).round() / 100.0,
+                            look: (1.0 + (u(i, 36) * 11.0).round()) * 25.0 / 100.0,
+                            stick: 8.0 + (u(i, 43) * 10.0).round(),
+                            ..Default::default()
+                        };
+                        for (k, axis) in input::tuning::Invert::AXES.into_iter().enumerate() {
+                            t.invert.set(axis, u(i, 37 + k as u64) < 0.3);
+                        }
+                        t
+                    })
+                    .filter(|t| *t != input::tuning::Tuning::default()),
+                mouse: input::mouse::Tuning {
+                    travel: 100.0 + (u(i, 44) * 22.0).round() * 50.0,
+                    deadzone: (u(i, 45) * 20.0).round(),
+                    trim_px: if u(i, 46) < 0.5 { 40.0 } else { -40.0 },
+                },
             };
             let text = printed(&s);
             let again = read(&text).unwrap_or_else(|e| panic!("{text}: {e}"));
@@ -470,7 +520,8 @@ mod tests {
     fn bad_values_are_said() {
         for bad in [
             "date=2026-02-30", "time=24:00", "wind=270", "wind=270,-1", "temperature=warm", "pressure=", "aerosol=smog", "clouds=BKN30",
-            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere", "slac-tunnel=yes",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "airport=SQL", "runway=", "aircraft=", "tutorial=nowhere",
+            "marine=427", "load=", "load=1,,2", "load=-1", "load=1,2,3,4,5,6,7,8,9", "sound=loud", "mouse=10", "mouse=400,500", "stick=12,30", "stick=99,30,7", "trigger=x", "look=0", "invert=sideways", "airport=SQL", "runway=", "aircraft=",
         ] {
             let (key, value) = bad.split_once('=').unwrap();
             assert!(Settings::default().read(key, value).unwrap().is_err(), "{bad}");

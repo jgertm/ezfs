@@ -8,7 +8,7 @@ use std::{env, io};
 
 use browser::Chrome;
 
-mod page;
+use crate::page;
 
 /// San José by night from the scoreboard (gallery/scoreboard.json), at
 /// a smaller canvas: thin buildings over the ground, roads, the landing

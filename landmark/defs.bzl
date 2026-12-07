@@ -1010,9 +1010,8 @@ def _tunnel_impl(ctx):
     entry = ctx.actions.declare_file(name + ".landmark.json")
     solid = ctx.actions.declare_file(name + ".solid.json")
     meshes = [ctx.actions.declare_file("%s.%d.lmk" % (name, n)) for n in range(len(ctx.attr.tolerances))]
-    # The hall that the tunnel follows already owns the mapped way.
-    ownership = ctx.actions.declare_file(name + ".ownership.json")
-    ctx.actions.write(ownership, '{"osm_ways": [], "osm_relations": []}\n')
+    # The tunnel stands where the hall's mapped building stands, and owns it.
+    ownership = _ownership(ctx, ctx.file.survey, "survey")
     args = ctx.actions.args()
     args.add("--survey", ctx.file.survey)
     args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
@@ -1044,7 +1043,7 @@ def _tunnel_impl(ctx):
     ]
 
 # A fly-through tunnel along a surveyed straight hall: a game element,
-# drawn in place of the hall when its scenery option is on
+# drawn in place of the hall, whose mapped way it owns
 # (landmark/tunnel/README.md). Its collision volume is `<name>.solid.json`.
 tunnel = rule(
     implementation = _tunnel_impl,
@@ -1061,6 +1060,7 @@ tunnel = rule(
         "bays": attr.string(mandatory = True),
         "tolerances": attr.string_list(default = ["0.5", "3.2", "12.8"]),
         "_modeller": attr.label(default = "//landmark/tunnel:modeller_tunnel", executable = True, cfg = "exec"),
+        "_ownership_tool": attr.label(default = "//landmark:ownership", executable = True, cfg = "exec"),
     },
 )
 

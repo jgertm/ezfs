@@ -5,7 +5,7 @@
 //! an earth with no terrain.
 //!
 //! That the page itself calls the same step with the keys a browser
-//! reports is `//app:keyboard_test`'s and `//app:pc21_test`'s to show.
+//! reports is `//app:headless_flies_test`'s to show.
 
 use session::airport::{Airport, Site};
 use session::flight::Flight;
@@ -239,7 +239,7 @@ fn it_stands_still_on_its_parking_brake() {
 /// and the pause menu ask for it, and a take-off: nothing of the crash
 /// is left in the flight, whatever was set when it crashed. Over a
 /// smooth earth: that the start waits for the real ground under it is
-/// `//app:reset_test`'s to show.
+/// `//app:headless_flies_test`'s to show.
 #[test]
 fn each_aircraft_takes_off_after_one_start_afresh_from_a_crash() {
     let site = runway_31();

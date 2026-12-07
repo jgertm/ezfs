@@ -231,6 +231,12 @@ impl Sim {
         std::mem::take(&mut *self.window.links.borrow_mut())
     }
 
+    /// Sets an attribute of the page's `<body>`, as a test of the page
+    /// does: `data-steps`, the steps a `stepped` flight is to take.
+    pub fn set_body(&mut self, name: &str, value: &str) {
+        platform::set_body(&self.window, name, Some(value));
+    }
+
     /// The text of a panel or readout the page would show, by its id.
     pub fn text(&self, id: &str) -> Option<String> {
         self.window.texts.borrow().get(id).cloned()
@@ -319,6 +325,12 @@ impl Sim {
     /// The gamepads as they are now, in the browser's standard layout.
     pub fn set_pads(&mut self, pads: Vec<input::Pad>) {
         *self.window.pads.borrow_mut() = pads;
+    }
+
+    /// Lets a `stepped` simulator take `n` more steps, one a frame: as a
+    /// test page's `data-steps`.
+    pub fn steps(&mut self, n: u32) {
+        platform::set_body(&self.window, "data-steps", Some(&n.to_string()));
     }
 
     /// A layout the pilot set up for the pad `id` in a run before, as it
