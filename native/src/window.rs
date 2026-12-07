@@ -369,6 +369,11 @@ fn run(program: Program) -> Result<(), String> {
     crate::log::open(&crate::log::path());
     crate::log::line(&format!("start: {}", crate::describe()));
     crate::watchdog::start();
+    let report = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        crate::log::line(&format!("panic: {info}, last stage {}", render::last_stage()));
+        report(info);
+    }));
     let event_loop = EventLoop::new().map_err(|e| format!("no windows here: {e}"))?;
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut program = program;
