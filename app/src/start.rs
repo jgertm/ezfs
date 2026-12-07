@@ -37,6 +37,7 @@
 //! | `a2c` | `off`: the buildings are drawn solid, without their cover as samples. This and the settings below it down to `meter` are for finding where a GPU's time goes on a machine of one's own (`render::Tuning`); telemetry's start record reports them with the rest of the address | on |
 //! | `clouds-steps`, `cloud-resolve`, `cloud-weather` | `half`; `off`; `off`: the clouds' march with half its samples a ray, without its resolve, without its weather map made again: to split what the clouds cost | as drawn |
 //! | `cloud-truth` | `on`: the clouds marched by brute force, 8 m steps everywhere at full detail: the reference the march is held to (slow) | as drawn |
+//! | `haze-truth` | `on`: the haze in front of the land marched at each pixel in 32 steps, not read from the table: the reference the table is held to (slow) | as drawn |
 //! | `cloud-history` | `off`: the clouds' resolve without what it kept from the frames before, one turn's rays alone (each a block apart, spread): with `cloud-truth`, the truth in motion | on |
 //! | `day` | `off`: never the scene's day shaders, which leave out what is on below a photocell's switch (`render::gpu::DAY_DRAWS`), to compare them | chosen by the sun |
 //! | `budget` | MiB, as `256`: the memory the renderer keeps to at the start whatever the device, its picture's size and samples chosen to fit (`render::memory`; README, "Memory"); a recovery from a lost device halves it | the device's class's: none on a computer |
@@ -428,6 +429,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "cloud-history" => return Err(format!("cloud-history={value}: off")),
             "cloud-truth" if value == "on" => start.tuning.cloud_truth = true,
             "cloud-truth" => return Err(format!("cloud-truth={value}: on")),
+            "haze-truth" if value == "on" => start.tuning.haze_truth = true,
+            "haze-truth" => return Err(format!("haze-truth={value}: on")),
             "cloud-weather" => return Err(format!("cloud-weather={value}: off")),
             // WebGPU allows 1 and 4 (a texture of 2 samples is refused).
             // A count is the whole scene with that many, not the hybrid.

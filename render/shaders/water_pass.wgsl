@@ -62,7 +62,11 @@ fn fs_water(in: VsOut) -> FsOut {
     }
     return fs_out_own(vec3f(wave_counts.x, wave_counts.y, 7777.0), vec3f(0.0), vec3f(0.0), in.distance);
 #endif
-    var out = fs_out_own(water * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+    // The haze between here and the camera, looked up at each fragment:
+    // open water's triangles are kilometres across, and the haze at their
+    // far vertices is not the haze a few hundred metres away.
+    let haze = haze(normalize(in.position), length(in.position));
+    var out = fs_out_own(water * haze.transmittance + haze.added, vec3f(0.0), vec3f(0.0), in.distance);
 #if LIVE_PROBE
     // Never on: bit 30 of the tuning is not set.
     out.color.r += select(0.0, probe, tuned(30u));

@@ -59,7 +59,8 @@ struct VsOut {
     @location(4) distance: f32,
     // The light here, as `lighting` gives it, and the haze between here
     // and the camera. Both change over kilometres, not over a pixel, and
-    // are worked out at the vertices.
+    // are worked out at the vertices; open water's triangles are larger
+    // and its shader looks the haze up again (water_pass.wgsl).
     @location(5) sun: vec3f,
     @location(6) moon: vec3f,
     @location(7) sky: vec3f,
@@ -347,8 +348,14 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 
     // Aerial perspective: the air between scatters light in and takes
-    // some of the ground's out.
-    var out = fs_out_own(surface * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
+    // some of the ground's out. With `HAZE_TRUTH` (`haze-truth=on`),
+    // marched here and not read from the table at the vertices.
+#if HAZE_TRUTH
+    let haze = along(normalize(in.position), length(in.position), 32u, false);
+#else
+    let haze = Haze(in.added, in.through);
+#endif
+    var out = fs_out_own(surface * haze.transmittance + haze.added, own * haze.transmittance, unmeant * haze.transmittance, in.distance);
 #if WET_ALPHA
     // The hybrid scene's solid pass: how much of the pixel is water, for
     // its edges' pass to find the shore by (hybrid.wgsl, `EDGES`).

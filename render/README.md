@@ -23,6 +23,8 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Haze has one aerosol type and one height profile for the scene. It omits humidity growth and high-altitude background aerosols.
 - The atmosphere follows a sphere fitted at the camera. It uses a fixed ground reflectance and an approximate ozone profile.
 - Haze between the camera and a surface uses a table of 32 by 32 directions fixed to the world. The directions are dense near the horizon and the Sun.
+- Land reads the haze table at its vertices. Open water reads it at each pixel, because its triangles are kilometres wide.
+- The table's rays continue below sea level through air at sea-level density. Land beyond the sea-level point of a ray then gets smooth haze.
 - Away from the Sun, the table has steps of up to 22 degrees in azimuth. Haze that the Moon lights can show these steps.
 - Air transmits light at 16 wavelengths. Surfaces use three channels. The approximation for higher scattering orders assumes equal scattering in all directions.
 - Refraction changes the apparent direction of the Sun and Moon. It does not bend sunlight through the scene or flatten the solar disc.

@@ -776,7 +776,11 @@ fn along(dir: vec3f, distance: f32, steps: u32, with_ground: bool) -> Haze {
     if path.y < 0.0 || distance <= path.x {
         return Haze(vec3f(0.0), vec3f(1.0));
     }
-    let end = min(path.y, distance);
+    // The haze volume's rays (`with_ground` false) go on through the
+    // sea-level sphere as through air at sea level: land beyond where a
+    // texel's ray meets that sphere is seen through haze that changes
+    // smoothly from texel to texel.
+    let end = min(select(to_sphere(r, mu, bottom + top_height()), path.y, with_ground), distance);
     let sun = camera_light(dir, frame.sun_dir.xyz, frame.sun_dir.w);
     let moon = camera_light(dir, frame.moon_dir.xyz, frame.moon_dir.w);
     let start = advance(r, mu, sun, moon, path.x);

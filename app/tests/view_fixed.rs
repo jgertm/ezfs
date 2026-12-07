@@ -29,11 +29,11 @@ use serde_json::Value;
 
 /// The size of a bin of directions, degrees: at least one and a half
 /// pixels high and four across at `SIZE`, small against the pattern.
-const AZIMUTH: f64 = 1.0;
-const ELEVATION: f64 = 0.4;
+pub const AZIMUTH: f64 = 1.0;
+pub const ELEVATION: f64 = 0.4;
 
 /// The canvas, pixels.
-const SIZE: (u32, u32) = (480, 270);
+pub const SIZE: (u32, u32) = (480, 270);
 
 /// The fewest pixels a bin needs under both attitudes to be compared.
 const FEWEST: usize = 4;
@@ -49,9 +49,9 @@ const TOLERANCE: f64 = 0.02;
 
 /// Bins `(azimuth, elevation)` of the drawn picture, and their pixels'
 /// luminances.
-type Bins = BTreeMap<(i64, i64), Vec<f64>>;
+pub type Bins = BTreeMap<(i64, i64), Vec<f64>>;
 
-fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Bins> {
+pub fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Bins> {
     let points = (0..SIZE.1).flat_map(|y| (0..SIZE.0).map(move |x| format!("{x},{y}"))).collect::<Vec<_>>().join(";");
     let search = format!("?paused&bare&still&hide-aircraft&{}&pixels={}x{}&probe={points}&{query}", page::SCALE, SIZE.0, SIZE.1);
     page::fixed(&search);
@@ -62,7 +62,9 @@ fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Bins> {
         chrome.open(&format!("http://localhost:{port}/?paused&bare&still&hide-aircraft&{}&pixels={}x{}&{query}", page::SCALE, SIZE.0, SIZE.1))?;
         chrome.wait_for("typeof window.ezfsScene === 'function'", chrome.patience())?;
     }
-    chrome.evaluate(&format!("window.ezfsScene({search:?}); true"))?;
+    // The last scene's reading goes first: a new scene does not clear it
+    // at once, and the wait below would take it.
+    chrome.evaluate(&format!("delete document.body.dataset.probe; window.ezfsScene({search:?}); true"))?;
     chrome.wait_for("document.body?.dataset.probe ? true : false", chrome.patience())?;
     // East, north, up and luminance, taken a part at a time: the
     // reading whole is larger than the browser hands over at once.
@@ -91,7 +93,7 @@ fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Bins> {
     Ok(bins)
 }
 
-fn mean(values: &[f64]) -> f64 {
+pub fn mean(values: &[f64]) -> f64 {
     values.iter().sum::<f64>() / values.len() as f64
 }
 
