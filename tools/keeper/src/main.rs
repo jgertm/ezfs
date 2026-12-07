@@ -645,7 +645,8 @@ async fn main() -> io::Result<()> {
             let vast = Vast::new(&config.key_file())?;
             let settings = config.settings(pool);
             let wanted = worker::wanted(&config, &settings);
-            let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms);
+            let known = worker::known_slots(&config);
+            let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms, &known);
             let mut branches: std::collections::BTreeMap<String, usize> = Default::default();
             for offer in &measured {
                 *branches.entry(offer.driver.split('.').next().unwrap_or("?").to_string()).or_default() += 1;
@@ -654,11 +655,15 @@ async fn main() -> io::Result<()> {
             let offers = worker::by_driver(measured, &settings);
             for offer in &offers {
                 println!(
-                    "{:>10} machine {:>7} ${:.3}/h {:>4.0} CPUs reliability {:.3} driver {:<12} {:>8} {}",
+                    "{:>10} machine {:>7} ${:.3}/h {:>2.0} actions{} {:>4.0} CPUs of {} reliability {:.3} driver {:<12} {:>8} {}",
                     offer.id,
                     offer.machine,
                     offer.price,
+                    worker::slots(offer, &known),
+                    // Measured at a rental, or worked out of the offer.
+                    if known.contains_key(&offer.machine) { " (measured)" } else { "" },
                     offer.cpus,
+                    offer.cpu,
                     offer.reliability,
                     offer.driver,
                     offer.rtt_ms.map_or("?".to_string(), |rtt| format!("{rtt:.0} ms")),

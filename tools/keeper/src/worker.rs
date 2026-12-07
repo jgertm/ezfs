@@ -7,6 +7,7 @@
 //! forwards a local port to it. Nothing on the instance listens on a
 //! public port but SSH.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
@@ -43,6 +44,8 @@ pub struct Worker {
     pub ports: Vec<u16>,
     tunnels: Vec<Child>,
     pub since: Instant,
+    /// How many actions it runs at a time, as setup.sh said.
+    pub slots: Option<u32>,
 }
 
 impl Worker {
@@ -371,13 +374,18 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
     }
     let said = run(config, &key, &ssh, &setup(settings, config.disk_gb).map_err(io::Error::other)?).await?;
     crate::log(&format!("  {}", said.trim()));
+    // What the host really gives, for the next choice among offers.
+    let slots = slots_said(&said);
+    if let Some(slots) = slots {
+        remember_slots(config, offer.machine, slots);
+    }
     let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
     for _ in 0..TUNNELS {
         let (child, port) = tunnel(config, &key, &ssh).await?;
         tunnels.push(child);
         ports.push(port);
     }
-    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now() };
+    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now(), slots };
     loop {
         if !worker.alive() {
             return Err(io::Error::other("an SSH tunnel closed"));
@@ -431,7 +439,7 @@ fn round_trip(ip: &str) -> Option<f64> {
 /// than vast.ai says: the first upload is 1.5 GB in 56,000 files, and
 /// each connection carries a window per round trip. (Its country labels
 /// are not to be trusted either: "China" answered in 12 ms from the US.)
-pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
+pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &BTreeMap<u64, u32>) -> Vec<Offer> {
     let mut offers: Vec<Offer> = std::thread::scope(|scope| {
         let handles: Vec<_> = offers
             .into_iter()
@@ -440,13 +448,52 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64) -> Vec<Offer> {
         handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
     });
     offers.retain(|offer| offer.rtt_ms.is_none_or(|rtt| rtt <= max_rtt_ms));
-    // Cheapest for what it can run at once: setup.sh runs an action for
-    // every CPU and for every 1.25 GiB of the GPU's memory, two to twelve.
-    // (Its thread limit, which may allow fewer, is not known before
-    // renting.)
-    let per_slot = |offer: &Offer| offer.price / offer.cpus.min(offer.gpu_mib / 1280.0).floor().clamp(2.0, 12.0);
+    let per_slot = |offer: &Offer| offer.price / slots(offer, known);
     offers.sort_by(|a, b| (a.rtt_ms.is_none(), per_slot(a)).partial_cmp(&(b.rtt_ms.is_none(), per_slot(b))).expect("prices are numbers"));
     offers
+}
+
+/// How many actions an offer's machine runs at once. A machine rented
+/// before gives what its setup.sh said then (`known`): its thread limit
+/// may allow fewer than its CPUs and its GPU's memory do, and that limit
+/// is not known before renting. Another machine gives the estimate:
+/// setup.sh runs an action for every CPU and for every 1.25 GiB of the
+/// GPU's memory, two to twelve.
+pub fn slots(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
+    match known.get(&offer.machine) {
+        Some(&slots) => f64::from(slots.max(1)),
+        None => offer.cpus.min(offer.gpu_mib / 1280.0).floor().clamp(2.0, 12.0),
+    }
+}
+
+/// The number of actions at a time in what setup.sh says at its end:
+/// "NativeLink, 8 actions at a time, on ...".
+pub fn slots_said(said: &str) -> Option<u32> {
+    said.lines().rev().find_map(|line| line.trim().strip_prefix("NativeLink, ")?.split_whitespace().next()?.parse().ok())
+}
+
+/// The slots of the machines rented in the last week, from `slots` in
+/// the state directory: a line `<machine> <unix time> <slots>` for each
+/// rental, the last of a machine's lines its number.
+pub fn known_slots(config: &Config) -> BTreeMap<u64, u32> {
+    let text = std::fs::read_to_string(config.state_dir().join("slots")).unwrap_or_default();
+    text.lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let machine = words.next()?.parse().ok()?;
+            let when: u64 = words.next()?.parse().ok()?;
+            let slots = words.next()?.parse().ok()?;
+            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some((machine, slots))
+        })
+        .collect()
+}
+
+fn remember_slots(config: &Config, machine: u64, slots: u32) {
+    use std::io::Write;
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("slots"));
+    if let Ok(mut file) = file {
+        let _ = writeln!(file, "{machine} {} {slots}", now());
+    }
 }
 
 /// Applies a pool's driver branch to offers in the order to try: with
@@ -524,7 +571,8 @@ pub async fn rent(config: &Config, settings: &Settings, vast: &Vast) -> Result<W
     let mut why = Vec::new();
     for attempt in 1..=config.attempts {
         let offers = blocking(|| vast.offers(&wanted)).map_err(|e| format!("looking for offers: {e}"))?;
-        let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms))).expect("measuring does not fail");
+        let known = known_slots(config);
+        let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms, &known))).expect("measuring does not fail");
         let offers = by_driver(offers, settings);
         let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine)) else {
             why.push(format!(
@@ -641,10 +689,11 @@ impl Lease for VastLease {
     fn describe(&self) -> String {
         let worker = &self.worker;
         format!(
-            "instance {} on machine {} in {}, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
+            "instance {} on machine {} in {}, {} actions at a time, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
             worker.instance,
             worker.offer.machine,
             worker.offer.place,
+            worker.slots.map_or("?".to_string(), |slots| slots.to_string()),
             worker.offer.price,
             worker.offer.gpu,
             worker.offer.gpu_mib,

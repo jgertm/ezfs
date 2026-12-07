@@ -430,3 +430,35 @@ fn former_labels_are_ours() {
     assert_eq!(worker::owner(&config, "someone-else:shared:12"), None);
     assert_eq!(worker::owner(&config, "flightsim-gpu-workers:shared:12"), None);
 }
+
+/// An offer is ranked by the actions its machine runs at once: what
+/// setup.sh said at a rental of that machine, else what its CPUs and its
+/// GPU's memory allow.
+#[test]
+fn a_machine_rented_before_counts_the_slots_it_gave() {
+    use crate::vast::Offer;
+    let offer = |machine, cpus: f64| Offer {
+        id: machine,
+        machine,
+        price: 0.1,
+        reliability: 0.99,
+        cpus,
+        gpu_mib: 12288.0,
+        gpu: String::new(),
+        cpu: String::new(),
+        driver: String::new(),
+        place: String::new(),
+        ip: String::new(),
+        rtt_ms: None,
+    };
+    let known = std::collections::BTreeMap::from([(7, 3)]);
+    // 12 GiB allow nine; the CPUs fewer or more.
+    assert_eq!(crate::worker::slots(&offer(1, 16.0), &known), 9.0);
+    assert_eq!(crate::worker::slots(&offer(2, 4.0), &known), 4.0);
+    assert_eq!(crate::worker::slots(&offer(3, 1.0), &known), 2.0);
+    // Sixteen CPUs, and its thread limit let three actions run.
+    assert_eq!(crate::worker::slots(&offer(7, 16.0), &known), 3.0);
+    let said = "installed\nNativeLink, 8 actions at a time, on 12 CPUs (24 cores), a GPU of 12288 MiB, with 4096 threads allowed, 60 an action and 40 besides\n";
+    assert_eq!(crate::worker::slots_said(said), Some(8));
+    assert_eq!(crate::worker::slots_said("nothing of the kind"), None);
+}
