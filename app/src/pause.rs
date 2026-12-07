@@ -2180,6 +2180,17 @@ pub(crate) fn actions_place(app: &App, rows: usize) -> Option<(f32, f32, f32, f3
 /// the touch controls shown, and how large its readouts are, everywhere.
 /// The aileron and rudder trims are not in it (they are in Aircraft
 /// Actions, where they are set); the pitch trim is.
+///
+/// Where it goes follows where the picture matters least to the pilot
+/// (the user's rule, 2026-12-07), view by view, and never moves within a
+/// view: from the cockpit, nowhere, the panel's own gauges being there;
+/// from the chase camera, at the foot, over the near ground under the
+/// aircraft and at most its tail on a short phone, clear of the runway
+/// ahead and the horizon; from the ground observer, at the foot, over
+/// the observer's foreground, the aircraft held near the middle. On a
+/// desktop and the Deck the same foot, below the aircraft. Pictures of
+/// each view on approach and in cruise: `//app:touch_pictures_test`,
+/// its `views_*` cases.
 struct Overlay {
     /// With the touch controls, at the foot of the column between the
     /// stick and the right side, so that the top of the picture is clear;

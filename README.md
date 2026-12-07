@@ -297,7 +297,16 @@ its reasons and every size it is drawn at, on the touch design canvas
   safe area, so that the top of the picture is clear; in as few rows as
   fit, on a backing dark enough to read over the aircraft
   (`pause::touch_strip`). Nothing of the page is at the top flying but a
-  warning while there is one. The Esc-to-pause hint is not shown.
+  warning while there is one. The Esc-to-pause hint is not shown. It
+  goes where the picture matters least, view by view, and never moves
+  within one: from the cockpit nowhere (the panel's gauges are there);
+  from the chase camera at the foot, over the near ground under the
+  aircraft and at most its tail, clear of the runway ahead and the
+  horizon; from the ground observer at the foot, over its foreground.
+  With the touch controls it shows IAS, ALT, HDG, VS, TRIM and FLAPS
+  only, on every device: the throttle is on POWER, RPM on the cockpit's
+  tachometer, the gear and the airbrake in Aircraft Actions (MORE), and
+  G only on a desktop's strip.
 - **The instruments' size and contents**, with touch or without: the
   readouts at the one text size times one and a half device pixels a
   font pixel, rounded down and never under two (1.33 times on a phone at
