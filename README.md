@@ -89,6 +89,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
+| Game elements | The `slac-tunnel` setting replaces the SLAC Klystron Gallery with a larger tunnel. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
 
 ## Glossary
 
