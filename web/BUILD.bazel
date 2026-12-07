@@ -373,6 +373,49 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The scene page's site: the picture alone (stage.html, //app:stage) and
+# the data it draws. No menus, sound, About page, icons or build stamp:
+# a change to those leaves every action with this site as input as it
+# was.
+filegroup(
+    name = "stage_without_terrain",
+    srcs = [
+        "stage.html",
+        "//app:stage",
+        # The watchdog's worker (app/src/beacon.rs, `beat`).
+        "watchdog.js",
+        ":shipped_assets_aircraft_manifest",
+        ":shipped_assets_aircraft_c172sp",
+        ":shipped_assets_aircraft_c172sp_flight",
+        ":shipped_assets_aircraft_pc21",
+        ":shipped_assets_aircraft_pc21_flight",
+        ":shipped_assets_geoid_egm2008",
+        ":shipped_assets_airports_airports",
+        ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_landmarks",
+        ":shipped_assets_sky_atmosphere",
+        ":shipped_assets_sky_stars",
+        ":shipped_assets_clouds_noise",
+        ":shipped_assets_waves_tiles",
+        ":shipped_credits",
+        ":shipped_render_shaders",
+    ],
+)
+
+filegroup(
+    name = "stage_site",
+    srcs = [
+        ":bridges_root",
+        ":buildings_root",
+        ":land_index",
+        ":roads_index",
+        ":stage_without_terrain",
+        ":terrain_index",
+        ":terrain_tars",
+    ],
+    visibility = ["//visibility:public"],
+)
+
 # The page's icons, all drawn from the logo (//brand): the tab's, a
 # phone's home screen's (the manifest's and iOS's).
 filegroup(

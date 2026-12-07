@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- The scene page: the picture alone, drawn by //app:stage, for the
+     gallery's stills and clips and for tests of the drawing. It has no
+     menus, no touch controls and no build stamp: a change to those does
+     not change this page (app/README.md, "Scene page"). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ezfs scene</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b1622; }
+  canvas { display: block; position: fixed; inset: 0; width: 100%; height: 100%; }
+  #status { position: fixed; left: 8px; top: 8px; margin: 0; color: #e8eef4; font: 13px monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<pre id="status"></pre>
+<script type="module">
+  import init from "/app/stage/stage.js";
+  init({ module_or_path: "/app/stage/stage_bg.wasm" }).catch((error) => {
+    const status = document.getElementById("status");
+    status.textContent = String(error);
+    status.classList.add("fatal");
+  });
+</script>
+</body>
+</html>

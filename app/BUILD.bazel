@@ -120,8 +120,6 @@ rust_shared_library(
 # change this page.
 rust_shared_library(
     name = "stage_wasm",
-    # Until the gallery draws it, nothing is built from it.
-    tags = ["manual"],
     srcs = glob(
         ["src/**/*.rs"],
         exclude = _UI,
@@ -160,8 +158,8 @@ rust_shared_library(
 
 rust_wasm_bindgen(
     name = "stage",
-    tags = ["manual"],
     target = "web",
+    visibility = ["//visibility:public"],
     wasm_file = ":stage_wasm",
 )
 
@@ -254,7 +252,6 @@ rust_library(
         "gamepad",
         "pause",
         "start",
-        "tutorial",
         "weight_balance",
     ]
 ]
@@ -959,6 +956,25 @@ browser_test(
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
     deps = ["//browser", "//gallery", "@crates//:serde_json"],
+)
+
+# The one test of the shipped page's wiring to its browser: a key, a
+# touch, a gamepad, a click, a link, the address, a reload, the storage.
+browser_test(
+    name = "smoke_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/smoke.rs",
+    ],
+    crate_root = "tests/smoke.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
 )
 
 # The About page in the pinned headless Chrome: the build, the issues,

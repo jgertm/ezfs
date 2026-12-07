@@ -12,6 +12,9 @@ use std::sync::Arc;
 
 /// The page, served at `/`.
 pub const INDEX: &str = "web/index.html";
+/// The scene page, which a site without the shipped page serves at `/`
+/// (`//web:stage_site`).
+pub const STAGE: &str = "web/stage.html";
 /// The benchmark page, served at `/bench`.
 pub const BENCH: &str = "web/bench.html";
 
@@ -93,7 +96,8 @@ pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
     let relative = url_path.trim_start_matches('/');
     let page;
     let path = Path::new(match relative {
-        "" => INDEX,
+        "" if root.join(INDEX).exists() => INDEX,
+        "" => STAGE,
         "bench" => BENCH,
         relative if relative.ends_with('/') || PAGES.contains(&relative) => {
             page = format!("{}/index.html", relative.trim_end_matches('/'));
@@ -135,8 +139,14 @@ mod tests {
 
     #[test]
     fn the_pages_have_their_addresses_and_nothing_escapes_the_site() {
+        // A site without the shipped page serves the scene page at `/`.
         let root = Path::new("/site");
-        assert_eq!(resolve(root, "/"), Some(root.join(INDEX)));
+        assert_eq!(resolve(root, "/"), Some(root.join(STAGE)));
+        let shipped = std::env::temp_dir().join(format!("ezfs-site-test-{}", std::process::id()));
+        fs::create_dir_all(shipped.join("web")).unwrap();
+        fs::write(shipped.join(INDEX), "").unwrap();
+        assert_eq!(resolve(&shipped, "/"), Some(shipped.join(INDEX)));
+        fs::remove_dir_all(&shipped).unwrap();
         assert_eq!(resolve(root, "/bench"), Some(root.join(BENCH)));
         assert_eq!(resolve(root, "/app/app/app.js"), Some(root.join("app/app/app.js")));
         assert_eq!(resolve(root, "/about"), Some(root.join("about/index.html")));
