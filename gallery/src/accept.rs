@@ -25,6 +25,13 @@ struct Cli {
     #[arg(long)]
     all: bool,
 
+    /// Accept only these scenes (`--scenes a,b` or `--scenes a --scenes
+    /// b`): their pictures and records. Every other reference is left as
+    /// it is. A name that is no scene of the gallery is an error, and
+    /// nothing is written then. All scenes when not given.
+    #[arg(long, value_delimiter = ',')]
+    scenes: Option<Vec<String>>,
+
     /// The built pictures, their records and the page.
     files: Vec<PathBuf>,
 }
@@ -35,8 +42,20 @@ fn main() -> io::Result<()> {
         .ok_or_else(|| io::Error::other("run this with `bazel run`"))?;
     let reference = PathBuf::from(workspace).join("gallery/reference").join(&cli.renderer);
     fs::create_dir_all(&reference)?;
+    let scene = |file: &PathBuf| file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if let Some(scenes) = &cli.scenes {
+        let drawn: Vec<String> = cli.files.iter().filter(|f| f.extension().is_some_and(|e| e == "png")).map(scene).collect();
+        let unknown: Vec<&String> = scenes.iter().filter(|s| !drawn.contains(s)).collect();
+        if !unknown.is_empty() {
+            return Err(io::Error::other(format!("no such scenes in the gallery: {unknown:?}")));
+        }
+    }
+    // The page that shows them all is no scene's, and taken either way.
+    let wanted = |file: &PathBuf| {
+        cli.scenes.as_ref().is_none_or(|scenes| file.extension().is_some_and(|e| e == "html") || scenes.contains(&scene(file)))
+    };
     let mut kept = 0;
-    for file in &cli.files {
+    for file in cli.files.iter().filter(|f| wanted(f)) {
         let name = file.file_name().ok_or_else(|| io::Error::other("a file has a name"))?;
         // Remove first: a copied build output is read-only.
         let to = reference.join(name);
