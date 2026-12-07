@@ -428,7 +428,17 @@ fn landmark_up(position: vec3f) -> vec3f {
 @vertex
 #if PLACED
 fn vs(raw: VsIn, p: Placement) -> VsOut {
+#if BATCH
+    // Placed landmarks of one prototype drawn together (`Draw::Placed`):
+    // each instance names its landmark's slot among the arena's parts,
+    // as landmark_shadow.wgsl's do.
+    var in = placed_vertex(raw, p);
+    if p.scale.x != 0.0 {
+        in.material = (in.material & 255u) | (p.ordinal << 8u);
+    }
+#else
     let in = placed_vertex(raw, p);
+#endif
 #else
 fn vs(in: VsIn) -> VsOut {
 #endif
@@ -445,7 +455,18 @@ fn vs(in: VsIn) -> VsOut {
     // Gone with its road, by the size of a pixel on the ground as the
     // roads measure it: the square root of its footprint's area.
     let level = abs(dot(sight, landmark_up(middle)));
-    var cover = w.cover * landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+    // A placed landmark does not fade with a road: its part in the
+    // arena has no fade (`Draw::Placed`).
+    var fade = 1.0;
+#if BATCH
+#if PLACED
+#else
+    fade = landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#endif
+#else
+    fade = landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
+#endif
+    var cover = w.cover * fade;
 #if BATCH
     if (in.material & 255u) == BUILDING_WALL {
         // Level 12 drops blocks no taller than its 9.6 m tolerance
