@@ -54,31 +54,44 @@ fn standard(back: f64) -> f64 {
     0.3 * r.powi(3) + 0.7 * r
 }
 
+/// Sets the scene again with `query`, as an address opened, and wakes
+/// the pad.
+fn again(sim: &mut Sim, pad: &mut input::Pad, query: &str) {
+    sim.set_pads(vec![]);
+    frames(sim, 2);
+    sim.set_scene(&format!("{QUERY}{query}")).expect("the scene");
+    until(sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    tap(sim, pad, 2);
+}
+
 #[test]
 fn a_tuning_is_felt_and_kept_by_the_pad() {
     // Nothing set: the standard shaping.
     let (mut sim, mut p) = open("", ID, &[]);
-    let felt = pitch(&mut sim, &mut p, 0.5);
+    let sim = &mut sim;
+    let felt = pitch(sim, &mut p, 0.5);
     assert!(close(felt, standard(0.5)), "{felt}");
 
     // The address's preset: linear past a 6 % dead zone.
-    let (mut sim, mut p) = open("&stick=direct", ID, &[]);
-    let felt = pitch(&mut sim, &mut p, 0.5);
+    again(sim, &mut p, "&stick=direct");
+    let felt = pitch(sim, &mut p, 0.5);
     assert!(close(felt, (0.5 - 0.06) / 0.94), "{felt}");
 
     // The address's numbers, and pitch turned round.
-    let (mut sim, mut p) = open("&stick=20,0,7&invert=pitch", ID, &[]);
-    let felt = pitch(&mut sim, &mut p, 0.6);
+    again(sim, &mut p, "&stick=20,0,7&invert=pitch");
+    let felt = pitch(sim, &mut p, 0.6);
     assert!(close(felt, -(0.6 - 0.2) / 0.8), "{felt}");
 
     // Kept for this pad, and for this pad alone.
     let key = format!("tune:{ID}");
     let kept = [(key.as_str(), r#"{"deadzone": 0.06, "curve": 0, "snap": 3}"#)];
     let (mut sim, mut p) = open("", ID, &kept);
-    let felt = pitch(&mut sim, &mut p, 0.5);
+    let sim = &mut sim;
+    let felt = pitch(sim, &mut p, 0.5);
     assert!(close(felt, (0.5 - 0.06) / 0.94), "kept: {felt}");
-    let (mut sim, mut p) = open("", "Other Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)", &kept);
-    let felt = pitch(&mut sim, &mut p, 0.5);
+    let mut other = pad("Other Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)", "standard");
+    again(sim, &mut other, "");
+    let felt = pitch(sim, &mut other, 0.5);
     assert!(close(felt, standard(0.5)), "another pad: {felt}");
 }
 
