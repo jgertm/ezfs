@@ -446,7 +446,15 @@ gamepad buttons: a menu needs a pointer or a keyboard anyway.
 - **Sticks.** A deflected stick is the control's position at once. A
   round deadzone of 0.12 of the travel is taken out and the rest
   stretched over the whole travel, then shaped by
-  0.3 x³ + 0.7 x, which is gentler around the centre.
+  0.3 x³ + 0.7 x, which is gentler around the centre. A stick within 7
+  degrees of one of its axes is taken as along it, and the directions
+  between are spread over the rest of the quarter, so a diagonal stays
+  one: a thumb pulling back wanders a few degrees either way, and that
+  sideways part, a roll force, rocked the wings in a steep turn, where
+  a real stick's breakout would have held it
+  (`input::gamepad::ANGULAR_DEADZONE`; `//session:high_g_turn_test`
+  flies a PC-21 turn at 4 and 5 g with a thumb wandering 4 degrees and
+  holds the bank's swing to what it is with the thumb held straight).
 - **Throttle and trim** move while the trigger or d-pad is held and stay
   where they are left: the throttle over its whole travel in two
   seconds, less fast on a trigger pressed part of the way. Triggers that
@@ -2702,47 +2710,10 @@ scene's light is multiplied by, whether it is metered, settled or held,
 the meter's readings that came and failed in the second, and the last
 reading (log2 of the picture's luminance, the illuminance at the camera,
 the highlights and the lights' veil; the EV its frame was drawn at, and
-what it asks for). `exposure=<EV>` fixes it, the meter not heeded.
-
-**Every target** of a frame: `?telemetry&inspect` reads back each
-target the renderer can copy out (`COPY_SRC`, one sample, not depth:
-the atmosphere's tables, the hills' shadow, the cascades' cover, the
-solid and thin scenes, the composed scene, its distance, the clouds, the
-meter and its cells, the glare) after the first frame, again at
-`complete` and at `settled`, and sums each up on the CPU, where no
-shader of ours can change it (`render::inspect`): per channel the least,
-most and mean finite value, how many texels are NaN, infinite and zero,
-and an 8 by 8 thumbnail of means. They go four to a second's record;
-`bazelisk run //tools/telemetry -- --inspect [--thumbnails]` prints
-them. `//app:inspect_test` runs it on the worker by day and by night at
-a quarter of the scale and prints Chrome's values: the reference that a
-device nobody here holds is read against, the first target that differs
-being where its picture goes wrong.
-
-**A frame a pass at a time**: `?telemetry&bisect` brings the first
-frames in by steps, for a device that loses the GPU or hangs at its
-first frame: the canvas alone, then each pass of the frame added
-(`Renderer::set_pass_limit`), then the whole frame with its readbacks.
-Each step is a stage, `step <k>: + <pass>`, sent before its first frame
-is drawn and ended once the GPU has really finished it, by a readback
-after it, mapped (`Renderer::finished`; an iPhone's
-`onSubmittedWorkDone` answered early); the next half a second later.
-The last step begun and not ended names what the device cannot take.
-The start's tables, a stage each (`table <name>`, drawn in bands of
-rows, a command buffer each: `band_rows` in render/src/gpu.rs), and the
-uploads of the clouds' noise and the waves' tiles are ended the same
-way, and each ends with a texel read back after it, in hex, or why the
-readback failed: a lost device's fails at once. Every pipeline and table
-of the start checks whether the device has been lost by then and stops
-the start there, naming the step; with `bisect` the start first
-presents a cleared canvas and waits half a second after each table and
-upload, so that a loss lands in the step that caused it. The first
-frame's call is said lap by lap (`first call: <lap>`), after `hooks`
-and `frame scheduled`. In the first four frames every pass is a
-command buffer of its own in error scopes of its own.
-`//app:bisect_test`. `fresh` forgets the tab's recovery and the flight
-a reload left; `timestamps=off`, `power=default` and `ratio=<n>` change
-how the device is asked for and the canvas's pixels.
+what it asks for). `bazelisk run //tools/telemetry -- --exposure`
+prints it, a line a second. `fresh` in the address forgets the tab's
+recovery from a lost device and the flight a reload left: the page
+starts as in a new tab.
 
 **The watchdog** (web/watchdog.js): with telemetry, a worker that the
 page's thread tells it is alive every half second, from a timer, with
@@ -2750,8 +2721,8 @@ what it is doing (the innermost stage open, the last frame and when).
 After 5 s with no word it posts a stage `hung` of its own, numbered down
 from the last a session may have, and `hung` ended when the page speaks
 again; and says so in the status line if the page can still show it. A
-page whose thread is blocked (on a hung GPU process, an iPhone's Safari,
-2026-12-05) cannot say so itself. `freeze=<s>` holds the thread once the
+page whose thread is blocked (on a hung GPU process) cannot say so
+itself. It says it listens, once, as its first record. `freeze=<s>` holds the thread once the
 picture is complete, for `//app:watchdog_test`.
 
 **A survey** of where a machine's frame goes: `?telemetry&survey`, once
@@ -3162,7 +3133,7 @@ built with `-c opt` (Performance).
 
 `render/` draws a frame as a list of passes, `PASSES` in
 `render/src/gpu.rs`, each into render targets declared beside it
-(`TARGETS`). Six run once, when the renderer starts or its shaders
+(`TARGETS`). Seven run once (the tables, each in bands of rows, a command buffer each), when the renderer starts or its shaders
 change; the rest every frame:
 
 By day the ground's and the buildings' shaders are drawn without what
@@ -3188,8 +3159,10 @@ from 45.3 to 44.4 and the runway from 19.5 to 18.2.
 | Pass | When | Draws | Into |
 |---|---|---|---|
 | transmittance | once | how much light gets through the air from each height at each angle: its colour, and the columns of air, aerosol and ozone it crosses | 2 × 256×64 |
-| multiple scattering | once | light scattered more than once, Hillaire's Ψms, at sixteen wavelengths | 4 × 64×32 |
-| irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour | 5 × 64×16 |
+| multiple scattering slices | once | the multiple scattering's sums over a slice of its directions each, a row of eight, in 32-bit floats: 160 steps of the march a pixel, where the whole is 1,280 | 2 × (4 × 64×32) × 8 |
+| multiple scattering | once | light scattered more than once, Hillaire's Ψms, at sixteen wavelengths: its slices summed | 4 × 64×32 |
+| irradiance slices | once | the irradiance's sums over a ring of its directions each, in 32-bit floats: 256 steps a pixel, where the whole is 2,048 | (5 × 64×16) × 8 |
+| irradiance | once | the light the sky sheds on level ground, by height and sun angle, at sixteen wavelengths and as colour: its slices summed | 5 × 64×16 |
 | water sky | once | the sky seen from water at each height, for a light at each angle, by direction | 1024×384 |
 | water reflectance | once | the share of an even sky a rough sea reflects, by view and slope | 64×32 |
 | sky view | when it would change, see below | the sky around the camera, and the sea-level ground below the horizon | 192×108 |
@@ -4905,7 +4878,9 @@ hidden in the code: the module named says the same.
 - **Controls** (`sim/src/controls.rs`). A surface is where the forces
   on it balance, at once: it has no inertia, the control system no
   friction or breakout (NASA TN D-3726 measured about 6 lb in pitch, 2
-  in roll and 20 in yaw on the light aircraft it tested), the elevator
+  in roll and 20 in yaw on the light aircraft it tested; a pad's stick
+  has an angular deadzone that stands in for it in roll and pitch,
+  Controls, "Sticks"), the elevator
   no weight to swing under g and no bobweight or downspring, and an
   actuator no rate limit. A boosted control's actuator holds whatever
   its moment allows at once. The hinge moments are linear in the

@@ -127,9 +127,7 @@ pub fn began(window: &Window, step: &str, detail: &str) {
         // "pipelines", "<wanted>": that many are asked for, none made.
         if step == "pipelines" {
             loading.start.shaders = 0;
-            // And the tables made after them, the bar's as much as a
-            // shader each: on a phone they take seconds.
-            loading.start.shaders_wanted = detail.trim().parse::<u32>().unwrap_or(0) + render::table_stages();
+            loading.start.shaders_wanted = detail.trim().parse().unwrap_or(0);
         }
         show(&mut loading);
     });
@@ -164,7 +162,7 @@ pub fn ended(step: &str, detail: &str) {
                 LOADING.with(|loading| {
                     let Ok(mut loading) = loading.try_borrow_mut() else { return };
                     loading.start.shaders = n.max(loading.start.shaders);
-                    loading.start.shaders_wanted = of + render::table_stages();
+                    loading.start.shaders_wanted = of;
                     show(&mut loading);
                 });
             }
@@ -172,14 +170,6 @@ pub fn ended(step: &str, detail: &str) {
         // Its count is the bar's alone: sent, it would send them all.
         crate::beacon::ended_if_slow(step, if detail == "refused" { detail } else { "" }, SLOW_PIPELINE_MS);
     } else {
-        // A table made: as much of the bar as a shader.
-        if step.starts_with("table ") {
-            LOADING.with(|loading| {
-                let Ok(mut loading) = loading.try_borrow_mut() else { return };
-                loading.start.shaders = (loading.start.shaders + 1).min(loading.start.shaders_wanted);
-                show(&mut loading);
-            });
-        }
         crate::beacon::ended(step, detail);
     }
 }

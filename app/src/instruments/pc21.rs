@@ -52,8 +52,35 @@ fn scale(f: &mut Frame, x: f32, y: f32, value: f32, maximum: f32, label: &str) {
     Face::Display.centered(f, x, y + 30., 8., label, CYAN);
 }
 
+/// The pitch ladder's scale: degrees of pitch across the attitude
+/// display's radius.
+const LADDER_SPAN: f32 = 35.;
+
+/// What the pitch ladder shows at `d` degrees above where the nose
+/// points' heading meets the horizon, measured along the great circle
+/// through the zenith: the elevation there. Past 90 the ladder goes on
+/// over the zenith and down the far side, where 100 is 80 seen from
+/// behind; drawn for `d` over -180 to 180 the picture at Euler angles
+/// (pitch, roll) and at (180 - pitch, roll + 180), which are one
+/// attitude, is the same, and a loop over the top has no step in it.
+fn elevation(d: f32) -> f32 {
+    if d > 90. {
+        180. - d
+    } else if d < -90. {
+        -180. - d
+    } else {
+        d
+    }
+}
+
+/// The round attitude display: the sky and the ground, and the pitch
+/// ladder from the nadir to the zenith as on the aircraft's PFD, rungs
+/// every 2.5 degrees within 20 of the horizon and every 5 beyond,
+/// labelled each 10 to 80, the zenith a ring and the nadir a crossed
+/// ring.
 fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
-    let pitch = t.pitch.to_degrees() as f32 * r / 35.;
+    let k = r / LADDER_SPAN;
+    let pitch = t.pitch.to_degrees() as f32 * k;
     disc(
         f,
         x,
@@ -64,22 +91,49 @@ fn attitude(f: &mut Frame, x: f32, y: f32, r: f32, t: &Telemetry) {
         [super::SKY, [0.32, 0.23, 0.11, 1.]],
     );
     let (s, c) = (t.roll as f32).sin_cos();
-    for deg in [-20, -10, 0, 10, 20] {
-        let h = pitch - deg as f32 * r / 35.;
+    // A point `u` to the right of the display's centre and `v` below it,
+    // in the ladder's axes, which turn with the roll.
+    let at = |u: f32, v: f32| [x + c * u + s * v, y - s * u + c * v];
+    for step in -72..=72 {
+        let d = step as f32 * 2.5;
+        let e = elevation(d);
+        let h = pitch - d * k;
         if h.abs() > r * 0.91 {
             continue;
         }
-        let w = if deg == 0 {
+        if e.abs() == 90. {
+            let ring = r * 0.07;
+            for n in 0..16 {
+                let (a, b) = (n as f32 / 16. * std::f32::consts::TAU, (n + 1) as f32 / 16. * std::f32::consts::TAU);
+                f.line(at(ring * a.cos(), h + ring * a.sin()), at(ring * b.cos(), h + ring * b.sin()), 1., INK);
+            }
+            if e < 0. {
+                f.line(at(-ring, h), at(ring, h), 1., INK);
+                f.line(at(0., h - ring), at(0., h + ring), 1., INK);
+            }
+            continue;
+        }
+        let w = if e == 0. {
             (r * r - h * h).sqrt()
-        } else {
+        } else if e % 10. == 0. {
             r * 0.23
+        } else if e % 5. == 0. {
+            r * 0.12
+        } else if e.abs() < 20. {
+            r * 0.06
+        } else {
+            continue;
         };
-        f.line(
-            [x - c * w + s * h, y + s * w + c * h],
-            [x + c * w + s * h, y - s * w + c * h],
-            1.,
-            INK,
-        );
+        f.line(at(-w, h), at(w, h), 1., INK);
+        // Labelled each ten, both sides, where the label is within the
+        // display.
+        let u = r * 0.56;
+        if e != 0. && e % 10. == 0. && (u + 5.).hypot(h.abs() + 4.) < r {
+            for sign in [-1., 1.] {
+                let [tx, ty] = at(sign * u, h);
+                Face::Display.centered(f, tx, ty - 3., 8., &format!("{:.0}", e.abs()), WHITE);
+            }
+        }
     }
     for angle in [-60., -30., -20., -10., 0., 10., 20., 30., 60.] {
         radial(
@@ -157,22 +211,6 @@ pub(super) fn draw(f: &mut Frame, t: &Telemetry) {
     }
     // Round electronic attitude and round flight scales, as photographed.
     attitude(f, 113., 80., 52., t);
-    let (s, c) = (t.roll as f32).sin_cos();
-    for deg in [-20., -10., 10., 20.] {
-        let h = (t.pitch.to_degrees() as f32 - deg) * 52. / 35.;
-        if h.abs() < 44. {
-            for sign in [-1., 1.] {
-                Face::Display.centered(
-                    f,
-                    113. + c * sign * 29. + s * h,
-                    77. - s * sign * 29. + c * h,
-                    8.,
-                    &format!("{:.0}", deg.abs()),
-                    WHITE,
-                );
-            }
-        }
-    }
     scale(f, 37., 85., (t.ias * 1.943844) as f32, 400., "KIAS");
     // Altimeter pointer repeats each thousand feet; the window remains MSL feet.
     let feet = (t.altitude * 3.28084) as f32;

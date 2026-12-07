@@ -69,16 +69,8 @@
 //! | `scale` | the share of the canvas's size the scene is drawn at, from 0.25 to 1, the picture scaled up to the canvas, as `0.75`; `off` for the full size always, at full detail. Without it a flight's scale, detail and rate are chosen as it flies to hold the display's rate or a whole fraction of it, 30 at the least (`render::scale`, README "Render scale"); a still picture is drawn at the full size | chosen |
 //! | `fidelity` | `slow:K`: the GPU's times the fidelity is told are K times what they were, as on a GPU K times slower: for timing what it would choose on such a GPU (`//app:fidelity_trace_test`); `fed`: told nothing of the page's own frames, only what a test gives `window.ezfsFidelityFeed` (app/src/fidelity.rs); neither for flying | 1 |
 //! | `telemetry` | present: the page sends the server it was loaded from what it runs on, once, and how it runs, about every second, and says `telemetry` in the panel at the top right (`beacon.rs`; README, "Telemetry"). Nothing is sent without it | absent |
-//! | `inspect` | present, with `telemetry`: every target of a frame the renderer can copy out is read back after the first frame drawn, again once the picture is complete and again when it settles, summed up on the CPU (each channel's least, most and mean, its NaNs, infinities and zeros, an 8 by 8 thumbnail) and sent a few to a record (`render::inspect`; README, "Telemetry") | absent |
-//! | `timestamps` | `off`: the GPU's time not measured, no timestamp queries asked of the device | measured where the browser can |
-//! | `power` | `default`: the adapter asked for with no power preference | high-performance |
-//! | `ratio` | canvas pixels to a CSS pixel at most, as `1` | the device's, or 2 on a device with a budget |
-//! | `irradiance` | `isotropic`: the sky's irradiance table marched without the multiple scattering table and the phase functions; `small`: with a sixteenth of its directions and a quarter of its steps. Both wrong; for finding what a GPU cannot take (`render::StartOptions::irradiance`) | as it is |
-//! | `ms` | `small`: the multiple scattering table with a sixteenth of its directions and a fifth of its steps; wrong, for finding what a GPU cannot take | as it is |
 //! | `fresh` | present: the tab's recovery from a lost device (a smaller budget) and the flight a reload left are forgotten, and the page starts as in a new tab (`recover::forget`, `resume::forget`) | absent |
-//! | `bisect` | present, with `telemetry`: the first frames brought in a pass at a time, the canvas alone, then each pass of the frame added, then the readbacks, each step a stage sent before it is drawn and ended once the GPU has finished it (`bisect.rs`; README, "Telemetry") | absent |
 //! | `freeze` | seconds the page's thread is held, once, as its picture is complete: for a test that the watchdog says so (`beacon::watch`) | none |
-//! | `exposure` | the exposure fixed, EV at ISO 100, as `15` for a sunny day: the meter is not heeded | metered |
 //! | `break-shader` | a draw's name, as `terrain`: its shader is given a line that does not compile, so that the page's start fails there, for a test of what it then shows and sends; with `:internal` after it, as `terrain:internal`, its making is said to fail with an internal error of the browser's (`render::scopes`), as a browser's compiler that fails on a shader says | none |
 //! | `pad` | present: a panel shows every gamepad as the browser reports it: id, mapping, each axis, the buttons that are down | absent |
 //! | `date` | the date, UTC, as `2026-06-21` | today |
@@ -201,25 +193,8 @@ pub struct Start {
     /// When the device is to be lost on purpose, for a test of what the
     /// page does then (`recover`).
     pub lose: Option<Lose>,
-    /// Every target of a frame read back and summed up, and sent with
-    /// telemetry (`render::inspect`).
-    pub inspect: bool,
-    /// The exposure fixed, EV at ISO 100, the meter not heeded.
-    pub exposure: Option<f32>,
-    /// Frames brought in a pass at a time (`bisect`).
-    pub bisect: bool,
     /// The tab's recovery and the flight a reload left forgotten.
     pub fresh: bool,
-    /// No timestamp queries (`timestamps=off`); the adapter with no power
-    /// preference (`power=default`); the canvas at most this many pixels
-    /// to a CSS pixel (`ratio`).
-    pub no_timestamps: bool,
-    pub default_power: bool,
-    pub ratio: Option<f64>,
-    /// `render::StartOptions::irradiance`.
-    pub irradiance: u32,
-    /// `render::StartOptions::multiple_scattering`.
-    pub multiple_scattering: u32,
     /// Seconds the page's thread is held once its picture is complete:
     /// for a test of the watchdog.
     pub freeze: Option<f64>,
@@ -294,16 +269,8 @@ impl Default for Start {
             samples_asked: false,
             budget: None,
             lose: None,
-            inspect: false,
-            exposure: None,
             freeze: None,
-            bisect: false,
             fresh: false,
-            no_timestamps: false,
-            default_power: false,
-            ratio: None,
-            irradiance: 0,
-            multiple_scattering: 0,
             date: None,
             time: None,
             wind: default_wind(),
@@ -671,25 +638,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
                     .ok_or_else(|| format!("volume={value}: a level from 0 to 4, 1 as it is made"))?
             }
             "telemetry" => start.telemetry = true,
-            "inspect" if value.is_empty() => start.inspect = true,
-            "bisect" if value.is_empty() => start.bisect = true,
             "fresh" if value.is_empty() => start.fresh = true,
-            "timestamps" if value == "off" => start.no_timestamps = true,
-            "power" if value == "default" => start.default_power = true,
-            "irradiance" if value == "isotropic" => start.irradiance = 1,
-            "irradiance" if value == "small" => start.irradiance = 2,
-            "ms" if value == "small" => start.multiple_scattering = 1,
-            "ratio" => start.ratio = Some(value.parse::<f64>().ok().filter(|r| (0.25..=4.0).contains(r)).ok_or_else(|| format!("ratio={value}: canvas pixels to a CSS pixel, as 1"))?),
             "freeze" => start.freeze = Some(value.parse::<f64>().ok().filter(|s| (0.0..=60.0).contains(s)).ok_or_else(|| format!("freeze={value}: seconds, up to 60"))?),
-            "exposure" => {
-                start.exposure = Some(
-                    value
-                        .parse::<f32>()
-                        .ok()
-                        .filter(|v| (-10.0..=24.0).contains(v))
-                        .ok_or_else(|| format!("exposure={value}: EV at ISO 100, from -10 to 24, as 15 for a sunny day"))?,
-                )
-            }
             "break-shader" if value.is_empty() => return Err("break-shader=: a draw's name, as terrain".into()),
             "break-shader" => start.break_shader = Some(value.into()),
             "budget" => start.budget = Some(value.parse::<u64>().ok().filter(|&mib| mib > 0).ok_or_else(|| format!("budget={value}: MiB, as 256"))?),

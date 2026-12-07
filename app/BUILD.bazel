@@ -310,6 +310,25 @@ browser_test(
     ],
 )
 
+# A crash far from the runway, one press of View, and a take-off, with
+# a made-up gamepad in the pinned headless Chrome.
+browser_test(
+    name = "reset_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/reset.rs",
+    ],
+    crate_root = "tests/reset.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Draws the sky by day and by night in the pinned headless Chrome and
 # holds its luminance to measurements of the real one.
 browser_test(
@@ -571,26 +590,6 @@ browser_test(
     ],
 )
 
-# A frame brought in a pass at a time (`?telemetry&bisect`): every step
-# said before it is drawn and once the GPU has finished it, in order.
-browser_test(
-    name = "bisect_test",
-    srcs = [
-        "tests/bisect.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/bisect.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//telemetry",
-        "@crates//:serde_json",
-    ],
-)
-
 # The watchdog: a page held for seconds is said to have stopped, by a
 # worker, and to have gone on again.
 browser_test(
@@ -600,28 +599,6 @@ browser_test(
         "tests/watchdog.rs",
     ],
     crate_root = "tests/watchdog.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "//telemetry",
-        "@crates//:serde_json",
-    ],
-)
-
-# Every target of a frame read back and summed up (`?telemetry&inspect`),
-# by day and by night at a quarter of the scale: finite, the tables
-# holding light, the exposure metered; and the values printed, the
-# reference for what a device nobody here holds sends.
-browser_test(
-    name = "inspect_test",
-    srcs = [
-        "tests/inspect.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/inspect.rs",
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

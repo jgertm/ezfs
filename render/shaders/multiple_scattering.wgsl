@@ -18,13 +18,6 @@
 const N = 8u;
 const STEPS = 20u;
 
-// With `ms=small` in the page's address (`StartOptions::multiple_scattering`),
-// a sixteenth of the directions and a fifth of the steps: for finding
-// what a GPU cannot take; not the sky.
-fn small() -> bool {
-    return u32(atmosphere.misc.w + 0.5) / 4u == 1u;
-}
-
 #if SLICES
 struct Slice {
     @location(0) light: vec4f,
@@ -44,24 +37,15 @@ fn fs(@builtin(position) at: vec4f) -> Slice {
     let sin_s = sqrt(max(1.0 - mu_s * mu_s, 0.0));
     var light = vec4f(0.0);
     var fraction = vec4f(0.0);
-    var n = N;
-    var steps = STEPS;
-    if small() {
-        n = 2u;
-        steps = 4u;
-    }
-    if i >= n {
-        return Slice(light, fraction);
-    }
-    let mu = 1.0 - 2.0 * (f32(i) + 0.5) / f32(n);
+    let mu = 1.0 - 2.0 * (f32(i) + 0.5) / f32(N);
     let sin_v = sqrt(max(1.0 - mu * mu, 0.0));
-    for (var j = 0u; j < n; j++) {
-        let phi = 2.0 * PI * (f32(j) + 0.5) / f32(n);
+    for (var j = 0u; j < N; j++) {
+        let phi = 2.0 * PI * (f32(j) + 0.5) / f32(N);
         let nu = sin_v * cos(phi) * sin_s + mu * mu_s;
         let sun = Light(mu_s, nu, 0.0);
         let path = through_air(r, mu, R_TABLES);
         let length = max(path.y - path.x, 0.0);
-        var g = march(r, mu, length, R_TABLES, sun, sun, steps, true, false);
+        var g = march(r, mu, length, R_TABLES, sun, sun, STEPS, true, false);
         var once = g.first[tile];
         // Light the ground sends back up.
         if to_ground(r, mu, R_TABLES) >= 0.0 {
@@ -89,11 +73,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
         light += textureLoad(slice_light, at_slice, 0);
         fraction += textureLoad(slice_share, at_slice, 0);
     }
-    var n = N;
-    if small() {
-        n = 2u;
-    }
-    let count = f32(n * n);
+    let count = f32(N * N);
     let second = light / count;
     let f_ms = fraction / count;
     return second / (1.0 - f_ms);

@@ -29,14 +29,10 @@ struct Args {
     /// and frames a second
     #[arg(long)]
     survey: bool,
-    /// The targets read with `?telemetry&inspect`, each frame's in the
-    /// order they are drawn: per channel the least, most and mean finite
-    /// values and the NaNs, infinities and zeros; and the exposure, a line
-    /// a second. With --thumbnails, each channel's 8 by 8 means too
+    /// Where the exposure stood, a line a second: EV, its factor,
+    /// whether metered, settled or held, the meter's readings
     #[arg(long)]
-    inspect: bool,
-    #[arg(long)]
-    thumbnails: bool,
+    exposure: bool,
     /// A session's file; by default the newest in --dir
     #[arg(long)]
     file: Option<PathBuf>,
@@ -359,40 +355,26 @@ fn survey(records: &[Record]) -> String {
     out
 }
 
-fn inspect(records: &[Record], thumbnails: bool) -> String {
+fn exposure(records: &[Record]) -> String {
     let mut out = String::new();
-    let g = |v: Option<f64>| v.map_or("-".to_string(), |v| format!("{v:.4e}"));
     for r in records {
         let Body::Second(s) = &r.body else { continue };
-        if let Some(e) = &s.exposure {
-            let reading = e.reading.map_or("no reading".to_string(), |r| {
-                format!("picture {:.2} incident {:.2} highlight {:.2} lights {:.2} (log2) at EV {:.2} asks {:.2}", r[0], r[1], r[2], r[3], r[4], r[5])
-            });
-            let _ = writeln!(
-                out,
-                "{:>8.1} s  EV {:.3} factor {:.4e}{}{}{} readings {} failed {}  {reading}",
-                r.time / 1000.0,
-                e.ev100,
-                e.factor,
-                if e.metered { " metered" } else { "" },
-                if e.settled { " settled" } else { "" },
-                if e.held { " held" } else { "" },
-                e.readings,
-                e.failed
-            );
-        }
-        for t in &s.inspected {
-            let _ = writeln!(out, "  frame {} exposure {:.4e}  {} ({}, {}x{}x{}){}", t.frame, t.exposure, t.label, t.format, t.size[0], t.size[1], t.size[2], t.failed.as_ref().map_or(String::new(), |f| format!(": {f}")));
-            for (i, c) in t.channels.iter().enumerate() {
-                let _ = writeln!(out, "      {i}: min {} max {} mean {}  nan {} inf {} zero {}", g(c.min), g(c.max), g(c.mean), c.nan, c.inf, c.zero);
-                if thumbnails {
-                    for row in c.thumbnail.chunks(8) {
-                        let cells: Vec<String> = row.iter().map(|v| v.map_or("    -    ".to_string(), |v| format!("{v:9.2e}"))).collect();
-                        let _ = writeln!(out, "         {}", cells.join(" "));
-                    }
-                }
-            }
-        }
+        let Some(e) = &s.exposure else { continue };
+        let reading = e.reading.map_or("no reading".to_string(), |r| {
+            format!("picture {:.2} incident {:.2} highlight {:.2} lights {:.2} (log2) at EV {:.2} asks {:.2}", r[0], r[1], r[2], r[3], r[4], r[5])
+        });
+        let _ = writeln!(
+            out,
+            "{:>8.1} s  EV {:.3} factor {:.4e}{}{}{} readings {} failed {}  {reading}",
+            r.time / 1000.0,
+            e.ev100,
+            e.factor,
+            if e.metered { " metered" } else { "" },
+            if e.settled { " settled" } else { "" },
+            if e.held { " held" } else { "" },
+            e.readings,
+            e.failed
+        );
     }
     out
 }
@@ -412,8 +394,8 @@ fn main() -> Result<(), String> {
         print!("{}", survey(&records));
         return Ok(());
     }
-    if args.inspect {
-        print!("{}", inspect(&records, args.thumbnails));
+    if args.exposure {
+        print!("{}", exposure(&records));
         return Ok(());
     }
     if args.last || !args.summary {

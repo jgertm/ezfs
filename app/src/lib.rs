@@ -12,7 +12,6 @@ mod audio;
 mod audio;
 #[cfg(target_arch = "wasm32")]
 mod beacon;
-mod bisect;
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "native/beacon.rs"]
 mod beacon;
@@ -122,6 +121,9 @@ struct App {
     pause: Option<pause::State>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
+    /// A start made on the terrain that was loaded, to be made again on
+    /// the finest once it has come: see `Placing`.
+    placing: Option<Placing>,
     visual: Visual,
     geoid: Geoid,
     /// The sun's illuminance at one astronomical unit outside the air,
@@ -279,15 +281,8 @@ struct App {
     /// `Start::detail`.
     detail: f64,
     exposure_held: bool,
-    /// The exposure fixed by the page's address (`Start::exposure`).
-    fixed_exposure: Option<f32>,
     /// `Start::freeze`, until done.
     freeze: Option<f64>,
-    /// Frames brought in a pass at a time (`Start::bisect`), until done.
-    bisect: Option<bisect::Bisect>,
-    /// When to read every target (`Start::inspect`): after the first
-    /// frame, at `complete` and at `settled`; how many are left.
-    inspect: u32,
     /// How many times the picture was started again (`redrawn`).
     redrawn: u64,
     /// The aircraft flown is not drawn.
@@ -664,10 +659,6 @@ fn frame(app: &mut App, now: f64) -> bool {
     let window = app.window.clone();
     let clock_of = move || clock(&window);
     let mut laps = render::Laps::new(Some(&clock_of));
-    let said = |name: &'static str| beacon::ended(&format!("first call: {name}"), "");
-    if app.telemetry.is_some() && app.renderer.frame() == 0 && app.frame == 0 {
-        laps.said = Some(&said);
-    }
     let elapsed = app.last_frame.map_or(0.0, |last| (now - last) / 1000.0);
     let steps = app.stepped.map(|_| steps_left(&app.window));
     let dt = match (app.stepped, steps) {
@@ -780,6 +771,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.raw_pads = raw;
 
     laps.lap("input");
+    place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let (flight, view, telemetry, load_factor, waiting, datum_height, heard) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
@@ -787,7 +779,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
-        let waiting = !complete && before.height < TERRAIN_NEEDED_BELOW;
+        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some();
         // An open menu holds the flight, as a pause does.
         let flight = if waiting || app.pause.is_some() {
             app.flight
@@ -862,12 +854,21 @@ fn frame(app: &mut App, now: f64) -> bool {
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
     laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
-    let needed = tiles::around(
+    let mut needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
         telemetry.lon.to_degrees(),
         TERRAIN_REACH,
     );
+    if let Some(placing) = app.placing {
+        for (lat, lon) in placing.points(&app.start, &app.site) {
+            for id in cache.tiles.candidates(lat, lon) {
+                if !needed.contains(&id) {
+                    needed.push(id);
+                }
+            }
+        }
+    }
 
     // Give waiting tiles their meshes: one, and more for as long as
     // meshing has taken no more than a share of the time the last frame
@@ -1050,10 +1051,6 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         // The other of day and night's shaders, made aside from now.
         app.renderer.make_spare();
-        if app.inspect == 2 {
-            app.renderer.inspect();
-            app.inspect = 1;
-        }
     }
     drop(cache);
     survey(app, now);
@@ -1096,12 +1093,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     roads::request(&app.roads, paved.fetch.iter().copied());
     land::request(&app.land, coloured.fetch.iter().copied());
     roads::request_known(&app.roads, glowing.0.iter().copied());
-    // An exposure fixed by the page's address stands, settled.
-    if let Some(ev100) = app.fixed_exposure {
-        app.exposure = render::metering::Exposure { ev100, metered: true, settled: true, ..app.exposure };
-    }
     if !complete && !app.exposure_held {
-        app.exposure.settled = app.fixed_exposure.is_some();
+        app.exposure.settled = false;
         app.picture_from = app.renderer.frame();
         // A still's clouds are kept from when its picture is complete:
         // frames drawn before, with less of the world behind them, would
@@ -1174,10 +1167,6 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.exposure_held |= settled && app.hold_exposure;
     if settled && !app.settled {
         app.settled = true;
-        if app.inspect == 1 {
-            app.renderer.inspect();
-            app.inspect = 0;
-        }
         mark(&app.window, "settled");
         set_body(&app.window, "data-settled", Some("true"));
     } else if !settled && app.settled {
@@ -1220,6 +1209,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
         "parking_brake": flight.parking_brake,
+        "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
@@ -1332,7 +1322,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced);
     app.rendered = false;
     laps.lap("the rest");
-    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind && bisect::may_draw(app, now) {
+    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {
@@ -1513,18 +1503,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         // Where the exposure stands, for telemetry: the readings that
         // came, and the last of them.
         if let Some(sender) = app.telemetry.as_mut() {
-            sender.exposure(app.exposure, app.fixed_exposure.is_some() || app.exposure_held, stats.metered, app.renderer.meter_failures());
-            if let Some(summaries) = stats.inspected.take() {
-                sender.inspected(summaries);
-            }
+            sender.exposure(app.exposure, app.exposure_held, stats.metered, app.renderer.meter_failures());
         }
-        // Step 0 of a bisect draws no pass: its frame is the canvas's.
-        bisect::drew(app);
-        if !stats.passes.is_empty() && app.inspect == 3 {
-            app.renderer.inspect();
-            app.inspect = 2;
-        }
-        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held && app.fixed_exposure.is_none()) {
+        if let Some(reading) = stats.metered.filter(|reading| reading.frame >= app.picture_from && !app.exposure_held) {
             let before = app.exposure.ev100;
             app.exposure = render::metering::update(app.exposure, reading, dt, app.still);
             // A still whose exposure goes round for good is a fault: said
@@ -1957,27 +1938,9 @@ fn animate(app: Shared) {
         // counting the calls said sixty where it drew ten.
         let mut called: Option<f64> = None;
         app.borrow_mut().counts_drawn = true;
-        let mut entered = false;
         move |now: f64| {
-            let first = !entered;
-            if first {
-                entered = true;
-                beacon::ended("frame scheduled", "the first frame's callback entered");
-                beacon::began("first call", "");
-            }
             let app = &mut *app.borrow_mut();
-            // The first call said step by step, the page's and the
-            // renderer's, each as it ends: one that never returns is
-            // named by the last said.
-            let said = |name: &'static str| beacon::ended(&format!("first call: {name}"), "");
-            if first && app.telemetry.is_some() {
-                app.renderer.say_laps(Some(Box::new(said)));
-            }
             frame(app, now);
-            if first {
-                app.renderer.say_laps(None);
-                beacon::ended("first call", &format!("{} frames given to the GPU", app.renderer.frame()));
-            }
             let drawn = std::mem::take(&mut app.finished);
             let (frames, rate) = hud::count_drawn(app.frames, drawn, called.map_or(0.0, |last| (now - last) / 1000.0));
             called = Some(now);
@@ -1998,7 +1961,6 @@ fn animate(app: Shared) {
         }
     }));
     if let Some(callback) = callback.borrow().as_ref() {
-        beacon::began("frame scheduled", "");
         request(&window, callback);
     }
 }
@@ -2116,6 +2078,65 @@ fn set_up_pad(app: &mut App) {
     }
 }
 
+/// A start, on the runway, on final or where the page was asked to
+/// start, made on the terrain that was loaded when it was asked for.
+/// The ground at the runway may then be coarser than the finest, or
+/// not loaded at all, after a flight elsewhere: the aircraft would
+/// stand above the real runway, or in it, and crash on the first step.
+/// So the flight is held (`frame`) until the finest terrain is loaded
+/// at the points the start stands on, and the start made again on it.
+#[derive(Clone, Copy, Debug)]
+enum Placing {
+    /// `Command::StartOnRunway` or `Command::StartInAir`.
+    Command(Command),
+    /// The start the page was asked for (`start::flight`), at the place
+    /// it asks for.
+    Start,
+}
+
+impl Placing {
+    /// Where the ground must be the finest, degrees: the start of the
+    /// runway, and its threshold, which a start on final is placed
+    /// above; or the place asked for.
+    fn points(self, start: &start::Start, site: &Site) -> Vec<(f64, f64)> {
+        match self {
+            Placing::Command(_) => [site.start(), site.on_centreline(-site.length / 2.0)]
+                .iter()
+                .map(|p| (p.lat.to_degrees(), p.lon.to_degrees()))
+                .collect(),
+            Placing::Start => vec![start::place(start, site)],
+        }
+    }
+}
+
+/// The start of `placing` made from `before`, on `earth`: what the
+/// command, or the page's start, makes, keeping what each keeps.
+fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -> flight::Flight {
+    match placing {
+        Placing::Command(command) => flight::apply(&app.aircraft, earth, &app.site, before, command),
+        Placing::Start => flight::Flight {
+            camera: before.camera,
+            lights: before.lights,
+            loads: before.loads,
+            ..start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
+        },
+    }
+}
+
+/// Makes a start again once the finest terrain it stands on has come.
+fn place_again(app: &mut App) {
+    let Some(placing) = app.placing else { return };
+    let cache = app.terrain.borrow();
+    if !placing.points(&app.start, &app.site).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon)) {
+        return;
+    }
+    let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| placed(app, earth, &app.flight, placing));
+    drop(cache);
+    app.flight = flight;
+    app.placing = None;
+    resume::save(app);
+}
+
 /// Carries out a command from a key or a gamepad button.
 fn obey(app: &mut App, command: Command) {
     match command {
@@ -2135,6 +2156,7 @@ fn obey(app: &mut App, command: Command) {
     drop(cache);
     app.flight = flight;
     if matches!(command, Command::StartOnRunway | Command::StartInAir) {
+        app.placing = Some(Placing::Command(command));
         repicture(app);
         // A reload now resumes the new start, not the flight before.
         resume::save(app);
@@ -2356,21 +2378,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if budget.is_some() {
         platform::cap_ratio(CANVAS_RATIO);
     }
-    if let Some(ratio) = start.ratio {
-        platform::cap_ratio(ratio);
-    }
-    // How the renderer starts: a bisect waits half a second after each
-    // step of it, so that a device lost by a step is said in it.
-    #[cfg(target_arch = "wasm32")]
-    render::set_start(render::StartOptions {
-        no_timestamps: start.no_timestamps,
-        default_power: start.default_power,
-        irradiance: start.irradiance,
-        multiple_scattering: start.multiple_scattering,
-        pause: (start.bisect && start.telemetry).then(|| -> std::rc::Rc<dyn Fn() -> std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>> {
-            std::rc::Rc::new(|| Box::pin(pause(500)))
-        }),
-    });
     // The loading screen says a start after a lost device is one.
     platform::set_body_class(&window, "recovering", recovery.is_some());
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
@@ -2525,34 +2532,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // The clouds' noise, for the field the instruments read and for the
     // renderer.
     clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;
-    // Each upload a stage, ended once the GPU has really finished it:
-    // an iPhone lost its device just after them, before its first
-    // frame (2026-12-05).
-    let bisecting = start.bisect && start.telemetry;
-    beacon::began("upload cloud noise", "");
     renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
-    #[cfg(target_arch = "wasm32")]
-    {
-        let read = render::said_of(&renderer.finished_reading("clouds").await);
-        settle_step(&renderer, bisecting, "upload cloud noise", read).await?;
-    }
-    beacon::began("upload wave tiles", "");
     renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
-    #[cfg(target_arch = "wasm32")]
-    {
-        let read = render::said_of(&renderer.finished_reading("waves").await);
-        settle_step(&renderer, bisecting, "upload wave tiles", read).await?;
-    }
-    // Under a bisect, the canvas presented only now, everything made,
-    // and three seconds given for a loss to be said in this step.
-    #[cfg(target_arch = "wasm32")]
-    if bisecting {
-        beacon::began("present a clear", "");
-        renderer.present_clear();
-        let read = render::said_of(&renderer.finished().await);
-        pause(2500).await;
-        settle_step(&renderer, bisecting, "present a clear", read).await?;
-    }
 
     mark(&window, "renderer");
     beacon::began("first frame", "");
@@ -2612,6 +2593,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         credits,
         pause: None,
         flight_shown: String::new(),
+        placing: None,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
@@ -2686,10 +2668,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         redrawn: 0,
         detail: start.detail,
         exposure_held: false,
-        fixed_exposure: start.exposure,
         freeze: start.freeze,
-        bisect: (start.bisect && start.telemetry).then(bisect::Bisect::new),
-        inspect: if start.inspect && start.telemetry { 3 } else { 0 },
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
         telemetry,
@@ -2735,10 +2714,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
 #[cfg(target_arch = "wasm32")]
 fn hooks(app: &Shared) {
     let app = app.clone();
-    // The way from the start to the first frame, said step by step: an
-    // iPhone on its way from `complete` to its first frame said nothing
-    // more, and drew nothing (2026-12-05).
-    beacon::began("hooks", "");
     watch_keyboard(&app);
     // Before the menus' own: a touch on a control is the controls'.
     touch::install(&app);
@@ -2804,7 +2779,6 @@ fn hooks(app: &Shared) {
         let _ = js_sys::Reflect::set(&window, &JsValue::from_str("ezfsFidelityFeed"), feed.as_ref());
     }
     feed.forget();
-    beacon::ended("hooks", "");
     animate(app);
 }
 
@@ -2877,8 +2851,6 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;
-    app.fixed_exposure = start.exposure;
-    app.inspect = if start.inspect && app.telemetry.is_some() { 3 } else { 0 };
     app.completed = false;
     app.ready = false;
     app.terrain_completed = false;
@@ -2927,37 +2899,6 @@ pub fn start() {
             fatal(&message);
         }
     });
-}
-
-/// Waits `ms` on the page's clock.
-#[cfg(target_arch = "wasm32")]
-async fn pause(ms: i32) {
-    let promise = js_sys::Promise::new(&mut |done, _| {
-        if let Some(window) = web_sys::window() {
-            let _ = window.set_timeout_with_callback_and_timeout_and_arguments_0(&done, ms);
-        }
-    });
-    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
-}
-
-/// Ends a step of the start with what its readback brought, under a
-/// bisect half a second later; and stops the start there if the device
-/// has been lost by then, naming the step.
-#[cfg(target_arch = "wasm32")]
-async fn settle_step(renderer: &Renderer, bisecting: bool, step: &str, read: String) -> Result<(), platform::Error> {
-    if bisecting {
-        pause(500).await;
-    }
-    match renderer.failure() {
-        Some(lost) => {
-            beacon::ended(step, &format!("the device lost by now: {}; {read}", lost.message));
-            Err(error(format!("{}, by {step}", lost.message)))
-        }
-        None => {
-            beacon::ended(step, &read);
-            Ok(())
-        }
-    }
 }
 
 /// Shows why the page stopped, alone, in place of the loading screen.

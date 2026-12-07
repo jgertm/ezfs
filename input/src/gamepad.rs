@@ -46,6 +46,25 @@ pub const STICK_DEADZONE: f64 = 0.12;
 /// XInput's `XINPUT_GAMEPAD_TRIGGER_THRESHOLD`, 30 of 255.
 pub const TRIGGER_DEADZONE: f64 = 0.12;
 
+/// A stick pushed within this angle of one of its axes, rad, is taken as
+/// pushed along it: the other axis reads nothing. A thumb pulling a stick
+/// back does not pull straight: its direction wanders a few degrees
+/// either way, and on the left stick that sideways part is a roll force
+/// (the stick is the pilot's force, `sim::controls`). A hand on a real
+/// stick does the same, and the stick's breakout, the force it takes to
+/// move it off centre at all, keeps so small a force from rolling the
+/// aircraft: about 2 lbf in roll on the light aircraft NASA TN D-3726
+/// measured. The simulation has no breakout (README, "What is still
+/// simplified"), so with the direction taken as it came, a pull in a
+/// steep turn rocked the wings in time with the thumb.
+///
+/// 7 degrees, estimated: half the stick's travel, the pull of a 4 to 5 g
+/// turn in the PC-21, 7 degrees off straight back is 1.8 lbf sideways
+/// (of 30 lbf at the stop), the breakout above; and it is about the
+/// deadzone at rest seen from the gate (0.12 of the travel is 6.9
+/// degrees there). `session/tests/high_g_turn.rs` flies it.
+pub const ANGULAR_DEADZONE: f64 = 7.0 * std::f64::consts::PI / 180.0;
+
 /// How much of the stick's response is cubic: see `curve`.
 pub const EXPO: f64 = 0.3;
 
@@ -72,7 +91,11 @@ pub fn curve(deflection: f64) -> f64 {
 /// response curve applied.
 ///
 /// The deadzone is a circle around the centre, not a band along each
-/// axis, so the direction of a deflection is kept. For that the axis is
+/// axis, so how far the stick is pushed does not depend on its
+/// direction. Its direction is kept too, except within
+/// `ANGULAR_DEADZONE` of an axis, where it is taken as along the axis;
+/// the directions between are spread over the whole quarter, so a
+/// diagonal stays a diagonal and nothing jumps. For that the axis is
 /// taken together with the other axis of its stick, which in the
 /// standard layout is its neighbour: axes 0 and 1, 2 and 3.
 pub fn stick(pad: &Pad, axis: usize) -> f64 {
@@ -86,7 +109,17 @@ pub fn stick(pad: &Pad, axis: usize) -> f64 {
     // A stick in a square gate reaches further than 1 in its corners;
     // there each axis is still allowed its full travel.
     let shaped = curve(rest.min(1.0)) * rest.max(1.0);
-    (along / deflection * shaped).clamp(-1.0, 1.0)
+    (along.signum() * share(across.abs().atan2(along.abs())) * shaped).clamp(-1.0, 1.0)
+}
+
+/// The share of a deflection an axis takes, 0 to 1, for a direction
+/// `angle` from it, 0 to pi/2: the cosine of the direction with the
+/// angular deadzone either end and what is between spread over the
+/// quarter.
+fn share(angle: f64) -> f64 {
+    let quarter = std::f64::consts::FRAC_PI_2;
+    let spread = (angle - ANGULAR_DEADZONE) / (quarter - 2.0 * ANGULAR_DEADZONE);
+    if spread >= 1.0 { 0.0 } else { (spread.max(0.0) * quarter).cos() }
 }
 
 /// How far a button is pressed, 0..1, without its deadzone.
@@ -359,12 +392,32 @@ mod tests {
     }
 
     #[test]
-    fn a_deflection_keeps_its_direction() {
-        let pad = with_axis(with_axis(resting(0), 0, 0.3), 1, 0.4);
-        assert!(close(stick(&pad, 0) / stick(&pad, 1), 0.75));
+    fn a_deflection_keeps_its_direction_away_from_the_axes() {
+        // A diagonal stays one.
+        let pad = with_axis(with_axis(resting(0), 0, 0.5), 1, -0.5);
+        assert!(close(stick(&pad, 0), -stick(&pad, 1)));
+        // Between, the direction is spread: 30 degrees off the axis is
+        // (30 - 7) / (90 - 14) of the quarter.
+        let (sin, cos) = 30f64.to_radians().sin_cos();
+        let pad = with_axis(with_axis(resting(0), 0, sin), 1, cos);
+        let spread = (23.0 / 76.0 * 90f64).to_radians();
+        assert!(close(stick(&pad, 0) / stick(&pad, 1), spread.tan()));
         // The corner of a square gate gives both axes their full travel.
         let corner = with_axis(with_axis(resting(0), 2, 1.0), 3, -1.0);
         assert_eq!((stick(&corner, 2), stick(&corner, 3)), (1.0, -1.0));
+    }
+
+    #[test]
+    fn a_thumb_a_few_degrees_off_an_axis_pushes_along_it() {
+        // Pulled to the gate, 6 degrees to the right of straight back.
+        let (sin, cos) = 6f64.to_radians().sin_cos();
+        let pad = with_axis(with_axis(resting(0), 0, sin), 1, cos);
+        assert_eq!(stick(&pad, 0), 0.0);
+        assert!(close(stick(&pad, 1), 1.0));
+        // Past the angular deadzone the sideways part grows from nothing.
+        let (sin, cos) = 8f64.to_radians().sin_cos();
+        let pad = with_axis(with_axis(resting(0), 0, sin), 1, cos);
+        assert!(stick(&pad, 0) > 0.0 && stick(&pad, 0) < 0.03, "{}", stick(&pad, 0));
     }
 
     #[test]
