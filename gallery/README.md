@@ -49,3 +49,5 @@ A scene budget limits counts such as draw calls. A benchmark measures time on a 
 The benchmark writes its report to [perf](../perf/).
 See the [worker rules](../CLAUDE.md#running) before you use a worker.
 See the [scene definitions](BUILD.bazel) for scene names and budgets.
+
+See the [GPU worker guide](../tools/keeper/README.md) for keeper status and the [Mac worker guide](../tools/mac_worker/README.md) for owner controls.

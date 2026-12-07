@@ -8,3 +8,7 @@ Use `--query '?airport=KSQL&runway=30&wind=270,15'` in the native program.
 
 For units, ranges, and defaults, see the [settings table](src/settings.rs).
 The browser stores the gamepad layout on the device.
+
+A reload can resume the flight in the same tab when the aircraft, airport, and flight settings match.
+The page saves a snapshot approximately once per second. Add `fresh` to the address to discard the saved flight.
+Gallery images and benchmark scenes do not use this snapshot.
