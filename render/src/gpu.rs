@@ -9452,7 +9452,9 @@ impl Renderer {
                 let faint = mode == 1;
                 let mut placed: Vec<(u64, std::ops::Range<u32>)> = Vec::new();
                 let mut keys = Vec::new();
-                for key in &view.cascaded[layer] {
+                // With the sun down where the cascade shades, nothing casts.
+                let lit = shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius);
+                for key in view.cascaded[layer].iter().filter(|_| lit) {
                     let Some(landmark) = self.landmarks.get(key) else { continue };
                     let offset = (landmark.origin - view.camera_pos).as_vec3();
                     let texel = cascade.texel as f32;
@@ -9605,7 +9607,6 @@ impl Renderer {
     fn prepare_bridge_casters(&mut self, view: &View, cascades: &[shadow::Cascade; shadow::CASCADES]) {
         let b = &mut self.bridges;
         let run = b.casting.as_ref().unwrap_or(&b.drawn);
-        // With the sun down there is no shadow to cast.
         let elevation = view.sun.direction.dot(view.ground.up).asin();
         let tan_y = (view.fov_y * 0.5).tan();
         let aspect = self.picture.0 as f32 / self.picture.1 as f32;
@@ -9613,7 +9614,8 @@ impl Renderer {
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
             let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
-            if elevation > 0.0 {
+            // With the sun down where the cascade shades, nothing casts.
+            if shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
                 // A tile casts into the cascade if it is within the
                 // cascade's cube, or near enough for its shadow to reach
                 // it: as far as its tallest thing (`Mesh::tallest`:
