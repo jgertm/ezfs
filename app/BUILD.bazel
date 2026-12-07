@@ -247,6 +247,7 @@ rust_library(
         "gamepad",
         "pause",
         "start",
+        "weight_balance",
     ]
 ]
 

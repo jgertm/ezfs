@@ -217,3 +217,22 @@ pub fn settled(query: &str, size: (u32, u32)) -> Sim {
     until(&mut sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim
 }
+
+/// Resumes the flight from the menu with its key, applying what is
+/// staged.
+pub fn resume(sim: &mut Sim) {
+    press(sim, "KeyP", "p");
+    until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
+}
+
+/// Drops what is staged in the menu and resumes the flight.
+pub fn discard(sim: &mut Sim) {
+    if menu(sim) != "Paused" {
+        key(sim, "Escape");
+    }
+    // Discard is there only when something is staged.
+    if pause(sim)["actions"].as_array().is_some_and(|a| a.iter().any(|a| a["kind"] == "discard")) {
+        act(sim, "discard", "");
+    }
+    resume(sim);
+}
