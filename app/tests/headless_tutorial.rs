@@ -20,9 +20,6 @@ const DT: f64 = 1.0 / 30.0;
 const ADDRESS: &str = "?tutorial&stepped=30&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off";
 /// A small window: nothing is looked at.
 const SIZE: (u32, u32) = (320, 200);
-/// The heading the learner keeps after the turn, degrees left of the
-/// runway: between `tutorial::TURN` and `tutorial::HILLS`.
-const KEEP: f64 = 20.0;
 /// The most the stick moves to hold the nose, of its travel.
 const STICK: f64 = 0.6;
 
@@ -63,6 +60,8 @@ struct Mind {
     pitch: f64,
     bank: f64,
     heading: f64,
+    /// The heading at the step's start, degrees.
+    keep: f64,
 }
 
 /// The way from `from` to `to`, degrees, -180 to 180.
@@ -112,7 +111,7 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway) -> (Mind, Want) {
     let (t, f) = (&seen.tutorial, &seen.flight);
     let step = t["step"].as_i64().unwrap_or(-1);
     let (pitch, bank, heading) = (number(f, "pitch"), number(f, "bank"), number(f, "heading"));
-    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, ..Mind::default() };
+    let fresh = Mind { step, held: seen.controls.pitch, yaw: seen.controls.yaw, pitch, bank, heading, keep: heading, ..Mind::default() };
     let mut mind = if mind.step == step { mind } else { fresh };
     mind.frames += 1;
     let (q, p, r) = ((pitch - mind.pitch) / DT, (bank - mind.bank) / DT, turned(mind.heading, heading) / DT);
@@ -142,7 +141,6 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway) -> (Mind, Want) {
     };
     // Wings that turn to `aim` and keep it, banked at most `most`.
     let keep = |aim: f64, most: f64| wings((0.7 * turned(heading, aim)).clamp(-most, most));
-    let left = runway.heading - KEEP;
     let on_ground = f["on_ground"].as_bool().unwrap_or(true);
     let want = |controls| Want { controls: Some(controls), press: None };
     let name = t["name"].as_str().unwrap_or("");
@@ -161,11 +159,12 @@ fn learn(mind: Mind, seen: &Seen, runway: Runway) -> (Mind, Want) {
             want(Wanted { pitch: nose(&mut mind, aim), roll, yaw, throttle: 1.0, ..idle })
         }
         "turn" => {
-            want(Wanted { pitch: nose(&mut mind, 7.0), roll: keep(left, 15.0), throttle: 1.0, ..idle })
+            let roll = if ways(0) { wings(0.0) } else { wings(-14.0) };
+            want(Wanted { pitch: nose(&mut mind, 7.0), roll, throttle: 1.0, ..idle })
         }
         "level" => {
             let aim = if number(f, "alt") < 1000.0 { 7.0 } else { (2.3 - 0.01 * number(f, "vs")).clamp(-3.0, 7.0) };
-            want(Wanted { pitch: nose(&mut mind, aim), roll: keep(left, 10.0), throttle: 1.0, ..idle })
+            want(Wanted { pitch: nose(&mut mind, aim), roll: keep(mind.keep, 10.0), throttle: 1.0, ..idle })
         }
         // Hands off: a hand on the stick would disconnect the autopilot.
         "hold" => Want { controls: None, press: (mind.frames == 15).then_some(Press::Autopilot) },

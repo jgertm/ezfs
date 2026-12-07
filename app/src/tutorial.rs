@@ -13,8 +13,9 @@
 //!
 //! `step` is the index in `session::tutorial::STEPS`; `n` and `of` are
 //! the counter's; `focus` is the intro's row in focus, 0 START or 1
-//! SKIP. Ended, the attribute is `{"ended": true}`. With no tutorial and
-//! the first visit's TUTORIAL control shown, it is `{"offer": true}`.
+//! SKIP. Ended, the attribute is `{"ended": true}` while the end's line
+//! shows (`END`). With no tutorial and the first visit's TUTORIAL
+//! control shown, it is `{"offer": true}`.
 //!
 //! A tutorial starts from its address (`?tutorial`, `?tutorial=<step>`),
 //! from the Paused screen's TUTORIAL row, or from the first visit's
@@ -76,7 +77,7 @@ pub fn follow(app: &mut App, run: Option<Run>) {
     let shown = if app.tutorial.is_none() && app.tutorial_offer.is_some() {
         serde_json::json!({ "offer": true }).to_string()
     } else {
-        shown(app.tutorial.as_ref(), run.is_some(), app.tutorial_focus)
+        shown(app.tutorial.as_ref(), run.is_some() || ending(app), app.tutorial_focus)
     };
     if shown != app.tutorial_shown {
         crate::set_body(&app.window, "data-tutorial", (!shown.is_empty()).then_some(shown.as_str()));
@@ -189,7 +190,7 @@ pub fn draw(app: &App, view: &render::View, frame: &mut Frame) {
         }
         return;
     }
-    if app.tutorial_end.is_some_and(|until| crate::platform::utc_ms() / 1000.0 < until) {
+    if ending(app) {
         draw_end(frame);
     }
     let Some(run) = app.tutorial.as_ref() else {
@@ -353,6 +354,11 @@ fn draw_end(frame: &mut Frame) {
     let (x, y) = ((frame.size.0 as f32 - w) / 2.0, frame.size.1 as f32 * 0.3);
     frame.rect(x - 8.0 * u, y - 5.0 * u, w + 16.0 * u, size + 10.0 * u, SHADE);
     frame.text(x, y, size, text, GOLD);
+}
+
+/// Whether the end's line shows: for `END` after a run ends.
+fn ending(app: &App) -> bool {
+    app.tutorial_end.is_some_and(|until| crate::platform::utc_ms() / 1000.0 < until)
 }
 
 /// How long the end's line shows, s.

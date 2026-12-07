@@ -201,11 +201,11 @@ pub enum Mistake {
 pub const TURN: f64 = 10.0;
 
 /// The most the heading can go to the left of the runway's after the
-/// turn, degrees: 290 degrees true. From any heading between this and
-/// the runway's, five minutes wings level at `LEVEL` clear the ground by
-/// 500 ft. `//assets/terrain:tutorial_test` flies them over the built
-/// terrain. In level flight the 172 turns slowly right, over the Bay.
-pub const HILLS: f64 = 32.0;
+/// turn, degrees: 302 degrees true. From any heading between this and
+/// the runway's, five minutes on the autopilot at `LEVEL` clear the
+/// ground by 500 ft, and 2 degrees further left still do.
+/// `//assets/terrain:tutorial_test` flies them over the built terrain.
+pub const HILLS: f64 = 20.0;
 
 /// The altitude of step 10's level flight and of the flight at the end,
 /// ft above sea level.

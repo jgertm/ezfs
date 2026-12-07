@@ -91,7 +91,7 @@ keys: TAP [A] TO TURN LEFT. WHEN HDG IS ABOUT 10 LESS, TAP [D] TO LEVEL.
 mouse: MOVE THE MOUSE LEFT. WHEN HDG IS ABOUT 10 LESS, MOVE RIGHT TO LEVEL.
 pad: MOVE [L STICK] LEFT. WHEN HDG IS ABOUT 10 LESS, MOVE RIGHT TO LEVEL.
 touch: SLIDE [PITCH · ROLL] LEFT. WHEN HDG IS ABOUT 10 LESS, SLIDE RIGHT TO LEVEL.
-done (not shown): turn LEFT until the heading (HDG) has changed by 10 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. A heading more than 32 degrees left of the runway's is a mistake: further left, the flight at the end goes to the hills.
+done (not shown): turn LEFT until the heading (HDG) has changed by 10 degrees, then make the wings level (bank under 10 degrees). On keys a released roll key leaves the bank as it is, so the learner must tap the other key to level. A heading more than 20 degrees left of the runway's is a mistake: further left, the flight at the end goes to the hills.
 
 ## 10 level
 keys: AT 1000 FT, TAP [W] FOR NOSE ON THE HORIZON (VS NEAR 0).
@@ -116,7 +116,7 @@ done (not shown): open the pause menu.
 
 ## 12b resume
 text: SELECT RESUME TO CONTINUE WITH THE AUTOPILOT ON.
-done (not shown): choose Resume in the pause menu. The tutorial ends and the normal game continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds full power and the wings level.
+done (not shown): choose Resume in the pause menu. The tutorial ends and the normal game continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds full power, the wings level and the altitude at which it engaged.
 
 ## panel
 text: FIRST FLIGHT

@@ -1,9 +1,9 @@
 //! The flight at the end of the tutorial, over the built terrain. After
 //! step 09 the heading stays between runway 31's and `HILLS` degrees
 //! left of it, at `LEVEL`. After the tutorial the autopilot flies
-//! (`session::autopilot`: wings level, nose on the horizon, full
-//! power). Along each heading in that range the flight must clear the
-//! ground by 500 ft for five minutes.
+//! (`session::autopilot`: wings level, altitude hold, full power).
+//! Along each heading in that range, and `MARGIN` degrees past it, the
+//! flight must clear the ground by 500 ft for five minutes.
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -19,6 +19,7 @@ use terrain::{Geoid, TileId, Tiles};
 const FOOT: f64 = 0.3048;
 const CLEAR: f64 = 500.0;
 const MINUTES: f64 = 5.0;
+const MARGIN: f64 = 2.0;
 
 /// The lowest height above the ground, ft, in `MINUTES` on the
 /// autopilot after a turn to `left` degrees left of the runway from the
@@ -75,7 +76,8 @@ fn least_height(left: f64) -> f64 {
 
 #[test]
 fn the_tutorial_ends_clear_of_the_hills() {
-    let lefts = [0.0, HILLS / 2.0, HILLS];
+    // The range, and a margin of 2 degrees past its end.
+    let lefts = [0.0, HILLS / 2.0, HILLS, HILLS + MARGIN];
     let least: Vec<f64> = std::thread::scope(|s| {
         let runs: Vec<_> = lefts.iter().map(|&left| s.spawn(move || least_height(left))).collect();
         runs.into_iter().map(|r| r.join().unwrap()).collect()
