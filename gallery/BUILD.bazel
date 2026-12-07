@@ -1021,24 +1021,20 @@ gallery(
         ),
         scene(
             name = "golden-gate-chase",
-            title = "The PC-21 at the Golden Gate at sunrise, its gear up",
-            about = "The Steam library's artwork is cut from this (//brand:steam): the PC-21 from below and behind with its gear up, 100 m over the strait 1.4 km west of the Golden Gate Bridge, the bridge to the left, the sun 1.2 degrees up behind downtown San Francisco, the dawn sky above; at the user's canvas, so that the hero and the capsules are not enlarged.",
-            lat = 37.8135,
-            lon = -122.495,
-            agl = 100,
-            heading = 86,
+            title = "The PC-21 between the Golden Gate's towers at sunrise",
+            about = "The Steam library's artwork is cut from this (//brand:steam): the PC-21, gear up, 15 m over the strait, seen from 80 m behind and below through a long lens (32 degrees) from 3 km west of the bridge, so that it stands between the towers above the main cables; the sun 1.4 degrees up beside downtown San Francisco, the dawn sky above; at the user's canvas, so that the crops are not enlarged.",
+            lat = 37.815094,
+            lon = -122.511098,
+            agl = 14.55,
+            heading = 82.5,
             camera = "chase",
-            look = "0,-24",
-            date = "2026-10-26",
-            time = "14:40",
+            look = "0,-18.52,80,32",
+            date = "2026-10-22",
+            time = "14:37",
             aircraft = "pc21",
             draw_aircraft = True,
             gear = "up",
             native = True,
-            # The aircraft close up at the user's canvas, with the bay's
-            # water and the bridge behind it: 1,130 MiB and 27.2e9
-            # fragment operations.
-            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
         ),
         scene(
             name = "sea-down-300",

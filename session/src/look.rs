@@ -31,6 +31,11 @@ pub struct Look {
     pub cockpit: Offset,
     pub chase: Offset,
     pub invert_vertical: bool,
+    /// The chase camera's distance from the aircraft, m, and its lens,
+    /// the vertical field of view, radians, where a start sets them
+    /// (`look`): a long lens from far back. The chase's own without.
+    #[serde(default)]
+    pub chase_lens: Option<(f64, f64)>,
 }
 impl Look {
     pub fn current(&self, camera: Camera) -> Offset {
