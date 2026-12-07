@@ -47,6 +47,19 @@ The I-280 decks are only 7.2 m to 7.6 m above the floor.
 Thus the tunnel has a gap of about 68 m under them.
 In the gap, the aircraft flies over the terrain under the bridge.
 
+## Start on final
+
+Open this address to start 1 km west of the west portal on the tunnel axis, 25 m above the ground:
+
+    ?lat=37.411014&lon=-122.250395&agl=25&heading=81.5&speed=61.7&slac-tunnel=on
+
+1. Descend at about 3.6° over the hill.
+2. Level off 150 m before the portal with the aircraft at mid height, 3.6 m above the floor.
+3. Hold the axis to the east portal.
+
+For the native program, give the same query with `--query`.
+`the_start_on_final_leads_through_the_tunnel` flies this approach in a C172 at 120 kt.
+
 ## Light
 
 The inside surfaces have the `TUNNEL_LIT` finish (`render/shaders/materials.wgsl`).
@@ -69,6 +82,7 @@ The scripted flights in `assets/landmarks/slac_tunnel_flight_test.rs` fly from 3
 - The C172 at 120 kt and the PC-21 at 220 kt fly through the middle.
 - A C172 with its wing tip in the north wall crashes at the portal.
 - A C172 above the roof flies as it does with no tunnel.
+- A C172 from the start on final comes down to the axis and flies through.
 
 ## Limits
 

@@ -58,7 +58,7 @@ pub struct Landmarks {
     /// (`scenery`): the setting, set before each `select`.
     pub tunnel: bool,
     /// The tunnel's collision volume, as the site serves it; empty
-    /// where it could not be fetched.
+    /// with the tunnel off.
     pub solids: std::rc::Rc<[sim::obstacle::Tube]>,
 }
 
@@ -66,13 +66,16 @@ pub type Shared = Rc<RefCell<Landmarks>>;
 
 use index::Entry;
 
-pub async fn open(vegetation: bool) -> Result<Shared, Error> {
+/// The index, and the tunnel's collision volume if `tunnel` is on: the
+/// setting is read from the address, so it does not change in a page.
+pub async fn open(vegetation: bool, tunnel: bool) -> Result<Shared, Error> {
     let json = assets::load_text(INDEX).await?;
     let index = Index::from_root_json(&json).map_err(|e| Error::from(&format!("{INDEX}: {e}")))?;
     let solid = scenery::SLAC_TUNNEL.solid;
-    let solids: Vec<sim::obstacle::Tube> = match assets::load_text(solid).await {
-        Ok(text) => vec![serde_json::from_str(&text).map_err(|e| Error::from(&format!("{solid}: {e}")))?],
-        Err(_) => vec![],
+    let solids: Vec<sim::obstacle::Tube> = if tunnel {
+        vec![serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?]
+    } else {
+        vec![]
     };
     Ok(Rc::new(RefCell::new(Landmarks {
         index,

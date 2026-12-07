@@ -2422,7 +2422,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
+            futures_util::future::try_join4(landmarks::open(start.vegetation, start.settings.slac_tunnel), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
