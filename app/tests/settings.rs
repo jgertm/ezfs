@@ -90,7 +90,8 @@ fn the_address_is_the_session() -> io::Result<()> {
         ("visibility", "12"),
         ("aerosol", "maritime-clean"),
         ("haze-height", "600"),
-        ("clouds", "SCT035CU BKN080SC/095"),
+        // With their tops, which the address leaves to the kind.
+        ("clouds", "SCT035CU/085 BKN080SC/095"),
         ("marine", "427,300"),
         ("load-0", "170"),
         ("load-1", "120.5"),

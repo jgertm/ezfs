@@ -433,6 +433,12 @@ mod tests {
         let w = Settings::default().weather();
         assert_eq!((w.temperature_offset, w.sea_level_pressure), (0.0, sim::atmosphere::SEA_LEVEL_PRESSURE));
         assert_eq!((w.aerosol, w.clouds), (Aerosol::CLEAR, clouds::Clouds::CLEAR));
+        // Groups as an address had them before there was a printer, the
+        // same layers to the bit: the gallery's scenes draw as they did.
+        for text in ["SCT035CU", "sct035cu,BKN080SC/095", "FEW030 OVC250CI"] {
+            let s = read(&format!("clouds={text}")).unwrap();
+            assert_eq!(s.weather().clouds.layers, clouds::Clouds::parse_layers(text).unwrap(), "{text}");
+        }
     }
 
     #[test]

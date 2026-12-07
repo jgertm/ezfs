@@ -47,6 +47,8 @@ struct Draft {
     /// What the load fields were filled with, for the aircraft staged:
     /// a field that differs has been changed.
     shown: Vec<String>,
+    /// The clouds' field as filled: the groups with their tops.
+    clouds: String,
     airport: Option<(String, session::airport::Airport, String)>,
     restart: bool,
     aircraft_restart: bool,
@@ -154,7 +156,7 @@ fn draft(app: &App) -> Draft {
         ("visibility", s.visibility.to_string()),
         ("aerosol", s.aerosol.id().into()),
         ("haze-height", s.haze_height.to_string()),
-        ("clouds", s.clouds.replace('+', " ")),
+        ("clouds", s.weather().clouds.layers_text()),
         ("marine", s.marine.map_or("none".into(), |m| format!("{},{}", m.inversion, m.thickness))),
     ]
     .into_iter()
@@ -168,6 +170,7 @@ fn draft(app: &App) -> Draft {
         fields,
         loads,
         shown,
+        clouds: s.weather().clouds.layers_text(),
         airport: None,
         restart: false,
         aircraft_restart: false,
@@ -934,7 +937,11 @@ fn staged(app: &App, d: &Draft, utc: f64) -> crate::settings::Settings {
     out.visibility = number("visibility").map_or(out.visibility, |v| v.clamp(s::MIN_VISIBILITY, s::MAX_VISIBILITY));
     out.haze_height = number("haze-height").map_or(out.haze_height, |v| v.clamp(s::MIN_HAZE_HEIGHT, s::MAX_HAZE_HEIGHT));
     out.aerosol = sim::atmosphere::AerosolKind::from_id(field(d, "aerosol").trim()).unwrap_or(out.aerosol);
-    out.clouds = s::clouds(&field(d, "clouds")).unwrap_or(out.clouds);
+    // Left as filled, the groups as the settings have them: a top the
+    // field shows in hundreds of feet would round a kind's own depth.
+    if field(d, "clouds") != d.clouds {
+        out.clouds = s::clouds(&field(d, "clouds")).unwrap_or(out.clouds);
+    }
     out.marine = match field(d, "marine").trim() {
         "" | "none" => None,
         text => s::marine(text).or(out.marine),

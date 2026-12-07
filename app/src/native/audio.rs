@@ -151,9 +151,16 @@ mod tests {
         let mut audio = Audio::new(&Window, false, 0.37);
         let inputs = sound::Inputs::default();
         assert!(audio._stream.is_none());
+        assert!(!audio.on());
         assert_eq!(audio.instant(&inputs, false).volume, 0.37);
         assert_eq!(audio.instant(&inputs, true).volume, 0.0);
+        // With `sound=off`, J turns it on (opening the output, where
+        // there is one), and then mutes and unmutes it.
         audio.toggle_mute();
+        assert!(audio.on());
+        assert_eq!(audio.instant(&inputs, false).volume, 0.37);
+        audio.toggle_mute();
+        assert!(!audio.on());
         assert_eq!(audio.instant(&inputs, false).volume, 0.0);
         audio.toggle_mute();
         assert_eq!(audio.instant(&inputs, false).volume, 0.37);
