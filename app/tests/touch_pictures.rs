@@ -212,6 +212,58 @@ fn desktop() -> io::Result<()> {
     Ok(())
 }
 
+/// Each view on approach and in cruise, for placing the instruments
+/// where the picture matters least: chase, cockpit and the ground
+/// observer, 5 km out on final for Palo Alto's 31 at 1,000 ft, and at
+/// 3,000 ft up the bay. On an iPhone in Safari with the touch controls,
+/// and on the Deck without; each with where the strip is drawn
+/// (`.json`).
+fn views(touch: bool) -> io::Result<()> {
+    let device = if touch { DEVICES[3] } else { d("deck", 1280, 800, (0, 0, 0, 0), "Steam Deck, no touch") };
+    let place = |camera: &str, at: &str| format!("stepped&{}&camera={camera}&{at}&{}", page::SCALE, page::DAY);
+    let approach = "lat=37.4268&lon=-122.0762&agl=300&heading=318&speed=40";
+    let cruise = "lat=37.5&lon=-122.12&agl=900&heading=320&speed=55";
+    let first = place("chase", approach);
+    page::fixed(&first);
+    let server = std::env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(std::path::Path::new(&server), &[])?;
+    let mut chrome = Chrome::launch(device.width, device.height, browser::Renderer::of_test()?)?;
+    let chrome = &mut chrome;
+    if touch {
+        emulate(chrome, device)?;
+        chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
+    }
+    chrome.open(&format!("http://localhost:{}/?{first}", server.port))?;
+    sized(chrome, device)?;
+    chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
+    if touch {
+        tap(chrome, (device.width as f64 / 2.0, device.height as f64 / 3.0))?;
+        chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
+    }
+    for (name, at) in [("approach", approach), ("cruise", cruise)] {
+        for camera in ["chase", "cockpit", "observer"] {
+            let query = place(camera, at);
+            page::fixed(&query);
+            chrome.evaluate(&format!("ezfsScene({query:?})"))?;
+            chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0 && document.body.dataset.settled !== undefined", chrome.patience())?;
+            page::present_ui(chrome)?;
+            page::frames(chrome, 20)?;
+            take(chrome, device, &format!("{name}-{camera}"))?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn views_touch() -> io::Result<()> {
+    views(true)
+}
+
+#[test]
+fn views_deck() -> io::Result<()> {
+    views(false)
+}
+
 #[test]
 fn day() -> io::Result<()> {
     case(page::DAY, "day", false)
