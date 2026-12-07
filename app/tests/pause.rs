@@ -212,6 +212,9 @@ fn about_opens_the_about_page() -> io::Result<()> {
     c.open(&format!("http://localhost:{}/about/", server.port))?;
     c.wait_for("document.body.dataset.credits > 0 && document.getElementById('build').textContent !== '…'", Duration::from_secs(30))?;
     assert_eq!(c.evaluate("document.getElementById('build').textContent")?, build);
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(std::path::Path::new(&dir).join("about.png"), c.screenshot()?)?;
+    }
     let repository = std::env::var("REPOSITORY").unwrap();
     assert_eq!(c.evaluate("document.getElementById('issues').href")?, format!("{repository}/issues"));
     assert_eq!(c.evaluate("new URL(document.getElementById('deck').href).pathname")?, "/deck/");
