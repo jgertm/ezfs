@@ -606,7 +606,7 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let hidden = 1.0 - through;
     var distance = FARTHEST_LOG2;
     if hidden > 0.0 {
-        let h = haze(vec2f(pixel) + 0.5, dir, weighted / hidden);
+        let h = haze(dir, weighted / hidden);
         light = light * h.transmittance + h.added * hidden;
         distance = log2(max(weighted / hidden, 1.0));
     }

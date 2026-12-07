@@ -119,7 +119,7 @@ fn vs(in: VsIn) -> VsOut {
     let light = lighting_at(position, in.height, up_at(position));
     let ndc = clip.xy / max(abs(clip.w), 1e-6);
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
-    let haze = haze(pixel, normalize(position), length(position));
+    let haze = haze(normalize(position), length(position));
     return VsOut(
         clip,
         position,

@@ -12,7 +12,7 @@
   "memory_mib": 367,
   "bytes_written": 238509768,
   "overdraw": 1.299,
-  "fragment_operations": 4734709515,
+  "fragment_operations": 4736357950,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -237,7 +237,7 @@
     {
       "name": "aerial perspective",
       "pass": "aerial perspective",
-      "operations": 1856,
+      "operations": 1886,
       "texture_reads": 24,
       "coverage": 1.0,
       "triangles": 1
@@ -495,27 +495,27 @@
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1006,
+      "operations": 1045,
       "texture_reads": 20,
       "coverage": 0.0,
-      "work": 822.0
+      "work": 861.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2067,
+      "operations": 2093,
       "texture_reads": 15,
       "coverage": 0.026,
-      "work": 2310.0,
+      "work": 2336.0,
       "triangles": 40136
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3384,
+      "operations": 3407,
       "texture_reads": 14,
       "coverage": 0.002,
-      "work": 3053.0,
+      "work": 3076.0,
       "triangles": 269568
     },
     {
@@ -530,10 +530,10 @@
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 985,
+      "operations": 1024,
       "texture_reads": 19,
       "coverage": 0.0,
-      "work": 801.0
+      "work": 840.0
     },
     {
       "name": "edges",
@@ -671,7 +671,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.92,
+      "gpu_ms": 3.93,
       "screen_gpu_ms": 6.77,
       "screen": [
         1920,

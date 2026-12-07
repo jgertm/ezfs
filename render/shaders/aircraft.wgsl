@@ -66,7 +66,7 @@ fn vs(@builtin(vertex_index) index: u32, @builtin(instance_index) n: u32) -> Dis
     let hub = frame.view_proj * vec4f(rotor.hub.xyz, 1.0);
     let pixel = (hub.xy / max(hub.w, 1e-3) * vec2f(0.5, -0.5) + 0.5) * frame.viewport.xy;
     let distance = max(length(rotor.hub.xyz), 1e-3);
-    let haze = haze(pixel, rotor.hub.xyz / distance, distance);
+    let haze = haze(rotor.hub.xyz / distance, distance);
     return DiscOut(clip, position, n, sunlit, haze.added, haze.transmittance);
 }
 
@@ -234,7 +234,7 @@ fn shade(in: VsOut) -> FsOut {
         * clouds.aircraft.x;
     let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
     let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
-    let haze = haze(in.clip.xy, normalize(in.position), length(in.position));
+    let haze = haze(normalize(in.position), length(in.position));
     return fs_out(luminance * haze.transmittance + haze.added, in.distance);
 }
 

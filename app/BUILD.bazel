@@ -550,6 +550,22 @@ browser_test(
     ],
 )
 
+# The distant scene's light in a world direction under several camera
+# attitudes, held to the level view's: tests/view_fixed.rs.
+browser_test(
+    name = "view_fixed_test",
+    srcs = ["tests/view_fixed.rs", "tests/page.rs"],
+    crate_root = "tests/view_fixed.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # What the waves cost open water, counted where the page draws it:
 # tests/water_counts.rs. A count to read.
 browser_test(
