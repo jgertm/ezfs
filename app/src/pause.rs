@@ -1517,13 +1517,14 @@ fn drawn_len(text: &str) -> usize {
 /// address).
 fn lines(text: &str, width: usize) -> Vec<&str> {
     let mut lines = Vec::new();
-    let mut rest = text.trim();
+    // Leading spaces are kept: they indent a row (an empty column).
+    let mut rest = text.trim_end();
     while drawn_len(rest) > width {
         // Byte offsets of the breaks within the first `width` characters.
         let fits: Vec<(usize, char)> = rest.char_indices().take_while(|(i, _)| drawn_len(&rest[..*i]) <= width).collect();
         let at = |i: usize| rest[i..].starts_with("   ");
-        let gap = fits.iter().rev().find(|(i, c)| *c == ' ' && at(*i) && drawn_len(&rest[..*i]) * 2 >= width).map(|(i, _)| *i);
-        let space = fits.iter().rev().find(|(i, c)| *c == ' ' && *i > 0).map(|(i, _)| *i);
+        let gap = fits.iter().rev().find(|(i, c)| *c == ' ' && at(*i) && drawn_len(rest[..*i].trim_start()) * 2 >= width).map(|(i, _)| *i);
+        let space = fits.iter().rev().find(|(i, c)| *c == ' ' && !rest[..*i].trim().is_empty()).map(|(i, _)| *i);
         let end = gap.or(space).unwrap_or_else(|| rest.char_indices().nth(width).map_or(rest.len(), |(i, _)| i));
         lines.push(rest[..end].trim_end());
         rest = rest[end..].trim_start();
