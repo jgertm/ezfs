@@ -121,6 +121,9 @@ struct App {
     pause: Option<pause::State>,
     /// What `data-flight` last said: see `frame`.
     flight_shown: String,
+    /// A start made on the terrain that was loaded, to be made again on
+    /// the finest once it has come: see `Placing`.
+    placing: Option<Placing>,
     visual: Visual,
     geoid: Geoid,
     /// The sun's illuminance at one astronomical unit outside the air,
@@ -768,6 +771,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.raw_pads = raw;
 
     laps.lap("input");
+    place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let (flight, view, telemetry, load_factor, waiting, datum_height, heard) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
@@ -775,7 +779,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
-        let waiting = !complete && before.height < TERRAIN_NEEDED_BELOW;
+        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some();
         // An open menu holds the flight, as a pause does.
         let flight = if waiting || app.pause.is_some() {
             app.flight
@@ -850,12 +854,21 @@ fn frame(app: &mut App, now: f64) -> bool {
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
     laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
-    let needed = tiles::around(
+    let mut needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
         telemetry.lon.to_degrees(),
         TERRAIN_REACH,
     );
+    if let Some(placing) = app.placing {
+        for (lat, lon) in placing.points(&app.start, &app.site) {
+            for id in cache.tiles.candidates(lat, lon) {
+                if !needed.contains(&id) {
+                    needed.push(id);
+                }
+            }
+        }
+    }
 
     // Give waiting tiles their meshes: one, and more for as long as
     // meshing has taken no more than a share of the time the last frame
@@ -1196,6 +1209,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "heading": (telemetry.heading.to_degrees() * 100.0).round() / 100.0,
         "bank": (telemetry.roll.to_degrees() * 100.0).round() / 100.0,
         "parking_brake": flight.parking_brake,
+        "crashed": flight.state.crashed,
         // The camera, how far it is turned from straight ahead, and
         // whether the Aircraft Actions list is open.
         "camera": format!("{:?}", flight.camera),
@@ -2064,6 +2078,65 @@ fn set_up_pad(app: &mut App) {
     }
 }
 
+/// A start, on the runway, on final or where the page was asked to
+/// start, made on the terrain that was loaded when it was asked for.
+/// The ground at the runway may then be coarser than the finest, or
+/// not loaded at all, after a flight elsewhere: the aircraft would
+/// stand above the real runway, or in it, and crash on the first step.
+/// So the flight is held (`frame`) until the finest terrain is loaded
+/// at the points the start stands on, and the start made again on it.
+#[derive(Clone, Copy, Debug)]
+enum Placing {
+    /// `Command::StartOnRunway` or `Command::StartInAir`.
+    Command(Command),
+    /// The start the page was asked for (`start::flight`), at the place
+    /// it asks for.
+    Start,
+}
+
+impl Placing {
+    /// Where the ground must be the finest, degrees: the start of the
+    /// runway, and its threshold, which a start on final is placed
+    /// above; or the place asked for.
+    fn points(self, start: &start::Start, site: &Site) -> Vec<(f64, f64)> {
+        match self {
+            Placing::Command(_) => [site.start(), site.on_centreline(-site.length / 2.0)]
+                .iter()
+                .map(|p| (p.lat.to_degrees(), p.lon.to_degrees()))
+                .collect(),
+            Placing::Start => vec![start::place(start, site)],
+        }
+    }
+}
+
+/// The start of `placing` made from `before`, on `earth`: what the
+/// command, or the page's start, makes, keeping what each keeps.
+fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -> flight::Flight {
+    match placing {
+        Placing::Command(command) => flight::apply(&app.aircraft, earth, &app.site, before, command),
+        Placing::Start => flight::Flight {
+            camera: before.camera,
+            lights: before.lights,
+            loads: before.loads,
+            ..start::flight(&app.start, &app.aircraft, earth, &app.site, before.utc)
+        },
+    }
+}
+
+/// Makes a start again once the finest terrain it stands on has come.
+fn place_again(app: &mut App) {
+    let Some(placing) = app.placing else { return };
+    let cache = app.terrain.borrow();
+    if !placing.points(&app.start, &app.site).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon)) {
+        return;
+    }
+    let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| placed(app, earth, &app.flight, placing));
+    drop(cache);
+    app.flight = flight;
+    app.placing = None;
+    resume::save(app);
+}
+
 /// Carries out a command from a key or a gamepad button.
 fn obey(app: &mut App, command: Command) {
     match command {
@@ -2083,6 +2156,7 @@ fn obey(app: &mut App, command: Command) {
     drop(cache);
     app.flight = flight;
     if matches!(command, Command::StartOnRunway | Command::StartInAir) {
+        app.placing = Some(Placing::Command(command));
         repicture(app);
         // A reload now resumes the new start, not the flight before.
         resume::save(app);
@@ -2519,6 +2593,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         credits,
         pause: None,
         flight_shown: String::new(),
+        placing: None,
         visual,
         keys: Keys::new(),
         touch: touch::Page::default(),
