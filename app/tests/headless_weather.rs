@@ -62,7 +62,7 @@ fn wind_and_time_of_day() {
     // Standing still, the airspeed indicator reads the wind: about 20 kt
     // (the field is a few feet up, so a little less), and the speed over
     // the ground stays near nothing, the brakes off and the engine idling.
-    until(sim, 6000, "the wind on the airspeed indicator", |sim| readout(sim, "ias") >= 18.0);
+    until(sim, 1500, "the wind on the airspeed indicator", |sim| readout(sim, "ias") >= 18.0);
     let (ias, gs) = (readout(sim, "ias"), readout(sim, "gs"));
     assert!(ias <= 22.0 && gs <= 3.0, "{ias} kt through the air, {gs} over the ground");
 
