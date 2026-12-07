@@ -1395,6 +1395,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             if !hud_visible { return frame; }
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
+            tutorial::draw(app, &mut frame);
             if app.flight.actions.open && app.pause.is_none() {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();

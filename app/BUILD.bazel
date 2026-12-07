@@ -525,6 +525,27 @@ browser_test(
     ],
 )
 
+# Pictures of the first-flight tutorial's panel over the flight, each
+# step at a desktop's size with the keys, for its design. Nothing is
+# built from them: manual.
+browser_test(
+    name = "tutorial_pictures_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/tutorial_pictures.rs",
+    ],
+    crate_root = "tests/tutorial_pictures.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # Pictures of every menu screen and the Aircraft Actions list, at a
 # desktop's size, on two phones and a tablet with the touch controls, by
 # day and by night, for designing the menus: in its outputs, a directory
