@@ -243,7 +243,7 @@ fn it_stands_still_on_its_parking_brake() {
 #[test]
 fn each_aircraft_takes_off_after_one_start_afresh_from_a_crash() {
     let site = runway_31();
-    let cases = [("c172sp", 55.0, 8.0), ("pc21", 100.0, 10.0)];
+    let cases: [(&str, f64, f64); 2] = [("c172sp", 55.0, 8.0), ("pc21", 100.0, 10.0)];
     let failures = laps::parallel::map(&cases, |_, &(id, rotation, attitude)| {
         let ac = aircraft(id);
         let world = &World { aircraft: &ac, earth: EARTH, site: &site };
