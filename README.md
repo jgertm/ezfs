@@ -4676,10 +4676,10 @@ goes where the terrain lets the sea's air go. The page's `clouds=` and
 - **What the pilot is told** (`clouds::report`): the visibility at the
   aircraft is the meteorological optical range of the cloud's
   extinction there and the haze's together, as the instrument `VIS M`
-  shows it; the ceiling, `CEILING FT`, is the base of the lowest broken
-  or overcast layer, or of the marine deck there, above the ground under
-  the aircraft; and the page's `data-clouds` gives these with a METAR's
-  groups at that ground, `0100 OVC009`. They are worked out on the CPU
+  shows it; and the page's `data-clouds` gives it with a METAR's
+  groups at the ground under the aircraft, `0100 OVC009` (the base of
+  each layer, or of the marine deck there, above that ground). There is
+  no ceiling readout (the user's decision, 2026-12-07). Both are worked out on the CPU
   from the same field the GPU draws, which `//clouds:wgsl_test` holds
   together, and `//app:clouds_test` checks the page in a cloud.
 
@@ -5497,7 +5497,7 @@ hidden in the code: the module named says the same.
     vertical, not each place's: 12 m of lean at the top of a 1.5 km tower
     50 km away. The weather map is 300 km across; beyond it a layer is
     its mean cover everywhere.
-  - The CPU's field, which the visibility, the ceiling and the sun at
+  - The CPU's field, which the visibility, the METAR and the sun at
     the aircraft come from, has no erosion: the drawn cloud is less at
     its edges than the reported one, the same inside it. And the CPU's
     sun at the aircraft is marched through the whole field, the GPU's

@@ -2265,13 +2265,12 @@ fn notice_y(app: &App, pn: &Panel) -> Option<f32> {
 }
 
 /// The instruments the strip shows, in its order, with their labels.
-const STRIP: [(&str, &str); 12] = [
+const STRIP: [(&str, &str); 11] = [
     ("ias", "IAS KT"),
     ("alt", "ALT FT"),
     ("hdg", "HDG"),
     ("vs", "VS FPM"),
     ("g", "G"),
-    ("ceiling", "CEILING FT"),
     ("thr", "THR %"),
     ("rpm", "RPM"),
     ("trim", "TRIM"),
