@@ -71,10 +71,13 @@ pick(
 
 _LINUX = "@platforms//os:linux"
 
-_COMPILE_DATA = select({
+_COMPILE_DATA = ["//brand:window_icon"] + select({
     _LINUX: [":libudev", ":libasound"],
     "//conditions:default": [],
 })
+
+# The window's icon, which the program holds (src/window.rs, `icon`).
+_RUSTC_ENV = {"EZFS_WINDOW_ICON": "$(execpath //brand:window_icon)"}
 
 # zig links against glibc 2.17's symbols, and libudev asks for newer
 # ones (2.33 the newest): the system's glibc has them when it loads.
@@ -100,6 +103,7 @@ rust_binary(
     name = "program",
     srcs = glob(["src/**/*.rs"]),
     compile_data = _COMPILE_DATA,
+    rustc_env = _RUSTC_ENV,
     crate_name = "ezfs_native",
     edition = "2024",
     rustc_flags = _RUSTC_FLAGS,
@@ -123,6 +127,7 @@ rust_test(
     name = "native_test",
     size = "small",
     compile_data = _COMPILE_DATA,
+    rustc_env = _RUSTC_ENV,
     crate = ":program",
     edition = "2024",
     rustc_flags = _RUSTC_FLAGS,
@@ -308,6 +313,7 @@ rust_test(
     srcs = ["tests/audio.rs", "//app:src/native/audio.rs"],
     crate_root = "tests/audio.rs",
     compile_data = _COMPILE_DATA,
+    rustc_env = _RUSTC_ENV,
     rustc_flags = _RUSTC_FLAGS,
     edition = "2024",
     deps = ["//sound", "//session", "//sim", "@crates//:cpal"] + select({

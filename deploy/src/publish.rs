@@ -26,6 +26,9 @@ pub const MANIFESTS: &str = "_manifests/";
 /// An object is the same bytes for good: it is named by them.
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
+/// An object larger than this is put and checked alone, bytes.
+pub const LARGE: u64 = 8 << 20;
+
 /// Telemetry: the bucket's rate limits by the client's address.
 pub const RECORDS_A_MINUTE: u32 = 300;
 pub const SESSIONS_A_MINUTE: u32 = 6;
@@ -174,10 +177,15 @@ pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize
         let got = served.assets(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>())?;
         compare(chunk, got, &mut wrong, "asset");
     }
+    // A sample of the site's objects, or all; and every one of the Deck's
+    // download, whose parts a Deck checks whole (`deck` in release.rs).
     let step = check_objects.map_or(1, |n| (release.objects.len() / n.max(1)).max(1));
-    let objects: Vec<&Entry> = release.objects.iter().step_by(step).collect();
+    let deck = |o: &Entry| o.path.split_once('/').is_some_and(|(_, rest)| rest.starts_with(crate::release::DECK));
+    let objects: Vec<&Entry> = release.objects.iter().enumerate().filter(|(n, o)| n % step == 0 || deck(o)).map(|(_, o)| o).collect();
+    let (large, small): (Vec<&Entry>, Vec<&Entry>) = objects.iter().partition(|o| o.size > LARGE);
+    let batches: Vec<&[&Entry]> = small.chunks(200).chain(large.chunks(2)).collect();
     let progress = Progress::new("checked on the live site", objects.len(), 0);
-    let results = laps::parallel::map(&objects.chunks(200).collect::<Vec<_>>(), |_, chunk| {
+    let results = laps::parallel::map(&batches, |_, chunk| {
         let checked = served.objects(&chunk.iter().map(|e| e.path.clone()).collect::<Vec<_>>()).map(|got| {
             let mut wrong = vec![];
             compare(chunk, got, &mut wrong, "object");
@@ -278,7 +286,10 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
     println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
-    let batches: Vec<&[&Entry]> = missing.chunks(64).collect();
+    // The Deck's chunks, up to 64 MiB each, are put one to a call: a
+    // batch is held in memory whole.
+    let (large, small): (Vec<&Entry>, Vec<&Entry>) = missing.iter().partition(|o| o.size > LARGE);
+    let batches: Vec<&[&Entry]> = small.chunks(64).chain(large.chunks(1)).collect();
     let progress = Progress::new("put", missing.len(), bytes_missing);
     let results = laps::parallel::map(&batches, |_, batch| -> Result<(), String> {
         let puts = batch
@@ -332,7 +343,7 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         };
         return Err(format!("{} does not serve the release, {back}:\n  {}", served.describe(), wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
     }
-    println!("{} serves the release: {} assets and {} objects checked", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
+    println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
 
     // 4. Objects no kept build names go.
     collect(bucket, p.keep)?;

@@ -67,6 +67,12 @@ struct ReleaseArgs {
     /// release.json
     #[arg(long)]
     out: PathBuf,
+    /// The Deck's download (deck/src/parts.rs): its site/ and objects/
+    #[arg(long)]
+    deck: Option<PathBuf>,
+    /// The download's path in the runfiles, where publish reads it
+    #[arg(long)]
+    deck_short: Option<String>,
     /// The most static assets the release may have
     #[arg(long, default_value_t = release::FREE_ASSET_FILES)]
     max_assets: usize,
@@ -366,7 +372,12 @@ fn run(cli: Cli) -> Result<(), String> {
     match cli.command {
         Commands::Release(a) => {
             let inputs: release::Inputs = serde_json::from_slice(&fs::read(&a.inputs).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-            let made = release::make(&inputs, &a.index, &a.build, &a.robots, &a.data_origin, &a.apex, a.max_assets)?;
+            let deck = match (&a.deck, &a.deck_short) {
+                (Some(dir), Some(short)) => Some((dir.as_path(), short.as_str())),
+                (None, None) => None,
+                _ => return Err("--deck and --deck-short go together".into()),
+            };
+            let made = release::make(&inputs, &a.index, &a.build, &a.robots, &a.data_origin, &a.apex, a.max_assets, deck)?;
             println!("release {}: {} assets, {} objects", made.build, made.assets.len(), made.objects.len());
             fs::write(&a.out, serde_json::to_vec(&made).expect("plain data")).map_err(|e| e.to_string())
         }
