@@ -1,0 +1,24 @@
+# Scene page
+
+The scene page draws the picture alone. The gallery uses it for stills and clips.
+`//app:stage` is the app crate with `--cfg=stage`. The build omits the menus, the touch controls, and the tutorial.
+The files in this directory replace those modules with empty functions.
+
+`//web:stage_site` holds `web/stage.html`, `//app:stage`, and the scene data. It has no build stamp, sound, About page, or icons.
+`//server:stage` serves that site. A site without the shipped page serves the scene page at `/`.
+
+A change to an omitted module does not change the scene page code. Bazel then reuses each gallery draw from its cache.
+A change in `session` that the flight step calls does change the scene page code.
+
+## Choose a server for a browser test
+
+- Use `//server:stage` for a test of the picture or of the data that the page fetches.
+- Use `//server:shaders` for a test of one shader. That site holds only the shaders and the wave tiles.
+- Use `//server:packed` only for a test that reads a menu, a touch control, the tutorial, or an element of the shipped page.
+- Add a test of the scene page to `//app:drawing_test` or `//app:probes_test`. Each is one action on the GPU worker.
+
+## Add a function to an omitted module
+
+1. Add the function to the module of the shipped page.
+2. Add a function with the same signature to the file in this directory if the frame calls it.
+3. Run `bazelisk build //app:stage`.

@@ -270,7 +270,7 @@ _picture = rule(
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
         # terrain in packs: a hundred input files rather than 56,000.
-        "_server": attr.label(default = "//server:packed", executable = True, cfg = "target"),
+        "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
     },
 )
 
@@ -401,7 +401,7 @@ _clip = rule(
         "_frames": attr.label(default = "//gallery:clip_frames"),
         "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
-        "_server": attr.label(default = "//server:packed", executable = True, cfg = "target"),
+        "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
     },
 )
 

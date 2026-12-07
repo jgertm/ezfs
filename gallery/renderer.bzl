@@ -66,55 +66,77 @@ def renderer_env(env):
     """
     return by_renderer(lambda renderer: dict(env, RENDERER = renderer))
 
-# Runs a test binary's share of its tests, as `apart` says: one test case
-# or more to each of Bazel's shards, in the order the binary lists them.
+# Runs a test binary and writes its test.xml. With `apart` it runs the
+# binary's share of its tests: one test case or more to each of Bazel's
+# shards, in the order the binary lists them. Bazel makes the test.xml
+# of a test that wrote none in a second action with the test's
+# requirements, which waits in the GPU worker's queue a second time.
 # Plain sh, which every machine has at /bin/sh, and only its builtins: a
 # test's PATH on this machine has no sed. The binary is run from the
 # runfiles' root, where Bazel starts a test.
-_APART = """#!/bin/sh
-set -eu
+_RUN = """#!/bin/sh
+set -u
 test=./{test}
-if [ -z "${{TEST_TOTAL_SHARDS:-}}" ]; then
-  exec "$test" "$@"
-fi
-: > "$TEST_SHARD_STATUS_FILE"
-listed=$("$test" --list --format terse)
-set --
-n=0
-while IFS= read -r line; do
-  case "$line" in
-    *": test")
-      if [ $((n % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
-        set -- "$@" "${{line%: test}}"
-      fi
-      n=$((n + 1))
-      ;;
-  esac
-done <<LISTED
+run() {{
+  if [ {apart} -eq 0 ] || [ -z "${{TEST_TOTAL_SHARDS:-}}" ]; then
+    "$test" "$@"
+    return
+  fi
+  : > "$TEST_SHARD_STATUS_FILE"
+  listed=$("$test" --list --format terse) || return
+  set --
+  n=0
+  while IFS= read -r line; do
+    case "$line" in
+      *": test")
+        if [ $((n % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
+          set -- "$@" "${{line%: test}}"
+        fi
+        n=$((n + 1))
+        ;;
+    esac
+  done <<LISTED
 $listed
 LISTED
-if [ "$#" -eq 0 ]; then
-  echo "no test of the $n is this shard's"
-  exit 0
+  if [ "$#" -eq 0 ]; then
+    echo "no test of the $n is this shard's"
+    return 0
+  fi
+  "$test" --exact "$@"
+}}
+status=0
+run "$@" || status=$?
+if [ -n "${{XML_OUTPUT_FILE:-}}" ]; then
+  failed=0
+  [ "$status" -eq 0 ] || failed=1
+  name=${{TEST_TARGET:-test}}
+  {{
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo '<testsuites>'
+    echo "  <testsuite name=\\"$name\\" tests=\\"1\\" failures=\\"$failed\\" errors=\\"0\\">"
+    echo "    <testcase name=\\"$name\\" status=\\"run\\">"
+    [ "$failed" -eq 0 ] || echo "      <failure message=\\"exited with status $status\\"/>"
+    echo '    </testcase>'
+    echo '  </testsuite>'
+    echo '</testsuites>'
+  }} > "$XML_OUTPUT_FILE"
 fi
-exec "$test" --exact "$@"
+exit "$status"
 """
+
+def _runner(ctx, test, apart):
+    """The script of `_RUN` for `test`, as the rule's executable."""
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.write(
+        output = executable,
+        content = _RUN.format(test = test[DefaultInfo].files_to_run.executable.short_path, apart = 1 if apart else 0),
+        is_executable = True,
+    )
+    return executable
 
 def _browser_test_impl(ctx):
     test = ctx.attr.test
-    executable = ctx.actions.declare_file(ctx.label.name)
-    if ctx.attr.apart:
-        ctx.actions.write(
-            output = executable,
-            content = _APART.format(test = test[DefaultInfo].files_to_run.executable.short_path),
-            is_executable = True,
-        )
-    else:
-        ctx.actions.symlink(
-            output = executable,
-            target_file = test[DefaultInfo].files_to_run.executable,
-            is_executable = True,
-        )
+    executable = _runner(ctx, test, ctx.attr.apart)
     runfiles = ctx.runfiles(files = [executable, test[DefaultInfo].files_to_run.executable]).merge(test[DefaultInfo].default_runfiles)
     # Chrome talks to the server over the loopback interface.
     requirements = {"requires-network": ""}
@@ -145,9 +167,8 @@ _browser_test = rule(
 
 def _native_test_impl(ctx):
     test = ctx.attr.test
-    executable = ctx.actions.declare_file(ctx.label.name)
-    ctx.actions.symlink(output = executable, target_file = test[DefaultInfo].files_to_run.executable, is_executable = True)
-    runfiles = ctx.runfiles(files = [executable]).merge(test[DefaultInfo].default_runfiles)
+    executable = _runner(ctx, test, False)
+    runfiles = ctx.runfiles(files = [executable, test[DefaultInfo].files_to_run.executable]).merge(test[DefaultInfo].default_runfiles)
     requirements = {}
     if ctx.attr._renderer[RendererInfo].name == "gpu":
         # To the GPU worker, as a browser_test goes (`_browser_test_impl`).
@@ -238,7 +259,7 @@ def _mac_browser_test(name, env, size, tags, shard_count, apart, data, **kwargs)
         # Nothing in //... needs the Mac.
         tags = depset(tags + ["manual"]).to_list(),
         shard_count = apart or shard_count,
-        apart_script = _APART if apart else "",
+        apart_script = _RUN.replace("{apart}", "1") if apart else "",
     )
 
 def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, **kwargs):

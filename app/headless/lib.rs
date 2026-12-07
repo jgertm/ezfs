@@ -160,3 +160,79 @@ pub fn tap(sim: &mut Sim, pad: &mut input::Pad, b: usize) {
     button(sim, pad, b, true);
     button(sim, pad, b, false);
 }
+
+/// Has a simulator started with `stepped` fly one more step, a tenth
+/// of a second.
+pub fn step(sim: &mut Sim) {
+    sim.set_body("data-steps", "1");
+    until(sim, 600, "a step of the flight", |sim| sim.body("data-steps").as_deref() == Some("0"));
+}
+
+/// Steps the flight until `done` says so; panics after `most` steps.
+pub fn steps_until(sim: &mut Sim, most: usize, what: &str, done: impl Fn(&Sim) -> bool) {
+    for _ in 0..most {
+        if done(sim) {
+            return;
+        }
+        step(sim);
+    }
+    panic!("{what}: not after {most} steps");
+}
+
+/// What the page says flies, and how: `data-flight`.
+pub fn flight(sim: &Sim) -> Value {
+    json(sim, "data-flight")
+}
+
+/// Where a control is: `data-controls`.
+pub fn control(sim: &Sim, name: &str) -> f64 {
+    json(sim, "data-controls")[name].as_f64().unwrap_or(f64::NAN)
+}
+
+/// A panel's or a readout's text, by its id; "" if it has none.
+pub fn text(sim: &Sim, id: &str) -> String {
+    sim.text(id).unwrap_or_default()
+}
+
+/// An instrument's readout, as a number.
+pub fn readout(sim: &Sim, id: &str) -> f64 {
+    text(sim, id).replace('+', "").parse().unwrap_or(f64::NAN)
+}
+
+/// Holds a key for `steps` of the flight and lets it go; where the
+/// control `name` was with the key still down.
+pub fn held(sim: &mut Sim, code: &str, key: &str, steps: usize, name: &str) -> f64 {
+    sim.key_down(code, key, false);
+    for _ in 0..steps {
+        step(sim);
+    }
+    let moved = control(sim, name);
+    sim.key_up(code);
+    moved
+}
+
+/// Starts the simulator and flies it to its first complete picture.
+pub fn settled(query: &str, size: (u32, u32)) -> Sim {
+    let mut sim = start(query, size);
+    until(&mut sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    sim
+}
+
+/// Resumes the flight from the menu with its key, applying what is
+/// staged.
+pub fn resume(sim: &mut Sim) {
+    press(sim, "KeyP", "p");
+    until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
+}
+
+/// Drops what is staged in the menu and resumes the flight.
+pub fn discard(sim: &mut Sim) {
+    if menu(sim) != "Paused" {
+        key(sim, "Escape");
+    }
+    // Discard is there only when something is staged.
+    if pause(sim)["actions"].as_array().is_some_and(|a| a.iter().any(|a| a["kind"] == "discard")) {
+        act(sim, "discard", "");
+    }
+    resume(sim);
+}

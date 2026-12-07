@@ -3,7 +3,7 @@
 //! and draws, and the targets the renderer made are, to the byte, what
 //! the accounting says it makes.
 
-mod page;
+use crate::page;
 
 use std::io;
 

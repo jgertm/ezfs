@@ -237,7 +237,7 @@ fn touch_at(chrome: &mut Chrome, x: f64, y: f64) -> io::Result<()> {
 }
 
 /// A gamepad of the standard layout, which the page sees once a button
-/// on it is pressed (app/tests/gamepad.rs).
+/// on it is pressed (app/tests/headless_gamepad.rs).
 const FAKE_PAD: &str = "
     window.fake = {
         id: 'Pad (STANDARD GAMEPAD Vendor: 045e Product: 0b13)',

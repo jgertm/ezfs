@@ -139,8 +139,8 @@ browser_test(
 browser_test(
     name = "habitat_view_test",
     srcs = ["habitat_view_test.rs"],
-    data = ["//server:packed"],
-    env = {"SERVER": "$(rootpath //server:packed)"},
+    data = ["//server:stage"],
+    env = {"SERVER": "$(rootpath //server:stage)"},
     edition = "2024",
     size = "large",
     tags = ["cpu:4", "manual"],
@@ -155,13 +155,13 @@ browser_test(
     srcs = ["loading_test.rs"],
     data = [
         ":gallery_scenes",
-        "//server:packed",
+        "//server:stage",
     ],
     edition = "2024",
     env = {
         "SCENES": "kpao-runway,bay-low-sunset,dumbarton-low,kpao-final-night,pacific-edge-of-space,roads-page-mill",
         "SCENES_JSON": "$(rootpath :gallery_scenes)",
-        "SERVER": "$(rootpath //server:packed)",
+        "SERVER": "$(rootpath //server:stage)",
     },
     tags = [
         "cpu:4",
@@ -181,12 +181,12 @@ browser_test(
     srcs = ["arenas_test.rs"],
     data = [
         "scoreboard.json",
-        "//server:packed",
+        "//server:stage",
     ],
     edition = "2024",
     env = {
         "BOARD": "$(rootpath scoreboard.json)",
-        "SERVER": "$(rootpath //server:packed)",
+        "SERVER": "$(rootpath //server:stage)",
         "VIEWS": "downtown-night,fourth-and-king-night,san-jose-night,golden-gate",
     },
     tags = ["manual"],

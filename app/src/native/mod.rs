@@ -231,6 +231,12 @@ impl Sim {
         std::mem::take(&mut *self.window.links.borrow_mut())
     }
 
+    /// Sets an attribute of the page's `<body>`, as a test of the page
+    /// does: `data-steps`, the steps a `stepped` flight is to take.
+    pub fn set_body(&mut self, name: &str, value: &str) {
+        platform::set_body(&self.window, name, Some(value));
+    }
+
     /// The text of a panel or readout the page would show, by its id.
     pub fn text(&self, id: &str) -> Option<String> {
         self.window.texts.borrow().get(id).cloned()

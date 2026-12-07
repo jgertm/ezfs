@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 
 const STEPS: [&str; 14] = ["intro", "pitch", "tap", "roll", "yaw", "brake", "power", "roll-out", "rotate", "climb", "turn", "level", "hold", "menu"];
 
-/// A pad at rest, reported by `getGamepads` (as `app/tests/gamepad.rs`).
+/// A pad at rest, reported by `getGamepads` (as `app/tests/menu_fit.rs`).
 const FAKE_PAD: &str = "
     window.fake = {
         id: 'Fake Pad (STANDARD GAMEPAD Vendor: 28de Product: 1205)',

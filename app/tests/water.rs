@@ -34,7 +34,6 @@
 //! front of it changes it by under 3%.
 
 use std::path::Path;
-use std::time::Duration;
 use std::{env, io};
 
 use browser::Chrome;

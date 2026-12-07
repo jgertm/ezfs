@@ -7,7 +7,7 @@
 //! whether the sky has clouds. What comes with the ground (tiles,
 //! landmarks, bridges, buildings) is counted as it comes, in the frame's
 //! `Stats`. The picture's targets are the renderer's own textures:
-//! `Stats::target_bytes` is held to `account`'s by `//app:memory_test`.
+//! `Stats::target_bytes` is held to `account`'s by `//app:drawing_test` (tests/memory.rs).
 //!
 //! **The budget.** A browser says nothing of how much a page may hold on
 //! the GPU. WebKit on iOS loses the device when a command buffer fails

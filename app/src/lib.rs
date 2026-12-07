@@ -1049,7 +1049,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     if terrain && !app.terrain_completed {
         app.terrain_completed = true;
         mark(&app.window, "terrain");
-        // How much of the rest had come by then (//app:fetching_test).
+        // How much of the rest had come by then (//app:drawing_test, tests/fetching.rs).
         set_body(&app.window, "data-others-before-terrain", Some(&gate::others_come().to_string()));
     }
     let complete = terrain
@@ -1643,7 +1643,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 app.keep_tiles = render::memory::tile_cap(app.budget, fixed, others, render::tile_bytes(), KEEP_TILES);
             }
             // The targets made, and as accounted (`render::account`):
-            // for `//app:memory_test` to hold the one to the other.
+            // for `//app:drawing_test` (tests/memory.rs) to hold the one to the other.
             if stats.target_bytes != app.targets_shown {
                 app.targets_shown = stats.target_bytes;
                 let items = render::account(app.renderer.size(), app.renderer.scale(), app.renderer.tuning(), app.renderer.clouded());
