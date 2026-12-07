@@ -205,13 +205,17 @@ fn rect_style(r: &touch::Rect) -> String {
 /// the viewport or the mode changes.
 fn place(window: &Window, page: &mut Page) {
     let l = &page.layout;
-    let signature = format!("{:?}", l);
+    let ratio = crate::platform::pixel_ratio(window);
+    let signature = format!("{:?}{ratio}", l);
     if signature == page.placed {
         return;
     }
     page.placed = signature;
     if let Some(root) = element(window, "#touch") {
-        let _ = root.set_attribute("style", &format!("font-size:{}", px(1.7 * l.mm)));
+        // The labels at the menu's one text size: the 11 px font with a
+        // font pixel on whole device pixels (pause::text_size).
+        let label = 11.0 * ratio.round().max(1.0) / ratio;
+        let _ = root.set_attribute("style", &format!("font-size:{};--label:{}", px(1.7 * l.mm), px(label)));
         let _ = root.set_attribute("data-mode", &format!("{:?}", l.mode).to_lowercase());
     }
     for (side, name) in SIDES {

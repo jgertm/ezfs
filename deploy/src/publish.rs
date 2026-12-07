@@ -293,8 +293,12 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
 pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
     let release = p.release;
     // 1. The objects the bucket lacks.
+    // Each step says how long it took: a publish is minutes, and which
+    // step they are in was not known (2026-12-07).
     println!("listing {}", bucket.describe());
+    let step = Instant::now();
     let present: BTreeSet<String> = bucket.list("")?.into_iter().collect();
+    println!("listed {} objects in {:.0} s", present.len(), step.elapsed().as_secs_f64());
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
     println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
@@ -331,9 +335,10 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
 
     // 2. The Worker: live at once.
     println!("deploying {}", host.describe());
+    let step = Instant::now();
     let previous = host.live()?;
     let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
-    println!("{} is live: version {version}", host.describe());
+    println!("{} is live: version {version}, after {:.0} s", host.describe(), step.elapsed().as_secs_f64());
 
     // 3. What is served is the release, or the version before goes back.
     // A new version takes a moment to be what every edge serves, and
@@ -361,7 +366,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
 
     // 4. Objects no kept build names go.
-    collect(bucket, p.keep)?;
+    let step = Instant::now();
+    let gone = collect(bucket, p.keep)?;
+    println!("looked for objects no kept build names in {:.0} s: {gone} removed", step.elapsed().as_secs_f64());
 
     let deployment = Deployment {
         build: release.build.clone(),
@@ -380,18 +387,50 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     Ok(deployment)
 }
 
+/// The build a manifest's key says it is of: `_manifests/<time>-<build>.json`.
+fn manifest_build(key: &str) -> &str {
+    let name = key.strip_prefix(MANIFESTS).unwrap_or(key);
+    let build = name.split_once('-').map_or(name, |(_, build)| build);
+    build.strip_suffix(".json").unwrap_or(build)
+}
+
 /// Removes the objects that none of the newest `keep` builds' manifests
-/// names, and the older manifests: a page of a build kept finds every
-/// file it asks for by digest.
+/// names, and the manifests of older builds: a page of a build kept
+/// finds every file it asks for by digest. A build published more than
+/// once (a publish made again after it failed late, or the same code
+/// with other data) has a manifest for each time and counts once:
+/// counted by manifest, three publishes of one build left `keep = 3`
+/// keeping that build alone. Every manifest of a kept build is read; an
+/// earlier one that names nothing the build's newest does not is that
+/// publish made again, and goes.
 pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
     let mut manifests = bucket.list(MANIFESTS)?;
     manifests.sort();
-    let kept: Vec<String> = manifests.iter().rev().take(keep.max(1)).cloned().collect();
+    let mut builds: Vec<&str> = vec![];
+    for key in manifests.iter().rev() {
+        let build = manifest_build(key);
+        if !builds.contains(&build) && builds.len() < keep.max(1) {
+            builds.push(build);
+        }
+    }
+    // Newest first, so that a build's newest manifest is met before its others.
+    let read: Vec<String> = manifests.iter().rev().filter(|key| builds.contains(&manifest_build(key))).cloned().collect();
+    let mut kept: Vec<String> = vec![];
     let mut named: BTreeSet<String> = BTreeSet::new();
-    for (key, bytes) in kept.iter().zip(bucket.get(&kept)?) {
+    let mut newest: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for (key, bytes) in read.iter().zip(bucket.get(&read)?) {
         let bytes = bytes.ok_or_else(|| format!("{key}: gone"))?;
         let manifest: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{key}: {e}"))?;
-        named.extend(manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)));
+        let keys: BTreeSet<String> = manifest["keys"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(str::to_string)).collect();
+        match newest.get(manifest_build(key)) {
+            Some(newest) if keys.is_subset(newest) => continue,
+            Some(_) => {}
+            None => {
+                newest.insert(manifest_build(key), keys.clone());
+            }
+        }
+        kept.push(key.clone());
+        named.extend(keys);
     }
     let gone: Vec<String> = bucket
         .list("")?
@@ -402,7 +441,7 @@ pub fn collect(bucket: &dyn Bucket, keep: usize) -> Result<usize, String> {
         bucket.delete(chunk)?;
     }
     if !gone.is_empty() {
-        println!("removed {} objects no kept build names (the newest {keep} builds are kept)", gone.len());
+        println!("removed {} objects no kept build names (the newest {keep} builds are kept: {})", gone.len(), builds.join(", "));
     }
     Ok(gone.len())
 }

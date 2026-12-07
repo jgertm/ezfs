@@ -3239,6 +3239,28 @@ fn sized(shaders: &Shaders, _: Draw, name: &str, source: String, counted: bool) 
 #[cfg(feature = "naga")]
 pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
     let mut prepared = crate::shader::Prepared::default();
+    for variant in variants() {
+        let (name, counted, shader) = prepare_variant(shaders, &variant)?;
+        prepared.insert(&name, counted, shader);
+    }
+    Ok(prepared)
+}
+
+/// One of the shaders the build prepares: a draw's, drawn or counted,
+/// with what else it is defined with.
+#[cfg(feature = "naga")]
+pub struct Variant {
+    draw: Draw,
+    counted: bool,
+    extra: Option<Vec<&'static str>>,
+}
+
+/// Every shader the build prepares, in the order `prepare` takes them.
+/// Each is worked out alone (`prepare_variant`), so a tool may share
+/// them out over its threads: `//render:prepare` does, 15 s of naga on
+/// one core otherwise.
+#[cfg(feature = "naga")]
+pub fn variants() -> Vec<Variant> {
     let every = DRAWS
         .iter()
         .map(|&draw| (draw, false, None))
@@ -3281,20 +3303,25 @@ pub fn prepare(shaders: &Shaders) -> Result<crate::shader::Prepared, String> {
         .filter(|(draw, counted, _)| !counted && DAY_DRAWS.contains(draw))
         .map(|(draw, counted, extra)| (*draw, *counted, Some(extra.clone().unwrap_or_default().into_iter().chain(["DAY"]).collect())))
         .collect();
-    for (draw, counted, extra) in every.into_iter().chain(days) {
-        let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
-        let mut all = defines(counted);
-        all.extend(extra.unwrap_or_default());
-        let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
-        let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
-        let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
-        let (shaken, cost) = source(shaders, draw, &all)?;
-        // What the page is given is checked as well: what `shake` keeps
-        // of every variant is a valid shader.
-        validate(draw.name(), &shaken)?;
-        prepared.insert(&prepared_name(draw, &all), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters });
-    }
-    Ok(prepared)
+    every.into_iter().chain(days).map(|(draw, counted, extra)| Variant { draw, counted, extra }).collect()
+}
+
+/// What the build prepares of one shader: the name it is kept by,
+/// whether it is the counted one, and what was worked out of it.
+#[cfg(feature = "naga")]
+pub fn prepare_variant(shaders: &Shaders, variant: &Variant) -> Result<(String, bool, crate::shader::PreparedShader), String> {
+    let (draw, counted) = (variant.draw, variant.counted);
+    let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
+    let mut all = defines(counted);
+    all.extend(variant.extra.clone().unwrap_or_default());
+    let defined: Vec<&str> = all.iter().chain(draw.own_defines()).copied().collect();
+    let plain = preprocess(&parts.join("\n"), &defined).map_err(|e| format!("{}: {e}", draw.name()))?;
+    let counters = if counted { crate::shader::counters(&plain).map_err(|e| format!("{}: {e}", draw.name()))? } else { Vec::new() };
+    let (shaken, cost) = source(shaders, draw, &all)?;
+    // What the page is given is checked as well: what `shake` keeps
+    // of every variant is a valid shader.
+    validate(draw.name(), &shaken)?;
+    Ok((prepared_name(draw, &all), counted, crate::shader::PreparedShader { print: crate::shader::print(&plain), cost, counters }))
 }
 
 /// Which of the terrain's triangles a draw draws: those with no water,

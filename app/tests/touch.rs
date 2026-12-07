@@ -268,6 +268,60 @@ fn clear(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Every control shown has a label, at the menu's one text size (11
+/// CSS px, a font pixel on whole device pixels), drawn whole (no reduced
+/// opacity); and each label reads against what is behind it: in the
+/// page's own pixels, its glyphs against the halo around them, the
+/// brightest and darkest twentieth of the label's box, at least 4.5 : 1
+/// (WCAG 2.2, text).
+fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
+    let v = chrome.evaluate(
+        "({ratio: devicePixelRatio, labels: [...document.querySelectorAll('#touch .tc:not([hidden])')] \
+           .filter(e => getComputedStyle(e).display !== 'none' && !e.hasAttribute('data-unplaced')) \
+           .map(e => { const s = e.querySelector('span'), r = s.getBoundingClientRect(), cs = getComputedStyle(s); \
+             return {name: e.dataset.side + ' ' + e.dataset.control, text: s.textContent.trim(), size: parseFloat(cs.fontSize), \
+               opacity: Number(getComputedStyle(e).opacity), rect: [r.left, r.top, r.right, r.bottom]}; })})",
+    )?;
+    let ratio = v["ratio"].as_f64().unwrap();
+    let wanted = 11.0 * ratio.round().max(1.0) / ratio;
+    let labels = v["labels"].as_array().unwrap();
+    assert!(!labels.is_empty(), "{when}: no controls shown");
+    let (width, pixels) = gallery::pixels(&chrome.screenshot()?).map_err(io::Error::other)?;
+    let scale = width as f64 / number(chrome, "innerWidth")?;
+    let luminance = |p: [u8; 3]| {
+        let lin = |c: u8| {
+            let c = c as f64 / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        };
+        0.2126 * lin(p[0]) + 0.7152 * lin(p[1]) + 0.0722 * lin(p[2])
+    };
+    for l in labels {
+        let name = l["name"].as_str().unwrap();
+        assert!(!l["text"].as_str().unwrap().is_empty(), "{when}: {name} has no label");
+        let size = l["size"].as_f64().unwrap();
+        assert!((size - wanted).abs() < 0.05, "{when}: {name}'s label is {size} px, not {wanted}");
+        assert_eq!(l["opacity"].as_f64(), Some(1.0), "{when}: {name} is drawn faded");
+        let r: Vec<f64> = l["rect"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() * scale).collect();
+        let height = pixels.len() / width;
+        let mut lum: Vec<f64> = (r[1].max(0.0) as usize..(r[3] as usize).min(height))
+            .flat_map(|y| (r[0].max(0.0) as usize..(r[2] as usize).min(width)).map(move |x| (x, y)))
+            .map(|(x, y)| luminance(pixels[y * width + x]))
+            .collect();
+        if lum.len() < 20 {
+            continue;
+        }
+        lum.sort_by(f64::total_cmp);
+        let (dark, light) = (lum[lum.len() / 20], lum[lum.len() - 1 - lum.len() / 20]);
+        let contrast = (light + 0.05) / (dark + 0.05);
+        assert!(contrast >= 4.5, "{when}: {name}'s label reads {contrast:.1} : 1 against its halo");
+    }
+    Ok(())
+}
+
+fn number(chrome: &mut Chrome, expression: &str) -> io::Result<f64> {
+    page::number(chrome, expression)
+}
+
 #[test]
 fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
     let (_server, mut chrome) = open(&format!("still&stepped&{}", page::DAY))?;
@@ -694,6 +748,7 @@ fn pictures() -> io::Result<()> {
         chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
         settle(chrome)?;
         clear(chrome, &format!("{name} flying"))?;
+        labelled(chrome, &format!("{name} flying"))?;
         snapshot(chrome, &format!("{name}-flight"))?;
         if name == "phone" {
             let mm = mm(chrome)?;
@@ -715,6 +770,7 @@ fn pictures() -> io::Result<()> {
             chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
             settle(chrome)?;
             clear(chrome, "the phone's Actions list")?;
+            labelled(chrome, "the phone's Actions list")?;
             snapshot(chrome, "phone-actions")?;
             let point = at(chrome, Side::Right, "actions")?;
             hands.tap(chrome, 3, point)?;
@@ -727,6 +783,7 @@ fn pictures() -> io::Result<()> {
         wait_menu(chrome, "Airport / runway")?;
         settle(chrome)?;
         clear(chrome, &format!("{name}'s Airport menu"))?;
+        labelled(chrome, &format!("{name}'s Airport menu"))?;
         snapshot(chrome, &format!("{name}-menu"))?;
         let point = at(chrome, Side::Left, "back")?;
         hands.tap(chrome, 3, point)?;

@@ -36,8 +36,17 @@ fn quoted(text: &str) -> String {
 pub fn config(transfers: &[Transfer]) -> String {
     let mut config = String::new();
     if transfers.len() > 1 {
-        // Global: holds across every `next`.
-        config += &format!("parallel\nparallel-max = {PARALLEL}\n");
+        // Global: holds across every `next`. `parallel-immediate`: each
+        // transfer connects at once. Without it curl 8 holds every later
+        // transfer to a host back until the first has ended, in case
+        // its connection could carry them too (HTTP/2; R2's S3 endpoint
+        // answers HTTP/1.1, which cannot), and counts that wait against
+        // their `connect-timeout`: with a first transfer of over 20 s,
+        // one build's list of 310,000 objects, the others ended with
+        // "Operation timed out after 20002 milliseconds with 0 bytes
+        // received", never having connected (three of six publishes,
+        // 2026-12-07).
+        config += &format!("parallel\nparallel-immediate\nparallel-max = {PARALLEL}\n");
     }
     for (n, t) in transfers.iter().enumerate() {
         if n > 0 {
@@ -127,7 +136,55 @@ mod tests {
         assert_eq!(config.matches("next\n").count(), 1);
         assert!(config.contains("header = \"Authorization: Bearer a\\\"b\"\n"));
         assert!(config.contains("data-binary = \"@/tmp/x\"\n"));
-        assert!(config.starts_with("parallel\n"));
+        assert!(config.starts_with("parallel\nparallel-immediate\n"));
+    }
+
+    /// A server that answers each request only once `together`
+    /// connections are open at the same time, or after two seconds of
+    /// waiting for that, with how many there were.
+    fn answers_when_together(together: usize) -> u16 {
+        use std::io::Read;
+        use std::sync::{Arc, Condvar, Mutex};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let open = Arc::new((Mutex::new(0usize), Condvar::new()));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (mut stream, open) = (stream.unwrap(), open.clone());
+                std::thread::spawn(move || {
+                    let mut head = vec![];
+                    let mut byte = [0u8; 1];
+                    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|n| n == 1) {
+                        head.push(byte[0]);
+                    }
+                    let (count, all) = &*open;
+                    *count.lock().unwrap() += 1;
+                    all.notify_all();
+                    let (seen, _) = all.wait_timeout_while(count.lock().unwrap(), std::time::Duration::from_secs(2), |n| *n < together).unwrap();
+                    let body = seen.to_string();
+                    drop(seen);
+                    let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                });
+            }
+        });
+        port
+    }
+
+    /// The transfers of one curl to one host run side by side from the
+    /// start: none waits for the first to end. (When they did, the ones
+    /// behind a long first transfer timed out without connecting.)
+    #[test]
+    fn transfers_to_one_host_do_not_wait_for_the_first() {
+        let port = answers_when_together(3);
+        let dir = std::env::temp_dir().join(format!("ezfs-curl-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let transfers: Vec<Transfer> = (0..3)
+            .map(|n| Transfer { method: "GET".into(), url: format!("http://127.0.0.1:{port}/{n}"), headers: vec![], body: None, form: vec![], output: dir.join(format!("{n}")) })
+            .collect();
+        assert_eq!(run(&transfers), Ok(vec![200, 200, 200]));
+        let together: Vec<String> = transfers.iter().map(|t| std::fs::read_to_string(&t.output).unwrap()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(together, ["3", "3", "3"], "how many transfers were connected when each was answered");
     }
 
     #[test]
