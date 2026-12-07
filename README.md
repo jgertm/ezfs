@@ -3306,6 +3306,15 @@ What is slow in a build or a test run is found, not guessed at.
   (`tools/bazel`). `python3 tools/agents/slow_actions.py` lists the
   actions that ran or waited over 30 s in the last day, slowest first,
   with how often each ran and in which checkouts.
+- **Whether it is the actions at all.** `python3
+  tools/agents/build_time.py` says what the builds' wall time went on,
+  a day to a line: waiting for one of the machine's two places, waiting
+  for the GPU worker with nothing running here, actions running here,
+  and the rest (loading, analysis, fetching). From 2026-12-03 to 12-07,
+  over 1,340 builds and 59 hours: 29% waiting for a place, 36% for the
+  worker alone, 27% with an action here, and on the worker 3.6 s queued
+  for each second run. The queue's own account of each build, waited
+  and held, is `~/.local/state/ezfs/queue/log`.
 - **Which phase.** The build's tools (`surveyor`, `paver`) say how long
   each phase took when `EZFS_LAPS` is set (`laps::lap`): run the
   action's command by hand from Bazel's execution root

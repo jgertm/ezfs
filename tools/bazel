@@ -134,9 +134,16 @@ in_queue() {
   done
   rm -f "$tickets/$ticket"
   echo "$(basename "$workspace") $command, pid $$, since $(date -u +%H:%M:%S) UTC" >"$queue/holder$suffix"
-  local status=0
+  local status=0 took=$SECONDS
   profiled "$@" || status=$?
   : >"$queue/holder$suffix"
+  # What the queue cost and whom, a line for each build: the time it
+  # ended, the checkout, the command, the seconds it waited for its
+  # checkout's other build and for a place, the seconds it held the
+  # place, and how it ended. (`tools/agents/build_time.py` says where
+  # the builds' time went from their profiles; this is the queue's own
+  # account.)
+  echo "$(date -u +%s) $(basename "$workspace") $command own=$own waited=$waited held=$((SECONDS - took)) status=$status" >>"$queue/log" || true
   exec 9>&- 8>&-
   return "$status"
 }
