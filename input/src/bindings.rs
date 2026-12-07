@@ -262,7 +262,7 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         action: Action::Do(Command::ToggleAutopilot),
-        what: "autopilot: wings level, nose on the horizon, full power",
+        what: "autopilot: wings level, altitude hold, full power",
         keys: keys(&["Backslash"], &[]),
         keys_label: "\\",
         pad: None,

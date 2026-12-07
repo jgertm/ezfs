@@ -2489,6 +2489,30 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
     serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
 }
 
+/// Where the Paused screen draws the row whose label starts with
+/// `label`, renderer pixels as [left, top, width, height], if it is in
+/// view; and where the menu's panel is, as [left, top, width, bottom]
+/// with whether the touch controls are shown.
+pub(crate) fn row_place(app: &App, label: &str) -> Option<[f32; 4]> {
+    let p = app.pause.as_ref()?;
+    if p.screen != Screen::Root || typing(p) {
+        return None;
+    }
+    let r = rows(app);
+    let (s, top, height, capacity, start) = geometry(app);
+    let j = r.iter().position(|row| row.label.starts_with(label))?;
+    if j < start || j >= start + capacity {
+        return None;
+    }
+    let (left, y, width) = row_bounds(app, j, start, top, height);
+    Some([left, y - 9.0 * s, width, height - 2.0 * s])
+}
+
+pub(crate) fn menu_place(app: &App) -> ([f32; 4], bool) {
+    let pn = panel(app);
+    ([pn.left, pn.y, pn.width, pn.bottom], pn.touch)
+}
+
 /// Where the strip draws a readout, by its id, renderer pixels as
 /// [left, top, width, height]: its value and label. `brake` is the
 /// BRAKES word above the strip. None where it is not drawn: paused, in

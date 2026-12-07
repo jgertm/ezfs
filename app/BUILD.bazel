@@ -225,6 +225,8 @@ rust_library(
     rust_test(
         name = "headless_%s_test" % name,
         size = "small",
+        # The tutorial's test flies two learners at once, one a thread.
+        tags = ["cpu:2"] if name == "tutorial" else [],
         srcs = ["tests/headless_%s.rs" % name],
         # The sound's library (cpal's ALSA), as //native links it: by
         # its soname, found beside the test when it runs.
@@ -240,6 +242,8 @@ rust_library(
             ":app_native",
             ":headless",
             "//input",
+            "//session",
+            "//sim",
             "@crates//:serde_json",
         ],
     )
@@ -248,6 +252,7 @@ rust_library(
         "pause",
         "stall",
         "start",
+        "tutorial",
     ]
 ]
 
@@ -710,8 +715,9 @@ browser_test(
 # built from them: manual.
 browser_test(
     name = "tutorial_pictures_test",
-    # A case to each family, each in a Chrome of its own, side by side.
-    apart = 3,
+    # A case to a shard, each in a Chrome of its own, side by side: one
+    # to each family, and the desktop's extras.
+    apart = 4,
     srcs = [
         "tests/page.rs",
         "tests/tutorial_pictures.rs",
@@ -1011,6 +1017,29 @@ browser_test(
     ],
 )
 
+# Manual diagnostic: gaps in the PC-21's attitude face as Chrome draws
+# it on the GPU worker (tests/pfd_gaps.rs). //native:panel_test holds
+# the property.
+browser_test(
+    name = "pfd_gaps_test",
+    size = "large",
+    srcs = [
+        "tests/page.rs",
+        "tests/pfd_gaps.rs",
+    ],
+    crate_root = "tests/pfd_gaps.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    tags = ["manual"],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:png",
+        "@crates//:serde_json",
+    ],
+)
+
 # How the land's colour sits under the meter in a few of the gallery's
 # scenes: printed, to compare two builds by hand. README, "The land's
 # colour".
@@ -1187,4 +1216,15 @@ filegroup(
     name = "drawn_strings",
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//render:__pkg__"],
+)
+
+# The cockpit panels drawn and rasterised in software: the attitude
+# faces' fills cover the face at every bank (src/instruments.rs).
+rust_test(
+    name = "instruments_unit_test",
+    srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
+    crate_root = "src/instruments.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean", "//sim", "@crates//:glam"],
 )

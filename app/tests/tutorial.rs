@@ -76,10 +76,10 @@ fn the_paused_screen_starts_moves_and_ends_the_tutorial() -> io::Result<()> {
     // Right on the step's row: the next step.
     page::press(chrome, "Escape")?;
     chrome.wait_for("document.body.dataset.menu === 'Paused'", chrome.patience())?;
-    page::pause_focus(chrome, "row", "TUTORIAL 1/12")?;
+    page::pause_focus(chrome, "row", "TUTORIAL 1/13")?;
     page::press(chrome, "ArrowRight")?;
     chrome.wait_for("JSON.parse(document.body.dataset.tutorial).name === 'tap'", chrome.patience())?;
-    assert!(page::pause(chrome)?["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with("TUTORIAL 2/12")), "{}", page::pause(chrome)?);
+    assert!(page::pause(chrome)?["rows"].as_array().unwrap().iter().any(|r| r.as_str().unwrap_or("").starts_with("TUTORIAL 2/13")), "{}", page::pause(chrome)?);
 
     // END TUTORIAL: the flight the player had, on 13.
     page::pause_action(chrome, "row", "END TUTORIAL")?;

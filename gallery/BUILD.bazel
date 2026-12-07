@@ -1034,6 +1034,10 @@ gallery(
             draw_aircraft = True,
             gear = "up",
             native = True,
+            # The aircraft close up at the user's canvas, with the bay's
+            # water and the bridge behind it: 1,130 MiB and 27.2e9
+            # fragment operations.
+            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
         ),
         scene(
             name = "sea-down-300",
@@ -2285,8 +2289,6 @@ name = "golden-gate-marine",
             lat = 37.808,
             lon = -122.337,
             agl = 550,
-            # No-yard baseline already uses 22 shadow draws; yards add none.
-            shadow_draw_calls = 22,
             heading = 65,
             pitch = -50,
             time = "00:00",
@@ -2299,8 +2301,6 @@ name = "golden-gate-marine",
             lat = 37.806,
             lon = -122.331,
             agl = 32,
-            # No-yard baseline: 20 shadow draws; containers add one.
-            shadow_draw_calls = 21,
             heading = 35,
             pitch = -8,
             time = "00:00",
@@ -2403,12 +2403,11 @@ name = "golden-gate-marine",
         # all five cascades of its shadow maps, 13 draws in all: 283
         # before them.
         draw_calls = 340,
-        # The landmarks drawn into their shadow maps, both draws of each
-        # cascade it reaches (render/src/shadow.rs): 300,050 triangles in
-        # 13 draws for the bridge from close by, every cascade holding
-        # some of it.
-        shadow_triangles = 350000,
-        shadow_draw_calls = 16,
+        # The landmarks, trees and buildings drawn into their shadow maps
+        # (render/src/shadow.rs): 492,220 triangles at music-concourse,
+        # the most, and 37 draws there, the most.
+        shadow_triangles = 600000,
+        shadow_draw_calls = 48,
         # 433 with the shadow maps, five layers of 2048 by 2048 at 3
         # bytes, 60 MiB; 373 before them. 560 since the map's bridges
         # cast shadows and run on fill: the arenas that hold their tiles

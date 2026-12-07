@@ -31,11 +31,13 @@ struct Mind {
     hand: Hand,
     straight: Straight,
     frames: usize,
+    /// The heading at the step's start, rad.
+    keep: f64,
 }
 
 impl Mind {
     fn new(step: usize, flight: &Flight, heading: f64) -> Mind {
-        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0 }
+        Mind { step, hand: Hand::on(&flight.controls), straight: Straight::from(flight, heading), frames: 0, keep: 0.0 }
     }
 }
 
@@ -49,7 +51,7 @@ fn learn(world: &World, run: &Run, flight: &Flight, mind: Mind) -> (Mind, Keys, 
     let seen = see(world, flight);
     let t = &seen.telemetry;
     let p = &run.progress;
-    let mut mind = if mind.step == p.step { mind } else { Mind::new(p.step, flight, world.site.heading) };
+    let mut mind = if mind.step == p.step { mind } else { Mind { keep: t.heading, ..Mind::new(p.step, flight, world.site.heading) } };
     mind.frames += 1;
     let idle = Wanted { pitch: 0.0, roll: 0.0, yaw: 0.0, throttle: flight.controls.throttle, brake: false };
     let both = |ways: [bool; 2]| if ways[0] { -0.8 } else { 0.8 };
@@ -87,11 +89,17 @@ fn learn(world: &World, run: &Run, flight: &Flight, mind: Mind) -> (Mind, Keys, 
             let aim = if t.altitude < tutorial::LEVEL * 0.3048 { 0.12 } else { (0.04 - 0.05 * t.vertical_speed).clamp(-0.05, 0.12) };
             let (hand, pitch) = mind.hand.hold(&seen, aim);
             mind.hand = hand;
-            Wanted { pitch, roll: bank(&seen, 0.0), throttle: 1.0, ..idle }
+            // The heading the turn ended on, kept: in the climb at full
+            // power the 172 yaws left.
+            let keep = (0.7 * turned(t.heading, mind.keep)).clamp(-0.17, 0.17);
+            Wanted { pitch, roll: bank(&seen, keep), throttle: 1.0, ..idle }
         }
+        // Hands off: the autopilot flies, and a hand on the stick would
+        // disconnect it.
+        "hold" => return (mind, Keys::new(), asked),
         "menu" => {
             asked.paused = (30..60).contains(&mind.frames);
-            Wanted { roll: bank(&seen, 0.0), ..idle }
+            return (mind, Keys::new(), asked);
         }
         other => panic!("no learner for {other}"),
     };
@@ -112,6 +120,10 @@ fn fly(world: &World, family: Family, step: usize, within: f64) -> Result<(Run, 
         let (next, keys, asked) = learn(world, &run, &flight, mind);
         mind = next;
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        // The autopilot's key, pressed once on the hold step.
+        if STEPS[run.progress.step].name == "hold" && mind.frames == 30 {
+            flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, input::Command::ToggleAutopilot);
+        }
         let flight_paused = Flight { paused: asked.paused, ..flight };
         (run, flight) = tutorial::frame(world, field, &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
@@ -166,7 +178,7 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
             Place::Runway => assert!(t.on_ground && t.ias < 1.0, "{}", step.name),
             Place::Rolling { knots } => assert!(t.on_ground && (t.ias / KNOT - knots).abs() < 2.0, "{}: {} kt", step.name, t.ias / KNOT),
             Place::Climbing { feet } => assert!(!t.on_ground && ((t.altitude - field) / 0.3048 - feet).abs() < 20.0, "{}", step.name),
-            Place::Level { feet } => assert!(!t.on_ground && (t.altitude / 0.3048 - feet).abs() < 20.0 && t.vertical_speed.abs() < 1.0, "{}: vs {}", step.name, t.vertical_speed),
+            Place::Level { feet } | Place::Holding { feet } => assert!(!t.on_ground && (t.altitude / 0.3048 - feet).abs() < 20.0 && t.vertical_speed.abs() < 1.0, "{}: vs {}", step.name, t.vertical_speed),
         }
         // Hands off, no mistake: five seconds, and on the roll, where
         // the propeller swings the nose and the learner steers, three.

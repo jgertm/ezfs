@@ -321,6 +321,12 @@ impl Sim {
         *self.window.pads.borrow_mut() = pads;
     }
 
+    /// Lets a `stepped` simulator take `n` more steps, one a frame: as a
+    /// test page's `data-steps`.
+    pub fn steps(&mut self, n: u32) {
+        platform::set_body(&self.window, "data-steps", Some(&n.to_string()));
+    }
+
     /// A layout the pilot set up for the pad `id` in a run before, as it
     /// is kept: `input::Layout` as JSON.
     pub fn set_layout(&mut self, id: &str, layout: &str) {
