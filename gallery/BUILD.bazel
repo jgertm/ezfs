@@ -1035,6 +1035,10 @@ gallery(
             draw_aircraft = True,
             gear = "up",
             native = True,
+            # The aircraft close up at the user's canvas, with the bay's
+            # water and the bridge behind it: 1,130 MiB and 27.2e9
+            # fragment operations.
+            cost_limits = {"memory_mib": 1200, "fragment_operations": 29000000000},
         ),
         scene(
             name = "sea-down-300",
