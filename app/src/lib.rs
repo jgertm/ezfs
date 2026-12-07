@@ -79,6 +79,7 @@ mod resume;
 #[path = "native/resume.rs"]
 mod resume;
 mod scene;
+mod scenery;
 mod settings;
 mod start;
 #[cfg(not(stage))]
@@ -371,6 +372,11 @@ type Shared = Rc<RefCell<App>>;
 /// terrain tiles that are loaded, and the sea where none is, in the
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+    with_obstacles(geoid, tiles, weather, &[], f)
+}
+
+/// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
+fn with_obstacles<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, obstacles: &[sim::obstacle::Tube], f: impl FnOnce(&Earth) -> R) -> R {
     let sea_level = |lat: f64, lon: f64| geoid.height(lat.to_degrees(), lon.to_degrees());
     let ground = |lat: f64, lon: f64| {
         tiles
@@ -381,6 +387,7 @@ fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather
         ground: &ground,
         sea_level: &sea_level,
         weather,
+        obstacles,
     })
 }
 
@@ -808,9 +815,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     place_again(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
+    let obstacles = if app.start.settings.slac_tunnel { app.landmarks.borrow().solids.clone() } else { std::rc::Rc::from([]) };
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
+    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -968,6 +976,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
         // Over the horizon the ground drawn makes: hidden by it.
         let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
+        landmarks.tunnel = app.start.settings.slac_tunnel;
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -1264,7 +1273,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
-        "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),
+        "actions_rows": session::actions::listed(&app.aircraft).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1421,16 +1430,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             frame.text_size = pause::text_size(app);
             pause::draw(app, &mut frame);
             tutorial::draw(app, &view, &mut frame);
-            if app.flight.actions.open && app.pause.is_none() {
-                let rows = session::actions::rows(&app.aircraft, &app.flight);
-                let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
-                let selected = session::actions::index(&app.aircraft, &app.flight);
-                let aircraft = app.entries[app.entry].icao_type.clone();
-                match pause::actions_place(app, render::ui::actions_lines(&labels)) {
-                    Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale),
-                    None => frame.actions(&labels, selected, &aircraft),
-                }
-            }
+            pause::draw_actions(app, &mut frame);
             frame
         });
         app.renderer.set_ui(ui);
@@ -2266,7 +2266,7 @@ fn set_loads(app: &mut App, loads: Option<sim::loading::Loads>) {
 /// those it had, and of the keys `dropped`, so that the address opens
 /// the same session and a reload keeps it (`settings::address`): in
 /// place, with no reload and no step in the browser's history. A native
-/// program has no address.
+/// program keeps the address a page would have (`platform::Page`).
 pub(crate) fn remember(app: &App, dropped: &[&str]) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -2280,7 +2280,10 @@ pub(crate) fn remember(app: &App, dropped: &[&str]) {
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
-    let _ = (app, dropped);
+    {
+        let query = settings::address(&app.window.address.borrow(), &app.start.settings, dropped);
+        *app.window.address.borrow_mut() = query;
+    }
 }
 
 /// The sound on or off, from the menu or J: the setting with it.
@@ -2435,7 +2438,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
-            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
+            futures_util::future::try_join4(landmarks::open(start.vegetation, start.settings.slac_tunnel), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),

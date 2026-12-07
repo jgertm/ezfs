@@ -38,9 +38,12 @@
 //!   rudder of the pilot's own wins over it.
 //! - **Trim**: it trims as an autopilot with a trim servo does, so that
 //!   it hands the pilot an aircraft in trim (the Bendix/King KAP 140
-//!   and Garmin GFC 500 do the same): the pitch force it holds is run
-//!   off into the trim at `TRIM_RATE` at most. The pilot trimming while
-//!   it flies disconnects it (`Disconnect`), as the KAP 140's manual
+//!   and Garmin GFC 500 do the same): the force it holds about each
+//!   axis is run off into that axis's trim at `TRIM_RATE` at most, the
+//!   pitch trim always, the aileron and rudder trims where the aircraft
+//!   has them in the cockpit (the PC-21; the 172S has neither, and there
+//!   it holds those forces). The pilot trimming any axis while it flies
+//!   disconnects it (`DISCONNECT_ON_INPUT`), as the KAP 140's manual
 //!   electric trim does; so it never fights the pilot's trim.
 //! - **Stall**: it never pulls into a stall. Where the main wing's flow
 //!   begins to separate (its attached fraction, as the model's sections
@@ -95,6 +98,8 @@ pub const UPDATE: f64 = 0.02;
 /// is measured with, of the pilot's whole force.
 pub const MEASURE: f64 = 0.1;
 const PROBE: f64 = 0.05;
+/// The trim it is measured with, of the trim's travel.
+const TRIM_PROBE: f64 = 0.01;
 
 /// The least effectiveness taken, rad/s^2 for the pilot's whole force:
 /// where a surface is at its stop or has no air on it the measure goes
@@ -106,10 +111,14 @@ const LEAST_EFFECT: f64 = 0.2;
 /// are not chased with a buzzing stick.
 const FORCE_RATE: f64 = 2.0;
 
-/// The trim: of its travel a second, for each of the pilot's whole force
-/// held, and the most it moves a second (2%: at cruise a climb of 400
-/// fpm a second in the 172S, `input::trim`).
-const K_TRIM: f64 = 0.1;
+/// The trim: how fast each trim heads for where it alone would give the
+/// moment the force it holds gives, 1/s (a time constant of 3 s, slow
+/// against the force's loops), and the most it moves a second, of its
+/// travel (2%: at cruise a climb of 400 fpm a second in the 172S,
+/// `input::trim`). Where it would give the moment is found from how much
+/// angular acceleration a little more trim gives, measured on the model
+/// as the forces' effectiveness is.
+const K_TRIM: f64 = 1.0 / 3.0;
 pub const TRIM_RATE: f64 = 0.02;
 
 /// The main wing's attached fraction (as the sections head for it at
@@ -145,9 +154,18 @@ pub struct Autopilot {
     pub force: [f64; 3],
     /// The pitch trim it last set: another is the pilot's.
     pub trim: f64,
+    /// The aileron and rudder trims it last set, where the aircraft has
+    /// them in the cockpit (`Aircraft::lateral_trim`); as the pitch trim.
+    #[serde(default)]
+    pub roll_trim: f64,
+    #[serde(default)]
+    pub yaw_trim: f64,
     /// Angular acceleration for the pilot's whole force about each axis,
-    /// rad/s^2: roll, pitch, yaw.
+    /// rad/s^2: pitch, roll, yaw.
     pub effect: [f64; 3],
+    /// The same for each trim's whole travel, rad/s^2.
+    #[serde(default)]
+    pub trim_effect: [f64; 3],
     /// When the forces were last worked out and the effectiveness last
     /// measured, `State::time`.
     pub worked: Option<f64>,
@@ -172,6 +190,11 @@ pub enum Off {
 }
 
 impl Autopilot {
+    /// The trims it sets: pitch, aileron, rudder.
+    pub fn trims(&self) -> [f64; 3] {
+        [self.trim, self.roll_trim, self.yaw_trim]
+    }
+
     /// Whether its annunciation is amber at `time` (`State::time`).
     pub fn amber(&self, time: f64) -> bool {
         self.alert.is_some_and(|until| time < until)
@@ -212,6 +235,8 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
         held: [controls.pitch.abs(), controls.roll.abs()],
         force: [controls.pitch, controls.roll, controls.yaw],
         trim: controls.trim,
+        roll_trim: controls.roll_trim,
+        yaw_trim: controls.yaw_trim,
         ..Autopilot::default()
     })
 }
@@ -237,11 +262,12 @@ pub fn hands(ap: &Autopilot, time: f64, pilot: Controls) -> (Autopilot, Controls
         return (*ap, pilot);
     }
     let held = [ap.held[0].min(pilot.pitch.abs()), ap.held[1].min(pilot.roll.abs())];
-    let moved = pilot.pitch.abs() > ap.held[0] || pilot.roll.abs() > ap.held[1] || pilot.trim != ap.trim;
+    let trimmed = pilot.trim != ap.trim || pilot.roll_trim != ap.roll_trim || pilot.yaw_trim != ap.yaw_trim;
+    let moved = pilot.pitch.abs() > ap.held[0] || pilot.roll.abs() > ap.held[1] || trimmed;
     if DISCONNECT_ON_INPUT && moved {
         return (Autopilot::off(time), pilot);
     }
-    let controls = Controls { throttle: 1.0, trim: ap.trim, ..pilot };
+    let controls = Controls { throttle: 1.0, trim: ap.trim, roll_trim: ap.roll_trim, yaw_trim: ap.yaw_trim, ..pilot };
     (Autopilot { held, ..*ap }, controls)
 }
 
@@ -252,20 +278,22 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     if !ap.engaged {
         return (*ap, *pilot);
     }
-    let with = |force: [f64; 3], trim: f64| Controls {
+    let with = |force: [f64; 3], trims: [f64; 3]| Controls {
         pitch: force[0],
         roll: force[1],
         yaw: if pilot.yaw != 0.0 { pilot.yaw } else { force[2] },
-        trim,
+        trim: trims[0],
+        roll_trim: trims[1],
+        yaw_trim: trims[2],
         by_position: false,
         ..*pilot
     };
     let due = ap.worked.is_none_or(|t| s.time - t >= UPDATE - 1e-9);
     if !due {
-        let trim = (ap.trim + (K_TRIM * ap.force[0]).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE);
-        return (Autopilot { trim, ..*ap }, with(ap.force, trim));
+        let ap = trimmed(ac, ap, ap.force, pilot, dt);
+        return (ap, with(ap.force, ap.trims()));
     }
-    let now = with(ap.force, ap.trim);
+    let now = with(ap.force, ap.trims());
     let r = sim::rates(ac, earth, s, &now);
     if r.on_ground || r.crashed {
         return (Autopilot::off(s.time), *pilot);
@@ -278,11 +306,16 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
             let mut force = ap.force;
             let probe = if force[axis] > 0.0 { -PROBE } else { PROBE };
             force[axis] += probe;
-            let moved = sim::rates(ac, earth, s, &with(force, ap.trim));
+            let moved = sim::rates(ac, earth, s, &with(force, ap.trims()));
             // Body axes: roll about x, pitch y, yaw z; forces pitch,
             // roll, yaw.
             let about = [1, 0, 2][axis];
             ap.effect[axis] = (moved.angular_acceleration[about] - r.angular_acceleration[about]) / probe;
+            let mut trims = ap.trims();
+            let probe = if trims[axis] > 0.0 { -TRIM_PROBE } else { TRIM_PROBE };
+            trims[axis] += probe;
+            let moved = sim::rates(ac, earth, s, &with(ap.force, trims));
+            ap.trim_effect[axis] = (moved.angular_acceleration[about] - r.angular_acceleration[about]) / probe;
         }
         ap.measured = Some(s.time);
     }
@@ -339,6 +372,28 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     if pilot.yaw != 0.0 {
         force[2] = pilot.yaw;
     }
-    let trim = (ap.trim + (K_TRIM * force[0]).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE);
-    (Autopilot { force, trim, worked: Some(s.time), ..ap }, with(force, trim))
+    let ap = trimmed(ac, &Autopilot { force, worked: Some(s.time), ..ap }, force, pilot, dt);
+    (ap, with(force, ap.trims()))
+}
+
+/// The trims `dt` on: each force it holds run off into its axis's trim,
+/// at `TRIM_RATE` at most, where the aircraft has that trim in the
+/// cockpit. Where it has not (the 172S's aileron and rudder) the force
+/// stays held. Not the rudder's while the pilot's foot is on a pedal:
+/// that force is the pilot's.
+fn trimmed(ac: &Aircraft, ap: &Autopilot, force: [f64; 3], pilot: &Controls, dt: f64) -> Autopilot {
+    let run = |axis: usize, trim: f64, has: bool| {
+        // The trim that gives what the force gives; nothing where the
+        // trim does nothing measurable, or the other way to the force.
+        let ratio = ap.effect[axis] / ap.trim_effect[axis];
+        let wanted = if ratio.is_finite() && ratio > 0.0 { force[axis] * ratio } else { 0.0 };
+        if has { (trim + (K_TRIM * wanted).clamp(-TRIM_RATE, TRIM_RATE) * dt).clamp(-input::TRIM_RANGE, input::TRIM_RANGE) } else { trim }
+    };
+    let cockpit = |t: Option<sim::aircraft::Trimmer>| t.is_some_and(|t| t.cockpit.is_some());
+    Autopilot {
+        trim: run(0, ap.trim, true),
+        roll_trim: run(1, ap.roll_trim, cockpit(ac.lateral_trim.aileron)),
+        yaw_trim: run(2, ap.yaw_trim, cockpit(ac.lateral_trim.rudder) && pilot.yaw == 0.0),
+        ..*ap
+    }
 }

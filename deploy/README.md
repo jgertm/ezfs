@@ -52,8 +52,13 @@ Publish checks the token, uploads missing objects, and deploys the Worker with i
 Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.
 It reads every object of the release from the public site.
-If the site differs from the release, publish checks the differences again for one minute.
-A failed live check restores the previous Worker deployment. A successful release removes objects outside the retained builds.
+If a part of the site differs from the release, publish checks that part again for one minute.
+If a request fails, publish sends that request again in the same minute. A failed request is not evidence about the release.
+A difference that stays restores the previous Worker deployment. A successful release removes objects outside the retained builds.
+
+If the site stays out of reach, the new version stays live. Publish records the deployment as not verified and exits with an error.
+The record lists each part that publish did not check. Run `bazelisk run //deploy -- verify` to check the site again.
+A complete check clears the list. A difference makes `verify` fail. Then use `rollback`.
 The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
 
 Use `bazelisk run //deploy -- rollback` to restore the previous deployment.

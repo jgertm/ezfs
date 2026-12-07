@@ -39,6 +39,10 @@ enum Commands {
     Publish(PublishArgs),
     /// Makes the deployment before the live one live again
     Rollback(Target),
+    /// Checks the live site against the release of the deployment
+    /// recorded last, and records it as verified: for a publish that
+    /// did not reach the site for its check. Changes nothing else
+    Verify(VerifyArgs),
     /// Pulls telemetry's sessions down, in the server's files
     PullTelemetry(PullArgs),
     /// Says whether the API token has the permissions publishing needs
@@ -138,6 +142,18 @@ struct PublishArgs {
     /// objects they name
     #[arg(long)]
     list: bool,
+}
+
+#[derive(Args)]
+struct VerifyArgs {
+    #[command(flatten)]
+    target: Target,
+    /// release.json; by default the release built with this tool
+    #[arg(long)]
+    release: Option<PathBuf>,
+    /// Check this many objects of the live site, as for `publish`
+    #[arg(long)]
+    check_objects: Option<usize>,
 }
 
 #[derive(Args)]
@@ -283,10 +299,28 @@ impl Live {
             .enumerate()
             .map(|(n, (url, headers))| Transfer { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: None, form: vec![], output: dir.join(format!("got-{n}")) })
             .collect();
-        let statuses = curl::run(&transfers);
+        // A transfer with no answer says nothing of the release: it is
+        // asked again, and a site that still does not answer is an error,
+        // not a missing file.
+        let mut statuses = curl::run(&transfers);
+        for _ in 0..3 {
+            let Ok(now) = statuses.as_mut() else { break };
+            let again: Vec<usize> = (0..now.len()).filter(|&n| now[n] == 0).collect();
+            if again.is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            match curl::run(&again.iter().map(|&n| transfers[n].clone()).collect::<Vec<_>>()) {
+                Ok(retried) => again.iter().zip(retried).for_each(|(&n, s)| now[n] = s),
+                Err(e) => statuses = Err(e),
+            }
+        }
         let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect::<Vec<_>>());
         let _ = fs::remove_dir_all(&dir);
-        statuses?;
+        let statuses = statuses?;
+        if let Some(n) = statuses.iter().position(|&s| s == 0) {
+            return Err(format!("{} gave no answer, asked four times: the site cannot be checked from here", transfers[n].url));
+        }
         Ok(got.expect("the statuses were"))
     }
 
@@ -445,7 +479,21 @@ fn run(cli: Cli) -> Result<(), String> {
                 let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
                 publish::publish(&publishing, &r2(&c, &id, &a.target.data_bucket), &host, &live)?
             };
-            tag(&checkout, &deployment, a.target.dry_run)
+            tag(&checkout, &deployment, a.target.dry_run)?;
+            verified(&deployment)
+        }
+        Commands::Verify(a) => {
+            let (release, _) = built_release(a.release.as_deref())?;
+            let deployment = if a.target.dry_run {
+                let (bucket, host) = stand_in(&a.target, &a.target.data_bucket);
+                publish::verify(&home(&a.target.stand_in).join("state"), &StandIn { host: &host, bucket: &bucket }, &release, a.check_objects, publish::Settle::default())?
+            } else {
+                let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
+                publish::verify(&home(&a.target.state), &live, &release, a.check_objects, publish::Settle::default())?
+            };
+            verified(&deployment)?;
+            println!("{} serves build {}, whole", a.target.site_origin, deployment.build);
+            Ok(())
         }
         Commands::Rollback(t) => {
             let (checkout, _, _) = commit()?;
@@ -458,7 +506,8 @@ fn run(cli: Cli) -> Result<(), String> {
                 let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: t.worker.clone(), scratch: scratch() };
                 publish::roll_back(&home(&t.state), &host, &Live { site: t.site_origin.clone(), data: String::new() })?
             };
-            tag(&checkout, &deployment, t.dry_run)
+            tag(&checkout, &deployment, t.dry_run)?;
+            verified(&deployment)
         }
         Commands::PullTelemetry(a) => {
             let (kept, dropped) = if a.target.dry_run {
@@ -513,6 +562,20 @@ fn tag(checkout: &Path, deployment: &publish::Deployment, dry_run: bool) -> Resu
         println!("tagged web-deployed at {}, which the deployed tree had changes beside", deployment.commit);
     }
     Ok(())
+}
+
+/// A deployment that is live and was not checked whole is an error
+/// that says so: its record names what the site was not reached for.
+fn verified(deployment: &publish::Deployment) -> Result<(), String> {
+    match deployment.unverified.as_slice() {
+        [] => Ok(()),
+        [first, ..] => Err(format!(
+            "build {} is live (version {}) and NOT VERIFIED: the site was not reached for {} parts of the check, the first {first}. It is recorded so. `verify` checks it again",
+            deployment.build,
+            deployment.version,
+            deployment.unverified.len()
+        )),
+    }
 }
 
 fn main() {
