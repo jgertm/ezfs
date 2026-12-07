@@ -1043,7 +1043,7 @@ def _tunnel_impl(ctx):
     ]
 
 # A fly-through tunnel along a surveyed straight hall: a game element,
-# drawn in place of the hall when its scenery option is on
+# drawn in place of the hall, whose mapped way it owns
 # (landmark/tunnel/README.md). Its collision volume is `<name>.solid.json`.
 tunnel = rule(
     implementation = _tunnel_impl,

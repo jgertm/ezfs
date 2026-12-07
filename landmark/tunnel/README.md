@@ -2,9 +2,10 @@
 
 The `modeller_tunnel` program makes a tunnel that an aircraft can fly through.
 The tunnel follows a surveyed straight hall.
-It is a game element and is not true to the world.
-The `slac-tunnel` setting (`app/src/settings.rs`) shows it in place of the SLAC Klystron Gallery.
-With the setting off, the simulator shows the real gallery.
+The simulator draws the SLAC Klystron Gallery as such a tunnel.
+The tunnel is a game element and is not true to the world.
+Its clear section is about 1.6 times the real section of the gallery.
+The tunnel owns the mapped way of the gallery, so the ordinary buildings do not draw it.
 
 ## Glossary
 
@@ -49,9 +50,13 @@ In the gap, the aircraft flies over the terrain under the bridge.
 
 ## Start on final
 
+The approach is from the west.
+From the east, a mapped building stands in line with the portal 150 m out.
+The ground there also rises 7 m and falls 16 m within 600 m of the portal.
+
 Open this address to start 1 km west of the west portal on the tunnel axis, 25 m above the ground:
 
-    ?lat=37.411014&lon=-122.250395&agl=25&heading=81.5&speed=61.7&slac-tunnel=on
+    ?lat=37.411014&lon=-122.250395&agl=25&heading=81.5&speed=61.7
 
 1. Descend at about 3.6° over the hill.
 2. Level off 150 m before the portal with the aircraft at mid height, 3.6 m above the floor.
@@ -86,9 +91,8 @@ The scripted flights in `assets/landmarks/slac_tunnel_flight_test.rs` fly from 3
 
 ## Limits
 
-- The section is about 1.6 times the real gallery.
+- The section is about 1.6 times the real section of the gallery.
 - The floor rises by up to 4.6 m above the graded base where the walls meet the slopes of the I-280 cut and near the east end.
-- The ground 400 m to 1200 m west of the west portal is 9 m to 40 m above the floor. An approach starts within 350 m of the portal.
+- The ground 400 m to 1200 m west of the west portal is 9 m to 40 m above the floor. An aircraft reaches the height of the tunnel within 350 m of the portal.
 - The bridges, their piers, and other buildings do not crash an aircraft.
 - The model omits the gallery's exposed columns and ventilators.
-- The pause menu has no row for the setting. Use the address.

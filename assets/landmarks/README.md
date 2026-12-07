@@ -20,7 +20,7 @@ Facade materials, occupied windows, weathering, and small fixtures usually use e
 | Mount Diablo | The summit beacon uses an estimated pulse and vertical beam spread. The lookout omits small antennas, stairs, and rails. |
 | Lick Observatory | Five domes remain closed. Shutter seams, roof divisions, and windows have limited detail. |
 | Mount Umunhum | The tower omits individual sealed openings and restoration details. |
-| Hoover Tower and SLAC | Carved ornament is unresolved. The western 285 m of the accelerator extend beyond the survey. |
+| Hoover Tower and SLAC | Carved ornament is unresolved. The western 285 m of the accelerator extend beyond the survey. The Klystron Gallery is a fly-through tunnel, a game element ([SLAC tunnel](../../landmark/tunnel/README.md)). |
 | Hangar One | The model omits panel seams, window strips, and door tracks. The airfield supplies the night light. |
 | Coit Tower | Flutes disappear with distance. The model omits entrance relief, glazing, the interior, and special-event light colours. |
 | Sutro Tower | The antenna profiles follow the 2010 survey. Regular lattice panels replace unresolved members. The model omits small dishes and stays. |

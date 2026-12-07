@@ -64,7 +64,9 @@ pub type Shared = Rc<RefCell<Landmarks>>;
 use index::Entry;
 
 /// The collision volumes of the landmarks that have one: the SLAC
-/// tunnel (landmark/tunnel/README.md).
+/// tunnel (landmark/tunnel/README.md). A start fetches them, so the
+/// page's list of start files (`START`, web/BUILD.bazel) holds them too,
+/// and the loading bar counts their bytes.
 pub const SOLIDS: &[&str] = &["assets/landmarks/slac_tunnel.solid.json"];
 
 /// The index and the collision volumes.

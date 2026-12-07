@@ -298,26 +298,3 @@ fn the_start_on_final_leads_through_the_tunnel() {
 /// above the ground, m.
 const START: f64 = 1000.0;
 const START_AGL: f64 = 25.0;
-
-#[test]
-fn profile_debug() {
-    let world = World::open();
-    let tube = tunnel();
-    let guide = Guide::new(&tube);
-    let rows = |label: &str, range: Vec<f64>| {
-        for s in range {
-            let mut worst = f64::NEG_INFINITY;
-            let mut mean = 0.0;
-            for left in [-20.0, -10.0, -6.0, 0.0, 6.0, 10.0, 20.0] {
-                let p = guide.ecef(s, left, 0.0);
-                let g = from_ecef(p);
-                let d = world.ground(g.lat, g.lon) - g.height;
-                worst = worst.max(d);
-                mean += d / 7.0;
-            }
-            eprintln!("PROFILE {label} {s:7.0} max {worst:7.2} mean {mean:7.2}");
-        }
-    };
-    rows("west", (0..=40).map(|k| -(k as f64) * 50.0).collect());
-    rows("east", (0..=40).map(|k| guide.length + k as f64 * 50.0).collect());
-}
