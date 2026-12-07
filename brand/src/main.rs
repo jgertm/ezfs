@@ -294,14 +294,14 @@ fn lockup(pixmap: &mut Pixmap, svg: &[u8], glyphs: &Glyphs, x: f32, y: f32, heig
     Ok(height as f32 * 1.22 + w)
 }
 
-/// The photo's aircraft, as fractions of its size: the chase view of
-/// the gallery's `golden-gate-chase` has it below the middle, the bridge
-/// a quarter of the way down, its towers at 0.23 and 0.66 across.
-const FOCUS: (f32, f32) = (0.5, 0.61);
+/// The photo's aircraft, as fractions of its size: the gallery's
+/// `golden-gate-chase` sees it from below against the sky, the horizon
+/// two-thirds down, the city and the sun at 0.7 across.
+const FOCUS: (f32, f32) = (0.5, 0.42);
 
-/// Where the capsule is centred across the photo: between the bridge's
-/// towers, so that both stand in it beside the aircraft.
-const CAPSULE_X: f32 = 0.47;
+/// Where the capsule is centred across the photo: the whole aircraft,
+/// and the city with the sun behind it.
+const CAPSULE_X: f32 = 0.518;
 
 fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), String> {
     let save = |name: &str, pixmap: &Pixmap| -> Result<(), String> {
@@ -334,21 +334,17 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     // in a row and as the store's header: the mark and name across
     // the sky.
     let mut wide = Pixmap::new(920, 430).ok_or("wide")?;
-    cover(&mut wide, photo, FOCUS.0, 0.0);
-    shade(&mut wide, 0.0, 160, 130.0, 0)?;
-    // Over the sky, above the bridge's towers.
+    cover(&mut wide, photo, FOCUS.0, 0.5);
+    shade(&mut wide, 0.0, 120, 130.0, 0)?;
+    // In the sky's top left, clear of the aircraft's tail.
     let height = 66;
-    let width = {
-        let mut scratch = Pixmap::new(920, 430).ok_or("scratch")?;
-        lockup(&mut scratch, svg, glyphs, 0.0, 0.0, height)?
-    };
-    lockup(&mut wide, svg, glyphs, (920.0 - width) / 2.0, 14.0, height)?;
+    lockup(&mut wide, svg, glyphs, 28.0, 20.0, height)?;
     save("wide.png", &wide)?;
 
     // The hero, 1920×620, behind the game's page: the picture alone,
     // the logo drawn over it by Steam.
     let mut hero = Pixmap::new(1920, 620).ok_or("hero")?;
-    cover(&mut hero, photo, FOCUS.0, 0.47);
+    cover(&mut hero, photo, FOCUS.0, FOCUS.1);
     save("hero.png", &hero)?;
 
     // The logo Steam draws over the hero: the lockup on nothing.
