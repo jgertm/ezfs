@@ -46,7 +46,7 @@ The model omits the lateral moment from a single occupant or unequal fuel loads.
 Fuel use does not change tank contents, inertia, or aircraft mass.
 Station heights and spans use estimates. The empty mass and arm come from the handbook example.
 
-The airspeed display gives calibrated airspeed. The pitot-static model omits position error.
+The IAS display uses equivalent airspeed. The pitot-static model omits position error.
 Use the handbook calibration table to convert indicated airspeed before a comparison.
 
 See the [aircraft guide](../assets/aircraft/README.md) for the model inputs and independent references.

@@ -12,7 +12,7 @@
 //!   the world's seed, the cloud streams, the place and UTC (README,
 //!   "Randomness"), carried by the wind. `render/shaders/clouds.wgsl` is
 //!   the same function on the GPU, and `//clouds:wgsl_test` holds the
-//!   two together; the visibility and ceiling the page reports come
+//!   two together; the visibility and METAR the page reports come
 //!   from this one.
 //! - **The marine layer's reach** (`marine`) is worked out from the
 //!   terrain around the camera: where the cool air can flow from the
@@ -122,12 +122,6 @@ impl Layer {
     /// The fraction of the sky it covers.
     pub fn cover(&self) -> f64 {
         self.oktas as f64 / 8.0
-    }
-
-    /// Whether it makes a ceiling: broken or overcast (ICAO Annex 3,
-    /// 4.5.4.4; the FAA's AIM, 7-1-17).
-    pub fn is_ceiling(&self) -> bool {
-        self.oktas >= 5
     }
 }
 
@@ -293,9 +287,7 @@ mod tests {
     }
 
     #[test]
-    fn broken_and_overcast_are_ceilings() {
-        let layer = |oktas| Layer { kind: Kind::Stratus, oktas, base: 300.0, top: 600.0 };
-        assert!(!layer(4).is_ceiling() && layer(5).is_ceiling() && layer(8).is_ceiling());
+    fn cover_codes() {
         assert_eq!([1, 3, 5, 8].map(cover_code), ["FEW", "SCT", "BKN", "OVC"]);
     }
 }
