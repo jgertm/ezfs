@@ -7,7 +7,11 @@ use sim::Aircraft;
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
 pub struct State {
-    pub selected: usize,
+    /// The row chosen, by what it does, not where it is: rows come and
+    /// go with the aircraft (`rows`). One the aircraft has not stands
+    /// for the first row (`selected`). Not kept for a reload.
+    #[serde(skip)]
+    pub selected: Action,
     pub open: bool,
     /// How long the list's left or right has been held on a trim
     /// (`input::trim`).
@@ -34,8 +38,9 @@ pub struct State {
     pub stick_armed: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Action {
+    #[default]
     Gear,
     Airbrake,
     ExteriorLights,
@@ -56,7 +61,26 @@ pub struct Row {
     pub enabled: bool,
 }
 
+/// The rows of what the aircraft has: a control it lacks (the 172S's
+/// gear, airbrake, aileron and rudder trims) is not listed.
 pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
+    every(ac, flight).into_iter().filter(|r| r.enabled).collect()
+}
+
+/// The row chosen, of those listed: the first where the one chosen is
+/// not listed.
+pub fn selected(ac: &Aircraft, flight: &Flight) -> Action {
+    let rows = rows(ac, flight);
+    rows.iter().find(|r| r.action == flight.actions.selected).or(rows.first()).map_or(flight.actions.selected, |r| r.action)
+}
+
+/// Where the row chosen is in the list, for drawing it.
+pub fn index(ac: &Aircraft, flight: &Flight) -> usize {
+    let chosen = selected(ac, flight);
+    rows(ac, flight).iter().position(|r| r.action == chosen).unwrap_or(0)
+}
+
+fn every(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
     let c = flight.controls;
     let on = |v| if v { "on" } else { "off" }.to_string();
     // To the step: a tenth of a percent (`input::trim::STEP`).
@@ -153,10 +177,7 @@ pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
 /// switches, or change one notch of flaps or one step of a trim
 /// (`input::trim::STEP`).
 pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32) {
-    if !rows(ac, flight)
-        .iter()
-        .any(|r| r.action == action && r.enabled)
-    {
+    if !rows(ac, flight).iter().any(|r| r.action == action) {
         return;
     }
     let toggle = |v: bool| if direction == 0 { !v } else { direction > 0 };
@@ -183,13 +204,11 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
 
 /// The shared app can call this for keyboard/pointer UI events too.
 pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
-    let state = &mut flight.actions;
-    if state.open {
-        state.selected = (state.selected as i32 + delta).rem_euclid(rows_count(ac) as i32) as usize;
+    if flight.actions.open && delta != 0 {
+        let rows = rows(ac, flight);
+        let at = index(ac, flight) as i32;
+        flight.actions.selected = rows[(at + delta).rem_euclid(rows.len() as i32) as usize].action;
     }
-}
-fn rows_count(_: &Aircraft) -> usize {
-    11
 }
 
 pub const CAPTURE: u32 = (1 << 0) | (1 << 1) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14) | (1 << 15);
@@ -225,8 +244,8 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
             if pressed(13) {
                 navigate(ac, flight, 1);
             }
-            let selection = flight.actions.selected;
-            if let Some(row) = rows(ac, flight).get(selection) {
+            let selection = selected(ac, flight);
+            if let Some(row) = rows(ac, flight).into_iter().find(|r| r.action == selection) {
                 let (action, enabled) = (row.action, row.enabled);
                 if matches!(action, Action::PitchTrim | Action::RollTrim | Action::YawTrim) {
                     // A trim moves as its keys do: a step on a tap,

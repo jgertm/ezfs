@@ -1220,7 +1220,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         "camera": format!("{:?}", flight.camera),
         "look": [(look.yaw * 1e4).round() / 1e4, (look.pitch * 1e4).round() / 1e4],
         "actions": flight.actions.open,
-        "actions_row": flight.actions.selected,
+        // The row chosen and the rows listed, by what they do.
+        "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
+        "actions_rows": session::actions::rows(&app.aircraft, &flight).iter().map(|r| format!("{:?}", r.action)).collect::<Vec<_>>(),
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,
@@ -1266,7 +1268,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     &built.draws,
                     clouds.as_ref().map(|s| (s.layers.map(|l| l.map(|l| l.layer)), s.marine.map(|m| m.marine))),
                     // The Aircraft Actions list, drawn over the picture.
-                    (app.flight.actions.open, app.flight.actions.selected),
+                    (app.flight.actions.open, session::actions::index(&app.aircraft, &app.flight)),
                 )
             ),
         )
@@ -1380,8 +1382,8 @@ fn frame(app: &mut App, now: f64) -> bool {
                 let rows = session::actions::rows(&app.aircraft, &app.flight);
                 let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.enabled)).collect();
                 match pause::actions_place(app, labels.len()) {
-                    Some((x, y, width, scale)) => frame.actions_at(&labels, app.flight.actions.selected, x, y, width, scale),
-                    None => frame.actions(&labels, app.flight.actions.selected),
+                    Some((x, y, width, scale)) => frame.actions_at(&labels, session::actions::index(&app.aircraft, &app.flight), x, y, width, scale),
+                    None => frame.actions(&labels, session::actions::index(&app.aircraft, &app.flight)),
                 }
             }
             frame

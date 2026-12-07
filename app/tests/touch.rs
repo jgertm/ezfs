@@ -377,9 +377,10 @@ fn wait_menu(chrome: &mut Chrome, title: &str) -> io::Result<()> {
     chrome.wait_for(&format!("document.body.dataset.menu === {title:?}"), chrome.patience()).map(|_| ())
 }
 
-/// Taps ACT, moves the list to `row` with this side's d-pad, and
-/// changes it `times` times with < (negative) or >.
-fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: u64, times: i32) -> io::Result<()> {
+/// Taps ACT, moves the list to the row of `row` (an action's name, as
+/// `actions_rows` lists them) with this side's d-pad, and changes it
+/// `times` times with < (negative) or >.
+fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, times: i32) -> io::Result<()> {
     let point = at(chrome, side, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
@@ -388,15 +389,18 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: u64, tim
     let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=actions]')].map(e => [e.textContent, e.classList.contains('lit')])")?;
     assert_eq!(closing, json!([["CLOSE", true], ["CLOSE", true]]), "{side:?}: the list's way out");
     for _ in 0..12 {
-        let selected = flight(chrome)?["actions_row"].as_u64().unwrap();
+        let f = flight(chrome)?;
+        let selected = f["actions_row"].as_str().unwrap();
         if selected == row {
             break;
         }
-        let point = at(chrome, side, if selected < row { "down" } else { "up" })?;
+        let rows = f["actions_rows"].as_array().unwrap();
+        let place = |name: &str| rows.iter().position(|r| r == name).unwrap_or_else(|| panic!("{side:?}: no {name} row in {rows:?}"));
+        let point = at(chrome, side, if place(selected) < place(row) { "down" } else { "up" })?;
         hands.tap(chrome, 1, point)?;
         settle(chrome)?;
     }
-    assert_eq!(flight(chrome)?["actions_row"].as_u64(), Some(row), "{side:?}: the list's row");
+    assert_eq!(flight(chrome)?["actions_row"].as_str(), Some(row), "{side:?}: the list's row");
     for _ in 0..times.abs() {
         let point = at(chrome, side, if times < 0 { "left" } else { "right" })?;
         hands.tap(chrome, 1, point)?;
@@ -451,11 +455,11 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     // on a phone they have no buttons of their own.
     assert!(hidden(chrome, side, "up")?, "{s}: no d-pad flying on a phone");
     let trim = control(chrome, "trim")?;
-    in_the_list(chrome, hands, side, 5, 1)?;
+    in_the_list(chrome, hands, side, "Flaps", 1)?;
     assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch");
-    in_the_list(chrome, hands, side, 6, -2)?;
+    in_the_list(chrome, hands, side, "PitchTrim", -2)?;
     assert!(control(chrome, "trim")? < trim, "{s}: trim nose down");
-    in_the_list(chrome, hands, side, 5, -1)?;
+    in_the_list(chrome, hands, side, "Flaps", -1)?;
     assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up");
 
     // The view: the next camera; the scene dragged with this thumb, 20 mm
