@@ -265,7 +265,9 @@ its reasons and every size it is drawn at, on the touch design canvas
   (`Command::SetThrottle`). With POWER on the screen the instruments
   have no THR % of their own.
 - **Brakes.** A thumb that starts on them may slide sideways to steer
-  while it brakes. With a list or a menu open the button is OK.
+  while it brakes. While the parking brake is set, BRAKE reads BRAKE
+  PARK, in amber; it clears when the throttle opens or the brakes are
+  touched. With a list or a menu open the button is OK.
 - **Look.** A drag on the sky, away from both sides, moves the view
   with the thumb: 1.5 degrees a millimetre, the scene following the
   thumb, and it stays where it is let go (`input::touch::look`,
