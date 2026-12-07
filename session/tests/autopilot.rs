@@ -2,11 +2,13 @@
 //! through the page's own frame (`flight::tick`, 60 frames a second,
 //! hands off) and engaged as a scripted sequence engages it, by the
 //! command (`Command::ToggleAutopilot`, `flight::apply`): from cruise,
-//! from an upset of 45 degrees of bank and 15 of pitch, from a slow
-//! full-power climb, and in moderate turbulence. Each settles to the
-//! wings within 2 degrees of level and the nose within 1.5 of the
-//! horizon, at full throttle, never stalling and within its load
-//! factor's limits; on the ground it cannot be engaged, and a pilot's
+//! from upsets, from a slow full-power climb, in a crosswind and in
+//! moderate turbulence, for five minutes. Each settles to the wings
+//! within 2 degrees of level and the vertical speed within 100 ft a
+//! minute of nothing, takes the altitude there and holds it within
+//! 50 ft, at full throttle, under its never-exceed speed, never stalling
+//! and within its load factor's limits; on the ground it cannot be
+//! engaged, and a pilot's
 //! input on the stick or the trim disconnects it. The long and the short
 //! press of the Actions button are flown through the pad's path.
 use glam::{DQuat, DVec3, EulerRot};
@@ -61,9 +63,16 @@ fn gust(at: DVec3) -> DVec3 {
 }
 
 struct Run {
-    /// Bank and pitch, deg, each frame.
+    /// Bank, deg, and vertical speed, ft/min, each frame.
     bank: Vec<f64>,
-    pitch: Vec<f64>,
+    climb: Vec<f64>,
+    /// When it took the altitude, s, and the most it was below and above
+    /// it after, ft.
+    captured: Option<f64>,
+    error: (f64, f64),
+    /// At the end: pitch attitude, deg; indicated airspeed, kt.
+    pitch: f64,
+    ias: f64,
     /// Extremes over the run: load factor, roll rate (deg/s), the main
     /// wing's attached fraction; and the most lateral specific force
     /// after settling, g.
@@ -111,7 +120,11 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     assert!(f.autopilot.engaged, "engages in the air");
     let mut out = Run {
         bank: vec![],
-        pitch: vec![],
+        climb: vec![],
+        captured: None,
+        error: (0.0, 0.0),
+        pitch: 0.0,
+        ias: 0.0,
         load: (f64::MAX, f64::MIN),
         roll_rate: 0.0,
         flow: 1.0,
@@ -137,7 +150,14 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
         let t = sim::telemetry(ac, &earth, &f.state);
         let r = sim::rates(ac, &earth, &f.state, &f.controls);
         out.bank.push(t.roll.to_degrees());
-        out.pitch.push(t.pitch.to_degrees());
+        out.climb.push(t.vertical_speed / FOOT * 60.0);
+        if let Some(h) = f.autopilot.altitude {
+            out.captured.get_or_insert(i as f64 * FRAME);
+            let e = (t.altitude - h) / FOOT;
+            out.error = (out.error.0.min(e), out.error.1.max(e));
+        }
+        out.pitch = t.pitch.to_degrees();
+        out.ias = t.ias / KNOT;
         let n = r.load_factor();
         out.load = (out.load.0.min(n), out.load.1.max(n));
         out.roll_rate = out.roll_rate.max(f.state.omega.x.abs().to_degrees());
@@ -170,10 +190,11 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     out
 }
 
-/// When the bank had come within 2 degrees of level and the pitch
-/// within 1.5 of the horizon, to stay there, s; None if it never did.
+/// When the bank had come within 2 degrees of level and the vertical
+/// speed within 100 ft a minute of nothing, to stay there, s; None if it
+/// never did.
 fn settled(run: &Run) -> Option<f64> {
-    let outside = run.bank.iter().zip(&run.pitch).rposition(|(b, p)| b.abs() > 2.0 || p.abs() > 1.5);
+    let outside = run.bank.iter().zip(&run.climb).rposition(|(b, c)| b.abs() > 2.0 || c.abs() > 100.0);
     match outside {
         None => Some(0.0),
         Some(i) if i + 1 < run.bank.len() => Some((i + 1) as f64 * FRAME),
@@ -218,36 +239,53 @@ fn cases() -> Vec<Case> {
 /// half a degree a second.
 const AFTER: [(f64, f64); 2] = [(10.0, 8.0), (15.0, 20.0)];
 
-/// Each case for 60 s, then 20 s hands off. In turbulence the attitude is held to the same
-/// band most of the time, and never far outside it.
+/// The altitude it holds after it takes it, ft either way: in still
+/// air, and in moderate turbulence.
+const ALTITUDE: f64 = 50.0;
+const TURBULENT_ALTITUDE: f64 = 150.0;
+
+/// The never-exceed speeds, KEAS (the model's indicated airspeed is
+/// the equivalent airspeed): the 172S's Vne, 163 KIAS (POH 2-4), and the
+/// PC-21's Vmo, 370 KEAS (TCDS 2), as `assets/aircraft/*/airframe.toml`
+/// give them.
+fn never_exceed(id: &str) -> f64 {
+    if id == "pc21" { 370.0 } else { 163.0 }
+}
+
+/// Each case for five minutes, then 20 s hands off. In turbulence the
+/// bank is held to the same band most of the time, and never far
+/// outside it.
 #[test]
-fn it_holds_the_wings_level_and_the_nose_on_the_horizon() {
+fn it_holds_the_wings_level_and_the_altitude() {
     let cases = cases();
     let outcomes = laps::parallel::map_singly(&cases, |_, case| {
         let ac = aircraft(case.aircraft);
-        let r = run(&ac, (case.start)(&ac), 60.0, case.turbulent, case.crosswind);
+        let r = run(&ac, (case.start)(&ac), 300.0, case.turbulent, case.crosswind);
         let settle = settled(&r);
         let tail = |v: &[f64]| v[v.len() / 4..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
-        let inside = r.bank.iter().zip(&r.pitch).skip(r.bank.len() / 4).filter(|(b, p)| b.abs() <= 2.0 && p.abs() <= 1.5).count() as f64
-            / (r.bank.len() - r.bank.len() / 4) as f64;
+        let inside = r.bank.iter().skip(r.bank.len() / 4).filter(|b| b.abs() <= 2.0).count() as f64 / (r.bank.len() - r.bank.len() / 4) as f64;
         let report = format!(
-            "{:<30} settled {:>5}  bank {:>4.1}°  pitch {:>4.1}°  in band {:>3.0}%  g {:.2}..{:.2}  roll rate {:>4.1}°/s  ball {:.3} g  flow {:.2}  IAS {:.0}..{:.0} kt  gust {:.1} m/s",
+            "{:<30} settled {:>5}  captured {:>5}  altitude {:+.0}..{:+.0} ft  end: pitch {:+.1}°, IAS {:.0} kt  bank {:>4.1}°  in band {:>3.0}%  g {:.2}..{:.2}  roll rate {:>4.1}°/s  ball {:.3} g  flow {:.2}",
             case.name,
             settle.map_or("never".into(), |s| format!("{s:.1}s")),
+            r.captured.map_or("never".into(), |s| format!("{s:.1}s")),
+            r.error.0,
+            r.error.1,
+            r.pitch,
+            r.ias,
             tail(&r.bank),
-            tail(&r.pitch),
             inside * 100.0,
             r.load.0,
             r.load.1,
             r.roll_rate,
             r.ball,
             r.flow,
+        ) + &format!(
+            "\n{:<30} IAS {:.0}..{:.0} kt  gust {:.1} m/s  held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}°",
+            "",
             r.speed.0,
             r.speed.1,
             r.gust,
-        ) + &format!(
-            "\n{:<30} held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}°",
-            "",
             r.held[0], r.held[1], r.held[2],
             r.trims.0[0], r.trims.0[1], r.trims.0[2],
             r.trims.1[0], r.trims.1[1], r.trims.1[2],
@@ -268,6 +306,13 @@ fn it_holds_the_wings_level_and_the_nose_on_the_horizon() {
         // factor is the air's.
         if !case.turbulent && (r.load.0 < autopilot::LOAD_FACTOR.0 - 0.1 || r.load.1 > autopilot::LOAD_FACTOR.1 + 0.1) {
             failures.push(format!("load factor {:.2}..{:.2}", r.load.0, r.load.1));
+        }
+        let band = if case.turbulent { TURBULENT_ALTITUDE } else { ALTITUDE };
+        if r.captured.is_none() || r.error.0 < -band || r.error.1 > band {
+            failures.push(format!("altitude {:+.0}..{:+.0} ft, captured at {:?}", r.error.0, r.error.1, r.captured));
+        }
+        if r.speed.1 > never_exceed(case.aircraft) {
+            failures.push(format!("{:.0} kt, over its never-exceed speed", r.speed.1));
         }
         if r.roll_rate > autopilot::ROLL_RATE.to_degrees() * 1.5 {
             failures.push(format!("roll rate {:.1}", r.roll_rate));
@@ -296,7 +341,7 @@ fn it_holds_the_wings_level_and_the_nose_on_the_horizon() {
             if !(1.0..4.0).contains(&r.gust) {
                 failures.push(format!("the turbulence is not moderate: {:.1} m/s", r.gust));
             }
-            if inside < 0.8 || tail(&r.bank) > 8.0 || tail(&r.pitch) > 5.0 {
+            if inside < 0.8 || tail(&r.bank) > 8.0 {
                 failures.push("does not hold in turbulence".into());
             }
         } else {
