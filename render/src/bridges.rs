@@ -146,12 +146,8 @@ pub(crate) struct Ranges {
     /// Free ranges by start: (start, length).
     free: Vec<(u32, u32)>,
     pub capacity: u32,
-    /// The most slots the run may grow to: what the device allows in one
-    /// buffer (WebGPU's default `maxBufferSize`, 256 MiB, and for a
-    /// storage buffer bound whole `maxStorageBufferBindingSize`, 128 MiB),
-    /// in slots; 0 for no limit. Grown by a quarter at a time past it,
-    /// the vertices' run of the bridges and buildings asked for 272 MB
-    /// at 3024 by 1724 on 2026-11-30, and the page panicked.
+    /// Maximum number of slots in one device buffer. Zero means unlimited.
+    /// Apply both WebGPU limits when the entire storage buffer is bound: maxBufferSize and maxStorageBufferBindingSize.
     pub most: u32,
 }
 

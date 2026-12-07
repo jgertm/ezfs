@@ -120,24 +120,35 @@ impl Air {
     }
 }
 
+/// The table made at (h, elevation): the luminance of each texel.
+fn made(air: &Air, texels: &[(usize, usize)], (h, elevation): (f64, f64)) -> Vec<f64> {
+    texels
+        .iter()
+        .map(|&(c, r)| {
+            let (mu, azimuth) = texel(c, r, h);
+            air.seen(h, mu, azimuth, elevation)
+        })
+        .collect()
+}
+
 /// The largest change of any texel's luminance, relative, between the
-/// table made at (h, elevation) and the sky at (h2, elevation2). Not of
+/// table `made` at height h and the sky at (h2, elevation2). Not of
 /// the texels between the two horizons, and as far again as the most
 /// the horizon may move, `HORIZON_SHIFT`: as the horizon moves, a texel
 /// right beside it in the table (Hillaire's rows are gathered at it)
 /// goes from sky to ground. That is the horizon's move, which the rule
 /// holds to `HORIZON_SHIFT`, not a texel's change of light.
-fn change(air: &Air, texels: &[(usize, usize)], (h, elevation): (f64, f64), (h2, elevation2): (f64, f64)) -> f64 {
+fn change(air: &Air, texels: &[(usize, usize)], made: &[f64], h: f64, (h2, elevation2): (f64, f64)) -> f64 {
     let (a, b) = (horizon(h).min(horizon(h2)), horizon(h).max(horizon(h2)));
     texels
         .iter()
-        .filter(|&&(c, r)| {
+        .zip(made)
+        .filter(|&(&(c, r), _)| {
             let zenith = texel(c, r, h).0.clamp(-1.0, 1.0).acos();
             zenith < a - HORIZON_SHIFT || zenith > b + HORIZON_SHIFT
         })
-        .map(|&(c, r)| {
+        .map(|(&(c, r), made)| {
             let (mu, azimuth) = texel(c, r, h);
-            let made = air.seen(h, mu, azimuth, elevation);
             let now = air.seen(h2, mu, azimuth, elevation2);
             (made / now - 1.0).abs()
         })
@@ -162,6 +173,8 @@ fn a_kept_sky_view_is_within_its_tolerance() {
         let air = Air::new(&atmosphere, &weather);
         let cases: Vec<(f64, f64)> = heights.iter().flat_map(|&h| elevations.iter().map(move |&e| (h, e))).collect();
         let changes = laps::parallel::map(&cases, |_, &(h, e)| {
+            // The table is made once and compared with each sky.
+            let made = made(&air, &texels, (h, e));
             let mut most = 0.0f64;
             for h2 in kept_heights(h, RADIUS) {
                 // As far as the rule lets the sun go either way: it takes
@@ -171,7 +184,7 @@ fn a_kept_sky_view_is_within_its_tolerance() {
                     if e2 < DAY_ELEVATION {
                         continue;
                     }
-                    most = most.max(change(&air, &texels, (h, e), (h2, e2)));
+                    most = most.max(change(&air, &texels, &made, h, (h2, e2)));
                 }
             }
             most

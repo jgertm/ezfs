@@ -1,6 +1,5 @@
-//! The simulator's server. Serves the site it was given as Bazel data,
-//! from its directory and from the tars it was built with, and nothing
-//! outside it. It writes one thing: telemetry.
+//! The server reads site files from the directories and tar archives in its Bazel data.
+//! It restricts file access to those assets. It writes telemetry records.
 //!
 //! A page opened with `telemetry` in its
 //! address posts a record to `/telemetry` at its start and about every

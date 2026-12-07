@@ -34,8 +34,7 @@ class OwnershipTest(unittest.TestCase):
 
     def test_free_standing_scoreboards_and_new_athletics_center(self):
         stanford = set(ownership("stanford_stadium")["osm_ways"])
-        # The regional building tiles used to put two full-height buildings
-        # under the black display faces beside the end zones.
+        # The generic building layer must leave both stadium display housings clear.
         self.assertTrue({1355821547, 1355821548, 1354428606, 1354429136} <= stanford)
         self.assertIn(1077880724, ownership("cefcu_stadium")["osm_ways"])
 

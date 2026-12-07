@@ -1,5 +1,4 @@
-//! Scripted flights and measurements: what the tests of an aircraft's
-//! flight model and the tool that fits it have in common.
+//! Flight model tests and the model calibration tool use these scripted flights and measurements.
 //!
 //! - `reference` reads an aircraft's published data (`reference/*.toml`).
 //! - `trim` finds steady flight: the attitude, controls and power at

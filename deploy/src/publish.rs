@@ -318,8 +318,8 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     let release = p.release;
     // 1. The objects the bucket lacks.
     // What it has is what the kept builds' lists name (`kept`): the
-    // bucket is not listed. Listing it was 115 to 186 s of a publish,
-    // and again as long to find what to remove (2026-12-07). An object
+    // bucket is not listed, which takes minutes one page after
+    // another. An object
     // put by a publish that ended before its list was written is not
     // named and is put again, the same bytes at the same key.
     // Each step says how long it took.
@@ -373,9 +373,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
 
     // 3. What is served is the release, or the version before goes back.
     // A new version takes a moment to be what every edge serves, and
-    // the Worker says its build before the assets are the new ones (on
-    // 2026-12-07 `/` said the build at once and `app_bg.wasm` was still
-    // the old one): the site is checked once it says this build and
+    // the Worker says its build before the assets are the new ones
+    // (`/` can say the build while `app_bg.wasm` is still the old
+    // one): the site is checked once it says this build and
     // serves its assets, or as it is after a minute of not.
     let began = Instant::now();
     let arrived = || served.build().ok().flatten().as_deref() == Some(release.build.as_str()) && assets_wrong(served, release).is_ok_and(|wrong| wrong.is_empty());
@@ -384,10 +384,10 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
     let mut wrong = check(served, release, p.check_objects)?;
-    // Cloudflare's edges take the new version one after another: on
-    // 2026-12-07 `/` said the old build again 10 s after it had said the
-    // new one, three assets were the old version's and an object just
-    // put was not there yet, and a good release was rolled back. What
+    // Cloudflare's edges take the new version one after another: `/`
+    // can say the old build again seconds after it said the new one,
+    // an asset can be the old version's, and an object just put can
+    // be absent. A rollback then would undo a good release. What
     // differs is looked at again, for a minute at most; only what still
     // differs then is wrong.
     let differed = Instant::now();
@@ -431,9 +431,8 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
 }
 
 /// The key of a build's list of objects, its manifest, written at
-/// `time`: the JSON `{"build", "time", "keys"}`, gzipped. Until
-/// 2026-12-07 they were plain, `.json`, 30 MB for 310,000 keys and
-/// over 20 s to read; those are read as they are.
+/// `time`: the JSON `{"build", "time", "keys"}`, gzipped, which is a
+/// quarter of its size. A plain one, `.json`, is read as it is.
 pub fn manifest_key(time: u64, build: &str) -> String {
     format!("{MANIFESTS}{time:012}-{build}.json.gz")
 }
@@ -599,7 +598,7 @@ pub struct Swept {
 }
 
 /// Lists the whole bucket and compares it with the kept builds'
-/// manifests: what a publish no longer does. Strays are what a publish
+/// manifests, which a publish does not do. Strays are what a publish
 /// left that ended early (objects put and never named; objects whose
 /// manifest went before they did); with `remove` they go, manifests
 /// first, but not those put within `spare`. Missing objects are a

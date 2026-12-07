@@ -272,3 +272,27 @@ filegroup(
     srcs = [":bay_area_ground_8_82_181", ":bay_area_ground_8_83_181"],
     visibility = ["//assets/landmarks:__pkg__"],
 )
+
+# The tutorial's end flown over the terrain: five minutes wings level
+# from every heading the tutorial permits clear the ground by 500 ft.
+rust_test(
+    name = "tutorial_test",
+    size = "small",
+    srcs = ["tutorial_test.rs"],
+    tags = ["cpu:4"],
+    data = [
+        ":terrain",
+        "//assets/aircraft/c172sp:flight",
+        "//assets/airports:kpao_runways",
+        "//assets/geoid:egm2008",
+    ],
+    edition = "2024",
+    deps = [
+        ":built",
+        "//input",
+        "//session",
+        "//sim",
+        "//terrain",
+        "@crates//:serde_json",
+    ],
+)

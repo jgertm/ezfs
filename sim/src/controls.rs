@@ -55,13 +55,9 @@
 //! sign and size with the shocks on it, which is why fast aircraft have
 //! powered controls; that is not modelled.
 //!
-//! **A pilot who flies by position.** A scripted pilot (the tests'
-//! autopilots, `flightlab`) commands where the control should be, as the
-//! simulator's inputs meant before the forces were modelled: the
-//! elevator from where it floats, 0, towards a stop, 1; the ailerons and
-//! rudder from where their trimmers set them. `Controls::by_position`
-//! asks for that, and the force it takes is applied, up to the pilot's
-//! strength.
+//! **Position control.** Scripted pilots such as `flightlab` use `Controls::by_position` to request control positions.
+//! At zero input, the elevator floats freely. The ailerons and rudder use their trim positions.
+//! An input magnitude of one requests the corresponding stop. The available pilot force limits control travel.
 
 use serde::{Deserialize, Serialize};
 

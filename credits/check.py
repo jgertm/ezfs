@@ -16,12 +16,8 @@ import json
 import re
 import sys
 
-# The licences a source may be under, each with the address of its text
-# (None: it has none) and whether it requires that changes be indicated,
-# in `changes`. A source under another licence adds it here, with what
-# that licence asks. "No licence stated" is for a source whose own words
-# state none; its `licence_statement` says so, and the README's
-# "Credits" lists it as an open question.
+# Each entry gives the licence text URL, if available, and the requirement to record changes.
+# Use "No licence stated" when the source gives no licence. Record this in `licence_statement`.
 LICENCES = {
     "Public domain": (None, False),
     "Public domain (U.S. Government work)": (None, False),
