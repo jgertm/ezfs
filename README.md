@@ -56,7 +56,7 @@ keyboard and wherever the layout puts it on another. Escape closes it.
 | | Keyboard | Gamepad |
 |---|---|---|
 | pitch (S, stick back: nose up) | W S / ↑ ↓ | left stick ↕ |
-| roll | A D / ← → | left stick ↔ |
+| roll | A D / ← → | left stick ← → |
 | rudder, nose wheel | Q E | analog R2 minus L2 |
 | throttle up, down | R F | R1, L1: tap 5%, hold to ramp, double tap full/idle |
 | trim nose down, up | T G | d-pad ↑ ↓ |
