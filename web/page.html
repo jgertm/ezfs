@@ -56,6 +56,7 @@
   #loading-name, #fatal-name { text-align: center; letter-spacing: 0.4em; margin-bottom: 32px; color: #e8eef4; }
   #loading-line { display: flex; justify-content: space-between; }
   #loading-count { color: #e8eef4; }
+  #loading-foot { display: flex; justify-content: space-between; margin-top: 14px; }
   #loading-track { position: relative; height: 4px; margin-top: 14px; overflow: hidden;
                    background: rgba(157, 176, 194, 0.2); }
   #loading-bar { height: 100%; width: 0; background: #e8eef4; }
@@ -174,6 +175,8 @@
   <div id="loading-name">EZFS</div>
   <div id="loading-line"><span id="loading-stage">Downloading</span><span id="loading-count"></span></div>
   <div id="loading-track"><div id="loading-bar"></div></div>
+  <!-- The step of the start (progress::STEPS), and the site. -->
+  <div id="loading-foot"><span id="loading-step">Step 1 / 3</span><span id="loading-site"></span></div>
 </div>
 
 <!-- Nonvisual instrument probes remain for host diagnostics and automation. -->
@@ -248,6 +251,7 @@
 
   const loading = document.getElementById("loading");
   const bar = document.getElementById("loading-bar");
+  document.getElementById("loading-site").textContent = location.host;
   // The bar while the code downloads: its share of the bytes on the
   // wire of all the start asks for by name, of the bytes' share of the
   // bar. Each file is [as stored, about as sent]. The app fills the rest

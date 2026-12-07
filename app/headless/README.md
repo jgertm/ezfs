@@ -1,0 +1,24 @@
+# Headless tests
+
+A headless test runs the simulator without a browser and without a GPU.
+It uses the same start, frame, input, and menu code as the page. The renderer uses the no-op device of wgpu, which draws nothing.
+
+Use a headless test for a behaviour that does not need a browser: flight controls, menus, settings, and published state.
+Use a `browser_test` for a picture, for a browser interface, or for the page lifecycle.
+
+## Write a test
+
+1. Add `app/tests/headless_<name>.rs`.
+2. Add `<name>` to the list of headless tests in `app/BUILD.bazel`.
+3. Start the simulator with `headless::start(query, size)`. The query has the format of the page address.
+4. Send input with the `Sim` functions: `key_down`, `key_up`, `set_pads`, `pointer`, and the mouse functions.
+5. Advance the simulator with `headless::frames` or `headless::until`.
+6. Read the published state with `sim.body(name)` or `headless::json(sim, name)`.
+
+Run the test with `bazelisk test //app:headless_<name>_test`.
+
+## Limits
+
+- The no-op device returns zero for each value that the program reads from the GPU.
+- The native build has no touch controls and no page address.
+- The first frames load the scene data. A start to a complete picture takes approximately 10 seconds in a development build.

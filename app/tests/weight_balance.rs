@@ -134,7 +134,7 @@ fn a_new_loading_is_judged_and_flown() -> io::Result<()> {
     let verdict = page::pause(chrome)?["rows"].to_string();
     // One verdict: how far it is outside the first category, the
     // normal (the utility's 540 lb over is the chart's to show).
-    assert!(verdict.contains("Limits   190 lb over normal"), "{verdict}");
+    assert!(verdict.contains("Limits   over by 190 lb"), "{verdict}");
 
     // A pilot alone with 20 gal: 1642 + 170 + 120 = 1932 lb, and 62.6 +
     // 6.29 + 5.76 = 74.65 thousand lb in, FS 38.64: within both

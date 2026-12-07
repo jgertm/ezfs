@@ -72,6 +72,15 @@ _SHARED_DEPS = [
     "@crates//:wgpu",
 ]
 
+# The modules of the shipped page that the scene page leaves out: its
+# menus, touch controls and tutorial. src/stage/ has what stands in.
+_UI = [
+    "src/editors.rs",
+    "src/pause.rs",
+    "src/touch.rs",
+    "src/tutorial.rs",
+]
+
 rust_shared_library(
     name = "app_wasm",
     srcs = glob(["src/**/*.rs"]),
@@ -106,6 +115,56 @@ rust_shared_library(
     ],
 )
 
+# The scene page: the simulator without the modules of `_UI`. The
+# gallery's pictures have no panels, so a change to a menu does not
+# change this page.
+rust_shared_library(
+    name = "stage_wasm",
+    # Until the gallery draws it, nothing is built from it.
+    tags = ["manual"],
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = _UI,
+    ),
+    rustc_flags = ["--cfg=stage"],
+    # The shaders compiled in, with what the build prepared of them: the
+    # page has no naga (//render:render_lean).
+    compile_data = [
+        "//render:prepared",
+        "//render:shaders",
+        # Not read: the page is not built with a string its font lacks.
+        "//render:glyphs_checked",
+    ],
+    rustc_env = {
+        "PREPARED_SHADERS": "$(execpath //render:prepared)",
+        # Where the shaders are, for `include_str!`.
+        "SHADERS": "$${pwd}/render/shaders",
+    } | _BUILD_MODE | _WASM_OPT,
+    crate_name = "stage",
+    # The landmarks' formats alone, under the name they have in
+    # `//landmark`: the page reads lists, meshes and tiles of bridges.
+    aliases = {"//landmark/format": "landmark"},
+    # The credits list the crates this links: //credits:credits.
+    visibility = ["//credits:__pkg__"],
+    edition = "2024",
+    target_compatible_with = ["@platforms//cpu:wasm32"],
+    deps = _SHARED_DEPS + [
+        "//render:render_lean",
+        "@crates//:console_error_panic_hook",
+        "@crates//:js-sys",
+        "@crates//:wasm-bindgen",
+        "@crates//:wasm-bindgen-futures",
+        "@crates//:web-sys",
+    ],
+)
+
+rust_wasm_bindgen(
+    name = "stage",
+    tags = ["manual"],
+    target = "web",
+    wasm_file = ":stage_wasm",
+)
+
 # The same simulator for a native program (//native, README, "Native"):
 # the page's code, with what a browser gives it from
 # src/platform/native.rs and src/native/. Built as the page is: the
@@ -133,6 +192,56 @@ rust_library(
         "@crates//:cpal",
     ],
 )
+
+# The simulator without a browser and without a GPU: app/headless/lib.rs.
+genrule(
+    name = "headless_site_tars",
+    srcs = ["//web:terrain_tars"],
+    outs = ["headless/site_tars.txt"],
+    cmd = "echo $(rootpaths //web:terrain_tars) > $@",
+)
+
+rust_library(
+    name = "headless",
+    testonly = True,
+    srcs = ["headless/lib.rs"],
+    data = [
+        ":headless_site_tars",
+        "//web:packed_site",
+    ],
+    edition = "2024",
+    deps = [
+        ":app_native",
+        "//render:render_lean",
+        "//site",
+        "@crates//:serde_json",
+        "@crates//:wgpu",
+    ],
+)
+
+# A test of what the simulator does, on `:headless`: tests/headless_<name>.rs.
+[
+    rust_test(
+        name = "headless_%s_test" % name,
+        size = "small",
+        srcs = ["tests/headless_%s.rs" % name],
+        # The sound's library (cpal's ALSA), as //native links it: by
+        # its soname, found beside the test when it runs.
+        compile_data = ["//native:libasound"],
+        data = ["//native:libasound"],
+        edition = "2024",
+        env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"},
+        rustc_flags = [
+            "-Clink-arg=$(execpath //native:libasound)",
+            "-Clink-arg=-Wl,--allow-shlib-undefined",
+        ],
+        deps = [
+            ":headless",
+            "@crates//:serde_json",
+        ],
+    )
+    for name in ["start"]
+]
 
 rust_wasm_bindgen(
     name = "app",
@@ -541,6 +650,26 @@ browser_test(
         "//browser",
         "//gallery",
         "//input",
+        "@crates//:serde_json",
+    ],
+)
+
+# The first-flight tutorial with the keys: an address starts it at its
+# step; START and SKIP; the Paused screen's rows; the first visit's
+# control once per browser.
+browser_test(
+    name = "tutorial_test",
+    srcs = [
+        "tests/page.rs",
+        "tests/tutorial.rs",
+    ],
+    crate_root = "tests/tutorial.rs",
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    deps = [
+        "//browser",
+        "//gallery",
         "@crates//:serde_json",
     ],
 )

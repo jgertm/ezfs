@@ -5784,9 +5784,12 @@ fn lamp_vertex(lamp: &Lamp) -> LampVertex {
 /// API the simulator draws with.
 /// Firefox has it on computers only: on Android it is behind a flag
 /// (deploy/README.md, "Phones"), so it is not named for phones.
-pub const NO_WEBGPU: &str = "This browser does not offer WebGPU, which the simulator needs to draw. \
-     A current Chrome, Edge or Safari has it, on a phone too, and Firefox on a computer; \
-     it may be turned off in the browser's settings, or for this graphics card.";
+/// Readouts, not a sentence: what it needs, which browsers have it, and
+/// this one's.
+pub const NO_WEBGPU: &str = "No WebGPU\n\
+     Needs         WebGPU\n\
+     Has it        Chrome, Edge, Safari; Firefox on a computer\n\
+     This browser  off or missing";
 
 /// Whether the browser offers WebGPU. Having `navigator.gpu` is not
 /// enough: a browser may have it and still have no adapter to give,
@@ -5821,6 +5824,9 @@ enum Output {
 pub enum NativeTarget {
     Window(wgpu::SurfaceTarget<'static>),
     Offscreen,
+    /// No GPU: wgpu's no-op device, which checks every call and draws
+    /// nothing. For tests of what the program does, not of its picture.
+    Null,
 }
 
 /// The format of a frame drawn with no window: the canvas's in Chrome
@@ -5947,13 +5953,17 @@ impl Renderer {
         said: Said<'_>,
         tuning: Tuning,
     ) -> Result<Renderer, String> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::PRIMARY,
-            ..wgpu::InstanceDescriptor::new_without_display_handle_from_env()
+        let instance = wgpu::Instance::new(match target {
+            NativeTarget::Null => wgpu::InstanceDescriptor {
+                backends: wgpu::Backends::NOOP,
+                backend_options: wgpu::BackendOptions { noop: wgpu::NoopBackendOptions::enabled(), ..Default::default() },
+                ..wgpu::InstanceDescriptor::new_without_display_handle()
+            },
+            _ => wgpu::InstanceDescriptor { backends: wgpu::Backends::PRIMARY, ..wgpu::InstanceDescriptor::new_without_display_handle_from_env() },
         });
         let surface = match target {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
-            NativeTarget::Offscreen => None,
+            NativeTarget::Offscreen | NativeTarget::Null => None,
         };
         Renderer::start(instance, surface, Some(present), width, height, scale, shaders, model, atmosphere, stars, said, None, tuning).await
     }
