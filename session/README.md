@@ -5,9 +5,9 @@ It has no browser code. The page, the native program, and the tests call the sam
 
 ## Autopilot
 
-The autopilot is a wing leveller (`src/autopilot.rs`).
-It holds the wings level, holds the nose on the horizon (pitch attitude zero), and sets full throttle.
-The aircraft then flies straight ahead. The autopilot does not hold altitude or heading.
+The autopilot is a wing leveller with an altitude hold (`src/autopilot.rs`).
+It holds the wings level, holds the altitude, and sets full throttle. The aircraft then flies straight and level.
+The autopilot does not hold a heading.
 
 | Device | Engage or disconnect |
 |---|---|
@@ -55,10 +55,23 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 | Axis | Command | Limit |
 |---|---|---|
 | Roll | Bank rate = −1.0/s × bank | 10°/s |
-| Pitch | Pitch rate = −0.6/s × pitch | 4°/s; load factor 0.5 g to 1.5 g |
+| Altitude | Vertical speed = −0.2/s × altitude error | 500 ft/min |
+| Pitch | Pitch rate = 0.6/s × flight path angle error | Before capture: 4°/s, load factor 0.5 g to 1.5 g. After capture: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
 At more than 60° of bank, the autopilot rolls before it pulls.
+
+### Altitude
+
+The altitude is the altitude that the altimeter shows at the set QNH.
+In this atmosphere model, that altitude is equal to the height above mean sea level (`sim::atmosphere`).
+
+Before capture, the autopilot sets the vertical speed to zero.
+It captures the altitude when the bank is less than 10° and the vertical speed is less than 100 ft/min.
+In level flight, this occurs at engagement. After an upset, a climb, or a dive, it occurs where the aircraft is level again.
+The autopilot does not return to the altitude where an upset started. That return is a second manoeuvre that the pilot did not request.
+
+At full throttle, the aircraft accelerates to its maximum level speed. The pitch attitude is the attitude that level flight at that speed needs.
 
 ### Trim
 
@@ -71,8 +84,8 @@ It moves each trim toward the position that gives the effect of the held force.
 The time constant is 3 s. The maximum rate is 2 % of the trim travel per second.
 While the pilot moves the rudder, the rudder trim stays where it is.
 
-After a disconnect, the PC-21 is in trim on all three axes for full throttle with the nose on the horizon.
-The 172S is in trim in pitch only. When the pilot releases the rudder force that the autopilot held, it rolls at approximately 0.5° per second.
+After a disconnect, the PC-21 is in trim on all three axes for level flight at full throttle.
+The 172S is in trim in pitch only. When the pilot releases the rudder force that the autopilot held, it rolls slowly.
 Trim input from the pilot on any axis disconnects the autopilot. Thus the pilot trim and the autopilot trim do not move against each other.
 Aircraft Actions shows the aileron trim and the rudder trim as they move.
 
@@ -80,10 +93,12 @@ Aircraft Actions shows the aileron trim and the rudder trim as they move.
 
 The autopilot does not pull into a stall.
 It reads the attached flow fraction of the main wing that the section model calculates for the current angle of attack.
-Below 0.9, the autopilot lowers the nose, whatever the horizon command.
+Below 0.9, the autopilot lowers the nose, whatever the altitude command. `AP` then shows in amber, and the autopilot stays engaged.
+Thus, where full throttle cannot hold the altitude, the aircraft descends just above the stall margin.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
-The autopilot has no speed limit. With full throttle and the nose on the horizon, an aircraft accelerates to the speed where thrust equals drag.
+The autopilot has no speed limit. In level flight at full throttle, neither aircraft reaches its never-exceed speed.
+`//assets/aircraft:speeds_test` checks this at sea level, where the level speed is highest.
 
 ### Scripts and start
 
@@ -93,8 +108,11 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
 ### Tests
 
 - `//session:autopilot_test` flies each aircraft from cruise, from a 45° bank and 15° pitch upset, from a 60° bank and 10° nose-down upset, from a slow climb at full power, in a crosswind, and in moderate turbulence.
-  After 60 s, it disconnects the autopilot and flies 20 s hands off.
-  In still air, the bank and heading changes stay below 10° and 8° in the PC-21, and below 15° and 20° in the 172S.
+  Each case flies 5 minutes engaged. After capture, the altitude stays within ±50 ft in still air and ±150 ft in moderate turbulence.
+  The indicated airspeed stays below the never-exceed speed.
+  Then the test disconnects the autopilot and flies 20 s hands off.
+  In still air, the bank and heading changes stay below 3° and 3° in the PC-21, and below 8° and 12° in the 172S.
   Each trim stays within its travel. The trimmed forces at the disconnect are less than 0.01.
+  It flies the 172S at 18,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
   It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.
