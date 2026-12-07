@@ -296,8 +296,12 @@ fn lockup(pixmap: &mut Pixmap, svg: &[u8], glyphs: &Glyphs, x: f32, y: f32, heig
 
 /// The photo's aircraft, as fractions of its size: the chase view of
 /// the gallery's `golden-gate-chase` has it below the middle, the bridge
-/// a quarter of the way down.
+/// a quarter of the way down, its towers at 0.23 and 0.66 across.
 const FOCUS: (f32, f32) = (0.5, 0.61);
+
+/// Where the capsule is centred across the photo: between the bridge's
+/// towers, so that both stand in it beside the aircraft.
+const CAPSULE_X: f32 = 0.47;
 
 fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), String> {
     let save = |name: &str, pixmap: &Pixmap| -> Result<(), String> {
@@ -312,14 +316,14 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     let mut capsule = Pixmap::new(600, 900).ok_or("capsule")?;
     let sky = top_colour(photo);
     capsule.fill(sky);
-    // 1,270 pixels wide: the whole wingspan in the 600, and both towers.
-    let scale = 1270.0 / photo.width() as f32;
+    // 1,120 pixels wide: the whole wingspan in the 600, and both towers.
+    let scale = 1120.0 / photo.width() as f32;
     let (pw, ph) = (photo.width() as f32 * scale, photo.height() as f32 * scale);
-    let (x, y) = (300.0 - FOCUS.0 * pw, 900.0 - ph);
+    let (x, y) = (300.0 - CAPSULE_X * pw, 900.0 - ph);
     let paint = PixmapPaint { quality: FilterQuality::Bicubic, ..PixmapPaint::default() };
     capsule.draw_pixmap(0, 0, photo.as_ref(), &paint, Transform::from_row(scale, 0.0, 0.0, scale, x, y), None);
     blend(&mut capsule, sky, y, y + 120.0)?;
-    shade(&mut capsule, 0.0, 90, 360.0, 0)?;
+    shade(&mut capsule, 0.0, 150, 380.0, 0)?;
     mark(&mut capsule, svg, 220.0, 36.0, 160, false)?;
     let pixel = 11.0;
     let (w, _) = measure(glyphs, NAME, pixel)?;
@@ -331,7 +335,7 @@ fn steam(svg: &[u8], photo: &Pixmap, glyphs: &Glyphs, out: &Path) -> Result<(), 
     // the sky.
     let mut wide = Pixmap::new(920, 430).ok_or("wide")?;
     cover(&mut wide, photo, FOCUS.0, 0.0);
-    shade(&mut wide, 0.0, 110, 140.0, 0)?;
+    shade(&mut wide, 0.0, 160, 130.0, 0)?;
     // Over the sky, above the bridge's towers.
     let height = 66;
     let width = {
