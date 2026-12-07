@@ -335,11 +335,15 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         // The glyphs are on the halo: over black, what is bright is the
         // same over white, but for a tenth (YAW's knob, under its label,
         // is a control's own part and shows the backdrop at its edges). Each
-        // label's contrast is printed: `--test_arg=--nocapture`.
+        // label's contrast is in the outputs' `contrast.txt`.
         let bright = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0).count();
         let loose = at.iter().filter(|&&i| luminance(shots[1].1[i]) > light / 2.0 && !same(i)).count();
         assert!(loose * 10 <= bright, "{when}: {name}: {loose} of its {bright} glyph pixels show the backdrop through");
-        println!("{when}: {name} {contrast:.1} : 1, {loose} of {bright} loose");
+        if let Some(dir) = std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR") {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(Path::new(&dir).join("contrast.txt"))?;
+            writeln!(f, "{when}: {name} {contrast:.1} : 1, {loose} of {bright} loose")?;
+        }
     }
     Ok(())
 }
