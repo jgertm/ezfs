@@ -89,9 +89,12 @@ fn learn(world: &World, run: &Run, flight: &Flight, mind: Mind) -> (Mind, Keys, 
             mind.hand = hand;
             Wanted { pitch, roll: bank(&seen, 0.0), throttle: 1.0, ..idle }
         }
+        // Hands off: the autopilot flies, and a hand on the stick would
+        // disconnect it.
+        "hold" => return (mind, Keys::new(), asked),
         "menu" => {
             asked.paused = (30..60).contains(&mind.frames);
-            Wanted { roll: bank(&seen, 0.0), ..idle }
+            return (mind, Keys::new(), asked);
         }
         other => panic!("no learner for {other}"),
     };
@@ -112,6 +115,10 @@ fn fly(world: &World, family: Family, step: usize, within: f64) -> Result<(Run, 
         let (next, keys, asked) = learn(world, &run, &flight, mind);
         mind = next;
         let inputs = input::Inputs { keys: &keys, pad: None, pad_before: None };
+        // The autopilot's key, pressed once on the hold step.
+        if STEPS[run.progress.step].name == "hold" && mind.frames == 30 {
+            flight = session::flight::apply(world.aircraft, world.earth, world.site, &flight, input::Command::ToggleAutopilot);
+        }
         let flight_paused = Flight { paused: asked.paused, ..flight };
         (run, flight) = tutorial::frame(world, field, &run, &flight_paused, &inputs, &asked, FRAME);
         flight.paused = false;
@@ -166,7 +173,7 @@ fn every_step_starts_in_its_place_and_holds_there_hands_off() -> Result<(), Stri
             Place::Runway => assert!(t.on_ground && t.ias < 1.0, "{}", step.name),
             Place::Rolling { knots } => assert!(t.on_ground && (t.ias / KNOT - knots).abs() < 2.0, "{}: {} kt", step.name, t.ias / KNOT),
             Place::Climbing { feet } => assert!(!t.on_ground && ((t.altitude - field) / 0.3048 - feet).abs() < 20.0, "{}", step.name),
-            Place::Level { feet } => assert!(!t.on_ground && (t.altitude / 0.3048 - feet).abs() < 20.0 && t.vertical_speed.abs() < 1.0, "{}: vs {}", step.name, t.vertical_speed),
+            Place::Level { feet } | Place::Holding { feet } => assert!(!t.on_ground && (t.altitude / 0.3048 - feet).abs() < 20.0 && t.vertical_speed.abs() < 1.0, "{}: vs {}", step.name, t.vertical_speed),
         }
         // Hands off, no mistake: five seconds, and on the roll, where
         // the propeller swings the nose and the learner steers, three.

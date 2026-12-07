@@ -797,7 +797,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let family = tutorial::family(app);
-    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused, autopilot: false };
+    let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
     let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.

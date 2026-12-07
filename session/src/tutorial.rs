@@ -130,6 +130,8 @@ pub enum Place {
     Climbing { feet: f64 },
     /// Level at full power, trimmed, this high above sea level, ft.
     Level { feet: f64 },
+    /// As `Level`, the autopilot engaged.
+    Holding { feet: f64 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -233,8 +235,7 @@ const fn step(id: &'static str, name: &'static str, hold: Hold, from: Place, don
     Step { id, name, only: None, hold, from, done, mistakes }
 }
 
-/// The steps in order. Step 11, the autopilot, joins when the autopilot
-/// is in the game.
+/// The steps in order.
 pub const STEPS: &[Step] = &[
     step("00", "intro", Hold::Held, Place::Runway, Done::Chosen, &[]),
     step("01", "pitch", Hold::Parked, Place::Runway, Done::BothWays(Axis::Pitch, 0.5), &[]),
@@ -248,7 +249,8 @@ pub const STEPS: &[Step] = &[
     step("08", "climb", Hold::Live, Place::Climbing { feet: 100.0 }, Done::Height(300.0), AIR),
     step("09", "turn", Hold::Live, Place::Climbing { feet: 400.0 }, Done::Turned { by: TURN, level: 10.0 }, TURNED),
     step("10", "level", Hold::Live, Place::Climbing { feet: LEVEL - 150.0 }, Done::Level { above: LEVEL - 100.0, vs_fpm: 200.0, for_s: 3.0 }, TURNED),
-    step("12", "menu", Hold::Live, Place::Level { feet: LEVEL }, Done::PausedThenResumed, TURNED),
+    step("11", "hold", Hold::Live, Place::Level { feet: LEVEL }, Done::Autopilot, TURNED),
+    step("12", "menu", Hold::Live, Place::Holding { feet: LEVEL }, Done::PausedThenResumed, TURNED),
 ];
 
 /// What a step brackets on the screen, by identity: the page finds
@@ -370,8 +372,6 @@ pub struct Asked {
     pub chosen: bool,
     /// The flight is paused.
     pub paused: bool,
-    /// The autopilot is engaged.
-    pub autopilot: bool,
 }
 
 /// The altitude of the runway, m above sea level: of the ground where a
@@ -460,7 +460,7 @@ pub fn advance(world: &World, field: f64, p: &Progress, flight: &Flight, asked: 
             let on = t.altitude >= above * FOOT && t.vertical_speed.abs() <= vs_fpm * FOOT / 60.0;
             keep(&mut p, on) >= for_s
         }
-        Done::Autopilot => asked.autopilot,
+        Done::Autopilot => flight.autopilot.engaged,
         Done::PausedThenResumed => p.paused && !asked.paused,
     };
     (p, if done { Event::Next } else { Event::None })
@@ -524,6 +524,11 @@ fn placed(world: &World, at: Place) -> Result<Flight, String> {
         Place::Level { feet } => {
             let flight = climbing(feet - field(world) / FOOT)?;
             Ok(level(world, &flight).unwrap_or(flight))
+        }
+        Place::Holding { feet } => {
+            let flight = placed(world, Place::Level { feet })?;
+            let autopilot = crate::autopilot::engage(world.aircraft, world.earth, &flight.state, &flight.controls).map_err(|off| format!("the autopilot does not engage: {off:?}"))?;
+            Ok(Flight { autopilot, ..flight })
         }
     }
 }
