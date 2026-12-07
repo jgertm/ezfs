@@ -253,7 +253,11 @@ pub fn pause_discard(chrome: &mut Chrome) -> io::Result<()> {
     if menu(chrome)? != "Paused" {
         press(chrome, "Escape")?;
     }
-    pause_action(chrome, "discard", "")?;
+    // Discard is there only when something is staged.
+    let staged = pause(chrome)?["actions"].as_array().is_some_and(|a| a.iter().any(|a| a["kind"] == "discard"));
+    if staged {
+        pause_action(chrome, "discard", "")?;
+    }
     pause_resume(chrome)
 }
 
@@ -271,7 +275,8 @@ pub fn pause_thumbnails(chrome: &mut Chrome) -> io::Result<()> {
     present_ui(chrome)
 }
 
-/// Restart through the same staged pause flow available on Deck.
+/// Restarts from the pause menu's row, as on the Deck: the row acts at
+/// once and the flight resumes.
 pub fn restart(chrome: &mut Chrome, in_air: bool) -> io::Result<()> {
     if menu(chrome)?.is_empty() {
         press(chrome, "Escape")?;
@@ -279,17 +284,9 @@ pub fn restart(chrome: &mut Chrome, in_air: bool) -> io::Result<()> {
     if menu(chrome)? != "Paused" {
         press(chrome, "Escape")?;
     }
-    pause_action(chrome, "row", "Restart flight")?;
-    pause_action(
-        chrome,
-        "row",
-        if in_air {
-            "Start in air / final"
-        } else {
-            "Start on runway"
-        },
-    )?;
-    pause_resume(chrome)
+    pause_action(chrome, "row", if in_air { "Restart on final" } else { "Restart on runway" })?;
+    chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
+    Ok(())
 }
 
 /// Wait for the previous GPU work, give the updated menu a frame, then

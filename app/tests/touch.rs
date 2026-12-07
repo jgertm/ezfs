@@ -517,7 +517,7 @@ fn one_side(chrome: &mut Chrome, side: Side) -> io::Result<()> {
     let point = at(chrome, side, "back")?;
     hands.tap(chrome, 1, point)?;
     wait_menu(chrome, "Paused")?;
-    choose(chrome, hands, side, "Resume")?;
+    choose(chrome, hands, side, "and resume")?;
     chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
     assert_eq!(flight(chrome)?["airport"], pick.as_str(), "{s}: starts at the airport chosen");
     Ok(())
@@ -625,10 +625,14 @@ fn each_side_alone_works_everything() -> io::Result<()> {
     let point = at(chrome, Side::Left, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;
+    // The row is there only while it does something: not once full
+    // screen, which the system's gesture or Escape leaves.
     choose(chrome, hands, Side::Left, "Full screen")?;
     chrome.wait_for(full, chrome.patience())?;
-    choose(chrome, hands, Side::Right, "Full screen")?;
+    chrome.wait_for("!JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
+    chrome.evaluate("document.exitFullscreen().then(() => true)")?;
     chrome.wait_for(windowed, chrome.patience())?;
+    chrome.wait_for("JSON.parse(document.body.dataset.pause).rows.includes('Full screen')", chrome.patience())?;
     let point = at(chrome, Side::Left, "back")?;
     hands.tap(chrome, 2, point)?;
     chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;

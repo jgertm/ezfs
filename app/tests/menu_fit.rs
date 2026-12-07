@@ -4,7 +4,7 @@
 //! column between them and are a pad of their own (so the bindings have
 //! their pad column, the longest); then with a made-up pad picked up,
 //! which hides them, on a Deck and a phone upright. Every page of
-//! "Controls / help" and the first screen of every other menu.
+//! "Controls" and the first screen of every other menu.
 //!
 //! Before 2026-12-07 a phone held upright cut each binding's row off at
 //! the right edge ("R F   R1 L1 (TAP/HOLD; DOUBLE TAP FULL/" and no
@@ -44,15 +44,14 @@ const PADDED: [Size; 2] = [
 ];
 
 /// The pause menu's screens, by their rows on the first.
-const SCREENS: [&str; 8] = [
+const SCREENS: [&str; 7] = [
     "Aircraft",
     "Airport / runway",
     "Weather",
     "Time of day",
     "Weight & balance",
-    "Controls / help",
+    "Controls",
     "Credits",
-    "Restart flight",
 ];
 
 const PAD: &str = "
@@ -109,7 +108,7 @@ fn screens(chrome: &mut Chrome, size: &Size) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
     for title in SCREENS {
         open_screen(chrome, title)?;
-        if title == "Controls / help" {
+        if title == "Controls" {
             out.extend(help_pages(chrome, size)?);
         } else {
             out.extend(faults(chrome, size)?);

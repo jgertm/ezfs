@@ -20,7 +20,7 @@
 //! | `clouds` | Weather | a METAR's groups joined by `+`: `SCT035CU+BKN080SC/095` | none |
 //! | `marine` | Weather | inversion and thickness, m: `427,300`; `summer` | none |
 //! | `load` | Weight & balance | each station's load in its own unit, in the menu's order: `170,170,0,0,0,53` | the reference loading |
-//! | `sound` | Controls / help, J | `off` | on |
+//! | `sound` | Paused's Sound row, J | `off` | on |
 //!
 //! Nothing here needs the rest of the page, so that the reader and the
 //! printer are tested alone (`//app:settings_test`).

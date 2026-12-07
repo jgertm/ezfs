@@ -56,7 +56,8 @@ fn session(c: &mut Chrome) -> io::Result<Value> {
     for key in ["time", "start-air"] {
         fields.as_object_mut().unwrap().remove(key);
     }
-    screen(c, "Controls / help")?;
+    // The sound's row is on the first screen.
+    page::press(c, "Escape")?;
     let sound: Vec<String> = rows(c)?.into_iter().filter(|r| r.starts_with("Sound: ")).collect();
     page::pause_discard(c)?;
     Ok(serde_json::json!({
@@ -150,8 +151,7 @@ fn the_address_is_the_session() -> io::Result<()> {
     c.wait_for("JSON.parse(document.body.dataset.pause).airport?.code === 'KHAF'", c.patience())?;
     page::pause_action(&mut c, "runway", "30")?;
     // The sound, at once: it is not staged.
-    screen(&mut c, "Controls / help")?;
-    page::pause_action(&mut c, "row", "Sound: off")?;
+    screen(&mut c, "Sound: off")?;
     assert!(rows(&mut c)?.contains(&"Sound: on".to_string()));
     page::pause_resume(&mut c)?;
     c.wait_for("JSON.parse(document.body.dataset.flight).datum_height < 5", c.patience())?;

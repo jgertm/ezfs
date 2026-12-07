@@ -36,7 +36,7 @@ fn the_help_shows_on_a_question_mark() -> io::Result<()> {
     let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
     assert_eq!(menu(chrome)?, "");
     chrome.type_key("Slash", "?", true)?;
-    assert_eq!(menu(chrome)?, "Controls / help");
+    assert_eq!(menu(chrome)?, "Controls");
     let mut rows = String::new();
     loop {
         let state = page::pause(chrome)?;

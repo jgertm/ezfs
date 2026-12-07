@@ -98,7 +98,10 @@ fn changes_are_staged_across_screens_and_committed_on_resume() -> io::Result<()>
     assert_eq!(state(&mut c)?["fields"]["wind-speed"], "0");
     assert_eq!(c.evaluate("JSON.parse(document.body.dataset.weather)")?, before);
     page::press(&mut c, "Escape")?;
-    choose(&mut c, "Resume")?;
+    // What is staged is counted on the first row: the weather, the
+    // time and the loading.
+    assert_eq!(state(&mut c)?["rows"][0], "Apply 3 and resume");
+    choose(&mut c, "Apply 3 and resume")?;
     c.wait_for("!document.body.dataset.menu", Duration::from_secs(45))?;
     let after = c.evaluate("JSON.parse(document.body.dataset.weather)")?;
     // The address says what was applied (app/src/settings.rs), the
@@ -146,9 +149,11 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     button(&mut c, 9, true)?;
     assert_eq!(page::menu(&mut c)?, "Paused");
     button(&mut c, 9, false)?;
+    // The d-pad steps over the empty rows that part the groups.
+    let aircraft_row = state(&mut c)?["rows"].as_array().unwrap().iter().position(|r| r == "Aircraft").unwrap();
     button(&mut c, 13, true)?;
     button(&mut c, 13, false)?;
-    assert_eq!(state(&mut c)?["focus"], 1);
+    assert_eq!(state(&mut c)?["focus"], aircraft_row);
     button(&mut c, 0, true)?;
     button(&mut c, 0, false)?;
     assert_eq!(page::menu(&mut c)?, "Aircraft");
@@ -165,7 +170,7 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     button(&mut c, 1, true)?;
     button(&mut c, 1, false)?;
     assert_eq!(page::menu(&mut c)?, "Paused");
-    assert_eq!(state(&mut c)?["focus"], 1);
+    assert_eq!(state(&mut c)?["focus"], aircraft_row);
     // Pointer activation uses the same row and remembered focus. The
     // 320 x 200 canvas is stretched to the 640 x 480 browser viewport.
     c.click(110.0, 240.0)?;
@@ -186,7 +191,7 @@ fn gamepad_edges_and_pointer_share_focus() -> io::Result<()> {
     assert_eq!(page::menu(&mut c)?, "Paused");
     button(&mut c, 12, true)?;
     button(&mut c, 12, false)?;
-    assert_eq!(state(&mut c)?["focus"], 1);
+    assert_eq!(state(&mut c)?["focus"], aircraft_row);
     button(&mut c, 2, true)?;
     button(&mut c, 2, false)?;
     assert_eq!(page::menu(&mut c)?, "Aircraft");

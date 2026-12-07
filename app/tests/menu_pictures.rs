@@ -431,8 +431,8 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
 
     // Controls and help: the bindings over their pages, the sound and a
     // gamepad's setup asked for with none.
-    choose_label(chrome, "Controls / help")?;
-    wait_menu(chrome, "Controls / help")?;
+    choose_label(chrome, "Controls")?;
+    wait_menu(chrome, "Controls")?;
     shots.take(chrome, size, "help")?;
     choose_label(chrome, "Next page")?;
     shots.take(chrome, size, "help-page-2")?;
@@ -453,13 +453,9 @@ fn menus(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     press(chrome, "Escape")?;
     wait_menu(chrome, "Paused")?;
 
-    choose_label(chrome, "Restart flight")?;
-    wait_menu(chrome, "Restart flight")?;
+    // The restarts act at once, with what is staged: focused, not chosen.
+    focus_label(chrome, "Restart on runway")?;
     shots.take(chrome, size, "restart")?;
-    choose_label(chrome, "Start in air")?;
-    shots.take(chrome, size, "restart-staged")?;
-    press(chrome, "Escape")?;
-    wait_menu(chrome, "Paused")?;
 
     // Back at the top with changes staged on four screens, then
     // discarded.
@@ -592,8 +588,8 @@ fn desktop() -> io::Result<()> {
     shots.take(chrome, DESKTOP, "flight-with-pad")?;
     actions(chrome, shots, DESKTOP, "c172sp")?;
     open_pause(chrome, DESKTOP)?;
-    choose_label(chrome, "Controls / help")?;
-    wait_menu(chrome, "Controls / help")?;
+    choose_label(chrome, "Controls")?;
+    wait_menu(chrome, "Controls")?;
     shots.take(chrome, DESKTOP, "help-with-pad")?;
     choose_label(chrome, "Set up gamepad")?;
     shots.take(chrome, DESKTOP, "gamepad-setup")?;

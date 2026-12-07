@@ -395,7 +395,8 @@ swipes, and a real Escape in a windowed Chrome want trying by hand.
 
 ### Full screen
 
-Y, the pause menu's "Full screen" row, or FULL on either side puts the
+Y, the pause menu's "Full screen" row (there while the page is not full
+screen), or FULL on either side puts the
 page's root element full screen (the Fullscreen API, or Safari's
 prefixed one), with the instruments and the touch controls; Escape or
 the system's gesture takes it out as well, and the controls show which.
@@ -464,6 +465,21 @@ same on every screen size (`pause::text_size`, `Frame::text_size`).
 Only the instruments' readouts are larger, at twice it. Until
 2026-12-07 the size followed the window's height (height / 800), which
 drew the font's pixels 1.125 or 2.3 device pixels wide, unevenly.
+
+**Paused**, the first screen, in groups: Resume (or Apply 2 and resume,
+counting the screens whose changes are staged, also counted in the
+bar); the settings that are staged (Aircraft, Airport, Weather, Time,
+Weight & balance); Restart on runway and Restart on final, which are
+actions, not settings: either starts the flight again at once, with
+what else is staged, and resumes; Controls, Sound, Full screen, About,
+Credits; and Discard changes, only when something is staged. Full
+screen is there only where it does something: a browser tab that can
+go full screen and is not yet; not in the native program or the Deck's
+kiosk, which are full screen already, nor on an iPhone, nor once the
+page is full screen (Escape or the system's gesture leaves it). On a
+desktop an empty row parts the groups; with the touch controls the
+rows are spacing enough. Controls holds the gamepad's setup and the
+bindings, and is where the controls and mapping page will go.
 
 **The paused screen.** Over the frozen, blurred scene a light scrim
 (#05090E at 58%), and the text only on panels (#090E14 at 92%): never
@@ -660,7 +676,7 @@ printed to read back as itself, to the bit.
 | `clouds` | Weather | a METAR's groups joined by `+`: `SCT035CU+BKN080SC/095` | none |
 | `marine` | Weather | inversion and thickness, m: `427,300`, or `summer` | none |
 | `load` | Weight & balance | each station's load in the menu's unit and order: `170,170,0,0,40` | the aircraft's reference loading |
-| `sound` | Controls / help, J | `off` | on |
+| `sound` | Paused's Sound row, J | `off` | on |
 
 - **Opening.** An address with them starts the session with them; a
   value the page cannot have stops it, saying which (`load=170,170: 5
@@ -860,7 +876,7 @@ launcher's switches.
 - **Controls.** Steam presents the Deck's controls to Chrome as a pad
   in the standard layout, and every control of a flight is on it
   (Controls, above): starting, flying, pausing, starting again, the
-  camera. X opens Aircraft Actions for lights and fuel. Start opens the pause menus, including the sound toggle under Controls / help.
+  camera. X opens Aircraft Actions for lights and fuel. Start opens the pause menu, with the sound's row on its first screen.
 - **Tests**, both `manual`: `//deck:bundle_test` unpacks the tar into an
   empty directory, checks every ELF file in it for SteamOS (the
   interpreter, no Nix store path, no RPATH outside the bundle, every

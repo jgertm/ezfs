@@ -38,7 +38,6 @@ pub(crate) enum Screen {
     Loading,
     Help,
     Credits,
-    Restart,
 }
 impl Screen {
     fn title(self) -> &'static str {
@@ -50,9 +49,8 @@ impl Screen {
             Self::Weather => "Weather",
             Self::Time => "Time of day",
             Self::Loading => "Weight & balance",
-            Self::Help => "Controls / help",
+            Self::Help => "Controls",
             Self::Credits => "Credits",
-            Self::Restart => "Restart flight",
         }
     }
 }
@@ -160,7 +158,33 @@ fn row(label: impl Into<String>, action: Action) -> Row {
 }
 /// The menu's fields as the session's settings are (`settings`): each
 /// number as it is, so that a field left alone is the setting unchanged.
-fn draft(app: &App) -> Draft {
+/// What is staged: the screens whose changes Resume will apply, each
+/// once.
+fn staged_screens(app: &App, d: &Draft) -> Vec<Screen> {
+    let (now, _) = fields_now(app);
+    let differs = |keys: &[&str]| keys.iter().any(|k| field(d, k) != now.get(*k).cloned().unwrap_or_default());
+    let mut out = Vec::new();
+    if d.entry != app.entry {
+        out.push(Screen::Aircraft);
+    }
+    if d.airport.is_some() || differs(&["airport-code"]) {
+        out.push(Screen::Airport);
+    }
+    if differs(&["wind-from", "wind-speed", "temperature", "pressure", "visibility", "aerosol", "haze-height", "clouds", "marine"]) {
+        out.push(Screen::Weather);
+    }
+    if differs(&["date", "time"]) {
+        out.push(Screen::Time);
+    }
+    let loads: Vec<String> = now.keys().filter(|k| k.starts_with("load-")).cloned().collect();
+    if d.entry == app.entry && loads.iter().any(|k| field(d, k) != now[k]) {
+        out.push(Screen::Loading);
+    }
+    out
+}
+/// The menu's fields as the flight is now, and which loads are shown
+/// (`load_fields`).
+fn fields_now(app: &App) -> (HashMap<String, String>, Vec<String>) {
     let s = &app.start.settings;
     let (date, time) = menus::fields_for(app.flight.utc);
     let mut fields: HashMap<String, String> = [
@@ -180,8 +204,13 @@ fn draft(app: &App) -> Draft {
     .into_iter()
     .map(|(k, v)| (k.into(), v))
     .collect();
-    let loads = crate::current_loads(app);
     let shown = load_fields(&app.base, s.load.as_deref(), &mut fields);
+    (fields, shown)
+}
+fn draft(app: &App) -> Draft {
+    let s = &app.start.settings;
+    let (fields, shown) = fields_now(app);
+    let loads = crate::current_loads(app);
     Draft {
         entry: app.entry,
         base: app.base.clone(),
@@ -464,24 +493,39 @@ fn rows(app: &App) -> Vec<Row> {
     };
     let mut out = match p.screen {
         Screen::Root => {
-            let mut rows = vec![
-                row("Resume / apply staged changes", Action::Resume),
+            let staged = staged_screens(app, d).len();
+            // On a desktop the groups are kept apart by an empty row;
+            // with the touch controls the rows are spacing enough.
+            let apart = !panel(app).touch;
+            let gap = |rows: &mut Vec<Row>| if apart { rows.push(row("", Action::None)) };
+            let mut rows = vec![row(if staged == 0 { "Resume".to_string() } else { format!("Apply {staged} and resume") }, Action::Resume)];
+            gap(&mut rows);
+            rows.extend([
                 row("Aircraft", Action::Screen(Screen::Aircraft)),
                 row("Airport / runway", Action::Screen(Screen::Airport)),
                 row("Weather", Action::Screen(Screen::Weather)),
                 row("Time of day", Action::Screen(Screen::Time)),
                 row("Weight & balance", Action::Screen(Screen::Loading)),
-                row("Controls / help", Action::Screen(Screen::Help)),
-                row("Credits", Action::Screen(Screen::Credits)),
-                row("About", Action::Url(platform::ABOUT.into())),
-                row("Discard staged changes", Action::Discard),
-                row("Restart flight", Action::Screen(Screen::Restart)),
-            ];
-            // Only where the page can go full screen and out again
-            // (`fullscreen`): not natively, nor in the Deck's kiosk.
-            if crate::fullscreen::available(&app.window) {
-                let label = if crate::fullscreen::active(&app.window) { "Full screen: on" } else { "Full screen: off" };
-                rows.insert(7, row(label, Action::Fullscreen));
+            ]);
+            gap(&mut rows);
+            // Actions, not settings: each starts the flight again at once,
+            // with what is staged, and resumes.
+            rows.push(row("Restart on runway", Action::Restart(false)));
+            rows.push(row("Restart on final", Action::Restart(true)));
+            gap(&mut rows);
+            rows.push(row("Controls", Action::Screen(Screen::Help)));
+            rows.push(row(if app.audio.on() { "Sound: on" } else { "Sound: off" }, Action::Sound));
+            // Only where it does something: where the page can go full
+            // screen and is not yet (`fullscreen`); not natively, nor in
+            // the Deck's kiosk, nor on an iPhone.
+            if crate::fullscreen::available(&app.window) && !crate::fullscreen::active(&app.window) {
+                rows.push(row("Full screen", Action::Fullscreen));
+            }
+            rows.push(row("About", Action::Url(platform::ABOUT.into())));
+            rows.push(row("Credits", Action::Screen(Screen::Credits)));
+            if staged > 0 {
+                gap(&mut rows);
+                rows.push(row("Discard changes", Action::Discard));
             }
             rows
         }
@@ -677,8 +721,9 @@ fn rows(app: &App) -> Vec<Row> {
                     .collect()
             } else {
                 let mut r = vec![
+                    // The seam for the controls and mapping page to come:
+                    // its row is this one.
                     row("Set up gamepad", Action::Setup),
-                    row(if app.audio.on() { "Sound: on" } else { "Sound: off" }, Action::Sound),
                 ];
                 let bindings = input::help(crate::gamepad_flies(app));
                 let pages = bindings.chunks(5).collect::<Vec<_>>();
@@ -729,11 +774,6 @@ fn rows(app: &App) -> Vec<Row> {
             }
             r
         }
-        Screen::Restart => vec![
-            row("Restart is staged and takes effect on Resume", Action::None),
-            row("Start on runway", Action::Restart(false)),
-            row("Start in air / final", Action::Restart(true)),
-        ],
     };
     if p.screen != Screen::Root {
         out.push(row("Back", Action::Back));
@@ -929,10 +969,11 @@ fn activate(app: &mut App, action: Action) {
             }
         }
         Action::Restart(air) => {
+            // At once: with what else is staged, and the flight resumes.
             let p = app.pause.as_mut().unwrap();
             p.draft.restart = true;
             p.draft.fields.insert("start-air".into(), air.to_string());
-            p.note = "Restart staged; Resume to apply".into();
+            return resume(app);
         }
         Action::None => {}
     }
@@ -1839,7 +1880,14 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             frame.text(x, y, ts, &crumb, DIM);
             let (date, time) = menus::fields_for(app.flight.utc);
             let clock = format!("{date} {time}Z");
-            frame.text(w - pn.left - font.width(&clock, ts), y, ts, &clock, DIM);
+            let clock_x = w - pn.left - font.width(&clock, ts);
+            frame.text(clock_x, y, ts, &clock, DIM);
+            // How many screens' changes Resume will apply.
+            let staged = staged_screens(app, &p.draft).len();
+            if staged > 0 {
+                let said = format!("{staged} STAGED");
+                frame.text(clock_x - 24.0 * u - font.width(&said, ts), y, ts, &said, GOLD);
+            }
             // The panel ends after its last row, and the note under it.
             let note = if p.note.is_empty() { 0.0 } else { ts + 16.0 * u };
             // Typing, the rows are the value, two keys and the grid of
@@ -1880,8 +1928,10 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left, row_top, 3.0 * u, row_height, GOLD);
             }
             let t = row_text(app, p, &row.label, left, row_top, cell_width);
+            // Resume, the row most chosen, in amber.
+            let ink = if matches!(row.action, Action::Resume) { GOLD } else { INK };
             for (i, line) in t.lines.iter().enumerate() {
-                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, INK);
+                frame.text(t.x, t.y + i as f32 * t.pitch, t.size, line, ink);
             }
         }
         // Beside the panel on a desktop, a panel of its own.

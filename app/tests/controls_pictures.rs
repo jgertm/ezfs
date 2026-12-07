@@ -1,5 +1,5 @@
 //! Pictures of what a player sees of the controls today, for designing
-//! the controls page: the pause menu's "Controls / help" screen and its
+//! the controls page: the pause menu's "Controls" screen and its
 //! pages, the gamepad setup, the Aircraft Actions list and the `?pad`
 //! readout, on each family of input: keyboard at a desktop's size, a
 //! Steam Deck's pad at 1280 × 800, a phone in landscape and upright, and
@@ -172,8 +172,8 @@ fn open_pause(chrome: &mut Chrome, size: Size) -> io::Result<()> {
 fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()> {
     open_pause(chrome, size)?;
     shots.take(chrome, "pause")?;
-    choose(chrome, "Controls / help")?;
-    wait_menu(chrome, "Controls / help")?;
+    choose(chrome, "Controls")?;
+    wait_menu(chrome, "Controls")?;
     shots.take(chrome, "controls")?;
     let pages = pause(chrome)?["actions"]
         .as_array()
@@ -188,7 +188,7 @@ fn controls(chrome: &mut Chrome, shots: &mut Shots, size: Size) -> io::Result<()
     shots.take(chrome, "setup")?;
     press(chrome, "Escape")?;
     page::frames(chrome, 2)?;
-    if page::menu(chrome)? == "Controls / help" {
+    if page::menu(chrome)? == "Controls" {
         press(chrome, "Escape")?;
     }
     wait_menu(chrome, "Paused")?;
