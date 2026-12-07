@@ -2224,9 +2224,10 @@ fn touch_strip(app: &App, n: usize) -> Strip {
     let (value, label) = (readout_size(app), ts);
     let room = pn.width - 2.0 * pn.margin;
     // As few rows as fit, as even as they can be: a cell holds five
-    // characters of a readout (+0.0%) or a label's ten (CEILING FT), the
+    // characters of a readout (+0.0%) or the longest label shown, the
     // font 7/8 of its cap wide.
-    let fits = (5.0 * value).max(10.0 * label) * 7.0 / 8.0 + 8.0 * k;
+    let longest = STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty()).map(|(_, l)| l.len()).max().unwrap_or(6) as f32;
+    let fits = (5.0 * value).max(longest * label) * 7.0 / 8.0 + 8.0 * k;
     let most = ((room / fits).floor() as usize).clamp(1, n.max(1));
     let rows = n.div_ceil(most);
     let per_row = n.div_ceil(rows.max(1)).max(1);
@@ -2567,8 +2568,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             if !app.flight.actions.open {
                 let t = touch_strip(app, visible.len());
                 let [left, top, width, height] = t.backing;
-                // Over the picture, faint: no panel.
-                frame.rect(left, top, width, height, [0.02, 0.04, 0.07, 0.3]);
+                // Over the picture: faint at the top, over the sky; at the
+                // foot, over the aircraft and the ground, dark enough that a
+                // white wing behind it does not take its labels.
+                let alpha = if OVERLAY.touch_at_bottom { 0.55 } else { 0.3 };
+                frame.rect(left, top, width, height, [0.02, 0.04, 0.07, alpha]);
                 for ((id, label), (x, y)) in visible.iter().zip(&t.cells) {
                     let text = app.hud.text(id);
                     frame.text(x - text.chars().count() as f32 * t.value * 7.0 / 16.0, *y, t.value, text, INK);
