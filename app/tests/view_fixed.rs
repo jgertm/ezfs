@@ -9,8 +9,8 @@
 //! The fault it guards against is a quantity of the drawn picture held
 //! in screen space at a coarse resolution: bands of light and dark over
 //! distant hills that moved with the view. The haze volume had rows
-//! across the picture, and its rays stopped at the sea-level sphere
-//! (render/shaders/aerial_perspective.wgsl). The bands lay along the
+//! across the picture (render/shaders/aerial_perspective.wgsl), each
+//! ray stopped by the sea-level sphere. The bands lay along the
 //! horizon, so a row's median finds them; a silhouette's edge or fine
 //! detail changes single bins, which the median passes over. A headless
 //! test cannot check it: it is in the pixels the GPU draws.
