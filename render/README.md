@@ -35,6 +35,9 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Narrow terrain gaps can disappear from the marine layer. The layer ends at the coarse heightfield boundary, about 61 km from the camera.
 - The renderer reuses earlier cloud samples. Rapid changes can leave traces, and thin cloud edges can show grain.
 
+The CPU calculates visibility at the aircraft and METAR groups above the ground below it.
+The simulator shows visibility without a separate ceiling readout.
+
 ## Water and ground
 
 - Wave slopes change the reflected light. The water surface stays flat. Crests do not hide distant objects.
@@ -52,6 +55,3 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 
 The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.
 At an almost edge-on angle, the blurred disc is too thin. The four-sample mode can draw clouds over the disc.
-
-The CPU calculates visibility at the aircraft and METAR groups above the ground below it.
-The simulator shows visibility without a separate ceiling readout.
