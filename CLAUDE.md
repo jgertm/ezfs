@@ -12,7 +12,7 @@ If you cannot correct it, record it under [World](README.md#what-is-still-simpli
 - Use pure functions and plain data. Use the simulation interface `step(aircraft, earth, state, controls, dt) -> state`.
 - Use [noise](noise/README.md) for every random value. Use the world seed, stream, position, and time. Never use a stateful random number generator.
 - Prefer end-to-end tests. Use scripted flights for dynamics. Check built assets against the real world.
-- Give each test page a date and time. Use `page::DAY` or `page::NIGHT` from `app/tests/page.rs`. Use `DATE` and `TIME` for gallery scenes.
+- Give each test page a date and time. Use `page::DAY`, `page::NIGHT`, or `page::SUNRISE` from `app/tests/page.rs`. Use `DATE` and `TIME` for gallery scenes.
 
 ## Source and documentation
 
