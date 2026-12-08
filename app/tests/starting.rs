@@ -88,9 +88,10 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let ended = ended(&records);
     let names: Vec<&str> = ended.iter().map(|(name, _)| name.as_str()).collect();
     // The page's marks, in order, and inside the renderer's start the
-    // adapter, the device and every pipeline, then the first frame.
+    // adapter, the device and every pipeline, then the first frame. The
+    // renderer starts while the files come: only its end is after them.
     let at = |name: &str| names.iter().position(|n| *n == name).unwrap_or_else(|| panic!("no {name} in {names:?}"));
-    for pair in [["webgpu", "assets"], ["assets", "adapter"], ["adapter", "device"], ["device", "renderer"], ["renderer", "first frame"], ["renderer", "ground"], ["ground", "complete"], ["complete", "settled"]] {
+    for pair in [["webgpu", "renderer"], ["assets", "renderer"], ["adapter", "device"], ["device", "renderer"], ["renderer", "first frame"], ["renderer", "ground"], ["ground", "complete"], ["complete", "settled"]] {
         assert!(at(pair[0]) < at(pair[1]), "{} after {} in {names:?}", pair[0], pair[1]);
     }
     // The pipelines, asked for at once and made aside: one record of how
@@ -259,9 +260,10 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
         assert!(bar >= come - 0.02 && bar <= come + on_wire + 0.02, "the bar, {bar:.3} of the bytes' share, with {come:.3} of the bytes come and {on_wire:.3} at most on the wire: {s}");
     }
     assert!(moves >= 5, "the bar moved {moves} times while the start's files came");
-    // And it said what it did.
+    // And it said what it did. The pipelines are made while the files
+    // come, so on this link there may be no wait for them to name.
     let words: std::collections::BTreeSet<&str> = samples.iter().filter_map(|s| s["word"].as_str()).collect();
-    for word in ["Downloading", "Compiling", "Ready"] {
+    for word in ["Downloading", "Ready"] {
         assert!(words.contains(word), "never said {word}: {words:?}");
     }
     println!("{} samples, {moves} moves while downloading, words {words:?}", samples.len());

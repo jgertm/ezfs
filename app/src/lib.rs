@@ -2514,6 +2514,17 @@ async fn run() -> Result<(), JsValue> {
     Ok(())
 }
 
+/// The answer of `first`. `aside` is given its turns while `first` is
+/// waited for, and is not waited for itself.
+async fn beside<A: Future, F: Future>(mut aside: std::pin::Pin<&mut futures_util::future::MaybeDone<A>>, first: F) -> F::Output {
+    let mut first = std::pin::pin!(first);
+    std::future::poll_fn(|context| {
+        let _ = aside.as_mut().poll(context);
+        first.as_mut().poll(context)
+    })
+    .await
+}
+
 /// Starts the simulator, in a page or a native program: loads what the
 /// first frame needs, starts the renderer and the flight. Nothing is
 /// drawn until the frames are asked for (`animate`, `native::Sim`).
@@ -2537,26 +2548,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             None => Ok(None),
         }
     };
-    let ((((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))), ()) = futures_util::future::try_join(futures_util::future::try_join(
-        futures_util::future::try_join4(
-            load_aircraft(&start),
-            assets::shaders(),
-            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
-            tiles::open(),
-        ),
-        futures_util::future::try_join5(
-            assets::atmosphere(),
-            assets::stars(),
-            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
-            assets::credits(),
-            futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
-        ),
-    ), offered)
-    .await?;
-    mark(&window, "assets");
-    let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
-    let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
-    audio.set_aircraft(&base, &text);
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     // The memory the device may hold (`render::memory`), from what the
     // browser says of it, or half what it held when its device was lost;
@@ -2599,6 +2590,108 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
         sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
     };
+    // What is drawn and at which size is chosen before the downloads
+    // are waited for: the renderer starts with the shaders alone.
+    let (planned, plan, first_scale) = {
+        let start = start.clone();
+        // What the page draws within the budget: the most its picture may be
+        // and its samples, chosen before anything is made, what is made at
+        // the start within half of it, the ground's tiles, landmarks and
+        // buildings within the rest (`tile_cap`). The address's own `scale`
+        // and `samples` are kept as asked, but by a recovery, which has to
+        // hold less than the start that was lost.
+        let ratio = platform::pixel_ratio(&window);
+        let bounds = render::scale::bounds((width, height), ratio);
+        let plan = render::memory::plan(budget.map(|b| b / 2), bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
+        let start = match start.samples_asked && recovery.is_none() {
+            true => start,
+            false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
+        };
+        let start = start::Start { tuning: render::Tuning { cascade_size: plan.cascades, ..start.tuning }, ..start };
+        let start = match (recovery, start.scale) {
+            (Some(_), Some(scale)) => start::Start { scale: Some(scale.min(plan.most)), ..start },
+            _ => start,
+        };
+        // Without a budget nothing is held below what the page asks.
+        let plan = render::memory::Plan { most: if budget.is_some() { plan.most } else { 1.0 }, ..plan };
+        let first_scale = first_scale(&start, (width, height), ratio, plan.most);
+        {
+            let class = render::memory::Class::of(&device);
+            let items = render::account((width, height), first_scale, start.tuning, false);
+            let groups: Vec<String> = render::memory::Group::ALL.iter().map(|&g| format!("{} {}", g.name(), render::memory::mib(render::memory::sum(&items, Some(g))))).collect();
+            let picture = render::scaled((width, height), first_scale);
+            said("memory", true, &format!(
+                "{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}, shadow maps {}; accounted {} MiB: {}",
+                class.name(),
+                if recovery.is_some() { ", recovering" } else { "" },
+                budget.map_or("none".into(), render::memory::mib),
+                picture.0,
+                picture.1,
+                plan.most,
+                start.tuning.scene_samples().name(),
+                start.tuning.cascade_size,
+                render::memory::mib(render::memory::sum(&items, None)),
+                groups.join(", "),
+            ));
+            said("memory", false, "");
+            set_body(&window, "data-memory", Some(&format!(
+                "{{\"class\":\"{}\",\"budget\":{},\"most\":{},\"samples\":\"{}\",\"accounted\":{},\"recovering\":{}}}",
+                class.name(),
+                budget.map_or("null".into(), |b| b.to_string()),
+                plan.most,
+                start.tuning.scene_samples().name(),
+                render::memory::sum(&render::account((width, height), first_scale, start.tuning, true), None),
+                recovery.is_some(),
+            )));
+        }
+        (start, plan, first_scale)
+    };
+    // The renderer starts as soon as the shaders have come. The browser
+    // makes its pipelines while the other downloads come, which is the
+    // longest wait of the start. The model, the atmosphere and the stars
+    // are handed to it below (`render::Late`).
+    let late = std::cell::OnceCell::<(model::Model, render::Atmosphere, Vec<render::Star>)>::new();
+    let (tuning, broken) = (render::Tuning { day, ..planned.tuning }, planned.break_shader.clone());
+    let renderer = async {
+        let shaders = assets::shaders().await?;
+        let late = async {
+            loop {
+                if let Some((model, atmosphere, stars)) = late.get() {
+                    break render::Late { model, atmosphere, stars };
+                }
+                platform::later().await;
+            }
+        };
+        #[cfg(target_arch = "wasm32")]
+        let renderer = Renderer::new_observed(wgpu::SurfaceTarget::Canvas(canvas.clone()), width, height, first_scale, &shaders, late, &said, broken.as_deref(), tuning).await;
+        #[cfg(not(target_arch = "wasm32"))]
+        let renderer = {
+            let _ = &broken;
+            let target = window.target.borrow_mut().take().ok_or("the renderer was started before")?;
+            Renderer::new_native(target, window.present.get().unwrap_or(wgpu::PresentMode::Fifo), width, height, first_scale, &shaders, late, &said, tuning).await
+        };
+        renderer.map_err(error)
+    };
+    let mut making = Box::pin(futures_util::future::maybe_done(renderer));
+    let downloads = futures_util::future::try_join(futures_util::future::try_join(
+        futures_util::future::try_join3(
+            load_aircraft(&start),
+            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
+            tiles::open(),
+        ),
+        futures_util::future::try_join5(
+            assets::atmosphere(),
+            assets::stars(),
+            futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
+            assets::credits(),
+            futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
+        ),
+    ), offered);
+    let ((((entries, entry, text, model), (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))), ()) = beside(making.as_mut(), downloads).await?;
+    mark(&window, "assets");
+    let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
+    let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
+    audio.set_aircraft(&base, &text);
     let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
     let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
     // The flight a reload left, if it is of this page's flight.
@@ -2618,85 +2711,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             .to_vec(),
     };
     let ground = futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon)));
-    let (render_atmosphere_now, render_stars_now) = (render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc));
-    // What the page draws within the budget: the most its picture may be
-    // and its samples, chosen before anything is made, what is made at
-    // the start within half of it, the ground's tiles, landmarks and
-    // buildings within the rest (`tile_cap`). The address's own `scale`
-    // and `samples` are kept as asked, but by a recovery, which has to
-    // hold less than the start that was lost.
-    let ratio = platform::pixel_ratio(&window);
-    let bounds = render::scale::bounds((width, height), ratio);
-    let plan = render::memory::plan(budget.map(|b| b / 2), bounds.least, bounds.most, start.tuning, |scale, tuning| render::memory::sum(&render::account((width, height), scale, tuning, true), None));
-    let start = match start.samples_asked && recovery.is_none() {
-        true => start,
-        false => start::Start { tuning: plan.samples.tuning(start.tuning), ..start },
-    };
-    let start = start::Start { tuning: render::Tuning { cascade_size: plan.cascades, ..start.tuning }, ..start };
-    let start = match (recovery, start.scale) {
-        (Some(_), Some(scale)) => start::Start { scale: Some(scale.min(plan.most)), ..start },
-        _ => start,
-    };
-    // Without a budget nothing is held below what the page asks.
-    let plan = render::memory::Plan { most: if budget.is_some() { plan.most } else { 1.0 }, ..plan };
-    let first_scale = first_scale(&start, (width, height), ratio, plan.most);
-    {
-        let class = render::memory::Class::of(&device);
-        let items = render::account((width, height), first_scale, start.tuning, false);
-        let groups: Vec<String> = render::memory::Group::ALL.iter().map(|&g| format!("{} {}", g.name(), render::memory::mib(render::memory::sum(&items, Some(g))))).collect();
-        let picture = render::scaled((width, height), first_scale);
-        said("memory", true, &format!(
-            "{}{}, budget {} MiB; picture {}x{} (at most {:.4}), samples {}, shadow maps {}; accounted {} MiB: {}",
-            class.name(),
-            if recovery.is_some() { ", recovering" } else { "" },
-            budget.map_or("none".into(), render::memory::mib),
-            picture.0,
-            picture.1,
-            plan.most,
-            start.tuning.scene_samples().name(),
-            start.tuning.cascade_size,
-            render::memory::mib(render::memory::sum(&items, None)),
-            groups.join(", "),
-        ));
-        said("memory", false, "");
-        set_body(&window, "data-memory", Some(&format!(
-            "{{\"class\":\"{}\",\"budget\":{},\"most\":{},\"samples\":\"{}\",\"accounted\":{},\"recovering\":{}}}",
-            class.name(),
-            budget.map_or("null".into(), |b| b.to_string()),
-            plan.most,
-            start.tuning.scene_samples().name(),
-            render::memory::sum(&render::account((width, height), first_scale, start.tuning, true), None),
-            recovery.is_some(),
-        )));
-    }
-    #[cfg(target_arch = "wasm32")]
-    let renderer = Renderer::new_observed(
-        wgpu::SurfaceTarget::Canvas(canvas.clone()),
-        width,
-        height,
-        first_scale,
-        &shaders,
-        &model,
-        &render_atmosphere_now,
-        &render_stars_now,
-        &said,
-        start.break_shader.as_deref(),
-        render::Tuning { day, ..start.tuning },
-    );
-    #[cfg(not(target_arch = "wasm32"))]
-    let renderer = Renderer::new_native(
-        window.target.borrow_mut().take().ok_or("the renderer was started before")?,
-        window.present.get().unwrap_or(wgpu::PresentMode::Fifo),
-        width,
-        height,
-        first_scale,
-        &shaders,
-        &model,
-        &render_atmosphere_now,
-        &render_stars_now,
-        &said,
-        render::Tuning { day, ..start.tuning },
-    );
+    // The renderer takes these up where it waits for them (`render::Late`).
+    let _ = late.set((model, render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc)));
+    let model = &late.get().expect("set above").0;
+    let start = planned;
     // The start's own work that needs no renderer, done while the
     // browser makes the pipelines: that wait is the longest of the
     // start, and the page has nothing else to do in it. Not before the
@@ -2721,7 +2739,13 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         Ok::<_, platform::Error>((geoid, flight, aircraft, visual))
     };
     // Either failing stops the start at once.
-    let (mut renderer, (geoid, flight, aircraft, visual)) = futures_util::future::try_join(async { renderer.await.map_err(error) }, flown).await?;
+    let made = async {
+        making.as_mut().await;
+        making.as_mut().take_output().expect("taken once")
+    };
+    let (mut renderer, (geoid, flight, aircraft, visual)) = futures_util::future::try_join(made, flown).await?;
+    // It held the window and the canvas.
+    drop(making);
     // With `telemetry`, what the page runs on is sent first.
     #[cfg(target_arch = "wasm32")]
     let telemetry = match start.telemetry {

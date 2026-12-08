@@ -5900,6 +5900,14 @@ pub const NO_WEBGPU: &str = "No WebGPU\n\
      Has it        Chrome, Edge, Safari; Firefox on a computer\n\
      This browser  off or missing";
 
+/// What the renderer's start needs only after it has asked for its
+/// pipelines: a page downloads these while the browser makes them.
+pub struct Late<'a> {
+    pub model: &'a model::Model,
+    pub atmosphere: &'a Atmosphere,
+    pub stars: &'a [Star],
+}
+
 /// Whether the browser offers WebGPU. Having `navigator.gpu` is not
 /// enough: a browser may have it and still have no adapter to give,
 /// which this asks for too.
@@ -6011,7 +6019,7 @@ impl Renderer {
         atmosphere: &Atmosphere,
         stars: &[Star],
     ) -> Result<Renderer, String> {
-        Renderer::new_observed(target, width, height, 1.0, shaders, model, atmosphere, stars, &|_, _, _| {}, None, Tuning::default()).await
+        Renderer::new_observed(target, width, height, 1.0, shaders, std::future::ready(Late { model, atmosphere, stars }), &|_, _, _| {}, None, Tuning::default()).await
     }
 
     /// `new`, saying each step of the start as it goes (`Said`). Each
@@ -6027,9 +6035,7 @@ impl Renderer {
         height: u32,
         scale: f32,
         shaders: &Shaders,
-        model: &model::Model,
-        atmosphere: &Atmosphere,
-        stars: &[Star],
+        late: impl Future<Output = Late<'_>>,
         said: Said<'_>,
         broken: Option<&str>,
         tuning: Tuning,
@@ -6040,7 +6046,7 @@ impl Renderer {
         }
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(target).map_err(|e| e.to_string())?;
-        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, model, atmosphere, stars, said, broken, tuning).await
+        Renderer::start(instance, Some(surface), None, width, height, scale, shaders, late, said, broken, tuning).await
     }
 
     /// The renderer of a native program (native/): the same as the
@@ -6056,9 +6062,7 @@ impl Renderer {
         height: u32,
         scale: f32,
         shaders: &Shaders,
-        model: &model::Model,
-        atmosphere: &Atmosphere,
-        stars: &[Star],
+        late: impl Future<Output = Late<'_>>,
         said: Said<'_>,
         tuning: Tuning,
     ) -> Result<Renderer, String> {
@@ -6074,7 +6078,7 @@ impl Renderer {
             NativeTarget::Window(target) => Some(instance.create_surface(target).map_err(|e| e.to_string())?),
             NativeTarget::Offscreen | NativeTarget::Null => None,
         };
-        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, model, atmosphere, stars, said, None, tuning).await
+        Renderer::start(instance, surface, Some(present), width, height, scale, shaders, late, said, None, tuning).await
     }
 
     /// The start that the page's renderer and a native program's share:
@@ -6089,9 +6093,7 @@ impl Renderer {
         height: u32,
         scale: f32,
         shaders: &Shaders,
-        model: &model::Model,
-        atmosphere: &Atmosphere,
-        stars: &[Star],
+        late: impl Future<Output = Late<'_>>,
         said: Said<'_>,
         broken: Option<&str>,
         tuning: Tuning,
@@ -6220,10 +6222,12 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let atmosphere_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        // Written once the atmosphere has come (`Late`).
+        let atmosphere_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("atmosphere"),
-            contents: bytemuck::bytes_of(&atmosphere_uniform(atmosphere)),
+            size: size_of::<AtmosphereUniform>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
         });
         let aircraft_group = group(Group::Aircraft);
         let tile_group = group(Group::Tile);
@@ -6503,6 +6507,9 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        // What the pipelines do not need, which may still be on its way.
+        let Late { model, atmosphere, stars } = late.await;
+        queue.write_buffer(&atmosphere_buffer, 0, bytemuck::bytes_of(&atmosphere_uniform(atmosphere)));
         let tables = tables(&device, &layouts, &frame_buffer, &atmosphere_buffer, &water_buffer, &waves_buffer, &cascades_buffer, &clouds_buffer, &rotors_buffer);
         // The picture's targets at the scale it will first be drawn at:
         // made at the canvas's size and then again at the scale, a
