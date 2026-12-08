@@ -606,6 +606,7 @@ mod tests {
     /// `mesh` must give, to the bit.
     mod plain {
         use super::super::*;
+        use terrain::Surface;
 
     fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
         let half = (GRID - 1) / 2;
