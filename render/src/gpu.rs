@@ -3197,11 +3197,17 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
 /// is. With naga (the `naga` feature) it is checked and sized up here;
 /// without, its size and where its counts go are what the build
 /// prepared (`Shaders::prepared`), for the very source assembled.
-fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, FragmentCost), String> {
-    let name = draw.name();
+/// A draw's files as one text with `defines` applied (`preprocess`):
+/// all that the settings change of its shader. `defines` holds the
+/// draw's own too.
+fn joined(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<String, String> {
     let parts = draw.sources().iter().map(|part| shaders.get(part)).collect::<Result<Vec<_>, _>>()?;
+    preprocess(&parts.join("\n"), defines).map_err(|e| format!("{}: {e}", draw.name()))
+}
+
+fn source(shaders: &Shaders, draw: Draw, defines: &[&str]) -> Result<(String, FragmentCost), String> {
     let defines: Vec<&str> = defines.iter().chain(draw.own_defines()).copied().collect();
-    let source = preprocess(&parts.join("\n"), &defines).map_err(|e| format!("{name}: {e}"))?;
+    let source = joined(shaders, draw, &defines)?;
     let counted = defines.contains(&"COUNT");
     let (source, cost) = sized(shaders, draw, &prepared_name(draw, &defines), source, counted)?;
     // What its entry points do not reach left out (`shake`).
@@ -10248,17 +10254,22 @@ mod tests {
         ];
         let fields = format!("{base:?}").matches(": ").count();
         assert_eq!(changed.len(), fields, "a field of the tuning with no change tried here");
-        let sources = |tuning: Tuning| -> Vec<Option<String>> {
-            DRAWS.iter().map(|&draw| source(&shaders, draw, &draw_defines(draw, false, PaintShown::Lit, tuning)).ok().map(|s| s.0)).collect()
+        let defines = |draw: Draw, tuning: Tuning| -> Vec<&'static str> {
+            draw_defines(draw, false, PaintShown::Lit, tuning).into_iter().chain(draw.own_defines().iter().copied()).collect()
         };
-        let before = sources(base);
-        // Each tuning's shaders on a core of their own: three quarters of
-        // a second a tuning, and some seventy of them.
+        let text = |draw: Draw, tuning: Tuning| joined(&shaders, draw, &defines(draw, tuning)).ok();
+        let shader = |draw: Draw, tuning: Tuning| source(&shaders, draw, &draw_defines(draw, false, PaintShown::Lit, tuning)).ok().map(|s| s.0);
+        let before: Vec<(Option<String>, Option<String>)> = DRAWS.iter().map(|&draw| (text(draw, base), shader(draw, base))).collect();
+        // A shader is made of its text alone. Only a draw whose text a
+        // tuning changes has its shader made, which costs a hundred times
+        // the text.
+        let differs = |tuning: Tuning| DRAWS.iter().zip(&before).any(|(&draw, (text_before, shader_before))| text(draw, tuning) != *text_before && shader(draw, tuning) != *shader_before);
+        // The tunings share the cores.
         let cores = std::thread::available_parallelism().map_or(8, |n| n.get());
         let differing: Vec<(&str, Tuning)> = std::thread::scope(|scope| {
             let threads: Vec<_> = changed
                 .chunks(changed.len().div_ceil(cores))
-                .map(|chunk| scope.spawn(|| chunk.iter().filter(|(_, tuning)| sources(*tuning) != before).copied().collect::<Vec<_>>()))
+                .map(|chunk| scope.spawn(|| chunk.iter().filter(|(_, tuning)| differs(*tuning)).copied().collect::<Vec<_>>()))
                 .collect();
             threads.into_iter().flat_map(|thread| thread.join().expect("a tuning's shaders")).collect()
         });
