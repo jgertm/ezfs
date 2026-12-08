@@ -3513,7 +3513,20 @@ fn pipeline_key(tuning: Tuning) -> String {
 /// errors' lines, kept short.
 pub fn brief(error: &str) -> String {
     let first: String = error.lines().next().unwrap_or("").chars().take(160).collect();
-    let errors: Vec<String> = error.lines().skip(1).filter(|l| l.contains("error")).take(4).map(|l| l.trim().chars().take(300).collect()).collect();
+    // With each error its next line, which in Chrome is the line of the
+    // shader it is in: the shaders reach the browser without their
+    // comments and layout (`//render:wgsl`), so the number of a line is
+    // not the file's, and its text is what finds it.
+    let lines: Vec<&str> = error.lines().skip(1).collect();
+    let errors: Vec<String> = (0..lines.len())
+        .filter(|&i| lines[i].contains("error"))
+        .take(4)
+        .map(|i| {
+            let text = lines.get(i + 1).map(|l| l.trim()).filter(|l| !l.is_empty() && !l.contains("error"));
+            let said: String = lines[i].trim().chars().take(300).collect();
+            text.map_or(said.clone(), |text| format!("{said}: `{}`", text.chars().take(160).collect::<String>()))
+        })
+        .collect();
     if errors.is_empty() { error.chars().take(600).collect() } else { format!("{first}\n  {}", errors.join("\n  ")) }
 }
 

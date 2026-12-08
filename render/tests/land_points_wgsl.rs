@@ -143,7 +143,7 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/render/shaders/waves.wgsl", server.port))?;
+    chrome.open(&format!("http://localhost:{}/render/wgsl/waves.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
 
     // Palo Alto; Sydney; either side of the antimeridian; near either
@@ -175,12 +175,12 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
             }
         }
     }
-    let roads = include_str!("../shaders/roads.wgsl");
+    let roads = include_str!(concat!(env!("SHADERS"), "/roads.wgsl"));
     let start = roads.find("// The land's other light as it is seen").expect("the land's points in roads.wgsl");
     let end = roads.find("// The land's light at a fragment").expect("land_points in roads.wgsl");
     let code = format!(
         "const PI = 3.14159265;\n{}{}{}",
-        include_str!("../shaders/noise.wgsl"),
+        include_str!(concat!(env!("SHADERS"), "/noise.wgsl")),
         &roads[start..end],
         MAIN.replace("IN_WORDS", &IN.to_string()).replace("PLACES", &PLACES.to_string())
     );

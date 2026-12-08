@@ -90,14 +90,14 @@ rust_shared_library(
     # page has no naga (//render:render_lean).
     compile_data = [
         "//render:prepared",
-        "//render:shaders",
+        "//render:wgsl",
         # Not read: the page is not built with a string its font lacks.
         "//render:glyphs_checked",
     ],
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         # Where the shaders are, for `include_str!`.
-        "SHADERS": "$${pwd}/render/shaders",
+        "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | _WASM_OPT,
     crate_name = "app",
     # The landmarks' formats alone, under the name they have in
@@ -131,14 +131,14 @@ rust_shared_library(
     # page has no naga (//render:render_lean).
     compile_data = [
         "//render:prepared",
-        "//render:shaders",
+        "//render:wgsl",
         # Not read: the page is not built with a string its font lacks.
         "//render:glyphs_checked",
     ],
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         # Where the shaders are, for `include_str!`.
-        "SHADERS": "$${pwd}/render/shaders",
+        "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | _WASM_OPT,
     crate_name = "stage",
     # The landmarks' formats alone, under the name they have in
@@ -176,14 +176,14 @@ rust_library(
     aliases = {"//landmark/format": "landmark"},
     compile_data = [
         "//render:prepared",
-        "//render:shaders",
+        "//render:wgsl",
     ],
     crate_name = "app",
     crate_root = "src/lib.rs",
     edition = "2024",
     rustc_env = {
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
-        "SHADERS": "$${pwd}/render/shaders",
+        "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
     visibility = ["//native:__pkg__"],
     deps = _SHARED_DEPS + [

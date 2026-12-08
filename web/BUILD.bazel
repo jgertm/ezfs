@@ -33,7 +33,7 @@ load(":files.bzl", "files")
         "shipped_assets_aircraft_manifest": "//assets:aircraft_manifest",
         "shipped_credits": "//credits",
         "shipped_gallery_gallery_scenes": "//gallery:gallery_scenes",
-        "shipped_render_shaders": "//render:shaders",
+        "shipped_render_shaders": "//render:wgsl",
     }.items()
 ]
 
