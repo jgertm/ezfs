@@ -402,14 +402,14 @@ server(
 # (tests/switches.rs; README, "Timing switches"), a phone's canvas
 # within a phone's budget (tests/memory.rs; README, "Memory"), house
 # tiles kept through a pan (tests/building_pan.rs), and the ground
-# fetched first (tests/fetching.rs). Two actions on the GPU worker for
+# fetched first (tests/fetching.rs). Three actions on the GPU worker for
 # the eight cases. An action's cases
 # run together, each with its own Chrome.
 browser_test(
     name = "drawing_test",
-    # Two actions, half the cases each (gallery/renderer.bzl): one
-    # action for all of them goes over its time when the worker is busy.
-    apart = 2,
+    # Three actions, a third of the cases each (gallery/renderer.bzl):
+    # two go over their time when the worker is busy.
+    apart = 3,
     srcs = [
         "tests/building_pan.rs",
         "tests/day.rs",
@@ -522,14 +522,14 @@ browser_test(
 # light in a world direction under several camera attitudes against the
 # level view's (tests/view_fixed.rs), and the haze over distant land
 # against the haze marched at each pixel (tests/haze.rs), and a far
-# edge's shadow against the sun's disc (tests/penumbra.rs). Two actions on
+# edge's shadow against the sun's disc (tests/penumbra.rs). Three actions on
 # the GPU worker for the seven. An action's cases run together, each
 # with its own Chrome.
 browser_test(
     name = "probes_test",
-    # Two actions, half the cases each (gallery/renderer.bzl): one
-    # action for all of them goes over its time when the worker is busy.
-    apart = 2,
+    # Three actions, a third of the cases each (gallery/renderer.bzl):
+    # two go over their time when the worker is busy.
+    apart = 3,
     srcs = [
         "tests/haze.rs",
         "tests/page.rs",
