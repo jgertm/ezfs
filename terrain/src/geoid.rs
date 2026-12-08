@@ -18,8 +18,7 @@
 //! | 1     | unused                                   |
 //! | 2     | grid cells per degree, little endian     |
 
-use crate::codec::DecodeError;
-use crate::pack::{pack, unpack};
+use terrain_format::{DecodeError, pack, unpack};
 
 const MAGIC: &[u8; 4] = b"FSGD";
 const VERSION: u8 = 1;

@@ -120,3 +120,27 @@ mod tests {
         assert_eq!(block("8_81_180"), None);
     }
 }
+
+/// Every tile at `level` under the given directories. Index pages lie
+/// beside the tiles and are passed over.
+pub fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, std::rc::Rc<terrain::Tile>>, String> {
+    let entries = |dir: &Path| {
+        fs::read_dir(dir)
+            .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>())
+            .map_err(|e| format!("{}: {e}", dir.display()))
+    };
+    let mut tiles = HashMap::new();
+    for dir in dirs {
+        for column in entries(&dir.join(level.to_string()))? {
+            for file in entries(&column)? {
+                if file.extension().is_none_or(|extension| extension != "ter") {
+                    continue;
+                }
+                let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+                let tile = terrain::decode(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+                tiles.insert(tile.id, std::rc::Rc::new(tile));
+            }
+        }
+    }
+    Ok(tiles)
+}

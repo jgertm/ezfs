@@ -349,10 +349,10 @@ rust_binary(
     name = "surveyor_quays",
     srcs = ["src/quays.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/quays.rs",
-    aliases = {"//terrain:format": "terrain", LANDMARK["quays"]: "landmark"},
+    aliases = {LANDMARK["quays"]: "landmark"},
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = LIDAR + ["//terrain:format", "@crates//:serde", LANDMARK["quays"]],
+    deps = LIDAR + ["//terrain:geoid", "@crates//:serde", LANDMARK["quays"]],
 )
 
 rust_binary(

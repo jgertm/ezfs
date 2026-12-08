@@ -10,7 +10,6 @@ rust_library(
         "src/carve.rs",
         "src/codec.rs",
         "src/format.rs",
-        "src/geoid.rs",
         "src/index.rs",
         "src/pack.rs",
         "src/page.rs",
@@ -49,6 +48,26 @@ rust_test(
     edition = "2024",
 )
 
+# The geoid model: sea level above the ellipsoid, and its file. A crate
+# of its own, which no tool that cuts tiles links: a change to how the
+# model is read cuts no tile again.
+rust_library(
+    name = "geoid",
+    srcs = ["src/geoid.rs"],
+    crate_name = "terrain_geoid",
+    crate_root = "src/geoid.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [":format"],
+)
+
+rust_test(
+    name = "geoid_test",
+    size = "small",
+    crate = ":geoid",
+    edition = "2024",
+)
+
 # The format, and the ground read from it: what the page, the simulator
 # and the tools that lay things on the ground link.
 rust_library(
@@ -60,7 +79,10 @@ rust_library(
     ],
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = [":format"],
+    deps = [
+        ":format",
+        ":geoid",
+    ],
 )
 
 rust_test(

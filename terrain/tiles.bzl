@@ -446,7 +446,7 @@ def _preview_impl(ctx):
     args.add("--out", out)
     args.add_all(ctx.files.blocks, expand_directories = False)
     ctx.actions.run(
-        executable = ctx.executable._tiler,
+        executable = ctx.executable._sea,
         arguments = [args],
         inputs = ctx.files.blocks + [ctx.file.sea_level],
         outputs = [out],
@@ -461,7 +461,7 @@ _preview = rule(
         "level": attr.int(mandatory = True),
         "blocks": attr.label_list(mandatory = True),
         "sea_level": attr.label(mandatory = True, allow_single_file = [".geoid"]),
-        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+        "_sea": attr.label(default = "//tiler:sea", executable = True, cfg = "exec"),
     },
 )
 
@@ -474,7 +474,7 @@ def _geoid_model_impl(ctx):
     args.add("--out", out)
     args.add(ctx.file.src)
     ctx.actions.run(
-        executable = ctx.executable._tiler,
+        executable = ctx.executable._sea,
         arguments = [args],
         inputs = [ctx.file.src],
         outputs = [out],
@@ -493,7 +493,7 @@ The build fails if thinning changes any value of the source by more than
         "src": attr.label(mandatory = True, allow_single_file = [".tif"]),
         "cells_per_degree": attr.int(mandatory = True),
         "max_error": attr.string(mandatory = True),
-        "_tiler": attr.label(default = "//tiler", executable = True, cfg = "exec"),
+        "_sea": attr.label(default = "//tiler:sea", executable = True, cfg = "exec"),
     },
 )
 

@@ -4,6 +4,7 @@
 //! (`Tiles`).
 
 pub use terrain_format::*;
+pub use terrain_geoid::Geoid;
 
 mod store;
 mod surface;

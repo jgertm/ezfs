@@ -24,7 +24,6 @@ mod address {
 }
 mod carve;
 mod codec;
-mod geoid;
 mod index;
 mod pack;
 mod page;
@@ -33,10 +32,14 @@ mod tile;
 pub use address::TileId;
 pub use carve::{CARVE_FORMAT, Carve, CarveArea, CarveSurface, metres_per_degree};
 pub use codec::{DecodeError, decode, encode};
-pub use geoid::Geoid;
 pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
 pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
 pub use tile::{FINE_GRADE, GRADE, GRID, SPAN, Tile, UNIT, on_edge};
+
+/// How a grid of whole numbers is packed: for the geoid model
+/// (`//terrain:geoid`), which is a crate of its own.
+#[doc(hidden)]
+pub use pack::{pack, unpack};
 
 /// Indexes made up for tests, here and in `terrain`.
 #[doc(hidden)]

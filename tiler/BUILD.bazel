@@ -8,6 +8,9 @@ rust_binary(
         ["src/**/*.rs"],
         exclude = [
             "src/fine_main.rs",
+            "src/geoid.rs",
+            "src/preview.rs",
+            "src/sea_main.rs",
             "src/shore_main.rs",
             "src/water_main.rs",
         ],
@@ -61,6 +64,33 @@ rust_binary(
         "@crates//:shapefile",
         "@crates//:tiff",
         "@crates//:toml",
+    ],
+)
+
+# The geoid model and the relief maps drawn with it: a binary of its
+# own, so that what cuts tiles links nothing of the geoid model
+# (//terrain:geoid), and a change to it cuts no tile again.
+rust_binary(
+    name = "sea",
+    srcs = [
+        "src/geoid.rs",
+        "src/pages.rs",
+        "src/preview.rs",
+        "src/sea_main.rs",
+        "src/source.rs",
+    ],
+    aliases = {"//terrain:format": "terrain"},
+    crate_root = "src/sea_main.rs",
+    edition = "2024",
+    rustc_flags = ["-Adead_code"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//terrain:format",
+        "//terrain:geoid",
+        "@crates//:clap",
+        "@crates//:miniz_oxide",
+        "@crates//:png",
+        "@crates//:tiff",
     ],
 )
 

@@ -5,7 +5,8 @@ use std::fs;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
 
-use terrain::{GRID, Geoid, TileId};
+use terrain::{GRID, TileId};
+use terrain_geoid::Geoid;
 
 const CELLS: usize = GRID - 1;
 
@@ -36,7 +37,7 @@ fn tint(height: f64) -> [f64; 3] {
 }
 
 pub fn write(dirs: &[PathBuf], level: u8, sea_level: &Geoid, out: &Path) -> Result<(), String> {
-    let tiles: BTreeMap<(u32, u32), _> = crate::tiles_at(dirs, level)?
+    let tiles: BTreeMap<(u32, u32), _> = crate::pages::tiles_at(dirs, level)?
         .into_iter()
         .map(|(id, tile)| ((id.x, id.y), tile))
         .collect();

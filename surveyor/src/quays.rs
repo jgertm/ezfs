@@ -429,7 +429,7 @@ fn main() -> Result<(), String> {
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?;
     let cranes: Vec<_> = rows.iter().flat_map(|r| r.0.iter()).collect();
-    let sea = terrain::Geoid::decode(&fs::read(a.sea).map_err(|e| e.to_string())?)
+    let sea = terrain_geoid::Geoid::decode(&fs::read(a.sea).map_err(|e| e.to_string())?)
         .map_err(|e| format!("{e:?}"))?;
     let berths: Vec<_> = rows
         .iter()

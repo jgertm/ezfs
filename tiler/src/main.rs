@@ -2,13 +2,11 @@
 
 mod carve;
 mod elevation;
-mod geoid;
 mod hydro;
 mod index;
 mod lakes;
 mod ocean;
 mod pages;
-mod preview;
 mod raster;
 mod shore;
 mod source;
@@ -18,10 +16,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::rc::Rc;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use terrain::{Geoid, Tile, TileId};
+use terrain::TileId;
 
 use elevation::{Elevation, Wgs84Egm2008};
 use pages::Paging;
@@ -139,34 +136,6 @@ enum Command {
         /// Directories of tiles and index pages, as written by `block`
         dirs: Vec<PathBuf>,
     },
-    /// Thin a published global geoid model into the simulation's format
-    Geoid {
-        /// Grid resolution of the result
-        #[arg(long)]
-        cells_per_degree: usize,
-        /// Largest difference from the source to accept, in metres
-        #[arg(long)]
-        max_error: f64,
-        /// File to write
-        #[arg(long)]
-        out: PathBuf,
-        /// GeoTIFF of a global geoid model
-        source: PathBuf,
-    },
-    /// Draw a shaded relief map of built tiles
-    Preview {
-        /// Quadtree level to draw
-        #[arg(long)]
-        level: u8,
-        /// The simulation's geoid model, to tell land from water
-        #[arg(long)]
-        sea_level: PathBuf,
-        /// PNG file to write
-        #[arg(long)]
-        out: PathBuf,
-        /// Directories of tiles, as written by `block` or `top`
-        dirs: Vec<PathBuf>,
-    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -204,30 +173,6 @@ fn relief(path: &Path, water: &Path, egm2008: &Path, bounds: Bounds) -> Result<W
         heights: relief.map(|col, row, height| surface.surface(col, row, height)),
         geoid: covering(egm2008, bounds)?,
     })
-}
-
-/// Every tile at `level` under the given directories. Index pages lie
-/// beside the tiles and are passed over.
-fn tiles_at(dirs: &[PathBuf], level: u8) -> Result<HashMap<TileId, Rc<Tile>>, String> {
-    let entries = |dir: &Path| {
-        fs::read_dir(dir)
-            .and_then(|entries| entries.map(|e| e.map(|e| e.path())).collect::<Result<Vec<_>, _>>())
-            .map_err(|e| format!("{}: {e}", dir.display()))
-    };
-    let mut tiles = HashMap::new();
-    for dir in dirs {
-        for column in entries(&dir.join(level.to_string()))? {
-            for file in entries(&column)? {
-                if file.extension().is_none_or(|extension| extension != "ter") {
-                    continue;
-                }
-                let bytes = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-                let tile = terrain::decode(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-                tiles.insert(tile.id, Rc::new(tile));
-            }
-        }
-    }
-    Ok(tiles)
 }
 
 fn run(command: Command) -> Result<(), String> {
@@ -319,7 +264,7 @@ fn run(command: Command) -> Result<(), String> {
                 return Err("--block-level must be below the tile's level".into());
             }
             let top = TileId { level, x, y };
-            let tiles = tiles_at(&dirs, block_level)?;
+            let tiles = pages::tiles_at(&dirs, block_level)?;
             let raster = raster::stitch(top, block_level, |id| tiles.get(&id).cloned())?;
             raster::write_levels(raster::halve(&raster), level, terrain::GRADE, &out)?;
             let paging = Paging {
@@ -332,23 +277,6 @@ fn run(command: Command) -> Result<(), String> {
         Command::Index { layout, out, dirs } => {
             let text = fs::read_to_string(&layout).map_err(|e| format!("{}: {e}", layout.display()))?;
             write(&out, index::build(&text, &dirs)?.as_bytes())
-        }
-        Command::Geoid {
-            cells_per_degree,
-            max_error,
-            out,
-            source,
-        } => write(&out, &geoid::build(&source, cells_per_degree, max_error)?.encode()),
-        Command::Preview {
-            level,
-            sea_level,
-            out,
-            dirs,
-        } => {
-            let bytes = fs::read(&sea_level).map_err(|e| format!("{}: {e}", sea_level.display()))?;
-            let sea_level =
-                Geoid::decode(&bytes).map_err(|e| format!("{}: {e}", sea_level.display()))?;
-            preview::write(&dirs, level, &sea_level, &out)
         }
     }
 }

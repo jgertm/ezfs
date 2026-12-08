@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use terrain::Geoid;
+use terrain_geoid::Geoid;
 
 use crate::source::{self, Bounds};
 
