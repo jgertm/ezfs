@@ -228,6 +228,8 @@ fn city_night() -> f32 {
 @group(0) @binding(18) var<uniform> cascades: Cascades;
 @group(0) @binding(19) var cascade_depth: texture_depth_2d_array;
 @group(0) @binding(20) var cascade_cover: texture_2d_array<f32>;
+// The maps' depths as they are, texel by texel (`cascade_blockers`).
+@group(0) @binding(21) var depth_sampler: sampler;
 
 struct Cascade {
     // From a point relative to the camera to the map: x and y from -1
@@ -544,22 +546,198 @@ fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
     if k == CASCADES {
         return 1.0;
     }
-    let lit = cascade_lit(k, at, own);
+    // The receiver's plane across the sunlight, for a surface that is
+    // in the maps itself: its depth per metre along the maps' x and y.
+    let n = (cascades.cascades[0].light * vec4f(normal, 0.0)).xyz;
+    let plane = select(vec2f(0.0), clamp(vec2f(n.x, -n.y) / max(-2.0 * n.z, 0.2 * length(n.xy)), vec2f(-5.0), vec2f(5.0)), offset > 0.0);
+    // Blended into the next over the outer part of the map, and out to
+    // nothing past the last: the two in one loop, one lookup's code.
     let blend = smoothstep(0.8, 0.95, edge);
-    if blend <= 0.0 {
-        return lit;
+    var lit = 0.0;
+    for (var j = 0u; j < 2u; j++) {
+        let weight = select(1.0 - blend, blend, j == 1u);
+        if weight <= 0.0 {
+            continue;
+        }
+        var here = 1.0;
+        if k + j < CASCADES {
+            here = penumbra_lit(k + j, along, out, own, plane);
+        }
+        lit += weight * here;
     }
-    if k + 1u == CASCADES {
-        return mix(lit, 1.0, blend);
+    return lit;
+}
+
+// Where a point is in cascade `n`: `along` is its place along the first
+// cascade's axes and `out` its normal offset there per texel
+// (`landmark_shadow`).
+fn cascade_place(n: u32, along: vec3f, out: vec3f) -> vec3f {
+    let texel = cascades.cascades[n].texel.x;
+    return (along + out * texel) * (cascades.cascades[0].texel.x / texel) + cascades.cascades[n].light[3].xyz;
+}
+
+// The tallest thing that stands on the ground anywhere, m: the Burj
+// Khalifa, 828 m (Council on Tall Buildings and Urban Habitat, 2010),
+// rounded up. What casts the widest penumbra the sun can give.
+const TALLEST = 830.0;
+
+// How much of the sun's disc a point sees past the landmarks, from
+// cascade `k`, the finest that holds it. Seen from a point, a thing a
+// distance d towards the sun hides the part of the disc that a disc of
+// radius d tan(r) about the point's place in the map, r the sun's
+// angular radius, covers of the thing's shadow (Fernando, "Percentage-
+// Closer Soft Shadows", 2005). The things in front of the point are
+// looked for in the map whose six texels square about it hold the
+// widest penumbra the sun's height allows (`TALLEST`): their mean
+// distance gives the disc, which is averaged over the finest map in
+// which it is no more than 2.5 texels across its radius. Without
+// anything far enough in front for a penumbra wider than a texel, the
+// map's own soft edge (`cascade_lit`). `plane` is the receiver's slope
+// in the maps, per metre (`landmark_shadow`).
+fn penumbra_lit(k: u32, along: vec3f, out: vec3f, own: f32, plane: vec2f) -> f32 {
+    let at = cascade_place(k, along, out);
+    let tan_r = tan(frame.sun_dir.w);
+    let sin_e = dot(frame.sun_dir.xyz, frame.up.xyz);
+    let widest = TALLEST * tan_r * sqrt(max(1.0 - sin_e * sin_e, 0.0)) / max(sin_e, 1e-3);
+    var s = k;
+    while s + 1u < CASCADES && 2.5 * cascades.cascades[s].texel.x < widest {
+        s += 1u;
     }
-    let texel = cascades.cascades[k + 1u].texel.x;
-    let next = (along + out * texel) * (finest / texel) + cascades.cascades[k + 1u].light[3].xyz;
-    return mix(lit, cascade_lit(k + 1u, next, own), blend);
+    let searched = cascade_ahead(s, cascade_place(s, along, out), plane);
+    // Only what is far enough in front to blur the edge by more than
+    // half a texel of the map the point is in.
+    let near = vec4f(0.5 * cascades.cascades[k].texel.x / tan_r);
+    var found = vec4f(0.0);
+    var sum = vec4f(0.0);
+    for (var i = 0u; i < 9u; i++) {
+        let counts = step(near, searched.ahead[i]);
+        found += counts;
+        sum = fma(searched.ahead[i], counts, sum);
+    }
+    let count = dot(found, vec4f(1.0));
+    let radius = dot(sum, vec4f(1.0)) / max(count, 1.0) * tan_r;
+    var c = k;
+    while c + 1u < CASCADES && radius > 2.5 * cascades.cascades[c].texel.x {
+        c += 1u;
+    }
+    let r = radius / cascades.cascades[c].texel.x;
+    // The map's own soft edge, where nothing is far enough in front, and
+    // as the disc grows past a texel of the map the point is in.
+    let alone = radius <= cascades.cascades[k].texel.x;
+    let soft = select(0.0, 1.0 - smoothstep(1.0, 1.5, r), c == k);
+    var old = 0.0;
+    if alone || soft > 0.0 {
+        old = cascade_lit(k, at, own);
+    }
+    if alone {
+        return old;
+    }
+    // Into the next map as the disc grows past two texels, so that
+    // nothing changes at once where it does: the two in one loop.
+    let next = select(0.0, smoothstep(2.0, 2.5, r), c + 1u < CASCADES);
+    var lit = 0.0;
+    for (var j = 0u; j < 2u; j++) {
+        let weight = select(1.0 - next, next, j == 1u);
+        if weight <= 0.0 {
+            continue;
+        }
+        let n = c + j;
+        var texels = searched;
+        if n != s {
+            texels = cascade_ahead(n, cascade_place(n, along, out), plane);
+        }
+        lit += weight * disc_lit(texels, radius / cascades.cascades[n].texel.x) * cascade_through(n, texels.at, own);
+    }
+    return mix(lit, old, soft);
+}
+
+// A gather's corner, texels from the corner below and left of the texel
+// whose centre is nearest a point from below and left (`cascade_ahead`):
+// nine gathers, the six texels square about the point. Then the x and
+// the y of the centres of the four texels each reads from that corner,
+// in the order it returns them.
+const GATHER_CORNERS = array<vec2f, 9>(
+    vec2f(-1.0, -1.0), vec2f(1.0, -1.0), vec2f(3.0, -1.0),
+    vec2f(-1.0, 1.0), vec2f(1.0, 1.0), vec2f(3.0, 1.0),
+    vec2f(-1.0, 3.0), vec2f(1.0, 3.0), vec2f(3.0, 3.0),
+);
+const GATHER_X = array<vec4f, 9>(
+    vec4f(-1.5, -0.5, -0.5, -1.5), vec4f(0.5, 1.5, 1.5, 0.5), vec4f(2.5, 3.5, 3.5, 2.5),
+    vec4f(-1.5, -0.5, -0.5, -1.5), vec4f(0.5, 1.5, 1.5, 0.5), vec4f(2.5, 3.5, 3.5, 2.5),
+    vec4f(-1.5, -0.5, -0.5, -1.5), vec4f(0.5, 1.5, 1.5, 0.5), vec4f(2.5, 3.5, 3.5, 2.5),
+);
+const GATHER_Y = array<vec4f, 9>(
+    vec4f(-0.5, -0.5, -1.5, -1.5), vec4f(-0.5, -0.5, -1.5, -1.5), vec4f(-0.5, -0.5, -1.5, -1.5),
+    vec4f(1.5, 1.5, 0.5, 0.5), vec4f(1.5, 1.5, 0.5, 0.5), vec4f(1.5, 1.5, 0.5, 0.5),
+    vec4f(3.5, 3.5, 2.5, 2.5), vec4f(3.5, 3.5, 2.5, 2.5), vec4f(3.5, 3.5, 2.5, 2.5),
+);
+
+// How far in front of a point the maps' things are in the texels about
+// it (`cascade_ahead`).
+struct Ahead {
+    // Where the point is in the map.
+    at: vec3f,
+    // The corner below and left of the texel whose centre is nearest the
+    // point from below and left, less the point, texels.
+    base: vec2f,
+    // Of each gather, m: positive in front of the point.
+    ahead: array<vec4f, 9>,
+}
+
+// How far in front of a point at `at` in cascade `n` what the map holds
+// is, in the six texels square about it, whose centres reach at least two
+// texels from the point each way. `plane` is the receiver's slope
+// (`landmark_shadow`): where it is not level, its depth at each texel.
+fn cascade_ahead(n: u32, at: vec3f, plane: vec2f) -> Ahead {
+    let size = 1.0 / cascades.cascades[n].texel.y;
+    let t = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5) * size;
+    let m = floor(t - 0.5);
+    let base = m - t;
+    let metres = cascades.cascades[n].texel.x * size;
+    let z = at.z * metres;
+    let slope = plane * cascades.cascades[n].texel.x;
+    let level = all(plane == vec2f(0.0));
+    var ahead: array<vec4f, 9>;
+    for (var i = 0u; i < 9u; i++) {
+        let depth = textureGather(cascade_depth, depth_sampler, (m + GATHER_CORNERS[i]) * cascades.cascades[n].texel.y, n);
+        ahead[i] = z - depth * metres;
+        if !level {
+            ahead[i] += slope.x * (base.x + GATHER_X[i]) + slope.y * (base.y + GATHER_Y[i]);
+        }
+    }
+    return Ahead(at, base, ahead);
+}
+
+// How much of the sun's disc a point sees, the disc `r` texels across its
+// radius where the things in front are: the texels of the six square
+// about it (`cascade_ahead`), each weighed by how much of it the disc
+// covers, with half a texel's soft edge.
+fn disc_lit(texels: Ahead, r: f32) -> f32 {
+    let radius = clamp(r, 0.5, 2.5) + 0.5;
+    var lit = vec4f(0.0);
+    var total = vec4f(0.0);
+    for (var i = 0u; i < 9u; i++) {
+        let x = texels.base.x + GATHER_X[i];
+        let y = texels.base.y + GATHER_Y[i];
+        let w = saturate(radius - sqrt(x * x + y * y));
+        lit = fma(w, step(texels.ahead[i], vec4f(0.0)), lit);
+        total += w;
+    }
+    return dot(lit, vec4f(1.0)) / dot(total, vec4f(1.0));
 }
 
 fn cascade_at(k: u32, p: vec3f) -> vec3f {
     return (cascades.cascades[k].light * vec4f(p, 1.0)).xyz;
 }
+
+// The nine taps of `cascade_lit`, texels from the point, and their
+// weights.
+const TAPS = array<vec2f, 9>(
+    vec2f(-1.0, -1.0), vec2f(0.0, -1.0), vec2f(1.0, -1.0),
+    vec2f(-1.0, 0.0), vec2f(0.0, 0.0), vec2f(1.0, 0.0),
+    vec2f(-1.0, 1.0), vec2f(0.0, 1.0), vec2f(1.0, 1.0),
+);
+const TAP_WEIGHTS = array<f32, 9>(1.0, 2.0, 1.0, 2.0, 4.0, 2.0, 1.0, 2.0, 1.0);
 
 // How much of the sun a point at `at` in cascade `k` sees: nine
 // compared taps of the depth a texel apart, each between four texels,
@@ -569,12 +747,16 @@ fn cascade_lit(k: u32, at: vec3f, own: f32) -> f32 {
     let uv = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
     let texel = cascades.cascades[k].texel.y;
     var lit = 0.0;
-    for (var i = 0; i < 9; i++) {
-        let o = vec2f(f32(i % 3) - 1.0, f32(i / 3) - 1.0) * texel;
-        let w = (2.0 - abs(f32(i % 3) - 1.0)) * (2.0 - abs(f32(i / 3) - 1.0));
-        lit += w * textureSampleCompareLevel(cascade_depth, shadow_sampler, uv + o, k, at.z);
+    for (var i = 0u; i < 9u; i++) {
+        lit += TAP_WEIGHTS[i] * textureSampleCompareLevel(cascade_depth, shadow_sampler, uv + TAPS[i] * texel, k, at.z);
     }
-    lit /= 16.0;
+    return lit / 16.0 * cascade_through(k, at, own);
+}
+
+// The share of the sunlight the faint parts in front of a point at `at`
+// in cascade `k` let through to it.
+fn cascade_through(k: u32, at: vec3f, own: f32) -> f32 {
+    let uv = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5);
     let through = textureSampleLevel(cascade_cover, lut_sampler, uv, k, 0.0).r;
     // What the point's own part lets through, if it is faint here: as
     // landmark_shadow.wgsl drew it, `coverage` in parts.wgsl.
@@ -583,7 +765,7 @@ fn cascade_lit(k: u32, at: vec3f, own: f32) -> f32 {
     if own > 0.0 && 2.0 * own < whole {
         mine = 1.0 - smoothstep(GONE, 2.0 * GONE, 2.0 * own / whole) * 2.0 * own / whole;
     }
-    return lit * min(through / max(mine, 1e-3), 1.0);
+    return min(through / max(mine, 1e-3), 1.0);
 }
 
 const PI = 3.14159265;

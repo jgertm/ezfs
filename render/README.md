@@ -7,7 +7,9 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 ## Light and exposure
 
 - Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.
-- Shadow maps limit the sharpness and range of shadows. They omit the solar penumbra. One thin member can darken another.
+- Shadow maps limit the sharpness and range of shadows. One thin member can darken another.
+- Landmark shadows get the solar penumbra from the mean distance of the nearby blockers. Coarse map texels limit its shape.
+- A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
 - Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.
 - Exposure follows the whole image. The model omits slow dark adaptation. It responds to the mean brightness of a flashing light.
 - With four samples, foreground ground can hide part of the glare around a runway light.
@@ -49,7 +51,7 @@ The simulator shows visibility without a separate ceiling readout.
 - The spectrum uses local wind and an estimate of fetch from the coarse heightfield. Outside that field it assumes fully developed waves.
 - Slope statistics approximate a Gaussian distribution. Reflections can be too dark near the horizon and too bright below the aircraft.
 - Foam follows high points. It does not drift or fade behind a breaking wave. Strong winds exceed the range of the whitecap measurements.
-- Lakes, bays, and oceans share one open-ocean colour, salinity, and temperature. Water reflects the sky. It omits terrain, aircraft, and individual stars.
+- Lakes, bays, and oceans share one open-ocean colour, salinity, and temperature. Water reflects the sky. It omits terrain, landmarks, aircraft, and individual stars.
 - The reflection calculation samples a limited set of directions. It omits light that reflects from one wave to another.
 - Seasonal ground colours use observations from 2004. The global images lack valley-scale detail. Three bands approximate the spectrum.
 - The land reflects light as a matt surface. Its correction for slope can remove differences in vegetation on opposing slopes.

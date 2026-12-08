@@ -511,8 +511,9 @@ browser_test(
 # the area of its triangles (tests/paint.rs), and the distant scene's
 # light in a world direction under several camera attitudes against the
 # level view's (tests/view_fixed.rs), and the haze over distant land
-# against the haze marched at each pixel (tests/haze.rs). One action on
-# the GPU worker for the six: each waits once in the worker's queue. The cases run three
+# against the haze marched at each pixel (tests/haze.rs), and a far
+# edge's shadow against the sun's disc (tests/penumbra.rs). One action on
+# the GPU worker for the seven: each waits once in the worker's queue. The cases run three
 # at a time, each with its own Chrome.
 browser_test(
     name = "probes_test",
@@ -520,6 +521,7 @@ browser_test(
         "tests/haze.rs",
         "tests/page.rs",
         "tests/paint.rs",
+        "tests/penumbra.rs",
         "tests/probes.rs",
         "tests/sky.rs",
         "tests/sky_view_kept.rs",
