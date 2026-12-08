@@ -489,17 +489,16 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &Known) -> Vec<Offer>
     offers
 }
 
-/// The CPUs an action has on a worker whose actions take what they are
-/// budgeted for: three actions at once on six CPUs of 3 GHz, all six
-/// busy (the keeper's journal, `load`).
+/// The CPUs an action has (setup.sh): three actions at once on six
+/// CPUs, all six busy (the keeper's journal, `load`).
 const CPUS_AN_ACTION: f64 = 2.0;
 const REFERENCE_GHZ: f64 = 3.0;
 
 /// How many actions an offer's machine runs at once. A machine rented
 /// before gives what its setup.sh said then (`known`). Another machine
-/// gives what setup.sh would work out: an action for every CPU, for
-/// every 1.25 GiB of the GPU's memory, and for every 220 threads of the
-/// container's limit beside the 560 the rest takes, at most twelve.
+/// gives what setup.sh would work out: an action for every two CPUs,
+/// for every 1.25 GiB of the GPU's memory, and for every 220 threads of
+/// the container's limit beside the 560 the rest takes, at most twelve.
 /// That limit is not in the offer; the hosts rented so far allowed 256
 /// threads for each CPU but one (1,280 on 6 CPUs, 1,792 on 8, 2,560 on
 /// 11, 3,328 on 14, 4,352 on 18).
@@ -508,30 +507,30 @@ pub fn slots(offer: &Offer, known: &Known) -> f64 {
         Some(&(slots, _)) => f64::from(slots.max(1)),
         None => {
             let threads = (256.0 * (offer.cpus - 1.0) - 560.0) / 220.0;
-            offer.cpus.min(offer.gpu_mib / 1280.0).min(threads).floor().clamp(0.0, 12.0)
+            (offer.cpus / CPUS_AN_ACTION).min(offer.gpu_mib / 1280.0).min(threads).floor().clamp(0.0, 12.0)
         }
     }
 }
 
 /// What a unit of work (setup.sh) takes on the reference, ms: the host
-/// whose times the tests' budgets are of.
-pub const REFERENCE_UNIT_MS: f64 = 1.3;
+/// whose times the tests' budgets are of. Not measured on it: the page
+/// test that took 13 s there took 27.7 s alone on a host of 1.90 ms.
+pub const REFERENCE_UNIT_MS: f64 = 0.9;
 
 /// The actions an offer's machine runs at once, each in the time it
 /// takes on the reference. A machine rented before gives its slots by
 /// what a unit of work took on it then against the reference: measured,
 /// and what the tests' times follow. Another machine gives an estimate:
-/// its slots, or fewer where its CPUs are too few or too slow to give
-/// each action `CPUS_AN_ACTION` of the reference's. The clock is all an
-/// offer says of a CPU's speed, and the highest it reaches at that: a
-/// host of 3.6 GHz did its work at 2 GHz, three times slower than the
-/// reference. One that says none counts as the reference.
+/// its slots by its CPU's clock against the reference's. The clock is
+/// all an offer says of a CPU's speed, and the highest it reaches at
+/// that: a host of 3.6 GHz did its work at 2 GHz, four times slower
+/// than the reference. One that says none counts as the reference.
 pub fn work(offer: &Offer, known: &Known) -> f64 {
     if let Some(&(_, Some(unit))) = known.get(&offer.machine) {
         return slots(offer, known) * REFERENCE_UNIT_MS / unit.max(0.01);
     }
     let speed = if offer.ghz > 0.0 { (offer.ghz / REFERENCE_GHZ).clamp(0.5, 1.5) } else { 1.0 };
-    slots(offer, known).min(offer.cpus * speed / CPUS_AN_ACTION)
+    slots(offer, known) * speed
 }
 
 /// The number of actions at a time in what setup.sh says at its end:
