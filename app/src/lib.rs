@@ -2389,7 +2389,7 @@ fn watch_credits(app: &Shared) {
 
 async fn load_model(path: &str) -> Result<model::Model, platform::Error> {
     let file = assets::load_bytes(path).await?;
-    model::load(&file).map_err(|e| error(format!("{path}: {e}")))
+    platform::kept(path, &file, || model::load(&file)).map_err(|e| error(format!("{path}: {e}")))
 }
 
 /// The list of aircraft, which of them `start` asks for, and its flight
@@ -2683,7 +2683,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             while !asked.get() {
                 platform::later().await;
             }
-            Geoid::decode(&geoid).map_err(error)
+            platform::kept(assets::GEOID, &geoid, || Geoid::decode(&geoid)).map_err(error)
         };
         let (geoid, _) = futures_util::future::try_join(sea_level, ground).await?;
         let flight = restored.unwrap_or_else(|| {

@@ -18,6 +18,12 @@ pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
     wasm_bindgen_futures::spawn_local(work);
 }
 
+/// What `make` makes of a file's bytes: a page starts once, and makes
+/// it (native.rs keeps it for the starts of one program).
+pub fn kept<T, E>(_: &str, _: &[u8], make: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    make()
+}
+
 /// Ends in a task after this one. The browser is sent what a task
 /// asked of its GPU when the task ends, and runs what other tasks wait
 /// for.

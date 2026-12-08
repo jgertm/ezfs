@@ -209,7 +209,7 @@ pub async fn load_decoded<T: Send + 'static>(
 /// their size and unpack to the same bytes.
 pub async fn load_packed(path: &str) -> Result<Vec<u8>, Error> {
     let bytes = load_bytes(path).await?;
-    packed::unpack(&bytes).map_err(|e| Error::from(format!("{path}: {e}")))
+    crate::platform::kept(path, &bytes, || packed::unpack(&bytes)).map_err(|e| Error::from(format!("{path}: {e}")))
 }
 
 /// A text file, likewise.

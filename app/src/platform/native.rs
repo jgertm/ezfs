@@ -121,6 +121,26 @@ pub fn set_site(site: site::Site) {
     SITE.with(|s| *s.borrow_mut() = Some(Arc::new(site)));
 }
 
+/// What `make` makes of a file's bytes, made once in this program: the
+/// same file with the same bytes gives a copy of what was made of it
+/// before. A program starts once and gains nothing; the cases of a test
+/// start many times in one, each of the same files.
+pub fn kept<T: Clone + Send + 'static, E>(path: &str, bytes: &[u8], make: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+    type Kept = std::collections::HashMap<(String, std::any::TypeId), (Vec<u8>, Box<dyn std::any::Any + Send>)>;
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<Kept>> = std::sync::OnceLock::new();
+    let kept = KEPT.get_or_init(Default::default);
+    let key = (path.to_string(), std::any::TypeId::of::<T>());
+    if let Some((of, made)) = kept.lock().unwrap().get(&key)
+        && of == bytes
+        && let Some(made) = made.downcast_ref::<T>()
+    {
+        return Ok(made.clone());
+    }
+    let made = make()?;
+    kept.lock().unwrap().insert(key, (bytes.to_vec(), Box::new(made.clone())));
+    Ok(made)
+}
+
 /// A file of the site, as the page would fetch it.
 pub fn read(path: &str) -> Result<Vec<u8>, Error> {
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
