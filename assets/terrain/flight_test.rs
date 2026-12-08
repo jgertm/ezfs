@@ -1,11 +1,12 @@
 //! Scripted flights over the built terrain.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs;
 
 use sim::geodesy;
 use sim::{Aircraft, Controls, DT, Earth, Geodetic, State, Telemetry, step, telemetry};
-use terrain::{Geoid, Tiles};
+use terrain::{Geoid, TileId, Tiles};
 
 fn aircraft() -> Aircraft {
     Aircraft::from_json(&fs::read_to_string("assets/aircraft/c172sp/flight.json").unwrap()).unwrap()
@@ -16,6 +17,9 @@ fn aircraft() -> Aircraft {
 struct World {
     geoid: Geoid,
     tiles: RefCell<Tiles>,
+    /// The finest cells of the index whose tiles are all loaded: the
+    /// index is asked for a point's tiles once for each.
+    whole: RefCell<HashSet<TileId>>,
 }
 
 impl World {
@@ -23,6 +27,7 @@ impl World {
         World {
             geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(),
             tiles: RefCell::new(Tiles::new(built::index().clone())),
+            whole: RefCell::default(),
         }
     }
 
@@ -31,10 +36,12 @@ impl World {
     fn ground(&self, lat: f64, lon: f64) -> f64 {
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
         let mut tiles = self.tiles.borrow_mut();
-        for id in tiles.chain(lat, lon) {
-            if !tiles.is_loaded(id) {
-                let path = tiles.index.locate(id).unwrap();
-                tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+        if self.whole.borrow_mut().insert(TileId::containing(tiles.index.deepest(), lat, lon)) {
+            for id in tiles.chain(lat, lon) {
+                if !tiles.is_loaded(id) {
+                    let path = tiles.index.locate(id).unwrap();
+                    tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+                }
             }
         }
         tiles.height(lat, lon).unwrap()

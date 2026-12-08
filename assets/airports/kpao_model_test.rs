@@ -6,6 +6,7 @@
 //! tiles of roads draw there all the way.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::fs;
 
 use built::index;
@@ -20,7 +21,7 @@ use landmark::pavement::{Mark, Pavement, kind};
 use session::flight::Flight;
 use session::pilot::{self, FRAME, Wanted, World};
 use sim::{Aircraft, Earth};
-use terrain::{Geoid, Tiles};
+use terrain::{Geoid, TileId, Tiles};
 
 fn read(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))
@@ -405,20 +406,26 @@ fn every_number_of_the_plan_says_what_it_rests_on() {
 struct Ground {
     geoid: Geoid,
     tiles: RefCell<Tiles>,
+    /// The finest cells of the index whose tiles are all loaded: the
+    /// index is asked for a point's tiles once for each, not at each
+    /// height the simulation wants under a wheel.
+    whole: RefCell<HashSet<TileId>>,
 }
 
 impl Ground {
     fn open() -> Ground {
-        Ground { geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(), tiles: RefCell::new(Tiles::new(index().clone())) }
+        Ground { geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(), tiles: RefCell::new(Tiles::new(index().clone())), whole: RefCell::default() }
     }
 
     fn height(&self, lat: f64, lon: f64) -> f64 {
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
         let mut tiles = self.tiles.borrow_mut();
-        for id in tiles.chain(lat, lon) {
-            if !tiles.is_loaded(id) {
-                let path = tiles.index.locate(id).unwrap();
-                tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+        if self.whole.borrow_mut().insert(TileId::containing(tiles.index.deepest(), lat, lon)) {
+            for id in tiles.chain(lat, lon) {
+                if !tiles.is_loaded(id) {
+                    let path = tiles.index.locate(id).unwrap();
+                    tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+                }
             }
         }
         tiles.height(lat, lon).unwrap()

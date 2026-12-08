@@ -156,28 +156,19 @@ fn sixteen_wavelengths_are_the_whole_spectrum() {
         ("haze", Weather { aerosol: Aerosol { visibility: 8000.0, scale_height: 1200.0, kind: AerosolKind::Urban }, ..Weather::STANDARD }),
         ("sea haze", Weather { aerosol: Aerosol { visibility: 15000.0, scale_height: 800.0, kind: AerosolKind::MaritimeClean }, ..Weather::STANDARD }),
     ];
-    // Each weather on a thread of its own, and each of its eighteen
-    // suns and heights: a case is the sky's radiance at 471 wavelengths
-    // in eight directions, and one after another they took a minute.
-    // What each found is printed and judged afterwards, in order.
+    // One weather after another, each sky and each of a weather's
+    // eighteen suns and heights over the tool's threads
+    // (`laps::parallel`): a case is the sky's radiance at 471
+    // wavelengths in eight directions and over the hemisphere. What
+    // each found is printed and judged afterwards, in order.
     type Found = (Vec<String>, (f64, f64), (f64, f64));
-    let found: Vec<Found> = std::thread::scope(|scope| {
-        let d = &d;
-        let judging: Vec<_> = weathers
-            .iter()
-            .map(|(name, weather)| {
-                scope.spawn(move || {
-                    let (f, s, t) = (full(d, weather), sampled(d, weather), three(d, weather));
-                    let suns: Vec<(f64, f64)> =
-                        [0.0, 1000.0].into_iter().flat_map(|height| [10.0, 5.0, 2.0, 1.0, 0.0, -1.0, -2.0, -4.0, -6.0].map(|elevation| (height, elevation))).collect();
-                    let seen: Vec<_> = std::thread::scope(|inner| {
-                        let (f, s, t) = (&f, &s, &t);
-                        let looking: Vec<_> = suns
-                            .iter()
-                            .map(|&(height, elevation)| inner.spawn(move || (cases(f, height, elevation), cases(s, height, elevation), cases(t, height, elevation))))
-                            .collect();
-                        looking.into_iter().map(|thread| thread.join().expect("a sun's cases")).collect()
-                    });
+    let found: Vec<Found> = weathers
+        .iter()
+        .map(|(name, weather)| {
+            let (f, s, t) = (full(&d, weather), sampled(&d, weather), three(&d, weather));
+            let suns: Vec<(f64, f64)> =
+                [0.0, 1000.0].into_iter().flat_map(|height| [10.0, 5.0, 2.0, 1.0, 0.0, -1.0, -2.0, -4.0, -6.0].map(|elevation| (height, elevation))).collect();
+            let seen = laps::parallel::map(&suns, |_, &(height, elevation)| (cases(&f, height, elevation), cases(&s, height, elevation), cases(&t, height, elevation)));
                     let mut lines = Vec::new();
                     let mut worst = (0.0f64, 0.0f64);
                     let mut worst_three = (0.0f64, 0.0f64);
@@ -199,11 +190,8 @@ fn sixteen_wavelengths_are_the_whole_spectrum() {
                         }
                     }
                     (lines, worst, worst_three)
-                })
-            })
-            .collect();
-        judging.into_iter().map(|thread| thread.join().expect("a weather's cases")).collect()
-    });
+        })
+        .collect();
     let mut worst = (0.0f64, 0.0f64);
     let mut worst_three = (0.0f64, 0.0f64);
     for (lines, sixteen, three) in found {

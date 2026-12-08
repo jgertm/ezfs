@@ -97,6 +97,7 @@ rust_test(
     tags = ["cpu:16"],
     deps = [
         ":sky",
+        "//laps",
         "//sim",
     ],
 )

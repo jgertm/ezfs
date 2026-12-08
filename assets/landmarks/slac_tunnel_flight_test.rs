@@ -2,6 +2,7 @@
 //! over the built terrain, with the tunnel's own collision volume.
 
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::f64::consts::TAU;
 use std::fs;
 
@@ -11,13 +12,16 @@ use glam::{DQuat, DVec2, DVec3};
 use sim::geodesy::{from_ecef, ned_frame};
 use sim::obstacle::Tube;
 use sim::{Aircraft, Controls, DT, Earth, State, step, telemetry};
-use terrain::{Geoid, Tiles};
+use terrain::{Geoid, TileId, Tiles};
 
 const KT: f64 = 1852.0 / 3600.0;
 
 struct World {
     geoid: Geoid,
     tiles: RefCell<Tiles>,
+    /// The finest cells of the index whose tiles are all loaded: the
+    /// index is asked for a point's tiles once for each.
+    whole: RefCell<HashSet<TileId>>,
 }
 
 impl World {
@@ -25,16 +29,19 @@ impl World {
         World {
             geoid: Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap(),
             tiles: RefCell::new(Tiles::new(built::index().clone())),
+            whole: RefCell::default(),
         }
     }
 
     fn ground(&self, lat: f64, lon: f64) -> f64 {
         let (lat, lon) = (lat.to_degrees(), lon.to_degrees());
         let mut tiles = self.tiles.borrow_mut();
-        for id in tiles.chain(lat, lon) {
-            if !tiles.is_loaded(id) {
-                let path = tiles.index.locate(id).unwrap();
-                tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+        if self.whole.borrow_mut().insert(TileId::containing(tiles.index.deepest(), lat, lon)) {
+            for id in tiles.chain(lat, lon) {
+                if !tiles.is_loaded(id) {
+                    let path = tiles.index.locate(id).unwrap();
+                    tiles.insert(terrain::decode(&fs::read(&path).unwrap()).unwrap());
+                }
             }
         }
         tiles.height(lat, lon).unwrap()

@@ -43,6 +43,8 @@ const MS_HEIGHTS: usize = 32;
 const MS_MUS: usize = 129;
 const MS_EVERY_UP_TO: usize = 64;
 const MS_EVERY: usize = 5;
+/// Steps along a line of sight for the light of the sky.
+const STEPS: usize = 320;
 
 pub fn rayleigh_phase(nu: f64) -> f64 {
     3.0 / (16.0 * PI) * (1.0 + nu * nu)
@@ -89,6 +91,26 @@ pub struct Sky {
 
 /// A transfer at each wavelength.
 pub type Transfer = Vec<f64>;
+
+/// A line of sight cut into steps, short near the eye: what the air of
+/// each step scatters, and how much of that reaches the eye, at each
+/// wavelength asked for. None of it depends on where the sun is, so one
+/// path serves every sun and every azimuth about the vertical.
+struct Path {
+    /// To the ground or the top of the atmosphere, m.
+    length: f64,
+    ground: bool,
+    /// The middle of each step: its distance and its radius.
+    at: Vec<(f64, f64)>,
+    /// By step and wavelength: scattering by molecules and by aerosol,
+    /// 1/m, and the length of the step as the eye sees it through the
+    /// air between, m.
+    rayleigh: Vec<f64>,
+    mie: Vec<f64>,
+    through: Vec<f64>,
+    /// Of the whole path.
+    transmittance: Vec<f64>,
+}
 
 impl Sky {
     pub fn new(medium: Medium) -> Sky {
@@ -204,6 +226,43 @@ impl Sky {
         }
     }
 
+    /// The path from radius `r` at cosine `mu` from the zenith, in
+    /// `steps` growing as the square of their number, at the
+    /// wavelengths `ls`.
+    fn path(&self, r: f64, mu: f64, steps: usize, ls: &[usize]) -> Path {
+        let m = &self.medium;
+        let nk = ls.len();
+        let ground = to_ground(r, mu);
+        let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
+        let mut path = Path {
+            length,
+            ground: ground.is_some(),
+            at: Vec::with_capacity(steps),
+            rayleigh: Vec::with_capacity(steps * nk),
+            mie: Vec::with_capacity(steps * nk),
+            through: Vec::with_capacity(steps * nk),
+            transmittance: vec![1.0; nk],
+        };
+        for s in 0..steps {
+            let t0 = length * (s as f64 / steps as f64).powi(2);
+            let t1 = length * ((s + 1) as f64 / steps as f64).powi(2);
+            let (t, dt) = ((t0 + t1) / 2.0, t1 - t0);
+            let r_t = (t * t + 2.0 * r * mu * t + r * r).sqrt();
+            let d = self.density(r_t - RADIUS);
+            path.at.push((t, r_t));
+            for (k, &l) in ls.iter().enumerate() {
+                let rayleigh = m.rayleigh_scattering[l] * d[0];
+                let extinction = rayleigh + m.mie_extinction[l] * d[1] + m.ozone_absorption[l] * d[2];
+                let step = (-extinction * dt).exp();
+                path.rayleigh.push(rayleigh);
+                path.mie.push(m.mie_scattering[l] * d[1]);
+                path.through.push(path.transmittance[k] * (1.0 - step) / extinction.max(1e-15));
+                path.transmittance[k] *= step;
+            }
+        }
+        path
+    }
+
     /// The wavelengths, by index, Ψms is worked out at: all of them
     /// up to `MS_EVERY_UP_TO`, and beyond that every `MS_EVERY`th and
     /// the last, between which it is interpolated. Ψms is smooth in
@@ -224,6 +283,14 @@ impl Sky {
         let m = &self.medium;
         let nl = self.lambdas();
         let ls = self.ms_lambdas();
+        // As the renderer, 8 by 8 directions over the sphere; along
+        // each, finer steps than its, growing as the square of their
+        // number. A height's eight paths serve every sun there.
+        let n = 8;
+        let paths = parallel(MS_HEIGHTS * n, |i| {
+            let mu = 1.0 - 2.0 * ((i % n) as f64 + 0.5) / n as f64;
+            self.path(RADIUS + self.ms_heights[i / n].max(1.0), mu, 64, &ls)
+        });
         let row = |row: usize| -> Vec<f64> {
             let height = self.ms_heights[row / MS_MUS];
             let i = row % MS_MUS;
@@ -234,48 +301,32 @@ impl Sky {
             let nk = ls.len();
             let mut light = vec![0.0; nk];
             let mut fraction = vec![0.0; nk];
-            // As the renderer, 8 by 8 directions over the sphere; along
-            // each, finer steps than its, growing as the square of their
-            // number.
-            let n = 8;
             for a in 0..n {
                 let mu = 1.0 - 2.0 * (a as f64 + 0.5) / n as f64;
                 let sin_v = (1.0 - mu * mu).max(0.0).sqrt();
+                let path = &paths[row / MS_MUS * n + a];
                 for b in 0..n {
                     let phi = 2.0 * PI * (b as f64 + 0.5) / n as f64;
                     let nu = sin_v * phi.cos() * sin_s + mu * mu_s;
-                    let ground = to_ground(r, mu);
-                    let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
-                    let steps = 64;
-                    let mut transmittance = vec![1.0; nk];
-                    for s in 0..steps {
-                        let t0 = length * (s as f64 / steps as f64).powi(2);
-                        let t1 = length * ((s + 1) as f64 / steps as f64).powi(2);
-                        let (t, dt) = ((t0 + t1) / 2.0, t1 - t0);
-                        let r_t = (t * t + 2.0 * r * mu * t + r * r).sqrt();
-                        let d = self.density(r_t - RADIUS);
+                    for (s, &(t, r_t)) in path.at.iter().enumerate() {
                         let mu_t = (r * mu_s + t * nu) / r_t;
                         let sun = self.columns_to_top(r_t - RADIUS, mu_t);
                         for (k, &l) in ls.iter().enumerate() {
-                            let scattering = m.rayleigh_scattering[l] * d[0] + m.mie_scattering[l] * d[1];
-                            let extinction =
-                                m.rayleigh_scattering[l] * d[0] + m.mie_extinction[l] * d[1] + m.ozone_absorption[l] * d[2];
-                            let step = (-extinction * dt).exp();
-                            let through = transmittance[k] * (1.0 - step) / extinction.max(1e-15);
+                            let scattering = path.rayleigh[s * nk + k] + path.mie[s * nk + k];
+                            let through = path.through[s * nk + k];
                             let ts = sun.map_or(0.0, |c| {
                                 (-(m.rayleigh_scattering[l] * c[0] + m.mie_extinction[l] * c[1] + m.ozone_absorption[l] * c[2]))
                                     .exp()
                             });
                             light[k] += ts * scattering / (4.0 * PI) * through;
                             fraction[k] += scattering * through;
-                            transmittance[k] *= step;
                         }
                     }
-                    if ground.is_some() {
-                        let mu_g = (r * mu_s + length * nu) / RADIUS;
+                    if path.ground {
+                        let mu_g = (r * mu_s + path.length * nu) / RADIUS;
                         let sun = self.sun_transmittance(0.0, mu_g);
                         for (k, &l) in ls.iter().enumerate() {
-                            light[k] += transmittance[k] * sun[l] * mu_g.max(0.0) * GROUND_ALBEDO / PI;
+                            light[k] += path.transmittance[k] * sun[l] * mu_g.max(0.0) * GROUND_ALBEDO / PI;
                         }
                     }
                 }
@@ -323,43 +374,38 @@ impl Sky {
     /// from the ground at the end of a line of sight that meets it is
     /// not included.
     pub fn radiance(&self, height: f64, mu: f64, mu_s: f64, nu: f64) -> (Transfer, Transfer) {
-        self.radiance_in(height, mu, mu_s, nu, 320)
+        self.radiance_in(height, mu, mu_s, nu, STEPS)
     }
 
     /// The same, in `steps` growing as the square of their number: short
     /// near the eye, where the air is densest.
     pub fn radiance_in(&self, height: f64, mu: f64, mu_s: f64, nu: f64, steps: usize) -> (Transfer, Transfer) {
+        let r = RADIUS + height;
+        let all: Vec<usize> = (0..self.lambdas()).collect();
+        let path = self.path(r, mu, steps, &all);
+        (self.along(&path, r, mu_s, nu), path.transmittance)
+    }
+
+    /// What the air along a path from radius `r` sends to its start.
+    fn along(&self, path: &Path, r: f64, mu_s: f64, nu: f64) -> Transfer {
         let m = &self.medium;
         let nl = self.lambdas();
-        let r = RADIUS + height;
-        let length = to_ground(r, mu).or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
         let (pr, pm) = (rayleigh_phase(nu), mie_phase(nu, m.mie_g));
         let mut light = vec![0.0; nl];
-        let mut transmittance = vec![1.0; nl];
         let mut ms = vec![0.0; nl];
-        for s in 0..steps {
-            let t0 = length * (s as f64 / steps as f64).powi(2);
-            let t1 = length * ((s + 1) as f64 / steps as f64).powi(2);
-            let (t, dt) = ((t0 + t1) / 2.0, t1 - t0);
-            let r_t = (t * t + 2.0 * r * mu * t + r * r).sqrt();
+        for (s, &(t, r_t)) in path.at.iter().enumerate() {
             let h_t = r_t - RADIUS;
-            let d = self.density(h_t);
             let mu_t = (r * mu_s + t * nu) / r_t;
             let sun = self.columns_to_top(h_t, mu_t).map(|c| self.depth(c));
             self.multiple(h_t, mu_t, &mut ms);
             for l in 0..nl {
-                let rayleigh = m.rayleigh_scattering[l] * d[0];
-                let mie = m.mie_scattering[l] * d[1];
-                let extinction = rayleigh + m.mie_extinction[l] * d[1] + m.ozone_absorption[l] * d[2];
-                let step = (-extinction * dt).exp();
-                let through = transmittance[l] * (1.0 - step) / extinction.max(1e-15);
                 let ts = sun.as_ref().map_or(0.0, |depth| (-depth[l]).exp());
-                let rayleigh = rayleigh * self.rayleigh_to_eye[l];
-                light[l] += through * (rayleigh * (pr * ts + ms[l]) + mie * (pm * ts + ms[l]));
-                transmittance[l] *= step;
+                let rayleigh = path.rayleigh[s * nl + l] * self.rayleigh_to_eye[l];
+                let mie = path.mie[s * nl + l];
+                light[l] += path.through[s * nl + l] * (rayleigh * (pr * ts + ms[l]) + mie * (pm * ts + ms[l]));
             }
         }
-        (light, transmittance)
+        light
     }
 
     /// The illuminance the sky sheds on level ground `height` above sea
@@ -372,15 +418,18 @@ impl Sky {
         let sin_s = (1.0 - mu_s * mu_s).max(0.0).sqrt();
         let (d_theta, d_phi) = (PI / 2.0 / rings as f64, 2.0 * PI / segments as f64);
         let mut e = vec![0.0; nl];
+        let r = RADIUS + height;
+        let all: Vec<usize> = (0..nl).collect();
         for i in 0..rings {
             let theta = (i as f64 + 0.5) * d_theta;
             let mu = theta.cos();
+            let path = self.path(r, mu, STEPS, &all);
             // The sky is symmetric about the sun's vertical: half a turn,
             // twice.
             for j in 0..segments / 2 {
                 let phi = (j as f64 + 0.5) * d_phi;
                 let nu = theta.sin() * phi.cos() * sin_s + mu * mu_s;
-                let (l, _) = self.radiance(height, mu, mu_s, nu);
+                let l = self.along(&path, r, mu_s, nu);
                 let w = 2.0 * mu * theta.sin() * d_theta * d_phi;
                 for k in 0..nl {
                     e[k] += l[k] * w;
