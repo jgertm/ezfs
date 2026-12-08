@@ -513,9 +513,12 @@ pub fn slots(offer: &Offer, known: &Known) -> f64 {
 }
 
 /// What a unit of work (setup.sh) takes on the reference, ms: the host
-/// whose times the tests' budgets are of. Not measured on it: the page
-/// test that took 13 s there took 27.7 s alone on a host of 1.90 ms.
-pub const REFERENCE_UNIT_MS: f64 = 0.9;
+/// whose times the tests' budgets are of. Not measured on it: what
+/// five hosts of CPUs of 2019 to 2021 took, 1.62 to 1.90 ms (an EPYC
+/// 7402, a Core i5-12600K, a Ryzen 5 3600, an EPYC 7282). Hosts of
+/// older cores took 2.97 ms (an EPYC 7551) and 3.86 ms (a Xeon E5-2697
+/// v4, whose pages took six times the reference's).
+pub const REFERENCE_UNIT_MS: f64 = 1.8;
 
 /// The actions an offer's machine runs at once, each in the time it
 /// takes on the reference. A machine rented before gives its slots by

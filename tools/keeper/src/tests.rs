@@ -501,6 +501,7 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     // actions at a third of the reference's speed are three.
     assert_eq!(crate::worker::work(&offer(8, 18.0), &known), 9.0 * crate::worker::REFERENCE_UNIT_MS / 3.9);
     assert_eq!(crate::worker::work(&offer(9, 6.0), &known), 3.0 * crate::worker::REFERENCE_UNIT_MS / 1.3);
+    assert!(crate::worker::REFERENCE_UNIT_MS < 2.2);
     let said = "NativeLink, 9 actions at a time, on 18 CPUs (36 cores), a GPU of 12288 MiB, with 4352 threads allowed, 220 an action and 570 besides; a unit of work in 3.86 ms\n";
     assert_eq!((crate::worker::slots_said(said), crate::worker::unit_said(said)), (Some(9), Some(3.86)));
     assert_eq!(crate::worker::unit_said("NativeLink, 9 actions at a time"), None);

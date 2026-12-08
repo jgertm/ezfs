@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 14;
+pub const GENERATION: u32 = 15;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -278,7 +278,7 @@ pub struct Config {
     /// measured as it is set up (setup.sh): a host that takes longer is
     /// turned down for a week. The tests' budgets are of a host that
     /// takes `worker::REFERENCE_UNIT_MS`.
-    #[arg(long, global = true, default_value_t = 1.4)]
+    #[arg(long, global = true, default_value_t = 2.2)]
     max_unit_ms: f64,
 
     /// Minutes without remote work after which the shared instance is
