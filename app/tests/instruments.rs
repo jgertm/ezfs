@@ -1,6 +1,6 @@
 //! The panel is GPU pixels on the canvas; there is no hint line, and
 //! no frame rate without `?telemetry`.
-mod page;
+use crate::page;
 use std::{io, path::Path};
 
 #[test]

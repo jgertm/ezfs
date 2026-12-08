@@ -1,4 +1,4 @@
-"""Make the test aircraft of //app:aircraft_test from another's files.
+"""Make the test aircraft of //app:settles_test and //app:headless_aircraft_test from another's files.
 
     test_aircraft --name "Test Skyhawk" --icao-type TEST \
         --airframe airframe.toml --flight flight.toml --model x.glb --out <dir>

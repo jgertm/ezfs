@@ -8,7 +8,7 @@
 //! are drawn as finely as the pixels show (`CHOSEN`), have at most
 //! `FEWER` of the full size's triangles in the scene.
 
-mod page;
+use crate::page;
 
 use std::io;
 

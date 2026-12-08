@@ -6,7 +6,7 @@
 //! the picture is an even grey. The layers set in the weather menu are
 //! held without a browser (`tests/headless_weather.rs`).
 
-mod page;
+use crate::page;
 
 use std::io;
 use std::time::Duration;

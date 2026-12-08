@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "GPU_MIB", "browser_test")
+load("//gallery:renderer.bzl", "browser_test")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
@@ -234,7 +234,11 @@ rust_library(
             # The airports' index, read by the airport's test.
             "//assets/airports",
             "//native:libasound",
-        ],
+        ] + ([
+            # A second aircraft and the list that names it.
+            ":test_aircraft",
+            ":test_aircraft_manifest",
+        ] if name == "aircraft" else []),
         edition = "2024",
         env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"},
         rustc_flags = [
@@ -251,6 +255,7 @@ rust_library(
         ],
     )
     for name in [
+        "aircraft",
         "airport",
         "credits",
         "flies",
@@ -289,7 +294,7 @@ optimised(
     visibility = ["//visibility:public"],
 )
 
-# A second aircraft for :aircraft_test: the 172S's files under another
+# A second aircraft for :settles_test and :headless_aircraft_test: the 172S's files under another
 # name, at paths of its own, so that the test can tell which it flies.
 py_binary(
     name = "make_test_aircraft",
@@ -326,7 +331,7 @@ genrule(
     ],
 )
 
-# The list of aircraft for :aircraft_test: the 172S, as the build lists
+# The list of aircraft for those tests: the 172S, as the build lists
 # it, and the test's own.
 genrule(
     name = "test_aircraft_manifest",
@@ -364,41 +369,46 @@ server(
 # renderer of --//gallery:renderer: `browser_test`, which under `gpu`
 # runs them on the GPU worker.
 
-# In the page in the pinned headless Chrome: the picture's exposure
-# after a change of time, the picture in cloud, the aircraft menu, and
-# the page in a browser without WebGPU; a picture drawn at a render
-# scale against the full size's. A test of more than one case runs each
-# apart, an action and a Chrome to each (gallery/renderer.bzl).
-[
-    browser_test(
-        name = name + "_test",
-        srcs = [
-            "tests/page.rs",
-            "tests/{}.rs".format(name),
-        ],
-        apart = cases,
-        crate_root = "tests/{}.rs".format(name),
-        # Two pages side by side in the one action of `weather`.
-        gpu_mib = 1792 if name == "weather" else GPU_MIB,
-        data = [server],
-        edition = "2024",
-        env = {"SERVER": "$(rootpath {})".format(server)},
-        deps = [
-            "//browser",
-            "//gallery",
-            "@crates//:serde_json",
-        ],
-    )
-    for name, server, cases in [
-        ("weather", "//server:packed", None),
-        ("clouds", "//server:lifecycle", None),
-        ("aircraft", ":test_server", 2),
-        ("no_webgpu", "//server:lifecycle", None),
-        # The picture at a scale against the full size's, and a flight
-        # choosing its own: two cases.
-        ("scale", "//server:lifecycle", 2),
-    ]
-]
+# The picture after a change made in a menu, of the time or of the
+# aircraft: settled again, at the exposure of a page opened so. One
+# action, a page to each case and a second to `weather` after its first.
+browser_test(
+    name = "settles_test",
+    srcs = [
+        "tests/aircraft.rs",
+        "tests/page.rs",
+        "tests/settles.rs",
+        "tests/weather.rs",
+    ],
+    crate_root = "tests/settles.rs",
+    data = [":test_server"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath :test_server)"},
+    gpu_mib = 1920,
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# The page in a browser without WebGPU.
+browser_test(
+    name = "no_webgpu_test",
+    srcs = [
+        "tests/no_webgpu.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/no_webgpu.rs",
+    data = ["//server:lifecycle"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:lifecycle)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
 
 # What the scene page draws and fetches (tests/drawing.rs): the day
 # shaders against the full ones (tests/day.rs), the propeller where the
@@ -905,18 +915,29 @@ browser_test(
     ],
 )
 
+# The pictures of the lifecycle page: the world in cloud, the panel's
+# GPU pixels, and a picture at a render scale against the full size's.
 browser_test(
-    name = "instruments_test",
-    gpu_mib = 1472,
+    name = "scenes_test",
     size = "large",
     srcs = [
-        "tests/page.rs",
+        "tests/clouds.rs",
         "tests/instruments.rs",
+        "tests/page.rs",
+        "tests/scale.rs",
+        "tests/scenes.rs",
     ],
-    crate_root = "tests/instruments.rs",
+    # Two actions (gallery/renderer.bzl): the longest case, and the
+    # three others, each a page, side by side.
+    apart = [
+        ["instruments::"],
+        ["clouds::", "scale::"],
+    ],
+    crate_root = "tests/scenes.rs",
     data = ["//server:lifecycle"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:lifecycle)"},
+    gpu_mib = 2432,
     deps = [
         "//browser",
         "//gallery",

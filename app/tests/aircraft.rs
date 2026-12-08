@@ -1,13 +1,17 @@
-//! The aircraft menu in the real page, in the pinned headless Chrome.
+//! Another aircraft picked in the real page, in the pinned headless
+//! Chrome.
 //!
-//! With the build's list, `assets/aircraft.json`, the menu offers what is
-//! in it, and picking the one there starts the flight again with it. With
-//! a list made for this test (`manifest=`, `:test_aircraft` in the BUILD
-//! file), whose second aircraft is the 172S's files under another name
-//! and at other paths, picking it fetches its model and its flight model
-//! and flies them, and the weight and balance menu follows it.
+//! With a list made for this test (`manifest=`, `:test_aircraft` in the
+//! BUILD file), whose second aircraft is the 172S's files under another
+//! name and at other paths, picking it fetches its model and its flight
+//! model, and the picture settles again at the exposure it had.
+//!
+//! A browser test: the fetches are the page's, and the exposure is
+//! metered from the picture drawn. What the menu offers and what
+//! picking does to the flight are held without a browser
+//! (`headless_aircraft.rs`).
 
-mod page;
+use crate::page;
 
 use std::io;
 use std::time::Duration;
@@ -32,84 +36,6 @@ fn fetched(chrome: &mut browser::Chrome, path: &str) -> io::Result<bool> {
         "performance.getEntriesByType('resource').some(e => new URL(e.name).pathname === '/{path}')"
     ))?;
     Ok(value == serde_json::json!(true))
-}
-
-#[test]
-fn the_menu_offers_the_build_list_and_picking_restarts() -> io::Result<()> {
-    let (_server, chrome) = &mut open(&format!("still&{}", page::DAY))?;
-    // Off on final, so that a start on the runway shows.
-    page::restart(chrome, true)?;
-    chrome.wait_for(
-        "JSON.parse(document.body.dataset.flight).datum_height > 100",
-        Duration::from_secs(300),
-    )?;
-
-    press(chrome, "KeyL")?;
-    assert_eq!(menu(chrome)?, "Aircraft");
-    let listed = manifest(chrome, "assets/aircraft.json")?;
-    assert_eq!(
-        listed,
-        serde_json::json!([
-            ["c172sp", "Cessna 172S Skyhawk SP"],
-            ["pc21", "Pilatus PC-21"]
-        ])
-    );
-    assert_eq!(offered(chrome)?, listed);
-    // The picture is fetched once the menu is open: wait for it, as
-    // someone looking at the menu would.
-    chrome.wait_for(
-        "JSON.parse(document.body.dataset.pause).previews['0'] !== null",
-        Duration::from_secs(60),
-    )?;
-    let size = chrome.evaluate("JSON.parse(document.body.dataset.pause).previews['0']")?;
-    assert_eq!(size, serde_json::json!([240, 144]));
-    page::present_ui(chrome)?;
-    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
-        std::fs::write(
-            std::path::Path::new(&dir).join("aircraft_gpu.png"),
-            chrome.screenshot()?,
-        )?;
-    }
-
-    // Beside the rows, the focused aircraft's type and speeds, as its
-    // handbook or type certificate gives them (its airframe file's
-    // [speeds]): each label, three spaces, its value and unit.
-    let side = |chrome: &mut browser::Chrome| -> io::Result<String> { Ok(page::pause(chrome)?["side"].to_string()) };
-    page::pause_focus(chrome, "aircraft", "c172sp")?;
-    let c172 = side(chrome)?;
-    for text in ["C172", "Vr   55 KIAS", "Vy   74 KIAS", "cruise   124 KTAS 8500 FT", "163 KIAS"] {
-        assert!(c172.contains(text), "missing {text}: {c172}");
-    }
-    page::pause_focus(chrome, "aircraft", "pc21")?;
-    let pc21 = side(chrome)?;
-    for text in ["PC21", "92 KIAS", "187 KEAS", "335 KTAS 10000 FT", "370 KEAS"] {
-        assert!(pc21.contains(text), "missing {text}: {pc21}");
-    }
-
-    page::pause_action(chrome, "aircraft", "c172sp")?;
-    chrome.wait_for(
-        "!JSON.parse(document.body.dataset.pause).busy",
-        Duration::from_secs(60),
-    )?;
-    page::pause_resume(chrome)?;
-    chrome.wait_for(
-        "document.body.dataset.menu === undefined",
-        Duration::from_secs(300),
-    )?;
-    chrome.wait_for(
-        "JSON.parse(document.body.dataset.flight).datum_height < 5",
-        Duration::from_secs(300),
-    )?;
-    assert_eq!(flight(chrome)?["aircraft"], "Cessna 172S Skyhawk SP");
-    let search = chrome.evaluate("location.search")?;
-    assert!(
-        search.as_str().unwrap_or("").contains("aircraft=c172sp"),
-        "{search}"
-    );
-
-    let problems = gallery::problems(chrome);
-    assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    Ok(())
 }
 
 /// The exposure the picture has settled at, EV100, once it has.

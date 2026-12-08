@@ -7,7 +7,7 @@
 //! menus, the wind and the clock are held without a browser
 //! (`tests/headless_weather.rs`).
 
-mod page;
+use crate::page;
 
 use std::io;
 use std::time::Duration;
@@ -140,8 +140,8 @@ fn wind_and_time_of_day() -> io::Result<()> {
     assert!(text(chrome, "ias")?.parse::<f64>().unwrap() >= 15.0);
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    // A page opened at night, once this one has gone: the worker allows
-    // an action one Chrome's GPU memory (tools/keeper/src/setup.sh).
+    // A page opened at night, once this one has gone: the action says
+    // what its pages hold of the GPU's memory side by side (`gpu_mib`).
     drop(page);
     let (_night_server, fresh) = &mut open(&format!(
         "still&probe={PROBE}&date=2026-06-22&time=08:10&lights=off"

@@ -49,7 +49,7 @@ impl Drop for Server {
 /// The server is given port 0 and binds a free port itself, and its
 /// first line says which: a port chosen here, released, and handed to it
 /// could be taken by something else first, and a test then talked to
-/// that, or to nothing (`//app:weather_test` once found the port it
+/// that, or to nothing (`//app:settles_test` once found the port it
 /// was given refused). Its output goes on to this process's.
 pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     let executable = executable.canonicalize()?;
