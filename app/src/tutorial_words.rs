@@ -144,7 +144,7 @@ mod tests {
     fn every_sentence_fits_in_two_lines_on_every_screen() {
         let mut screens: Vec<(String, Option<Layout>, f32, Family)> = SCREENS.iter().map(|&(n, w, f)| (n.to_string(), None, w, f)).collect();
         for d in reach::devices() {
-            screens.push((d.name.to_string(), Some(Layout::new(d.width, d.height, d.insets, Mode::Flight)), d.width as f32, Family::Touch));
+            screens.push((d.name.to_string(), Some(Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight)), d.width as f32, Family::Touch));
         }
         let mut faults = Vec::new();
         for (name, layout, w, family) in &screens {

@@ -21,7 +21,7 @@
 use std::rc::Rc;
 
 use input::Command;
-use input::touch::{self as touch, Context, Control, Insets, Layout, Mode, Role, Side, Touch};
+use input::touch::{self as touch, Context, Control, Insets, Layout, Mode, Role, Screen, Side, Touch};
 use js_sys::Reflect;
 use wasm_bindgen::{JsCast, JsValue, prelude::Closure};
 use web_sys::{Element, Event, Window};
@@ -34,8 +34,9 @@ const INDEX: u32 = 1 << 20;
 /// What the page keeps of the controls.
 pub(crate) struct Page {
     shown: bool,
-    /// The viewport and its safe area as last measured, CSS pixels.
-    viewport: (f64, f64, Insets),
+    /// The viewport and its safe area as last measured, CSS pixels, and
+    /// the screen.
+    viewport: (f64, f64, Insets, Screen),
     mode: Mode,
     /// Where everything is, for the viewport and the mode.
     layout: Layout,
@@ -55,7 +56,7 @@ impl Default for Page {
     fn default() -> Self {
         Page {
             shown: false,
-            viewport: (0.0, 0.0, Insets::default()),
+            viewport: (0.0, 0.0, Insets::default(), Screen::default()),
             mode: Mode::Flight,
             layout: Layout::new(0.0, 0.0, Insets::default(), Mode::Flight),
             state: Touch::default(),
@@ -94,8 +95,10 @@ fn bounding(e: &Element) -> JsValue {
 /// not the window's: in Safari the two differ while its toolbar shows or
 /// hides, and the page is measured again every frame (`pad`), so that
 /// the controls follow the picture through the toolbar's animation, which
-/// sends no event until it ends.
-fn measure(window: &Window) -> (f64, f64, Insets) {
+/// sends no event until it ends. The screen's size, for the
+/// controls' (`input::touch::px_per_mm`), from `screen` and
+/// `devicePixelRatio`.
+fn measure(window: &Window) -> (f64, f64, Insets, Screen) {
     let picture = element(window, "#view").map(|c| bounding(&c));
     let (x, y, width, height) = match &picture {
         Some(r) if number(r, "width") > 0.0 => (number(r, "left"), number(r, "top"), number(r, "width"), number(r, "height")),
@@ -117,7 +120,13 @@ fn measure(window: &Window) -> (f64, f64, Insets) {
             }
         })
         .unwrap_or_default();
-    (width, height, insets)
+    let screen = get(window.as_ref(), "screen");
+    let screen = match (number(&screen, "width"), number(&screen, "height")) {
+        (w, h) if w > 0.0 && h > 0.0 => Screen { width: w, height: h, ratio: window.device_pixel_ratio() },
+        // No screen: the viewport taken for it, as `Layout::new` does.
+        _ => Screen { width, height, ratio: 0.0 },
+    };
+    (width, height, insets, screen)
 }
 
 /// Lays the controls out again where the picture has changed size: a
@@ -127,7 +136,7 @@ fn follow(app: &mut App) {
     if viewport == app.touch.viewport {
         return;
     }
-    let (w, h, _) = app.touch.viewport;
+    let (w, h, _, _) = app.touch.viewport;
     if (viewport.0 > viewport.1) != (w > h) {
         release(app);
     }
@@ -138,9 +147,9 @@ fn follow(app: &mut App) {
 
 /// Lays the controls out again for the viewport and mode the page has.
 fn relayout(page: &mut Page) {
-    let (w, h, insets) = page.viewport;
+    let (w, h, insets, screen) = page.viewport;
     let travel = page.layout.stick_travel;
-    page.layout = Layout::new(w, h, insets, page.mode);
+    page.layout = Layout::on(screen, w, h, insets, page.mode);
     page.layout.stick_travel = travel;
 }
 

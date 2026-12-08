@@ -27,20 +27,27 @@ use std::path::PathBuf;
 use browser::Chrome;
 use serde_json::json;
 
-/// A viewport: CSS pixels, device pixels to a CSS pixel, the safe area
-/// (left, top, right, bottom) and where the numbers come from.
+/// A viewport: CSS pixels, the safe area (left, top, right, bottom),
+/// the whole screen's CSS pixels and its device pixels to a CSS pixel,
+/// and where the numbers come from.
 #[derive(Clone, Copy)]
 struct Device {
     name: &'static str,
     width: u32,
     height: u32,
     insets: (u32, u32, u32, u32),
+    screen: (u32, u32, f64),
     source: &'static str,
 }
 
-const fn d(name: &'static str, width: u32, height: u32, insets: (u32, u32, u32, u32), source: &'static str) -> Device {
-    Device { name, width, height, insets, source }
+const fn d(name: &'static str, width: u32, height: u32, insets: (u32, u32, u32, u32), screen: (u32, u32, f64), source: &'static str) -> Device {
+    Device { name, width, height, insets, screen, source }
 }
+
+const SE: (u32, u32, f64) = (667, 375, 2.0);
+const IPHONE_14: (u32, u32, f64) = (844, 390, 3.0);
+const IPHONE_15_PRO_MAX: (u32, u32, f64) = (932, 430, 3.0);
+const IPAD_PRO_11: (u32, u32, f64) = (1210, 834, 2.0);
 
 /// Points and safe areas: Apple's "Tech Specs" (pixels and scale) and
 /// useyourloaf.com's "iPhone 15 Screen Sizes" (insets: 47 or 59 at the
@@ -50,16 +57,16 @@ const fn d(name: &'static str, width: u32, height: u32, insets: (u32, u32, u32, 
 /// 2026-12-05); the same are taken off the others. An iPad's status bar
 /// and Safari's compact tab bar take 74 points.
 const DEVICES: &[Device] = &[
-    d("se", 667, 375, (0, 0, 0, 0), "iPhone SE 375x667 pt, from the home screen"),
-    d("se-safari", 667, 325, (0, 0, 0, 0), "iPhone SE in Safari, the toolbar shown (input::touch's reach test)"),
-    d("844", 844, 390, (47, 0, 47, 21), "iPhone 14 390x844 pt from the home screen, notch insets 47, home indicator 21"),
-    d("844-safari", 844, 280, (47, 0, 47, 0), "iPhone 14 in Safari, the toolbar shown: measured on the user's iPhone"),
-    d("932", 932, 430, (59, 0, 59, 21), "iPhone 15 Pro Max 430x932 pt from the home screen, Dynamic Island insets 59"),
-    d("932-safari", 932, 320, (59, 0, 59, 0), "iPhone 15 Pro Max in Safari, the toolbar shown"),
-    d("upright", 390, 844, (0, 47, 0, 34), "iPhone 14 upright from the home screen"),
-    d("upright-safari", 390, 699, (0, 47, 0, 0), "iPhone 14 upright in Safari: measured on the user's iPhone"),
-    d("tablet", 1210, 834, (0, 0, 0, 20), "iPad Pro 11-inch 834x1210 pt, full screen, home indicator 20"),
-    d("tablet-safari", 1210, 760, (0, 0, 0, 20), "iPad Pro 11-inch in Safari, its bars shown"),
+    d("se", 667, 375, (0, 0, 0, 0), SE, "iPhone SE 375x667 pt, from the home screen"),
+    d("se-safari", 667, 325, (0, 0, 0, 0), SE, "iPhone SE in Safari, the toolbar shown (input::touch's reach test)"),
+    d("844", 844, 390, (47, 0, 47, 21), IPHONE_14, "iPhone 14 390x844 pt from the home screen, notch insets 47, home indicator 21"),
+    d("844-safari", 844, 280, (47, 0, 47, 0), IPHONE_14, "iPhone 14 in Safari, the toolbar shown: measured on the user's iPhone"),
+    d("932", 932, 430, (59, 0, 59, 21), IPHONE_15_PRO_MAX, "iPhone 15 Pro Max 430x932 pt from the home screen, Dynamic Island insets 59"),
+    d("932-safari", 932, 320, (59, 0, 59, 0), IPHONE_15_PRO_MAX, "iPhone 15 Pro Max in Safari, the toolbar shown"),
+    d("upright", 390, 844, (0, 47, 0, 34), IPHONE_14, "iPhone 14 upright from the home screen"),
+    d("upright-safari", 390, 699, (0, 47, 0, 0), IPHONE_14, "iPhone 14 upright in Safari: measured on the user's iPhone"),
+    d("tablet", 1210, 834, (0, 0, 0, 20), IPAD_PRO_11, "iPad Pro 11-inch 834x1210 pt, full screen, home indicator 20"),
+    d("tablet-safari", 1210, 760, (0, 0, 0, 20), IPAD_PRO_11, "iPad Pro 11-inch in Safari, its bars shown"),
 ];
 
 /// On the runway at Palo Alto, where every flight starts, from the chase
@@ -70,11 +77,13 @@ fn scene(when: &str, bare: bool) -> String {
 
 fn emulate(chrome: &mut Chrome, device: Device) -> io::Result<()> {
     let landscape = device.width > device.height;
+    let (long, short) = (device.screen.0, device.screen.1);
+    let screen = if landscape { (long, short) } else { (short, long) };
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",
         json!({
-            "width": device.width, "height": device.height, "deviceScaleFactor": 2, "mobile": true,
-            "screenWidth": device.width, "screenHeight": device.height,
+            "width": device.width, "height": device.height, "deviceScaleFactor": device.screen.2, "mobile": true,
+            "screenWidth": screen.0, "screenHeight": screen.1,
             "screenOrientation": if landscape {
                 json!({"type": "landscapePrimary", "angle": 90})
             } else {
@@ -228,7 +237,7 @@ fn desktop() -> io::Result<()> {
             "Emulation.setDeviceMetricsOverride",
             json!({"width": width, "height": height, "deviceScaleFactor": scale, "mobile": false}),
         )?;
-        let device = Device { name, width, height, insets: (0, 0, 0, 0), source: "no touch" };
+        let device = Device { name, width, height, insets: (0, 0, 0, 0), screen: (width, height, scale as f64), source: "no touch" };
         sized(chrome, device)?;
         take(chrome, device, "day-rest")?;
     }
@@ -242,7 +251,7 @@ fn desktop() -> io::Result<()> {
 /// and on the Deck without; each with where the strip is drawn
 /// (`.json`).
 fn views(touch: bool) -> io::Result<()> {
-    let device = if touch { DEVICES[3] } else { d("deck", 1280, 800, (0, 0, 0, 0), "Steam Deck, no touch") };
+    let device = if touch { DEVICES[3] } else { d("deck", 1280, 800, (0, 0, 0, 0), (1280, 800, 1.0), "Steam Deck, no touch") };
     let place = |camera: &str, at: &str| format!("stepped&{}&camera={camera}&{at}&{}", page::SCALE, page::DAY);
     let approach = "lat=37.4268&lon=-122.0762&agl=300&heading=318&speed=40";
     let cruise = "lat=37.5&lon=-122.12&agl=900&heading=320&speed=55";

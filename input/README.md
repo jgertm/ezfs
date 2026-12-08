@@ -5,7 +5,7 @@ The page shows them when the pointer is a finger. A gamepad hides them until the
 
 The model has no browser in it, and its unit tests run on the build machine:
 
-- `touch::Layout` places each control for a viewport, its safe area and a mode.
+- `touch::Layout` places each control for a screen, a viewport, its safe area and a mode.
 - `touch::down`, `moved`, `up` and `sample` give the function of each thumb and the gamepad that the thumbs make.
 - `touch::view::view` gives what each control shows: its place, label, state, slider parts and the knob of the stick.
 - `touch::view::mode_of` gives the mode from the state of the page.
@@ -34,6 +34,9 @@ Each function has one control. The position of a thumb sets its function. The or
 - FULL SCREEN shows only where the browser can show the page full screen.
 
 Sizes are in millimetres. A thumb moves the same distance on a tablet and on a phone.
+`px_per_mm` gets the size of a millimetre from the screen, not from the viewport. The page gives the screen size and the device pixel ratio.
+A table of known screens gives the density of each known screen. For other screens, a CSS pixel is 1/160 inch on a phone and 1/132 inch on a tablet.
+A screen with a short side of 768 CSS px or more is a tablet. Thus an iPad in Safari with its bars shown gets the tablet layout.
 `reach` in `src/touch.rs` keeps each control within the reach of its thumb on each device in its tests.
 
 ## Labels

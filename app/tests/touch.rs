@@ -21,22 +21,29 @@ use std::io;
 use std::path::Path;
 
 use browser::Chrome;
-use input::touch::{Insets, Layout, Mode, Side};
+use input::touch::{Insets, Layout, Mode, Screen, Side};
 use page::{control, flight, menu, step};
 use serde_json::{Value, json};
 
 /// A 4.7-inch phone in landscape, CSS pixels (input::touch's tests).
 const PHONE: (u32, u32) = (667, 375);
-/// An 11-inch tablet in landscape.
+/// An 11-inch tablet in landscape: its screen, and its viewport in
+/// Safari, the bars shown.
 const TABLET: (u32, u32) = (1210, 834);
+const TABLET_SAFARI: (u32, u32) = (1210, 760);
 
-fn emulate(chrome: &mut Chrome, (width, height): (u32, u32)) -> io::Result<()> {
+fn emulate(chrome: &mut Chrome, size: (u32, u32)) -> io::Result<()> {
+    emulate_on(chrome, size, size)
+}
+
+/// A viewport `width` by `height` on a screen `screen` in size.
+fn emulate_on(chrome: &mut Chrome, (width, height): (u32, u32), screen: (u32, u32)) -> io::Result<()> {
     let landscape = width > height;
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",
         json!({
             "width": width, "height": height, "deviceScaleFactor": 1, "mobile": true,
-            "screenWidth": width, "screenHeight": height,
+            "screenWidth": screen.0, "screenHeight": screen.1,
             "screenOrientation": if landscape {
                 json!({"type": "landscapePrimary", "angle": 90})
             } else {
@@ -210,11 +217,12 @@ fn snapshot(chrome: &mut Chrome, name: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Every control is where the pure layout puts it for this viewport, so
-/// that what the reach test holds of the layout holds of the page.
+/// Every control is where the pure layout puts it for this viewport and
+/// screen, so that what the reach test holds of the layout holds of the
+/// page.
 fn placed_as_laid_out(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let page = chrome.evaluate(
-        "({width: innerWidth, height: innerHeight, mode: JSON.parse(document.body.dataset.touch).mode, \
+        "({width: innerWidth, height: innerHeight, screen: [screen.width, screen.height, devicePixelRatio], mode: JSON.parse(document.body.dataset.touch).mode, \
            safe: (r => [r.left, r.top, innerWidth - r.right, innerHeight - r.bottom])(document.querySelector('#touch-safe').getBoundingClientRect()), \
            controls: [...document.querySelectorAll('#touch .tc:not([hidden])')].map(e => { \
            const r = e.getBoundingClientRect(); return [e.dataset.side, e.dataset.control, r.left, r.top, r.right, r.bottom]; })})",
@@ -227,7 +235,9 @@ fn placed_as_laid_out(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     };
     let safe = &page["safe"];
     let insets = Insets { left: safe[0].as_f64().unwrap(), top: safe[1].as_f64().unwrap(), right: safe[2].as_f64().unwrap(), bottom: safe[3].as_f64().unwrap() };
-    let layout = Layout::new(width, height, insets, mode);
+    let s = &page["screen"];
+    let screen = Screen { width: s[0].as_f64().unwrap(), height: s[1].as_f64().unwrap(), ratio: s[2].as_f64().unwrap() };
+    let layout = Layout::on(screen, width, height, insets, mode);
     let controls = page["controls"].as_array().unwrap();
     // The page shows the layout's controls but those not in use now
     // (`input::touch::view::Status::shows`), each where it says.
@@ -724,11 +734,14 @@ fn flown_by_touch() -> io::Result<()> {
     hands.tap(chrome, 1, point)?;
     chrome.wait_for(windowed, chrome.patience())?;
 
-    // On a tablet: the controls where the layout puts them, flying and
-    // with the list open, clear of what is drawn.
-    emulate(chrome, TABLET)?;
-    chrome.wait_for(&format!("innerWidth === {}", TABLET.0), chrome.patience())?;
+    // On a tablet in Safari, its bars shown: laid out as the tablet its
+    // screen says it is (`input::touch::is_tablet`), not by the viewport,
+    // whose short side is a phone's. The controls where the layout puts
+    // them, flying and with the list open, clear of what is drawn.
+    emulate_on(chrome, TABLET_SAFARI, TABLET)?;
+    chrome.wait_for(&format!("innerWidth === {} && innerHeight === {}", TABLET_SAFARI.0, TABLET_SAFARI.1), chrome.patience())?;
     settle(chrome)?;
+    assert_eq!(touch_state(chrome)?["mm"], json!(132.0 / 25.4), "a tablet's millimetre");
     placed_as_laid_out(chrome, "a tablet")?;
     clear(chrome, "a tablet flying")?;
     let point = at(chrome, Side::Right, "actions")?;

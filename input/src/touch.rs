@@ -19,8 +19,8 @@
 //! right stick does.
 //!
 //! Sizes are physical: millimetres from each lower corner of the safe
-//! area, at `px_per_mm` CSS pixels a millimetre, not shares of the
-//! screen, so that a thumb travels as far on a tablet as on a phone.
+//! area, at `px_per_mm` CSS pixels a millimetre of the screen, not shares
+//! of it, so that a thumb travels as far on a tablet as on a phone.
 //! `reach` checks that every control is inside both thumbs' arcs.
 
 use crate::Pad;
@@ -376,10 +376,11 @@ pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Cont
     }
 }
 
-/// Whether a viewport is a tablet's: its short side 768 CSS pixels or
-/// more (`px_per_mm`).
-pub fn is_tablet(width: f64, height: f64) -> bool {
-    width.min(height) >= 768.0
+/// Whether a screen is a tablet's: its short side 768 CSS pixels or
+/// more (`px_per_mm`). The screen's, not the viewport's: an iPad in
+/// Safari, its bars shown, is a tablet still.
+pub fn is_tablet(screen: Screen) -> bool {
+    screen.width.min(screen.height) >= 768.0
 }
 
 /// How far the controls keep from what is between them, millimetres.
@@ -397,17 +398,63 @@ pub const LOOK_PER_MM: f64 = 1.5;
 /// How far a thumb drags the throttle from idle to full, millimetres.
 pub const THROTTLE_TRAVEL: f64 = 30.0;
 
-/// CSS pixels a millimetre. A browser's CSS pixel is not the CSS
-/// standard's 1/96 inch on a phone or tablet: it is Android's dp,
-/// 1/160 inch ("Support different pixel densities",
-/// developer.android.com), Apple's point on an iPhone or an iPad mini,
-/// 1/163 inch, and on every other iPad 1/132 inch (each model's
-/// "Display" specification, apple.com, divided by its scale of 2).
-/// The page cannot ask the screen's size, so it tells the two apart by
-/// the viewport's short side: 768 or more is a full-size iPad (744 is
-/// the mini's) or an Android tablet, which `reach` is also tested on.
-pub fn px_per_mm(width: f64, height: f64) -> f64 {
-    let per_inch = if width.min(height) >= 768.0 { 132.0 } else { 160.0 };
+/// The whole screen, as the page has it: `screen.width` and
+/// `screen.height` in CSS pixels, and `devicePixelRatio`, the device's
+/// pixels a CSS pixel (0 where unknown).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Screen {
+    pub width: f64,
+    pub height: f64,
+    pub ratio: f64,
+}
+
+/// Screens whose size is known, by their short and long sides in CSS
+/// pixels and their pixel ratio: CSS pixels an inch. Each is the
+/// model's pixels an inch over its pixels a CSS pixel, from its "Tech
+/// Specs", "Display" (apple.com, support.apple.com). The Plus models of
+/// the 6 to the 8 draw 3 pixels a CSS pixel and scale the picture to
+/// their 1080 by 1920 panel: 401 ppi times 414 / 1080. Two models with
+/// one size and ratio and a different density: the lower kept, the
+/// other noted.
+const SCREENS: &[(f64, f64, f64, f64)] = &[
+    // iPhone 5s, SE (1st generation): 326 ppi at 2.
+    (320.0, 568.0, 2.0, 163.0),
+    // iPhone 6 to 8, SE (2nd and 3rd generation): 326 ppi at 2.
+    (375.0, 667.0, 2.0, 163.0),
+    // iPhone 6 Plus to 8 Plus: 401 ppi on a 1080-pixel short side.
+    (414.0, 736.0, 3.0, 401.0 * 414.0 / 1080.0),
+    // iPhone X, XS, 11 Pro: 458 ppi at 3 (12 mini and 13 mini: 476).
+    (375.0, 812.0, 3.0, 458.0 / 3.0),
+    // iPhone XR, 11: 326 ppi at 2.
+    (414.0, 896.0, 2.0, 163.0),
+    // iPhone XS Max, 11 Pro Max: 458 ppi at 3.
+    (414.0, 896.0, 3.0, 458.0 / 3.0),
+    // iPhone 12, 12 Pro, 13, 13 Pro, 14: 460 ppi at 3.
+    (390.0, 844.0, 3.0, 460.0 / 3.0),
+    // iPhone 12 Pro Max, 13 Pro Max, 14 Plus: 458 ppi at 3.
+    (428.0, 926.0, 3.0, 458.0 / 3.0),
+    // iPhone 14 Pro, 15, 15 Pro, 16: 460 ppi at 3.
+    (393.0, 852.0, 3.0, 460.0 / 3.0),
+    // iPhone 14 Pro Max, 15 Plus, 15 Pro Max, 16 Plus: 460 ppi at 3.
+    (430.0, 932.0, 3.0, 460.0 / 3.0),
+    // iPhone 16 Pro: 460 ppi at 3.
+    (402.0, 874.0, 3.0, 460.0 / 3.0),
+    // iPhone 16 Pro Max: 460 ppi at 3.
+    (440.0, 956.0, 3.0, 460.0 / 3.0),
+    // iPad mini (6th generation and A17 Pro): 326 ppi at 2.
+    (744.0, 1133.0, 2.0, 163.0),
+];
+
+/// CSS pixels a millimetre on a screen: from `SCREENS` where it is
+/// known. Else a browser's CSS pixel on a phone or a tablet is Android's
+/// dp, 1/160 inch ("Support different pixel densities",
+/// developer.android.com), and on an iPad other than the mini 1/132
+/// inch (264 ppi at 2, apple.com): told apart by the screen's short
+/// side, 768 or more a tablet's (`is_tablet`).
+pub fn px_per_mm(screen: Screen) -> f64 {
+    let (short, long) = (screen.width.min(screen.height), screen.width.max(screen.height));
+    let known = SCREENS.iter().find(|&&(s, l, r, _)| s == short && l == long && r == screen.ratio).map(|&(_, _, _, per_inch)| per_inch);
+    let per_inch = known.unwrap_or(if is_tablet(screen) { 132.0 } else { 160.0 });
     per_inch / 25.4
 }
 
@@ -438,9 +485,16 @@ pub struct Layout {
 }
 
 impl Layout {
+    /// On a screen whose size is not known: the viewport taken for it.
     pub fn new(width: f64, height: f64, insets: Insets, mode: Mode) -> Layout {
-        let mm = px_per_mm(width, height);
-        let tablet = is_tablet(width, height);
+        Layout::on(Screen { width, height, ratio: 0.0 }, width, height, insets, mode)
+    }
+
+    /// On `screen`, whose size and kind (`px_per_mm`, `is_tablet`) the
+    /// controls take, in a viewport `width` by `height`.
+    pub fn on(screen: Screen, width: f64, height: f64, insets: Insets, mode: Mode) -> Layout {
+        let mm = px_per_mm(screen);
+        let tablet = is_tablet(screen);
         let place = |side: Side, [x0, y0, x1, y1]: [f64; 4]| {
             let (top, bottom) = (height - insets.bottom - y1 * mm, height - insets.bottom - y0 * mm);
             match side {
@@ -824,6 +878,8 @@ pub mod reach {
         pub height: f64,
         pub mm_per_px: f64,
         pub insets: Insets,
+        /// The whole screen, as the page has it.
+        pub screen: Screen,
     }
 
     /// Real devices in landscape. CSS pixels a millimetre from each
@@ -838,31 +894,32 @@ pub mod reach {
         let sides = |s: f64, b: f64| Insets { left: s, right: s, bottom: b, top: 0.0 };
         vec![
             // 4.7-inch, 326 ppi at 2: a small phone.
-            Device { name: "iPhone SE", width: 667.0, height: 375.0, mm_per_px: mm(163.0), insets: Insets::default() },
-            Device { name: "iPhone SE in Safari", width: 667.0, height: 325.0, mm_per_px: mm(163.0), insets: Insets::default() },
+            Device { name: "iPhone SE", width: 667.0, height: 375.0, mm_per_px: mm(163.0), insets: Insets::default(), screen: Screen { width: 375.0, height: 667.0, ratio: 2.0 } },
+            Device { name: "iPhone SE in Safari", width: 667.0, height: 325.0, mm_per_px: mm(163.0), insets: Insets::default(), screen: Screen { width: 375.0, height: 667.0, ratio: 2.0 } },
             // 6.7-inch, 460 ppi at 3, a notch each side in landscape.
-            Device { name: "iPhone 15 Pro Max", width: 932.0, height: 430.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
-            Device { name: "iPhone 15 Pro Max in Safari", width: 932.0, height: 380.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0) },
+            Device { name: "iPhone 15 Pro Max", width: 932.0, height: 430.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0), screen: Screen { width: 430.0, height: 932.0, ratio: 3.0 } },
+            Device { name: "iPhone 15 Pro Max in Safari", width: 932.0, height: 380.0, mm_per_px: mm(460.0 / 3.0), insets: sides(59.0, 21.0), screen: Screen { width: 430.0, height: 932.0, ratio: 3.0 } },
             // 6.2-inch, 428 ppi at 2.625, the camera's cutout one side.
-            Device { name: "Pixel 8", width: 915.0, height: 412.0, mm_per_px: mm(428.0 / 2.625), insets: sides(24.0, 0.0) },
+            Device { name: "Pixel 8", width: 915.0, height: 412.0, mm_per_px: mm(428.0 / 2.625), insets: sides(24.0, 0.0), screen: Screen { width: 412.0, height: 915.0, ratio: 2.625 } },
             // 8.3-inch, 326 ppi at 2: an iPad by its points, a phone's.
-            Device { name: "iPad mini", width: 1133.0, height: 744.0, mm_per_px: mm(163.0), insets: bottom(20.0) },
+            Device { name: "iPad mini", width: 1133.0, height: 744.0, mm_per_px: mm(163.0), insets: bottom(20.0), screen: Screen { width: 744.0, height: 1133.0, ratio: 2.0 } },
             // 11-inch and 13-inch, 264 ppi at 2.
-            Device { name: "iPad Pro 11-inch", width: 1210.0, height: 834.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
-            Device { name: "iPad Pro 13-inch", width: 1376.0, height: 1032.0, mm_per_px: mm(132.0), insets: bottom(20.0) },
+            Device { name: "iPad Pro 11-inch in Safari", width: 1210.0, height: 760.0, mm_per_px: mm(132.0), insets: bottom(20.0), screen: Screen { width: 834.0, height: 1210.0, ratio: 2.0 } },
+            Device { name: "iPad Pro 11-inch", width: 1210.0, height: 834.0, mm_per_px: mm(132.0), insets: bottom(20.0), screen: Screen { width: 834.0, height: 1210.0, ratio: 2.0 } },
+            Device { name: "iPad Pro 13-inch", width: 1376.0, height: 1032.0, mm_per_px: mm(132.0), insets: bottom(20.0), screen: Screen { width: 1032.0, height: 1376.0, ratio: 2.0 } },
             // 11-inch, 274 ppi at 2.
-            Device { name: "Galaxy Tab S9", width: 1280.0, height: 800.0, mm_per_px: mm(137.0), insets: Insets::default() },
+            Device { name: "Galaxy Tab S9", width: 1280.0, height: 800.0, mm_per_px: mm(137.0), insets: Insets::default(), screen: Screen { width: 800.0, height: 1280.0, ratio: 2.0 } },
             // 6.1-inch, 460 ppi at 3, the notch a side in landscape: as
             // Safari leaves it, the toolbar showing (844 by 280, measured
             // on the user's iPhone, 2026-12-05), and from the home screen,
             // the whole screen with its home indicator.
-            Device { name: "iPhone 14 in Safari", width: 844.0, height: 280.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 0.0) },
-            Device { name: "iPhone 14 from the home screen", width: 844.0, height: 390.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 21.0) },
+            Device { name: "iPhone 14 in Safari", width: 844.0, height: 280.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 0.0), screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
+            Device { name: "iPhone 14 from the home screen", width: 844.0, height: 390.0, mm_per_px: mm(460.0 / 3.0), insets: sides(47.0, 21.0), screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
             // The same in portrait: under Safari's bars, and whole, the
             // status bar's 47 and the home indicator's 34 kept clear.
-            Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() } },
-            Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() } },
-            Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() } },
+            Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() }, screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
+            Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() }, screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
+            Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() }, screen: Screen { width: 375.0, height: 667.0, ratio: 2.0 } },
         ]
     }
 
@@ -984,15 +1041,38 @@ mod tests {
     fn every_control_is_in_both_thumbs_reach_on_every_device_in_every_mode() {
         let faults: Vec<String> = devices()
             .iter()
-            .flat_map(|d| MODES.iter().flat_map(move |&mode| faults(d, &Layout::new(d.width, d.height, d.insets, mode))))
+            .flat_map(|d| MODES.iter().flat_map(move |&mode| faults(d, &Layout::on(d.screen, d.width, d.height, d.insets, mode))))
             .collect();
         assert!(faults.is_empty(), "{}", faults.join("\\n"));
+    }
+
+    /// The size of a millimetre from the screen is each device's own, to
+    /// 4 % (an Android tablet's or phone's from the fallback).
+    #[test]
+    fn a_millimetre_is_the_screens_own() {
+        for d in devices() {
+            let error = px_per_mm(d.screen) * d.mm_per_px - 1.0;
+            assert!(error.abs() < 0.04, "{}: {:.1} % off", d.name, 100.0 * error);
+        }
+    }
+
+    /// An iPad in Safari, its bars shown, has a phone's short side of
+    /// viewport, and is laid out as the tablet it is: by its screen.
+    #[test]
+    fn an_ipad_in_safari_is_a_tablet() {
+        let ipad = Screen { width: 834.0, height: 1210.0, ratio: 2.0 };
+        let safari = Layout::on(ipad, 1210.0, 760.0, Insets::default(), Mode::Flight);
+        let whole = Layout::on(ipad, 1210.0, 834.0, Insets::default(), Mode::Flight);
+        assert!(safari.tablet);
+        assert_eq!(safari.mm, whole.mm);
+        assert_eq!(safari.mm, 132.0 / 25.4);
+        assert!(!Layout::new(1210.0, 760.0, Insets::default(), Mode::Flight).tablet, "the viewport alone is a phone's");
     }
 
     #[test]
     fn the_reach_test_finds_a_control_out_of_reach() {
         let d = devices()[0];
-        let mut far = Layout::new(d.width, d.height, d.insets, Mode::Flight);
+        let mut far = Layout::on(d.screen, d.width, d.height, d.insets, Mode::Flight);
         far.controls[0].2.left -= 400.0;
         far.controls[0].2.right -= 400.0;
         assert!(faults(&d, &far).iter().any(|f| f.contains("mm from the thumb")));
