@@ -26,7 +26,12 @@ Each function has one control. The position of a thumb sets its function. The or
 - FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
 - With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list. On a phone, FLAPS UP and FLAPS DN are not shown then.
 - On an upright phone, the flap keys are above the trim keys. The pause menu has the full screen command.
-- A drag on the sky turns the view. CTR centres the view.
+- VIEW selects the next camera. A drag on the sky turns the view. LOOK AHEAD shows only while the view is turned. A tap on LOOK AHEAD centres the view.
+- MORE opens the Aircraft Actions list. The list has the lights, the fuel, the airbrake and the other trims. In the list, the same key shows CLOSE.
+- A long press of MORE engages the autopilot. MORE shows in amber while the autopilot holds.
+- GEAR shows only for an aircraft with retractable gear. Its label shows the position of the gear lever. On an upright phone, the gear is in Aircraft Actions.
+- PAUSE opens the pause menu. In the menu, the same key shows RESUME.
+- FULL SCREEN shows only where the browser can show the page full screen.
 
 Sizes are in millimetres. A thumb moves the same distance on a tablet and on a phone.
 `reach` in `src/touch.rs` keeps each control within the reach of its thumb on each device in its tests.
