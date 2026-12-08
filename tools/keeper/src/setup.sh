@@ -36,16 +36,16 @@ fi
 # three to eight times as long.
 inflight=$(( cpus / 3 ))
 inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
-# Reserve 2048 MiB of GPU memory per browser action: an action's Chromes
-# hold 520 to 870 MiB each, an action has up to three of them, and the
-# gallery's largest picture takes 2.6 GiB. With 1280 MiB an action, five
-# actions on 8 GiB left that picture none.
+# The GPU's memory is shared out by what each action says it holds
+# (`gpu_mib`, nativelink.json5), not by a number of actions: all of it
+# but GPU_KEPT MiB, which the driver and the desktop of some hosts hold
+# with no action running.
+GPU_KEPT=384
 vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
 case "$vram" in
   ''|*[!0-9]*) echo "nvidia-smi does not say how much memory the GPU has" >&2; exit 3 ;;
 esac
-held=$(( vram / 2048 ))
-inflight=$(( held < inflight ? held : inflight ))
+gpu_mib=$(( vram - GPU_KEPT ))
 
 # The container counts threads against a limit (pids.max), and every
 # thread and process in it counts. An action is a test or a scene, its
@@ -75,7 +75,7 @@ if [ "$MAX_INFLIGHT" -gt 0 ]; then
   inflight=$MAX_INFLIGHT
   [ -n "${fits:-}" ] && [ "$fits" -lt "$inflight" ] && inflight=$fits
 fi
-sed "s/@INFLIGHT@/$inflight/" >/etc/ezfs/nativelink.json5 <<'CONFIG'
+sed -e "s/@INFLIGHT@/$inflight/" -e "s/@GPU_MIB@/$gpu_mib/" >/etc/ezfs/nativelink.json5 <<'CONFIG'
 @CONFIG@
 CONFIG
 if ! pgrep -x nativelink >/dev/null; then
@@ -83,4 +83,4 @@ if ! pgrep -x nativelink >/dev/null; then
   RUST_LOG=warn setsid nohup /usr/local/bin/nativelink /etc/ezfs/nativelink.json5 \
     >>/var/log/nativelink.log 2>&1 </dev/null &
 fi
-echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores), a GPU of $vram MiB, with $allowed threads allowed, $ACTION an action and $RESERVED besides"
+echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores), $gpu_mib MiB of a GPU of $vram MiB for them, with $allowed threads allowed, $ACTION an action and $RESERVED besides"

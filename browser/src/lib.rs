@@ -272,6 +272,8 @@ pub struct Chrome {
     /// With `PEAK_MARK` set on the worker, the most GPU memory this
     /// Chrome's GPU process has held, MiB: see `watch_gpu`.
     peak: Option<Arc<AtomicU64>>,
+    /// On the worker, this Chrome's GPU process.
+    gpu: Option<u64>,
     /// On the Mac, the machine held awake while this Chrome runs.
     _awake: Option<mac::Awake>,
 }
@@ -282,6 +284,27 @@ pub struct Chrome {
 /// for an action (tools/keeper/src/setup.sh) is measured by. Off
 /// otherwise: it runs `nvidia-smi` ten times a second.
 pub const PEAK_MARK: &str = "EZFS_GPU_PEAK";
+
+/// The GPU memory an action on the worker said it holds at most, MiB:
+/// `gpu_mib` of its rule (gallery/renderer.bzl, `gpu_properties`). The
+/// worker starts as many actions as the GPU's memory holds by what they
+/// said, so an action that holds more takes it from the others.
+pub const GPU_MIB: &str = "EZFS_GPU_MIB";
+
+/// The GPU processes of this action's Chromes on the worker.
+static GPU_PROCESSES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// What `processes` hold together, MiB, in what `nvidia-smi
+/// --query-compute-apps=pid,used_memory --format=csv,noheader,nounits`
+/// said.
+pub fn held(said: &str, processes: &[u64]) -> u64 {
+    said.lines()
+        .filter_map(|line| {
+            let (pid, mib) = line.split_once(", ")?;
+            processes.contains(&pid.trim().parse().ok()?).then(|| mib.trim().parse::<u64>().ok()).flatten()
+        })
+        .sum()
+}
 
 /// Follows the GPU memory of process `pid`, as `nvidia-smi` gives it,
 /// from a thread of its own, until the counter returned is dropped.
@@ -547,6 +570,7 @@ impl Chrome {
             given,
             console: Vec::new(),
             peak: None,
+            gpu: None,
             _awake: awake,
         };
         let targets = chrome.call("Target.getTargets", json!({}))?;
@@ -565,10 +589,15 @@ impl Chrome {
             .to_string();
         chrome.call("Runtime.enable", json!({}))?;
         chrome.call("Page.enable", json!({}))?;
-        if renderer == Renderer::Gpu && cfg!(target_os = "linux") && env::var_os(PEAK_MARK).is_some() {
+        if renderer == Renderer::Gpu && cfg!(target_os = "linux") {
             let info = chrome.browser_devtools("SystemInfo.getProcessInfo", json!({}))?;
             let gpu = info["processInfo"].as_array().into_iter().flatten().find(|p| p["type"] == "GPU").and_then(|p| p["id"].as_u64());
-            chrome.peak = Some(watch_gpu(gpu.ok_or_else(|| other(format!("Chrome has no GPU process: {info}")))?));
+            let gpu = gpu.ok_or_else(|| other(format!("Chrome has no GPU process: {info}")))?;
+            GPU_PROCESSES.lock().unwrap_or_else(|e| e.into_inner()).push(gpu);
+            chrome.gpu = Some(gpu);
+            if env::var_os(PEAK_MARK).is_some() {
+                chrome.peak = Some(watch_gpu(gpu));
+            }
         }
         Ok(chrome)
     }
@@ -1022,6 +1051,32 @@ impl Drop for Chrome {
                 eprintln!("This Chrome's GPU process held at most {} MiB", peak.load(Ordering::Relaxed));
             }
         }
+        // What this action's Chromes hold together as this one ends,
+        // against what the action said: more fails the test, which
+        // would else fail another action for want of memory.
+        if let Some(gpu) = self.gpu.take() {
+            let mut all = GPU_PROCESSES.lock().unwrap_or_else(|e| e.into_inner());
+            let said = Command::new("nvidia-smi").args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"]).output();
+            let together = said.map(|said| held(&String::from_utf8_lossy(&said.stdout), &all)).unwrap_or(0);
+            all.retain(|&pid| pid != gpu);
+            drop(all);
+            let allowed = env::var(GPU_MIB).ok().and_then(|mib| mib.parse::<u64>().ok());
+            if let Some(allowed) = allowed.filter(|&allowed| together > allowed) {
+                let message = format!("this action's Chromes hold {together} MiB of the GPU's memory and it said {allowed}: give its rule gpu_mib = {} (gallery/renderer.bzl)", together * 13 / 10);
+                // Kill Chrome first: a panic leaves the rest of this undone.
+                // SAFETY: the group is the one this Chrome was started as.
+                unsafe {
+                    libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL);
+                }
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                let _ = fs::remove_dir_all(&self.scratch);
+                if !thread::panicking() {
+                    panic!("{message}");
+                }
+                eprintln!("{message}");
+            }
+        }
         // Keep new GPU cache entries only after a successful test. Chrome writes each entry to disk before shutdown.
         let profile = self.scratch.join("profile");
         let leaves = self.given.is_some_and(|given| !thread::panicking() && kept::grew(&profile, given));
@@ -1041,7 +1096,15 @@ impl Drop for Chrome {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_pool, extra_args, sandboxless};
+    use super::{check_pool, extra_args, held, sandboxless};
+
+    #[test]
+    fn the_memory_of_an_action_is_that_of_its_gpu_processes() {
+        let said = "44808, 634\n44891, 677\n45032, 509\n";
+        assert_eq!(held(said, &[44808, 45032]), 1143);
+        assert_eq!(held(said, &[7]), 0);
+        assert_eq!(held("", &[44808]), 0);
+    }
 
     #[test]
     fn a_diagnostic_runs_switches_go_to_the_macs_chrome_only() {

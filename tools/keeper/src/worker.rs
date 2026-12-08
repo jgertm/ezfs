@@ -506,9 +506,11 @@ const REFERENCE_GHZ: f64 = 3.0;
 
 /// How many actions an offer's machine runs at once. A machine rented
 /// before gives what its setup.sh said then (`known`). Another machine
-/// gives what setup.sh would work out: an action for every three CPUs,
-/// for every 2 GiB of the GPU's memory, and for every 220 threads of
-/// the container's limit beside the 560 the rest takes, at most twelve.
+/// gives what setup.sh would work out, an action for every three CPUs
+/// and for every 220 threads of the container's limit beside the 560
+/// the rest takes, at most twelve; and no more than one for every
+/// 2 GiB of the GPU's memory, about what an action says it holds
+/// (gallery/renderer.bzl, `gpu_properties`).
 /// That limit is not in the offer; the hosts rented so far allowed 256
 /// threads for each CPU but one (1,280 on 6 CPUs, 1,792 on 8, 2,560 on
 /// 11, 3,328 on 14, 4,352 on 18).

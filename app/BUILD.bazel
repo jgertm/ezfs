@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:renderer.bzl", "GPU_MIB", "browser_test")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
@@ -378,6 +378,8 @@ server(
         ],
         apart = cases,
         crate_root = "tests/{}.rs".format(name),
+        # Two pages side by side in the one action of `weather`.
+        gpu_mib = 1792 if name == "weather" else GPU_MIB,
         data = [server],
         edition = "2024",
         env = {"SERVER": "$(rootpath {})".format(server)},
@@ -409,13 +411,16 @@ server(
 # run together, each with its own Chrome.
 browser_test(
     name = "drawing_test",
-    # Three actions (gallery/renderer.bzl), each with about a third of
-    # the time of the cases run one after another. `switches` is the
-    # longest case, alone in its action.
+    gpu_mib = 2880,
+    # Four actions (gallery/renderer.bzl), each with about a quarter of
+    # the GPU memory of the cases' pages together, which run side by
+    # side in an action: `gpu_mib` is the largest action's. `switches`
+    # is the longest case.
     apart = [
-        ["building_pan::", "propeller::"],
-        ["switches::"],
-        ["day::", "memory::", "fetching::"],
+        ["building_pan::house_tiles_survive_live", "propeller::"],
+        ["building_pan::house_tiles_survive_the_pan", "switches::"],
+        ["day::"],
+        ["fetching::", "memory::"],
     ],
     srcs = [
         "tests/building_pan.rs",
@@ -505,6 +510,7 @@ browser_test(
 # on phones both ways, a tablet and a Deck.
 browser_test(
     name = "menu_fit_test",
+    gpu_mib = 2944,
     srcs = [
         "tests/menu_fit.rs",
         "tests/page.rs",
@@ -534,13 +540,14 @@ browser_test(
 # with its own Chrome.
 browser_test(
     name = "probes_test",
+    gpu_mib = 2048,
     # Three actions (gallery/renderer.bzl), each with about a third of
-    # the time of the cases run one after another: 37, 40 and 42 s of
-    # 120 s.
+    # the time of the cases run one after another, and of the GPU
+    # memory of their pages together.
     apart = [
-        ["haze::", "water::"],
-        ["view_fixed::", "sky_view_kept::"],
-        ["sky::", "paint::", "penumbra::"],
+        ["sky::", "water::"],
+        ["view_fixed::", "sky_view_kept::", "penumbra::"],
+        ["paint::", "haze::"],
     ],
     srcs = [
         "tests/haze.rs",
@@ -600,6 +607,7 @@ browser_test(
 # starts is held without a browser (tests/headless_start.rs).
 browser_test(
     name = "start_test",
+    gpu_mib = 1344,
     srcs = [
         "tests/page.rs",
         "tests/start.rs",
@@ -628,6 +636,7 @@ browser_test(
 # a page and a Chrome of its own.
 browser_test(
     name = "touch_test",
+    gpu_mib = 1344,
     srcs = [
         "tests/page.rs",
         "tests/touch.rs",
@@ -813,6 +822,7 @@ browser_test(
 # that stopped drawing (web/page.html).
 browser_test(
     name = "ready_test",
+    gpu_mib = 1792,
     srcs = [
         "tests/page.rs",
         "tests/ready.rs",
@@ -833,6 +843,7 @@ browser_test(
 # shown as the fatal status.
 browser_test(
     name = "starting_test",
+    gpu_mib = 1088,
     srcs = [
         "tests/page.rs",
         "tests/starting.rs",
@@ -877,6 +888,7 @@ browser_test(
 # another build of the site resumes it too.
 browser_test(
     name = "resume_test",
+    gpu_mib = 1152,
     srcs = [
         "tests/page.rs",
         "tests/resume.rs",
@@ -895,6 +907,7 @@ browser_test(
 
 browser_test(
     name = "instruments_test",
+    gpu_mib = 1472,
     size = "large",
     srcs = [
         "tests/page.rs",

@@ -246,6 +246,45 @@ pub fn metadata(header: Option<&[u8]>) -> Metadata {
     }
 }
 
+/// The priority the keeper gives an action of the shared pool that Bazel
+/// gave none: a picture or a clip of the gallery goes behind every
+/// test, so that a build that only tests does not wait for another's
+/// gallery. NativeLink takes a higher priority sooner.
+pub fn priority(mnemonic: &str) -> Option<i32> {
+    mnemonic.starts_with("GalleryScene").then_some(-100)
+}
+
+/// The body of an `Execute` call, one gRPC message holding an
+/// `ExecuteRequest`, with `priority` as its `execution_policy` (7, an
+/// `ExecutionPolicy` with `priority` 1, an int32): the field is added
+/// at the end, where it stands for any before it. None for a body that
+/// is not one uncompressed message.
+pub fn with_priority(body: &[u8], priority: i32) -> Option<Vec<u8>> {
+    let length = u32::from_be_bytes(body.get(1..5)?.try_into().ok()?) as usize;
+    if body[0] != 0 || body.len() != 5 + length {
+        return None;
+    }
+    let mut policy = vec![0x08];
+    // A negative int32 is sent as the ten bytes of its 64 bits.
+    let mut value = i64::from(priority) as u64;
+    loop {
+        let low = (value & 0x7f) as u8;
+        value >>= 7;
+        policy.push(if value == 0 { low } else { low | 0x80 });
+        if value == 0 {
+            break;
+        }
+    }
+    let mut message = body[5..].to_vec();
+    message.push(7 << 3 | 2);
+    message.push(policy.len() as u8);
+    message.extend(policy);
+    let mut out = vec![0];
+    out.extend((message.len() as u32).to_be_bytes());
+    out.extend(message);
+    Some(out)
+}
+
 /// Standard base64, padded or not, as gRPC's binary headers are.
 fn base64(text: &[u8]) -> Option<Vec<u8>> {
     let value = |c: u8| -> Option<u32> {
@@ -325,6 +364,31 @@ pub mod tests {
         assert_eq!(operation(&encode_operation(4, "abc", Some(Outcome::Status(4)))).outcome, Some(Outcome::Status(4)));
         // Garbage reads as nothing rather than failing.
         assert_eq!(operation(&[0xff, 0xff, 0xff]).stage, Stage::Unknown);
+    }
+
+    #[test]
+    fn a_gallery_action_is_sent_behind_the_tests() {
+        assert_eq!(priority("GallerySceneGpu"), Some(-100));
+        assert_eq!(priority("TestRunner"), None);
+        // An ExecuteRequest with an action digest (6) and a policy of
+        // priority 5 already: the one added is the last, and holds.
+        let request = [0x32, 0x02, 0x0a, 0x00, 0x3a, 0x02, 0x08, 0x05];
+        let mut body = vec![0, 0, 0, 0, request.len() as u8];
+        body.extend(request);
+        let sent = with_priority(&body, -100).unwrap();
+        assert_eq!(u32::from_be_bytes(sent[1..5].try_into().unwrap()) as usize, sent.len() - 5);
+        let policies: Vec<i64> = fields(&sent[5..])
+            .into_iter()
+            .filter_map(|(number, value)| match value {
+                Value::Bytes(policy) if number == 7 => varint_of(policy, 1).map(|v| v as i64),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(policies, [5, -100]);
+        assert_eq!(&sent[5..5 + request.len()], request);
+        // Compressed, or not whole: left as it is.
+        assert_eq!(with_priority(&[1, 0, 0, 0, 0], -100), None);
+        assert_eq!(with_priority(&[0, 0, 0, 0, 9, 1], -100), None);
     }
 
     #[test]

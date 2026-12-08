@@ -207,7 +207,23 @@ _native_test = rule(
     },
 )
 
-def native_test(name, env, size = "medium", tags = [], **kwargs):
+# What an action that draws holds of the GPU's memory at most, MiB, when
+# it does not say (`gpu_mib`): a page at the gallery's size holds 350 to
+# 790 MiB in its Chrome's GPU process, and the driver holds a quarter
+# more than it counts to a process.
+GPU_MIB = 1024
+
+def gpu_properties(gpu_mib):
+    """The execution properties of an action that holds `gpu_mib` MiB of
+    the GPU's memory at most. The worker's scheduler takes that from the
+    memory it has while the action runs, and holds an action back while
+    the rest is less (tools/keeper/src/nativelink.json5): an action
+    never runs out of memory because of the actions beside it.
+    `browser` fails a test whose Chromes hold more than it said
+    (`EZFS_GPU_MIB`)."""
+    return {"gpu_mib": str(gpu_mib)}
+
+def native_test(name, env, size = "medium", tags = [], gpu_mib = GPU_MIB, **kwargs):
     """A Rust test that runs the native program (//native), drawing with
     the renderer of --//gallery:renderer: under `gpu` on the GPU worker's
     own Vulkan driver, the third kind of action that goes there, which
@@ -223,6 +239,7 @@ def native_test(name, env, size = "medium", tags = [], **kwargs):
       env: the test's environment.
       size: the test's size.
       tags: the test's tags.
+      gpu_mib: the GPU memory the test holds at most, MiB (`gpu_properties`).
       **kwargs: passed to rust_test.
     """
     rust_test(
@@ -236,6 +253,7 @@ def native_test(name, env, size = "medium", tags = [], **kwargs):
         test = ":" + name + "_binary",
         size = size,
         tags = tags,
+        exec_properties = gpu_properties(gpu_mib),
     )
 
 POOLS = ["shared", "bench", "mac"]
@@ -281,7 +299,7 @@ def _mac_browser_test(name, env, size, tags, shard_count, apart, data, **kwargs)
         apart_script = _RUN.replace("{apart}", "1").replace("{assign}", _IN_TURN) if apart else "",
     )
 
-def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, **kwargs):
+def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, gpu_mib = GPU_MIB, **kwargs):
     """A Rust test that drives Chrome, with the renderer of --//gallery:renderer.
 
     Under `gpu` it runs on the GPU worker. `kwargs` are those of
@@ -312,14 +330,14 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         The test shares its work among them itself (`TEST_SHARD_INDEX`).
       apart: how many test cases the binary has, for a test that has
         more than one: each is then run in an action of its own (this
-        is its `shard_count`), with its own Chrome. The worker runs as
-        many actions as the GPU's memory holds, each allowed what one
-        Chrome holds (tools/keeper/src/setup.sh); a test whose cases ran
-        side by side in one action held three Chromes' worth
-        (`//app:start_test`, 2.9 GiB, 2026-11-28). Or a list for each
+        is its `shard_count`), with its own Chrome. Or a list for each
         action, of the starts of the names of its test cases, as
         `["day::", "memory::"]`: for a test whose cases take unequal
         times, so that each action takes about the same.
+      gpu_mib: the GPU memory one action of the test holds at most, MiB
+        (`gpu_properties`): 1.3 times what the Chromes of its largest
+        action hold together, as `--test_env=EZFS_GPU_PEAK=1
+        --test_arg=--nocapture` prints for each.
       **kwargs: passed to rust_test.
     """
     if apart and shard_count:
@@ -335,6 +353,7 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         return
     if pool != "shared":
         env = dict(env, EZFS_POOL_WANTED = pool)
+    env = dict(env, EZFS_GPU_MIB = str(gpu_mib))
     rust_test(
         name = name + "_binary",
         env = renderer_env(env),
@@ -350,4 +369,5 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         shard_count = apart or shard_count,
         apart = bool(apart),
         assign = _assign(name, shards) if shards else _IN_TURN,
+        exec_properties = gpu_properties(gpu_mib),
     )

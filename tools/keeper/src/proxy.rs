@@ -20,7 +20,7 @@ use http_body_util::combinators::BoxBody;
 use http_body_util::{BodyExt, Empty, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::http2::SendRequest;
-use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderValue};
 use hyper::{Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use tokio::net::{TcpListener, TcpStream};
@@ -113,11 +113,29 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
         // action at once, with the message.
         Err(why) => return Ok(status(if kind == Kind::Mac { FAILED_PRECONDITION } else { UNAVAILABLE }, &why)),
     };
-    let tracked = EXECUTE.contains(&method.as_str()).then(|| {
+    let metadata = EXECUTE.contains(&method.as_str()).then(|| {
         let mut metadata = track::metadata(request.headers().get(track::METADATA_HEADER).map(|value| value.as_bytes()));
         metadata.checkout = request.headers().get(CHECKOUT).and_then(|value| value.to_str().ok()).unwrap_or("").to_string();
-        pool.begin(&metadata)
+        metadata
     });
+    // An action of the gallery is asked for behind the tests: Bazel
+    // gives a build one priority, and the keeper sees which action a
+    // call is for.
+    let behind = metadata.as_ref().filter(|_| kind == Kind::Shared && method == EXECUTE[0]).and_then(|metadata| track::priority(&metadata.mnemonic));
+    let request = match behind {
+        Some(priority) => {
+            let (mut parts, body) = request.into_parts();
+            let asked = match body.collect().await {
+                Ok(asked) => asked.to_bytes(),
+                Err(e) => return Ok(status(UNAVAILABLE, &format!("ezfs keeper: the call was not read: {e}"))),
+            };
+            let asked = track::with_priority(&asked, priority).map_or(asked, Bytes::from);
+            parts.headers.remove(CONTENT_LENGTH);
+            Request::from_parts(parts, Full::new(asked).map_err(|never| match never {}).boxed())
+        }
+        None => request.map(|body| body.boxed()),
+    };
+    let tracked = metadata.map(|metadata| pool.begin(&metadata));
     match forward(&connections, request).await {
         Ok(response) => {
             let closed = connections.closed();
@@ -135,7 +153,7 @@ async fn handle(keeper: Arc<Keeper>, request: Request<Incoming>) -> Result<Respo
 /// has in flight: several carry an upload faster than one.
 pub struct Connections {
     ports: Vec<u16>,
-    open: tokio::sync::Mutex<Vec<Option<SendRequest<Incoming>>>>,
+    open: tokio::sync::Mutex<Vec<Option<SendRequest<Body>>>>,
     next: std::sync::atomic::AtomicUsize,
     /// Turns true when the pool gives the worker back.
     closed: tokio::sync::watch::Sender<bool>,
@@ -170,7 +188,7 @@ impl Connections {
         })
     }
 
-    async fn sender(&self) -> Result<(SendRequest<Incoming>, u16), String> {
+    async fn sender(&self) -> Result<(SendRequest<Body>, u16), String> {
         let slot = self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % CONNECTIONS;
         let port = self.ports[slot % self.ports.len()];
         let mut open = self.open.lock().await;
@@ -194,7 +212,7 @@ impl Connections {
 }
 
 /// Passes one call to NativeLink at the local end of the tunnel.
-async fn forward(connections: &Connections, request: Request<Incoming>) -> Result<Response<Incoming>, String> {
+async fn forward(connections: &Connections, request: Request<Body>) -> Result<Response<Incoming>, String> {
     let (mut sender, port) = connections.sender().await?;
     sender.ready().await.map_err(|e| e.to_string())?;
     let (mut parts, body) = request.into_parts();

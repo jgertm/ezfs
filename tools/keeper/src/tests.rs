@@ -493,7 +493,7 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     assert_eq!(order, [5, 1, 2]);
     // Sixteen CPUs, and its thread limit let three actions run.
     assert_eq!(crate::worker::slots(&offer(7, 16.0), &known), 3.0);
-    let said = "installed\nNativeLink, 8 actions at a time, on 12 CPUs (24 cores), a GPU of 12288 MiB, with 4096 threads allowed, 60 an action and 40 besides\n";
+    let said = "installed\nNativeLink, 8 actions at a time, on 12 CPUs (24 cores), 11904 MiB of a GPU of 12288 MiB for them, with 4096 threads allowed, 60 an action and 40 besides\n";
     assert_eq!(crate::worker::slots_said(said), Some(8));
     assert_eq!(crate::worker::slots_said("nothing of the kind"), None);
     // A machine measured counts by what the kit's page took on it: nine

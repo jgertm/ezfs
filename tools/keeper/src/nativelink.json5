@@ -30,9 +30,12 @@
   schedulers: [
     {
       name: "MAIN",
-      // Bazel sends no platform properties, and every action may run on
-      // the one worker.
-      simple: { supported_platform_properties: {} },
+      // Every action may run on the one worker. An action that draws
+      // says how much of the GPU's memory it holds at most, MiB, in the
+      // execution property `gpu_mib` (gallery/renderer.bzl): the
+      // scheduler takes that from what the worker has while the action
+      // runs, and starts no action the rest does not hold.
+      simple: { supported_platform_properties: { gpu_mib: "minimum" } },
     },
   ],
   workers: [
@@ -59,7 +62,8 @@
           EZFS_GPU_WORKER: { value: "1" },
           EZFS_POOL: { value: "@POOL@" },
         },
-        platform_properties: {},
+        // The GPU's memory that actions may hold (setup.sh).
+        platform_properties: { gpu_mib: { values: ["@GPU_MIB@"] } },
       },
     },
   ],

@@ -12,7 +12,7 @@ holds to the gallery's budget: see `gallery/src/lib.rs`.
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
-load(":renderer.bzl", "RendererInfo", "by_renderer")
+load(":renderer.bzl", "RendererInfo", "by_renderer", "gpu_properties")
 
 # The size of the gallery's pictures, pixels.
 WIDTH = 1280
@@ -251,6 +251,8 @@ def _picture_impl(ctx):
         # stand in for each other in a cache.
         mnemonic = renderer.mnemonic,
         progress_message = "Drawing %{label}, " + str(len(pngs)) + " scenes (" + renderer.name + ")",
+        # What `browser` holds the action's Chrome to on the worker.
+        env = {"EZFS_GPU_MIB": str(ctx.attr.gpu_mib)},
         # Chrome talks to the server over the loopback interface.
         execution_requirements = {"requires-network": "1"},
         # Chrome's software rasteriser uses several cores at once. A
@@ -268,7 +270,7 @@ _REFERENCES_ONLY = select({
 def _resources(_os, _inputs):
     return {"cpu": 4, "memory": 4096}
 
-_picture = rule(
+_picture_rule = rule(
     implementation = _picture_impl,
     doc = """Draws scenes, one after another in one page: each one's picture,
     and the counts of what drawing it took.""",
@@ -279,6 +281,7 @@ _picture = rule(
         # The pictures' size, pixels: the gallery's unless given.
         "width": attr.int(default = 0),
         "height": attr.int(default = 0),
+        "gpu_mib": attr.int(mandatory = True, doc = "The GPU memory the action holds at most, MiB."),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
         "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
@@ -317,6 +320,21 @@ def _clip_frames_impl(ctx):
         if n < 0:
             fail("negative clip frame %d" % n)
     return [ClipFramesInfo(frames = frames)]
+
+# What a gallery action holds of the GPU's memory at most, MiB
+# (renderer.bzl, `gpu_properties`): the GPU's memory in use while one
+# action ran alone, and a quarter more. A batch of pictures took 1.0 to
+# 2.2 GiB, the pictures at the user's canvas 2.3 GiB, a clip 1.0 GiB.
+_PICTURES_MIB = 2688
+_NATIVE_MIB = 2816
+_CLIP_MIB = 1280
+
+def _picture(width = 0, **kwargs):
+    gpu_mib = _NATIVE_MIB if width else _PICTURES_MIB
+    _picture_rule(width = width, gpu_mib = gpu_mib, exec_properties = gpu_properties(gpu_mib), **kwargs)
+
+def _clip(**kwargs):
+    _clip_rule(gpu_mib = _CLIP_MIB, exec_properties = gpu_properties(_CLIP_MIB), **kwargs)
 
 clip_frames_flag = rule(
     implementation = _clip_frames_impl,
@@ -372,6 +390,7 @@ def _clip_impl(ctx):
         # nothing else goes there for it: Chrome encodes.
         mnemonic = renderer.mnemonic,
         progress_message = "Filming %{label} (" + renderer.name + ")",
+        env = {"EZFS_GPU_MIB": str(ctx.attr.gpu_mib)},
         execution_requirements = {"requires-network": "1"},
         resource_set = _resources if renderer.name == "software" else None,
     )
@@ -393,7 +412,7 @@ def _clip_impl(ctx):
     )
     return [DefaultInfo(files = depset([video, record] + stills + [sheet]))]
 
-_clip = rule(
+_clip_rule = rule(
     implementation = _clip_impl,
     doc = """Films a scene in motion: its clip, `<scene>.clip.webm`, and the record of how much it changes from frame to frame, and how fast the GPU drew it, `<scene>.clip.json` (`gallery::Filmed`).
 
@@ -403,6 +422,7 @@ _clip = rule(
     attrs = {
         "scene": attr.string(mandatory = True),
         "query": attr.string(mandatory = True),
+        "gpu_mib": attr.int(mandatory = True, doc = "The GPU memory the action holds at most, MiB."),
         # What follows the scene's name in the files' names: `.clip`
         # unless given.
         "stem": attr.string(default = ""),

@@ -14,6 +14,8 @@ The keeper records the number of concurrent actions, the page time, and the CPU 
 A host rented in the last week counts with its recorded numbers. The keeper estimates the number for each other host.
 The estimate is the minimum of a third of the CPU count, the GPU memory divided by 2 GiB, and the thread limit.
 A host runs one action for each three CPUs. More actions exceed the CPU quota of the container, and the kernel stops it.
+Each action that draws declares its maximum GPU memory in the execution property `gpu_mib`. The worker starts an action only when that memory is free.
+The keeper gives each gallery action a lower priority than a test. The worker starts the queued tests first.
 The work of a host without a recorded page time is its concurrent actions multiplied by its clock divided by 3 GHz.
 The keeper ranks the offers within the price limit by work. It tries the cheaper of two equal offers first.
 The work of a host with a recorded page time is its concurrent actions multiplied by the reference page time and divided by its page time.
