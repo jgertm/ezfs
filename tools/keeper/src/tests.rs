@@ -402,7 +402,11 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
 async fn a_worker_whose_disk_is_full_is_replaced() {
     let running = keeper(vec![], Duration::from_secs(60)).await;
     running.backend.full.store(1, Ordering::SeqCst);
-    assert_eq!(execute(running.port, None).await.worker, "shared-1");
+    // The keeper looks at a worker's disk as soon as it is up: the call
+    // that rented it is answered by it, or is in flight when it is
+    // given back and ends without an answer, for Bazel to send again.
+    let first = execute(running.port, None).await.worker;
+    assert!(first == "shared-1" || first.is_empty(), "{first}");
     let pool = running.keeper.pool(Kind::Shared);
     let began = Instant::now();
     while pool.full.load(Ordering::SeqCst) == 0 && began.elapsed() < Duration::from_secs(5) {
