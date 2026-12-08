@@ -58,41 +58,84 @@ pub fn build(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec
 /// As `build`, with water already sampled at exactly the same positions.
 /// Only the initial water mask is shared; boundary marches still query tiles.
 pub fn build_with_water(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3, water: impl Fn(usize, usize) -> bool) -> Vec<f32> {
-    let n = HEIGHTFIELD_SIZE;
-    let speed = wind.truncate().length();
-    if speed < 1e-6 {
-        return vec![LIMIT as f32; n * n];
+    let mut building = Building::new(wind);
+    building.advance(tiles, &position, &water, usize::MAX);
+    building.finish()
+}
+
+/// What a march upwind counts as in `Building::advance`, in cells: it
+/// asks the tiles for water at some hundred points.
+pub const MARCH_WORK: usize = 64;
+
+/// A level's fetch as it is worked out, some cells at a time.
+pub struct Building {
+    /// The way the wind blows, north and east; none in a calm.
+    towards: Option<[f64; 2]>,
+    fetch: Vec<f64>,
+    /// The cells done, in the order of the wind.
+    done: usize,
+    /// The work done so far, as `advance` counts it.
+    pub spent: usize,
+}
+
+impl Building {
+    pub fn new(wind: DVec3) -> Building {
+        let speed = wind.truncate().length();
+        // North and east, as the weather has the wind.
+        let towards = (speed >= 1e-6).then(|| [wind.x / speed, wind.y / speed]);
+        Building { towards, fetch: Vec::new(), done: 0, spent: 0 }
     }
-    // North and east, as the weather has the wind.
-    let towards = [wind.x / speed, wind.y / speed];
-    // On the level's axes, east (columns) and north (rows).
-    let (ue, un) = (towards[1], towards[0]);
-    let spacing = HEIGHTFIELD_SPACING[1];
-    let mut fetch = vec![0.0f64; n * n];
-    // A contributing neighbour lies in an earlier row or earlier in
-    // this row when both axes are traversed in the wind direction.
-    for cell in 0..n * n {
-        let (col, row) = (cell % n, cell / n);
-        let i = if ue < 0.0 { n - 1 - col } else { col };
-        let j = if un < 0.0 { n - 1 - row } else { row };
-        if !water(i, j) {
-            continue;
+
+    /// Works out the next cells, `work` of them at most, a march
+    /// counting as `MARCH_WORK`. Returns whether every cell is done.
+    pub fn advance(&mut self, tiles: &Tiles, position: impl Fn(usize, usize) -> DVec3, water: impl Fn(usize, usize) -> bool, work: usize) -> bool {
+        let n = HEIGHTFIELD_SIZE;
+        let Some(towards) = self.towards else { return true };
+        if self.fetch.is_empty() {
+            self.fetch = vec![0.0f64; n * n];
         }
-        let k = j * n + i;
-        let (i, j) = (i as f64, j as f64);
-        // Two spacings upwind: its four neighbours are all upwind of this
-        // point, and done.
-        let (x, y) = (i - 2.0 * ue, j - 2.0 * un);
-        fetch[k] = if x < 0.0 || y < 0.0 || x > (n - 1) as f64 || y > (n - 1) as f64 {
-            march(tiles, position(k % n, k / n), towards)
-        } else {
-            let (x0, y0) = (x.floor() as usize, y.floor() as usize);
-            let (x1, y1) = ((x0 + 1).min(n - 1), (y0 + 1).min(n - 1));
-            let (fx, fy) = (x - x0 as f64, y - y0 as f64);
-            let at = |a: usize, b: usize| fetch[b * n + a];
-            let upwind = (at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx) * (1.0 - fy) + (at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx) * fy;
-            (upwind + 2.0 * spacing).min(LIMIT)
-        };
+        // On the level's axes, east (columns) and north (rows).
+        let (ue, un) = (towards[1], towards[0]);
+        let spacing = HEIGHTFIELD_SPACING[1];
+        let mut spent = 0;
+        // A contributing neighbour lies in an earlier row or earlier in
+        // this row when both axes are traversed in the wind direction.
+        while self.done < n * n && spent < work {
+            let cell = self.done;
+            self.done += 1;
+            spent += 1;
+            let (col, row) = (cell % n, cell / n);
+            let i = if ue < 0.0 { n - 1 - col } else { col };
+            let j = if un < 0.0 { n - 1 - row } else { row };
+            if !water(i, j) {
+                continue;
+            }
+            let k = j * n + i;
+            let (i, j) = (i as f64, j as f64);
+            // Two spacings upwind: its four neighbours are all upwind of this
+            // point, and done.
+            let (x, y) = (i - 2.0 * ue, j - 2.0 * un);
+            self.fetch[k] = if x < 0.0 || y < 0.0 || x > (n - 1) as f64 || y > (n - 1) as f64 {
+                spent += MARCH_WORK;
+                march(tiles, position(k % n, k / n), towards)
+            } else {
+                let (x0, y0) = (x.floor() as usize, y.floor() as usize);
+                let (x1, y1) = ((x0 + 1).min(n - 1), (y0 + 1).min(n - 1));
+                let (fx, fy) = (x - x0 as f64, y - y0 as f64);
+                let at = |a: usize, b: usize| self.fetch[b * n + a];
+                let upwind = (at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx) * (1.0 - fy) + (at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx) * fy;
+                (upwind + 2.0 * spacing).min(LIMIT)
+            };
+        }
+        self.spent += spent;
+        self.done == n * n
     }
-    fetch.into_iter().map(|f| f as f32).collect()
+
+    /// The fetch, every cell done.
+    pub fn finish(self) -> Vec<f32> {
+        match self.towards {
+            None => vec![LIMIT as f32; HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE],
+            Some(_) => self.fetch.into_iter().map(|f| f as f32).collect(),
+        }
+    }
 }

@@ -91,6 +91,7 @@ mod tutorial_words;
 mod tutorial;
 mod terrain_view;
 mod tiles;
+pub mod turn;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -120,7 +121,19 @@ use tiles::SharedTiles;
 /// was in the background resumes instead of fast-forwarding.
 pub(crate) const MAX_FRAME: f64 = 0.1;
 
+/// The clouds' noise (`assets::CLOUD_NOISE`), which a start under a
+/// clear sky asks for once it is ready to fly: still to ask for, asked
+/// for with where it comes, or installed.
+enum Noise {
+    Absent,
+    Asked(Rc<RefCell<Option<Result<Vec<u8>, String>>>>),
+    There,
+}
+
 struct App {
+    /// No cloud is drawn or read before the noise is there, and a flight
+    /// with cloud in its weather waits for it (`cloud_noise`).
+    noise: Noise,
     window: Window,
     canvas: Canvas,
     /// The aircraft as loaded for the flight, and as its file describes
@@ -312,6 +325,11 @@ struct App {
     /// The heightfield's plane, which the glow field is made on: its
     /// origin, east, north and up, and the earth's radius there.
     field_plane: Option<(glam::DVec3, glam::DVec3, glam::DVec3, glam::DVec3, f64)>,
+    /// The next heightfield as a flight makes it over several frames,
+    /// and whether the terrain was complete when it began.
+    field_building: Option<(heightfield::Building, bool)>,
+    /// Whether a heightfield has been made of the scene's whole terrain.
+    field_whole: bool,
     /// The camera's exposure, which follows the scene's light.
     exposure: render::metering::Exposure,
     /// The renderer's number for the first frame of the picture as it
@@ -420,6 +438,17 @@ const MESHES_WHILE_PAUSED: usize = 12;
 /// The share of a frame's time that meshing terrain may take, beyond its
 /// first tile, while the flight moves.
 const MESHING_SHARE: f64 = 0.25;
+
+/// An error's words.
+#[cfg(target_arch = "wasm32")]
+fn said(e: &platform::Error) -> String {
+    e.as_string().unwrap_or_else(|| format!("{e:?}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn said(e: &platform::Error) -> String {
+    e.clone()
+}
 
 fn error(e: impl ToString) -> platform::Error {
     platform::error(e)
@@ -850,6 +879,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("input");
     place_again(app);
     let unseen = unseen_now(app);
+    let noiseless = !cloud_noise(app);
     let cache = app.terrain.borrow();
     let inputs = Inputs::new(&app.keys, &app.pads);
     let obstacles = app.landmarks.borrow().solids.clone();
@@ -860,7 +890,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
-        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some();
+        let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some() || (noiseless && app.flight.weather.clouds.any());
         // An open menu holds the flight, as a pause does. A tutorial
         // flies the frame itself (`session::tutorial::frame`).
         let (flight, run) = match app.tutorial {
@@ -884,7 +914,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         lights::request(&app.lights, view.camera_pos);
         laps.lap("flight: lights request");
         if !unseen {
-            app.lights.borrow_mut().lamps(earth.ground, cache.changes(), view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+            // The last frame drew by day, and waited for no night's
+            // pipelines: the light then is at least twice what a control
+            // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
+            // control has left its day's mode.
+            let day = app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
+            app.lights.borrow_mut().lamps(earth.ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
         }
         laps.lap("flight: lamps");
         // Each landmark's roadway lamps once its page of the list has
@@ -971,6 +1006,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
     laps.lap("terrain: select");
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    turn::frame(!unhurried);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
     let unmeshed = selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).map(|tile| {
@@ -1229,15 +1265,44 @@ fn frame(app: &mut App, now: f64) -> bool {
             (calm, still) => calm != still,
         }
     };
-    let stale = app.field.is_none_or(|(origin, was_complete, was_wind)| {
-        let moved = (view.camera_pos - origin).length() > heightfield::REACH;
-        moved || (complete && !was_complete) || turned(was_wind)
-    });
+    // A flight flown makes the next one over several frames
+    // (`heightfield::Building`) and draws with the last until it is
+    // done: the camera is then a second's flight from where it was made
+    // about, of the eight `REACH` to the fine level's edge. The first is
+    // made at once, and the first of the scene's whole terrain, which
+    // the first complete picture is drawn with; and so is each of a page
+    // that waits for its picture, of a paused flight and of a start.
+    let moved = app.field.is_some_and(|(origin, _, _)| (view.camera_pos - origin).length() > heightfield::REACH);
+    let changed = app.field.is_none_or(|(_, was_complete, was_wind)| (complete && !was_complete) || turned(was_wind));
+    let unhurried = flight.paused || app.driven || app.still || !app.completed;
     laps.lap("scenery: requests");
-    if stale && (complete || !app.still) {
-        let field = heightfield::build(view.camera_pos, &app.terrain.borrow().tiles, &app.geoid, wind);
+    let stale = moved || changed;
+    let first = app.field.is_none() || (complete && !app.field_whole);
+    let made = if (first || (stale && unhurried)) && (complete || !app.still) {
+        app.field_building = None;
+        let mut building = heightfield::Building::new(view.camera_pos, wind);
+        while !building.advance(&app.terrain.borrow().tiles, &app.geoid, usize::MAX) {}
+        turn::heights(building.spent());
+        Some((building.finish(), view.camera_pos, complete, wind))
+    } else {
+        if stale && app.field_building.is_none() && !app.still {
+            app.field_building = Some((heightfield::Building::new(view.camera_pos, wind), complete));
+        }
+        let done = app.field_building.as_mut().is_some_and(|(building, _)| {
+            let before = building.spent();
+            let done = building.advance(&app.terrain.borrow().tiles, &app.geoid, heightfield::FRAME_WORK);
+            turn::heights(building.spent() - before);
+            done
+        });
+        done.then(|| app.field_building.take()).flatten().map(|(building, complete)| {
+            let (around, wind) = (building.around, building.wind);
+            (building.finish(), around, complete, wind)
+        })
+    };
+    if let Some((field, around, complete, wind)) = made {
         app.renderer.set_heightfield(&field);
-        app.field = Some((view.camera_pos, complete, wind));
+        app.field = Some((around, complete, wind));
+        app.field_whole |= complete;
         app.field_plane = Some((field.origin, field.east, field.north, field.up, field.radius));
         app.heightfield = Some(field);
         // The marine layer's reach is worked out over it again.
@@ -1246,6 +1311,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.roads.borrow_mut().upward_changed = true;
         // The shadows change with it.
         redrawn(app);
+    }
+    if let Some((origin, _, _)) = app.field {
+        turn::adrift((view.camera_pos - origin).length());
     }
     laps.lap("terrain: heightfield");
     marine(app);
@@ -1709,10 +1777,58 @@ fn frame(app: &mut App, now: f64) -> bool {
     keeps
 }
 
+/// Whether the clouds' noise is there. It is asked for when the page is
+/// ready to fly or the weather has cloud, whichever is first, and
+/// installed in the frame after it has come. `data-cloud-noise` says
+/// `asked` and then `there`, for tests.
+fn cloud_noise(app: &mut App) -> bool {
+    match &app.noise {
+        Noise::There => return true,
+        Noise::Absent if app.ready || app.flight.weather.clouds.any() => {
+            let coming = Rc::new(RefCell::new(None));
+            app.noise = Noise::Asked(coming.clone());
+            set_body(&app.window, "data-cloud-noise", Some("asked"));
+            platform::spawn(async move {
+                let got = assets::load_packed(assets::CLOUD_NOISE).await.map_err(|e| said(&e));
+                *coming.borrow_mut() = Some(got);
+            });
+        }
+        Noise::Absent => {}
+        Noise::Asked(coming) => {
+            let Some(got) = coming.borrow_mut().take() else { return false };
+            match got.and_then(|bytes| install_cloud_noise(&mut app.renderer, &bytes)) {
+                Ok(()) => {
+                    app.noise = Noise::There;
+                    set_body(&app.window, "data-cloud-noise", Some("there"));
+                    // Nothing drawn has changed: a sky with cloud
+                    // waited for it, and its picture was not complete.
+                    return true;
+                }
+                // The page stops with the reason; the program ends.
+                #[cfg(target_arch = "wasm32")]
+                Err(e) => {
+                    fatal(&e);
+                    app.noise = Noise::Asked(Rc::new(RefCell::new(None)));
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                Err(e) => panic!("{e}"),
+            }
+        }
+    }
+    false
+}
+
+/// Gives the clouds' noise to the field the instruments read and to
+/// the renderer.
+fn install_cloud_noise(renderer: &mut render::Renderer, bytes: &[u8]) -> Result<(), String> {
+    clouds::tables::install(bytes).map_err(|e| format!("{}: {e}", assets::CLOUD_NOISE))?;
+    renderer.set_cloud_noise(bytes)
+}
+
 /// Works out where the marine layer reaches again when the heightfield
 /// or the marine layer has changed, and gives it to the renderer.
 fn marine(app: &mut App) {
-    let wanted = app.flight.weather.clouds.marine;
+    let wanted = app.flight.weather.clouds.marine.filter(|_| matches!(app.noise, Noise::There));
     let built = if wanted.is_some() { app.marine.is_some() } else { app.marine.is_none() };
     if wanted == app.marine_for && built {
         return;
@@ -1735,7 +1851,7 @@ fn clouds_at(app: &mut App, view: &View, flight: &Flight, t: &sim::Telemetry) ->
     // The haze's visibility at the aircraft's height: its extinction
     // falls off with height as the haze does.
     let haze = weather.aerosol.visibility * (t.altitude.max(0.0) / weather.aerosol.scale_height).exp();
-    let (setup, report) = if weather.clouds.any() {
+    let (setup, report) = if weather.clouds.any() && matches!(app.noise, Noise::There) {
         let up = (view.camera_pos / view.camera_pos.length()).normalize();
         let sun = view.sun.direction.as_dvec3().normalize();
         let setup = clouds::field::Setup::new(&weather.clouds, weather.wind, flight.utc, view.camera_pos, sun.dot(up).clamp(-1.0, 1.0).asin());
@@ -2702,8 +2818,18 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         };
         Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ground))
     };
+    // The clouds' noise is one of the start's files only under a sky
+    // with cloud: a clear one asks for it once it is ready to fly
+    // (`cloud_noise`).
+    let cloudy = start::weather(&start).clouds.any();
+    let cloud_noise = async move {
+        match cloudy {
+            true => assets::load_packed(assets::CLOUD_NOISE).await.map(Some),
+            false => Ok(None),
+        }
+    };
     let large = futures_util::future::try_join(
-        futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
+        futures_util::future::try_join3(assets::load_bytes(assets::GEOID), cloud_noise, assets::load_packed(assets::WAVE_TILES)),
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
@@ -2798,10 +2924,13 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
-    // The clouds' noise, for the field the instruments read and for the
-    // renderer.
-    clouds::tables::install(&cloud_noise).map_err(|e| error(format!("{}: {e}", assets::CLOUD_NOISE)))?;
-    renderer.set_cloud_noise(&cloud_noise).map_err(error)?;
+    let noise = match &cloud_noise {
+        Some(bytes) => install_cloud_noise(&mut renderer, bytes).map(|()| Noise::There).map_err(error)?,
+        None => Noise::Absent,
+    };
+    if cloud_noise.is_some() {
+        set_body(&window, "data-cloud-noise", Some("there"));
+    }
     renderer.set_wave_tiles(&wave_tiles).map_err(|e| error(format!("{}: {e}", assets::WAVE_TILES)))?;
 
     mark(&window, "renderer");
@@ -2850,6 +2979,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         index,
         index_asked: false,
         this: std::rc::Weak::new(),
+        noise,
         window,
         canvas,
         aircraft,
@@ -2940,6 +3070,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         marine_for: None,
         clouds_shown: String::new(),
         field_plane: None,
+        field_building: None,
+        field_whole: false,
         still: start.still,
         stepped: start.stepped,
         shutter: start.shutter,
@@ -3140,6 +3272,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.rescened = true;
     app.field = None;
     app.heightfield = None;
+    app.field_building = None;
+    app.field_whole = false;
     app.marine = None;
     app.marine_for = None;
     app.last_frame = None;

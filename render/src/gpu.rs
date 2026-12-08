@@ -6892,7 +6892,11 @@ impl Renderer {
                 at += length;
             }
         }
-        self.clouds_kept = None;
+        // Clouds kept from the frame before were marched through other
+        // noise; a clear sky kept none, and stays settled.
+        if self.clouds_kept.as_ref().is_some_and(|k| k.weather.is_some()) {
+            self.clouds_kept = None;
+        }
         Ok(())
     }
 
@@ -7796,6 +7800,7 @@ impl Renderer {
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;
+        let thinnest = if buildings { crate::bridges::thinnest(&vertices, parts.len(), starts[PARTS]) } else { Vec::new() };
         for &count in &cell_counts {
             let slice = &indices[at..(at + count as usize).min(indices.len())];
             at += slice.len();
@@ -7806,7 +7811,7 @@ impl Renderer {
             let high = points.iter().map(|p| p.as_dvec3().dot(up)).fold(f64::NEG_INFINITY, f64::max) as f32;
             let offset = sorted.len() as u32;
             let bands = if buildings {
-                let (s, b) = crate::bridges::bands(&vertices, slice, parts, starts[PARTS], starts[VERTICES]);
+                let (s, b) = crate::bridges::bands(&thinnest, &vertices, slice, parts, starts[PARTS], starts[VERTICES]);
                 sorted.extend(s);
                 b
             } else {

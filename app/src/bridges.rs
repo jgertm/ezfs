@@ -288,6 +288,7 @@ async fn fetch(bridges: &Shared, node: Node) -> Result<(), Error> {
     };
     let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
     let bytes = assets::load_bytes(&address).await?;
+    crate::turn::heavy().await;
     let tile = Tile::decode(&bytes).map_err(|e| error(&e))?;
     if tile.id != node.id() {
         return Err(error(&"not the tile its node names"));

@@ -680,6 +680,44 @@ mod tests {
         }
     }
 
+    /// A fixture that is dark by day (`crate::dark_by_day`) has a day's
+    /// mode, and sends nothing in it in any direction at any time.
+    #[test]
+    fn a_fixture_dark_by_day_sends_nothing_in_its_day_s_mode() {
+        let fixtures = [
+            Fixture::RunwayEdge { yellow_ahead: false },
+            Fixture::RunwayEdge { yellow_ahead: true },
+            Fixture::Threshold,
+            Fixture::TaxiwayEdge,
+            Fixture::Reil,
+            Fixture::Beacon,
+            Fixture::MemorialAirway,
+            Fixture::Dcb24 { range_nm: 24.0, flash: Flash::per_minute(12.0, 0.2) },
+            Fixture::L810,
+            Fixture::L810Flashing,
+            Fixture::L864,
+            Fixture::TurbineL864 { rate: 30 },
+            Fixture::Roadway { lumens: 10_000.0, kelvin: 3000.0 },
+            Fixture::ZonalRoadway { flux: [2000.0, 3000.0, 2000.0, 1000.0, 100.0, 50.0], kelvin: 4000.0 },
+            Fixture::Channel { green: true },
+            Fixture::Channel { green: false },
+        ];
+        for fixture in fixtures {
+            assert!(crate::dark_by_day(&fixture), "{fixture:?}");
+            // The shader takes the day's mode above the first level.
+            assert!(fixture.switch()[0] < 1e8, "{fixture:?} is always on");
+            for azimuth in (-180..=180).step_by(15) {
+                for elevation in (-90..=90).step_by(5) {
+                    let toward = Toward::from_degrees(azimuth as f64, elevation as f64);
+                    assert_eq!(fixture.mean(toward).day, Vec3::ZERO, "{fixture:?}");
+                    for k in 0..200 {
+                        assert_eq!(fixture.intensity(toward, k as f64 * 0.037, 0.3).day, Vec3::ZERO, "{fixture:?}");
+                    }
+                }
+            }
+        }
+    }
+
     /// A light's mean is what it is drawn at, averaged over its flashes,
     /// in every mode and direction; a steady light's is what it sends.
     #[test]

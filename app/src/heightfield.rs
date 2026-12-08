@@ -6,7 +6,7 @@
 //! of the way to the edge of the fine level, when the terrain becomes
 //! complete and when the wind turns. Making it
 //! asks the tiles for 131,072 heights, which takes tens of milliseconds:
-//! a frame that does it is late.
+//! a flight that is flown makes it over several frames (`Building`).
 
 use glam::DVec3;
 use render::{HEIGHTFIELD_SIZE, HEIGHTFIELD_SPACING, Heightfield};
@@ -20,45 +20,105 @@ pub const REACH: f64 = HEIGHTFIELD_SPACING[0] * HEIGHTFIELD_SIZE as f64 / 8.0;
 /// The heightfield around a point (ECEF), from what the tiles hold, and
 /// sea level where they hold nothing.
 pub fn build(around: DVec3, tiles: &Tiles, geoid: &Geoid, wind: DVec3) -> Heightfield {
-    let g = geodesy::from_ecef(around);
-    let origin = geodesy::to_ecef(geodesy::Geodetic { height: 0.0, ..g });
-    let frame = geodesy::ned_frame(g.lat, g.lon);
-    let (north, east, up) = (frame * DVec3::X, frame * DVec3::Y, frame * DVec3::NEG_Z);
-    let radius = (geodesy::meridian_radius(g.lat) * geodesy::normal_radius(g.lat)).sqrt();
-    let mut heights = Vec::with_capacity(2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE);
-    let mut water = Vec::with_capacity(HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE);
-    let moving_air = !(wind.truncate().length() < 1e-6);
-    for level in 0..2 {
-        for j in 0..HEIGHTFIELD_SIZE {
-            for i in 0..HEIGHTFIELD_SIZE {
-                let p = geodesy::from_ecef(Heightfield::position(origin, east, north, up, radius, level, i, j));
-                let (lat, lon) = (p.lat.to_degrees(), p.lon.to_degrees());
-                let tile = tiles.finest_loaded(lat, lon);
-                let height = tile.map(|tile| tile.height(lat, lon)).unwrap_or_else(|| geoid.height(lat, lon));
-                heights.push(height as f32);
-                if level == 1 && moving_air {
-                    water.push(tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);
-                }
-            }
+    let mut building = Building::new(around, wind);
+    while !building.advance(tiles, geoid, usize::MAX) {}
+    building.finish()
+}
+
+/// The work a frame of a flight gives a heightfield that is made over
+/// several (`Building::advance`): heights asked of the tiles, and cells
+/// of the fetch. The whole is 131,072 heights and 65,536 cells, with a
+/// march for each cell of water at the level's upwind edges
+/// (`fetch::MARCH_WORK`): some 50 to 60 frames, a second at 60 frames a
+/// second, each with 2 to 3 ms of it on the bench worker.
+pub const FRAME_WORK: usize = 4096;
+
+/// A heightfield as it is made, some of it at a time. A flight makes
+/// its next one over several frames and draws with the last until it is
+/// done: made in one frame it took 130 ms on the bench worker, and the
+/// frame was late.
+pub struct Building {
+    /// Where the camera was when it began, ECEF.
+    pub around: DVec3,
+    origin: DVec3,
+    east: DVec3,
+    north: DVec3,
+    up: DVec3,
+    radius: f64,
+    pub wind: DVec3,
+    heights: Vec<f32>,
+    /// Whether the tiles have water at each point of the coarse level.
+    water: Vec<bool>,
+    fetch: crate::fetch::Building,
+}
+
+impl Building {
+    pub fn new(around: DVec3, wind: DVec3) -> Building {
+        let g = geodesy::from_ecef(around);
+        let origin = geodesy::to_ecef(geodesy::Geodetic { height: 0.0, ..g });
+        let frame = geodesy::ned_frame(g.lat, g.lon);
+        let (north, east, up) = (frame * DVec3::X, frame * DVec3::Y, frame * DVec3::NEG_Z);
+        let radius = (geodesy::meridian_radius(g.lat) * geodesy::normal_radius(g.lat)).sqrt();
+        Building {
+            around,
+            origin,
+            east,
+            north,
+            up,
+            radius,
+            wind,
+            heights: Vec::with_capacity(2 * HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE),
+            water: Vec::with_capacity(HEIGHTFIELD_SIZE * HEIGHTFIELD_SIZE),
+            fetch: crate::fetch::Building::new(wind),
         }
     }
-    // These are the same coarse positions, tile lookups and conversions `wet`
-    // would repeat. Keep no cache across anchors, winds or terrain updates.
-    let fetch = crate::fetch::build_with_water(
-        tiles,
-        wind,
-        |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j),
-        |i, j| water[j * HEIGHTFIELD_SIZE + i],
-    );
-    Heightfield {
-        fetch,
-        marine: Vec::new(),
-        origin,
-        east,
-        north,
-        up,
-        radius,
-        heights,
+
+    /// Does `work` of it at most, a height or a cell of the fetch each
+    /// one. Returns whether it is all done.
+    pub fn advance(&mut self, tiles: &Tiles, geoid: &Geoid, work: usize) -> bool {
+        let n = HEIGHTFIELD_SIZE;
+        let moving_air = !(self.wind.truncate().length() < 1e-6);
+        let (origin, east, north, up, radius) = (self.origin, self.east, self.north, self.up, self.radius);
+        let mut spent = 0;
+        while self.heights.len() < 2 * n * n && spent < work {
+            let k = self.heights.len();
+            let (level, i, j) = (k / (n * n), k % n, k % (n * n) / n);
+            let p = geodesy::from_ecef(Heightfield::position(origin, east, north, up, radius, level, i, j));
+            let (lat, lon) = (p.lat.to_degrees(), p.lon.to_degrees());
+            let tile = tiles.finest_loaded(lat, lon);
+            let height = tile.map(|tile| tile.height(lat, lon)).unwrap_or_else(|| geoid.height(lat, lon));
+            self.heights.push(height as f32);
+            if level == 1 && moving_air {
+                self.water.push(tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);
+            }
+            spent += 1;
+        }
+        if self.heights.len() < 2 * n * n {
+            return false;
+        }
+        // These are the same coarse positions, tile lookups and conversions `wet`
+        // would repeat. Keep no cache across anchors, winds or terrain updates.
+        let water = &self.water;
+        self.fetch.advance(tiles, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j), |i, j| water[j * n + i], work.saturating_sub(spent).max(1))
+    }
+
+    /// The work done so far, as `advance` counts it.
+    pub fn spent(&self) -> usize {
+        self.heights.len() + self.fetch.spent
+    }
+
+    /// The heightfield, all of it done.
+    pub fn finish(self) -> Heightfield {
+        Heightfield {
+            fetch: self.fetch.finish(),
+            marine: Vec::new(),
+            origin: self.origin,
+            east: self.east,
+            north: self.north,
+            up: self.up,
+            radius: self.radius,
+            heights: self.heights,
+        }
     }
 }
 

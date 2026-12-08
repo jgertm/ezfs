@@ -17,6 +17,7 @@ Use a `browser_test` for a picture, for a browser interface, or for the page lif
 7. Operate a menu with `headless::key`, `choose`, `act`, `pick`, and `fill`. Read the menu with `headless::menu` and `headless::pause`.
 8. Operate a gamepad with `headless::pad`, `button`, and `tap`.
 9. Read the address with `sim.address()`. Read the followed links with `sim.take_links()`.
+10. Read a start mark with `sim.marked(name)`. Read the work of each frame with `sim.work()`.
 
 Run the test with `bazelisk test //app:headless_<name>_test`.
 

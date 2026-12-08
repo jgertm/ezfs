@@ -46,6 +46,30 @@ pub struct Seen {
     pub mean: [f32; 3],
 }
 
+/// Whether a fixture sends nothing while its control has it in its
+/// day's mode: `seen` then gives nothing a renderer draws by day
+/// (`Photometry::intensity`, `Photometry::mean`). A light that is always
+/// on is in no day's mode.
+pub fn dark_by_day(fixture: &Fixture) -> bool {
+    match fixture {
+        Fixture::RunwayEdge { .. }
+        | Fixture::Threshold
+        | Fixture::TaxiwayEdge
+        | Fixture::Reil
+        | Fixture::Beacon
+        | Fixture::MemorialAirway
+        | Fixture::Dcb24 { .. }
+        | Fixture::L810
+        | Fixture::L810Flashing
+        | Fixture::L864
+        | Fixture::TurbineL864 { .. }
+        | Fixture::Roadway { .. }
+        | Fixture::ZonalRoadway { .. }
+        | Fixture::Channel { .. } => true,
+        Fixture::Papi { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 | Fixture::Position { .. } | Fixture::Anticollision { .. } | Fixture::Beam { .. } => false,
+    }
+}
+
 /// What a light at `position` (ECEF) in `axes` sends towards `eye` at
 /// `utc`, if anything: `None` for a light that sends nothing that way in
 /// any mode.

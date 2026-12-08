@@ -190,6 +190,18 @@ impl Sim {
         self.app.borrow().completed
     }
 
+    /// Whether the start has passed the mark `name`, as `ready`
+    /// (`platform::mark`).
+    pub fn marked(&self, name: &str) -> bool {
+        self.window.marks.borrow().iter().any(|(mark, _)| mark == name)
+    }
+
+    /// What the frames of the flight flown have done of the work that is
+    /// given out a little at a time (`turn::Tally`).
+    pub fn work(&self) -> crate::turn::Tally {
+        crate::turn::tally()
+    }
+
     /// Draws every frame, as a window does, with a picture that goes to
     /// no screen (`render::NativeTarget::Null`): for a test of what a
     /// frame does with its surface.

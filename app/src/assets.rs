@@ -200,7 +200,9 @@ pub async fn load_decoded<T: Send + 'static>(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
+        let bytes = load_bytes(path).await?;
+        crate::turn::heavy().await;
+        decode(bytes).map_err(|e| Error::from(format!("{path}: {e}")))
     }
 }
 

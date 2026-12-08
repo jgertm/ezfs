@@ -267,11 +267,64 @@ pub struct Band {
 /// The half thicknesses, m, the bands of a tile of buildings begin at.
 const BANDS: [f32; 10] = [64.0, 32.0, 16.0, 8.0, 4.0, 2.0, 1.0, 0.5, 0.25, 0.0];
 
-/// A tile of buildings' indices sorted by how thick the building of each
-/// triangle is, the thickest first, and its bands (`Band`). `vertices`
-/// are as uploaded, their parts counted from `first_part`; `indices`
+/// The least half-thickness of each of a tile's `parts` parts, m, over
+/// its vertices: once for the tile, for the bands of each of its cells.
+pub fn thinnest(vertices: &[crate::landmark::Vertex], parts: usize, first_part: u32) -> Vec<f32> {
+    let thickness = |v: &crate::landmark::Vertex| {
+        let right = glam::Vec3::from_array(v.reach_right).length();
+        let up = glam::Vec3::from_array(v.reach_up).length();
+        if right == 0.0 && up == 0.0 { f32::INFINITY } else { right.min(up).min(v.place[2]) }
+    };
+    let mut thinnest = vec![f32::INFINITY; parts];
+    for v in vertices {
+        if let Some(t) = thinnest.get_mut(((v.material >> 8) - first_part) as usize) {
+            *t = t.min(thickness(v));
+        }
+    }
+    thinnest
+}
+
+/// A cell of a tile of buildings' indices sorted by how thick the
+/// building of each triangle is, the thickest first, and its bands
+/// (`Band`). `vertices` are the tile's as uploaded, their parts counted
+/// from `first_part` and each as thick as `thinnest` says; `indices`
 /// count from `first_vertex`.
-pub fn bands(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &[Part], first_part: u32, first_vertex: u32) -> (Vec<u32>, Vec<Band>) {
+pub fn bands(thinnest: &[f32], vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &[Part], first_part: u32, first_vertex: u32) -> (Vec<u32>, Vec<Band>) {
+    let part_of_vertex = |v: &crate::landmark::Vertex| ((v.material >> 8) - first_part) as usize;
+    // Each triangle with its building's thickness and where its fade
+    // begins, read once, and its place among the triangles: sorted by
+    // the thickness, the thickest first, and by its place among those
+    // as thick, which is the order a stable sort leaves.
+    let mut triangles: Vec<(f32, u32, f32, [u32; 3])> = indices
+        .chunks_exact(3)
+        .enumerate()
+        .map(|(n, t)| {
+            let part = part_of_vertex(&vertices[(t[0] - first_vertex) as usize]);
+            (thinnest[part], n as u32, parts[part].fade[0], [t[0], t[1], t[2]])
+        })
+        .collect();
+    triangles.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    // The least fade of the first triangles, up to each.
+    let mut least = f32::INFINITY;
+    let fades: Vec<f32> = triangles
+        .iter()
+        .map(|t| {
+            least = least.min(t.2);
+            least
+        })
+        .collect();
+    let mut bands = Vec::new();
+    for at_least in BANDS {
+        let count = triangles.iter().take_while(|t| t.0 >= at_least).count();
+        let fade_start = if count == 0 { f32::INFINITY } else { fades[count - 1] };
+        bands.push(Band { indices: 3 * count as u32, thinnest: at_least, fade_start });
+    }
+    (triangles.iter().flat_map(|t| t.3).collect(), bands)
+}
+
+/// `bands` as it was first written, to hold the above to.
+#[cfg(test)]
+fn bands_plainly(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &[Part], first_part: u32, first_vertex: u32) -> (Vec<u32>, Vec<Band>) {
     let thickness = |v: &crate::landmark::Vertex| {
         let right = glam::Vec3::from_array(v.reach_right).length();
         let up = glam::Vec3::from_array(v.reach_up).length();
@@ -450,6 +503,54 @@ pub(crate) fn line_uniform(line: &Line) -> LineUniform {
     LineUniform {
         place: [line.offset, line.half_width, line.cycle, line.stripe],
         paint: [line.phase, line.color[0], line.color[1], line.color[2]],
+    }
+}
+
+#[cfg(test)]
+mod band_tests {
+    use super::{bands, bands_plainly, Building, Part};
+    use bytemuck::Zeroable;
+
+    /// Buildings of many thicknesses, several of them equal, their
+    /// triangles mixed: the order and the bands are those of the plain
+    /// stable sort.
+    #[test]
+    fn the_bands_are_those_of_a_stable_sort_by_thickness() {
+        let count = 97;
+        let parts: Vec<Part> = (0..count)
+            .map(|p| Part { lines: Vec::new(), fade: [((p * 37) % 11) as f32, 20.0], building: Building::default() })
+            .collect();
+        let (first_part, first_vertex) = (5, 1000);
+        let mut vertices = Vec::new();
+        for p in 0..count {
+            for corner in 0..4 {
+                let mut v = crate::landmark::Vertex::zeroed();
+                // A deck's part has no reach; the others are from 0.2 m
+                // to 8 m thick, one corner of each thinner than the rest.
+                if p % 13 != 0 {
+                    let thick = 0.2 * (1 << (p * 7 % 6)) as f32 + if corner == 2 { 0.0 } else { 0.5 };
+                    v.reach_right = [thick, 0.0, 0.0];
+                    v.reach_up = [0.0, thick + 1.0, 0.0];
+                    v.place = [0.0, 0.0, thick + 2.0];
+                }
+                v.material = ((p as u32 + first_part) << 8) | 3;
+                vertices.push(v);
+            }
+        }
+        let mut indices = Vec::new();
+        for n in 0..4 * count as u32 {
+            let part = (n * 61) % count as u32;
+            let at = first_vertex + 4 * part;
+            indices.extend([at + n % 4, at + (n + 1) % 4, at + (n + 2) % 4]);
+        }
+        let made = bands(&super::thinnest(&vertices, parts.len(), first_part), &vertices, &indices, &parts, first_part, first_vertex);
+        let plain = bands_plainly(&vertices, &indices, &parts, first_part, first_vertex);
+        assert_eq!(made.0, plain.0);
+        assert_eq!(made.1.len(), plain.1.len());
+        for (a, b) in made.1.iter().zip(&plain.1) {
+            assert_eq!((a.indices, a.thinnest, a.fade_start), (b.indices, b.thinnest, b.fade_start));
+        }
+        assert!(made.1.windows(2).any(|w| w[0].indices != w[1].indices), "one band holds everything");
     }
 }
 

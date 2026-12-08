@@ -107,3 +107,52 @@ fn layers_from_the_weather_menu() {
     assert_eq!(pause(sim)["fields"]["clouds"], "BKN015SC/025 FEW040CU/090");
     discard(sim);
 }
+
+/// The clouds' noise is not one of a clear start's files: it is asked
+/// for when the page is ready to fly, or as soon as the weather has
+/// cloud, and no cloud is reported or drawn before it is there.
+#[test]
+fn a_clear_start_asks_for_the_clouds_noise_later_and_shows_no_cloud_without_it() {
+    let clear = format!("?still&date=2026-04-20&time=17:30&{}", headless::PLAIN);
+    let noise = |sim: &Sim| sim.body("data-cloud-noise");
+    let metar = |sim: &Sim| json(sim, "data-clouds")["metar"].as_str().unwrap_or_default().to_string();
+
+    // Under cloud it is there from the start.
+    let sim = &mut headless::start(&format!("{clear}&clouds=BKN030"), headless::SMALL);
+    assert_eq!(noise(sim).as_deref(), Some("there"));
+
+    // Under a clear sky it is asked for once the page is ready to fly.
+    let sim = &mut headless::start(&clear, headless::SMALL);
+    assert_eq!(noise(sim), None);
+    assert!(!sim.marked("ready"));
+    for _ in 0..900 {
+        if noise(sim).is_some() {
+            break;
+        }
+        let ready = sim.marked("ready");
+        sim.fly();
+        assert!(ready || noise(sim).is_none(), "asked for before the page was ready to fly");
+    }
+    assert!(noise(sim).is_some(), "never asked for");
+    until(sim, 900, "the noise", |sim| noise(sim).as_deref() == Some("there"));
+
+    // Cloud set before the page is ready: asked for at once, and the
+    // sky stays clear until it has come.
+    let sim = &mut headless::start(&clear, headless::SMALL);
+    sim.set_scene(&format!("{clear}&clouds=BKN030")).expect("the scene with cloud");
+    let mut frames_without = 0;
+    for _ in 0..900 {
+        sim.fly();
+        let there = noise(sim).as_deref() == Some("there");
+        assert!(noise(sim).is_some(), "not asked for with cloud in the weather");
+        if !there {
+            frames_without += 1;
+            assert!(!metar(sim).contains("BKN"), "cloud reported without its noise: {}", metar(sim));
+            assert!(!sim.completed(), "the picture complete without its clouds");
+        } else if metar(sim).contains("BKN") {
+            break;
+        }
+    }
+    assert!(metar(sim).contains("BKN"), "no cloud once the noise had come: {}", metar(sim));
+    eprintln!("{frames_without} frames waited for the noise");
+}

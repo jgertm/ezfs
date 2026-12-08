@@ -624,8 +624,10 @@ async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), Error> {
     let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let (field_at, mesh_at) = (format!("{}?v={}", far.field, far.field_digest), format!("{}?v={}", far.mesh, far.mesh_digest));
     let field_bytes = assets::load_bytes(&field_at).await?;
+    crate::turn::heavy().await;
     let field = field(&landmark::paving::far::FarField::decode(&field_bytes).map_err(|e| error(&field_at, &e))?).map_err(|e| error(&field_at, &e))?;
     let mesh_bytes = assets::load_bytes(&mesh_at).await?;
+    crate::turn::heavy().await;
     let (mut mesh, chunks) = paving(&landmark::paving::Paving::decode(&mesh_bytes).map_err(|e| error(&mesh_at, &e))?);
     mesh.field = Some(field);
     landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
@@ -648,6 +650,7 @@ async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
     let pavement = match paved {
         Some(at) => {
             let bytes = assets::load_bytes(&at).await?;
+            crate::turn::heavy().await;
             Some(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| error(&at, &e))?))
         }
         None => None,

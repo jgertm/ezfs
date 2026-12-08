@@ -259,6 +259,7 @@ rust_library(
         "airport",
         "credits",
         "flies",
+        "frame_work",
         "gamepad",
         "mouse",
         "pause",

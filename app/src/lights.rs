@@ -146,7 +146,12 @@ impl Lights {
     /// the ground is put on it again only when that has changed, or it
     /// has just arrived: the bay area's 2,562 took 1.5 ms a frame on the
     /// bench worker otherwise (2026-11-28). `laps` times the steps.
-    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
+    ///
+    /// With `day`, every light's control has it in its day's mode
+    /// (`render::Renderer::day`): the fixtures that send nothing in it
+    /// are left out before anything is worked out for them. Most lights
+    /// are roadway lights, which are among them.
+    pub fn lamps(&mut self, ground: &dyn Fn(f64, f64) -> f64, changes: u64, day: bool, eye: DVec3, utc: f64, out: &mut Vec<Lamp>, laps: &mut render::Laps) {
         if self.grounded_at != Some(changes) || self.drawn.len() != self.placed.len() {
             self.drawn = self
                 .placed
@@ -169,7 +174,7 @@ impl Lights {
         let filing = index::Filing { cells: &self.cells, filed: &self.filed };
         let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
         laps.lap("lamps: traverse");
-        let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).collect();
+        let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).filter(|&n| !(day && lights::dark_by_day(&self.placed[n as usize].fixture))).collect();
         near.sort_unstable_by_key(|&n| self.placed[n as usize].order);
         laps.lap("lamps: sorted");
         for n in near {
