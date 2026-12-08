@@ -144,10 +144,14 @@ fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
             assert!(held > 40, "{view}, {attitude}: only {held} rows compared");
         }
     }
-    if let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+    println!("the most: {:.2}%, {}", 100.0 * worst.0, worst.1);
+    // Every bin compared, for whoever looks into a failure: 9 MB, which
+    // a test that passes does not send from the worker.
+    if worst.0 > TOLERANCE
+        && let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR")
+    {
         std::fs::write(Path::new(&out).join("bins.csv"), &table)?;
     }
-    println!("the most: {:.2}%, {}", 100.0 * worst.0, worst.1);
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "{problems:?}");
     assert!(worst.0 <= TOLERANCE, "{:.2}%: {}", 100.0 * worst.0, worst.1);
