@@ -37,6 +37,11 @@ pub fn dated(query: &str) {
 /// which on a worker shared by eight Chromes is the worker's load, not
 /// the page's: the telemetry test's page dropped to 0.75 (2026-11-30).
 pub const SCALE: &str = "scale=off";
+/// `SCALE`, with the ground chosen as for a picture a quarter as tall
+/// (`detail`, app/src/start.rs): for a test that looks at no ground far
+/// from the aircraft. The page is complete a third sooner. The ground
+/// the aircraft stands and flies on is the same.
+pub const COARSE: &str = "scale=off&detail=0.25";
 
 /// Panics unless the query of an address says when it is and holds its
 /// render scale: `SCALE`, or a page that chooses none (`still`, `driven`

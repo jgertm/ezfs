@@ -23,7 +23,7 @@ const WINDOW: (u32, u32) = (1280, 800);
 
 /// The page, its flight stepped by the test.
 fn address(port: u16, query: &str) -> String {
-    format!("http://localhost:{port}/?{query}stepped&{}&{}", page::SCALE, page::DAY)
+    format!("http://localhost:{port}/?{query}stepped&{}&{}", page::COARSE, page::DAY)
 }
 
 /// Counts the page's loads in the tab.

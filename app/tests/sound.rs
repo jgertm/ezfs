@@ -20,7 +20,7 @@ fn state(chrome: &mut browser::Chrome) -> io::Result<serde_json::Value> {
 
 #[test]
 fn the_engine_is_heard() -> io::Result<()> {
-    let (_server, mut chrome) = open(&format!("aircraft=pc21&{}&{}", page::DAY, page::SCALE))?;
+    let (_server, mut chrome) = open(&format!("aircraft=pc21&{}&{}", page::DAY, page::COARSE))?;
     let chrome = &mut chrome;
 
     // Nothing asked of audio before a gesture.
