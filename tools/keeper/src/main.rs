@@ -244,6 +244,11 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 60.0)]
     disk_check_seconds: f64,
 
+    /// How often the keeper asks a rented worker with actions running
+    /// what its CPUs and GPU do.
+    #[arg(long, global = true, default_value_t = 10.0)]
+    load_check_seconds: f64,
+
     /// The fewest CPU cores to accept.
     #[arg(long, global = true, default_value_t = 4.0)]
     min_cpus: f64,
@@ -337,6 +342,7 @@ impl Config {
             tick: Duration::from_secs_f64(self.tick_seconds),
             disk_floor: (self.disk_floor_gb * 1e9) as u64,
             disk_every: Duration::from_secs_f64(self.disk_check_seconds),
+            load_every: Duration::from_secs_f64(self.load_check_seconds),
         };
         match kind {
             Kind::Shared => common,

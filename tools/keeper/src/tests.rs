@@ -145,6 +145,10 @@ impl Lease for FakeWorker {
         Box::pin(async move { Ok(Some(Disk { free, total: 40_000_000_000 })) })
     }
 
+    fn load(&self) -> BoxFuture<'static, std::io::Result<Option<crate::pool::Load>>> {
+        Box::pin(async { Ok(crate::worker::load_said(LOAD_SAID)) })
+    }
+
     fn probe(&self) -> BoxFuture<'_, std::io::Result<Probe>> {
         let running = self.running.load(Ordering::SeqCst);
         Box::pin(async move { Ok(Probe { running, nativelink: true, said: String::new() }) })
@@ -208,7 +212,7 @@ async fn keeper(script: Vec<Behaviour>, floor: Duration) -> Running {
     let floor = format!("{}", floor.as_secs_f64() / 60.0);
     let state_text = state.to_str().expect("a path").to_string();
     let cli = Cli::parse_from([
-        "keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "--disk-check-seconds", "0.2", "status",
+        "keeper", "--state", &state_text, "--stall-floor-minutes", &floor, "--tick-seconds", "0.1", "--disk-check-seconds", "0.2", "--load-check-seconds", "0.5", "status",
     ]);
     let backend = Arc::new(FakeBackend { script: Mutex::new(script.into()), ..Default::default() });
     let journal = state.join("journal");
@@ -302,6 +306,19 @@ async fn a_worker_that_runs_nothing_is_replaced_and_the_action_runs_on_the_next(
     assert!(status.contains("0 queued, 0 running") && status.contains("1 finished"), "{status}");
 }
 
+/// What load.sh said on a worker of 6 CPUs with three actions running.
+const LOAD_SAID: &str = "100, 5982\n10, 6076\n8, 6128\n95, 6184\ncpu 176884067710 176898088366 1796691659944644035 1796691662377878185\n7.61\n";
+
+#[test]
+fn what_the_worker_says_of_its_machine_is_read() {
+    let load = crate::worker::load_said(LOAD_SAID).expect("a load");
+    assert!((load.busy - 5.76).abs() < 0.01, "{load:?}");
+    assert_eq!((load.gpu, load.gpu_mib, load.host), (53.25, 6184.0, 7.61));
+    assert_eq!(load.to_string(), "5.8 CPUs busy, GPU 53 % and 6184 MiB, host load 7.6");
+    // A worker whose GPU does not answer says nothing the journal takes.
+    assert_eq!(crate::worker::load_said("cpu 1 2 3 4\n0.5\n"), None);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_long_action_is_not_a_stall() {
     let running = keeper(vec![Behaviour::Work(Duration::from_secs(3))], Duration::from_millis(500)).await;
@@ -309,6 +326,12 @@ async fn a_long_action_is_not_a_stall() {
     assert_eq!(answer.outcome, Some(Outcome::Exit(0)));
     assert_eq!(running.keeper.pool(Kind::Shared).stalls.load(Ordering::SeqCst), 0);
     assert_eq!(*running.backend.rented.lock().unwrap(), ["shared-1"]);
+    // What its machine did while it ran is in the journal, by itself
+    // and on the action's last line.
+    let journal = std::fs::read_to_string(&running.journal).expect("the journal");
+    let load = "5.8 CPUs busy, GPU 53 % and 6184 MiB, host load 7.6";
+    assert!(journal.contains(&format!("load shared {load}; 1 running, 0 queued")), "{journal}");
+    assert!(journal.lines().any(|line| line.contains("action shared finished") && line.ends_with(&format!("; {load}"))), "{journal}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -13,6 +13,8 @@ The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/
 The keeper records the number of concurrent actions of each rented host in `slots` in the state directory.
 It ranks the offers by price for each concurrent action. A host rented in the last week counts with its recorded number.
 The journal has a `worker <pool> up:` line for each rental. The line and `status` give the GPU model, its memory, the driver version, and the CPU model.
+While actions run on the shared worker, the journal has a `load shared` line every 10 seconds. It gives the busy CPUs, the GPU use and memory, and the host load average.
+Each `action shared finished` line ends with the last such values.
 The service can outlive the build that starts it. The keeper detects a stalled worker and replaces it.
 Keep the keeper active while other checkouts use it.
 

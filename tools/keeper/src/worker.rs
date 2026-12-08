@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use tokio::process::{Child, Command};
 
 use crate::Config;
-use crate::pool::{self, Backend, BoxFuture, Disk, Kind, Lease, Probe, Settings};
+use crate::pool::{self, Backend, BoxFuture, Disk, Kind, Lease, Load, Probe, Settings};
 use crate::vast::{Instance, Offer, Ssh, Vast, Wanted};
 
 /// NativeLink, pinned: https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0
@@ -61,6 +61,28 @@ impl Drop for Worker {
             let _ = tunnel.start_kill();
         }
     }
+}
+
+/// What load.sh said, as a `Load`: the GPU's readings as their mean use
+/// and most memory, the CPU time spent between the two clock readings
+/// as CPUs kept busy.
+pub fn load_said(said: &str) -> Option<Load> {
+    let numbers = |line: &str| line.split([' ', ',']).filter_map(|word| word.parse::<f64>().ok()).collect::<Vec<_>>();
+    let gpu: Vec<Vec<f64>> = said.lines().filter(|line| line.contains(',')).map(numbers).collect();
+    if gpu.is_empty() || gpu.iter().any(|reading| reading.len() != 2) {
+        return None;
+    }
+    let cpu = numbers(said.lines().find(|line| line.starts_with("cpu "))?);
+    let [used_before, used_after, at_before, at_after] = cpu[..] else { return None };
+    if at_after <= at_before {
+        return None;
+    }
+    Some(Load {
+        busy: (used_after - used_before) * 1e3 / (at_after - at_before),
+        gpu: gpu.iter().map(|reading| reading[0]).sum::<f64>() / gpu.len() as f64,
+        gpu_mib: gpu.iter().map(|reading| reading[1]).fold(0.0, f64::max),
+        host: said.lines().last()?.trim().parse().ok()?,
+    })
 }
 
 /// The keeper's SSH key, made on first use. It never leaves `state`.
@@ -746,6 +768,15 @@ impl Lease for VastLease {
                 [free, total] => Ok(Some(Disk { free, total })),
                 _ => Err(io::Error::other(format!("df said {said:?}"))),
             }
+        })
+    }
+
+    fn load(&self) -> BoxFuture<'static, io::Result<Option<Load>>> {
+        let (config, ssh) = (self.config.clone(), self.worker.ssh.clone());
+        Box::pin(async move {
+            let (key, _) = ssh_key(&config.state_dir())?;
+            let said = run(&config, &key, &ssh, include_str!("load.sh")).await?;
+            load_said(&said).map(Some).ok_or_else(|| io::Error::other(format!("the worker said {said:?}")))
         })
     }
 
