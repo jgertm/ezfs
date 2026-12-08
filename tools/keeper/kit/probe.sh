@@ -11,10 +11,21 @@
 # Prints a line for each run, and then:
 #   page: cold <ms> ms, warm <ms> ms, on <adapter>
 # The warm time is the shortest of the later runs.
+#
+# probe.sh [<runs> [<seconds a run may take>]]. With EZFS_KIT_SOFTWARE
+# set, Chrome draws on its software Vulkan and keeps its sandbox: for a
+# test of the kit on a machine without a GPU (kit_test.py).
 set -u
 kit=$(cd "$(dirname "$0")" && pwd)
 runs=${1:-3}
 limit=${2:-60}
+if [ -n "${EZFS_KIT_SOFTWARE:-}" ]; then
+  draws="--enable-features=Vulkan --use-angle=swiftshader --use-vulkan=swiftshader --use-webgpu-adapter=swiftshader"
+else
+  # No sandbox on a rented machine: Chrome runs there in the worker's
+  # container, as root, on the kit's own page (browser/src/lib.rs).
+  draws="--no-sandbox --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan --use-vulkan=native --ignore-gpu-blocklist --disable-vulkan-surface --enable-dawn-features=disable_resource_suballocation"
+fi
 export LD_LIBRARY_PATH="$kit/libs/usr/lib/x86_64-linux-gnu:$kit/libs/lib/x86_64-linux-gnu"
 export __GL_SHADER_DISK_CACHE=1
 export __GL_SHADER_DISK_CACHE_PATH="$kit/driver"
@@ -43,9 +54,9 @@ while [ "$run" -le "$runs" ]; do
     exit 1
   fi
   began=$(date +%s%N)
-  "$kit/chrome/chrome-headless-shell" --no-sandbox --remote-debugging-port=0 --user-data-dir="$kit/profile" --window-size=1280,720 \
-    --enable-unsafe-webgpu --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan --use-vulkan=native \
-    --ignore-gpu-blocklist --disable-vulkan-surface --enable-dawn-features=disable_resource_suballocation \
+  # shellcheck disable=SC2086 # the switches are words
+  "$kit/chrome/chrome-headless-shell" --remote-debugging-port=0 --user-data-dir="$kit/profile" --window-size=1280,720 \
+    --enable-unsafe-webgpu $draws \
     "http://localhost:$port/?@QUERY@&telemetry" > "$kit/chrome.$run.log" 2>&1 &
   chrome=$!
   said=

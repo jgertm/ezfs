@@ -26,6 +26,7 @@ The keeper measures the page time on each rented host before it accepts the host
 
 - The kit is a gzip tar. It contains the pinned Chrome, its libraries, a server, the script `probe.sh`, and the site files that the scene fetches.
 - `bazelisk build //tools/keeper:kit` makes the kit. The [kit tool](kit/main.rs) opens the scene with the software renderer and records each fetched file.
+- `bazelisk test //tools/keeper:kit_test` runs the kit on the local machine with the software renderer. The test is manual. It does not check the page time.
 - `tools/bazel` builds the kit with the keeper and keeps it in `~/.cache/ezfs/keeper/`. A keeper uses one kit for all its rentals.
 - The keeper sends the kit to the host and runs [`probe.sh`](kit/probe.sh) there. The script starts the page three times, each time alone.
 - The cold time is the time of the first start, when the driver has no compiled shaders. The warm time is the shortest later time.

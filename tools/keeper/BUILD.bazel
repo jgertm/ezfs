@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_test")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load(":kit.bzl", "kit")
 
@@ -52,4 +53,20 @@ kit(
     name = "kit",
     query = "paused&bare&still&hide-aircraft&camera=cockpit&lat=37.4&lon=-123.3&agl=300&heading=100&pitch=15&date=2026-04-20&time=17:30",
     tags = ["manual"],
+)
+
+# The kit run here, with Chrome on its software Vulkan. Manual: the kit
+# is made again after each change to the page or the site, and the
+# software renderer takes three minutes over it and the two runs.
+py_test(
+    name = "kit_test",
+    size = "medium",
+    srcs = ["kit_test.py"],
+    data = [":kit"],
+    env = {"KIT": "$(rootpath :kit)"},
+    tags = [
+        "cpu:4",
+        "manual",
+        "requires-network",
+    ],
 )
