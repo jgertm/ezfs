@@ -503,6 +503,8 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "night" => return Err(format!("night={value}: no-points, no-pools or no-windows")),
             "day" if value == "off" => start.tuning.no_day = true,
             "day" => return Err(format!("day={value}: off")),
+            "spare" if value == "late" => start.tuning.spare_late = true,
+            "spare" => return Err(format!("spare={value}: late")),
             "anisotropy" => {
                 start.tuning.anisotropy = value.parse().ok().filter(|a| [1, 2, 4, 8, 16].contains(a)).ok_or_else(|| format!("anisotropy={value}: 1, 2, 4, 8 or 16"))?;
             }

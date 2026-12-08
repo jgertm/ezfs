@@ -1212,6 +1212,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.picture_from = app.renderer.frame();
         set_body(&app.window, "data-clouds-unsettled", Some(&app.picture_from.to_string()));
     }
+    // Nor one drawn with the other of day and night's shaders while
+    // its own are made aside (`Renderer::waiting_for_pipelines`).
+    if app.still && app.renderer.waiting_for_pipelines() && !app.exposure_held {
+        app.exposure.settled = false;
+        app.picture_from = app.renderer.frame();
+    }
     // The heights for the terrain's shadows, around the camera, made
     // again once it has moved on or the terrain has come in.
     // The fetch follows the wind's direction, and whether there is any.
@@ -1441,7 +1447,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app));
     app.rendered = false;
     laps.lap("the rest");
-    if (complete || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
+    // A still picture that waits for pipelines made aside is drawn on:
+    // the renderer takes them as it draws, and the wait ends only there.
+    let taking = app.completed && app.renderer.waiting_for_pipelines();
+    if (complete || taking || !app.still || app.pause.is_some()) && (!rest || app.pause.is_some()) && !behind {
         // With the picture complete, have its shading counted, once.
         let counting = settled && app.measuring.overdraw;
         if counting && !app.measuring.asked {

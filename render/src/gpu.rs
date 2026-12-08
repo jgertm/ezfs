@@ -568,6 +568,11 @@ pub struct Tuning {
     /// The day's variants never drawn with: to compare them with the
     /// night's in a test (`day=off`).
     pub no_day: bool,
+    /// The other of day and night's variants asked for only when the
+    /// page asks (`make_spare`), not at the start: a picture then waits
+    /// for them, as it does on a host that makes them slowly
+    /// (`spare=late`).
+    pub spare_late: bool,
     /// More draws left out, to split a frame's time: the terrain, the
     /// buildings (still loaded), the shadow maps' casters, the glare's
     /// passes after the splat, the tables made every frame (the sky's,
@@ -671,6 +676,7 @@ impl Default for Tuning {
             no_windows: false,
             day: false,
             no_day: false,
+            spare_late: false,
             no_terrain: false,
             no_buildings: false,
             no_casters: false,
@@ -6630,7 +6636,9 @@ impl Renderer {
         renderer.write_coarse();
         // The other of day and night's variants, asked for now and made
         // aside while the ground comes: not waited for.
-        renderer.make_spare();
+        if !renderer.tuning.spare_late {
+            renderer.make_spare();
+        }
         Ok(renderer)
     }
 
@@ -10297,6 +10305,7 @@ mod tests {
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
+            ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),
             ("no_terrain", Tuning { no_terrain: !base.no_terrain, ..base }),
             ("no_buildings", Tuning { no_buildings: !base.no_buildings, ..base }),
             ("no_casters", Tuning { no_casters: !base.no_casters, ..base }),

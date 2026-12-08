@@ -47,6 +47,22 @@ fn and_in_the_hybrid_scene() -> io::Result<()> {
     at_the_bound("&samples=hybrid")
 }
 
+/// A still picture that waits for the day's shaders settles once they
+/// are made. The start makes the night's shaders where the sun is less
+/// than a degree over the bound (app/src/lib.rs), and at 300 m the
+/// renderer draws with the day's from half a degree over it: at 13:55
+/// UTC over the Pacific the sun is between the two. `spare=late` asks
+/// for the day's shaders only when the picture is complete, so the
+/// first frame waits for them, as it does on a host that makes them
+/// slowly.
+#[test]
+fn a_still_picture_that_waits_for_the_days_shaders_settles() -> io::Result<()> {
+    let (_server, chrome) = &mut page::open("paused&bare&still&lat=37.4&lon=-123.3&agl=300&heading=100&pitch=15&camera=cockpit&hide-aircraft&date=2026-04-20&time=13:55&spare=late")?;
+    assert_eq!(chrome.evaluate("document.body.dataset.day")?.as_str(), Some("true"), "the day's shaders did not draw the settled picture");
+    assert_eq!(chrome.evaluate("document.body.dataset.spare")?.as_str(), Some("night made"), "the day's shaders were not made aside");
+    Ok(())
+}
+
 fn at_the_bound(weather: &str) -> io::Result<()> {
     let place = format!("paused&bare&still&lat=37.4470&lon=-122.1250&agl=300&heading=60&pitch=-20&camera=cockpit&hide-aircraft{weather}");
     let place = place.as_str();
