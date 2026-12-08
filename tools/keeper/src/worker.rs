@@ -411,7 +411,7 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
     let slots = slots_said(&said);
     let page = page_time(config, &key, &ssh).await?;
     if let Some(slots) = slots {
-        remember_host(config, offer.machine, slots, page);
+        remember_host(config, offer.machine, slots, page, &offer.cpu);
     }
     // A host that takes too long over the page is turned down: every
     // action on it would take as much longer.
@@ -597,7 +597,7 @@ pub fn slots_said(said: &str) -> Option<u32> {
 pub type Known = BTreeMap<u64, (u32, Option<Page>)>;
 
 /// `Known`, from `hosts` in the state directory: a line
-/// `<machine> <unix time> <slots> <warm ms> <cold ms>` for each rental,
+/// `<machine> <unix time> <slots> <warm ms> <cold ms> <CPU>` for each rental,
 /// the last of a machine's lines its numbers.
 pub fn known_hosts(config: &Config) -> Known {
     let text = std::fs::read_to_string(config.state_dir().join("hosts")).unwrap_or_default();
@@ -614,11 +614,34 @@ pub fn known_hosts(config: &Config) -> Known {
         .collect()
 }
 
-fn remember_host(config: &Config, machine: u64, slots: u32, page: Page) {
+/// The CPUs whose machines all took longer over the kit's page than
+/// `--max-page-ms`, of those timed in the last week: by the name an
+/// offer gives, the rest of a line of `hosts` after its numbers.
+pub fn slow_cpus(config: &Config) -> std::collections::BTreeSet<String> {
+    let text = std::fs::read_to_string(config.state_dir().join("hosts")).unwrap_or_default();
+    slow_cpus_of(&text, config.max_page_ms, now())
+}
+
+pub fn slow_cpus_of(hosts: &str, max_page_ms: f64, now: u64) -> std::collections::BTreeSet<String> {
+    let mut fastest: BTreeMap<String, f64> = BTreeMap::new();
+    for line in hosts.lines() {
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let (Some(when), Some(warm)) = (words.get(1).and_then(|w| w.parse::<u64>().ok()), words.get(3).and_then(|w| w.parse::<f64>().ok())) else { continue };
+        let cpu = words.get(5..).unwrap_or_default().join(" ");
+        if cpu.is_empty() || now.saturating_sub(when) >= REMEMBERED.as_secs() {
+            continue;
+        }
+        let known = fastest.entry(cpu).or_insert(f64::INFINITY);
+        *known = known.min(warm);
+    }
+    fastest.into_iter().filter(|&(_, warm)| warm > max_page_ms).map(|(cpu, _)| cpu).collect()
+}
+
+fn remember_host(config: &Config, machine: u64, slots: u32, page: Page, cpu: &str) {
     use std::io::Write;
     let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("hosts"));
     if let Ok(mut file) = file {
-        let _ = writeln!(file, "{machine} {} {slots} {:.0} {:.0}", now(), page.warm_ms, page.cold_ms);
+        let _ = writeln!(file, "{machine} {} {slots} {:.0} {:.0} {}", now(), page.warm_ms, page.cold_ms, cpu.split_whitespace().collect::<Vec<_>>().join(" "));
     }
 }
 
@@ -700,7 +723,11 @@ pub async fn rent(config: &Config, settings: &Settings, vast: &Vast) -> Result<W
         let known = known_hosts(config);
         let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms, &known))).expect("measuring does not fail");
         let offers = by_driver(offers, settings);
-        let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine)) else {
+        // Nor a machine whose CPU took too long over the page on every
+        // machine that had it: five machines of one CPU in one place
+        // were each rented, timed and turned down for the same 7.4 s.
+        let slow = slow_cpus(config);
+        let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine) && !slow.contains(&offer.cpu.split_whitespace().collect::<Vec<_>>().join(" "))) else {
             why.push(format!(
                 "no {} offer is left that is verified, at most ${:.3}/h, at least {} reliable and at most {} ms away{}",
                 settings.gpu,

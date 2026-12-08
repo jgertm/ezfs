@@ -381,10 +381,9 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
     let offers = || vec![offer(1, "595.84"), offer(2, "580.82.09"), offer(3, "5800.1"), offer(4, "580")];
     let ids = |offers: Vec<Offer>| offers.iter().map(|o| o.id).collect::<Vec<_>>();
     let cli = Cli::parse_from(["keeper", "status"]);
-    // The default: the branch the references were drawn with first, then
-    // the rest, so that a worker can be had when the branch has no offer.
+    // The default: no branch first.
     let settings = cli.config.settings(Kind::Shared);
-    assert_eq!(settings.driver.as_deref(), Some(crate::DRIVER));
+    assert_eq!(settings.driver, None);
     assert!(!settings.require_driver);
     let mut settings = Settings { driver: Some("580".into()), require_driver: true, ..settings };
     assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4]);
@@ -505,4 +504,8 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     let page = crate::worker::Page { cold_ms: 6599.0, warm_ms: 4529.0 };
     assert_eq!(crate::worker::page_said(said), Some((page, "nvidia ampere 0x2484 NVIDIA GeForce RTX 3070".to_string())));
     assert_eq!(crate::worker::page_said("run 1: no settled picture in 60000 ms"), None);
+    // A CPU is slow if every machine of it timed in the last week was.
+    let hosts = "1 1000 4 7400 9900 Xeon® E5-2673 v3\n2 1000 4 7500 9900 Xeon® E5-2673 v3\n3 1000 4 4500 6500 AMD Ryzen 5 3600 6-Core Processor\n4 1000 4 6000 6500 AMD Ryzen 5 3600 6-Core Processor\n5 1000 4 7000 9000\n";
+    assert_eq!(crate::worker::slow_cpus_of(hosts, 5500.0, 2000).into_iter().collect::<Vec<_>>(), ["Xeon® E5-2673 v3"]);
+    assert!(crate::worker::slow_cpus_of(hosts, 5500.0, 1000 + 8 * 86400).is_empty());
 }

@@ -10,7 +10,7 @@ The first remote action requests a worker. Local actions use the build queue.
 | Configuration flags | `bazelisk run //tools/keeper -- --help` |
 
 The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/`.
-The keeper records the number of concurrent actions and the page time of each rented host in `hosts` in the state directory.
+The keeper records the number of concurrent actions, the page time, and the CPU model of each rented host in `hosts` in the state directory.
 A host rented in the last week counts with its recorded numbers. The keeper estimates the number for each other host.
 The estimate is the minimum of a third of the CPU count, the GPU memory divided by 1.25 GiB, and the thread limit.
 A host runs one action for each three CPUs. More actions exceed the CPU quota of the container, and the kernel stops it.
@@ -31,6 +31,7 @@ The keeper measures the page time on each rented host before it accepts the host
 - The cold time is the time of the first start, when the driver has no compiled shaders. The warm time is the shortest later time.
 - The keeper turns down a host for a week if the warm time is longer than `--max-page-ms`.
 - The keeper also turns down a host if the page does not settle or if Chrome draws with a software adapter.
+- The keeper does not rent a host whose CPU model was too slow on each host that it measured in the last week.
 
 The measurement adds approximately 25 seconds to a rental.
 The journal has a `worker <pool> up:` line for each rental. The line and `status` give the GPU model, its memory, the driver version, and the CPU model.
