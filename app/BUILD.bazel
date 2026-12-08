@@ -643,19 +643,43 @@ browser_test(
     ],
 )
 
-# A page of one build reloads into the build served, and a page of the
-# next build flies with the tiles the browser kept: the build stamp, the
-# server's refusal, the browser's cache and the reload. Where a flight
-# starts is held without a browser (tests/headless_start.rs).
+# A page of the next build flies with the tiles the browser kept: the
+# build stamp and the browser's cache, on the lifecycle page.
+browser_test(
+    name = "kept_test",
+    gpu_mib = 1344,
+    srcs = [
+        "tests/kept.rs",
+        "tests/page.rs",
+        "tests/runway.rs",
+    ],
+    crate_root = "tests/kept.rs",
+    data = [
+        "//assets/airports:kpao_runways",
+        "//server:lifecycle",
+    ],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:lifecycle)"},
+    deps = [
+        "//browser",
+        "//gallery",
+        "//session",
+        "@crates//:serde_json",
+    ],
+)
+
+# A page of one build reloads into the build served: the build stamp,
+# the server's refusal and the reload, on the shipped page, whose menu
+# fetches the file that tells. Where a flight starts is held without a
+# browser (tests/headless_start.rs).
 browser_test(
     name = "start_test",
     gpu_mib = 1344,
     srcs = [
         "tests/page.rs",
+        "tests/runway.rs",
         "tests/start.rs",
     ],
-    # Two cases, each a Chrome at a MacBook's window.
-    apart = 2,
     crate_root = "tests/start.rs",
     data = [
         "//assets/airports:kpao_runways",
