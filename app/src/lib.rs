@@ -2490,14 +2490,26 @@ async fn run() -> Result<(), JsValue> {
         beacon::boot(&window, &build, start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas)));
         beacon::listen(&window);
     }
-    // Before anything is downloaded: without WebGPU nothing can be drawn.
+    // Without WebGPU nothing can be drawn. A browser that has no
+    // `navigator.gpu` is told so before anything is downloaded. One that
+    // has it is asked for an adapter while the downloads come: the
+    // browser starts its GPU process for the answer, which takes as
+    // long as the downloads on some computers.
     loading::began(&window, "webgpu", "");
-    if !render::webgpu().await {
+    if js_sys::Reflect::get(&window.navigator(), &"gpu".into()).map_or(true, |gpu| gpu.is_undefined() || gpu.is_null()) {
         return Err(error(render::NO_WEBGPU));
     }
-    loading::ended("webgpu", "");
+    let offered = async {
+        match render::webgpu().await {
+            true => {
+                loading::ended("webgpu", "");
+                Ok(())
+            }
+            false => Err(error(render::NO_WEBGPU)),
+        }
+    };
     let audio = audio::Audio::new(&window, start.settings.sound, start.volume);
-    let app = begin(window.clone(), canvas, start, &build, audio).await?;
+    let app = begin(window.clone(), canvas, start, &build, audio, offered).await?;
     hooks(&app);
     Ok(())
 }
@@ -2505,7 +2517,10 @@ async fn run() -> Result<(), JsValue> {
 /// Starts the simulator, in a page or a native program: loads what the
 /// first frame needs, starts the renderer and the flight. Nothing is
 /// drawn until the frames are asked for (`animate`, `native::Sim`).
-async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str, mut audio: audio::Audio) -> Result<Shared, platform::Error> {
+///
+/// `offered` answers whether there is a GPU to draw with. A failure of
+/// `offered` stops the start, as a failed download does.
+async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str, mut audio: audio::Audio, offered: impl Future<Output = Result<(), platform::Error>>) -> Result<Shared, platform::Error> {
     // The build is told to telemetry, which only the page has.
     #[cfg(not(target_arch = "wasm32"))]
     let _ = build;
@@ -2522,7 +2537,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             None => Ok(None),
         }
     };
-    let (((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))) = futures_util::future::try_join(
+    let ((((entries, entry, text, model), shaders, (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))), ()) = futures_util::future::try_join(futures_util::future::try_join(
         futures_util::future::try_join4(
             load_aircraft(&start),
             assets::shaders(),
@@ -2536,7 +2551,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             assets::credits(),
             futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
         ),
-    )
+    ), offered)
     .await?;
     mark(&window, "assets");
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;

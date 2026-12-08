@@ -6467,6 +6467,9 @@ impl Renderer {
         // after all of this.
         #[cfg(target_arch = "wasm32")]
         crate::aside::after(0.0).await;
+        // The glare's tables, which the first frame's uniform is fitted
+        // from: the same for every picture.
+        crate::glare::tables();
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {

@@ -91,7 +91,7 @@ impl Sim {
         platform::set_body(&window, "data-build", Some(&build));
         // PulseAudio device discovery and stream startup run their own executor.
         let audio = crate::audio::Audio::new(&window, start.settings.sound, start.volume);
-        let app = platform::block_on(crate::begin(window.clone(), (), start, &build, audio))?;
+        let app = platform::block_on(crate::begin(window.clone(), (), start, &build, audio, async { Ok(()) }))?;
         if app.borrow().driven {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
