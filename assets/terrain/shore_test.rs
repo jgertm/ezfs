@@ -116,25 +116,6 @@ fn waters_inland_are_level_at_their_own_height() {
     }
 }
 
-/// One bit for every sample of the set's finest level.
-struct Bits {
-    words: Vec<u64>,
-}
-
-impl Bits {
-    fn new(width: usize, height: usize) -> Bits {
-        Bits { words: vec![0; (width * height).div_ceil(64)] }
-    }
-
-    fn get(&self, n: usize) -> bool {
-        self.words[n / 64] >> (n % 64) & 1 == 1
-    }
-
-    fn set(&mut self, n: usize, on: bool) {
-        self.words[n / 64] = self.words[n / 64] & !(1 << (n % 64)) | (on as u64) << (n % 64);
-    }
-}
-
 /// Square kilometres of: water at sea level; all water; and dry ground
 /// more than a quarter of a metre below sea level that the sea could
 /// reach, through other such ground, without crossing anything higher.
@@ -144,15 +125,8 @@ fn census() -> (f64, f64, f64) {
     let span = 1usize << (LEAF_LEVEL - ROOT_LEVEL);
     let (width, height) = (ROOTS[0].len() * span * cells, ROOTS[1].len() * span * cells);
     let (west, south) = (ROOTS[0].start as usize * span, ROOTS[1].start as usize * span);
-    let mut sea = Bits::new(width, height);
-    let mut low = Bits::new(width, height);
-    let mut water_cells = vec![0u64; height];
-    let mut wets = Bits::new(width, height);
-    let mut open = Bits::new(width, height);
-    // Every leaf tile is read and its samples told apart on every core
-    // (reading and decoding them is most of the work), each sample a
-    // byte: 1 the sea, 2 low ground, 4 water. Then into the maps, in
-    // order.
+    // Every leaf tile is read and its samples told apart on every core,
+    // each sample a byte: 1 the sea, 2 low ground, 4 water.
     let tiles: Vec<(usize, usize)> = (0..ROOTS[1].len() * span).flat_map(|ty| (0..ROOTS[0].len() * span).map(move |tx| (tx, ty))).collect();
     let told = laps::parallel::map(&tiles, |_, &(tx, ty)| {
         let id = TileId { level: LEAF_LEVEL, x: (west + tx) as u32, y: (south + ty) as u32 };
@@ -176,18 +150,19 @@ fn census() -> (f64, f64, f64) {
         }
         samples
     });
+    // The map of the set: a byte a sample, as the tiles told them. What
+    // follows goes over all 38 million of them, a row at a time on
+    // every core.
+    let mut kind = vec![0u8; width * height];
     for (&(tx, ty), samples) in tiles.iter().zip(&told) {
         for j in 0..cells {
-            for i in 0..cells {
-                let sample = samples[j * cells + i];
-                let n = (ty * cells + j) * width + tx * cells + i;
-                sea.set(n, sample & 1 != 0);
-                low.set(n, sample & 2 != 0);
-                water_cells[ty * cells + j] += (sample >> 2 & 1) as u64;
-                wets.set(n, sample & 4 != 0);
-            }
+            let at = (ty * cells + j) * width + tx * cells;
+            kind[at..at + cells].copy_from_slice(&samples[j * cells..(j + 1) * cells]);
         }
     }
+    let (sea, below, wet) = (|n: usize| kind[n] & 1 != 0, |n: usize| kind[n] & 2 != 0, |n: usize| kind[n] & 4 != 0);
+    let counted = |of: &(dyn Fn(usize) -> bool + Sync)| laps::parallel::map_range(height, |row| (row * width..(row + 1) * width).filter(|&n| of(n)).count() as u64);
+    let (sea_cells, water_cells) = (counted(&sea), counted(&wet));
 
     // Flood the low ground from the sea, a sample at a time, through
     // the four neighbours that share an edge, and only through ground
@@ -204,30 +179,34 @@ fn census() -> (f64, f64, f64) {
             (row + 1 < height).then(|| n + width),
         ]
     };
-    let mut wide = Bits::new(width, height);
-    for row in 1..height - 1 {
-        for col in 1..width - 1 {
-            let n = row * width + col;
-            let around = || (0..9).map(|k| n + k % 3 * width - width + k / 3 - 1);
-            wide.set(n, low.get(n) && around().all(|m| low.get(m) || sea.get(m)));
-        }
-    }
-    let below = low;
-    let mut low = wide;
-    let mut pending: Vec<u32> = (0..width * height)
-        .filter(|&n| low.get(n) && neighbours(n).into_iter().flatten().any(|m| sea.get(m)))
-        .map(|n| n as u32)
-        .collect();
+    let mut low: Vec<u8> = laps::parallel::map_range(height, |row| {
+        (0..width)
+            .map(|col| {
+                let n = row * width + col;
+                let inside = row > 0 && row + 1 < height && col > 0 && col + 1 < width;
+                (inside && below(n) && (0..9).map(|k| n + k % 3 * width - width + k / 3 - 1).all(|m| kind[m] & 3 != 0)) as u8
+            })
+            .collect::<Vec<u8>>()
+    })
+    .concat();
+    let mut pending: Vec<u32> = laps::parallel::map_range(height, |row| {
+        (row * width..(row + 1) * width)
+            .filter(|&n| low[n] != 0 && neighbours(n).into_iter().flatten().any(|m| sea(m)))
+            .map(|n| n as u32)
+            .collect::<Vec<u32>>()
+    })
+    .concat();
     let mut flooded = vec![0u64; height];
+    let mut open = vec![false; width * height];
     for &n in &pending {
-        low.set(n as usize, false);
+        low[n as usize] = 0;
     }
     while let Some(n) = pending.pop() {
         flooded[n as usize / width] += 1;
-        open.set(n as usize, true);
+        open[n as usize] = true;
         for m in neighbours(n as usize).into_iter().flatten() {
-            if low.get(m) {
-                low.set(m, false);
+            if low[m] != 0 {
+                low[m] = 0;
                 pending.push(m as u32);
             }
         }
@@ -238,13 +217,13 @@ fn census() -> (f64, f64, f64) {
     // ground open to the sea red, other ground below sea level yellow.
     if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
         let pixel = |n: usize| -> [u8; 3] {
-            if sea.get(n) {
+            if sea(n) {
                 [40, 80, 200]
-            } else if wets.get(n) {
+            } else if wet(n) {
                 [90, 200, 230]
-            } else if open.get(n) {
+            } else if open[n] {
                 [230, 40, 40]
-            } else if below.get(n) {
+            } else if below(n) {
                 [240, 200, 60]
             } else {
                 [120, 150, 110]
@@ -265,10 +244,6 @@ fn census() -> (f64, f64, f64) {
         (step * degree).powi(2) * lat.to_radians().cos()
     };
     let total = |counts: &[u64]| counts.iter().enumerate().map(|(row, &n)| n as f64 * area(row)).sum::<f64>();
-    let mut sea_cells = vec![0u64; height];
-    for n in 0..width * height {
-        sea_cells[n / width] += sea.get(n) as u64;
-    }
     (total(&sea_cells), total(&water_cells), total(&flooded))
 }
 
