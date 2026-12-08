@@ -25,7 +25,7 @@ Run the test with `bazelisk test //app:headless_<name>_test`.
 1. Add `stepped=<rate>` to the query. Each frame then moves the simulation by one step of `1/<rate>` seconds.
 2. Call `sim.steps(1)` before each frame.
 
-`app/tests/headless_tutorial.rs` is an example.
+`app/tests/learner.rs` is an example.
 
 ## Keep a test fast
 
