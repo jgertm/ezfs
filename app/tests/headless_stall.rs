@@ -26,7 +26,7 @@ fn pad(held: &[usize]) -> Pad {
 
 /// Starts in the air and flies until the flight moves.
 fn airborne() -> headless::Sim {
-    flown(headless::start(QUERY, headless::SMALL))
+    flown(headless::start(&format!("{QUERY}&{}", headless::PLAIN), headless::SMALL))
 }
 
 /// Flies `sim` until the flight moves.
@@ -71,7 +71,7 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
     // Each frame asks the surface for its texture, and comes a
     // twentieth of a second after the last: a frame sooner than the
     // display's rate allows is not drawn.
-    let mut sim = headless::start(QUERY, headless::SMALL);
+    let mut sim = headless::start(&format!("{QUERY}&{}", headless::PLAIN), headless::SMALL);
     sim.draw_every_frame();
     let mut sim = flown(sim);
     for said in ["timeout", "occluded", "outdated", "validation"] {

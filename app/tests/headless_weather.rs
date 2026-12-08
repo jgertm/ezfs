@@ -14,7 +14,7 @@ type Sim = headless::Sim;
 
 #[test]
 fn the_help_shows_on_a_question_mark() {
-    let sim = &mut settled("?still&date=2026-04-20&time=17:30", headless::SMALL);
+    let sim = &mut settled(&format!("?still&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
     assert_eq!(menu(sim), "");
     sim.key_down("Slash", "?", false);
     sim.key_up("Slash");
@@ -89,7 +89,7 @@ fn wind_and_time_of_day() {
 
 #[test]
 fn layers_from_the_weather_menu() {
-    let sim = &mut settled("?still&date=2026-04-20&time=17:30", headless::SMALL);
+    let sim = &mut settled(&format!("?still&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
     assert_eq!(json(sim, "data-clouds")["metar"], "9999 NSC");
 
     // Broken stratocumulus at 1,500 ft above sea level, and few cumulus

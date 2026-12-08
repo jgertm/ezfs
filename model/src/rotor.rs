@@ -97,8 +97,15 @@ struct Cell {
     material: usize,
 }
 
-/// Every rotor of a model, in the order of its nodes.
+/// Every rotor of a model, in the order of its nodes: as measured when
+/// the model was read.
 pub fn rotors(model: &Model) -> Vec<Rotor> {
+    model.rotors.clone()
+}
+
+/// Measures every rotor of a model, in the order of its nodes. It draws
+/// every triangle of a rotor on a grid: `Model::rotors` holds the result.
+pub(crate) fn measured(model: &Model) -> Vec<Rotor> {
     model
         .nodes
         .iter()
@@ -139,6 +146,13 @@ fn measure(model: &Model, node: usize, axis: Vec3) -> Option<Rotor> {
     }
     let dr = reach / ROWS as f32;
     let dt = std::f32::consts::TAU / COLUMNS as f32;
+    // Where each column points: the same for every triangle and row.
+    let towards: Vec<Vec2> = (0..COLUMNS)
+        .map(|c| {
+            let theta = (c as f32 + 0.5) * dt;
+            Vec2::new(theta.cos(), theta.sin())
+        })
+        .collect();
     let mut grid = vec![Cell::default(); ROWS * COLUMNS];
     for (corners, material) in &triangles {
         let [p0, p1, p2] = corners.map(|c| c.0);
@@ -175,8 +189,7 @@ fn measure(model: &Model, node: usize, axis: Vec3) -> Option<Rotor> {
             let r = (row as f32 + 0.5) * dr;
             for column in columns.0..columns.1 {
                 let c = column.rem_euclid(COLUMNS as i64) as usize;
-                let theta = (c as f32 + 0.5) * dt;
-                let p = Vec2::new(r * theta.cos(), r * theta.sin());
+                let p = Vec2::new(r * towards[c].x, r * towards[c].y);
                 if let Some(w) = inside(p) {
                     let cell = &mut grid[row * COLUMNS + c];
                     cell.hits += 1;

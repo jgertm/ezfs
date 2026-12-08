@@ -82,7 +82,7 @@ const ANSWERS: &[(&str, &[(usize, f64, f64)], &[usize])] = &[
 
 #[test]
 fn a_gamepad_flies_the_simulator() {
-    let mut sim = open(QUERY);
+    let mut sim = open(&format!("{QUERY}&{}", headless::PLAIN));
     let sim = &mut sim;
 
     // Without a pad: the keys alone in the help panel, no pad named.
@@ -168,7 +168,7 @@ fn a_gamepad_flies_the_simulator() {
 
     // With the address opened again the layout is still there, and
     // `?pad` shows the pad as it is reported.
-    sim.set_scene(&format!("{QUERY}&pad")).expect("the scene");
+    sim.set_scene(&format!("{QUERY}&{}&pad", headless::PLAIN)).expect("the scene");
     until(sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim.set_layout(ODD, &saved);
     let pad = &mut odd();

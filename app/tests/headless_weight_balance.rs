@@ -42,7 +42,7 @@ fn loading(sim: &headless::Sim) -> (f64, f64) {
 
 #[test]
 fn a_new_loading_is_judged_and_flown() {
-    let sim = &mut settled("?still&stepped&date=2026-04-20&time=17:30", headless::SMALL);
+    let sim = &mut settled(&format!("?still&stepped&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
     let height = at_rest(sim);
     let before = flight(sim);
     assert_eq!(before["aircraft"], "Cessna 172S Skyhawk SP");

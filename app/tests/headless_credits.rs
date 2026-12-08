@@ -20,7 +20,7 @@ fn flaps(sim: &mut headless::Sim) -> f64 {
 
 #[test]
 fn the_credits_open_and_close() {
-    let sim = &mut settled("?still&stepped&date=2026-04-21&time=05:30", headless::SMALL);
+    let sim = &mut settled(&format!("?still&stepped&date=2026-04-21&time=05:30&{}", headless::PLAIN), headless::SMALL);
     press(sim, "KeyX", "x");
     assert!((flaps(sim) - 1.0 / 3.0).abs() < 1e-6);
     key(sim, "Escape");

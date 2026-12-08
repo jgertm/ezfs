@@ -26,6 +26,8 @@ pub struct Model {
     pub nodes: Vec<Node>,
     pub meshes: Vec<Mesh>,
     pub materials: Vec<Material>,
+    /// Its rotors, measured once when the model is read (`rotors`).
+    pub rotors: Vec<Rotor>,
 }
 
 /// What a loader needs besides geometry.
@@ -299,12 +301,9 @@ pub fn load(glb: &[u8]) -> Result<Model, String> {
             }
         })
         .collect();
-    Ok(Model {
-        aircraft,
-        nodes,
-        meshes,
-        materials,
-    })
+    let mut model = Model { aircraft, nodes, meshes, materials, rotors: Vec::new() };
+    model.rotors = rotor::measured(&model);
+    Ok(model)
 }
 
 /// Where every node is, as the transform from the node's own axes to the

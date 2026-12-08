@@ -18,7 +18,7 @@ const QUERY: &str = "?still&date=2026-04-20&time=17:30";
 /// The simulator with `query`, and what `kept` has for the pad `id`;
 /// the pad woken by a press.
 fn open(query: &str, id: &str, kept: &[(&str, &str)]) -> (Sim, input::Pad) {
-    let mut sim = settled(&format!("{QUERY}{query}"), headless::SMALL);
+    let mut sim = settled(&format!("{QUERY}&{}{query}", headless::PLAIN), headless::SMALL);
     for (key, value) in kept {
         sim.set_layout(key, value);
     }
@@ -59,7 +59,7 @@ fn standard(back: f64) -> f64 {
 fn again(sim: &mut Sim, pad: &mut input::Pad, query: &str) {
     sim.set_pads(vec![]);
     frames(sim, 2);
-    sim.set_scene(&format!("{QUERY}{query}")).expect("the scene");
+    sim.set_scene(&format!("{QUERY}&{}{query}", headless::PLAIN)).expect("the scene");
     until(sim, 900, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     tap(sim, pad, 2);
 }
@@ -226,7 +226,7 @@ fn the_gamepad_screen_tunes_the_pad() {
 /// in the address's `mouse=` and in the store.
 #[test]
 fn the_mouse_yoke_is_tuned_on_the_gamepad_screen() {
-    let sim = &mut settled(&format!("{QUERY}&mouse=600"), headless::SMALL);
+    let sim = &mut settled(&format!("{QUERY}&{}&mouse=600", headless::PLAIN), headless::SMALL);
     // A click on the picture flies by mouse; a move makes it the pad.
     assert!(sim.mouse_may_capture());
     sim.mouse_captured();

@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 const QUERY: &str = "?scale=off&still&pixels=320x200&date=2026-04-20&time=17:30&wind=0,0";
 
 fn open() -> headless::Sim {
-    let mut sim = headless::start(QUERY, (640, 480));
+    let mut sim = headless::start(&format!("{QUERY}&{}", headless::PLAIN), (640, 480));
     until(&mut sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim
 }
@@ -69,7 +69,7 @@ fn changes_are_staged_across_screens_and_committed_on_resume() {
     // switches that are not settings kept as they were.
     let now = sim.address();
     assert!(
-        now.starts_with("?scale=off&still&pixels=320x200&date=")
+        now.starts_with(&format!("?scale=off&still&pixels=320x200&{}&date=", headless::PLAIN))
             && now.contains("&wind=0,0&temperature=18&pressure=1013&visibility=80&aerosol=continental-clean&load="),
         "{QUERY} became {now}"
     );

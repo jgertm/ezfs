@@ -341,7 +341,7 @@ pub fn fly(hands: Hands, style: Style) {
     let careful = style == Style::Careful;
     let first = if careful { "intro" } else { "climb" };
     let address = if careful { ADDRESS.to_string() } else { ADDRESS.replace("?tutorial&", "?tutorial=climb&") };
-    let mut sim = headless::start(&address, SIZE);
+    let mut sim = headless::start(&format!("{address}&{}", headless::PLAIN), SIZE);
     let mut body = Body::new(hands);
     if hands == Hands::Mouse {
         sim.mouse_captured();

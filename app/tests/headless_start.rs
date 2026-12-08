@@ -89,7 +89,7 @@ fn choose_aircraft(sim: &mut headless::Sim, id: &str, name: &str) {
 
 #[test]
 fn the_flight_starts_on_the_centreline_of_runway_31() {
-    let sim = &mut settled("?stepped&date=2026-04-20&time=17:30", headless::SMALL);
+    let sim = &mut settled(&format!("?stepped&date=2026-04-20&time=17:30&{}", headless::PLAIN), headless::SMALL);
     assert_eq!(flight(sim)["airport"], "KPAO");
     assert_eq!(text(sim, "camera"), "chase");
     assert_eq!(headless::control(sim, "brake"), 1.0);

@@ -8,7 +8,7 @@
 //! That the browser's address changes with no reload and no step in its
 //! history is the browser's smoke test's (`tests/smoke.rs`).
 
-use headless::{act, choose, discard, fill, flight, json, key, menu, loaded, pause, press, resume, until};
+use headless::{PLAIN, act, choose, discard, fill, flight, json, key, menu, loaded, pause, press, resume, until};
 use serde_json::{Value, json};
 
 type Sim = headless::Sim;
@@ -68,9 +68,9 @@ fn session(sim: &mut Sim) -> Value {
 
 #[test]
 fn the_address_is_the_session() {
-    let sim = &mut loaded(&format!("?{OTHERS}&{EVERY}"), headless::SMALL);
+    let sim = &mut loaded(&format!("?{OTHERS}&{PLAIN}&{EVERY}"), headless::SMALL);
     // Starting writes nothing.
-    assert_eq!(sim.address(), format!("?{OTHERS}&{EVERY}"));
+    assert_eq!(sim.address(), format!("?{OTHERS}&{PLAIN}&{EVERY}"));
 
     // The menu shows each setting as the address says it.
     let before = session(sim);
@@ -151,7 +151,7 @@ fn the_address_is_the_session() {
     // switches as they were, the defaults (no marine layer, the sound
     // on) left out.
     let expected = format!(
-        "?{OTHERS}&aircraft=pc21&airport=KHAF&runway=30&date=2026-05-01&time=06:00&wind=200,8&temperature=10&pressure=1020\
+        "?{OTHERS}&{PLAIN}&aircraft=pc21&airport=KHAF&runway=30&date=2026-05-01&time=06:00&wind=200,8&temperature=10&pressure=1020\
          &visibility=40&aerosol={aerosol}&haze-height=1500&clouds=FEW030&load={}",
         loads.join(",")
     );
@@ -172,6 +172,6 @@ fn the_address_is_the_session() {
     assert!((0.0..120.0).contains(&(utc - 1_777_615_200.0)), "utc {utc}");
 
     // A setting the simulator cannot have stops it, saying which.
-    let said = headless::try_start(&format!("?{OTHERS}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
+    let said = headless::try_start(&format!("?{OTHERS}&{PLAIN}&date=2026-04-20&time=17:30&load=170,170"), headless::SMALL).err().unwrap_or_default();
     assert!(said.contains("load=170,170: 5 loads"), "{said}");
 }

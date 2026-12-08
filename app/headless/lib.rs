@@ -22,6 +22,13 @@ const TARS: &str = "web/terrain_tars.index";
 /// window's height, and a short window loads fewer tiles.
 pub const SMALL: (u32, u32) = (640, 100);
 
+/// A scene with little in it, for a test that looks at none of it:
+/// the ground chosen as for a picture a quarter as tall, and no
+/// landmarks, buildings, roads, lamps or shadows. The ground the
+/// aircraft stands and flies on is the same. Its picture is complete
+/// in a fraction of the frames.
+pub const PLAIN: &str = "detail=0.25&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off";
+
 /// Starts the simulator as the page with `query` as its address would
 /// start, `width` by `height` pixels. The site is the test's runfiles.
 pub fn start(query: &str, size: (u32, u32)) -> Sim {

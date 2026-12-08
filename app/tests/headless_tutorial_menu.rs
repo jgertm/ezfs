@@ -20,7 +20,7 @@ fn heading_near(sim: &mut Sim, degrees: f64) {
 
 #[test]
 fn the_intro_starts_or_skips_and_an_address_names_the_step() {
-    let sim = &mut settled(&format!("?tutorial&wind=270,12&{DAY}"), headless::SMALL);
+    let sim = &mut settled(&format!("?tutorial&wind=270,12&{DAY}&{}", headless::PLAIN), headless::SMALL);
     wait_step(sim, "intro");
     assert_eq!(tutorial(sim)["focus"], 0);
     key(sim, "ArrowDown");
@@ -32,7 +32,7 @@ fn the_intro_starts_or_skips_and_an_address_names_the_step() {
     assert!(sim.address().contains("tutorial=pitch"), "{}", sim.address());
 
     // SKIP: no tutorial, and the address keeps all but `tutorial`.
-    sim.set_scene(&format!("?tutorial&wind=270,12&{DAY}")).unwrap();
+    sim.set_scene(&format!("?tutorial&wind=270,12&{DAY}&{}", headless::PLAIN)).unwrap();
     wait_step(sim, "intro");
     key(sim, "ArrowDown");
     key(sim, "Enter");
@@ -42,13 +42,13 @@ fn the_intro_starts_or_skips_and_an_address_names_the_step() {
     assert!(after.contains("wind=270"), "{after}");
 
     // An address that names a step starts there.
-    sim.set_scene(&format!("?tutorial=climb&{DAY}")).unwrap();
+    sim.set_scene(&format!("?tutorial=climb&{DAY}&{}", headless::PLAIN)).unwrap();
     wait_step(sim, "climb");
 }
 
 #[test]
 fn the_paused_screen_starts_moves_and_ends_the_tutorial() {
-    let sim = &mut settled(&format!("?runway=13&{DAY}"), headless::SMALL);
+    let sim = &mut settled(&format!("?runway=13&{DAY}&{}", headless::PLAIN), headless::SMALL);
     key(sim, "Escape");
     assert_eq!(menu(sim), "Paused");
     act(sim, "row", "TUTORIAL");
