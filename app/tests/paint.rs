@@ -123,12 +123,18 @@ fn vector<const N: usize>(value: &Value) -> [f64; N] {
 /// target holds at each pixel. The probe gives luminance, the exposed
 /// light divided by the exposure, 1 / (1.2 * 2^EV100)
 /// (`render::exposure`); the target holds x / (1 + x) of the exposed
-/// light x (`compressed`, common.wgsl). A page is loaded each time: how
-/// the paint is drawn is set when the page starts.
-fn probe(chrome: &mut Chrome, port: u16, shown: &str, pixels: &[(u32, u32)]) -> io::Result<(Camera, Vec<f64>)> {
+/// light x (`compressed`, common.wgsl). How the paint is drawn is set when
+/// the page starts: a page is loaded for each `shown`, and other pixels
+/// of the same are a scene set in it (`loaded`).
+fn probe(chrome: &mut Chrome, port: u16, shown: &str, pixels: &[(u32, u32)], loaded: bool) -> io::Result<(Camera, Vec<f64>)> {
     let list: Vec<String> = pixels.iter().map(|(x, y)| format!("{x},{y}")).collect();
     let search = format!("?paused&bare&still&hide-aircraft&paint-cover{shown}&pixels={}x{}&{SCENE}&probe={}", SIZE.0, SIZE.1, list.join(";"));
-    chrome.open(&format!("http://localhost:{port}/{search}"))?;
+    if loaded {
+        // The last scene's reading goes first: the wait would take it.
+        chrome.evaluate(&format!("delete document.body.dataset.probe; window.ezfsScene({search:?}); true"))?;
+    } else {
+        chrome.open(&format!("http://localhost:{port}/{search}"))?;
+    }
     let reading = chrome.wait_for("document.body?.dataset.probe ?? false", chrome.patience())?;
     let reading: Value = serde_json::from_str(reading.as_str().expect("JSON")).expect("the probe's JSON");
     let camera = Camera {
@@ -162,7 +168,7 @@ fn thin_paint_covers_what_its_area_does() -> io::Result<()> {
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
     // The camera first.
-    let (camera, _) = probe(chrome, server.port, "", &[(0, 0)])?;
+    let (camera, _) = probe(chrome, server.port, "", &[(0, 0)], false)?;
     println!("camera {:?} rotation {:?} tan {:.9}", camera.position.to_array(), camera.rotation.to_array(), camera.tan);
 
     // The paint's triangles in the picture, each with the mark it is of:
@@ -255,8 +261,8 @@ fn thin_paint_covers_what_its_area_does() -> io::Result<()> {
     // What the paint adds: the picture with it, less the picture with it
     // black, which has everything else the same, whatever stands in
     // front of the pavement; as a share of a whole pixel of paint.
-    let (_, painted) = probe(chrome, server.port, "", &pixels)?;
-    let (_, black) = probe(chrome, server.port, "=black", &pixels)?;
+    let (_, painted) = probe(chrome, server.port, "", &pixels, true)?;
+    let (_, black) = probe(chrome, server.port, "=black", &pixels, false)?;
     let drawn: Vec<f64> = painted.iter().zip(&black).map(|(p, b)| (p - b) / STORED).collect();
     let (at_full, at_near) = drawn.split_at(full.len());
     let mut sorted = at_full.to_vec();

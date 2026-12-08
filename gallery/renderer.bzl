@@ -84,13 +84,15 @@ run() {{
   fi
   : > "$TEST_SHARD_STATUS_FILE"
   listed=$("$test" --list --format terse) || return
-  set --
+  # A test's name has no space in it: the names are kept in one word
+  # each, after the arguments the test was given.
+  names=
   n=0
   while IFS= read -r line; do
     case "$line" in
       *": test")
         if [ $((n % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
-          set -- "$@" "${{line%: test}}"
+          names="$names ${{line%: test}}"
         fi
         n=$((n + 1))
         ;;
@@ -98,11 +100,11 @@ run() {{
   done <<LISTED
 $listed
 LISTED
-  if [ "$#" -eq 0 ]; then
+  if [ -z "$names" ]; then
     echo "no test of the $n is this shard's"
     return 0
   fi
-  "$test" --exact "$@"
+  "$test" "$@" --exact $names
 }}
 status=0
 run "$@" || status=$?

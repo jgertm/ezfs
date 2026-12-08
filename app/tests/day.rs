@@ -17,9 +17,12 @@ use crate::page;
 use std::io;
 
 /// The evening of `page::DAY`'s date, UTC, five minutes apart, the sun
-/// setting at Palo Alto at about 02:50.
+/// setting at Palo Alto at about 02:50: the times about the bound, which
+/// is between the second and the third. The first is the page's own
+/// picture; each other is a scene set in it, and a scene under overcast
+/// takes seconds.
 const DATE: &str = "2026-04-21";
-const TIMES: [&str; 8] = ["02:10", "02:15", "02:20", "02:25", "02:30", "02:35", "02:40", "02:45"];
+const TIMES: [&str; 4] = ["02:20", "02:25", "02:30", "02:35"];
 
 const LEVELS: u8 = 2;
 const PIXELS: f64 = 0.0005;
@@ -49,30 +52,31 @@ fn at_the_bound(weather: &str) -> io::Result<()> {
     let place = place.as_str();
     let first = format!("{place}&date={DATE}&time={}", TIMES[0]);
     let (_server, chrome) = &mut page::open(&first)?;
-    let mut draw = |chrome: &mut browser::Chrome, query: &str| -> io::Result<(bool, Vec<[u8; 3]>)> {
-        chrome.evaluate(&format!("window.ezfsScene('?{query}')"))?;
-        chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+    let shot = |chrome: &mut browser::Chrome| -> io::Result<(bool, Vec<[u8; 3]>)> {
         let png = chrome.screenshot()?;
         let day = chrome.evaluate("document.body.dataset.day")?.as_str() == Some("true");
         Ok((day, gallery::pixels(&png).map_err(io::Error::other)?.1))
     };
-    // The last of the times the day's shaders draw at.
+    let draw = |chrome: &mut browser::Chrome, query: &str| -> io::Result<(bool, Vec<[u8; 3]>)> {
+        chrome.evaluate(&format!("window.ezfsScene('?{query}')"))?;
+        chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
+        shot(chrome)
+    };
+    // The last of the times the day's shaders draw at, and its picture.
     let mut last = None;
     for (n, time) in TIMES.iter().enumerate() {
-        let (day, _) = draw(chrome, &format!("{place}&date={DATE}&time={time}"))?;
+        let (day, picture) = if n == 0 { shot(chrome)? } else { draw(chrome, &format!("{place}&date={DATE}&time={time}"))? };
         println!("{time} UTC: the {} shaders", if day { "day's" } else { "full" });
         if !day {
             assert!(n > 0, "at {time} UTC, the first time tried, the full shaders drew: the sun is below the bound already");
             break;
         }
-        last = Some(*time);
+        last = Some((*time, picture));
     }
     let made = chrome.evaluate("document.body.dataset.pipelinesMade")?;
     assert_eq!(made.as_str(), Some("0"), "pipelines were made across the switch between the day's shaders and the full ones");
-    let time = last.expect("a time the day's shaders draw at");
+    let (time, with_day) = last.expect("a time the day's shaders draw at");
     assert_ne!(Some(time), TIMES.last().copied(), "the day's shaders drew at every time tried: the bound was not reached");
-    let (day, with_day) = draw(chrome, &format!("{place}&date={DATE}&time={time}"))?;
-    assert!(day, "at {time} UTC the day's shaders drew before and not now");
     let (day, full) = draw(chrome, &format!("{place}&date={DATE}&time={time}&day=off"))?;
     assert!(!day, "day=off drew with the day's shaders");
     let off = with_day.iter().zip(&full).filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > LEVELS)).count() as f64 / full.len() as f64;

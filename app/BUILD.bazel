@@ -403,8 +403,8 @@ server(
 # within a phone's budget (tests/memory.rs; README, "Memory"), house
 # tiles kept through a pan (tests/building_pan.rs), and the ground
 # fetched first (tests/fetching.rs). Two actions on the GPU worker for
-# the six. The cases run three at
-# a time, each with its own Chrome.
+# the eight cases. An action's cases
+# run together, each with its own Chrome.
 browser_test(
     name = "drawing_test",
     # Two actions, half the cases each (gallery/renderer.bzl): one
@@ -420,7 +420,6 @@ browser_test(
         "tests/propeller.rs",
         "tests/switches.rs",
     ],
-    args = ["--test-threads=3"],
     crate_root = "tests/drawing.rs",
     data = ["//server:stage"],
     edition = "2024",
@@ -524,8 +523,8 @@ browser_test(
 # level view's (tests/view_fixed.rs), and the haze over distant land
 # against the haze marched at each pixel (tests/haze.rs), and a far
 # edge's shadow against the sun's disc (tests/penumbra.rs). Two actions on
-# the GPU worker for the seven. The cases run three at a time, each with
-# its own Chrome.
+# the GPU worker for the seven. An action's cases run together, each
+# with its own Chrome.
 browser_test(
     name = "probes_test",
     # Two actions, half the cases each (gallery/renderer.bzl): one
@@ -543,7 +542,6 @@ browser_test(
         "tests/water.rs",
     ],
     aliases = {"//landmark/airports": "landmark"},
-    args = ["--test-threads=3"],
     crate_root = "tests/probes.rs",
     data = [
         "//assets/airports:ksql_pavement",
