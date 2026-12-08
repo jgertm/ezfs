@@ -156,12 +156,14 @@ impl Lease for FakeWorker {
 
     fn destroy<'a>(&'a mut self, _reject: Option<&'a str>) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            // The machine and every connection to it go.
+            // The machine and every connection to it go. It is counted
+            // first: a call in flight ends as its connection goes, and
+            // its test then reads the count on another thread.
+            self.gone = true;
+            self.destroyed.fetch_add(1, Ordering::SeqCst);
             for task in self.tasks.lock().expect("not poisoned").drain(..) {
                 task.abort();
             }
-            self.gone = true;
-            self.destroyed.fetch_add(1, Ordering::SeqCst);
         })
     }
 }
