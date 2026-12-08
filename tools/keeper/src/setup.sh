@@ -36,12 +36,15 @@ fi
 # three to eight times as long.
 inflight=$(( cpus / 3 ))
 inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
-# Reserve 1280 MiB of GPU memory per browser action for the page and driver.
+# Reserve 2048 MiB of GPU memory per browser action: an action's Chromes
+# hold 520 to 870 MiB each, an action has up to three of them, and the
+# gallery's largest picture takes 2.6 GiB. With 1280 MiB an action, five
+# actions on 8 GiB left that picture none.
 vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
 case "$vram" in
   ''|*[!0-9]*) echo "nvidia-smi does not say how much memory the GPU has" >&2; exit 3 ;;
 esac
-held=$(( vram / 1280 ))
+held=$(( vram / 2048 ))
 inflight=$(( held < inflight ? held : inflight ))
 
 # The container counts threads against a limit (pids.max), and every

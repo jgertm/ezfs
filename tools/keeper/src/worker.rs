@@ -507,7 +507,7 @@ const REFERENCE_GHZ: f64 = 3.0;
 /// How many actions an offer's machine runs at once. A machine rented
 /// before gives what its setup.sh said then (`known`). Another machine
 /// gives what setup.sh would work out: an action for every three CPUs,
-/// for every 1.25 GiB of the GPU's memory, and for every 220 threads of
+/// for every 2 GiB of the GPU's memory, and for every 220 threads of
 /// the container's limit beside the 560 the rest takes, at most twelve.
 /// That limit is not in the offer; the hosts rented so far allowed 256
 /// threads for each CPU but one (1,280 on 6 CPUs, 1,792 on 8, 2,560 on
@@ -517,7 +517,7 @@ pub fn slots(offer: &Offer, known: &Known) -> f64 {
         Some(&(slots, _)) => f64::from(slots.max(1)),
         None => {
             let threads = (256.0 * (offer.cpus - 1.0) - 560.0) / 220.0;
-            (offer.cpus / CPUS_AN_ACTION).min(offer.gpu_mib / 1280.0).min(threads).floor().clamp(0.0, 12.0)
+            (offer.cpus / CPUS_AN_ACTION).min(offer.gpu_mib / 2048.0).min(threads).floor().clamp(0.0, 12.0)
         }
     }
 }

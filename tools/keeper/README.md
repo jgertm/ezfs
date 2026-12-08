@@ -12,7 +12,7 @@ The first remote action requests a worker. Local actions use the build queue.
 The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/`.
 The keeper records the number of concurrent actions, the page time, and the CPU model of each rented host in `hosts` in the state directory.
 A host rented in the last week counts with its recorded numbers. The keeper estimates the number for each other host.
-The estimate is the minimum of a third of the CPU count, the GPU memory divided by 1.25 GiB, and the thread limit.
+The estimate is the minimum of a third of the CPU count, the GPU memory divided by 2 GiB, and the thread limit.
 A host runs one action for each three CPUs. More actions exceed the CPU quota of the container, and the kernel stops it.
 The work of a host without a recorded page time is its concurrent actions multiplied by its clock divided by 3 GHz.
 The keeper ranks the offers within the price limit by work. It tries the cheaper of two equal offers first.

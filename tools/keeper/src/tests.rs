@@ -477,11 +477,11 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     };
     let known = std::collections::BTreeMap::from([(7, (3, None)), (8, (9, Some(crate::worker::Page { cold_ms: 20000.0, warm_ms: 13500.0 }))), (9, (3, Some(crate::worker::Page { cold_ms: 4000.0, warm_ms: 3000.0 })))]);
     // An action for every three CPUs; the threads of few CPUs allow
-    // fewer, and 12 GiB no more than nine.
+    // fewer, and 12 GiB no more than six.
     assert_eq!(crate::worker::slots(&offer(1, 16.0), &known), 5.0);
     assert_eq!(crate::worker::slots(&offer(2, 6.0), &known), 2.0);
     assert_eq!(crate::worker::slots(&offer(4, 8.0), &known), 2.0);
-    assert_eq!(crate::worker::slots(&offer(6, 30.0), &known), 9.0);
+    assert_eq!(crate::worker::slots(&offer(6, 30.0), &known), 6.0);
     assert_eq!(crate::worker::slots(&offer(3, 1.0), &known), 0.0);
     // A slower clock does less work with them, and no clock counts as
     // the reference's.
