@@ -72,7 +72,7 @@ fn wait(chrome: &mut Chrome, seconds: f64) -> io::Result<()> {
 #[test]
 fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("settles");
-    let (_server, mut chrome) = open(&format!("telemetry&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&{}&{}", page::COARSE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     chrome.wait_for("performance.getEntriesByName('ezfs:settled').length > 0", chrome.patience())?;
     // The loading screen's word said what the start was at, not
@@ -124,7 +124,7 @@ fn the_start_is_sent_stage_by_stage_and_settles() -> io::Result<()> {
 #[test]
 fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("broken");
-    let (_server, mut chrome) = open(&format!("telemetry&break-shader=terrain&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&break-shader=terrain&{}&{}", page::COARSE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     // Shown as the page's fatal status, the loading screen gone.
     let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;
@@ -152,7 +152,7 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
 #[test]
 fn an_internal_error_making_a_pipeline_is_said_not_a_panic() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("internal");
-    let (_server, mut chrome) = open(&format!("telemetry&break-shader=sky:internal&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&break-shader=sky:internal&{}&{}", page::COARSE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     let shown = chrome.wait_for("document.querySelector('#status.fatal')?.textContent", chrome.patience())?;
     let shown = shown.as_str().unwrap_or_default().to_string();
@@ -199,7 +199,7 @@ setInterval(() => {
 /// once the flight is ready to begin (`ezfs:ready`).
 #[test]
 fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
-    page::fixed(&format!("{}&{}", page::SCALE, page::DAY));
+    page::fixed(&format!("{}&{}", page::COARSE, page::DAY));
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--latency-ms", "30"])?;
     let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
@@ -211,7 +211,7 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
         "Network.emulateNetworkConditions",
         serde_json::json!({"offline": false, "latency": 20, "downloadThroughput": 12_500_000, "uploadThroughput": 12_500_000}),
     )?;
-    chrome.open(&format!("http://localhost:{}/?{}&{}", server.port, page::SCALE, page::DAY))?;
+    chrome.open(&format!("http://localhost:{}/?{}&{}", server.port, page::COARSE, page::DAY))?;
     chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     wait(chrome, 0.2)?;
     let share = bytes_share(chrome)?;

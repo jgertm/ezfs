@@ -71,7 +71,7 @@ fn said(records: &[Record]) -> Vec<(String, String)> {
 #[test]
 fn a_lost_device_starts_again_with_half_the_memory_and_draws() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("once");
-    let (_server, mut chrome) = open(&format!("telemetry&lose=once&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&lose=once&{}&{}", page::COARSE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     // Loaded again, and that page's picture complete.
     until(chrome, "sessionStorage.getItem('loads') === '2' && performance.getEntriesByName('ezfs:complete').length > 0")?;
@@ -109,7 +109,7 @@ fn a_lost_device_starts_again_with_half_the_memory_and_draws() -> io::Result<()>
 #[test]
 fn a_device_lost_again_ends_in_the_message() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("always");
-    let (_server, mut chrome) = open(&format!("telemetry&lose=device&{}&{}", page::SCALE, page::DAY), &dir)?;
+    let (_server, mut chrome) = open(&format!("telemetry&lose=device&{}&{}", page::COARSE, page::DAY), &dir)?;
     let chrome = &mut chrome;
     until(chrome, "sessionStorage.getItem('loads') === '2' && document.querySelector('#status.fatal') !== null")?;
     let shown = chrome.evaluate("document.querySelector('#status.fatal').textContent")?;
