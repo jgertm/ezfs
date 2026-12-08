@@ -765,6 +765,9 @@ browser_test(
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
+    # The largest case holds 1.7 GiB of the GPU (a retina desktop and a
+    # 13-inch tablet's sizes at two device pixels).
+    gpu_mib = 2300,
     tags = ["manual"],
     deps = [
         "//browser",
