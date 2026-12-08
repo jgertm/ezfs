@@ -80,8 +80,21 @@ fn readiness_fallbacks(frames: &[Value]) -> Vec<(Value, Value)> {
     fallback
 }
 
+/// While the buildings stream in, and once all are there.
 #[test]
 fn house_tiles_survive_live_pan_reversal_and_return() -> io::Result<()> {
+    panned(&["streaming", "warm"])
+}
+
+/// And from an aircraft that moves, all the buildings there at its
+/// start. A page of its own, so that neither case is the longest of
+/// its action.
+#[test]
+fn house_tiles_survive_the_pan_from_a_moving_aircraft() -> io::Result<()> {
+    panned(&["moving"])
+}
+
+fn panned(states: &[&str]) -> io::Result<()> {
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[])?;
     let chrome = &mut Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
     let stationary = format!("?lat=37.46&lon=-122.16&agl=609.6&heading=0&pitch=-15&camera=cockpit&carried&speed=0&trace-buildings&{}", page::DAY);
@@ -93,8 +106,8 @@ fn house_tiles_survive_live_pan_reversal_and_return() -> io::Result<()> {
         chrome.patience(),
     )?;
     chrome.evaluate(PAD_AND_TRACE)?;
-    for state in ["streaming", "warm", "moving"] {
-        if state == "warm" {
+    for &state in states {
+        if state != "streaming" {
             chrome.wait_for("JSON.parse(document.body.dataset.buildingsTrace).complete", chrome.patience())?;
         }
         if state == "moving" {

@@ -410,12 +410,12 @@ server(
 browser_test(
     name = "drawing_test",
     # Three actions (gallery/renderer.bzl), each with about a third of
-    # the time of the cases run one after another: 46, 44 and 47 s of
-    # 138 s.
+    # the time of the cases run one after another. `switches` is the
+    # longest case, alone in its action.
     apart = [
         ["building_pan::", "propeller::"],
-        ["switches::", "fetching::"],
-        ["day::", "memory::"],
+        ["switches::"],
+        ["day::", "memory::", "fetching::"],
     ],
     srcs = [
         "tests/building_pan.rs",
