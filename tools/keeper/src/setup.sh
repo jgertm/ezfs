@@ -80,20 +80,4 @@ if ! pgrep -x nativelink >/dev/null; then
   RUST_LOG=warn setsid nohup /usr/local/bin/nativelink /etc/ezfs/nativelink.json5 \
     >>/var/log/nativelink.log 2>&1 </dev/null &
 fi
-# What a unit of work takes here, ms, done as a page's main thread does
-# it: in bursts with short sleeps between, for three seconds. A steady
-# loop does not tell hosts apart: a core's clock rises under it, and
-# stays low under bursts; and the clock an offer gives is the highest
-# the CPU reaches, not the one its tenants get.
-unit=$(python3 -c '
-import time
-def work():
-    s = 0
-    for i in range(20000): s += i * i
-done = 0; spent = 0.0; end = time.perf_counter() + 3.0
-while time.perf_counter() < end:
-    a = time.perf_counter(); work(); spent += time.perf_counter() - a; done += 1
-    time.sleep(0.002)
-print("%.2f" % (spent / done * 1000))
-')
-echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores), a GPU of $vram MiB, with $allowed threads allowed, $ACTION an action and $RESERVED besides; a unit of work in $unit ms"
+echo "NativeLink, $inflight actions at a time, on $cpus CPUs ($cores cores), a GPU of $vram MiB, with $allowed threads allowed, $ACTION an action and $RESERVED besides"

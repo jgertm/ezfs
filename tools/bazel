@@ -440,23 +440,35 @@ mkdir -p "$cache" "$state"
 generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$workspace/tools/keeper/src/main.rs")
 [[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
 version=$(cd "$workspace" &&
-  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* |
+  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* tools/keeper/kit.bzl tools/keeper/kit/* |
   sha256sum /dev/stdin | cut -c1-16)
 build=$(cd "$workspace" &&
-  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* Cargo.lock MODULE.bazel |
+  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* tools/keeper/kit.bzl tools/keeper/kit/* Cargo.lock MODULE.bazel |
   sha256sum /dev/stdin | cut -c1-16)
 keeper=$cache/keeper-$build
+# What the keeper times the scene page on a rented machine with
+# (//tools/keeper:kit), made with it: the page as it was then, the same
+# for every machine this keeper rents.
+kit=$cache/kit-$build.tar.gz
 
-if [[ ! -x $keeper ]]; then
-  echo "tools/bazel: building the keeper (once for each version of what it is built from)" >&2
-  # Without the remote executor, which is the keeper itself.
-  "$real" "${startup[@]}" build //tools/keeper:keeper >&2
+if [[ ! -x $keeper || ! -s $kit ]]; then
+  echo "tools/bazel: building the keeper and its kit (once for each version of what the keeper is built from)" >&2
+  # Without the remote executor, which is the keeper itself. In the
+  # queue, as the build it comes before: the kit is made from the scene
+  # site, and by a Chrome that draws on four CPUs.
+  if (( queued )); then
+    in_queue "${startup[@]}" build //tools/keeper:keeper //tools/keeper:kit >&2 || exit $?
+  else
+    "$real" "${startup[@]}" build //tools/keeper:keeper //tools/keeper:kit >&2
+  fi
+  install -m 644 "$workspace/bazel-bin/tools/keeper/kit.tar.gz" "$kit.tmp"
+  mv "$kit.tmp" "$kit"
   install -m 755 "$workspace/bazel-bin/tools/keeper/keeper" "$keeper.tmp"
   mv "$keeper.tmp" "$keeper"
 fi
-# Binaries no checkout has used for a week go.
-touch "$keeper"
-find "$cache" -name 'keeper-*' -mtime +7 -delete
+# Binaries and kits no checkout has used for a week go.
+touch "$keeper" "$kit"
+find "$cache" \( -name 'keeper-*' -o -name 'kit-*' \) -mtime +7 -delete
 
 answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
 
@@ -492,7 +504,7 @@ if [[ -n $r_pid ]] && answers; then
 fi
 if ! answers; then
   # shellcheck disable=SC2086 # the flags are words
-  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" ${EZFS_KEEPER_FLAGS:-})
+  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" --kit "$kit" ${EZFS_KEEPER_FLAGS:-})
   # A transient user service: its own cgroup, outside the session's. Only
   # the keeper is told to stop (KillMode=mixed), so its SSH tunnels stay
   # up while it finishes the calls in flight; systemd waits 30 minutes for

@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load(":kit.bzl", "kit")
 
 # The keeper: Bazel's remote executor on this machine, renting a GPU
 # worker from vast.ai while there is work for it (src/main.rs). Not run
@@ -26,4 +27,29 @@ rust_test(
     size = "small",
     crate = ":keeper",
     edition = "2024",
+)
+
+exports_files(["kit/probe.sh"])
+
+# Makes the kit: finds what one scene fetches from the scene site.
+rust_binary(
+    name = "make_kit",
+    srcs = ["kit/main.rs"],
+    edition = "2024",
+    deps = [
+        "//browser",
+        "//site",
+        "@crates//:clap",
+        "@crates//:flate2",
+        "@crates//:tar",
+    ],
+)
+
+# What times the scene page on a rented host before the keeper takes it
+# (README, "The page time"): a scene over the sea west of the Bay, the
+# coast in view. tools/bazel builds it with the keeper.
+kit(
+    name = "kit",
+    query = "paused&bare&still&hide-aircraft&camera=cockpit&lat=37.4&lon=-123.3&agl=300&heading=100&pitch=15&date=2026-04-20&time=17:30",
+    tags = ["manual"],
 )

@@ -46,8 +46,17 @@ pub struct Worker {
     pub since: Instant,
     /// How many actions it runs at a time, as setup.sh said.
     pub slots: Option<u32>,
-    /// What a unit of work took on it, ms, as setup.sh measured.
-    pub unit_ms: Option<f64>,
+    /// What the kit's scene page took on it.
+    pub page: Page,
+}
+
+/// What the kit's scene page took on a machine from the start of Chrome
+/// to its settled picture, ms: with no shader compiled before, and the
+/// shortest of the runs after that one (kit/probe.sh).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Page {
+    pub cold_ms: f64,
+    pub warm_ms: f64,
 }
 
 impl Worker {
@@ -399,18 +408,20 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
     let said = run(config, &key, &ssh, &setup(settings, config.disk_gb).map_err(io::Error::other)?).await?;
     crate::log(&format!("  {}", said.trim()));
     // What the host really gives, for the next choice among offers.
-    let (slots, unit_ms) = (slots_said(&said), unit_said(&said));
+    let slots = slots_said(&said);
+    let page = page_time(config, &key, &ssh).await?;
     if let Some(slots) = slots {
-        remember_slots(config, offer.machine, slots, unit_ms);
+        remember_host(config, offer.machine, slots, page);
     }
-    // A host that does a page's work too slowly is turned down: every
+    // A host that takes too long over the page is turned down: every
     // action on it would take as much longer.
-    match unit_ms {
-        Some(unit) if unit > config.max_unit_ms => {
-            return Err(io::Error::other(format!("a unit of work takes {unit:.2} ms, more than --max-unit-ms {}", config.max_unit_ms)));
-        }
-        Some(_) => {}
-        None => return Err(io::Error::other("setup.sh did not say what a unit of work takes")),
+    if page.warm_ms > config.max_page_ms {
+        return Err(io::Error::other(format!(
+            "the page takes {:.1} s ({:.1} s with no shader compiled), more than --max-page-ms {}",
+            page.warm_ms / 1000.0,
+            page.cold_ms / 1000.0,
+            config.max_page_ms
+        )));
     }
     let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
     for _ in 0..TUNNELS {
@@ -418,7 +429,7 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
         tunnels.push(child);
         ports.push(port);
     }
-    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now(), slots, unit_ms };
+    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now(), slots, page };
     loop {
         if !worker.alive() {
             return Err(io::Error::other("an SSH tunnel closed"));
@@ -511,25 +522,65 @@ pub fn slots(offer: &Offer, known: &Known) -> f64 {
     }
 }
 
-/// What a unit of work (setup.sh) takes on the reference, ms: the host
-/// whose times the tests' budgets are of. Not measured on it: what
-/// five hosts of CPUs of 2019 to 2021 took, 1.62 to 1.90 ms (an EPYC
-/// 7402, a Core i5-12600K, a Ryzen 5 3600, an EPYC 7282). Hosts of
-/// older cores took 2.97 ms (an EPYC 7551) and 3.86 ms (a Xeon E5-2697
-/// v4, whose pages took six times the reference's).
-pub const REFERENCE_UNIT_MS: f64 = 1.8;
+/// What the kit's scene page takes on the reference, ms (`Page::warm_ms`):
+/// a host on which the tests hold their budgets, a Ryzen 5 3600 with an
+/// RTX 3070, which took 4.5 to 4.7 s, and 6.5 s with no shader compiled.
+pub const REFERENCE_PAGE_MS: f64 = 4500.0;
+
+/// Where the kit is unpacked on a machine.
+const KIT: &str = "/opt/ezfs-kit";
+
+/// Times the kit's scene page on a machine: the kit unpacked there, and
+/// its script run (kit/probe.sh), which starts the page three times.
+/// A page that does not settle, or draws in software, is an error, and
+/// the machine is turned down.
+async fn page_time(config: &Config, key: &Path, ssh: &Ssh) -> io::Result<Page> {
+    let kit = config.kit.as_ref().ok_or_else(|| io::Error::other("no --kit: the page is not timed, and no machine is taken untimed"))?;
+    let file = std::fs::File::open(kit).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", kit.display())))?;
+    let mb = file.metadata()?.len() as f64 / 1e6;
+    let started = Instant::now();
+    let mut command = ssh_command(config, key, ssh);
+    command.arg(format!("rm -rf {KIT} && mkdir -p {KIT} && tar xzf - -C {KIT}")).stdin(Stdio::from(file)).stdout(Stdio::null()).stderr(Stdio::piped());
+    // At the slowest upload taken, and as long again to unpack.
+    let limit = Duration::from_secs_f64(30.0 + 2.0 * mb / config.min_upload_mb_per_s.max(0.1));
+    let output = tokio::time::timeout(limit, command.output())
+        .await
+        .map_err(|_| io::Error::other(format!("the kit of {mb:.0} MB was not unpacked in {:.0} s", limit.as_secs_f64())))??;
+    if !output.status.success() {
+        return Err(io::Error::other(format!("the kit was not unpacked: {}", String::from_utf8_lossy(&output.stderr).trim())));
+    }
+    crate::log(&format!("  the kit of {mb:.0} MB unpacked after {:.0} s", started.elapsed().as_secs_f64()));
+    let started = Instant::now();
+    let said = run(config, key, ssh, &format!("sh {KIT}/probe.sh")).await.map_err(|e| io::Error::other(format!("the page was not timed: {e}")))?;
+    let (page, adapter) = page_said(&said).ok_or_else(|| io::Error::other(format!("the page was not timed: {}", said.trim())))?;
+    crate::log(&format!("  {}, after {:.0} s", said.trim().replace('\n', "; "), started.elapsed().as_secs_f64()));
+    let lower = adapter.to_lowercase();
+    if ["swiftshader", "llvmpipe", "lavapipe"].iter().any(|software| lower.contains(software)) {
+        return Err(io::Error::other(format!("Chrome draws in software there: {adapter}")));
+    }
+    Ok(page)
+}
+
+/// The page's times and what drew it, in what kit/probe.sh says at its
+/// end: "page: cold 6599 ms, warm 4529 ms, on nvidia ampere".
+pub fn page_said(said: &str) -> Option<(Page, String)> {
+    let line = said.lines().rev().find_map(|line| line.trim().strip_prefix("page: cold "))?;
+    let (cold, rest) = line.split_once(" ms, warm ")?;
+    let (warm, adapter) = rest.split_once(" ms, on ")?;
+    Some((Page { cold_ms: cold.parse().ok()?, warm_ms: warm.parse().ok()? }, adapter.trim().to_string()))
+}
 
 /// The actions an offer's machine runs at once, each in the time it
 /// takes on the reference. A machine rented before gives its slots by
-/// what a unit of work took on it then against the reference: measured,
+/// what the kit's page took on it then against the reference: measured,
 /// and what the tests' times follow. Another machine gives an estimate:
 /// its slots by its CPU's clock against the reference's. The clock is
 /// all an offer says of a CPU's speed, and the highest it reaches at
 /// that: a host of 3.6 GHz did its work at 2 GHz, four times slower
 /// than the reference. One that says none counts as the reference.
 pub fn work(offer: &Offer, known: &Known) -> f64 {
-    if let Some(&(_, Some(unit))) = known.get(&offer.machine) {
-        return slots(offer, known) * REFERENCE_UNIT_MS / unit.max(0.01);
+    if let Some(&(_, Some(page))) = known.get(&offer.machine) {
+        return slots(offer, known) * REFERENCE_PAGE_MS / page.warm_ms.max(1.0);
     }
     let speed = if offer.ghz > 0.0 { (offer.ghz / REFERENCE_GHZ).clamp(0.5, 1.5) } else { 1.0 };
     slots(offer, known) * speed
@@ -541,38 +592,33 @@ pub fn slots_said(said: &str) -> Option<u32> {
     said.lines().rev().find_map(|line| line.trim().strip_prefix("NativeLink, ")?.split_whitespace().next()?.parse().ok())
 }
 
-/// What a unit of work took, ms, in what setup.sh says at its end:
-/// "...; a unit of work in 1.25 ms".
-pub fn unit_said(said: &str) -> Option<f64> {
-    said.lines().rev().find_map(|line| line.rsplit_once("a unit of work in ")?.1.split_whitespace().next()?.parse().ok())
-}
-
 /// What the machines rented in the last week gave: the actions at a
-/// time and, where it was measured, what a unit of work took, ms.
-pub type Known = BTreeMap<u64, (u32, Option<f64>)>;
+/// time and what the kit's page took.
+pub type Known = BTreeMap<u64, (u32, Option<Page>)>;
 
-/// `Known`, from `slots` in the state directory: a line
-/// `<machine> <unix time> <slots> [<unit ms>]` for each rental, the
-/// last of a machine's lines its numbers.
-pub fn known_slots(config: &Config) -> Known {
-    let text = std::fs::read_to_string(config.state_dir().join("slots")).unwrap_or_default();
+/// `Known`, from `hosts` in the state directory: a line
+/// `<machine> <unix time> <slots> <warm ms> <cold ms>` for each rental,
+/// the last of a machine's lines its numbers.
+pub fn known_hosts(config: &Config) -> Known {
+    let text = std::fs::read_to_string(config.state_dir().join("hosts")).unwrap_or_default();
     text.lines()
         .filter_map(|line| {
             let mut words = line.split_whitespace();
             let machine = words.next()?.parse().ok()?;
             let when: u64 = words.next()?.parse().ok()?;
             let slots = words.next()?.parse().ok()?;
-            let unit = words.next().and_then(|unit| unit.parse().ok());
-            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some((machine, (slots, unit)))
+            let mut ms = || words.next().and_then(|ms| ms.parse::<f64>().ok());
+            let page = ms().zip(ms()).map(|(warm_ms, cold_ms)| Page { cold_ms, warm_ms });
+            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some((machine, (slots, page)))
         })
         .collect()
 }
 
-fn remember_slots(config: &Config, machine: u64, slots: u32, unit_ms: Option<f64>) {
+fn remember_host(config: &Config, machine: u64, slots: u32, page: Page) {
     use std::io::Write;
-    let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("slots"));
+    let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("hosts"));
     if let Ok(mut file) = file {
-        let _ = writeln!(file, "{machine} {} {slots}{}", now(), unit_ms.map_or(String::new(), |unit| format!(" {unit:.2}")));
+        let _ = writeln!(file, "{machine} {} {slots} {:.0} {:.0}", now(), page.warm_ms, page.cold_ms);
     }
 }
 
@@ -651,7 +697,7 @@ pub async fn rent(config: &Config, settings: &Settings, vast: &Vast) -> Result<W
     let mut why = Vec::new();
     for attempt in 1..=config.attempts {
         let offers = blocking(|| vast.offers(&wanted)).map_err(|e| format!("looking for offers: {e}"))?;
-        let known = known_slots(config);
+        let known = known_hosts(config);
         let offers = blocking(|| Ok(measure(offers, config.max_rtt_ms, &known))).expect("measuring does not fail");
         let offers = by_driver(offers, settings);
         let Some(offer) = offers.into_iter().find(|offer| !tried.contains(&offer.machine)) else {
@@ -769,12 +815,13 @@ impl Lease for VastLease {
     fn describe(&self) -> String {
         let worker = &self.worker;
         format!(
-            "instance {} on machine {} in {}, {} actions at a time, a unit of work in {} ms, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
+            "instance {} on machine {} in {}, {} actions at a time, the page in {:.1} s ({:.1} s with no shader compiled), ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
             worker.instance,
             worker.offer.machine,
             worker.offer.place,
             worker.slots.map_or("?".to_string(), |slots| slots.to_string()),
-            worker.unit_ms.map_or("?".to_string(), |unit| format!("{unit:.2}")),
+            worker.page.warm_ms / 1000.0,
+            worker.page.cold_ms / 1000.0,
             worker.offer.price,
             worker.offer.gpu,
             worker.offer.gpu_mib,

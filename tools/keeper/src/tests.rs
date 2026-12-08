@@ -476,7 +476,7 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
         ip: String::new(),
         rtt_ms: None,
     };
-    let known = std::collections::BTreeMap::from([(7, (3, None)), (8, (9, Some(3.9))), (9, (3, Some(1.3)))]);
+    let known = std::collections::BTreeMap::from([(7, (3, None)), (8, (9, Some(crate::worker::Page { cold_ms: 20000.0, warm_ms: 13500.0 }))), (9, (3, Some(crate::worker::Page { cold_ms: 4000.0, warm_ms: 3000.0 })))]);
     // An action for every three CPUs; the threads of few CPUs allow
     // fewer, and 12 GiB no more than nine.
     assert_eq!(crate::worker::slots(&offer(1, 16.0), &known), 5.0);
@@ -497,12 +497,12 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     let said = "installed\nNativeLink, 8 actions at a time, on 12 CPUs (24 cores), a GPU of 12288 MiB, with 4096 threads allowed, 60 an action and 40 besides\n";
     assert_eq!(crate::worker::slots_said(said), Some(8));
     assert_eq!(crate::worker::slots_said("nothing of the kind"), None);
-    // A machine measured counts by what a unit of work took on it: nine
+    // A machine measured counts by what the kit's page took on it: nine
     // actions at a third of the reference's speed are three.
-    assert_eq!(crate::worker::work(&offer(8, 18.0), &known), 9.0 * crate::worker::REFERENCE_UNIT_MS / 3.9);
-    assert_eq!(crate::worker::work(&offer(9, 6.0), &known), 3.0 * crate::worker::REFERENCE_UNIT_MS / 1.3);
-    assert!(crate::worker::REFERENCE_UNIT_MS < 2.0);
-    let said = "NativeLink, 9 actions at a time, on 18 CPUs (36 cores), a GPU of 12288 MiB, with 4352 threads allowed, 220 an action and 570 besides; a unit of work in 3.86 ms\n";
-    assert_eq!((crate::worker::slots_said(said), crate::worker::unit_said(said)), (Some(9), Some(3.86)));
-    assert_eq!(crate::worker::unit_said("NativeLink, 9 actions at a time"), None);
+    assert_eq!(crate::worker::work(&offer(8, 18.0), &known), 9.0 * crate::worker::REFERENCE_PAGE_MS / 13500.0);
+    assert_eq!(crate::worker::work(&offer(9, 6.0), &known), 3.0 * crate::worker::REFERENCE_PAGE_MS / 3000.0);
+    let said = "run 1: settled in 6599 ms, renderer in 2966 ms\nrun 2: settled in 4646 ms, renderer in 1112 ms\npage: cold 6599 ms, warm 4529 ms, on nvidia ampere 0x2484 NVIDIA GeForce RTX 3070\n";
+    let page = crate::worker::Page { cold_ms: 6599.0, warm_ms: 4529.0 };
+    assert_eq!(crate::worker::page_said(said), Some((page, "nvidia ampere 0x2484 NVIDIA GeForce RTX 3070".to_string())));
+    assert_eq!(crate::worker::page_said("run 1: no settled picture in 60000 ms"), None);
 }

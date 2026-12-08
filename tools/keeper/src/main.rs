@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 16;
+pub const GENERATION: u32 = 17;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -274,12 +274,19 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 20.0)]
     min_upload_mb_per_s: f64,
 
-    /// The longest a unit of work may take on a rented machine, ms,
-    /// measured as it is set up (setup.sh): a host that takes longer is
+    /// The kit that times the scene page on a rented machine
+    /// (`//tools/keeper:kit`), which tools/bazel gives. Without it no
+    /// machine is taken.
+    #[arg(long, global = true)]
+    kit: Option<PathBuf>,
+
+    /// The longest the kit's scene page may take from the start of
+    /// Chrome to its settled picture on a rented machine, ms, alone and
+    /// with its shaders compiled before: a host that takes longer is
     /// turned down for a week. The tests' budgets are of a host that
-    /// takes `worker::REFERENCE_UNIT_MS`.
-    #[arg(long, global = true, default_value_t = 2.0)]
-    max_unit_ms: f64,
+    /// takes `worker::REFERENCE_PAGE_MS`.
+    #[arg(long, global = true, default_value_t = 7000.0)]
+    max_page_ms: f64,
 
     /// Minutes without remote work after which the shared instance is
     /// destroyed. A day: a good worker is hard to find (few offers of
@@ -658,7 +665,7 @@ async fn main() -> io::Result<()> {
             let vast = Vast::new(&config.key_file())?;
             let settings = config.settings(pool);
             let wanted = worker::wanted(&config, &settings);
-            let known = worker::known_slots(&config);
+            let known = worker::known_hosts(&config);
             let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms, &known);
             let mut branches: std::collections::BTreeMap<String, usize> = Default::default();
             for offer in &measured {
@@ -676,7 +683,7 @@ async fn main() -> io::Result<()> {
                     worker::slots(offer, &known),
                     // Measured at a rental, or worked out of the offer.
                     if known.contains_key(&offer.machine) { " (measured)" } else { "" },
-                    known.get(&offer.machine).and_then(|&(_, unit)| unit).map_or(String::new(), |unit| format!(" {unit:.2} ms a unit")),
+                    known.get(&offer.machine).and_then(|&(_, page)| page).map_or(String::new(), |page| format!(" the page in {:.1} s", page.warm_ms / 1000.0)),
                     offer.cpus,
                     offer.ghz,
                     offer.cpu,

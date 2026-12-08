@@ -47,6 +47,7 @@ server(
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
+        "//tools/keeper:__pkg__",
     ],
 )
 
@@ -109,6 +110,8 @@ rust_binary(
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
+        # The keeper's kit carries it.
+        "//tools/keeper:__pkg__",
     ],
     deps = DEPS + select({
         "@platforms//os:macos": ["//tools/mac_worker/sdk:stubs"],
