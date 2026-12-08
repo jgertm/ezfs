@@ -376,6 +376,13 @@ impl Sim {
         self.window.size.set((width, height));
     }
 
+    /// The touch controls laid out as a page `css` pixels in size has
+    /// them, so the menus make room for them; `None` hides them. The
+    /// window's pixels over `css` are the page's device pixel ratio.
+    pub fn show_touch(&mut self, css: Option<(f64, f64)>) {
+        self.app.borrow_mut().touch.viewport = css;
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }

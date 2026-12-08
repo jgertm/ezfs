@@ -292,6 +292,7 @@ asked(
         "flies",
         "frame_work",
         "gamepad",
+        "menu_fit",
         "mouse",
         "pause",
         "settings",
@@ -549,7 +550,8 @@ browser_test(
 )
 
 # The pause menu's rows whole on the screen, in letters its font has,
-# on phones both ways, a tablet and a Deck.
+# as the page draws them on a phone upright with the touch controls.
+# The other sizes are headless_menu_fit_test's.
 browser_test(
     name = "menu_fit_test",
     gpu_mib = 2944,
@@ -695,11 +697,12 @@ browser_test(
     ],
 )
 
-# The touch controls on a phone's screen with touch emulated: a take-off
-# and a turn by thumbs alone; every control from each side alone, the
-# menus through to a nearby airport; what lets go of the thumbs; full
-# screen; the controls where input::touch lays them out. Two cases, each
-# a page and a Chrome of its own.
+# The touch controls on the page, with touch emulated: a take-off and a
+# turn by thumbs, each key once, the menus to a nearby airport, what lets
+# go of the thumbs, full screen, a tablet; and an iPhone's viewports,
+# Safari's toolbar shown and hidden, the labels' contrast. What each
+# control shows and does is //input:input_test's. Two cases, each a page
+# and a Chrome of its own.
 browser_test(
     name = "touch_test",
     gpu_mib = 1344,
@@ -707,7 +710,7 @@ browser_test(
         "tests/page.rs",
         "tests/touch.rs",
     ],
-    apart = 4,
+    apart = 2,
     crate_root = "tests/touch.rs",
     data = ["//server:packed"],
     edition = "2024",

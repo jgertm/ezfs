@@ -1,8 +1,10 @@
 //! The autopilot engaged and disconnected on the real page, in the
 //! pinned headless Chrome, on a phone in the air: by a long press of the
-//! touch controls' Actions key, its key on the keyboard, and a long press
-//! of a made-up pad's Actions button (the left face button); a short
-//! press of either opens the list instead, and never both. The page
+//! touch controls' Actions key (MORE), its key on the keyboard, and a
+//! long press of a made-up pad's Actions button (the left face button).
+//! A browser test: it is the page's touch events and its gamepad. Which
+//! press is short and which long is `input::press`'s, tested without a
+//! browser. The page
 //! publishes the autopilot in `data-flight` (`autopilot`, and
 //! `autopilot_amber` for its annunciation amber).
 
@@ -103,65 +105,32 @@ fn a_long_press_engages_it_on_touch_keys_and_a_pad() -> io::Result<()> {
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     until(chrome, "f.autopilot === false && f.actions === false")?;
 
-    // Touch: a tap on the Actions key opens the list, and another
-    // closes it; the autopilot stays off.
-    hold_actions(chrome, 2)?;
-    until(chrome, "f.actions === true")?;
-    assert_eq!(flight(chrome)?["autopilot"], false, "a tap engaged it");
-    hold_actions(chrome, 2)?;
-    until(chrome, "f.actions === false")?;
-    // Held: it engages while the thumb is still down, and the list never
-    // opens, then or as the thumb lifts.
-    let point = actions_key(chrome)?;
-    touch(chrome, "touchStart", &BTreeMap::from([(1, point)]))?;
-    for _ in 0..200 {
-        let f = flight(chrome)?;
-        assert_eq!(f["actions"], false, "the list opened on a long press");
-        if f["autopilot"] == true {
-            break;
-        }
-        frames(chrome, 1)?;
-    }
-    assert_eq!(flight(chrome)?["autopilot"], true, "a long press did not engage it");
-    touch(chrome, "touchEnd", &BTreeMap::new())?;
-    frames(chrome, 5)?;
-    let f = flight(chrome)?;
-    assert_eq!((f["autopilot"].clone(), f["actions"].clone()), (json!(true), json!(false)));
-    // Full throttle, as the POWER slider shows.
-    chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 1", chrome.patience())?;
-    // Held again: off, amber for a moment.
+    // Touch: MORE held engages it, and the list stays shut; POWER at
+    // full. A tap's opening the list on release, and a long press's
+    // never opening it, are `input::press`'s (`//input:input_test`); MORE
+    // on while it holds is `input::touch::view`'s.
     hold_actions(chrome, 60)?;
-    until(chrome, "f.autopilot === false && f.autopilot_amber === true && f.actions === false")?;
+    until(chrome, "f.autopilot === true")?;
+    frames(chrome, 5)?;
+    assert_eq!(flight(chrome)?["actions"], false, "the list opened on a long press");
+    chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 1", chrome.patience())?;
 
     // The keyboard: its key toggles it at once.
     chrome.key("Backslash", true)?;
     chrome.key("Backslash", false)?;
-    until(chrome, "f.autopilot === true")?;
-    chrome.key("Backslash", true)?;
-    chrome.key("Backslash", false)?;
     until(chrome, "f.autopilot === false")?;
 
-    // A pad: a tap of X opens the list as X comes up, held it engages.
+    // A pad: X held engages it.
     chrome.evaluate(FAKE_PAD)?;
     run(chrome, "press(0, 1)")?;
     frames(chrome, 2)?;
     run(chrome, "press(0, 0)")?;
     frames(chrome, 2)?;
     run(chrome, "press(2, 1)")?;
-    frames(chrome, 2)?;
-    assert_eq!(flight(chrome)?["actions"], false, "the list opened before X came up");
-    run(chrome, "press(2, 0)")?;
-    until(chrome, "f.actions === true && f.autopilot === false")?;
-    run(chrome, "press(2, 1)")?;
-    frames(chrome, 2)?;
-    run(chrome, "press(2, 0)")?;
-    until(chrome, "f.actions === false")?;
-    run(chrome, "press(2, 1)")?;
     until(chrome, "f.autopilot === true")?;
-    assert_eq!(flight(chrome)?["actions"], false, "the list opened on a long press");
     run(chrome, "press(2, 0)")?;
     frames(chrome, 5)?;
-    assert_eq!(flight(chrome)?["actions"], false, "the list opened as X came up");
+    assert_eq!(flight(chrome)?["actions"], false, "the list opened on a long press");
     // The left stick past its deadzone disconnects it.
     run(chrome, "push(0, 0.5)")?;
     until(chrome, "f.autopilot === false && f.autopilot_amber === true")?;

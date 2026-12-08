@@ -260,7 +260,7 @@ fn clear(chrome: &mut Chrome, when: &str) -> io::Result<()> {
         .chain(v["drawn"]["strip"].as_array().map(|_| ("the strip".to_string(), rect(&v["drawn"]["strip"]))))
         .chain(v["drawn"]["list"].as_array().map(|_| ("the Actions list".to_string(), rect(&v["drawn"]["list"]))))
         .collect();
-    assert!(!drawn.is_empty(), "{when}: nothing drawn to check");
+    assert!(!drawn.is_empty(), "{when}: nothing drawn to check: {}", v["drawn"]);
     for c in v["controls"].as_array().unwrap() {
         let (l, t, r, b) = (c[1].as_f64().unwrap(), c[2].as_f64().unwrap(), c[3].as_f64().unwrap(), c[4].as_f64().unwrap());
         for (name, (dl, dt, dr, db)) in &drawn {
@@ -379,10 +379,9 @@ fn number(chrome: &mut Chrome, expression: &str) -> io::Result<f64> {
     page::number(chrome, expression)
 }
 
-#[test]
-fn a_takeoff_and_a_turn_by_touch() -> io::Result<()> {
-    let (_server, mut chrome) = open(&format!("still&stepped&{}", page::DAY))?;
-    let chrome = &mut chrome;
+/// A take-off and a turn flown with thumbs alone, on the runway the page
+/// starts on.
+fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
     let hands = &mut Hands::new();
     page::until(chrome, "document.getElementById('rpm').textContent > 0", 100)?;
     // The first touch shows the controls, if a phone's pointer had not.
@@ -512,9 +511,6 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, ti
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     settle(chrome)?;
-    // Its way out says so, lit: one key, on the right.
-    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=actions]:not([hidden])')].map(e => [e.dataset.side, e.textContent, e.classList.contains('lit')])")?;
-    assert_eq!(closing, json!([["right", "CLOSE", true]]), "{side:?}: the list's way out");
     for _ in 0..12 {
         let f = flight(chrome)?;
         let selected = f["actions_row"].as_str().unwrap();
@@ -538,122 +534,46 @@ fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, ti
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience()).map(|_| ())
 }
 
-/// Everything from one side: flying, the view, the actions, the menu to
-/// a nearby airport and back, full screen.
+/// Each key of the right side once, and the flight it changes: the
+/// brakes, the trim, the flaps from their keys and from Aircraft
+/// Actions (MORE, its d-pad, CLOSE), the camera, the view turned by a
+/// drag on the sky and LOOK AHEAD; then the menu to a nearby airport and
+/// back. What each control shows and does is held without a browser
+/// (`//input:input_test`, `input::touch` and `input::touch::view`): this
+/// is the page's own work, its events and its frame.
 fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let hands = &mut Hands::new();
     let mm = mm(chrome)?;
-    // Every control but the stick is the right thumb's.
     let side = Side::Right;
     let s = side_name(side);
 
-    // On the runway the parking brake is set: BRAKE says PARK, in amber.
-    let brake = |chrome: &mut Chrome| chrome.evaluate(&format!(
-        "(e => [e.querySelector('span').textContent, e.classList.contains('on')])(document.querySelector('#touch .tc[data-side={s}][data-control=brake]'))"
-    ));
-    assert_eq!(brake(chrome)?, json!(["BRAKE\nPARK", true]), "{s}: BRAKE parked");
-
-    // The throttle a third open.
-    let strip = at(chrome, side, "throttle")?;
-    hands.press(chrome, 1, strip)?;
-    hands.slide(chrome, 1, offset(strip, 0.0, -10.0 * mm))?;
-    settle(chrome)?;
-    hands.lift(chrome, 1)?;
-    settle(chrome)?;
-    let throttle = control(chrome, "throttle")?;
-    assert!((throttle - 1.0 / 3.0).abs() < 0.02, "{s}: throttle {throttle}");
-    // POWER says what it is and, at rest, where it is set: the setting
-    // beside a handle at its height.
-    settle(chrome)?;
-    let power = chrome.evaluate(&format!(
-        "(e => {{ const r = e.getBoundingClientRect(), b = e.querySelector('b').getBoundingClientRect(); \
-           return [e.querySelector('em').textContent, e.querySelector('span').textContent, (r.bottom - (b.top + b.height / 2)) / r.height]; }})\
-         (document.querySelector('#touch .tc[data-side={s}][data-control=throttle]'))"
-    ))?;
-    assert_eq!(power[0], "POWER", "{s}: POWER's word");
-    assert_eq!(power[1].as_str(), Some(format!("{:.0}", throttle * 100.0).as_str()), "{s}: POWER's setting at rest");
-    assert!((power[2].as_f64().unwrap() - throttle).abs() < 0.03, "{s}: POWER's handle at {power}");
-    step(chrome)?;
-    assert!(!flight(chrome)?["parking_brake"].as_bool().unwrap(), "{s}: the throttle takes the parking brake off");
-    settle(chrome)?;
-    assert_eq!(brake(chrome)?, json!(["BRAKE", false]), "{s}: BRAKE no longer parked");
-
-    // The stick, on the left: back and right.
-    let centre = pad(chrome, Side::Left)?;
-    hands.press(chrome, 1, centre)?;
-    hands.slide(chrome, 1, offset(centre, 8.0 * mm, 8.0 * mm))?;
-    step(chrome)?;
-    assert!(control(chrome, "pitch")? > 0.2 && control(chrome, "roll")? > 0.2, "{s}: the stick");
-    hands.lift(chrome, 1)?;
-    step(chrome)?;
-    assert_eq!((control(chrome, "pitch")?, control(chrome, "roll")?), (0.0, 0.0), "{s}: the stick centres");
-
-    // YAW, slid left: left rudder; let go, centred.
-    let yaw = at(chrome, side, "yaw")?;
-    hands.press(chrome, 1, yaw)?;
-    hands.slide(chrome, 1, offset(yaw, -12.0 * mm, 0.0))?;
-    step(chrome)?;
-    assert!(control(chrome, "yaw")? < -0.5, "{s}: YAW to the left");
-    hands.lift(chrome, 1)?;
-    step(chrome)?;
-    assert_eq!(control(chrome, "yaw")?, 0.0, "{s}: YAW springs to centre");
-
-    // The brakes, steering left as the thumb slides.
     let brake = at(chrome, side, "brake")?;
     hands.press(chrome, 1, brake)?;
-    hands.slide(chrome, 1, offset(brake, -12.0 * mm, 0.0))?;
     step(chrome)?;
     assert_eq!(control(chrome, "brake")?, 1.0, "{s}: the brakes");
-    assert!(control(chrome, "yaw")? < -0.5, "{s}: steering left on the brakes");
     hands.lift(chrome, 1)?;
     step(chrome)?;
-    assert_eq!((control(chrome, "brake")?, control(chrome, "yaw")?), (0.0, 0.0), "{s}: the brakes off");
 
-    // The pitch trim from its keys, held: TRIM UP noses up while it is
-    // held, TRIM DN down; each says so.
-    let labels = chrome.evaluate("['down', 'up', 'level'].map(c => document.querySelector(`#touch .tc[data-side=right][data-control=${c}] span`).textContent)")?;
-    assert_eq!(labels, json!(["TRIM\nUP", "TRIM\nDN", "TRIM\nLEVEL"]), "{s}: the trims' keys");
     let trim = control(chrome, "trim")?;
     let key = at(chrome, side, "down")?;
     hands.press(chrome, 1, key)?;
     steps(chrome, 10)?;
     hands.lift(chrome, 1)?;
     step(chrome)?;
-    let up = control(chrome, "trim")?;
-    assert!(up > trim, "{s}: TRIM UP held, the trim {trim} to {up}");
-    let key = at(chrome, side, "up")?;
-    hands.press(chrome, 1, key)?;
-    steps(chrome, 20)?;
-    hands.lift(chrome, 1)?;
-    step(chrome)?;
-    assert!(control(chrome, "trim")? < trim, "{s}: TRIM DN held");
+    assert!(control(chrome, "trim")? > trim, "{s}: TRIM UP held trims");
 
-    // Flaps a notch down from FLAPS DN, and up from FLAPS UP above it;
-    // and down again through Aircraft Actions, which also has them.
-    let labels = chrome.evaluate("['right', 'left'].map(c => document.querySelector(`#touch .tc[data-side=right][data-control=${c}] span`).textContent)")?;
-    assert_eq!(labels, json!(["FLAPS\nDN", "FLAPS\nUP"]), "{s}: the flaps' keys");
     let point = at(chrome, side, "right")?;
     hands.tap(chrome, 1, point)?;
     steps(chrome, 2)?;
     assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: FLAPS DN, a notch");
-    let point = at(chrome, side, "left")?;
-    hands.tap(chrome, 1, point)?;
-    steps(chrome, 2)?;
-    assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: FLAPS UP");
-    in_the_list(chrome, hands, side, "Flaps", 1)?;
-    assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: flaps down a notch in the list");
     in_the_list(chrome, hands, side, "Flaps", -1)?;
     assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up in the list");
 
-    // The view: the next camera; the scene dragged with this thumb, 20 mm
-    // to the right, turns the view 30 degrees left and stays; LOOK AHEAD,
-    // shown only then, back.
     let camera = flight(chrome)?["camera"].clone();
     let point = at(chrome, side, "view")?;
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
     assert_ne!(flight(chrome)?["camera"], camera, "{s}: the view");
-    assert!(hidden(chrome, side, "recenter")?, "{s}: no LOOK AHEAD straight ahead");
     let sky = (PHONE.0 as f64 / 2.0 + 20.0, 40.0);
     hands.press(chrome, 1, sky)?;
     for k in 1..=4 {
@@ -662,19 +582,21 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     }
     hands.lift(chrome, 1)?;
     steps(chrome, 3)?;
-    let yaw = flight(chrome)?["look"][0].as_f64().unwrap();
-    assert!((yaw + 30f64.to_radians()).abs() < 0.01, "{s}: looking {} degrees", yaw.to_degrees());
+    assert_ne!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: a drag on the sky turns the view");
     let point = at(chrome, side, "recenter")?;
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
-    assert_eq!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: recentred");
-    settle(chrome)?;
-    assert!(hidden(chrome, side, "recenter")?, "{s}: LOOK AHEAD gone once the view is ahead");
-    for _ in 0..2 {
+    assert_eq!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: LOOK AHEAD");
+    // Round the views to the first, which has the strip that `clear`
+    // holds the controls off.
+    for _ in 0..3 {
+        if flight(chrome)?["camera"] == camera {
+            break;
+        }
         let point = at(chrome, side, "view")?;
         hands.tap(chrome, 1, point)?;
+        settle(chrome)?;
     }
-    settle(chrome)?;
     assert_eq!(flight(chrome)?["camera"], camera, "{s}: round the views");
 
     // The menu: Airport, Nearby Airports, down the list past the first,
@@ -682,11 +604,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     let point = at(chrome, side, "pause")?;
     hands.tap(chrome, 1, point)?;
     wait_menu(chrome, "Paused")?;
-    assert!(at(chrome, side, "back").is_ok(), "{s}: Back shows in a menu");
     settle(chrome)?;
-    let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause]:not([hidden]), #touch .tc[data-control=back]:not([hidden])')].map(e => [e.dataset.side, e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
-    assert_eq!(closing, json!([["right", "back", "BACK", true], ["right", "pause", "RESUME", true]]), "{s}: the menu's ways out, on the right alone");
-    assert!(hidden(chrome, side, "throttle")?, "{s}: the throttle hides in a menu");
     choose(chrome, hands, side, "Airport")?;
     wait_menu(chrome, "Airport")?;
     choose(chrome, hands, side, "Nearby")?;
@@ -714,14 +632,19 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     Ok(())
 }
 
-/// The stick on the left; every other control, from the throttle to the
-/// menus, with the right thumb; what lets go of the thumbs; full screen;
-/// a tablet.
+/// The page flown by touch, in one page: a take-off and a turn; then,
+/// back on the runway (`window.ezfsScene`), each key once, the menu to a
+/// nearby airport, what lets go of the thumbs, full screen, and a tablet.
+/// A browser test: it is the page's own events, elements and frame, which
+/// the headless program does not have (the native build has no touch).
 #[test]
-fn the_right_thumb_works_everything() -> io::Result<()> {
+fn flown_by_touch() -> io::Result<()> {
     let query = format!("still&stepped&{}", page::DAY);
     let (_server, mut chrome) = open(&query)?;
     let chrome = &mut chrome;
+    a_takeoff_and_a_turn_by_touch(chrome)?;
+    chrome.evaluate(&format!("ezfsScene({:?})", format!("airport=KPAO&{query}")))?;
+    chrome.wait_for("JSON.parse(document.body.dataset.flight ?? '{}').datum_height < 5", chrome.patience())?;
     page::until(chrome, "document.getElementById('rpm').textContent > 0", 100)?;
     let hands = &mut Hands::new();
     hands.tap(chrome, 9, (PHONE.0 as f64 / 2.0, 40.0))?;
@@ -731,8 +654,6 @@ fn the_right_thumb_works_everything() -> io::Result<()> {
     clear(chrome, "a phone flying")?;
 
     everything(chrome)?;
-    // Nothing but the stick on the left, in any mode.
-    assert_eq!(chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-side=left]')].every(e => e.hidden)")?, json!(true), "a control on the left");
 
     // What lets go of the thumbs. Throttle open, then the stick, the
     // brakes and a strip held, and the touches cancelled: stick and
@@ -788,63 +709,35 @@ fn the_right_thumb_works_everything() -> io::Result<()> {
     step(chrome)?;
     assert_eq!(control(chrome, "pitch")?, 0.0, "the stick let go behind the menu");
 
-    // Full screen, by the key and by the button of each side, and the
+    // Full screen, as the browser does it, from FULL SCREEN; the
     // controls where the layout puts them in it.
     let full = "!!document.fullscreenElement";
     let windowed = "!document.fullscreenElement";
-    assert_eq!(touch_state(chrome)?["fullscreen_available"], true);
-    chrome.key("KeyY", true)?;
-    chrome.key("KeyY", false)?;
+    let point = at(chrome, Side::Right, "fullscreen")?;
+    hands.tap(chrome, 1, point)?;
     chrome.wait_for(full, chrome.patience())?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).fullscreen === true", chrome.patience())?;
     settle(chrome)?;
     placed_as_laid_out(chrome, "full screen")?;
     clear(chrome, "full screen")?;
-    chrome.key("KeyY", true)?;
-    chrome.key("KeyY", false)?;
+    let point = at(chrome, Side::Right, "fullscreen")?;
+    hands.tap(chrome, 1, point)?;
     chrome.wait_for(windowed, chrome.patience())?;
-    for side in [Side::Right] {
-        let point = at(chrome, side, "fullscreen")?;
-        hands.tap(chrome, 1, point)?;
-        chrome.wait_for(full, chrome.patience())?;
-        chrome.wait_for("document.querySelectorAll('#touch .tc.on[data-control=fullscreen]:not([hidden])').length === 1", chrome.patience())?;
-        let point = at(chrome, side, "fullscreen")?;
-        hands.tap(chrome, 1, point)?;
-        chrome.wait_for(windowed, chrome.patience())?;
-    }
-    // From the pause menu's row, worked by touch.
-    let point = at(chrome, Side::Right, "pause")?;
-    hands.tap(chrome, 2, point)?;
-    wait_menu(chrome, "Paused")?;
-    // The row is there only while it does something: not once full
-    // screen, which the system's gesture or Escape leaves.
-    choose(chrome, hands, Side::Right, "Full screen")?;
-    chrome.wait_for(full, chrome.patience())?;
-    chrome.wait_for("!JSON.parse(document.body.dataset.pause).rows.some(r => r.startsWith('Full screen'))", chrome.patience())?;
-    chrome.evaluate("document.exitFullscreen().then(() => true)")?;
-    chrome.wait_for(windowed, chrome.patience())?;
-    chrome.wait_for("JSON.parse(document.body.dataset.pause).rows.some(r => r.startsWith('Full screen'))", chrome.patience())?;
-    let point = at(chrome, Side::Right, "back")?;
-    hands.tap(chrome, 2, point)?;
-    chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
 
-    // On a tablet: the same millimetres, larger pixels, the d-pad kept.
+    // On a tablet: the controls where the layout puts them, flying and
+    // with the list open, clear of what is drawn.
     emulate(chrome, TABLET)?;
     chrome.wait_for(&format!("innerWidth === {}", TABLET.0), chrome.patience())?;
     settle(chrome)?;
     placed_as_laid_out(chrome, "a tablet")?;
     clear(chrome, "a tablet flying")?;
-    assert!(at(chrome, Side::Right, "up").is_ok(), "a tablet keeps the d-pad");
-    // With the list open, no CTR: its R3 is the list's then.
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     placed_as_laid_out(chrome, "a tablet with the list open")?;
-    assert!(hidden(chrome, Side::Right, "recenter")?, "CTR with the list open");
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
-    assert!(hidden(chrome, Side::Right, "recenter")?, "no LOOK AHEAD with the view straight ahead");
     let point = at(chrome, Side::Right, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;
@@ -857,73 +750,6 @@ fn the_right_thumb_works_everything() -> io::Result<()> {
     assert_eq!(menu(chrome)?, "");
     let problems = gallery::problems(chrome);
     assert!(problems.is_empty(), "the page reported: {problems:#?}");
-    Ok(())
-}
-
-/// Pictures to look at, of a phone and two tablets, in flight and with
-/// the Airport menu open, and a phone with thumbs on stick and throttle:
-/// in the test's outputs. Each is also held clear: nothing over the
-/// strip or a row.
-#[test]
-fn pictures() -> io::Result<()> {
-    let query = format!("still&stepped&airport=KPAO&agl=120&speed=50&{}", page::DAY);
-    let (_server, mut chrome) = open(&query)?;
-    let chrome = &mut chrome;
-    let hands = &mut Hands::new();
-    hands.tap(chrome, 9, (PHONE.0 as f64 / 2.0, 40.0))?;
-    chrome.wait_for("JSON.parse(document.body.dataset.touch ?? '{}').shown === true", chrome.patience())?;
-    for (name, size) in [("phone", PHONE), ("tablet-11", TABLET), ("tablet-13", (1376, 1032))] {
-        emulate(chrome, size)?;
-        chrome.wait_for(&format!("innerWidth === {}", size.0), chrome.patience())?;
-        chrome.evaluate(&format!("ezfsScene({query:?})"))?;
-        chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
-        settle(chrome)?;
-        clear(chrome, &format!("{name} flying"))?;
-        labelled(chrome, &format!("{name} flying"))?;
-        overlay(chrome, &format!("{name} flying"))?;
-        snapshot(chrome, &format!("{name}-flight"))?;
-        if name == "phone" {
-            let mm = mm(chrome)?;
-            let (stick, strip) = (pad(chrome, Side::Left)?, at(chrome, Side::Right, "throttle")?);
-            hands.press(chrome, 1, stick)?;
-            hands.slide(chrome, 1, offset(stick, 4.0 * mm, 5.0 * mm))?;
-            hands.press(chrome, 2, strip)?;
-            hands.slide(chrome, 2, offset(strip, 0.0, -8.0 * mm))?;
-            page::frames(chrome, 30)?;
-            snapshot(chrome, "phone-active")?;
-            hands.lift(chrome, 2)?;
-            hands.lift(chrome, 1)?;
-            page::frames(chrome, 60)?;
-            snapshot(chrome, "phone-faded")?;
-            // The Aircraft Actions list open: its d-pad and OK, the list
-            // between the sides.
-            let point = at(chrome, Side::Right, "actions")?;
-            hands.tap(chrome, 3, point)?;
-            chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
-            settle(chrome)?;
-            clear(chrome, "the phone's Actions list")?;
-            labelled(chrome, "the phone's Actions list")?;
-            snapshot(chrome, "phone-actions")?;
-            let point = at(chrome, Side::Right, "actions")?;
-            hands.tap(chrome, 3, point)?;
-            chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
-        }
-        let point = at(chrome, Side::Right, "pause")?;
-        hands.tap(chrome, 3, point)?;
-        wait_menu(chrome, "Paused")?;
-        choose(chrome, hands, Side::Right, "Airport")?;
-        wait_menu(chrome, "Airport")?;
-        settle(chrome)?;
-        clear(chrome, &format!("{name}'s Airport menu"))?;
-        labelled(chrome, &format!("{name}'s Airport menu"))?;
-        snapshot(chrome, &format!("{name}-menu"))?;
-        let point = at(chrome, Side::Right, "back")?;
-        hands.tap(chrome, 3, point)?;
-        wait_menu(chrome, "Paused")?;
-        let point = at(chrome, Side::Right, "pause")?;
-        hands.tap(chrome, 3, point)?;
-        chrome.wait_for("!document.body.dataset.menu", chrome.patience())?;
-    }
     Ok(())
 }
 
@@ -967,6 +793,7 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             placed_as_laid_out(chrome, name)?;
             clear(chrome, &format!("{name} flying"))?;
             overlay(chrome, &format!("{name} flying"))?;
+            labelled(chrome, &format!("{name} flying"))?;
             if i == 1 {
                 // The controls have followed the resize; a still page
                 // draws its picture again only once the scene is set again.
@@ -983,6 +810,7 @@ fn an_iphone_with_its_toolbar_shown_and_hidden() -> io::Result<()> {
             settle(chrome)?;
             placed_as_laid_out(chrome, &format!("{name}'s menu"))?;
             clear(chrome, &format!("{name}'s Airport menu"))?;
+            labelled(chrome, &format!("{name}'s Airport menu"))?;
             snapshot(chrome, &format!("{name}-menu"))?;
             let point = at(chrome, Side::Right, "back")?;
             hands.tap(chrome, 3, point)?;

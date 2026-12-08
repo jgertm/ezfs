@@ -1,6 +1,6 @@
 //! Pictures of the touch controls on the viewports real phones and
-//! tablets give the page, for designing the touch layout: flying, with
-//! the Aircraft Actions list open and in the pause menu, by day and by
+//! tablets give the page, for designing the touch layout: flying, both
+//! thumbs down, with the Aircraft Actions list open and in the pause menu, by day and by
 //! night on the runway at Palo Alto; and the same picture alone (`bare`:
 //! no controls, no instruments), to draw other layouts over and to
 //! measure the labels' contrast against. Beside each picture, where every
@@ -133,6 +133,28 @@ fn tap(chrome: &mut Chrome, (x, y): (f64, f64)) -> io::Result<()> {
     page::frames(chrome, 2)
 }
 
+/// Both thumbs down: the stick pushed up and right, the right thumb on
+/// POWER dragged up; the picture taken with them held, then let go.
+fn thumbs(chrome: &mut Chrome, device: Device, prefix: &str) -> io::Result<()> {
+    let centre = |chrome: &mut Chrome, selector: &str| -> io::Result<(f64, f64)> {
+        let r = chrome.evaluate(&format!("(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector({selector:?}).getBoundingClientRect())"))?;
+        Ok((r[0].as_f64().unwrap_or(f64::NAN), r[1].as_f64().unwrap_or(f64::NAN)))
+    };
+    let mm = chrome.evaluate("JSON.parse(document.body.dataset.touch).mm")?.as_f64().unwrap_or(6.3);
+    let stick = centre(chrome, "#touch .tpad[data-side=left]")?;
+    let power = centre(chrome, "#touch .tc[data-side=right][data-control=throttle]")?;
+    let point = |id: u32, (x, y): (f64, f64)| json!({"id": id, "x": x, "y": y});
+    let moved = (stick.0 + 5.0 * mm, stick.1 - 5.0 * mm);
+    chrome.devtools("Input.dispatchTouchEvent", json!({"type": "touchStart", "touchPoints": [point(1, stick)]}))?;
+    chrome.devtools("Input.dispatchTouchEvent", json!({"type": "touchMove", "touchPoints": [point(1, moved)]}))?;
+    chrome.devtools("Input.dispatchTouchEvent", json!({"type": "touchStart", "touchPoints": [point(1, moved), point(2, power)]}))?;
+    chrome.devtools("Input.dispatchTouchEvent", json!({"type": "touchMove", "touchPoints": [point(1, moved), point(2, (power.0, power.1 - 6.0 * mm))]}))?;
+    page::present_ui(chrome)?;
+    take(chrome, device, &format!("{prefix}-thumbs"))?;
+    chrome.devtools("Input.dispatchTouchEvent", json!({"type": "touchEnd", "touchPoints": []}))?;
+    page::frames(chrome, 2)
+}
+
 fn mode(chrome: &mut Chrome, wanted: &str) -> io::Result<()> {
     chrome.wait_for(&format!("JSON.parse(document.body.dataset.touch ?? '{{}}').mode === {wanted:?}"), chrome.patience())?;
     page::present_ui(chrome)
@@ -169,6 +191,7 @@ fn case(when: &str, prefix: &str, bare: bool) -> io::Result<()> {
                 return take(chrome, device, &format!("{prefix}-under"));
             }
             take(chrome, device, &format!("{prefix}-rest"))?;
+            thumbs(chrome, device, prefix)?;
             tap_control(chrome, "right", "actions")?;
             mode(chrome, "actions")?;
             take(chrome, device, &format!("{prefix}-actions"))?;

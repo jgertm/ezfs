@@ -18,6 +18,7 @@ Use a `browser_test` for a picture, for a browser interface, or for the page lif
 8. Operate a gamepad with `headless::pad`, `button`, and `tap`.
 9. Read the address with `sim.address()`. Read the followed links with `sim.take_links()`.
 10. Read a start mark with `sim.marked(name)`. Read the work of each frame with `sim.work()`.
+11. Lay out the touch controls with `sim.show_touch(Some((width, height)))`. Give the page size in CSS pixels. Set the window to that size times the device pixel ratio with `sim.resize`.
 
 Run the test with `bazelisk test //app:headless_<name>_test`.
 
@@ -44,6 +45,6 @@ Each test thread has its own clock for `skip_clock`. Test cases can run in paral
 ## Limits
 
 - The no-op device returns zero for each value that the program reads from the GPU.
-- The native build has no touch controls.
+- The native build has no touch controls. `show_touch` gives only their layout, so that the menus and the strip make room for them. It has no elements and no touch input.
 - The first frames load the scene data.
 - A frame that comes sooner than the display rate permits is not drawn. Move the clock with `skip_clock` between frames that must be drawn.

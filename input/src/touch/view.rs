@@ -239,6 +239,13 @@ mod tests {
                 .map(|c| v.get(Side::Right, c).map(|s| s.label.clone()).unwrap_or_default())
         };
         assert_eq!(words(Mode::Flight), ["MORE", "PAUSE", "VIEW", "LOOK\nAHEAD", "FULL\nSCREEN"]);
+        // The trims' and the flaps' pairs, the upper key of each as the
+        // stick and the lever move.
+        let v = view(&layout(Mode::Flight), &Touch::default(), &Status::default());
+        let label = |c| v.get(Side::Right, c).unwrap().label.clone();
+        assert_eq!([Control::Up, Control::Down, Control::Level, Control::Left, Control::Right].map(label), ["TRIM\nDN", "TRIM\nUP", "TRIM\nLEVEL", "FLAPS\nUP", "FLAPS\nDN"]);
+        assert!(v.get(Side::Right, Control::Up).unwrap().rect.bottom <= v.get(Side::Right, Control::Down).unwrap().rect.top);
+        assert!(v.get(Side::Right, Control::Left).unwrap().rect.bottom <= v.get(Side::Right, Control::Right).unwrap().rect.top);
         let menu = view(&layout(Mode::Menu), &Touch::default(), &Status { mode: Mode::Menu, ..Status::default() });
         assert_eq!(menu.get(Side::Right, Control::Pause).unwrap().label, "RESUME");
         let list = view(&layout(Mode::Actions), &Touch::default(), &Status { mode: Mode::Actions, ..Status::default() });
