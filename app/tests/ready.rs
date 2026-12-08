@@ -28,11 +28,12 @@ fn the_flight_is_ready_before_its_picture_is_complete_and_a_stopped_loop_is_said
         "let beat; window.__still = false; Object.defineProperty(window, 'ezfsBeat', { configurable: true, get: () => beat, set: v => { if (!window.__still) beat = v; } });",
     )?;
     chrome.open(&format!("http://localhost:{}/?{}&{}", server.port, page::SCALE, page::DAY))?;
-    // What held it back, each second, until it was ready.
+    // What held it back, each second, until it was ready. `open` only
+    // starts the page: at first it has no body.
     let start = std::time::Instant::now();
     while chrome.evaluate("performance.getEntriesByName('ezfs:ready').length")? == 0 {
         assert!(start.elapsed() < chrome.patience(), "never ready");
-        println!("{:4.0} s: {}", start.elapsed().as_secs_f64(), chrome.evaluate("document.body.dataset.unready ?? null")?);
+        println!("{:4.0} s: {}", start.elapsed().as_secs_f64(), chrome.evaluate("document.body?.dataset.unready ?? null")?);
         std::thread::sleep(Duration::from_secs(1));
     }
     let at = |chrome: &mut Chrome, name: &str| -> io::Result<f64> { Ok(chrome.evaluate(&format!("{MARK}('{name}')"))?.as_f64().unwrap_or(f64::NAN)) };
