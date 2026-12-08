@@ -2,6 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
 load("//gallery:renderer.bzl", "browser_test")
+load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
@@ -211,6 +212,36 @@ rust_library(
         "@crates//:serde_json",
         "@crates//:wgpu",
     ],
+)
+
+# Every address the simulator asks its site for in two flights
+# (headless/asked.rs), for `deploy publish` to hold the release to.
+# Manual: only a publish uses it.
+rust_binary(
+    name = "asked",
+    testonly = True,
+    srcs = ["headless/asked.rs"],
+    compile_data = ["//native:libasound"],
+    data = ["//native:libasound"],
+    edition = "2024",
+    rustc_flags = [
+        "-Clink-arg=$(execpath //native:libasound)",
+        "-Clink-arg=-Wl,--allow-shlib-undefined",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":app_native",
+        ":headless",
+        "@crates//:clap",
+    ],
+)
+
+asked(
+    name = "asked_addresses",
+    testonly = True,
+    program = ":asked",
+    tags = ["manual"],
+    visibility = ["//deploy:__pkg__"],
 )
 
 # A test of what the simulator does, on `:headless`: tests/headless_<name>.rs.

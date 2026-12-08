@@ -60,6 +60,8 @@ filegroup(
 rust_test(
     name = "bridges_test",
     size = "small",
+    # Its cases run side by side and use two cores between them.
+    tags = ["cpu:2"],
     srcs = ["bridges_test.rs"],
     aliases = {"//assets/roads:built": "roads_built"},
     data = [

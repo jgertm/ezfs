@@ -109,7 +109,7 @@ fn layers_from_the_weather_menu() {
 }
 
 /// The clouds' noise is not one of a clear start's files: it is asked
-/// for when the page is ready to fly, or as soon as the weather has
+/// for when the picture is first complete, or as soon as the weather has
 /// cloud, and no cloud is reported or drawn before it is there.
 #[test]
 fn a_clear_start_asks_for_the_clouds_noise_later_and_shows_no_cloud_without_it() {
@@ -121,17 +121,17 @@ fn a_clear_start_asks_for_the_clouds_noise_later_and_shows_no_cloud_without_it()
     let sim = &mut headless::start(&format!("{clear}&clouds=BKN030"), headless::SMALL);
     assert_eq!(noise(sim).as_deref(), Some("there"));
 
-    // Under a clear sky it is asked for once the page is ready to fly.
+    // Under a clear sky it is asked for once the picture is complete.
     let sim = &mut headless::start(&clear, headless::SMALL);
     assert_eq!(noise(sim), None);
-    assert!(!sim.marked("ready"));
+    assert!(!sim.completed());
     for _ in 0..900 {
         if noise(sim).is_some() {
             break;
         }
-        let ready = sim.marked("ready");
+        let complete = sim.completed();
         sim.fly();
-        assert!(ready || noise(sim).is_none(), "asked for before the page was ready to fly");
+        assert!(complete || noise(sim).is_none(), "asked for before the picture was complete");
     }
     assert!(noise(sim).is_some(), "never asked for");
     until(sim, 900, "the noise", |sim| noise(sim).as_deref() == Some("there"));

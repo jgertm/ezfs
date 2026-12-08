@@ -90,15 +90,19 @@ release(
 # the site its objects' bytes come from.
 rust_binary(
     name = "deploy",
+    # The flights that say what the page asks for are a test's program.
+    testonly = True,
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
     data = [
         "worker/worker.js",
         ":release",
+        "//app:asked_addresses",
         "//server:opt",
     ],
     edition = "2024",
     env = {
+        "ASKED": "app/asked_addresses.txt",
         "RELEASE": "deploy/release/release.json",
         "WORKER": "$(rootpath worker/worker.js)",
     },

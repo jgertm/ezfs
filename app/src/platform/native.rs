@@ -141,8 +141,30 @@ pub fn kept<T: Clone + Send + 'static, E>(path: &str, bytes: &[u8], make: impl F
     Ok(made)
 }
 
+/// The addresses asked of the site since `record_asked`, where a
+/// program keeps them: each as the page would fetch it, with its `?v=`.
+static ASKED: std::sync::Mutex<Option<std::collections::BTreeSet<String>>> = std::sync::Mutex::new(None);
+
+/// Keeps every address asked of the site from now on (`asked`).
+pub fn record_asked() {
+    ASKED.lock().unwrap().get_or_insert_with(Default::default);
+}
+
+/// The addresses asked of the site since `record_asked`, in order of
+/// address.
+pub fn asked() -> Vec<String> {
+    ASKED.lock().unwrap().iter().flatten().cloned().collect()
+}
+
+fn note_asked(path: &str) {
+    if let Some(asked) = ASKED.lock().unwrap().as_mut() {
+        asked.insert(path.to_string());
+    }
+}
+
 /// A file of the site, as the page would fetch it.
 pub fn read(path: &str) -> Result<Vec<u8>, Error> {
+    note_asked(path);
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
     site.read(path).map_err(|e| e.to_string())
 }
@@ -154,6 +176,7 @@ pub async fn read_decoded<T: Send + 'static>(
     path: &str,
     decode: impl FnOnce(Vec<u8>) -> Result<T, String> + Send + 'static,
 ) -> Result<(usize, T), Error> {
+    note_asked(path);
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
     let path = path.to_owned();
     if std::env::var_os("EZFS_STREAM_TRACE").is_some() {

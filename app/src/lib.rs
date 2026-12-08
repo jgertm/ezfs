@@ -123,7 +123,7 @@ use tiles::SharedTiles;
 pub(crate) const MAX_FRAME: f64 = 0.1;
 
 /// The clouds' noise (`assets::CLOUD_NOISE`), which a start under a
-/// clear sky asks for once it is ready to fly: still to ask for, asked
+/// clear sky asks for once its picture is complete: still to ask for, asked
 /// for with where it comes, or installed.
 enum Noise {
     Absent,
@@ -143,7 +143,7 @@ const SEA_ABOVE: f64 = 1000.0;
 /// Whether the geoid has its tiles wherever this frame may ask for sea
 /// level: about the flight to its horizon, and at the points a start
 /// waits to be placed on. The tiles it has not are asked for; the rest
-/// of the model is asked for once the page is ready to fly.
+/// of the model is asked for once the picture is first complete.
 fn sea_level_there(app: &mut App) -> bool {
     let at = sim::geodesy::from_ecef(app.flight.state.pos);
     let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
@@ -153,7 +153,7 @@ fn sea_level_there(app: &mut App) -> bool {
     }
     let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
     let there = app.sea.take(&mut app.geoid, flown).and_then(|()| app.sea.there(&mut app.geoid, &wanted));
-    if app.ready {
+    if app.completed {
         app.sea.rest(&app.geoid, lat, lon);
     }
     // How many of its tiles the geoid has, for tests.
@@ -1855,14 +1855,14 @@ fn frame(app: &mut App, now: f64) -> bool {
     keeps
 }
 
-/// Whether the clouds' noise is there. It is asked for when the page is
-/// ready to fly or the weather has cloud, whichever is first, and
+/// Whether the clouds' noise is there. It is asked for when the picture is
+/// first complete or the weather has cloud, whichever is first, and
 /// installed in the frame after it has come. `data-cloud-noise` says
 /// `asked` and then `there`, for tests.
 fn cloud_noise(app: &mut App) -> bool {
     match &app.noise {
         Noise::There => return true,
-        Noise::Absent if app.ready || app.flight.weather.clouds.any() => {
+        Noise::Absent if app.completed || app.flight.weather.clouds.any() => {
             let coming = Rc::new(RefCell::new(None));
             app.noise = Noise::Asked(coming.clone());
             set_body(&app.window, "data-cloud-noise", Some("asked"));
@@ -2911,7 +2911,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ground))
     };
     // The clouds' noise is one of the start's files only under a sky
-    // with cloud: a clear one asks for it once it is ready to fly
+    // with cloud: a clear one asks for it once its picture is complete
     // (`cloud_noise`).
     let cloudy = start::weather(&start).clouds.any();
     if !cloudy {

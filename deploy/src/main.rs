@@ -37,6 +37,10 @@ enum Commands {
     /// removes objects no kept build names, records the deployment and
     /// tags the commit `web-deployed`
     Publish(PublishArgs),
+    /// Says whether the release serves each address the page asks its
+    /// site for, as a publish checks before it puts anything. Changes
+    /// nothing
+    Served(ServedArgs),
     /// Makes the deployment before the live one live again
     Rollback(Target),
     /// Checks the live site against the release of the deployment
@@ -54,6 +58,35 @@ enum Commands {
     /// (missing: `publish --list` puts it again). Changes nothing
     /// unless told to `--remove`
     Sweep(SweepArgs),
+}
+
+#[derive(Args)]
+struct ServedArgs {
+    /// release.json; by default the release built with this tool
+    #[arg(long)]
+    release: Option<PathBuf>,
+    /// The addresses the page asks its site for, a line each
+    /// (//app:asked_addresses); by default those built with this tool
+    #[arg(long)]
+    asked: Option<PathBuf>,
+}
+
+/// Holds the release to what the page asks for (app/headless/asked.rs):
+/// an error unless it serves each address of the list.
+fn served(release: &Release, asked: Option<&Path>) -> Result<(), String> {
+    let asked = asked.map(Path::to_path_buf).or_else(|| std::env::var_os("ASKED").map(PathBuf::from)).ok_or("no list of what the page asks for: --asked, or ASKED")?;
+    let list = fs::read_to_string(&asked).map_err(|e| format!("{}: {e}", asked.display()))?;
+    let addresses: Vec<&str> = list.lines().filter(|line| !line.is_empty()).collect();
+    if addresses.is_empty() {
+        return Err(format!("{}: no address", asked.display()));
+    }
+    let unserved = release::unserved(release, addresses.iter().copied());
+    if !unserved.is_empty() {
+        let some = unserved.iter().take(10).cloned().collect::<Vec<_>>().join(", ");
+        return Err(format!("the release does not serve {} of the {} addresses the page asks for: {some}", unserved.len(), addresses.len()));
+    }
+    println!("the release serves the {} addresses the page asks for", addresses.len());
+    Ok(())
 }
 
 #[derive(Args)]
@@ -126,6 +159,10 @@ struct PublishArgs {
     /// release.json; by default the release built with this tool
     #[arg(long)]
     release: Option<PathBuf>,
+    /// The addresses the page asks its site for, a line each
+    /// (//app:asked_addresses); by default those built with this tool
+    #[arg(long)]
+    asked: Option<PathBuf>,
     /// How many builds' objects the bucket keeps, this one's among them:
     /// a page of each still finds its files
     #[arg(long, default_value_t = 3)]
@@ -446,8 +483,12 @@ fn run(cli: Cli) -> Result<(), String> {
             println!("release {}: {} assets, {} objects", made.build, made.assets.len(), made.objects.len());
             fs::write(&a.out, serde_json::to_vec(&made).expect("plain data")).map_err(|e| e.to_string())
         }
+        Commands::Served(a) => served(&built_release(a.release.as_deref())?.0, a.asked.as_deref()),
         Commands::Publish(a) => {
             let (release, apex) = built_release(a.release.as_deref())?;
+            // Nothing goes up unless the release serves what the page
+            // asks for.
+            served(&release, a.asked.as_deref())?;
             let (checkout, commit, dirty) = commit()?;
             if dirty && !a.allow_dirty && !a.target.dry_run {
                 return Err("the tree has changes not committed: commit them, or --allow-dirty".into());

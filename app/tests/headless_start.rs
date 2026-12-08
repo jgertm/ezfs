@@ -130,7 +130,7 @@ fn chase_places_the_chase_camera() {
 
 /// The geoid comes in tiles: a start on the ground has the nine about
 /// it, a start at the edge of space those to its horizon, and the rest
-/// of the model comes once the page is ready to fly, while it flies.
+/// of the model comes once the picture is first complete, while it flies.
 #[test]
 fn the_geoid_comes_in_tiles_about_the_start_and_the_rest_later() {
     let tiles = |sim: &headless::Sim| sim.body("data-geoid-tiles").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
@@ -145,16 +145,16 @@ fn the_geoid_comes_in_tiles_about_the_start_and_the_rest_later() {
     let sim = &mut headless::start(&format!("?stepped=60&{day}&{}", headless::PLAIN), headless::SMALL);
     headless::frames(sim, 1);
     assert_eq!(tiles(sim), 9, "a start on the ground");
-    assert!(!sim.marked("ready"));
+    assert!(!sim.completed());
     let mut most = 0;
     for _ in 0..3000 {
         if tiles(sim) == 648 {
             break;
         }
-        let (before, ready) = (tiles(sim), sim.marked("ready"));
+        let (before, complete) = (tiles(sim), sim.completed());
         sim.steps(1);
         sim.fly();
-        assert!(ready || tiles(sim) == 9, "more tiles asked for before the page was ready to fly");
+        assert!(complete || tiles(sim) == 9, "more tiles asked for before the picture was complete");
         // One a frame once the flight is flown.
         if sim.completed() {
             most = most.max(tiles(sim) - before);

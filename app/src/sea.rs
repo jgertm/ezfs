@@ -1,8 +1,8 @@
 //! The geoid model in the page: its tiles as they come.
 //!
 //! A start reads the tiles of the model about it (`load`), a few
-//! kilobytes each, and the page reads the others once it is ready to
-//! fly (`rest`), nearest first, one after another. A frame that needs
+//! kilobytes each, and the page reads the others once its picture is
+//! first complete (`rest`), nearest first, one after another. A frame that needs
 //! sea level where no tile has come asks for the tiles and is not drawn
 //! (`there`): nothing stands in for sea level.
 
@@ -106,7 +106,7 @@ impl Sea {
 
     /// Asks for every tile `geoid` has not and none has asked for, the
     /// nearest to a latitude and longitude, degrees, first, one after
-    /// another: once, when the page is ready to fly.
+    /// another: once, when the picture is first complete.
     pub fn rest(&mut self, geoid: &Geoid, lat: f64, lon: f64) {
         if std::mem::replace(&mut self.rest, true) {
             return;

@@ -48,6 +48,10 @@ Keep credentials outside the repository.
 7. Set the block time to ten seconds.
 8. Enable HTTPS and HSTS for the domain and its subdomains.
 
+Publish first compares the release with the addresses that the simulator requests.
+A [build step](../app/headless/asked.rs) records these addresses in two flights without a browser.
+If the release lacks an asset or an object for an address, publish stops before the first upload.
+Run `bazelisk run //deploy -- served` to make this check alone.
 Publish checks the token, uploads missing objects, and deploys the Worker with its bindings.
 Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.

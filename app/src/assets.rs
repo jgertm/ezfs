@@ -61,23 +61,27 @@ fn versioned(path: &str) -> bool {
 /// `path?v=<label>`, or `path` where the page names none. A file asked
 /// for after the start goes by it, so that a site rebuilt meanwhile
 /// does not reload the page for it (`fetch`).
-#[cfg(target_arch = "wasm32")]
 pub fn labelled(path: &str) -> String {
-    let label = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.query_selector(r#"meta[name="ezfs-labels"]"#).ok().flatten())
-        .and_then(|meta| serde_json::from_str::<serde_json::Value>(&meta.get_attribute("content").unwrap_or_default()).ok())
-        .and_then(|labels| labels[path].as_str().map(String::from));
-    match label {
+    match labels().and_then(|labels| labels[path].as_str().map(String::from)) {
         Some(label) => format!("{path}?v={label}"),
         None => path.to_string(),
     }
 }
 
-/// The program reads its files from its own site: `path`.
+/// The labels the build wrote into the page.
+#[cfg(target_arch = "wasm32")]
+fn labels() -> Option<serde_json::Value> {
+    let meta = web_sys::window()?.document()?.query_selector(r#"meta[name="ezfs-labels"]"#).ok()??;
+    serde_json::from_str(&meta.get_attribute("content")?).ok()
+}
+
+/// The program has no page: it reads the labels from the page of its
+/// site, so that it asks for a file as the page does.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn labelled(path: &str) -> String {
-    path.to_string()
+fn labels() -> Option<serde_json::Value> {
+    let page = String::from_utf8(crate::platform::read("web/index.html").ok()?).ok()?;
+    let (_, rest) = page.split_once(r#"<meta name="ezfs-labels" content='"#)?;
+    serde_json::from_str(rest.split_once('\'')?.0).ok()
 }
 
 /// Where the files asked for by their digest come from, as the page

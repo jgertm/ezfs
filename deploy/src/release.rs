@@ -148,6 +148,27 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Those of `asked` the public site does not serve, `asked` the
+/// addresses the simulator asks its site for (app/headless/asked.rs): a
+/// file by its name is a static asset; a file by its label (`path?v=<label>`) is the object
+/// `<label>/<path>`, as the page asks the data origin for it
+/// (`app/src/assets.rs`, `address`).
+pub fn unserved<'a>(release: &Release, asked: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let assets: std::collections::BTreeSet<&str> = release.assets.iter().map(|e| e.path.as_str()).collect();
+    let objects: std::collections::BTreeSet<&str> = release.objects.iter().map(|e| e.path.as_str()).collect();
+    asked
+        .into_iter()
+        .filter(|address| {
+            let label = address.split_once('?').and_then(|(path, query)| query.split('&').find_map(|pair| pair.strip_prefix("v=")).map(|label| (path, label)));
+            match label {
+                Some((path, label)) => !objects.contains(format!("{label}/{path}").as_str()),
+                None => !assets.contains(address),
+            }
+        })
+        .map(String::from)
+        .collect()
+}
+
 /// The path a file of the site's directory is served at in the release,
 /// or none for what it leaves out: the -c opt code in the place of the
 /// development build's.
@@ -508,6 +529,23 @@ pub fn deck_download(dir: &Path, short: &str, apex: &Path) -> Result<(Vec<Entry>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file asked for by a label that is not its own is not served:
+    /// the bucket has it under its own alone.
+    #[test]
+    fn what_the_page_asks_for_is_held_to_the_release() {
+        let entry = |path: &str| Entry { path: path.into(), sha256: String::new(), size: 0, content_type: String::new(), source: Source::Apex(path.into()) };
+        let release = Release {
+            build: String::new(),
+            data_origin: String::new(),
+            assets: vec![entry("assets/index.json")],
+            objects: vec![entry("0123456789abcdef/assets/tiles/00_00.geoid"), entry("fedcba9876543210/assets/index.json")],
+            headers_file: String::new(),
+            headers: vec![],
+        };
+        let asked = ["assets/index.json", "assets/tiles/00_00.geoid?v=0123456789abcdef", "assets/tiles/00_00.geoid?v=aaaaaaaaaaaaaaaa", "assets/tiles/00_00.geoid"];
+        assert_eq!(unserved(&release, asked), ["assets/tiles/00_00.geoid?v=aaaaaaaaaaaaaaaa", "assets/tiles/00_00.geoid"]);
+    }
 
     #[test]
     fn a_page_links() {

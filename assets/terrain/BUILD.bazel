@@ -146,6 +146,8 @@ rust_test(
 rust_test(
     name = "bay_area_test",
     size = "small",
+    # Its cases run side by side and use two cores between them.
+    tags = ["cpu:2"],
     srcs = ["bay_area_test.rs"],
     data = [
         ":terrain",

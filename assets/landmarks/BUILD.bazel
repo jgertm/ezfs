@@ -345,6 +345,8 @@ rust_test(
 rust_test(
     name = "dumbarton_model_test",
     size = "small",
+    # Its cases run side by side and use two cores between them.
+    tags = ["cpu:2"],
     srcs = ["dumbarton_model_test.rs"],
     data = [
         ":dumbarton_bridge",
