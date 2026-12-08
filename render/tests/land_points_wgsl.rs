@@ -176,8 +176,8 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
         }
     }
     let roads = include_str!(concat!(env!("SHADERS"), "/roads.wgsl"));
-    let start = roads.find("// The land's other light as it is seen").expect("the land's points in roads.wgsl");
-    let end = roads.find("// The land's light at a fragment").expect("land_points in roads.wgsl");
+    let start = roads.find("const LAND_CELL").expect("the land's points in roads.wgsl");
+    let end = roads.find("fn land_points(").expect("land_points in roads.wgsl");
     let code = format!(
         "const PI = 3.14159265;\n{}{}{}",
         include_str!(concat!(env!("SHADERS"), "/noise.wgsl")),
