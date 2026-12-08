@@ -46,6 +46,8 @@ pub struct Worker {
     pub since: Instant,
     /// How many actions it runs at a time, as setup.sh said.
     pub slots: Option<u32>,
+    /// What a unit of work took on it, ms, as setup.sh measured.
+    pub unit_ms: Option<f64>,
 }
 
 impl Worker {
@@ -397,9 +399,18 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
     let said = run(config, &key, &ssh, &setup(settings, config.disk_gb).map_err(io::Error::other)?).await?;
     crate::log(&format!("  {}", said.trim()));
     // What the host really gives, for the next choice among offers.
-    let slots = slots_said(&said);
+    let (slots, unit_ms) = (slots_said(&said), unit_said(&said));
     if let Some(slots) = slots {
-        remember_slots(config, offer.machine, slots);
+        remember_slots(config, offer.machine, slots, unit_ms);
+    }
+    // A host that does a page's work too slowly is turned down: every
+    // action on it would take as much longer.
+    match unit_ms {
+        Some(unit) if unit > config.max_unit_ms => {
+            return Err(io::Error::other(format!("a unit of work takes {unit:.2} ms, more than --max-unit-ms {}", config.max_unit_ms)));
+        }
+        Some(_) => {}
+        None => return Err(io::Error::other("setup.sh did not say what a unit of work takes")),
     }
     let (mut tunnels, mut ports) = (Vec::new(), Vec::new());
     for _ in 0..TUNNELS {
@@ -407,7 +418,7 @@ async fn start(config: &Config, settings: &Settings, vast: &Vast, instance: u64,
         tunnels.push(child);
         ports.push(port);
     }
-    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now(), slots };
+    let mut worker = Worker { instance, offer: offer.clone(), ssh, ports, tunnels, since: Instant::now(), slots, unit_ms };
     loop {
         if !worker.alive() {
             return Err(io::Error::other("an SSH tunnel closed"));
@@ -464,7 +475,7 @@ fn round_trip(ip: &str) -> Option<f64> {
 /// than vast.ai says: the first upload is 1.5 GB in 56,000 files, and
 /// each connection carries a window per round trip. (Its country labels
 /// are not to be trusted either: "China" answered in 12 ms from the US.)
-pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &BTreeMap<u64, u32>) -> Vec<Offer> {
+pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &Known) -> Vec<Offer> {
     let mut offers: Vec<Offer> = std::thread::scope(|scope| {
         let handles: Vec<_> = offers
             .into_iter()
@@ -492,9 +503,9 @@ const REFERENCE_GHZ: f64 = 3.0;
 /// That limit is not in the offer; the hosts rented so far allowed 256
 /// threads for each CPU but one (1,280 on 6 CPUs, 1,792 on 8, 2,560 on
 /// 11, 3,328 on 14, 4,352 on 18).
-pub fn slots(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
+pub fn slots(offer: &Offer, known: &Known) -> f64 {
     match known.get(&offer.machine) {
-        Some(&slots) => f64::from(slots.max(1)),
+        Some(&(slots, _)) => f64::from(slots.max(1)),
         None => {
             let threads = (256.0 * (offer.cpus - 1.0) - 560.0) / 220.0;
             offer.cpus.min(offer.gpu_mib / 1280.0).min(threads).floor().clamp(0.0, 12.0)
@@ -502,12 +513,23 @@ pub fn slots(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
     }
 }
 
+/// What a unit of work (setup.sh) takes on the reference, ms: the host
+/// whose times the tests' budgets are of.
+pub const REFERENCE_UNIT_MS: f64 = 1.3;
+
 /// The actions an offer's machine runs at once, each in the time it
-/// takes on the reference: its slots, or fewer where its CPUs are too
-/// few or too slow to give each action `CPUS_AN_ACTION` of the
-/// reference's. The clock is all an offer says of a CPU's speed; one
-/// that says none counts as the reference.
-pub fn work(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
+/// takes on the reference. A machine rented before gives its slots by
+/// what a unit of work took on it then against the reference: measured,
+/// and what the tests' times follow. Another machine gives an estimate:
+/// its slots, or fewer where its CPUs are too few or too slow to give
+/// each action `CPUS_AN_ACTION` of the reference's. The clock is all an
+/// offer says of a CPU's speed, and the highest it reaches at that: a
+/// host of 3.6 GHz did its work at 2 GHz, three times slower than the
+/// reference. One that says none counts as the reference.
+pub fn work(offer: &Offer, known: &Known) -> f64 {
+    if let Some(&(_, Some(unit))) = known.get(&offer.machine) {
+        return slots(offer, known) * REFERENCE_UNIT_MS / unit.max(0.01);
+    }
     let speed = if offer.ghz > 0.0 { (offer.ghz / REFERENCE_GHZ).clamp(0.5, 1.5) } else { 1.0 };
     slots(offer, known).min(offer.cpus * speed / CPUS_AN_ACTION)
 }
@@ -518,10 +540,20 @@ pub fn slots_said(said: &str) -> Option<u32> {
     said.lines().rev().find_map(|line| line.trim().strip_prefix("NativeLink, ")?.split_whitespace().next()?.parse().ok())
 }
 
-/// The slots of the machines rented in the last week, from `slots` in
-/// the state directory: a line `<machine> <unix time> <slots>` for each
-/// rental, the last of a machine's lines its number.
-pub fn known_slots(config: &Config) -> BTreeMap<u64, u32> {
+/// What a unit of work took, ms, in what setup.sh says at its end:
+/// "...; a unit of work in 1.25 ms".
+pub fn unit_said(said: &str) -> Option<f64> {
+    said.lines().rev().find_map(|line| line.rsplit_once("a unit of work in ")?.1.split_whitespace().next()?.parse().ok())
+}
+
+/// What the machines rented in the last week gave: the actions at a
+/// time and, where it was measured, what a unit of work took, ms.
+pub type Known = BTreeMap<u64, (u32, Option<f64>)>;
+
+/// `Known`, from `slots` in the state directory: a line
+/// `<machine> <unix time> <slots> [<unit ms>]` for each rental, the
+/// last of a machine's lines its numbers.
+pub fn known_slots(config: &Config) -> Known {
     let text = std::fs::read_to_string(config.state_dir().join("slots")).unwrap_or_default();
     text.lines()
         .filter_map(|line| {
@@ -529,16 +561,17 @@ pub fn known_slots(config: &Config) -> BTreeMap<u64, u32> {
             let machine = words.next()?.parse().ok()?;
             let when: u64 = words.next()?.parse().ok()?;
             let slots = words.next()?.parse().ok()?;
-            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some((machine, slots))
+            let unit = words.next().and_then(|unit| unit.parse().ok());
+            (now().saturating_sub(when) < REMEMBERED.as_secs()).then_some((machine, (slots, unit)))
         })
         .collect()
 }
 
-fn remember_slots(config: &Config, machine: u64, slots: u32) {
+fn remember_slots(config: &Config, machine: u64, slots: u32, unit_ms: Option<f64>) {
     use std::io::Write;
     let file = std::fs::OpenOptions::new().create(true).append(true).open(config.state_dir().join("slots"));
     if let Ok(mut file) = file {
-        let _ = writeln!(file, "{machine} {} {slots}", now());
+        let _ = writeln!(file, "{machine} {} {slots}{}", now(), unit_ms.map_or(String::new(), |unit| format!(" {unit:.2}")));
     }
 }
 
@@ -735,11 +768,12 @@ impl Lease for VastLease {
     fn describe(&self) -> String {
         let worker = &self.worker;
         format!(
-            "instance {} on machine {} in {}, {} actions at a time, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
+            "instance {} on machine {} in {}, {} actions at a time, a unit of work in {} ms, ${:.3}/h, {} with {:.0} MiB, driver {}, {:.0} CPUs of {}, SSH at {}:{}",
             worker.instance,
             worker.offer.machine,
             worker.offer.place,
             worker.slots.map_or("?".to_string(), |slots| slots.to_string()),
+            worker.unit_ms.map_or("?".to_string(), |unit| format!("{unit:.2}")),
             worker.offer.price,
             worker.offer.gpu,
             worker.offer.gpu_mib,

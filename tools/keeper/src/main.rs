@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 12;
+pub const GENERATION: u32 = 13;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -273,6 +273,13 @@ pub struct Config {
     /// once it is up. The first upload to a worker is 1.5 GB.
     #[arg(long, global = true, default_value_t = 20.0)]
     min_upload_mb_per_s: f64,
+
+    /// The longest a unit of work may take on a rented machine, ms,
+    /// measured as it is set up (setup.sh): a host that takes longer is
+    /// turned down for a week. The tests' budgets are of a host that
+    /// takes `worker::REFERENCE_UNIT_MS`.
+    #[arg(long, global = true, default_value_t = 2.0)]
+    max_unit_ms: f64,
 
     /// Minutes without remote work after which the shared instance is
     /// destroyed. A day: a good worker is hard to find (few offers of
@@ -661,7 +668,7 @@ async fn main() -> io::Result<()> {
             let offers = worker::by_driver(measured, &settings);
             for offer in &offers {
                 println!(
-                    "{:>10} machine {:>7} ${:.3}/h work {:>4.1} {:>2.0} actions{} {:>4.0} CPUs {:.1} GHz of {} reliability {:.3} driver {:<12} {:>8} {}",
+                    "{:>10} machine {:>7} ${:.3}/h work {:>4.1} {:>2.0} actions{}{} {:>4.0} CPUs {:.1} GHz of {} reliability {:.3} driver {:<12} {:>8} {}",
                     offer.id,
                     offer.machine,
                     offer.price,
@@ -669,6 +676,7 @@ async fn main() -> io::Result<()> {
                     worker::slots(offer, &known),
                     // Measured at a rental, or worked out of the offer.
                     if known.contains_key(&offer.machine) { " (measured)" } else { "" },
+                    known.get(&offer.machine).and_then(|&(_, unit)| unit).map_or(String::new(), |unit| format!(" {unit:.2} ms a unit")),
                     offer.cpus,
                     offer.ghz,
                     offer.cpu,

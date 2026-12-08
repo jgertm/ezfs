@@ -15,6 +15,10 @@ A host rented in the last week counts with its recorded number. The keeper estim
 The estimate is the minimum of the CPU count, the GPU memory divided by 1.25 GiB, and the thread limit.
 The work of a host is its concurrent actions with two CPUs of 3 GHz for each action.
 The keeper ranks the offers within the price limit by work. It tries the cheaper of two equal offers first.
+The setup measures a unit of work on each rented host: bursts of work with short sleeps, as the main thread of a page does.
+The keeper turns down a host for a week if a unit takes longer than `--max-unit-ms`.
+The work of a host with a recorded unit time is its concurrent actions multiplied by the reference unit time and divided by its unit time.
+The journal and `status` give the unit time of the worker.
 The journal has a `worker <pool> up:` line for each rental. The line and `status` give the GPU model, its memory, the driver version, and the CPU model.
 While actions run on the shared worker, the journal has a `load shared` line every 10 seconds. It gives the busy CPUs, the GPU use and memory, and the host load average.
 Each `action shared finished` line ends with the last such values.
