@@ -18,7 +18,7 @@ use std::f64::consts::PI;
 
 use sim::atmosphere::{Aerosol, AerosolKind, Weather};
 use sky::atmosphere::Atmosphere;
-use sky::scattering::{GROUND_ALBEDO, RADIUS, Sky};
+use sky::scattering::{GROUND_ALBEDO, Path, RADIUS, Sky};
 
 use render::sky_view::{DAY_ELEVATION, HORIZON_SHIFT, TOLERANCE, kept_heights, sun_turn};
 
@@ -101,11 +101,13 @@ impl Air {
     /// The luminance seen from height h in a direction at cosine mu from
     /// the zenith and azimuth from the sun's, the sun `elevation`
     /// degrees up: per unit of the sun's light.
-    fn seen(&self, h: f64, mu: f64, azimuth: f64, elevation: f64) -> f64 {
+    ///
+    /// `sight` is the line of sight from h at mu (`Air::sights`).
+    fn seen(&self, sight: &Path, h: f64, mu: f64, azimuth: f64, elevation: f64) -> f64 {
         let (sin_s, mu_s) = (elevation.to_radians().cos(), elevation.to_radians().sin());
         let sin = (1.0 - mu * mu).max(0.0).sqrt();
         let nu = sin * sin_s * azimuth.cos() + mu * mu_s;
-        let (light, through) = self.sky.radiance_in(h, mu, mu_s, nu, STEPS);
+        let (light, through) = (self.sky.along(sight, RADIUS + h, mu_s, nu), sight.transmittance());
         let air: f64 = light.iter().zip(&self.luminance).map(|(l, w)| l * w).sum();
         // The ground at sea level where the line of sight meets it.
         let r = RADIUS + h;
@@ -120,13 +122,20 @@ impl Air {
     }
 }
 
+/// The lines of sight from height `eye` along each row of the table at
+/// height h. A row's cosine is the same in every column, and a line of
+/// sight is the same for every sun.
+fn sights(air: &Air, h: f64, eye: f64) -> Vec<Path> {
+    (0..ROWS).map(|r| air.sky.sight(eye, texel(0, r, h).0, STEPS)).collect()
+}
+
 /// The table made at (h, elevation): the luminance of each texel.
-fn made(air: &Air, texels: &[(usize, usize)], (h, elevation): (f64, f64)) -> Vec<f64> {
+fn made(air: &Air, texels: &[(usize, usize)], sights: &[Path], (h, elevation): (f64, f64)) -> Vec<f64> {
     texels
         .iter()
         .map(|&(c, r)| {
             let (mu, azimuth) = texel(c, r, h);
-            air.seen(h, mu, azimuth, elevation)
+            air.seen(&sights[r], h, mu, azimuth, elevation)
         })
         .collect()
 }
@@ -138,7 +147,7 @@ fn made(air: &Air, texels: &[(usize, usize)], (h, elevation): (f64, f64)) -> Vec
 /// right beside it in the table (Hillaire's rows are gathered at it)
 /// goes from sky to ground. That is the horizon's move, which the rule
 /// holds to `HORIZON_SHIFT`, not a texel's change of light.
-fn change(air: &Air, texels: &[(usize, usize)], made: &[f64], h: f64, (h2, elevation2): (f64, f64)) -> f64 {
+fn change(air: &Air, texels: &[(usize, usize)], sights: &[Path], made: &[f64], h: f64, (h2, elevation2): (f64, f64)) -> f64 {
     let (a, b) = (horizon(h).min(horizon(h2)), horizon(h).max(horizon(h2)));
     texels
         .iter()
@@ -149,7 +158,7 @@ fn change(air: &Air, texels: &[(usize, usize)], made: &[f64], h: f64, (h2, eleva
         })
         .map(|(&(c, r), made)| {
             let (mu, azimuth) = texel(c, r, h);
-            let now = air.seen(h2, mu, azimuth, elevation2);
+            let now = air.seen(&sights[r], h2, mu, azimuth, elevation2);
             (made / now - 1.0).abs()
         })
         .fold(0.0, f64::max)
@@ -172,11 +181,15 @@ fn a_kept_sky_view_is_within_its_tolerance() {
         let weather = Weather { aerosol, ..Weather::STANDARD };
         let air = Air::new(&atmosphere, &weather);
         let cases: Vec<(f64, f64)> = heights.iter().flat_map(|&h| elevations.iter().map(move |&e| (h, e))).collect();
-        let changes = laps::parallel::map(&cases, |_, &(h, e)| {
+        // Each height's lines of sight, from it and from the heights the
+        // rule keeps its table to: the same for every sun.
+        let lines: Vec<(Vec<Path>, [Vec<Path>; 2])> = laps::parallel::map(&heights, |_, &h| (sights(&air, h, h), kept_heights(h, RADIUS).map(|h2| sights(&air, h, h2))));
+        let changes = laps::parallel::map(&cases, |n, &(h, e)| {
+            let (own, kept) = &lines[n / elevations.len()];
             // The table is made once and compared with each sky.
-            let made = made(&air, &texels, (h, e));
+            let made = made(&air, &texels, own, (h, e));
             let mut most = 0.0f64;
-            for h2 in kept_heights(h, RADIUS) {
+            for (h2, sights) in kept_heights(h, RADIUS).into_iter().zip(kept) {
                 // As far as the rule lets the sun go either way: it takes
                 // the lower of the two elevations.
                 for turn in [sun_turn(e), -sun_turn(e - sun_turn(e))] {
@@ -184,7 +197,7 @@ fn a_kept_sky_view_is_within_its_tolerance() {
                     if e2 < DAY_ELEVATION {
                         continue;
                     }
-                    most = most.max(change(&air, &texels, &made, h, (h2, e2)));
+                    most = most.max(change(&air, &texels, sights, &made, h, (h2, e2)));
                 }
             }
             most

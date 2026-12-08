@@ -96,7 +96,7 @@ pub type Transfer = Vec<f64>;
 /// each step scatters, and how much of that reaches the eye, at each
 /// wavelength asked for. None of it depends on where the sun is, so one
 /// path serves every sun and every azimuth about the vertical.
-struct Path {
+pub struct Path {
     /// To the ground or the top of the atmosphere, m.
     length: f64,
     ground: bool,
@@ -110,6 +110,14 @@ struct Path {
     through: Vec<f64>,
     /// Of the whole path.
     transmittance: Vec<f64>,
+}
+
+impl Path {
+    /// The transmittance of the whole path, at each wavelength it was
+    /// made for.
+    pub fn transmittance(&self) -> &[f64] {
+        &self.transmittance
+    }
 }
 
 impl Sky {
@@ -380,14 +388,19 @@ impl Sky {
     /// The same, in `steps` growing as the square of their number: short
     /// near the eye, where the air is densest.
     pub fn radiance_in(&self, height: f64, mu: f64, mu_s: f64, nu: f64, steps: usize) -> (Transfer, Transfer) {
-        let r = RADIUS + height;
+        let path = self.sight(height, mu, steps);
+        (self.along(&path, RADIUS + height, mu_s, nu), path.transmittance)
+    }
+
+    /// The line of sight of `radiance_in` from `height` at cosine `mu`,
+    /// at every wavelength: `along` gives its light for one sun.
+    pub fn sight(&self, height: f64, mu: f64, steps: usize) -> Path {
         let all: Vec<usize> = (0..self.lambdas()).collect();
-        let path = self.path(r, mu, steps, &all);
-        (self.along(&path, r, mu_s, nu), path.transmittance)
+        self.path(RADIUS + height, mu, steps, &all)
     }
 
     /// What the air along a path from radius `r` sends to its start.
-    fn along(&self, path: &Path, r: f64, mu_s: f64, nu: f64) -> Transfer {
+    pub fn along(&self, path: &Path, r: f64, mu_s: f64, nu: f64) -> Transfer {
         let m = &self.medium;
         let nl = self.lambdas();
         let (pr, pm) = (rayleigh_phase(nu), mie_phase(nu, m.mie_g));
