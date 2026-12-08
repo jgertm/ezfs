@@ -44,6 +44,8 @@ pub struct Offer {
     /// The CPUs the instance gets (`cpu_cores_effective`): a share of
     /// the machine's, which is what its CPU quota will be.
     pub cpus: f64,
+    /// The CPU's clock, GHz (`cpu_ghz`); 0 if the host does not say.
+    pub ghz: f64,
     /// The GPU's memory, MiB (`gpu_ram`).
     pub gpu_mib: f64,
     /// The GPU's model (`gpu_name`) and the CPU's (`cpu_name`), as the
@@ -176,6 +178,7 @@ impl Vast {
                 price: number(offer, "dph_total"),
                 reliability: number(offer, "reliability2"),
                 cpus: number(offer, "cpu_cores_effective"),
+                ghz: number(offer, "cpu_ghz"),
                 gpu_mib: number(offer, "gpu_ram"),
                 gpu: offer["gpu_name"].as_str().unwrap_or("?").to_string(),
                 cpu: offer["cpu_name"].as_str().unwrap_or("?").to_string(),

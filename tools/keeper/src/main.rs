@@ -244,6 +244,11 @@ pub struct Config {
     #[arg(long, global = true, default_value_t = 60.0)]
     disk_check_seconds: f64,
 
+    /// How often the keeper asks a rented worker with actions running
+    /// what its CPUs and GPU do.
+    #[arg(long, global = true, default_value_t = 10.0)]
+    load_check_seconds: f64,
+
     /// The fewest CPU cores to accept.
     #[arg(long, global = true, default_value_t = 4.0)]
     min_cpus: f64,
@@ -337,6 +342,7 @@ impl Config {
             tick: Duration::from_secs_f64(self.tick_seconds),
             disk_floor: (self.disk_floor_gb * 1e9) as u64,
             disk_every: Duration::from_secs_f64(self.disk_check_seconds),
+            load_every: Duration::from_secs_f64(self.load_check_seconds),
         };
         match kind {
             Kind::Shared => common,
@@ -645,7 +651,8 @@ async fn main() -> io::Result<()> {
             let vast = Vast::new(&config.key_file())?;
             let settings = config.settings(pool);
             let wanted = worker::wanted(&config, &settings);
-            let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms);
+            let known = worker::known_slots(&config);
+            let measured = worker::measure(blocking(|| vast.offers(&wanted))?, config.max_rtt_ms, &known);
             let mut branches: std::collections::BTreeMap<String, usize> = Default::default();
             for offer in &measured {
                 *branches.entry(offer.driver.split('.').next().unwrap_or("?").to_string()).or_default() += 1;
@@ -654,11 +661,17 @@ async fn main() -> io::Result<()> {
             let offers = worker::by_driver(measured, &settings);
             for offer in &offers {
                 println!(
-                    "{:>10} machine {:>7} ${:.3}/h {:>4.0} CPUs reliability {:.3} driver {:<12} {:>8} {}",
+                    "{:>10} machine {:>7} ${:.3}/h work {:>4.1} {:>2.0} actions{} {:>4.0} CPUs {:.1} GHz of {} reliability {:.3} driver {:<12} {:>8} {}",
                     offer.id,
                     offer.machine,
                     offer.price,
+                    worker::work(offer, &known),
+                    worker::slots(offer, &known),
+                    // Measured at a rental, or worked out of the offer.
+                    if known.contains_key(&offer.machine) { " (measured)" } else { "" },
                     offer.cpus,
+                    offer.ghz,
+                    offer.cpu,
                     offer.reliability,
                     offer.driver,
                     offer.rtt_ms.map_or("?".to_string(), |rtt| format!("{rtt:.0} ms")),

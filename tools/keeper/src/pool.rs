@@ -91,6 +91,9 @@ pub struct Settings {
     /// the pool asks.
     pub disk_floor: u64,
     pub disk_every: Duration,
+    /// How often the pool asks a worker with actions running what its
+    /// machine does.
+    pub load_every: Duration,
 }
 
 /// A driver version is of a branch if it is the branch or begins with it
@@ -104,6 +107,23 @@ pub fn of_branch(driver: &str, branch: &str) -> bool {
 pub struct Disk {
     pub free: u64,
     pub total: u64,
+}
+
+/// What a worker's machine does, over about a second: the CPUs its
+/// container keeps busy, the GPU's use, %, and memory, MiB, and the
+/// host's load average.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Load {
+    pub busy: f64,
+    pub gpu: f64,
+    pub gpu_mib: f64,
+    pub host: f64,
+}
+
+impl std::fmt::Display for Load {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:.1} CPUs busy, GPU {:.0} % and {:.0} MiB, host load {:.1}", self.busy, self.gpu, self.gpu_mib, self.host)
+    }
 }
 
 fn gb(bytes: u64) -> String {
@@ -148,6 +168,12 @@ pub trait Lease: Send + Sync {
     fn alive(&mut self) -> bool;
     /// Its disk, if it can say: the keeper looks every `disk_every`.
     fn disk(&self) -> BoxFuture<'_, io::Result<Option<Disk>>> {
+        Box::pin(async { Ok(None) })
+    }
+    /// What its machine does now, if it can say: the keeper asks every
+    /// `load_every` while actions run. The answer does not hold the
+    /// lease: the pool waits for it beside its other work.
+    fn load(&self) -> BoxFuture<'static, io::Result<Option<Load>>> {
         Box::pin(async { Ok(None) })
     }
     /// Whether the worker may go away by itself (the Mac, which sleeps),
@@ -247,6 +273,8 @@ pub struct Pool {
     disk: Mutex<Option<Disk>>,
     /// Workers replaced for running out of disk.
     pub full: AtomicUsize,
+    /// What the worker's machine did when last asked.
+    load: Mutex<Option<(Instant, Load)>>,
 }
 
 /// Marks the pool's worker busy while held.
@@ -298,6 +326,7 @@ impl Pool {
             spent: Mutex::new((0.0, 0)),
             stalls: AtomicUsize::new(0),
             disk: Mutex::new(None),
+            load: Mutex::new(None),
             full: AtomicUsize::new(0),
         })
     }
@@ -457,8 +486,11 @@ impl Pool {
             let phases = update.phases.map_or(String::new(), |p| {
                 format!(" fetch {:.1} s execute {:.1} s upload {:.1} s", p.fetch, p.execute, p.upload)
             });
+            // And what the machine did near its end, if lately asked.
+            let load = self.load.lock().expect("not poisoned").filter(|(at, _)| at.elapsed() <= 2 * self.settings.load_every);
+            let load = load.map_or(String::new(), |(_, load)| format!("; {load}"));
             self.journal.write(&format!(
-                "action {} finished {} {outcome} queued {:.1} s ran {}{phases} by {} {}",
+                "action {} finished {} {outcome} queued {:.1} s ran {}{phases} by {} {}{load}",
                 self.name(),
                 live.action,
                 wait.as_secs_f64(),
@@ -534,6 +566,7 @@ impl Pool {
     pub async fn watch(self: Arc<Pool>) {
         let mut last_probe: Option<Instant> = None;
         let mut last_disk: Option<Instant> = None;
+        let mut last_load: Option<Instant> = None;
         loop {
             tokio::time::sleep(self.settings.tick).await;
             // Not while a worker is being rented: that holds the lock.
@@ -597,6 +630,24 @@ impl Pool {
                     self.patience(&actions),
                 )
             };
+            // What the machine does while it runs actions, in the journal
+            // and on each action's last line: whether the CPUs or the GPU
+            // are what its actions wait for. Not of a worker that times
+            // one action alone.
+            if matches!(self.settings.kind, Kind::Shared) && running > 0 && last_load.is_none_or(|at: Instant| at.elapsed() >= self.settings.load_every) {
+                last_load = Some(Instant::now());
+                let (asked, pool) = (lease.load(), self.clone());
+                tokio::spawn(async move {
+                    if let Ok(Some(load)) = asked.await {
+                        *pool.load.lock().expect("not poisoned") = Some((Instant::now(), load));
+                        let (waiting, running) = {
+                            let actions = pool.actions.lock().expect("not poisoned");
+                            (actions.live.values().filter(|live| live.started.is_none()).count(), actions.live.len())
+                        };
+                        pool.journal.write(&format!("load {} {load}; {} running, {waiting} queued", pool.name(), running - waiting));
+                    }
+                });
+            }
             if waiting + running == 0 || still < patience {
                 last_probe = None;
                 continue;
