@@ -22,7 +22,7 @@ load(":files.bzl", "files")
         "shipped_assets_bridges": "//assets/bridges",
         "shipped_assets_buildings_bay_area": "//assets/buildings:bay_area",
         "shipped_assets_clouds_noise": "//assets/clouds:noise_packed",
-        "shipped_assets_geoid_egm2008": "//assets/geoid:egm2008",
+        "shipped_assets_geoid_egm2008": "//assets/geoid:shipped",
         "shipped_assets_land": "//assets/land",
         "shipped_assets_landmarks": "//assets/landmarks:site",
         "shipped_assets_roads": "//assets/roads",
@@ -247,7 +247,6 @@ START = [
     "assets/bridges/bridges.json",
     "assets/buildings/buildings.json",
     "assets/clouds/noise.bin.fspk",
-    "assets/geoid/egm2008.geoid",
     "assets/land/land.json",
     "assets/landmarks/index.json",
     # The collision volumes, `landmarks::SOLIDS` (app/src/landmarks.rs).

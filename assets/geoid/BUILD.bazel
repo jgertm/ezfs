@@ -1,4 +1,5 @@
-load("//terrain:tiles.bzl", "geoid_model")
+load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//terrain:tiles.bzl", "geoid_model", "geoid_tiles")
 
 # Where mean sea level is, world-wide: EGM2008 on a 5 arc-minute grid.
 # The source is on a 2.5 arc-minute grid; thinning it changes no value by
@@ -9,4 +10,32 @@ geoid_model(
     cells_per_degree = 12,
     max_error = "0.5",
     visibility = ["//visibility:public"],
+)
+
+# The same model in tiles of ten degrees, assets/geoid/tiles/: a start
+# reads the tiles about it, and the whole model once it is ready to fly.
+geoid_tiles(
+    name = "tiles",
+    model = ":egm2008",
+    visibility = ["//visibility:public"],
+)
+
+# What the site ships: the model and its tiles.
+filegroup(
+    name = "shipped",
+    srcs = [
+        ":egm2008",
+        ":tiles",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The tiles hold the model's values, bit for bit (tiles_test.rs).
+rust_test(
+    name = "tiles_test",
+    size = "small",
+    srcs = ["tiles_test.rs"],
+    data = [":shipped"],
+    edition = "2024",
+    deps = ["//terrain:geoid"],
 )

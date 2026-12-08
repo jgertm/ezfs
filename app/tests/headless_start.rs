@@ -127,3 +127,39 @@ fn chase_places_the_chase_camera() {
     let plain = &mut settled("?stepped&date=2026-04-20&time=17:30&camera=chase&chase=10,-5&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off", (640, 400));
     assert_eq!(flight(plain)["chase_lens"], serde_json::Value::Null);
 }
+
+/// The geoid comes in tiles: a start on the ground has the nine about
+/// it, a start at the edge of space those to its horizon, and the rest
+/// of the model comes once the page is ready to fly, while it flies.
+#[test]
+fn the_geoid_comes_in_tiles_about_the_start_and_the_rest_later() {
+    let tiles = |sim: &headless::Sim| sim.body("data-geoid-tiles").and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    let day = "date=2026-04-20&time=17:30";
+
+    // 100 km up the horizon is 10 degrees away: more than the nine.
+    let mut high = headless::start(&format!("?still&lat=37.5&lon=-122.3&agl=100000&{day}&{}", headless::PLAIN), headless::SMALL);
+    headless::frames(&mut high, 1);
+    let from_high = tiles(&high);
+    assert!((12..=40).contains(&from_high), "{from_high} tiles for a start 100 km up");
+
+    let sim = &mut headless::start(&format!("?stepped=60&{day}&{}", headless::PLAIN), headless::SMALL);
+    headless::frames(sim, 1);
+    assert_eq!(tiles(sim), 9, "a start on the ground");
+    assert!(!sim.marked("ready"));
+    let mut most = 0;
+    for _ in 0..3000 {
+        if tiles(sim) == 648 {
+            break;
+        }
+        let (before, ready) = (tiles(sim), sim.marked("ready"));
+        sim.steps(1);
+        sim.fly();
+        assert!(ready || tiles(sim) == 9, "more tiles asked for before the page was ready to fly");
+        // One a frame once the flight is flown.
+        if sim.completed() {
+            most = most.max(tiles(sim) - before);
+        }
+    }
+    assert_eq!(tiles(sim), 648, "the whole model");
+    assert!(most <= 1, "{most} tiles taken in one frame of the flight");
+}

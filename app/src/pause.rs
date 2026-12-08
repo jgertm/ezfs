@@ -1344,7 +1344,7 @@ fn resume(app: &mut App) {
                 };
                 let before = app.flight;
                 let cache = app.terrain.borrow();
-                let flight = crate::with_earth(&app.geoid, &cache.tiles, w, |earth| crate::placed(app, earth, &before, placing));
+                let flight = crate::with_earth_for_now(&app.geoid, &cache.tiles, w, |earth| crate::placed(app, earth, &before, placing));
                 drop(cache);
                 app.flight = flight;
                 app.placing = Some(placing);

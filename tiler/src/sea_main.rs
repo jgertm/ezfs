@@ -39,6 +39,14 @@ enum Command {
         /// GeoTIFF of a global geoid model
         source: PathBuf,
     },
+    /// Cut the simulation's geoid model into its tiles, a file each
+    GeoidTiles {
+        /// Directory to write the tiles in
+        #[arg(long)]
+        out: PathBuf,
+        /// The simulation's geoid model
+        model: PathBuf,
+    },
     /// Draw a shaded relief map of built tiles
     Preview {
         /// Quadtree level to draw
@@ -60,6 +68,20 @@ fn run(command: Command) -> Result<(), String> {
         Command::Geoid { cells_per_degree, max_error, out, source } => {
             let bytes = geoid::build(&source, cells_per_degree, max_error)?.encode();
             out.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(&out, bytes)).map_err(|e| format!("{}: {e}", out.display()))
+        }
+        Command::GeoidTiles { out, model } => {
+            let bytes = fs::read(&model).map_err(|e| format!("{}: {e}", model.display()))?;
+            let whole = Geoid::decode(&bytes).map_err(|e| format!("{}: {e}", model.display()))?;
+            fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+            terrain_geoid::TileId::all().try_for_each(|id| {
+                let path = out.join(id.name());
+                fs::write(&path, whole.tile(id)).map_err(|e| format!("{}: {e}", path.display()))
+            })?;
+            // What the page asks for the tiles by: the model's digest.
+            use sha2::Digest;
+            let digest: String = sha2::Sha256::digest(&bytes)[..8].iter().map(|b| format!("{b:02x}")).collect();
+            let index = out.join(terrain_geoid::TILES_INDEX);
+            fs::write(&index, format!("{{\"digest\":\"{digest}\"}}\n")).map_err(|e| format!("{}: {e}", index.display()))
         }
         Command::Preview { level, sea_level, out, dirs } => {
             let bytes = fs::read(&sea_level).map_err(|e| format!("{}: {e}", sea_level.display()))?;

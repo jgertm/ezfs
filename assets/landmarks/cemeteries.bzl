@@ -4,7 +4,7 @@ load("//landmark:defs.bzl", "LandmarkInfo")
 def _cemetery_impl(ctx):
     entry = ctx.actions.declare_file(ctx.label.name + ".landmark.json")
     report = ctx.actions.declare_file(ctx.label.name + ".coverage.json")
-    meshes = [ctx.actions.declare_file(ctx.label.name + ".%d.lmk" % i) for i in range(3)]
+    meshes = [ctx.actions.declare_file(ctx.label.name + ".%d.lmk" % i) for i in range(4)]
     ownership = ctx.actions.declare_file(ctx.label.name + ".ownership.json")
     args = ctx.actions.args()
     args.add("--map", ctx.file.map)

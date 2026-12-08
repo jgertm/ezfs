@@ -17,12 +17,92 @@
 //! | 1     | format version                           |
 //! | 1     | unused                                   |
 //! | 2     | grid cells per degree, little endian     |
+//!
+//! The same grid is also cut into tiles of `TILE` degrees, a file each
+//! (`Geoid::tile`), so that a start takes only the tiles about it
+//! (`Geoid::empty`, `Geoid::insert`). A tile has the nodes on all four
+//! of its edges, which it shares with its neighbours. Its file is a
+//! 10-byte header and then its nodes, packed likewise:
+//!
+//! | bytes | content                                  |
+//! |-------|------------------------------------------|
+//! | 4     | magic, "FSGT"                            |
+//! | 1     | format version                           |
+//! | 1     | unused                                   |
+//! | 2     | grid cells per degree, little endian     |
+//! | 1     | row of tiles, from the south pole        |
+//! | 1     | column of tiles, from 180 west           |
 
 use terrain_format::{DecodeError, pack, unpack};
 
 const MAGIC: &[u8; 4] = b"FSGD";
 const VERSION: u8 = 1;
 const HEADER: usize = 8;
+const TILE_MAGIC: &[u8; 4] = b"FSGT";
+const TILE_HEADER: usize = 10;
+
+/// The file beside the tiles that holds the digest of the model they
+/// were cut from, as `{"digest":"<16 hex digits>"}`: a page asks for
+/// the tiles by it, so that a tile it kept is that model's.
+pub const TILES_INDEX: &str = "index.json";
+
+/// The side of a tile of the model, degrees.
+pub const TILE: usize = 10;
+/// The rows and columns of tiles that cover the globe.
+pub const TILE_ROWS: usize = 180 / TILE;
+pub const TILE_COLUMNS: usize = 360 / TILE;
+
+/// A tile of the model: its row from the south pole and its column
+/// from 180 west.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct TileId {
+    pub row: u8,
+    pub column: u8,
+}
+
+impl TileId {
+    /// Every tile, row by row.
+    pub fn all() -> impl Iterator<Item = TileId> {
+        (0..TILE_ROWS).flat_map(|row| (0..TILE_COLUMNS).map(move |column| TileId { row: row as u8, column: column as u8 }))
+    }
+
+    /// The tile a latitude and longitude, degrees, are in.
+    pub fn at(lat: f64, lon: f64) -> TileId {
+        let row = (((lat + 90.0) / TILE as f64) as usize).min(TILE_ROWS - 1);
+        let column = (((lon + 180.0).rem_euclid(360.0) / TILE as f64) as usize).min(TILE_COLUMNS - 1);
+        TileId { row: row as u8, column: column as u8 }
+    }
+
+    /// The tiles any point within `reach` degrees of arc of a latitude
+    /// and longitude, degrees, can be in, and never fewer than the tile
+    /// there and the eight about it. Towards a pole a degree of arc is
+    /// more of longitude: every column of a row that near one.
+    pub fn about(lat: f64, lon: f64, reach: f64) -> Vec<TileId> {
+        let side = TILE as f64;
+        let here = TileId::at(lat, lon);
+        let south = (((lat - reach + 90.0) / side).floor().max(0.0) as usize).min(here.row.saturating_sub(1) as usize);
+        let north = (((lat + reach + 90.0) / side).floor().max(0.0) as usize).min(TILE_ROWS - 1).max((here.row as usize + 1).min(TILE_ROWS - 1));
+        let mut tiles = Vec::new();
+        for row in south..=north {
+            // The row's edge nearest a pole, where a degree of arc is
+            // the most degrees of longitude.
+            let (low, high) = (row as f64 * side - 90.0, (row + 1) as f64 * side - 90.0);
+            let polar = low.abs().max(high.abs()).min(90.0);
+            let across = reach / polar.to_radians().cos().max(1e-9);
+            let columns = if across >= 180.0 - side { TILE_COLUMNS as i64 / 2 } else { ((across / side).ceil() as i64).max(1) };
+            let (first, last) = if columns >= TILE_COLUMNS as i64 / 2 { (0, TILE_COLUMNS as i64 - 1) } else { (here.column as i64 - columns, here.column as i64 + columns) };
+            for column in first..=last {
+                tiles.push(TileId { row: row as u8, column: column.rem_euclid(TILE_COLUMNS as i64) as u8 });
+            }
+        }
+        tiles
+    }
+
+    /// The tile's file's name.
+    pub fn name(self) -> String {
+        format!("{:02}_{:02}.geoid", self.row, self.column)
+    }
+}
 
 /// Geoid heights are stored as whole multiples of this, m. Sea level is
 /// never more than about 110 m from the ellipsoid, so 16 bits are plenty.
@@ -35,6 +115,9 @@ pub struct Geoid {
     /// the north pole, each row from 180 west eastward. Rows include both
     /// poles; columns stop one short of repeating 180 west.
     heights: Vec<i16>,
+    /// Whether each tile's nodes are there, row by row: all of them for
+    /// a model read whole.
+    there: Vec<bool>,
 }
 
 impl Geoid {
@@ -60,13 +143,105 @@ impl Geoid {
         Geoid {
             cells_per_degree,
             heights,
+            there: vec![true; TILE_ROWS * TILE_COLUMNS],
         }
+    }
+
+    /// A model with none of its tiles (`insert`).
+    pub fn empty(cells_per_degree: usize) -> Geoid {
+        Geoid {
+            cells_per_degree,
+            heights: vec![0; Geoid::columns(cells_per_degree) * Geoid::rows(cells_per_degree)],
+            there: vec![false; TILE_ROWS * TILE_COLUMNS],
+        }
+    }
+
+    /// Whether a tile's nodes are there.
+    pub fn has(&self, tile: TileId) -> bool {
+        self.there[tile.row as usize * TILE_COLUMNS + tile.column as usize]
+    }
+
+    /// How many tiles are there.
+    pub fn tiles(&self) -> usize {
+        self.there.iter().filter(|&&there| there).count()
+    }
+
+    /// Whether every tile is there.
+    pub fn whole(&self) -> bool {
+        self.there.iter().all(|&there| there)
     }
 
     /// Height of sea level above the ellipsoid at a latitude and longitude
     /// in degrees, m. Interpolated between the surrounding grid nodes.
+    /// Panics where the tile has not come: there is no sea level to give,
+    /// and whoever asks has to wait for it (`has`).
     pub fn height(&self, lat: f64, lon: f64) -> f64 {
-        self.between(self.column(lon), self.row(lat))
+        let (column, row) = (self.column(lon), self.row(lat));
+        let side = TILE * self.cells_per_degree;
+        assert!(self.there[row.0 / side * TILE_COLUMNS + column.0 / side], "sea level asked for at {lat}, {lon}, where the geoid's tile has not come");
+        self.between(column, row)
+    }
+
+    /// `height` where the tile is there.
+    pub fn height_if_there(&self, lat: f64, lon: f64) -> Option<f64> {
+        self.has(TileId::at(lat, lon)).then(|| self.between(self.column(lon), self.row(lat)))
+    }
+
+    /// A model with one tile, from its file, on that file's grid.
+    pub fn of_tile(file: &[u8]) -> Result<Geoid, DecodeError> {
+        if file.len() < TILE_HEADER || &file[..4] != TILE_MAGIC {
+            return Err(DecodeError::NotAGeoid);
+        }
+        let cells_per_degree = u16::from_le_bytes([file[6], file[7]]) as usize;
+        if cells_per_degree == 0 {
+            return Err(DecodeError::Corrupt);
+        }
+        let mut geoid = Geoid::empty(cells_per_degree);
+        geoid.insert(file)?;
+        Ok(geoid)
+    }
+
+    /// The nodes of a tile: where it begins on the grid, and how many
+    /// to a side.
+    fn nodes(&self, tile: TileId) -> (usize, usize, usize) {
+        let side = TILE * self.cells_per_degree;
+        (tile.row as usize * side, tile.column as usize * side, side + 1)
+    }
+
+    /// A tile's file.
+    pub fn tile(&self, tile: TileId) -> Vec<u8> {
+        let (row, column, side) = self.nodes(tile);
+        let columns = Geoid::columns(self.cells_per_degree);
+        let heights: Vec<i32> = (0..side).flat_map(|j| (0..side).map(move |i| (j, i))).map(|(j, i)| self.heights[(row + j) * columns + (column + i) % columns] as i32).collect();
+        let mut file = Vec::new();
+        file.extend_from_slice(TILE_MAGIC);
+        file.extend_from_slice(&[VERSION, 0]);
+        file.extend_from_slice(&(self.cells_per_degree as u16).to_le_bytes());
+        file.extend_from_slice(&[tile.row, tile.column]);
+        file.extend_from_slice(&pack(&heights, side));
+        file
+    }
+
+    /// Takes a tile's nodes from its file (`tile`), and says which.
+    pub fn insert(&mut self, file: &[u8]) -> Result<TileId, DecodeError> {
+        if file.len() < TILE_HEADER || &file[..4] != TILE_MAGIC {
+            return Err(DecodeError::NotAGeoid);
+        }
+        if file[4] != VERSION {
+            return Err(DecodeError::UnsupportedVersion(file[4]));
+        }
+        let tile = TileId { row: file[8], column: file[9] };
+        if u16::from_le_bytes([file[6], file[7]]) as usize != self.cells_per_degree || tile.row as usize >= TILE_ROWS || tile.column as usize >= TILE_COLUMNS {
+            return Err(DecodeError::Corrupt);
+        }
+        let (row, column, side) = self.nodes(tile);
+        let columns = Geoid::columns(self.cells_per_degree);
+        let heights = unpack(&file[TILE_HEADER..], side, side * side).ok_or(DecodeError::Corrupt)?;
+        for (n, height) in heights.into_iter().enumerate() {
+            self.heights[(row + n / side) * columns + (column + n % side) % columns] = i16::try_from(height).map_err(|_| DecodeError::Corrupt)?;
+        }
+        self.there[tile.row as usize * TILE_COLUMNS + tile.column as usize] = true;
+        Ok(tile)
     }
 
     /// Where a longitude in degrees is on the grid: the column west of
@@ -133,6 +308,7 @@ impl Geoid {
         Ok(Geoid {
             cells_per_degree,
             heights,
+            there: vec![true; TILE_ROWS * TILE_COLUMNS],
         })
     }
 }
@@ -167,6 +343,52 @@ mod tests {
         // The same meridian by either name, and across the seam.
         assert_eq!(geoid.height(10.0, 180.0), geoid.height(10.0, -180.0));
         assert!((geoid.height(10.0, 179.99) - geoid.height(10.0, -179.99)).abs() < 0.05);
+    }
+
+    /// Every tile put into an empty model makes the whole one, node for
+    /// node; before a tile has come its sea level is not to be had.
+    #[test]
+    fn the_tiles_make_the_whole() {
+        let whole = model();
+        let mut made = Geoid::empty(2);
+        assert!(!made.whole() && !made.has(TileId::at(37.0, -122.0)));
+        assert!(std::panic::catch_unwind(|| Geoid::empty(2).height(37.0, -122.0)).is_err());
+        for id in TileId::all() {
+            assert_eq!(made.insert(&whole.tile(id)), Ok(id));
+            assert!(made.has(id));
+        }
+        assert!(made.whole());
+        assert_eq!(made, whole);
+        assert_eq!(made.insert(b"FSGDxxxxxxxxxx"), Err(DecodeError::NotAGeoid));
+    }
+
+    #[test]
+    fn the_tiles_about_a_point_hold_all_within_reach() {
+        // The tile and the eight about it, at the least.
+        let near = TileId::about(37.46, -122.11, 0.5);
+        assert_eq!(near.len(), 9);
+        assert!(near.contains(&TileId { row: 12, column: 5 }) && near.contains(&TileId { row: 11, column: 4 }) && near.contains(&TileId { row: 13, column: 6 }));
+        // Across the seam at 180.
+        assert!(TileId::about(0.5, 179.5, 1.0).contains(&TileId { row: 9, column: 0 }));
+        // Every point within reach is in one of them, by brute force.
+        for (lat, lon, reach) in [(37.0, -122.0, 12.0), (-33.9, 151.2, 25.0), (84.0, 10.0, 8.0), (-89.0, 0.0, 3.0), (5.0, -179.0, 31.0)] {
+            let tiles = TileId::about(lat, lon, reach);
+            let unit = |lat: f64, lon: f64| {
+                let (lat, lon) = (lat.to_radians(), lon.to_radians());
+                [lat.cos() * lon.cos(), lat.cos() * lon.sin(), lat.sin()]
+            };
+            let from = unit(lat, lon);
+            for j in -180..=180 {
+                for i in -360..720 {
+                    let (at_lat, at_lon) = (j as f64 * 0.5, i as f64 * 0.5 - 180.0);
+                    let to = unit(at_lat, at_lon);
+                    let arc = (from[0] * to[0] + from[1] * to[1] + from[2] * to[2]).clamp(-1.0, 1.0).acos().to_degrees();
+                    if arc <= reach {
+                        assert!(tiles.contains(&TileId::at(at_lat, at_lon)), "{at_lat}, {at_lon} is {arc} degrees from {lat}, {lon} and not among its tiles");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

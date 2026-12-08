@@ -71,6 +71,9 @@ struct Skin<'a> {
     model: Model,
     plan: Plan,
     ground: &'a Ground,
+    /// How many times as large the lawn's panels may be, and as far
+    /// from the ground, as the finest level's.
+    coarse: f64,
 }
 impl Skin<'_> {
     fn point(&self, p: DVec2, lift: f64) -> Result<DVec3, String> {
@@ -157,7 +160,7 @@ impl Skin<'_> {
         }
         let at = self.point((p[0] + p[1] + p[2]) / 3., 0.65)?;
         error = error.max((at - (q[0] + q[1] + q[2]) / 3.).dot(self.plan.up()).abs());
-        if lengths[k] > 64. || (lengths[k] > 8. && error > 0.5) {
+        if lengths[k] > 64. * self.coarse || (lengths[k] > 8. * self.coarse && error > 0.5 * self.coarse) {
             let a = p[k];
             let b = p[(k + 1) % 3];
             let c = p[(k + 2) % 3];
@@ -169,10 +172,19 @@ impl Skin<'_> {
         }
     }
 }
+/// The levels' tolerances, m. The last is for a cemetery seen from so
+/// far that a pixel is 32 m or more: the lawns alone, in panels four
+/// times the size, and the monuments; its trees, 9 m across, and its
+/// avenues are under a pixel.
+const TOLERANCES: [f64; 4] = [0.5, 2., 8., 32.];
+
+/// The last level, of the lawns and the monuments alone.
+const AFAR: usize = TOLERANCES.len() - 1;
+
 fn main() -> Result<(), String> {
     let args = Args::parse();
-    if args.out.len() != 3 || args.path.len() != 3 {
-        return Err("three levels required".into());
+    if args.out.len() != TOLERANCES.len() || args.path.len() != TOLERANCES.len() {
+        return Err(format!("{} levels required", TOLERANCES.len()));
     }
     let map = Extract::from_json(&fs::read_to_string(&args.map).map_err(|e| e.to_string())?)?;
     let plan = Plan::at(geodesy::Geodetic::from_degrees(
@@ -352,8 +364,7 @@ fn main() -> Result<(), String> {
             )
             .ok_or("terrain missing")?,
     );
-    let tolerances = [0.5, 2., 8.];
-    let results = laps::parallel::map(&tolerances, |level, &tolerance| -> Result<_, String> {
+    let results = laps::parallel::map(&TOLERANCES, |level, &tolerance| -> Result<_, String> {
         let mut skin = Skin {
             model: Model {
                 origin,
@@ -364,11 +375,12 @@ fn main() -> Result<(), String> {
             },
             plan,
             ground: &ground,
+            coarse: if level == AFAR { 4. } else { 1. },
         };
         let mut monuments = Vec::new();
         for site in &sites {
             let before = skin.model.sweeps.len();
-            let (deck_height, ground_relief) = site.draw(&mut skin, level)?;
+            let (deck_height, ground_relief) = site.draw(&mut skin, level.min(2))?;
             let triangles: usize = skin.model.sweeps[before..]
                 .iter()
                 .map(|s| s.rings.iter().filter(|r| r.half != [0., 0.]).count())
@@ -435,7 +447,8 @@ fn main() -> Result<(), String> {
                     };
                     if safe(p) {
                         let wooded = woods.iter().any(|r| inside(r, p));
-                        if wooded {
+                        if wooded && level == AFAR {
+                        } else if wooded {
                             let r = 4.5;
                             let base = skin.point(p, 0.8)?;
                             let top = skin.point(p, 9.)?;
@@ -490,7 +503,7 @@ fn main() -> Result<(), String> {
                     node.lat, node.lon, 0.,
                 )))
                 .truncate();
-            if areas.iter().any(|a| contains(&a.rings, p)) && !woods.iter().any(|r| inside(r, p)) {
+            if level != AFAR && areas.iter().any(|a| contains(&a.rings, p)) && !woods.iter().any(|r| inside(r, p)) {
                 let base = skin.point(p, 1.)?;
                 let top = skin.point(p, 10.)?;
                 for k in 0..4 {
@@ -505,7 +518,7 @@ fn main() -> Result<(), String> {
         }
         // Existing mapped avenues determine the block layout; render only their
         // portions completely inside cemetery grounds, preserving public streets.
-        for (line, width) in &roads {
+        for (line, width) in roads.iter().filter(|_| level != AFAR) {
             for w in line.windows(2) {
                 let a = DVec2::from_array(w[0]);
                 let b = DVec2::from_array(w[1]);

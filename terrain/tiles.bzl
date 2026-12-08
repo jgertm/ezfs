@@ -497,6 +497,40 @@ The build fails if thinning changes any value of the source by more than
     },
 )
 
+# The model's tiles: 18 rows of 36, ten degrees to a side
+# (`terrain_geoid::TILE`, `TileId::name`).
+def _two(n):
+    return ("0" if n < 10 else "") + str(n)
+
+GEOID_TILES = ["%s_%s.geoid" % (_two(row), _two(column)) for row in range(18) for column in range(36)]
+
+def _geoid_tiles_impl(ctx):
+    outs = [ctx.actions.declare_file("%s/%s" % (ctx.label.name, name)) for name in GEOID_TILES + ["index.json"]]
+    args = ctx.actions.args()
+    args.add("geoid-tiles")
+    args.add("--out", outs[0].dirname)
+    args.add(ctx.file.model)
+    ctx.actions.run(
+        executable = ctx.executable._sea,
+        arguments = [args],
+        inputs = [ctx.file.model],
+        outputs = outs,
+        mnemonic = "GeoidTiles",
+        progress_message = "Cutting geoid tiles %{label}",
+    )
+    return [DefaultInfo(files = depset(outs))]
+
+geoid_tiles = rule(
+    implementation = _geoid_tiles_impl,
+    doc = """The simulation's geoid model cut into tiles, a file each in a directory of the rule's name.
+
+A start reads only the tiles about it. Each tile has the model's own values.""",
+    attrs = {
+        "model": attr.label(mandatory = True, allow_single_file = [".geoid"]),
+        "_sea": attr.label(default = "//tiler:sea", executable = True, cfg = "exec"),
+    },
+)
+
 def _tops(set_name, roots, root_level, block_level, leaf_level, page_levels, blocks):
     """The levels of each root above a set's blocks, if they are below it."""
     tops = []

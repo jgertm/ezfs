@@ -91,6 +91,7 @@ mod tutorial_words;
 mod tutorial;
 mod terrain_view;
 mod tiles;
+mod sea;
 pub mod turn;
 
 use std::cell::RefCell;
@@ -130,7 +131,56 @@ enum Noise {
     There,
 }
 
+/// The highest ground there is above the ellipsoid, m, rounded up:
+/// Everest, 8,849 m above sea level where that is 29 m below the
+/// ellipsoid.
+const HIGHEST_GROUND: f64 = 9000.0;
+
+/// How far above the aircraft the camera may be, m, for the geoid's
+/// tiles it wants (`sea::wanted`): the chase camera's, rounded up.
+const SEA_ABOVE: f64 = 1000.0;
+
+/// Whether the geoid has its tiles wherever this frame may ask for sea
+/// level: about the flight to its horizon, and at the points a start
+/// waits to be placed on. The tiles it has not are asked for; the rest
+/// of the model is asked for once the page is ready to fly.
+fn sea_level_there(app: &mut App) -> bool {
+    let at = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
+    let mut wanted = sea::wanted(lat, lon, at.height + SEA_ABOVE);
+    if let Some(placing) = app.placing {
+        wanted.extend(placing.points(&app.start, &app.site).iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, 0.0)));
+    }
+    let flown = app.completed && !app.still && !app.driven && !app.flight.paused;
+    let there = app.sea.take(&mut app.geoid, flown).and_then(|()| app.sea.there(&mut app.geoid, &wanted));
+    if app.ready {
+        app.sea.rest(&app.geoid, lat, lon);
+    }
+    // How many of its tiles the geoid has, for tests.
+    let tiles = app.geoid.tiles();
+    if tiles != app.sea_tiles {
+        app.sea_tiles = tiles;
+        set_body(&app.window, "data-geoid-tiles", Some(&tiles.to_string()));
+    }
+    match there {
+        Ok(there) => there,
+        // The page stops with the reason; the program ends.
+        #[cfg(target_arch = "wasm32")]
+        Err(e) => {
+            fatal(&e);
+            app.stopped = true;
+            false
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Err(e) => panic!("{e}"),
+    }
+}
+
 struct App {
+    /// The geoid's tiles on their way (`sea_level_there`), and how many
+    /// it had when `data-geoid-tiles` last said.
+    sea: sea::Sea,
+    sea_tiles: usize,
     /// No cloud is drawn or read before the noise is there, and a flight
     /// with cloud in its weather waits for it (`cloud_noise`).
     noise: Noise,
@@ -405,6 +455,16 @@ type Shared = Rc<RefCell<App>>;
 /// flight's weather.
 fn with_earth<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
     with_obstacles(geoid, tiles, weather, &[], f)
+}
+
+/// `with_earth` for a start that is made again once its ground has come
+/// (`Placing`), where the geoid's tile may not have come either: sea
+/// level is then taken as the ellipsoid, and the start made again has
+/// the real one. Nothing is flown or drawn between (`sea_level_there`).
+pub(crate) fn with_earth_for_now<R>(geoid: &Geoid, tiles: &Tiles, weather: sim::atmosphere::Weather, f: impl FnOnce(&Earth) -> R) -> R {
+    let sea_level = |lat: f64, lon: f64| geoid.height_if_there(lat.to_degrees(), lon.to_degrees()).unwrap_or(0.0);
+    let ground = |lat: f64, lon: f64| tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea_level(lat, lon));
+    f(&Earth { ground: &ground, sea_level: &sea_level, weather, obstacles: &[] })
 }
 
 /// `with_earth`, with structures that crash the aircraft (`sim::obstacle`).
@@ -746,6 +806,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         recover::stopped(app, failure);
         return false;
     }
+    // Sea level is not there where this frame would ask for it: its
+    // tiles are asked for, and nothing is flown or drawn without them.
+    if !sea_level_there(app) {
+        app.last_frame = Some(now);
+        return false;
+    }
     // A test's lost device (`lose`): once three frames are drawn.
     if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
         app.renderer.lose_device();
@@ -1006,7 +1072,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
     laps.lap("terrain: select");
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
-    turn::frame(!unhurried);
+    turn::frame(!unhurried, dt);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
     let unmeshed = selection.mesh.iter().take(MESHES_WHILE_PAUSED).filter_map(|&id| cache.tiles.get(id)).map(|tile| {
@@ -1100,8 +1166,13 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The tiles of roads the glow field is made from, all of them about
     // the camera however far the field may reach: the heightfield's
     // plane's half diagonal, and as far as the camera may move from its
-    // origin before it is made again.
-    let glowing = {
+    // origin before it is made again. None by day (`Renderer::day`),
+    // when no city light is on and the field lights nothing
+    // (`city_night` in common.wgsl): the sun is then 3 degrees above
+    // where the first comes on, and the tiles come as it sinks.
+    let glowing = if app.renderer.day(&view) {
+        (Vec::new(), true)
+    } else {
         let at = sim::geodesy::from_ecef(view.camera_pos);
         let reach = render::GLOW_FIELD_SIZE as f64 / 2.0 * render::GLOW_FIELD_CELL * std::f64::consts::SQRT_2 + heightfield::REACH;
         app.roads.borrow().glow_needs(at.lat.to_degrees(), at.lon.to_degrees(), reach)
@@ -1224,7 +1295,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         )
     };
     landmarks::request_pages(&app.landmarks, &pages);
-    landmarks::request(&app.landmarks, levels);
+    // The airports whose far mesh draws all of their pavement: their
+    // levels come without it.
+    let covered: std::collections::HashSet<usize> = {
+        let landmarks = app.landmarks.borrow();
+        let view = eye.view();
+        levels.iter().map(|&(n, _)| n).filter(|&n| landmarks.far_covers(n, &view, app.start.paving, !app.start.no_far)).collect()
+    };
+    landmarks::request(&app.landmarks, levels, &covered);
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
     buildings::request(&app.buildings, built.fetch.iter().cloned());
     roads::request(&app.roads, paved.fetch.iter().copied());
@@ -1290,7 +1368,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         let done = app.field_building.as_mut().is_some_and(|(building, _)| {
             let before = building.spent();
-            let done = building.advance(&app.terrain.borrow().tiles, &app.geoid, heightfield::FRAME_WORK);
+            let done = building.advance(&app.terrain.borrow().tiles, &app.geoid, heightfield::FRAME_WORK * turn::shares() as usize);
             turn::heights(building.spent() - before);
             done
         });
@@ -2373,7 +2451,7 @@ fn placed(app: &App, earth: &Earth, before: &flight::Flight, placing: Placing) -
 fn place_again(app: &mut App) {
     let Some(placing) = app.placing else { return };
     let cache = app.terrain.borrow();
-    if !placing.points(&app.start, &app.site).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon)) {
+    if !placing.points(&app.start, &app.site).iter().all(|&(lat, lon)| cache.tiles.is_complete(lat, lon) && app.geoid.has(terrain::GeoidTile::at(lat, lon))) {
         return;
     }
     let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| placed(app, earth, &app.flight, placing));
@@ -2415,9 +2493,13 @@ fn obey(app: &mut App, command: Command) {
         _ => {}
     }
     let cache = app.terrain.borrow();
-    let flight = with_earth(&app.geoid, &cache.tiles, app.flight.weather, |earth| {
-        flight::apply(&app.aircraft, earth, &app.site, &app.flight, command)
-    });
+    // A new start is made again on its ground (`place_again`).
+    let placing = matches!(command, Command::StartOnRunway | Command::StartInAir);
+    let apply = |earth: &Earth| flight::apply(&app.aircraft, earth, &app.site, &app.flight, command);
+    let flight = match placing {
+        true => with_earth_for_now(&app.geoid, &cache.tiles, app.flight.weather, apply),
+        false => with_earth(&app.geoid, &cache.tiles, app.flight.weather, apply),
+    };
     drop(cache);
     app.flight = flight;
     if matches!(command, Command::StartOnRunway | Command::StartInAir) {
@@ -2812,9 +2894,19 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
                 .map(|g| (g.lat.to_degrees(), g.lon.to_degrees()))
                 .to_vec(),
         };
-        let ground: std::pin::Pin<Box<dyn Future<Output = Result<(), platform::Error>>>> = {
+        // With it, the geoid's tiles about them (`sea`): to the horizon
+        // from the flight's height, or from the start's over the
+        // highest ground there is.
+        let height = restored.as_ref().map_or(start.agl + HIGHEST_GROUND, |flight| sim::geodesy::from_ecef(flight.state.pos).height);
+        let mut wanted: Vec<terrain::GeoidTile> = places.iter().flat_map(|&(lat, lon)| sea::wanted(lat, lon, height + SEA_ABOVE)).collect();
+        wanted.sort();
+        wanted.dedup();
+        let ground: std::pin::Pin<Box<dyn Future<Output = Result<(Geoid, String), platform::Error>>>> = {
             let terrain = terrain.clone();
-            Box::pin(async move { futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon))).await.map(|_| ()) })
+            Box::pin(async move {
+                let ground = futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon)));
+                futures_util::future::try_join(ground, sea::load(wanted)).await.map(|(_, geoid)| geoid)
+            })
         };
         Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ground))
     };
@@ -2822,6 +2914,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // with cloud: a clear one asks for it once it is ready to fly
     // (`cloud_noise`).
     let cloudy = start::weather(&start).clouds.any();
+    if !cloudy {
+        loading::skipped(assets::CLOUD_NOISE);
+    }
     let cloud_noise = async move {
         match cloudy {
             true => assets::load_packed(assets::CLOUD_NOISE).await.map(Some),
@@ -2829,7 +2924,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         }
     };
     let large = futures_util::future::try_join(
-        futures_util::future::try_join3(assets::load_bytes(assets::GEOID), cloud_noise, assets::load_packed(assets::WAVE_TILES)),
+        futures_util::future::try_join(cloud_noise, assets::load_packed(assets::WAVE_TILES)),
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
@@ -2846,7 +2941,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         let large = large.as_mut().take_output().expect("taken once")?;
         Ok::<_, platform::Error>((placed, large, ground))
     };
-    let (((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ((geoid, cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
+    let (((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ((cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
         beside(making.as_mut(), futures_util::future::try_join(downloads, offered)).await?;
     mark(&window, "assets");
     audio.set_aircraft(&base, &text);
@@ -2861,17 +2956,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // pipelines are asked for, which this would hold up. The model is
     // the renderer's until it is made: the flight's is a copy.
     let flown = async {
-        let sea_level = async {
-            while !asked.get() {
-                platform::later().await;
-            }
-            platform::kept(assets::GEOID, &geoid, || Geoid::decode(&geoid)).map_err(error)
-        };
-        let ground = async {
-            ground.as_mut().await;
-            ground.as_mut().take_output().expect("taken once")
-        };
-        let (geoid, _) = futures_util::future::try_join(sea_level, ground).await?;
+        ground.as_mut().await;
+        let (geoid, geoid_digest) = ground.as_mut().take_output().expect("taken once")?;
         let flight = restored.unwrap_or_else(|| {
             with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
                 flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
@@ -2880,14 +2966,14 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         // A flight carried across a reload keeps its loading.
         let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
         let visual = Visual::new(model.clone(), &aircraft);
-        Ok::<_, platform::Error>((geoid, flight, aircraft, visual))
+        Ok::<_, platform::Error>(((geoid, geoid_digest), flight, aircraft, visual))
     };
     // Either failing stops the start at once.
     let made = async {
         making.as_mut().await;
         making.as_mut().take_output().expect("taken once")
     };
-    let (mut renderer, (geoid, flight, aircraft, visual)) = futures_util::future::try_join(made, flown).await?;
+    let (mut renderer, ((geoid, geoid_digest), flight, aircraft, visual)) = futures_util::future::try_join(made, flown).await?;
     // It held the window and the canvas.
     drop(making);
     // With `telemetry`, what the page runs on is sent first.
@@ -2980,6 +3066,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         index_asked: false,
         this: std::rc::Weak::new(),
         noise,
+        sea: sea::Sea::of(geoid_digest),
+        sea_tiles: 0,
         window,
         canvas,
         aircraft,
@@ -3226,6 +3314,18 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
         (app.terrain.clone(), start::place(&start, &chosen.site))
     };
     tiles::load_at(&terrain, lat, lon).await?;
+    // And the geoid's tiles about it.
+    let wanted = sea::wanted(lat, lon, start.agl + HIGHEST_GROUND + SEA_ABOVE);
+    loop {
+        let there = {
+            let app = &mut *shared.borrow_mut();
+            app.sea.there(&mut app.geoid, &wanted).map_err(error)?
+        };
+        if there {
+            break;
+        }
+        platform::later().await;
+    }
     let app = &mut *shared.borrow_mut();
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     let (loaded, loads) = start::loaded(&start, &app.base).map_err(error)?;

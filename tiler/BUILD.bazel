@@ -90,6 +90,7 @@ rust_binary(
         "@crates//:clap",
         "@crates//:miniz_oxide",
         "@crates//:png",
+        "@crates//:sha2",
         "@crates//:tiff",
     ],
 )

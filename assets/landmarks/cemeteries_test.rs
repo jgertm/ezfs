@@ -35,7 +35,7 @@ fn named_cemeteries_are_placed_on_their_hills() {
         );
         let entry: Entry =
             serde_json::from_slice(&fs::read(format!("{root}.landmark.json")).unwrap()).unwrap();
-        assert_eq!(entry.levels.len(), 3);
+        assert_eq!(entry.levels.len(), 4);
         let centre = geodesy::from_ecef(glam::DVec3::from_array(entry.centre));
         assert!((centre.lat.to_degrees() - lat).abs() < 0.03);
         assert!((centre.lon.to_degrees() - lon).abs() < 0.03);
@@ -149,13 +149,18 @@ fn named_cemeteries_are_placed_on_their_hills() {
             for (j, monument) in monuments.iter().enumerate() {
                 assert_eq!(monument["osm_way"], expected_ways[j]);
                 let triangles = monument["triangles"].as_u64().unwrap() as usize;
-                assert!(triangles < prior_tomb_triangles[j]);
+                // The farthest level keeps the monuments of the level before it.
+                if i == 3 {
+                    assert_eq!(triangles, prior_tomb_triangles[j]);
+                } else {
+                    assert!(triangles < prior_tomb_triangles[j]);
+                }
                 prior_tomb_triangles[j] = triangles;
                 let heights = [16.4..17.2, 10.2..10.4, 10.8..11.0];
                 check_monument(&mesh, offset, triangles, monument, &heights[j]);
                 offset += triangles;
             }
-            assert!(offset <= [2400, 1850, 675][i], "{offset} tomb triangles");
+            assert!(offset <= [2400, 1850, 675, 675][i], "{offset} tomb triangles");
             if i == 0 {
                 for triangle in mesh.indices.chunks_exact(3) {
                     if mesh.vertices[triangle[0] as usize].material != 57 {

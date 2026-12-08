@@ -42,6 +42,11 @@ pub struct Landmarks {
     /// Airports' far meshes that have arrived, with their far fields:
     /// each under the level one past the airport's last (`far_level`).
     arrived_far: Vec<(Level, render::pavement::Mesh, Vec<Chunk>)>,
+    /// The levels of airports held without their pavement, which the
+    /// far mesh drew all of when they were fetched (`far_covers`), and
+    /// those whose pavement is on its way by itself.
+    unpaved: HashSet<Level>,
+    paving_in_flight: HashSet<Level>,
     /// Where each chunk of each level's pavement in the renderer is.
     paved: HashMap<Level, Vec<Chunk>>,
     /// Levels in the renderer, and the frame each was last drawn in.
@@ -81,6 +86,8 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         index,
         arrived: Vec::new(),
         arrived_far: Vec::new(),
+        unpaved: HashSet::new(),
+        paving_in_flight: HashSet::new(),
         paved: HashMap::new(),
         held: HashMap::new(),
         in_flight: HashSet::new(),
@@ -204,7 +211,7 @@ impl Landmarks {
 
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
-        self.in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty() && self.pages_in_flight.is_empty()
+        self.in_flight.is_empty() && self.paving_in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty() && self.pages_in_flight.is_empty()
     }
 
     /// What to draw from `eye`, and what casts a shadow into the
@@ -364,6 +371,10 @@ impl Landmarks {
     /// a chunk of a level is left out where the far mesh draws all of it.
     /// Each is judged by the footprints of a pixel at its nearest and
     /// farthest points, with `FOOTPRINT_SLACK`.
+    ///
+    /// An airport none of whose pavement has come is judged whole
+    /// (`far_covers`): its level's pavement is fetched unless the far
+    /// mesh draws all of the airport.
     pub fn pavement(&self, drawn: &[Level], view: &scene::View, forced: Option<usize>, far: bool) -> Pavement {
         let mut out = Pavement { complete: true, ..Pavement::default() };
         let angle = 1.0 / view.focal;
@@ -396,6 +407,19 @@ impl Landmarks {
             }
             let mut tiles: Vec<_> = tiles.into_iter().collect();
             tiles.sort_unstable_by_key(|(tile, _)| *tile);
+            if loaded.is_empty() {
+                let (centre, radius) = (entry.centre(), entry.radius);
+                let sphere = scene::Volume::sphere(centre, radius + PUSHED);
+                if view.sees(&sphere) && 2.0 * radius * view.pixels_per_metre(&sphere) >= index::SPECK {
+                    in_sight = true;
+                    if !self.far_covers(n, view, forced, far.is_some()) {
+                        for &level in drawn.iter().filter(|&&(m, l)| m == n && entry.levels[l].pavement.is_some() && !self.failed.contains(&(m, l))) {
+                            out.complete = false;
+                            out.fetch.push(level);
+                        }
+                    }
+                }
+            }
             for ((tile, _), (centre, radius, at)) in tiles {
                 // In sight and at least a pixel across, as a landmark must
                 // be (`landmark::index::SPECK`).
@@ -461,6 +485,21 @@ impl Landmarks {
         out
     }
 
+    /// Whether an airport's far mesh draws all of its pavement from
+    /// `view`, by the footprints of a pixel at the nearest point of the
+    /// airport: its levels are then fetched without their pavement
+    /// (`request`). Not where the far mesh is left out, a level is
+    /// forced or the far mesh cannot be had.
+    pub fn far_covers(&self, n: usize, view: &scene::View, forced: Option<usize>, far: bool) -> bool {
+        let Some(level) = far_level(&self.index, n).filter(|level| far && forced.is_none() && !self.failed.contains(level)) else { return false };
+        let _ = level;
+        let entry = &self.index.landmarks[n];
+        let centre = entry.centre();
+        let height = (view.eye - centre).dot(centre.normalize()).abs();
+        let (along, across) = footprints(1.0 / view.focal, (centre.distance(view.eye) - entry.radius).max(1.0), height);
+        far_share(along / FOOTPRINT_SLACK, across / FOOTPRINT_SLACK) >= 1.0
+    }
+
     /// Hands the renderer the meshes that have arrived, notes what was
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[Level], frame: u64) {
@@ -481,9 +520,15 @@ impl Landmarks {
                 self.in_flight.remove(&level);
             }
             renderer.upload_landmark(key(level), &mesh);
-            if let Some((pavement, chunks)) = pavement {
-                renderer.upload_pavement(key(level), &pavement);
-                self.paved.insert(level, chunks);
+            match pavement {
+                Some((pavement, chunks)) => {
+                    renderer.upload_pavement(key(level), &pavement);
+                    self.paved.insert(level, chunks);
+                }
+                None if self.index.landmarks[level.0].levels[level.1].pavement.is_some() => {
+                    self.unpaved.insert(level);
+                }
+                None => {}
             }
             self.held.insert(level, frame);
         }
@@ -491,17 +536,19 @@ impl Landmarks {
         for (level, mesh, chunks) in self.arrived_far.drain(..) {
             renderer.upload_pavement(key(level), &mesh);
             self.paved.insert(level, chunks);
+            self.unpaved.remove(&level);
             self.held.insert(level, frame);
         }
         for level in drawn {
             self.held.insert(*level, frame);
         }
-        let paved = &mut self.paved;
+        let (paved, unpaved) = (&mut self.paved, &mut self.unpaved);
         self.held.retain(|&level, last| {
             let keep = frame - *last <= KEEP_FRAMES;
             if !keep {
                 renderer.drop_landmark(key(level));
                 paved.remove(&level);
+                unpaved.remove(&level);
             }
             keep
         });
@@ -634,13 +681,27 @@ async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), Error> {
     Ok(())
 }
 
-async fn fetch(landmarks: &Shared, level: Level) -> Result<(), Error> {
+/// Fetches the pavement of a level held without it (`Landmarks::unpaved`).
+async fn fetch_paving(landmarks: &Shared, level: Level) -> Result<(), Error> {
+    let at = {
+        let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
+        l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)).ok_or_else(|| Error::from("no pavement"))?
+    };
+    let bytes = assets::load_bytes(&at).await?;
+    crate::turn::heavy().await;
+    let (mesh, chunks) = paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| Error::from(&format!("{at}: {e}")))?);
+    landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
+    Ok(())
+}
+
+/// Fetches a level, with its pavement if it has any and `paved`.
+async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Error> {
     if landmarks.borrow().index.landmarks[level.0].levels.len() == level.1 {
         return fetch_far(landmarks, level).await;
     }
     let (address, paved) = {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
-        (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)))
+        (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
     };
     let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let mesh = assets::load_decoded(&address, |bytes| {
@@ -697,8 +758,12 @@ pub fn request_pages(landmarks: &Shared, wanted: &[u32]) {
     }
 }
 
-/// Starts fetching the levels `wanted` that are not on their way.
-pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
+/// Starts fetching the levels `wanted` that are not on their way. A
+/// level of an airport among `covered`, whose far mesh draws all of its
+/// pavement (`Landmarks::far_covers`), comes without its pavement; the
+/// pavement of a level held without it is fetched by itself once the
+/// airport is no longer among them.
+pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>, covered: &HashSet<usize>) {
     let mut slots = {
         let l = landmarks.borrow();
         2usize.saturating_sub(l.in_flight.iter().filter(|&&(n, _)| Entry::is_vegetation(&l.index.landmarks[n])).count())
@@ -707,14 +772,29 @@ pub fn request(landmarks: &Shared, wanted: impl IntoIterator<Item = Level>) {
         {
             let mut l = landmarks.borrow_mut();
             let tree_batch = Entry::is_vegetation(&l.index.landmarks[level.0]);
+            if l.unpaved.contains(&level) && !covered.contains(&level.0) && !l.failed.contains(&level) {
+                if l.paving_in_flight.insert(level) {
+                    let landmarks = landmarks.clone();
+                    crate::platform::spawn(async move {
+                        let result = fetch_paving(&landmarks, level).await;
+                        let mut l = landmarks.borrow_mut();
+                        l.paving_in_flight.remove(&level);
+                        if result.is_err() {
+                            l.failed.insert(level);
+                        }
+                    });
+                }
+                continue;
+            }
             if (tree_batch && slots == 0) || l.held.contains_key(&level) || !l.in_flight.insert(level) {
                 continue;
             }
             slots -= usize::from(tree_batch);
         }
         let landmarks = landmarks.clone();
+        let paved = !covered.contains(&level.0);
         crate::platform::spawn(async move {
-            let result = fetch(&landmarks, level).await;
+            let result = fetch(&landmarks, level, paved).await;
             let mut l = landmarks.borrow_mut();
             if result.is_err() || !Entry::is_vegetation(&l.index.landmarks[level.0]) {
                 l.in_flight.remove(&level);

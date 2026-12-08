@@ -120,6 +120,19 @@ pub fn progress() {
     });
 }
 
+/// The start does not ask for the file at `path`, one of those the
+/// build wrote into the page: its bytes are not waited for.
+pub fn skipped(path: &str) {
+    LOADING.with(|loading| {
+        let Ok(mut loading) = loading.try_borrow_mut() else { return };
+        if loading.sizes.remove(path).is_some() {
+            loading.start.bytes_wanted = loading.sizes.values().map(|&(_, wire)| wire).sum();
+            loading.count();
+            show(&mut loading);
+        }
+    });
+}
+
 /// `received` bytes of the file at `path` have come, as stored.
 pub fn arriving(path: &str, received: usize) {
     LOADING.with(|loading| {

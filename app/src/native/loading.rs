@@ -11,6 +11,10 @@ pub fn began(_: &Window, step: &str, detail: &str) {
 
 pub fn ended(_: &str, _: &str) {}
 
+/// The page's bar does not wait for a file the start does not ask for:
+/// a native program has no bar.
+pub fn skipped(_: &str) {}
+
 pub fn marked(window: &Window, mark: &str) {
     if let Some(next) = telemetry::MARKS.contains(&mark).then(|| telemetry::next_mark(mark)).flatten() {
         began(window, next, "");

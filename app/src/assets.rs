@@ -17,7 +17,8 @@ pub const STARS: &str = "assets/sky/stars.bin";
 pub const CLOUD_NOISE: &str = "assets/clouds/noise.bin.fspk";
 /// The waves' tiles, `render::waves::tiles`, packed likewise.
 pub const WAVE_TILES: &str = "assets/waves/tiles.bin.fspk";
-pub const GEOID: &str = "assets/geoid/egm2008.geoid";
+/// The geoid model's tiles, `terrain::GeoidTile::name` each (`sea`).
+pub const GEOID_TILES: &str = "assets/geoid/tiles/";
 pub const TERRAIN_INDEX: &str = "assets/terrain/terrain.json";
 /// The runways of the airport flights start at: `session::airport`.
 pub const AIRPORT: &str = "assets/airports/kpao.runways.json";
