@@ -101,9 +101,9 @@ browser_test(
     name = "bench_test",
     gpu_mib = 1216,
     srcs = ["bench_test.rs"],
-    data = ["//server"],
+    data = ["//server:stage_bench"],
     edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
+    env = {"SERVER": "$(rootpath //server:stage_bench)"},
     tags = ["cpu:4"],
     deps = [
         ":gallery",

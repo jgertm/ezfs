@@ -51,6 +51,20 @@ server(
     ],
 )
 
+# //server:stage with /bench and its scenes: the benchmark page over the
+# scene page. What //gallery:bench_test starts, which checks how the
+# benchmark runs and is saved, not the shipped page. A change to a menu
+# or a touch control leaves its inputs as they were.
+server(
+    name = "stage_bench",
+    data = [
+        "//web:bench_page",
+        "//web:bench_scenes",
+        "//web:stage_site",
+    ],
+    visibility = ["//gallery:__pkg__"],
+)
+
 # The server of the lifecycle page (//web:lifecycle_site): the shipped
 # page with the scene page's code. What a test of the page's start,
 # loading, telemetry and recovery starts, if it reads no menu.

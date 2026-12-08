@@ -62,6 +62,14 @@ filegroup(
     ],
 )
 
+# The benchmark page alone, for a server whose site has no shipped page
+# (//server:stage_bench).
+filegroup(
+    name = "bench_page",
+    srcs = ["bench.html"],
+    visibility = ["//server:__pkg__"],
+)
+
 # The site as the server serves it: the terrain's tiles in a tar
 # for each tile set, at their workspace paths, and the root of its index
 # beside them. An action with it as input has a few hundred files rather
