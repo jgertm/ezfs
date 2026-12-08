@@ -9,4 +9,4 @@ mod store;
 mod surface;
 
 pub use store::Tiles;
-pub use surface::Surface;
+pub use surface::{Surface, along, height_at};

@@ -67,20 +67,41 @@ impl Geoid {
     /// Height of sea level above the ellipsoid at a latitude and longitude
     /// in degrees, m. Interpolated between the surrounding grid nodes.
     pub fn height(&self, lat: f64, lon: f64) -> f64 {
-        let (columns, rows) = (
-            Geoid::columns(self.cells_per_degree),
-            Geoid::rows(self.cells_per_degree),
-        );
+        self.between(self.column(lon), self.row(lat))
+    }
+
+    /// Where a longitude in degrees is on the grid: the column west of
+    /// it, and how far past it, 0 to 1. For `between`: the same for
+    /// every point of a meridian.
+    pub fn column(&self, lon: f64) -> (usize, f64) {
         let u = (lon + 180.0).rem_euclid(360.0) * self.cells_per_degree as f64;
+        let i = (u as usize).min(Geoid::columns(self.cells_per_degree) - 1);
+        (i, u - i as f64)
+    }
+
+    /// Where a latitude in degrees is on the grid: the row south of it,
+    /// and how far past it, 0 to 1. The same for every point of a
+    /// parallel.
+    pub fn row(&self, lat: f64) -> (usize, f64) {
+        let rows = Geoid::rows(self.cells_per_degree);
         let v = ((lat + 90.0) * self.cells_per_degree as f64).clamp(0.0, (rows - 1) as f64);
-        let (i, j) = ((u as usize).min(columns - 1), (v as usize).min(rows - 2));
-        let (fu, fv) = (u - i as f64, v - j as f64);
+        let j = (v as usize).min(rows - 2);
+        (j, v - j as f64)
+    }
+
+    /// `height` at a `column` and a `row`.
+    pub fn between(&self, column: (usize, f64), (j, fv): (usize, f64)) -> f64 {
+        self.on_row(column, j) * (1.0 - fv) + self.on_row(column, j + 1) * fv
+    }
+
+    /// `height` at a `column` on a row of the grid: for `between`, and
+    /// the same for every parallel between two rows.
+    pub fn on_row(&self, (i, fu): (usize, f64), j: usize) -> f64 {
+        let columns = Geoid::columns(self.cells_per_degree);
         // Longitude wraps around; the last column's eastern neighbour is
         // the first.
-        let at = |i: usize, j: usize| self.heights[j * columns + i % columns] as f64 * QUANTUM;
-        let south = at(i, j) * (1.0 - fu) + at(i + 1, j) * fu;
-        let north = at(i, j + 1) * (1.0 - fu) + at(i + 1, j + 1) * fu;
-        south * (1.0 - fv) + north * fv
+        let at = |i: usize| self.heights[j * columns + i % columns] as f64 * QUANTUM;
+        at(i) * (1.0 - fu) + at(i + 1) * fu
     }
 
     pub fn encode(&self) -> Vec<u8> {

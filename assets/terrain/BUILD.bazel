@@ -122,6 +122,7 @@ rust_library(
     edition = "2024",
     # The landmarks are held to the terrain they stand in.
     visibility = [
+        "//app:__pkg__",
         "//assets/airports:__pkg__",
         "//assets/bridges:__pkg__",
         "//assets/landmarks:__pkg__",

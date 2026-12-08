@@ -26,27 +26,42 @@ pub trait Surface {
     fn water(&self, lat: f64, lon: f64) -> f64;
 }
 
+/// Where a coordinate is along a side of a tile that starts at `from`,
+/// degrees: the cell, and how far across it, 0 to 1. Outside the tile
+/// it is at the nearest edge. A longitude from the tile's west is the
+/// same for every point of a meridian, and a latitude from its south
+/// for every point of a parallel.
+pub fn along(tile: &Tile, from: f64, at: f64) -> (usize, f64) {
+    let cells = (GRID - 1) as f64;
+    let u = ((at - from) / tile.id.size() * cells).clamp(0.0, cells);
+    let i = (u as usize).min(GRID - 2);
+    (i, u - i as f64)
+}
+
 /// Where a point is in a tile: the cell, and how far across it, east
 /// and north, 0 to 1. Points outside the tile are at its nearest edge.
 fn cell(tile: &Tile, lat: f64, lon: f64) -> (usize, usize, f64, f64) {
-    let cells = (GRID - 1) as f64;
-    let u = ((lon - tile.id.west()) / tile.id.size() * cells).clamp(0.0, cells);
-    let v = ((lat - tile.id.south()) / tile.id.size() * cells).clamp(0.0, cells);
-    let (i, j) = ((u as usize).min(GRID - 2), (v as usize).min(GRID - 2));
-    (i, j, u - i as f64, v - j as f64)
+    let ((i, fu), (j, fv)) = (along(tile, tile.id.west(), lon), along(tile, tile.id.south(), lat));
+    (i, j, fu, fv)
+}
+
+/// `Surface::height` of a tile at a place `along` its west side and a
+/// place along its south side.
+pub fn height_at(tile: &Tile, (i, fu): (usize, f64), (j, fv): (usize, f64)) -> f64 {
+    let (sw, ne) = (tile.at(i, j), tile.at(i + 1, j + 1));
+    if fu >= fv {
+        // South-east of the diagonal: south-west, south-east, north-east.
+        sw + fu * (tile.at(i + 1, j) - sw) + fv * (ne - tile.at(i + 1, j))
+    } else {
+        // North-west of it: south-west, north-east, north-west.
+        sw + fv * (tile.at(i, j + 1) - sw) + fu * (ne - tile.at(i, j + 1))
+    }
 }
 
 impl Surface for Tile {
     fn height(&self, lat: f64, lon: f64) -> f64 {
         let (i, j, fu, fv) = cell(self, lat, lon);
-        let (sw, ne) = (self.at(i, j), self.at(i + 1, j + 1));
-        if fu >= fv {
-            // South-east of the diagonal: south-west, south-east, north-east.
-            sw + fu * (self.at(i + 1, j) - sw) + fv * (ne - self.at(i + 1, j))
-        } else {
-            // North-west of it: south-west, north-east, north-west.
-            sw + fv * (self.at(i, j + 1) - sw) + fu * (ne - self.at(i, j + 1))
-        }
+        height_at(self, (i, fu), (j, fv))
     }
 
     fn water(&self, lat: f64, lon: f64) -> f64 {

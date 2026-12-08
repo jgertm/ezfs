@@ -75,7 +75,7 @@ pub struct Quadrant {
 /// kilometre of San Francisco's final, each shaded as water, 3 ms of an
 /// RTX 3060's frame at 1920 by 1080. On land the samples are counted to
 /// the millimetre: pavement is laid on the finest ground.
-fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
+fn errors(tile: &Tile, heights: &[f64], i0: usize, j0: usize) -> [f32; STRIDES.len()] {
     let half = (GRID - 1) / 2;
     let all_water = (j0..=j0 + half).all(|j| (i0..=i0 + half).all(|i| tile.water[j * GRID + i] == u8::MAX));
     let rounding = if all_water { tile.step_metres() } else { 0.0 };
@@ -83,16 +83,24 @@ fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
         if stride == 1 {
             return 0.0;
         }
+        // How far across a cell of this stride each of its samples is.
+        let across: Vec<f64> = (0..=stride).map(|d| d as f64 / stride as f64).collect();
+        // The cell's south and north edges under each of its columns.
+        let (mut south, mut north) = (vec![0.0; stride + 1], vec![0.0; stride + 1]);
         let mut worst = 0.0f64;
         for j in (j0..j0 + half).step_by(stride) {
             for i in (i0..i0 + half).step_by(stride) {
-                let corner = |di, dj| tile.at(i + di * stride, j + dj * stride);
+                let corner = |di: usize, dj: usize| heights[grid_vertex(i + di * stride, j + dj * stride)];
                 let (sw, se, nw, ne) = (corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1));
-                for dj in 0..=stride {
-                    for di in 0..=stride {
-                        let (u, v) = (di as f64 / stride as f64, dj as f64 / stride as f64);
-                        let flat = (sw * (1.0 - u) + se * u) * (1.0 - v) + (nw * (1.0 - u) + ne * u) * v;
-                        worst = worst.max((tile.at(i + di, j + dj) - flat).abs());
+                for (di, &u) in across.iter().enumerate() {
+                    south[di] = sw * (1.0 - u) + se * u;
+                    north[di] = nw * (1.0 - u) + ne * u;
+                }
+                for (dj, &v) in across.iter().enumerate() {
+                    let samples = &heights[grid_vertex(i, j + dj)..][..=stride];
+                    for ((sample, south), north) in samples.iter().zip(&south).zip(&north) {
+                        let flat = south * (1.0 - v) + north * v;
+                        worst = worst.max((sample - flat).abs());
                     }
                 }
             }
@@ -124,15 +132,8 @@ pub fn meshes(tiles: &[(&Tile, Option<&Tile>)], geoid: &Geoid) -> Vec<(TileMesh,
 /// `parent`'s surface, if that is loaded.
 pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bounds) {
     let id = tile.id;
-    // Each sample's stray from the parent's surface, m.
-    let beyond: Option<Vec<f64>> = parent.map(|parent| {
-        (0..GRID * GRID)
-            .map(|n| {
-                let (lat, lon) = id.sample_position(n % GRID, n / GRID);
-                (tile.heights[n] as f64 * terrain::UNIT - parent.height(lat, lon)).abs()
-            })
-            .collect()
-    });
+    // Each sample's height, m.
+    let heights: Vec<f64> = tile.heights.iter().map(|&h| h as f64 * terrain::UNIT).collect();
     // The samples are on a grid of parallels and meridians: what is a
     // parallel's and what is a meridian's is worked out once for each,
     // not for every sample (`Ellipsoid::on_graticule`).
@@ -148,12 +149,30 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
             (lon, lon.to_radians().sin_cos())
         })
         .collect();
-    let position = |i: usize, j: usize| WGS84.on_graticule(parallels[j].1, parallels[j].2, meridians[i].1, tile.at(i, j));
+    // Each sample's stray from the parent's surface, m. Where a
+    // meridian and a parallel are in the parent likewise.
+    let beyond: Option<Vec<f64>> = parent.map(|parent| {
+        let columns: Vec<(usize, f64)> = meridians.iter().map(|m| terrain::along(parent, parent.id.west(), m.0)).collect();
+        let rows: Vec<(usize, f64)> = parallels.iter().map(|p| terrain::along(parent, parent.id.south(), p.0)).collect();
+        (0..GRID * GRID).map(|n| (heights[n] - terrain::height_at(parent, columns[n % GRID], rows[n / GRID])).abs()).collect()
+    });
+    let position = |i: usize, j: usize| WGS84.on_graticule(parallels[j].1, parallels[j].2, meridians[i].1, heights[grid_vertex(i, j)]);
     let positions: Vec<DVec3> = (0..GRID * GRID).map(|n| position(n % GRID, n / GRID)).collect();
     let origin = positions[grid_vertex(GRID / 2, GRID / 2)];
+    // Where each meridian and each parallel is on the geoid's grid.
+    let sea_columns: Vec<(usize, f64)> = meridians.iter().map(|m| geoid.column(m.0)).collect();
+    let sea_rows: Vec<(usize, f64)> = parallels.iter().map(|p| geoid.row(p.0)).collect();
 
     let mut vertices = vec![TerrainVertex::new([0.0; 3], [0.0; 3], 0.0, 0.0); VERTICES];
+    // Sea level under each meridian on the geoid's rows south and north
+    // of a parallel: the same for every parallel between those rows.
+    let mut sea: Option<(usize, Vec<(f64, f64)>)> = None;
     for j in 0..GRID {
+        let (row, past) = sea_rows[j];
+        if sea.as_ref().is_none_or(|(of, _)| *of != row) {
+            sea = Some((row, sea_columns.iter().map(|&column| (geoid.on_row(column, row), geoid.on_row(column, row + 1))).collect()));
+        }
+        let sea = &sea.as_ref().expect("set above").1;
         for i in 0..GRID {
             let at = |i: usize, j: usize| positions[grid_vertex(i, j)];
             // East across north is up. At an edge there is no sample
@@ -161,12 +180,11 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
             let east = at((i + 1).min(GRID - 1), j) - at(i.saturating_sub(1), j);
             let north = at(i, (j + 1).min(GRID - 1)) - at(i, j.saturating_sub(1));
             let normal = east.cross(north).normalize_or_zero().as_vec3();
-            let (lat, lon) = (parallels[j].0, meridians[i].0);
             vertices[grid_vertex(i, j)] = TerrainVertex::new(
                 (at(i, j) - origin).as_vec3().to_array(),
                 normal.to_array(),
                 tile.water_at(i, j) as f32,
-                (tile.at(i, j) - geoid.height(lat, lon)) as f32,
+                (heights[grid_vertex(i, j)] - (sea[i].0 * (1.0 - past) + sea[i].1 * past)) as f32,
             );
         }
     }
@@ -197,28 +215,22 @@ pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bou
         }
     }
 
-    let radius = positions
-        .iter()
-        .map(|p| p.distance(origin))
-        .fold(0.0, f64::max)
-        + drop;
+    // The farthest is the farthest by the square of its distance too:
+    // one root for all of them.
+    let farthest = |from: DVec3, samples: &mut dyn Iterator<Item = usize>| samples.map(|n| positions[n].distance_squared(from)).fold(0.0, f64::max).sqrt();
+    let radius = farthest(origin, &mut (0..GRID * GRID)) + drop;
     let half = (GRID - 1) / 2;
     let quadrants = [(0, 0), (half, 0), (0, half), (half, half)].map(|(i0, j0)| {
+        let samples = || (j0..=j0 + half).flat_map(move |j| (i0..=i0 + half).map(move |i| grid_vertex(i, j)));
         let centre = positions[grid_vertex(i0 + half / 2, j0 + half / 2)];
-        let radius = (j0..=j0 + half)
-            .flat_map(|j| (i0..=i0 + half).map(move |i| grid_vertex(i, j)))
-            .map(|n| positions[n].distance(centre))
-            .fold(0.0, f64::max)
-            + drop;
-        let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
-        let lowest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::INFINITY, f64::min);
-        let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| {
-            (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| b[j * GRID + i])).fold(0.0, f64::max)
-        });
+        let radius = farthest(centre, &mut samples()) + drop;
+        let highest = samples().map(|n| heights[n]).fold(f64::NEG_INFINITY, f64::max);
+        let lowest = samples().map(|n| heights[n]).fold(f64::INFINITY, f64::min);
+        let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| samples().map(|n| b[n]).fold(0.0, f64::max));
         Quadrant {
             centre,
             radius,
-            errors: errors(tile, i0, j0),
+            errors: errors(tile, &heights, i0, j0),
             shore: {
                 let mut water = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| tile.water[j * GRID + i]));
                 let first = water.next();
@@ -583,3 +595,208 @@ pub fn beyond_horizon(eye: DVec3, id: TileId, n: usize, highest: f64) -> bool {
     nearest > horizon(e.height) + horizon(highest + GEOID_HIGHEST) + 1e-4
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// The mesh worked out sample by sample, each from the tile, the
+    /// parent and the geoid as their own functions give them: what
+    /// `mesh` must give, to the bit.
+    mod plain {
+        use super::super::*;
+
+    fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
+        let half = (GRID - 1) / 2;
+        let all_water = (j0..=j0 + half).all(|j| (i0..=i0 + half).all(|i| tile.water[j * GRID + i] == u8::MAX));
+        let rounding = if all_water { tile.step_metres() } else { 0.0 };
+        STRIDES.map(|stride| {
+            if stride == 1 {
+                return 0.0;
+            }
+            let mut worst = 0.0f64;
+            for j in (j0..j0 + half).step_by(stride) {
+                for i in (i0..i0 + half).step_by(stride) {
+                    let corner = |di, dj| tile.at(i + di * stride, j + dj * stride);
+                    let (sw, se, nw, ne) = (corner(0, 0), corner(1, 0), corner(0, 1), corner(1, 1));
+                    for dj in 0..=stride {
+                        for di in 0..=stride {
+                            let (u, v) = (di as f64 / stride as f64, dj as f64 / stride as f64);
+                            let flat = (sw * (1.0 - u) + se * u) * (1.0 - v) + (nw * (1.0 - u) + ne * u) * v;
+                            worst = worst.max((tile.at(i + di, j + dj) - flat).abs());
+                        }
+                    }
+                }
+            }
+            (worst - rounding).max(0.0) as f32
+        })
+    }
+
+    pub fn mesh(tile: &Tile, geoid: &Geoid, parent: Option<&Tile>) -> (TileMesh, Bounds) {
+        let id = tile.id;
+        // Each sample's stray from the parent's surface, m.
+        let beyond: Option<Vec<f64>> = parent.map(|parent| {
+            (0..GRID * GRID)
+                .map(|n| {
+                    let (lat, lon) = id.sample_position(n % GRID, n / GRID);
+                    (tile.heights[n] as f64 * terrain::UNIT - parent.height(lat, lon)).abs()
+                })
+                .collect()
+        });
+        // The samples are on a grid of parallels and meridians: what is a
+        // parallel's and what is a meridian's is worked out once for each,
+        // not for every sample (`Ellipsoid::on_graticule`).
+        let parallels: Vec<(f64, (f64, f64), f64)> = (0..GRID)
+            .map(|j| {
+                let lat = id.sample_position(0, j).0;
+                (lat, lat.to_radians().sin_cos(), WGS84.normal_radius(lat.to_radians()))
+            })
+            .collect();
+        let meridians: Vec<(f64, (f64, f64))> = (0..GRID)
+            .map(|i| {
+                let lon = id.sample_position(i, 0).1;
+                (lon, lon.to_radians().sin_cos())
+            })
+            .collect();
+        let position = |i: usize, j: usize| WGS84.on_graticule(parallels[j].1, parallels[j].2, meridians[i].1, tile.at(i, j));
+        let positions: Vec<DVec3> = (0..GRID * GRID).map(|n| position(n % GRID, n / GRID)).collect();
+        let origin = positions[grid_vertex(GRID / 2, GRID / 2)];
+
+        let mut vertices = vec![TerrainVertex::new([0.0; 3], [0.0; 3], 0.0, 0.0); VERTICES];
+        for j in 0..GRID {
+            for i in 0..GRID {
+                let at = |i: usize, j: usize| positions[grid_vertex(i, j)];
+                // East across north is up. At an edge there is no sample
+                // beyond, so the slope is taken from one side only.
+                let east = at((i + 1).min(GRID - 1), j) - at(i.saturating_sub(1), j);
+                let north = at(i, (j + 1).min(GRID - 1)) - at(i, j.saturating_sub(1));
+                let normal = east.cross(north).normalize_or_zero().as_vec3();
+                let (lat, lon) = (parallels[j].0, meridians[i].0);
+                vertices[grid_vertex(i, j)] = TerrainVertex::new(
+                    (at(i, j) - origin).as_vec3().to_array(),
+                    normal.to_array(),
+                    tile.water_at(i, j) as f32,
+                    (tile.at(i, j) - geoid.height(lat, lon)) as f32,
+                );
+            }
+        }
+
+        // The skirt: each edge vertex again, lower by a couple of samples'
+        // width, which is more than neighbouring levels of detail differ by.
+        let drop = 2.0 * spacing(id);
+        // The tile's edges, then the lines between its quadrants, which may
+        // be drawn at different strides: `render::terrain::skirt_vertex`.
+        let edges: [fn(usize) -> (usize, usize); 6] = [
+            |n| (n, 0),
+            |n| (n, GRID - 1),
+            |n| (0, n),
+            |n| (GRID - 1, n),
+            |n| (n, GRID / 2),
+            |n| (GRID / 2, n),
+        ];
+        for (edge, at) in edges.into_iter().enumerate() {
+            for n in 0..GRID {
+                let (i, j) = at(n);
+                let top = vertices[grid_vertex(i, j)];
+                let down = -positions[grid_vertex(i, j)].normalize();
+                let lowered = positions[grid_vertex(i, j)] + down * drop - origin;
+                vertices[skirt_vertex(edge, n)] = TerrainVertex {
+                    position: lowered.as_vec3().to_array(),
+                    ..top
+                };
+            }
+        }
+
+        let radius = positions
+            .iter()
+            .map(|p| p.distance(origin))
+            .fold(0.0, f64::max)
+            + drop;
+        let half = (GRID - 1) / 2;
+        let quadrants = [(0, 0), (half, 0), (0, half), (half, half)].map(|(i0, j0)| {
+            let centre = positions[grid_vertex(i0 + half / 2, j0 + half / 2)];
+            let radius = (j0..=j0 + half)
+                .flat_map(|j| (i0..=i0 + half).map(move |i| grid_vertex(i, j)))
+                .map(|n| positions[n].distance(centre))
+                .fold(0.0, f64::max)
+                + drop;
+            let highest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::NEG_INFINITY, f64::max);
+            let lowest = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| (i, j))).map(|(i, j)| tile.at(i, j)).fold(f64::INFINITY, f64::min);
+            let beyond_parent = beyond.as_ref().map_or(f64::INFINITY, |b| {
+                (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| b[j * GRID + i])).fold(0.0, f64::max)
+            });
+            Quadrant {
+                centre,
+                radius,
+                errors: errors(tile, i0, j0),
+                shore: {
+                    let mut water = (j0..=j0 + half).flat_map(|j| (i0..=i0 + half).map(move |i| tile.water[j * GRID + i]));
+                    let first = water.next();
+                    water.any(|w| Some(w) != first)
+                },
+                highest,
+                lowest,
+                beyond_parent,
+            }
+        });
+        (
+            TileMesh { origin, vertices },
+            Bounds {
+                centre: origin,
+                radius,
+                quadrants,
+                beyond_parent: quadrants.iter().map(|q| q.beyond_parent).fold(0.0, f64::max),
+            },
+        )
+    }
+    }
+
+    fn load(id: TileId) -> Tile {
+        let path = built::index().locate(id).unwrap_or_else(|| panic!("no tile {id:?}"));
+        terrain::decode(&fs::read(&path).unwrap()).unwrap()
+    }
+
+    /// Tiles of every level about a few places, each with its parent
+    /// if there is one: the Bay Area's city, bay, hills and sea, the
+    /// equator at Greenwich, Antarctica, the date line and Everest.
+    fn real() -> Vec<(Tile, Option<Tile>)> {
+        let places = [(37.77, -122.42), (37.62, -122.38), (37.88, -121.91), (37.6, -122.9), (0.0, 0.0), (-80.0, 100.0), (60.0, -179.9), (27.99, 86.93)];
+        let mut ids: Vec<TileId> = (3..=13).flat_map(|level| places.map(|(lat, lon)| TileId::containing(level, lat, lon))).collect();
+        ids.sort_by_key(|id| key(*id));
+        ids.dedup();
+        let held = |id: TileId| built::index().locate(id).map(|_| load(id));
+        let above = |id: TileId| (id.level > 0).then(|| TileId { level: id.level - 1, x: id.x / 2, y: id.y / 2 });
+        ids.into_iter().filter_map(|id| Some((held(id)?, above(id).and_then(held)))).collect()
+    }
+
+    /// Every bit of a mesh and its bounds.
+    fn bits((mesh, bounds): &(TileMesh, Bounds)) -> (Vec<u64>, Vec<([u32; 3], [i8; 4], u32)>) {
+        let vector = |v: DVec3| v.to_array().map(f64::to_bits);
+        let mut numbers: Vec<u64> = [vector(mesh.origin), vector(bounds.centre), [bounds.radius.to_bits(), bounds.beyond_parent.to_bits(), 0]].concat();
+        for q in bounds.quadrants {
+            numbers.extend(vector(q.centre));
+            numbers.extend([q.radius, q.highest, q.lowest, q.beyond_parent].map(f64::to_bits));
+            numbers.extend(q.errors.map(|e| e.to_bits() as u64));
+            numbers.push(q.shore as u64);
+        }
+        (numbers, mesh.vertices.iter().map(|v| (v.position.map(f32::to_bits), v.normal_water, v.height.to_bits())).collect())
+    }
+
+    #[test]
+    fn a_mesh_is_the_plain_one_to_the_bit() {
+        let geoid = Geoid::decode(&fs::read("assets/geoid/egm2008.geoid").unwrap()).unwrap();
+        let tiles = real();
+        assert!(tiles.len() > 40, "{} tiles", tiles.len());
+        std::thread::scope(|scope| {
+            for (tile, parent) in &tiles {
+                let geoid = &geoid;
+                scope.spawn(move || {
+                    for parent in [parent.as_ref(), None] {
+                        assert!(bits(&mesh(tile, geoid, parent)) == bits(&plain::mesh(tile, geoid, parent)), "{:?}, parent {}", tile.id, parent.is_some());
+                    }
+                });
+            }
+        });
+    }
+}

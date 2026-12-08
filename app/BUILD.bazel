@@ -1011,6 +1011,19 @@ rust_test(
     deps = ["//input", "//render:render_lean", "//session"],
 )
 
+# A tile's mesh and bounds on real tiles, against the same worked out
+# sample by sample: equal to the bit.
+rust_test(
+    name = "terrain_view_test",
+    srcs = ["src/terrain_view.rs"],
+    crate_root = "src/terrain_view.rs",
+    data = ["//assets/geoid:egm2008"],
+    edition = "2024",
+    size = "small",
+    tags = ["cpu:8"],
+    deps = ["//assets/terrain:built", "//render:render_lean", "//scene", "//sim", "//terrain", "@crates//:glam"],
+)
+
 rust_test(
     name = "stream_worker_test",
     srcs = ["src/platform/worker.rs"],

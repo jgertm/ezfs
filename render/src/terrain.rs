@@ -36,13 +36,23 @@ pub struct TerrainVertex {
 
 impl TerrainVertex {
     pub fn new(position: [f32; 3], normal: [f32; 3], water: f32, height: f32) -> TerrainVertex {
-        let byte = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
         TerrainVertex {
             position,
             normal_water: [byte(normal[0]), byte(normal[1]), byte(normal[2]), byte(water)],
             height,
         }
     }
+}
+
+/// A number from -1 to 1 as a byte from -127 to 127, to the nearest and
+/// a half away from zero: `(v.clamp(-1.0, 1.0) * 127.0).round() as i8`
+/// without `f32::round`, which is a call in the page and this is not.
+/// What is past the whole part is exact at this size.
+pub fn byte(v: f32) -> i8 {
+    let scaled = v.clamp(-1.0, 1.0) * 127.0;
+    let whole = scaled as i32;
+    let past = scaled - whole as f32;
+    (whole + (past >= 0.5) as i32 - (past <= -0.5) as i32) as i8
 }
 
 /// How many vertices a tile has, skirts included.
@@ -223,6 +233,21 @@ pub fn indices(stride: usize) -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_byte_is_rounded_as_round_does() {
+        let plain = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
+        // Numbers of every size and sign, a prime apart in their bits,
+        // and the three about every half between two bytes.
+        let spread = (0..u32::MAX / 4099).map(|n| f32::from_bits(n * 4099));
+        let halves = (-255..=255).flat_map(|k| {
+            let half = k as f32 / 254.0;
+            [half.next_down(), half, half.next_up()]
+        });
+        for v in spread.chain(halves).chain([f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.0]) {
+            assert_eq!(byte(v), plain(v), "{v:e}");
+        }
+    }
 
     #[test]
     fn quadrants_are_equal_and_cover_the_tile() {

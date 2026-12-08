@@ -5298,6 +5298,39 @@ const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
 /// normals under it differ.
 fn surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
     let grid = terrain::GRID;
+    // A byte as its fraction, and that as a byte again, for each of
+    // the bytes there are: a table, not a division and a rounding for
+    // each of a tile's quarter of a million.
+    let fraction: [f32; 256] = std::array::from_fn(|b| (b as u8 as i8) as f32 / 127.0);
+    let again: [i8; 256] = fraction.map(terrain::byte);
+    let samples = &vertices[..grid * grid];
+    let mut level: Vec<[f32; 4]> = samples.iter().map(|v| v.normal_water.map(|b| fraction[b as u8 as usize])).collect();
+    let mut side = grid;
+    let mut levels = vec![(side as u32, samples.iter().map(|v| v.normal_water.map(|b| again[b as u8 as usize])).collect())];
+    while side > 1 {
+        let next = side / 2;
+        level = (0..next * next)
+            .map(|n| {
+                let (i, j) = (n % next, n / next);
+                let mut sum = [0.0; 4];
+                for (a, b) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                    let t = level[(2 * j + b).min(side - 1) * side + (2 * i + a).min(side - 1)];
+                    (0..4).for_each(|c| sum[c] += t[c] / 4.0);
+                }
+                sum
+            })
+            .collect();
+        side = next;
+        levels.push((side as u32, level.iter().map(|t| t.map(terrain::byte)).collect()));
+    }
+    levels
+}
+
+/// `surface_levels` with each byte worked out for itself: what it must
+/// give.
+#[cfg(test)]
+fn plain_surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
+    let grid = terrain::GRID;
     let mut level: Vec<[f32; 4]> = (0..grid * grid).map(|n| vertices[n].normal_water.map(|v| v as f32 / 127.0)).collect();
     let mut side = grid;
     let byte = |v: f32| (v.clamp(-1.0, 1.0) * 127.0).round() as i8;
@@ -5319,6 +5352,16 @@ fn surface_levels(vertices: &[TerrainVertex]) -> Vec<(u32, Vec<[i8; 4]>)> {
         levels.push((side as u32, level.iter().map(|t| t.map(byte)).collect()));
     }
     levels
+}
+
+#[cfg(test)]
+#[test]
+fn a_surface_is_the_plain_one() {
+    // Every byte there is, in every place of a vertex, in no order.
+    let vertices: Vec<TerrainVertex> = (0..terrain::VERTICES)
+        .map(|n| TerrainVertex { position: [0.0; 3], normal_water: [n * 7, n * 13 + n / 257, n * 31 + n / 5, n / 3].map(|b| b as u8 as i8), height: 0.0 })
+        .collect();
+    assert!(surface_levels(&vertices) == plain_surface_levels(&vertices));
 }
 
 /// Frees a buffer the renderer lets go of, at once. In the browser a
