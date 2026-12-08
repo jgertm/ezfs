@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 17;
+pub const GENERATION: u32 = 18;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -284,8 +284,9 @@ pub struct Config {
     /// Chrome to its settled picture on a rented machine, ms, alone and
     /// with its shaders compiled before: a host that takes longer is
     /// turned down for a week. The tests' budgets are of a host that
-    /// takes `worker::REFERENCE_PAGE_MS`.
-    #[arg(long, global = true, default_value_t = 7000.0)]
+    /// takes `worker::REFERENCE_PAGE_MS`; on one that took 6.9 s the
+    /// tests took half as long again, and one went over its budget.
+    #[arg(long, global = true, default_value_t = 5500.0)]
     max_page_ms: f64,
 
     /// Minutes without remote work after which the shared instance is
