@@ -2533,7 +2533,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
     let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
     audio.set_aircraft(&base, &text);
-    let geoid = Geoid::decode(&geoid).map_err(error)?;
     let utc = start::utc(&start, platform::utc_ms() / 1000.0);
     // The memory the device may hold (`render::memory`), from what the
     // browser says of it, or half what it held when its device was lost;
@@ -2556,9 +2555,16 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     platform::set_body_class(&window, "recovering", recovery.is_some());
     let (width, height) = start.pixels.unwrap_or_else(|| pixel_size(&window, &canvas));
     platform::size_canvas(&canvas, (width, height));
-    let said = |step: &str, began: bool, detail: &str| match began {
-        true => loading::began(&window, step, detail),
-        false => loading::ended(step, detail),
+    // Whether the renderer has asked for its pipelines (`flown`, below).
+    let asked = std::cell::Cell::new(false);
+    let said = |step: &str, began: bool, detail: &str| {
+        if step == "pipelines" && began {
+            asked.set(true);
+        }
+        match began {
+            true => loading::began(&window, step, detail),
+            false => loading::ended(step, detail),
+        }
     };
     // Which of the day's and the night's shaders to make first: the
     // sun at the start, at its place or Palo Alto's airport, where a
@@ -2667,8 +2673,31 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         &said,
         render::Tuning { day, ..start.tuning },
     );
+    // The start's own work that needs no renderer, done while the
+    // browser makes the pipelines: that wait is the longest of the
+    // start, and the page has nothing else to do in it. Not before the
+    // pipelines are asked for, which this would hold up. The model is
+    // the renderer's until it is made: the flight's is a copy.
+    let flown = async {
+        let sea_level = async {
+            while !asked.get() {
+                platform::later().await;
+            }
+            Geoid::decode(&geoid).map_err(error)
+        };
+        let (geoid, _) = futures_util::future::try_join(sea_level, ground).await?;
+        let flight = restored.unwrap_or_else(|| {
+            with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
+                flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
+            })
+        });
+        // A flight carried across a reload keeps its loading.
+        let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
+        let visual = Visual::new(model.clone(), &aircraft);
+        Ok::<_, platform::Error>((geoid, flight, aircraft, visual))
+    };
     // Either failing stops the start at once.
-    let (mut renderer, _) = futures_util::future::try_join(async { renderer.await.map_err(error) }, ground).await?;
+    let (mut renderer, (geoid, flight, aircraft, visual)) = futures_util::future::try_join(async { renderer.await.map_err(error) }, flown).await?;
     // With `telemetry`, what the page runs on is sent first.
     #[cfg(target_arch = "wasm32")]
     let telemetry = match start.telemetry {
@@ -2715,14 +2744,6 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // (`loading::marked`): its bar ends when the flight can begin.
 
     mark(&window, "ground");
-    let flight = restored.unwrap_or_else(|| {
-        with_earth(&geoid, &terrain.borrow().tiles, sim::atmosphere::Weather::STANDARD, |earth| {
-            flight::Flight { loads, ..start::flight(&start, &loaded, earth, &site, utc) }
-        })
-    });
-    // A flight carried across a reload keeps its loading.
-    let aircraft = flight.loads.and_then(|loads| base.load(&loads)).unwrap_or_else(|| base.clone());
-    let visual = Visual::new(model, &aircraft);
     if start.bare {
         platform::set_body_class(&window, "bare", true);
     }

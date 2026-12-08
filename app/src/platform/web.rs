@@ -18,6 +18,18 @@ pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
     wasm_bindgen_futures::spawn_local(work);
 }
 
+/// Ends in a task after this one. The browser is sent what a task
+/// asked of its GPU when the task ends, and runs what other tasks wait
+/// for.
+pub async fn later() {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(window) = web_sys::window() {
+            let _ = window.set_timeout_with_callback(&resolve);
+        }
+    });
+    let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+}
+
 /// Sets or, with None, removes an attribute of the page's `<body>`.
 pub fn set_body(window: &Window, name: &str, value: Option<&str>) {
     if let Some(body) = window.document().and_then(|d| d.body()) {

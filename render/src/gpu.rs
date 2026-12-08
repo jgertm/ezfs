@@ -6453,25 +6453,14 @@ impl Renderer {
             making.push(Some(aside));
             made.push((draw, variant, pipelines?, crate::aside::clock()));
         }
-        loop {
-            let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
-                if making.iter().all(Option::is_none) {
-                    break;
-                }
-                heartbeat!();
-                continue;
-            };
-            answered!(n, result);
-        }
-        if !refused.is_empty() {
-            said("pipelines", false, &format!("{} of {} made, {} refused", took.len(), wanted.len(), refused.len()));
-            return Err(format!("{} of {} pipelines the browser cannot make:\n{}", refused.len(), wanted.len(), refused.join("\n")));
-        }
-        took.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let slowest: Vec<String> = took.iter().take(5).map(|(name, ms)| format!("{name} {ms:.0} ms")).collect();
-        said("pipelines", false, &format!("{} made in {:.0} ms; slowest {}", took.len(), crate::aside::clock() - began, slowest.join(", ")));
-        let pipelines = Pipelines { pipelines: built };
-        let spare = spare_now.then_some((!day, Pipelines { pipelines: other }));
+        // What needs no pipeline is made while the browser makes them:
+        // the wait is the longest of the start, and this the most of the
+        // start's own work.
+        // The browser is sent what a task asked of it when the task
+        // ends: this one ends here, or the pipelines would be asked for
+        // after all of this.
+        #[cfg(target_arch = "wasm32")]
+        crate::aside::after(0.0).await;
         // The water's constants, and the wind, which is written again
         // every frame.
         let water_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -6515,6 +6504,25 @@ impl Renderer {
         let aircraft = aircraft(&device, &layouts.aircraft_group, model)?;
         let landmark_arena = bridges(&device, &layouts.bridges_group);
         let bridges = bridges(&device, &layouts.bridges_group);
+        loop {
+            let Some((n, result)) = crate::aside::first(&mut making, &mut timer).await else {
+                if making.iter().all(Option::is_none) {
+                    break;
+                }
+                heartbeat!();
+                continue;
+            };
+            answered!(n, result);
+        }
+        if !refused.is_empty() {
+            said("pipelines", false, &format!("{} of {} made, {} refused", took.len(), wanted.len(), refused.len()));
+            return Err(format!("{} of {} pipelines the browser cannot make:\n{}", refused.len(), wanted.len(), refused.join("\n")));
+        }
+        took.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let slowest: Vec<String> = took.iter().take(5).map(|(name, ms)| format!("{name} {ms:.0} ms")).collect();
+        said("pipelines", false, &format!("{} made in {:.0} ms; slowest {}", took.len(), crate::aside::clock() - began, slowest.join(", ")));
+        let pipelines = Pipelines { pipelines: built };
+        let spare = spare_now.then_some((!day, Pipelines { pipelines: other }));
         let mut renderer = Renderer {
             ui: None,
             bridges,

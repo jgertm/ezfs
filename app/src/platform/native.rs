@@ -67,6 +67,20 @@ thread_local! {
     static SITE: RefCell<Option<Arc<site::Site>>> = const { RefCell::new(None) };
 }
 
+/// Ends when the work is next given its turn: the other work that
+/// waits has had one.
+pub async fn later() {
+    let mut waited = false;
+    std::future::poll_fn(|context| {
+        if std::mem::replace(&mut waited, true) {
+            return std::task::Poll::Ready(());
+        }
+        context.waker().wake_by_ref();
+        std::task::Poll::Pending
+    })
+    .await
+}
+
 /// Runs work that waits, on this thread, when the program next lets it.
 pub fn spawn(work: impl std::future::Future<Output = ()> + 'static) {
     SPAWNER.with(|spawner| spawner.borrow().spawn_local(work).expect("the pool runs as long as the thread"));
