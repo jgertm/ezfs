@@ -107,7 +107,12 @@ pub fn progress() {
             return;
         }
         // Every file but those the start asks for by name is the
-        // picture's: tiles, pages of indexes, meshes, lights.
+        // picture's: tiles, pages of indexes, meshes, lights. They are
+        // counted once the start's own files have come: the ground under
+        // the flight is asked for beside those.
+        if loading.start.bytes < loading.start.bytes_wanted {
+            return;
+        }
         let (ended, waiting) = crate::gate::tally();
         loading.start.files = ended;
         loading.start.files_waiting = waiting;
@@ -204,7 +209,10 @@ pub fn marked(window: &Window, mark: &str) {
         match mark {
             // Every file asked for by name has come, whichever of the
             // aircraft's it was.
-            "assets" => loading.start.bytes = loading.start.bytes_wanted,
+            "assets" => {
+                loading.start.bytes = loading.start.bytes_wanted;
+                (loading.start.files, loading.start.files_waiting) = crate::gate::tally();
+            }
             "renderer" => {
                 loading.start.shaders = loading.start.shaders_wanted.max(1);
                 loading.start.shaders_wanted = loading.start.shaders;

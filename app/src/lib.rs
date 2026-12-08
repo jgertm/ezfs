@@ -2673,44 +2673,58 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         renderer.map_err(error)
     };
     let mut making = Box::pin(futures_util::future::maybe_done(renderer));
-    let downloads = futures_util::future::try_join(futures_util::future::try_join(
-        futures_util::future::try_join3(
-            load_aircraft(&start),
-            futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
-            tiles::open(),
-        ),
+    // The files that say where the flight is: the aircraft's, the
+    // terrain's index and the airport's. They are small and come first.
+    // The ground under the flight is asked for as soon as they have
+    // come, beside the large files of the start, not after them.
+    let placed = async {
+        let ((entries, entry, text, model), terrain, home, index) = futures_util::future::try_join4(load_aircraft(&start), tiles::open(), assets::load_text(assets::AIRPORT), index).await?;
+        let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
+        let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
+        let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
+        let chosen = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
+        // The flight a reload left, if it is of this page's flight.
+        let restored = (resume::kept(&start) && start.settings.tutorial.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &chosen.airport)).flatten();
+        // The ground under the runway has to be there before an aircraft
+        // can be stood on it; under a resumed flight, and where it will
+        // be in ten seconds, before it flies on. Meanwhile the loading
+        // screen shows, as for any start, and nothing moves.
+        let places: Vec<(f64, f64)> = match &restored {
+            None => vec![start::place(&start, &chosen.site)],
+            Some(flight) => [flight.state.pos, flight.state.pos + flight.state.vel * 10.0]
+                .map(sim::geodesy::from_ecef)
+                .map(|g| (g.lat.to_degrees(), g.lon.to_degrees()))
+                .to_vec(),
+        };
+        let ground: std::pin::Pin<Box<dyn Future<Output = Result<(), platform::Error>>>> = {
+            let terrain = terrain.clone();
+            Box::pin(async move { futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon))).await.map(|_| ()) })
+        };
+        Ok::<_, platform::Error>(((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ground))
+    };
+    let large = futures_util::future::try_join(
+        futures_util::future::try_join3(assets::load_bytes(assets::GEOID), assets::load_packed(assets::CLOUD_NOISE), assets::load_packed(assets::WAVE_TILES)),
         futures_util::future::try_join5(
             assets::atmosphere(),
             assets::stars(),
             futures_util::future::try_join4(landmarks::open(start.vegetation), roads::open(), bridges::open(), buildings::open()),
             assets::credits(),
-            futures_util::future::try_join3(assets::load_text(assets::AIRPORT), index, land::open()),
+            land::open(),
         ),
-    ), offered);
-    let ((((entries, entry, text, model), (geoid, cloud_noise, wave_tiles), terrain), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, (home, index, land))), ()) = beside(making.as_mut(), downloads).await?;
-    mark(&window, "assets");
-    let base = Aircraft::from_json(&text).map_err(|e| error(format!("{}: {e}", entries[entry].flight)))?;
-    let (loaded, loads) = start::loaded(&start, &base).map_err(error)?;
-    audio.set_aircraft(&base, &text);
-    let home = airport::Airport::from_json(&home).map_err(|e| error(format!("{}: {e}", assets::AIRPORT)))?;
-    let start::Chosen { code, airport, runway, site } = start::chosen(&start, &home, index.as_deref()).map_err(error)?;
-    // The flight a reload left, if it is of this page's flight.
-    let restored = (resume::kept(&start) && start.settings.tutorial.is_none()).then(|| resume::take(&window, &entries[entry].id, &base, &airport)).flatten();
-
-    // The ground under the runway has to be there before an aircraft can
-    // be stood on it; under a resumed flight, and where it will be in
-    // ten seconds, before it flies on. Meanwhile the loading screen
-    // shows, as for any start, and nothing moves. It is fetched while
-    // the renderer makes its shaders: before, nothing was fetched for
-    // the seconds that took (README, "The loading bar").
-    let places: Vec<(f64, f64)> = match &restored {
-        None => vec![start::place(&start, &site)],
-        Some(flight) => [flight.state.pos, flight.state.pos + flight.state.vel * 10.0]
-            .map(sim::geodesy::from_ecef)
-            .map(|g| (g.lat.to_degrees(), g.lon.to_degrees()))
-            .to_vec(),
+    );
+    let downloads = async {
+        let mut large = Box::pin(futures_util::future::maybe_done(large));
+        let (placed, ground) = beside(large.as_mut(), placed).await?;
+        let mut ground = Box::pin(futures_util::future::maybe_done(ground));
+        beside(ground.as_mut(), large.as_mut()).await;
+        let large = large.as_mut().take_output().expect("taken once")?;
+        Ok::<_, platform::Error>((placed, large, ground))
     };
-    let ground = futures_util::future::try_join_all(places.iter().map(|&(lat, lon)| tiles::load_at(&terrain, lat, lon)));
+    let (((entries, entry, text, model, terrain, home, index, base, loaded, loads, chosen, restored), ((geoid, cloud_noise, wave_tiles), (atmosphere, stars, (landmarks, roads, bridges, buildings), credits, land)), mut ground), ()) =
+        beside(making.as_mut(), futures_util::future::try_join(downloads, offered)).await?;
+    mark(&window, "assets");
+    audio.set_aircraft(&base, &text);
+    let start::Chosen { code, airport, runway, site } = chosen;
     // The renderer takes these up where it waits for them (`render::Late`).
     let _ = late.set((model, render_atmosphere(&atmosphere, &start::weather(&start)), render_stars(&stars, utc)));
     let model = &late.get().expect("set above").0;
@@ -2726,6 +2740,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
                 platform::later().await;
             }
             platform::kept(assets::GEOID, &geoid, || Geoid::decode(&geoid)).map_err(error)
+        };
+        let ground = async {
+            ground.as_mut().await;
+            ground.as_mut().take_output().expect("taken once")
         };
         let (geoid, _) = futures_util::future::try_join(sea_level, ground).await?;
         let flight = restored.unwrap_or_else(|| {
