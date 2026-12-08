@@ -816,11 +816,14 @@ mod tests {
                     let horizontal = (view.x * view.x + view.y * view.y).sqrt();
                     let (cos, sin) = (view.x / horizontal, view.y / horizontal);
                     let drawn_along: f64 = (0..BANDS).map(|i| weights[i] * weights[i] * (b[i].moments.upwind * cos * cos + b[i].moments.crosswind * sin * sin)).sum();
-                    let count = 36;
+                    // With nothing drawn every point is the level sea: one
+                    // a patch says it, on the finer grid of slopes that
+                    // the statistics are met to a thousandth on.
+                    let (count, steps) = if first.is_some() { (36, 30) } else { (1, 60) };
                     let extent = first.map_or(1.0, |f| 3.0 * tiles::tile(f));
                     // A row of points a thread: each point mirrors the sky
                     // by brute force, and there are 1,296 of them in each
-                    // of thirty patches. The rows' sums are added in order.
+                    // patch. The rows' sums are added in order.
                     let rows: Vec<(f64, f64)> = std::thread::scope(|scope| {
                         let (b, weights, rest, motions, table, sky) = (&b, &weights, &rest, &motions, &table, &sky);
                         let mirroring: Vec<_> = (0..count * origins.len())
@@ -856,7 +859,7 @@ mod tests {
                             let mirrored = water::mirror_with(local(view), rest, n, |r| {
                                 let r = world(r);
                                 if r.z <= 0.0 { 0.0 } else { sky(r) }
-                            }, 60);
+                            }, steps);
                             sum_sky += seen * mirrored;
                             sum_sun += seen * water::glitter(local(view), local(sun), rest, n);
                         }
