@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools:rust.bzl", "DEVELOPMENT")
 
 # Where flights start: the record of an airport and the index of the
 # airports. What the tools that write those files link (//gazetteer,
@@ -35,6 +36,7 @@ rust_test(
 # and a pilot at the keyboard: no browser in any of it.
 rust_library(
     name = "session",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"], exclude = AIRFIELD),
     # The tutorial's words (`tutorial::SCRIPT`).
     compile_data = ["src/tutorial.md"],

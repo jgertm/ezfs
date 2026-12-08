@@ -1,9 +1,11 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools:rust.bzl", "DEVELOPMENT")
 
 # Keyboard and gamepad to pilot controls: pure functions over plain data,
 # with no browser in them, so the tests run on the build machine.
 rust_library(
     name = "input",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     edition = "2024",
     visibility = ["//visibility:public"],

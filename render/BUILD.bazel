@@ -1,5 +1,6 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
+load("//tools:rust.bzl", "DEVELOPMENT")
 
 # What a page's renderer calls of the browser itself: the pipelines it
 # makes aside (src/aside.rs).
@@ -17,6 +18,7 @@ _WEB_DEPS = select({
 # tests and the tools are built with.
 rust_library(
     name = "render",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     compile_data = ["artwork/billboard.png", "font/glyphs.bin"],
     crate_features = ["naga"],
@@ -41,6 +43,7 @@ rust_library(
 # naga was 28% of the page's code and 0.6 s of every start.
 rust_library(
     name = "render_lean",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     compile_data = ["artwork/billboard.png", "font/glyphs.bin"],
     crate_name = "render",

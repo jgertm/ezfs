@@ -1,2 +1,11 @@
 # The wrapper bazelisk runs, for its test (//tools/agents:queue_test).
 exports_files(["bazel"])
+
+# A build with -c opt: what `DEVELOPMENT` (rust.bzl) leaves as it is.
+config_setting(
+    name = "opt",
+    values = {"compilation_mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["rust.bzl"])

@@ -5,6 +5,7 @@ load("//gallery:renderer.bzl", "browser_test")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
 load("//server:defs.bzl", "server")
+load("//tools:rust.bzl", "DEVELOPMENT")
 
 config_setting(
     name = "opt",
@@ -169,6 +170,7 @@ rust_wasm_bindgen(
 # shaders and what the build prepared of them compiled in, no naga.
 rust_library(
     name = "app_native",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     aliases = {"//landmark/format": "landmark"},
     compile_data = [

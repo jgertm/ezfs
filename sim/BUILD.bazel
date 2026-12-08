@@ -1,7 +1,9 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools:rust.bzl", "DEVELOPMENT")
 
 rust_library(
     name = "sim",
+    rustc_flags = DEVELOPMENT,
     srcs = glob(["src/**/*.rs"]),
     edition = "2024",
     visibility = ["//visibility:public"],
