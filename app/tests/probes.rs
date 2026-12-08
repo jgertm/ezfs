@@ -5,6 +5,7 @@
 mod page;
 mod haze;
 mod paint;
+mod penumbra;
 mod sky;
 mod sky_view_kept;
 mod view_fixed;

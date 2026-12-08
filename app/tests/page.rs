@@ -20,6 +20,9 @@ use serde_json::Value;
 /// June 15.
 pub const DAY: &str = "date=2026-04-20&time=17:30";
 pub const NIGHT: &str = "date=2026-06-15&time=07:00";
+/// A summer sunrise, the sun 10 degrees up in the east north east over
+/// the Bay, for a test of long shadows: 06:50 Pacific Daylight Time.
+pub const SUNRISE: &str = "date=2026-06-21&time=13:50";
 
 /// Panics unless the query of an address says when it is: `DAY`.
 pub fn dated(query: &str) {

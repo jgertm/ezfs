@@ -3098,6 +3098,7 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
                 uniform_entry(CLOUDS_UNIFORM, both),
                 sampler_entry(TABLE_SAMPLER, wgpu::SamplerBindingType::Filtering),
                 sampler_entry(SHADOW_SAMPLER, wgpu::SamplerBindingType::Comparison),
+                sampler_entry(DEPTH_SAMPLER, wgpu::SamplerBindingType::NonFiltering),
                 sampler_entry(CLOUD_SAMPLER, wgpu::SamplerBindingType::Filtering),
             ];
             let tables = TABLE_BINDINGS.into_iter().filter(|(binding, ..)| group == Group::Frame || CLOUD_FRAME_TABLES.contains(binding));
@@ -4192,10 +4193,12 @@ const WAVES_UNIFORM: u32 = 17;
 /// The water's uniform: `water::Uniform`, water.wgsl's `Water`.
 const WATER_UNIFORM: u32 = 13;
 
-/// The samplers' bindings: filtering the tables, and comparing depth
-/// in the aircraft's shadow map.
+/// The samplers' bindings: filtering the tables, comparing depth in
+/// the shadow maps, and reading the landmarks' shadow maps' depths as
+/// they are, for the sun's penumbra (`cascade_blockers`, common.wgsl).
 const TABLE_SAMPLER: u32 = 2;
 const SHADOW_SAMPLER: u32 = 11;
+const DEPTH_SAMPLER: u32 = 21;
 
 fn tables(
     device: &wgpu::Device,
@@ -4309,6 +4312,11 @@ fn tables(
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     });
+    // The depths themselves, texel by texel.
+    let depth_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("depth"),
+        ..Default::default()
+    });
     let frame_entries = |stage: Stage, which: &dyn Fn(u32) -> bool| {
             let mut entries = vec![
                 wgpu::BindGroupEntry {
@@ -4334,6 +4342,10 @@ fn tables(
                 wgpu::BindGroupEntry {
                     binding: SHADOW_SAMPLER,
                     resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: DEPTH_SAMPLER,
+                    resource: wgpu::BindingResource::Sampler(&depth_sampler),
                 },
                 wgpu::BindGroupEntry {
                     binding: CASCADES_UNIFORM,
