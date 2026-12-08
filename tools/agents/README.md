@@ -22,6 +22,7 @@ Bazel records actions in the build profile. A queue wait does not count against 
 
 `tools/bazel` gives each queued build one of two places. A place is for work on this machine.
 Each second, the wrapper measures the CPU time of the Bazel server, the Bazel client, and their child processes.
+It adds the time that their threads were ready to run without a CPU. A build on a loaded machine thus counts as the work that it requests.
 
 | Condition | Result |
 |---|---|

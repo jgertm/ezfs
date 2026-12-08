@@ -156,7 +156,11 @@ in_queue() {
   # A place is for work on this machine. A build that only waits for
   # the GPU worker does none, and others wait for the place it holds.
   # So the build is watched: the CPU time of Bazel's server, of this
-  # client and of every process under them, a second at a time.
+  # client and of every process under them, a second at a time, and
+  # the time their threads stood ready to run without a CPU (`wanted`):
+  # on a machine with more to run than it has cores a build gets a
+  # part of what it asks for, and work that got a third of a core
+  # looked like waiting, and three spinning processes like light work.
   # - Under `QUIET` cores for `IDLE` seconds: its place goes to the next
   #   build. Its checkout's lock stays, so a checkout still has one
   #   build at most.
@@ -225,6 +229,20 @@ in_queue() {
     done
     echo "$total"
   }
+  # The time the threads of those processes have stood ready to run
+  # without a CPU, into `ready`: nanoseconds by thread, the second
+  # number of a thread's schedstat.
+  local -A ready=() ready_before=()
+  wanted() {
+    local pid file ns
+    ready=()
+    for pid in "$@"; do
+      for file in /proc/"$pid"/task/*/schedstat; do
+        read -r _ ns _ 2>/dev/null <"$file" || continue
+        ready[$file]=$ns
+      done
+    done
+  }
   # The build's actions: what is under the server and under this
   # client, not they themselves.
   actions() {
@@ -263,6 +281,17 @@ in_queue() {
     clock=${EPOCHREALTIME/[.,]/}
     cores=$(( (now - before) * 1000000 / (clock - at > 0 ? clock - at : 1) ))
     (( cores >= 0 )) || cores=0
+    # And what it asked for and did not get: of the threads that were
+    # there at the last look too, so that one that ended takes nothing
+    # away.
+    wanted "${roots[@]}"
+    local thread stood=0
+    for thread in "${!ready[@]}"; do
+      [[ -z ${ready_before[$thread]:-} ]] || stood=$((stood + ready[$thread] - ready_before[$thread]))
+    done
+    ready_before=()
+    for thread in "${!ready[@]}"; do ready_before[$thread]=${ready[$thread]}; done
+    cores=$((cores + stood / 10 / (clock - at > 0 ? clock - at : 1)))
     before=$now
     at=$clock
     if (( cores < quiet && seen && ${#roots[@]} )) && [[ -s $server ]]; then calm=$((calm + 1)); else calm=0; fi
