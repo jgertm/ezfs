@@ -229,7 +229,9 @@ fn placed_as_laid_out(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let insets = Insets { left: safe[0].as_f64().unwrap(), top: safe[1].as_f64().unwrap(), right: safe[2].as_f64().unwrap(), bottom: safe[3].as_f64().unwrap() };
     let layout = Layout::new(width, height, insets, mode);
     let controls = page["controls"].as_array().unwrap();
-    assert_eq!(controls.len(), layout.controls.len(), "{when}: the page's controls: {controls:?}");
+    // The page shows the layout's controls but those not in use now
+    // (`input::touch::view::Status::shows`), each where it says.
+    assert!(controls.len() <= layout.controls.len() && controls.len() + 3 >= layout.controls.len(), "{when}: the page's controls: {controls:?}");
     for c in controls {
         let side = if c[0] == "left" { Side::Left } else { Side::Right };
         let (_, _, r) = layout.controls.iter().find(|(s, k, _)| *s == side && k.name() == c[1]).unwrap();
@@ -644,12 +646,14 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up in the list");
 
     // The view: the next camera; the scene dragged with this thumb, 20 mm
-    // to the right, turns the view 30 degrees left and stays; CTR back.
+    // to the right, turns the view 30 degrees left and stays; LOOK AHEAD,
+    // shown only then, back.
     let camera = flight(chrome)?["camera"].clone();
     let point = at(chrome, side, "view")?;
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
     assert_ne!(flight(chrome)?["camera"], camera, "{s}: the view");
+    assert!(hidden(chrome, side, "recenter")?, "{s}: no LOOK AHEAD straight ahead");
     let sky = (PHONE.0 as f64 / 2.0 + 20.0, 40.0);
     hands.press(chrome, 1, sky)?;
     for k in 1..=4 {
@@ -664,6 +668,8 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     hands.tap(chrome, 1, point)?;
     settle(chrome)?;
     assert_eq!(flight(chrome)?["look"], json!([0.0, 0.0]), "{s}: recentred");
+    settle(chrome)?;
+    assert!(hidden(chrome, side, "recenter")?, "{s}: LOOK AHEAD gone once the view is ahead");
     for _ in 0..2 {
         let point = at(chrome, side, "view")?;
         hands.tap(chrome, 1, point)?;
@@ -679,7 +685,7 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     assert!(at(chrome, side, "back").is_ok(), "{s}: Back shows in a menu");
     settle(chrome)?;
     let closing = chrome.evaluate("[...document.querySelectorAll('#touch .tc[data-control=pause]:not([hidden]), #touch .tc[data-control=back]:not([hidden])')].map(e => [e.dataset.side, e.dataset.control, e.textContent, e.classList.contains('lit')])")?;
-    assert_eq!(closing, json!([["right", "back", "BACK", true], ["right", "pause", "CLOSE", true]]), "{s}: the menu's ways out, on the right alone");
+    assert_eq!(closing, json!([["right", "back", "BACK", true], ["right", "pause", "RESUME", true]]), "{s}: the menu's ways out, on the right alone");
     assert!(hidden(chrome, side, "throttle")?, "{s}: the throttle hides in a menu");
     choose(chrome, hands, side, "Airport")?;
     wait_menu(chrome, "Airport")?;
@@ -838,7 +844,7 @@ fn the_right_thumb_works_everything() -> io::Result<()> {
     let point = at(chrome, Side::Right, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience())?;
-    assert!(at(chrome, Side::Right, "recenter").is_ok(), "CTR back with the list shut");
+    assert!(hidden(chrome, Side::Right, "recenter")?, "no LOOK AHEAD with the view straight ahead");
     let point = at(chrome, Side::Right, "pause")?;
     hands.tap(chrome, 2, point)?;
     wait_menu(chrome, "Paused")?;

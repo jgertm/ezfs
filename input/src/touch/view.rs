@@ -18,8 +18,29 @@ pub struct Status {
     pub parked: bool,
     /// The page can go full screen: FULL is shown.
     pub fullscreen_available: bool,
-    /// The page is full screen: FULL is on.
+    /// The page is full screen: FULL SCREEN is on.
     pub fullscreen: bool,
+    /// The autopilot holds: MORE, whose long press engages it, is on.
+    pub autopilot: bool,
+    /// The view is turned away from straight ahead: LOOK AHEAD is shown.
+    pub looking: bool,
+    /// The gear retracts: GEAR is shown, and says where the lever is
+    /// (up: `Some(true)`).
+    pub gear: Option<bool>,
+}
+
+impl Status {
+    /// Whether a control of the layout is shown, and so takes a thumb:
+    /// FULL SCREEN where the page can go full screen, LOOK AHEAD while
+    /// the view is turned, GEAR where the gear retracts.
+    pub fn shows(&self, control: Control) -> bool {
+        match control {
+            Control::Fullscreen => self.fullscreen_available,
+            Control::Recenter => self.looking,
+            Control::Gear => self.gear.is_some(),
+            _ => true,
+        }
+    }
 }
 
 /// A control as it is shown.
@@ -108,12 +129,13 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
     let controls = layout
         .controls
         .iter()
-        .filter(|(_, c, _)| *c != Control::Fullscreen || status.fullscreen_available)
+        .filter(|(_, c, _)| status.shows(*c))
         .map(|&(side, control, rect)| {
             let is_lit = near.contains(&(side, control)) || closes(control, mode);
             let parking = control == Control::Brake && mode == Mode::Flight && status.parked;
             let label = match control {
                 Control::Throttle => format!("{setting:.0}"),
+                Control::Gear => format!("GEAR\n{}", if status.gear == Some(true) { "UP" } else { "DOWN" }),
                 _ if parking => format!("{}\nPARK", control.label(mode)),
                 _ => control.label(mode).to_string(),
             };
@@ -142,7 +164,7 @@ pub fn view(layout: &Layout, touch: &Touch, status: &Status) -> View {
                 label,
                 lit: is_lit || (control == Control::Yaw && pedals.is_some()),
                 down: held.contains(&control) && near.contains(&(side, control)),
-                on: (control == Control::Fullscreen && status.fullscreen) || parking,
+                on: (control == Control::Fullscreen && status.fullscreen) || parking || (control == Control::Actions && status.autopilot),
                 slider,
             }
         })
@@ -202,11 +224,53 @@ mod tests {
     #[test]
     fn every_control_of_the_layout_is_shown_once_with_its_label() {
         let l = layout(Mode::Flight);
-        let v = view(&l, &Touch::default(), &Status { fullscreen_available: true, ..Status::default() });
+        let v = view(&l, &Touch::default(), &Status { fullscreen_available: true, looking: true, gear: Some(false), ..Status::default() });
         assert_eq!(v.controls.len(), l.controls.len());
         assert!(v.controls.iter().all(|c| !c.label.is_empty()));
         assert_eq!(v.get(Side::Right, Control::Down).unwrap().label, "TRIM\nUP");
         assert!(v.ring.is_some() && v.knob.is_none() && !v.ring_touched);
+    }
+
+    #[test]
+    fn the_keys_say_what_they_do() {
+        let words = |mode| {
+            let v = view(&layout(mode), &Touch::default(), &Status { mode, fullscreen_available: true, looking: true, ..Status::default() });
+            [Control::Actions, Control::Pause, Control::View, Control::Recenter, Control::Fullscreen]
+                .map(|c| v.get(Side::Right, c).map(|s| s.label.clone()).unwrap_or_default())
+        };
+        assert_eq!(words(Mode::Flight), ["MORE", "PAUSE", "VIEW", "LOOK\nAHEAD", "FULL\nSCREEN"]);
+        let menu = view(&layout(Mode::Menu), &Touch::default(), &Status { mode: Mode::Menu, ..Status::default() });
+        assert_eq!(menu.get(Side::Right, Control::Pause).unwrap().label, "RESUME");
+        let list = view(&layout(Mode::Actions), &Touch::default(), &Status { mode: Mode::Actions, ..Status::default() });
+        assert_eq!(list.get(Side::Right, Control::Actions).unwrap().label, "CLOSE");
+    }
+
+    #[test]
+    fn look_ahead_only_while_the_view_is_turned() {
+        let l = layout(Mode::Flight);
+        assert!(view(&l, &Touch::default(), &Status::default()).get(Side::Right, Control::Recenter).is_none());
+        assert!(view(&l, &Touch::default(), &Status { looking: true, ..Status::default() }).get(Side::Right, Control::Recenter).is_some());
+        assert!(!Status::default().shows(Control::Recenter));
+    }
+
+    #[test]
+    fn gear_only_where_it_retracts_and_says_where_the_lever_is() {
+        let l = layout(Mode::Flight);
+        assert!(view(&l, &Touch::default(), &Status::default()).get(Side::Right, Control::Gear).is_none());
+        let up = view(&l, &Touch::default(), &Status { gear: Some(true), ..Status::default() });
+        assert_eq!(up.get(Side::Right, Control::Gear).unwrap().label, "GEAR\nUP");
+        let down = view(&l, &Touch::default(), &Status { gear: Some(false), ..Status::default() });
+        assert_eq!(down.get(Side::Right, Control::Gear).unwrap().label, "GEAR\nDOWN");
+        // Upright there is no room: the gear is in Aircraft Actions.
+        let upright = Layout::new(390.0, 699.0, Insets::default(), Mode::Flight);
+        assert!(view(&upright, &Touch::default(), &Status { gear: Some(false), ..Status::default() }).get(Side::Right, Control::Gear).is_none());
+    }
+
+    #[test]
+    fn more_is_on_while_the_autopilot_holds() {
+        let l = layout(Mode::Flight);
+        assert!(!view(&l, &Touch::default(), &Status::default()).get(Side::Right, Control::Actions).unwrap().on);
+        assert!(view(&l, &Touch::default(), &Status { autopilot: true, ..Status::default() }).get(Side::Right, Control::Actions).unwrap().on);
     }
 
     #[test]

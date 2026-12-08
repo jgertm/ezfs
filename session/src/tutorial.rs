@@ -687,10 +687,6 @@ pub fn key_name(code: &str) -> String {
 mod tests {
     use super::*;
 
-    /// The touch labels the script uses ahead of the controls' rebuild
-    /// (`t3/touch-build`), and the label the game has now.
-    const RENAMED: &[(&str, &str)] = &[("MORE", "ACT"), ("PAUSE", "MENU")];
-
     /// Every `[NAME]` a family is shown is a name the game gives one of
     /// its controls: a key bound in `BINDINGS`, a pad's input as its
     /// label says it, a touch control's label.
@@ -716,10 +712,7 @@ mod tests {
                     let known = match family {
                         Family::Keys | Family::Mouse => keys.iter().any(|k| k == name),
                         Family::Pad => PAD_PLACES.iter().any(|(n, _)| *n == name) || pad.iter().any(|l| in_label(name, l)),
-                        Family::Touch => {
-                            let now = RENAMED.iter().find(|(new, _)| *new == name).map_or(name, |(_, old)| *old);
-                            touch.iter().any(|l| l == now)
-                        }
+                        Family::Touch => touch.iter().any(|l| l == name),
                     };
                     assert!(known, "{} for {family:?}: [{name}] names no control the game has", step.id);
                 }

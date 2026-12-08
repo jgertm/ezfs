@@ -59,12 +59,15 @@ pub enum Control {
     /// Full screen on and off: the page's own, not a pad button
     /// (`Command::ToggleFullscreen`).
     Fullscreen,
+    /// The gear lever, up or down (`Command::ToggleGear`), where the
+    /// aircraft's gear retracts: no pad button.
+    Gear,
 }
 
 /// Every touch control.
-pub const CONTROLS: [Control; 14] = [
+pub const CONTROLS: [Control; 15] = [
     Control::Brake, Control::Back, Control::Actions, Control::View, Control::Recenter, Control::Pause, Control::Up, Control::Down,
-    Control::Left, Control::Right, Control::Throttle, Control::Level, Control::Yaw, Control::Fullscreen,
+    Control::Left, Control::Right, Control::Throttle, Control::Level, Control::Yaw, Control::Fullscreen, Control::Gear,
 ];
 
 /// The words on the stick's zone, the left side's pad.
@@ -85,7 +88,7 @@ impl Control {
             Control::Down => 13,
             Control::Left => 14,
             Control::Right => 15,
-            Control::Throttle | Control::Yaw | Control::Fullscreen => return None,
+            Control::Throttle | Control::Yaw | Control::Fullscreen | Control::Gear => return None,
         })
     }
 
@@ -106,6 +109,7 @@ impl Control {
             Control::Yaw => "yaw",
             Control::Level => "level",
             Control::Fullscreen => "fullscreen",
+            Control::Gear => "gear",
         }
     }
 
@@ -119,11 +123,12 @@ impl Control {
             Control::Back => "BACK",
             // What closes the list or the menu open says so.
             Control::Actions if mode == Mode::Actions => "CLOSE",
-            Control::Pause if mode == Mode::Menu => "CLOSE",
-            Control::Actions => "ACT",
+            Control::Pause if mode == Mode::Menu => "RESUME",
+            // The rest of the aircraft: lights, fuel, the other trims.
+            Control::Actions => "MORE",
             Control::View => "VIEW",
-            Control::Recenter => "CTR",
-            Control::Pause => "MENU",
+            Control::Recenter => "LOOK\nAHEAD",
+            Control::Pause => "PAUSE",
             // The pitch trim's pair, the upper key nose down as the stick
             // pushed up is: the words carry it, the order agrees.
             Control::Up if flying => "TRIM\nDN",
@@ -138,7 +143,8 @@ impl Control {
             Control::Right => ">",
             Control::Throttle => "POWER",
             Control::Yaw => "< YAW >",
-            Control::Fullscreen => "FULL",
+            Control::Fullscreen => "FULL\nSCREEN",
+            Control::Gear => "GEAR",
         }
     }
 }
@@ -251,6 +257,7 @@ const FLIGHT: &[(Control, [f64; 4])] = &[
     TRIMS[2],
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
+    (Control::Gear, cell(3.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
     (Control::Pause, cell(1.0, 5.0, 1.0)),
     (Control::Fullscreen, cell(2.0, 5.0, 1.0)),
@@ -306,6 +313,7 @@ const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Fullscreen, cell(3.0, 4.0, 1.0)),
     (Control::View, cell(1.0, 3.0, 1.0)),
     (Control::Recenter, cell(2.0, 3.0, 1.0)),
+    (Control::Gear, cell(3.0, 3.0, 1.0)),
     (Control::Actions, cell(1.0, 4.0, 1.0)),
     (Control::Pause, cell(2.0, 4.0, 1.0)),
 ];
@@ -359,8 +367,8 @@ pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Cont
         Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
         Mode::Flight if short && !tablet => FLIGHT_SHORT.iter().chain(SHORTCUTS).copied().collect(),
         // Upright, the flaps take FULL's place: full screen is the pause
-        // menu's row there.
-        Mode::Flight if upright && !tablet => FLIGHT.iter().filter(|&&(c, _)| c != Control::Fullscreen).chain(UPRIGHT_FLAPS).copied().collect(),
+        // menu's row there, and the gear is in Aircraft Actions.
+        Mode::Flight if upright && !tablet => FLIGHT.iter().filter(|&&(c, _)| !matches!(c, Control::Fullscreen | Control::Gear)).chain(UPRIGHT_FLAPS).copied().collect(),
         Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Menu => MENU.to_vec(),
         Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
@@ -1018,9 +1026,10 @@ mod tests {
             let l = Layout::new(w, h, Insets::default(), Mode::Flight);
             assert!(l.pad(Side::Left).is_some() && l.pad(Side::Right).is_none(), "the stick's ring alone");
         }
-        // A phone flies with thirteen controls, a tablet the same.
-        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 13);
-        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 13);
+        // A phone flies with fourteen controls, GEAR and LOOK AHEAD among
+        // them where they show (`view::Status::shows`); a tablet the same.
+        assert_eq!(Layout::new(667.0, 375.0, Insets::default(), Mode::Flight).controls.len(), 14);
+        assert_eq!(Layout::new(1210.0, 834.0, Insets::default(), Mode::Flight).controls.len(), 14);
     }
 
     #[test]
@@ -1270,10 +1279,10 @@ mod tests {
 
     #[test]
     fn the_way_out_of_a_list_or_menu_says_so() {
-        assert_eq!(Control::Actions.label(Mode::Flight), "ACT");
+        assert_eq!(Control::Actions.label(Mode::Flight), "MORE");
         assert_eq!(Control::Actions.label(Mode::Actions), "CLOSE");
-        assert_eq!(Control::Pause.label(Mode::Flight), "MENU");
-        assert_eq!(Control::Pause.label(Mode::Menu), "CLOSE");
+        assert_eq!(Control::Pause.label(Mode::Flight), "PAUSE");
+        assert_eq!(Control::Pause.label(Mode::Menu), "RESUME");
         assert!(closes(Control::Actions, Mode::Actions) && closes(Control::Pause, Mode::Menu) && closes(Control::Back, Mode::Menu));
         assert!(!closes(Control::Actions, Mode::Flight) && !closes(Control::Pause, Mode::Flight));
         // Every list and menu has its way out, on the right.

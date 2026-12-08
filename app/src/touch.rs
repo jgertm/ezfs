@@ -150,22 +150,7 @@ fn mode_of(app: &App) -> Mode {
 }
 
 const SIDES: [(Side, &str); 2] = [(Side::Left, "left"), (Side::Right, "right")];
-const CONTROLS: [Control; 14] = [
-    Control::Brake,
-    Control::Back,
-    Control::Actions,
-    Control::View,
-    Control::Recenter,
-    Control::Pause,
-    Control::Up,
-    Control::Down,
-    Control::Left,
-    Control::Right,
-    Control::Throttle,
-    Control::Yaw,
-    Control::Level,
-    Control::Fullscreen,
-];
+const CONTROLS: [Control; 15] = touch::CONTROLS;
 
 fn side_name(side: Side) -> &'static str {
     SIDES.iter().find(|(s, _)| *s == side).unwrap().1
@@ -319,8 +304,8 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
                 show(app);
             }
             let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle };
-            let available = crate::fullscreen::available(&app.window);
-            let shown = move |c: Control| c != Control::Fullscreen || available;
+            let status = status(app);
+            let shown = move |c: Control| status.shows(c);
             let page = &mut app.touch;
             page.state = touch::down(&page.state, &page.layout, id, at, context, &shown);
             page.stamp = now;
@@ -348,6 +333,10 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
             // screen.
             if control == Some(Control::Fullscreen) {
                 crate::fullscreen::toggle(app);
+            }
+            // GEAR is the lever's, not a pad button's.
+            if control == Some(Control::Gear) {
+                obey(app, Command::ToggleGear);
             }
         }
         Kind::Cancel => release(app),
@@ -496,18 +485,27 @@ pub(crate) fn after(app: &mut App, ground: bool) {
     publish(app);
 }
 
+/// What of the flight the controls show (`input::touch::view::Status`).
+fn status(app: &App) -> touch::view::Status {
+    let look = app.flight.look.current(app.flight.camera);
+    touch::view::Status {
+        mode: app.touch.mode,
+        throttle: app.flight.controls.throttle,
+        parked: app.flight.parking_brake,
+        fullscreen_available: crate::fullscreen::available(&app.window),
+        fullscreen: crate::fullscreen::active(&app.window),
+        autopilot: app.flight.autopilot.engaged,
+        looking: look.yaw != 0.0 || look.pitch != 0.0,
+        gear: app.aircraft.gear_time.map(|_| app.flight.controls.gear > 0.5),
+    }
+}
+
 /// Writes what the controls show (`input::touch::view`) to their
 /// elements, when it changes.
 fn draw(app: &mut App) {
     let window = app.window.clone();
     let page = &app.touch;
-    let status = touch::view::Status {
-        mode: page.mode,
-        throttle: app.flight.controls.throttle,
-        parked: app.flight.parking_brake,
-        fullscreen_available: crate::fullscreen::available(&window),
-        fullscreen: crate::fullscreen::active(&window),
-    };
+    let status = status(app);
     let view = touch::view::view(&page.layout, &page.state, &status);
     let signature = format!("{view:?}{}", page.placed.len());
     if signature == app.touch.drawn {
