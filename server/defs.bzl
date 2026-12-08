@@ -5,9 +5,11 @@ load("@rules_rust//rust:defs.bzl", "rust_binary")
 DEPS = [
     "//site",
     "//telemetry",
+    "//terrain:format",
     "@crates//:axum",
     "@crates//:clap",
     "@crates//:serde_json",
+    "@crates//:sha2",
     "@crates//:tar",
     "@crates//:tokio",
     "@crates//:tower-http",

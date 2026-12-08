@@ -32,7 +32,7 @@ mod tile;
 pub use address::TileId;
 pub use carve::{CARVE_FORMAT, Carve, CarveArea, CarveSurface, metres_per_degree};
 pub use codec::{DecodeError, decode, encode};
-pub use index::{Fetch, Index, IndexError, Item, Presence, TileSet};
+pub use index::{Fetch, INDEXES, Index, IndexError, Item, Presence, TileSet};
 pub use page::{DIGEST_BYTES, Digest, MAX_DIGESTS, Page, PageError, extent as page_extent};
 pub use tile::{FINE_GRADE, GRADE, GRID, SPAN, Tile, UNIT, on_edge};
 

@@ -1867,7 +1867,7 @@ fn cloud_noise(app: &mut App) -> bool {
             app.noise = Noise::Asked(coming.clone());
             set_body(&app.window, "data-cloud-noise", Some("asked"));
             platform::spawn(async move {
-                let got = assets::load_packed(assets::CLOUD_NOISE).await.map_err(|e| said(&e));
+                let got = assets::load_packed(&assets::labelled(assets::CLOUD_NOISE)).await.map_err(|e| said(&e));
                 *coming.borrow_mut() = Some(got);
             });
         }

@@ -41,10 +41,20 @@ const HEADER: usize = 8;
 const TILE_MAGIC: &[u8; 4] = b"FSGT";
 const TILE_HEADER: usize = 10;
 
-/// The file beside the tiles that holds the digest of the model they
-/// were cut from, as `{"digest":"<16 hex digits>"}`: a page asks for
-/// the tiles by it, so that a tile it kept is that model's.
+/// The file beside the tiles that holds the label of each, as
+/// `{"tiles":"<labels>"}`: `LABEL` hex digits a tile in the order of
+/// `TileId::all`, the first 8 bytes of the SHA-256 of the tile's file.
+/// A page asks for a tile by its label, as it does for a terrain tile
+/// (`?v=`).
 pub const TILES_INDEX: &str = "index.json";
+/// The hex digits of a tile's label in `TILES_INDEX`.
+pub const LABEL: usize = 16;
+
+/// The label of a tile in the labels of `TILES_INDEX`.
+pub fn label(labels: &str, id: TileId) -> Option<&str> {
+    let at = (id.row as usize * TILE_COLUMNS + id.column as usize) * LABEL;
+    labels.get(at..at + LABEL)
+}
 
 /// The side of a tile of the model, degrees.
 pub const TILE: usize = 10;

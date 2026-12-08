@@ -186,16 +186,17 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
     let Some(path) = file_of(&site.root, uri.path()) else {
         return missing();
     };
-    let body = match tokio::fs::read(&path).await {
-        Ok(body) => body,
-        Err(_) => {
-            let relative = path.strip_prefix(site.root.as_ref()).ok().and_then(Path::to_str).unwrap_or("");
-            match untar(&site.tarred, relative).await {
-                Some(body) => body,
-                None => return missing(),
-            }
-        }
+    let Some(body) = read(site, &path).await else {
+        return missing();
     };
+    // A version the public site has no object for is not served here
+    // either.
+    if let Some(asked) = version(uri) {
+        if !labelled(site, &path, &body, asked).await {
+            let said = format!("{}: asked for as {asked}, and it is {}: the public site has no such object", uri.path(), label(&body));
+            return ((StatusCode::NOT_FOUND, [(CACHE_CONTROL, "no-store")], said).into_response(), 0);
+        }
+    }
     let sent = body.len();
     // Compression hides the size from the browser; the page's loading bar
     // needs it to show progress.
@@ -215,7 +216,47 @@ async fn answer(site: &Site, uri: &Uri, headers: &HeaderMap) -> (Response, usize
 
 /// Whether a request names a version of the file it asks for.
 fn versioned(uri: &Uri) -> bool {
-    uri.query().is_some_and(|q| q.split('&').any(|pair| pair.starts_with("v=")))
+    version(uri).is_some()
+}
+
+/// The version of the file a request names (`?v=`).
+fn version(uri: &Uri) -> Option<&str> {
+    uri.query().into_iter().flat_map(|q| q.split('&')).find_map(|pair| pair.strip_prefix("v="))
+}
+
+/// A file of the site, from its directory or from a tar.
+async fn read(site: &Site, path: &Path) -> Option<Vec<u8>> {
+    match tokio::fs::read(path).await {
+        Ok(body) => Some(body),
+        Err(_) => untar(&site.tarred, path.strip_prefix(site.root.as_ref()).ok().and_then(Path::to_str).unwrap_or("")).await,
+    }
+}
+
+/// A file's label: the first 8 bytes of its SHA-256, hex. The public
+/// site holds each file as the object `<label>/<path>` and no other
+/// (deploy/src/release.rs, `object_key`).
+fn label(body: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(body)[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Whether the public site has the file at `path` under the label
+/// `asked`: its own, or for a page of an index of tiles the label that
+/// index asks for it under (`terrain_format::Index::page_label`), as
+/// the release names it too (deploy/src/release.rs, `page_labels`).
+async fn labelled(site: &Site, path: &Path, body: &[u8], asked: &str) -> bool {
+    if label(body) == asked {
+        return true;
+    }
+    let Some(relative) = path.strip_prefix(site.root.as_ref()).ok().and_then(Path::to_str).filter(|p| p.ends_with(".page")) else { return false };
+    for index in terrain_format::INDEXES {
+        let Some(json) = read(site, &site.root.join(index)).await.and_then(|json| String::from_utf8(json).ok()) else { continue };
+        let Ok(index) = terrain_format::Index::from_json(&json) else { continue };
+        if index.page_label(relative).is_some_and(|label| label == asked) {
+            return true;
+        }
+    }
+    false
 }
 
 /// A short line for a record: what a second of a session came to.

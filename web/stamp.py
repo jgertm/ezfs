@@ -26,6 +26,11 @@ stored and about as sent (`wire`),
 found among the files given and those given with `--sized` (files a
 start fetches that are not part of the build's id). A path that is not
 among them fails the stamp.
+
+In place of `{{LABELS}}`, where the page has it, goes a JSON object of
+each of those paths and the file's label: the first 16 hex digits of
+its SHA-256, which the data's objects are named by
+(deploy/src/release.rs, `object_key`).
 """
 
 import argparse
@@ -95,6 +100,12 @@ def wire(name, path):
         return len(zlib.compress(f.read(), 6))
 
 
+def label(path):
+    """A file's label: the first 16 hex digits of its SHA-256."""
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()[:16]
+
+
 def main(argv):
     args = parse_args(argv)
     build = build_id(args.files)
@@ -113,8 +124,9 @@ def main(argv):
         print("stamp: the start's files are not among those given: {}".format(", ".join(missing)), file=sys.stderr)
         return 1
     start = json.dumps({path: [sizes[path], wire(path, files[path])] for path in sorted(args.start)}, separators=(",", ":"))
+    labels = json.dumps({path: label(files[path]) for path in sorted(args.start)}, separators=(",", ":"))
     with open(args.out, "w") as f:
-        f.write(page.replace("{{BUILD}}", build).replace("{{CODE}}", args.code).replace("{{START}}", start))
+        f.write(page.replace("{{BUILD}}", build).replace("{{CODE}}", args.code).replace("{{START}}", start).replace("{{LABELS}}", labels))
     with open(args.build_out, "w") as f:
         f.write(build + "\n")
     return 0

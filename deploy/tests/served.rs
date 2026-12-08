@@ -58,9 +58,9 @@ fn the_release_flies_from_a_plain_file_server_on_a_phone() -> io::Result<()> {
         return Err(io::Error::other(format!("{e}\nviolations and failed fetches: {seen:?}")));
     }
 
-    // A thumb on the right pad, pulled to the left: a bank, for 3 s.
+    // A thumb on the stick's pad, pulled to the left: a bank, for 3 s.
     let pad = chrome.evaluate(
-        "(() => { const r = document.querySelector('#touch .tpad[data-side=right]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()",
+        "(() => { const r = document.querySelector('#touch .tpad[data-side=left]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.width]; })()",
     )?;
     let (x, y, w) = (pad[0].as_f64().unwrap(), pad[1].as_f64().unwrap(), pad[2].as_f64().unwrap());
     let before = chrome.evaluate("JSON.parse(document.body.dataset.flight)")?;
@@ -82,6 +82,12 @@ fn the_release_flies_from_a_plain_file_server_on_a_phone() -> io::Result<()> {
     let data = fetched.iter().filter(|e| e[0].as_str().is_some_and(|u| u.contains(&format!(":{DATA_PORT}/")))).count();
     println!("{} files fetched, {data} from the data origin", fetched.len());
     assert!(data > 100, "the data comes from the data origin: {data} files");
+    // What the page asks for after it is ready to fly, by its label
+    // too: the geoid's tiles and the clouds' noise.
+    for late in ["/assets/geoid/tiles/", "/assets/clouds/noise.bin.fspk"] {
+        let from_data = |e: &&Value| e[0].as_str().is_some_and(|u| u.contains(&format!(":{DATA_PORT}/")) && u.contains(late));
+        assert!(fetched.iter().any(|e| from_data(&e)), "{late}: none from the data origin");
+    }
 
     // The policy held, and the page served with it.
     let violations = chrome.evaluate("ezfsViolations")?;

@@ -337,7 +337,29 @@ impl TileSet {
     }
 }
 
+/// The indexes of tiles in this format a site has, by their served
+/// paths: the terrain's, the land's colour's and the roads'.
+pub const INDEXES: [&str; 3] = ["assets/terrain/terrain.json", "assets/land/land.json", "assets/roads/roads.json"];
+
 impl Index {
+    /// The label a page of this index is asked for under (`?v=`), where
+    /// `path` is the served path of one: every page under a root is
+    /// asked for under the root page's digest, before the pages above it
+    /// have come and said its own (`towards`).
+    pub fn page_label(&self, path: &str) -> Option<String> {
+        self.sets.iter().find_map(|set| {
+            let rest = path.strip_prefix(&format!("{}/", set.dir))?.strip_suffix(".page")?;
+            let parts: Vec<&str> = rest.split('/').collect();
+            let [directory, level, x, y] = parts[..] else { return None };
+            let id = TileId { level: level.parse().ok()?, x: x.parse().ok()?, y: y.parse().ok()? };
+            if id.level < set.root_level || set.directory(id) != directory {
+                return None;
+            }
+            let root = id.ancestor(set.root_level);
+            set.roots.get(&(root.x, root.y)).map(|digest| digest.to_string())
+        })
+    }
+
     /// Builds an index with no pages loaded, checking that no two sets
     /// could hold the same tile.
     pub fn new(sets: Vec<TileSet>) -> Result<Index, IndexError> {

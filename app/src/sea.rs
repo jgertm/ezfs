@@ -30,17 +30,17 @@ pub fn wanted(lat: f64, lon: f64, height: f64) -> Vec<GeoidTile> {
     GeoidTile::about(lat, lon, horizon + MARGIN)
 }
 
-/// A tile's file, asked for by the model's digest.
-fn path(tile: GeoidTile, digest: &str) -> String {
-    format!("{}{}?v={digest}", assets::GEOID_TILES, tile.name())
+/// A tile's file, asked for by its label among those of the index.
+fn path(tile: GeoidTile, labels: &str) -> String {
+    format!("{}{}?v={}", assets::GEOID_TILES, tile.name(), terrain::geoid_label(labels, tile).unwrap_or_default())
 }
 
-/// The model with `tiles`, read together, and the model's digest, which
-/// the tiles are asked for by (`terrain_geoid::TILES_INDEX`).
+/// The model with `tiles`, read together, and the labels the tiles are
+/// asked for by (`terrain_geoid::TILES_INDEX`).
 pub async fn load(tiles: Vec<GeoidTile>) -> Result<(Geoid, String), platform::Error> {
     let index = format!("{}index.json", assets::GEOID_TILES);
     let text = assets::load_text(&index).await?;
-    let digest = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["digest"].as_str().map(String::from)).ok_or_else(|| platform::error(format!("{index}: no digest")))?;
+    let digest = serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|v| v["tiles"].as_str().map(String::from)).filter(|labels| GeoidTile::all().all(|tile| terrain::geoid_label(labels, tile).is_some())).ok_or_else(|| platform::error(format!("{index}: not a label for each tile")))?;
     let digest = &digest;
     let path = |tile: GeoidTile| path(tile, digest);
     let files = futures_util::future::try_join_all(tiles.iter().map(|&tile| async move { assets::load_bytes(&path(tile)).await })).await?;
@@ -59,7 +59,7 @@ pub async fn load(tiles: Vec<GeoidTile>) -> Result<(Geoid, String), platform::Er
 /// model.
 #[derive(Default)]
 pub struct Sea {
-    /// The model's digest (`load`).
+    /// The tiles' labels (`load`).
     pub digest: String,
     asked: BTreeSet<GeoidTile>,
     come: Rc<RefCell<Vec<(GeoidTile, Result<Vec<u8>, String>)>>>,
@@ -68,7 +68,7 @@ pub struct Sea {
 }
 
 impl Sea {
-    /// For the model of `digest`.
+    /// For the tiles of the labels `digest`.
     pub fn of(digest: String) -> Sea {
         Sea { digest, ..Sea::default() }
     }

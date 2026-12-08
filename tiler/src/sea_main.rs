@@ -73,15 +73,16 @@ fn run(command: Command) -> Result<(), String> {
             let bytes = fs::read(&model).map_err(|e| format!("{}: {e}", model.display()))?;
             let whole = Geoid::decode(&bytes).map_err(|e| format!("{}: {e}", model.display()))?;
             fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-            terrain_geoid::TileId::all().try_for_each(|id| {
-                let path = out.join(id.name());
-                fs::write(&path, whole.tile(id)).map_err(|e| format!("{}: {e}", path.display()))
-            })?;
-            // What the page asks for the tiles by: the model's digest.
+            // What the page asks for each tile by: the tile's own digest.
             use sha2::Digest;
-            let digest: String = sha2::Sha256::digest(&bytes)[..8].iter().map(|b| format!("{b:02x}")).collect();
+            let mut labels = String::new();
+            for id in terrain_geoid::TileId::all() {
+                let (path, file) = (out.join(id.name()), whole.tile(id));
+                labels.extend(sha2::Sha256::digest(&file)[..terrain_geoid::LABEL / 2].iter().map(|b| format!("{b:02x}")));
+                fs::write(&path, file).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
             let index = out.join(terrain_geoid::TILES_INDEX);
-            fs::write(&index, format!("{{\"digest\":\"{digest}\"}}\n")).map_err(|e| format!("{}: {e}", index.display()))
+            fs::write(&index, format!("{{\"tiles\":\"{labels}\"}}\n")).map_err(|e| format!("{}: {e}", index.display()))
         }
         Command::Preview { level, sea_level, out, dirs } => {
             let bytes = fs::read(&sea_level).map_err(|e| format!("{}: {e}", sea_level.display()))?;

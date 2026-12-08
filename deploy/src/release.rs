@@ -56,8 +56,8 @@ fn by_digest_only(path: &str) -> bool {
 /// the terrain's, the land's colour's and the roads'. Without the
 /// roads', their pages answered 404 under the labels the page asks by,
 /// and the public site drew no road.
-pub const TILE_INDEXES: [&str; 3] = ["assets/terrain/terrain.json", "assets/land/land.json", ROADS_INDEX];
-const ROADS_INDEX: &str = "assets/roads/roads.json";
+pub const TILE_INDEXES: [&str; 3] = terrain_format::INDEXES;
+const ROADS_INDEX: &str = TILE_INDEXES[2];
 
 /// The labels the page asks for an index's pages under, where they are
 /// not the page's own digest: every page under a root is asked for under
@@ -66,25 +66,7 @@ const ROADS_INDEX: &str = "assets/roads/roads.json";
 /// page is an object under that label too: `(path, label)`.
 pub fn page_labels(index: &str, paths: &[&str]) -> Result<Vec<(String, String)>, String> {
     let index = terrain_format::Index::from_json(index).map_err(|e| e.to_string())?;
-    let mut labels = vec![];
-    for set in &index.sets {
-        let prefix = format!("{}/", set.dir);
-        for path in paths {
-            let Some(rest) = path.strip_prefix(&prefix).and_then(|r| r.strip_suffix(".page")) else { continue };
-            let parts: Vec<&str> = rest.split('/').collect();
-            let [directory, level, x, y] = parts[..] else { continue };
-            let (Ok(level), Ok(x), Ok(y)) = (level.parse(), x.parse(), y.parse()) else { continue };
-            let id = terrain_format::TileId { level, x, y };
-            if id.level < set.root_level || set.directory(id) != directory {
-                continue;
-            }
-            let root = id.ancestor(set.root_level);
-            if let Some(digest) = set.roots.get(&(root.x, root.y)) {
-                labels.push((path.to_string(), digest.to_string()));
-            }
-        }
-    }
-    Ok(labels)
+    Ok(paths.iter().filter_map(|path| index.page_label(path).map(|label| (path.to_string(), label))).collect())
 }
 
 /// The stamped page and the build's id, replaced by the release's own.

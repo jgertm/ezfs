@@ -56,6 +56,30 @@ fn versioned(path: &str) -> bool {
     path.split_once('?').is_some_and(|(_, query)| query.split('&').any(|pair| pair.starts_with("v=")))
 }
 
+/// The address of one of the start's files by its label, as the build
+/// wrote it into the page (`<meta name="ezfs-labels">`, web/stamp.py):
+/// `path?v=<label>`, or `path` where the page names none. A file asked
+/// for after the start goes by it, so that a site rebuilt meanwhile
+/// does not reload the page for it (`fetch`).
+#[cfg(target_arch = "wasm32")]
+pub fn labelled(path: &str) -> String {
+    let label = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.query_selector(r#"meta[name="ezfs-labels"]"#).ok().flatten())
+        .and_then(|meta| serde_json::from_str::<serde_json::Value>(&meta.get_attribute("content").unwrap_or_default()).ok())
+        .and_then(|labels| labels[path].as_str().map(String::from));
+    match label {
+        Some(label) => format!("{path}?v={label}"),
+        None => path.to_string(),
+    }
+}
+
+/// The program reads its files from its own site: `path`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn labelled(path: &str) -> String {
+    path.to_string()
+}
+
 /// Where the files asked for by their digest come from, as the page
 /// names it (`<meta name="ezfs-data">`): none on a page served
 /// with its data, as `//server` serves it; on the public site the data's
