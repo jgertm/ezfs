@@ -49,6 +49,14 @@ The queue log has one line for each build:
 Set the limits with `EZFS_QUEUE_QUIET`, `EZFS_QUEUE_BUSY`, and `EZFS_QUEUE_HEAVY` (hundredths of a core) and `EZFS_QUEUE_IDLE` and `EZFS_QUEUE_PATIENCE` (seconds).
 `//tools/agents:queue_test` runs the wrapper with a substitute for Bazel.
 
+## Build flags
+
+A flag that changes the configuration builds the full graph again and copies each output from the disk cache.
+
+- Do not use `-c opt` for an ordinary build or test. Use it only for a release or a timing run.
+- Do not use `--renderer=software` for an ordinary test. Use it only without worker access.
+- Use the same flags for each command in a work session.
+
 ## Tool profiles
 
 The survey and road tools report phase times when `EZFS_LAPS=1`.

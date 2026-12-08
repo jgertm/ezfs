@@ -40,7 +40,7 @@ ALL_DEPS = [
     "//laps",
     "//lights/records",
     "//road",
-    "//session",
+    "//session:airfield",
     "//terrain:format",
     "@crates//:clap",
     "@crates//:glam",
@@ -54,7 +54,7 @@ CORE = ["//laps", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"]
 TOOL_ALIASES = {"//terrain:format": "terrain", "//road/design": "road"}
 
 TOOL_DEPS = {
-    "airports": ["//geodesy", "//lights/records", "//session", "//terrain:format", "@crates//:glam"],
+    "airports": ["//geodesy", "//lights/records", "//session:airfield", "//terrain:format", "@crates//:glam"],
     "buildings": ["//building", "//terrain:format", "@crates//:glam", "@crates//:tar", "//landmark/format"],
     "girders": ["//geodesy", "//lights/records", "@crates//:glam"],
     "index": ["//lights/records"],

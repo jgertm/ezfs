@@ -1,5 +1,5 @@
 //! Writes the index of the airports a flight can start at
-//! (`session::index`, which has the file's format) from the FAA's
+//! (`airfield::index`, which has the file's format) from the FAA's
 //! airport data (third_party/faa_nasr): every airport with a
 //! four-letter location indicator and a runway with both ends
 //! surveyed, whose ends the build can take exactly to WGS 84 and has
@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use geodesy::Geodetic;
-use session::index::{End, Entry, Index, Runway};
+use airfield::index::{End, Entry, Index, Runway};
 use terrain_format::TileId;
 
 /// A foot, m: the international foot, which the FAA's data is in.
@@ -141,7 +141,7 @@ fn run(args: &Args) -> Result<Index, String> {
         if get(row, kind) != "A" || get(row, status) != "O" || get(row, country) != "US" {
             continue;
         }
-        let Some(code) = session::index::code(get(row, icao)) else { continue };
+        let Some(code) = airfield::index::code(get(row, icao)) else { continue };
         let feet = number(row, elevation, "ELEV")?.ok_or(format!("{}: no elevation", get(row, ident)))?;
         let entry = Entry { icao: code, ident: get(row, ident).into(), name: get(row, name).into(), runways: Vec::new() };
         airports.insert(get(row, site), (entry, feet * FOOT));

@@ -7,7 +7,7 @@ use glam::DVec3;
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
 use render::{TileDraw, TileMesh};
 use sim::geodesy::{self, Geodetic, WGS84};
-use terrain::{Geoid, Presence, Surface, Tile, TileId, Tiles};
+use terrain::{Geoid, Presence, Tile, TileId, Tiles};
 
 /// A tile's key in the renderer.
 pub fn key(id: TileId) -> u64 {

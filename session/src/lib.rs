@@ -7,9 +7,9 @@
 //! frame, and so do the tests here, which fly whole take-offs on the
 //! build machine in milliseconds.
 
-pub mod airport;
+pub use airfield::{airport, index};
+
 pub mod flight;
-pub mod index;
 pub mod pilot;
 pub mod snapshot;
 pub mod sound;

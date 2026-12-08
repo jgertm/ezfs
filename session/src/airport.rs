@@ -32,7 +32,7 @@
 
 use glam::{DQuat, DVec3};
 use serde::{Deserialize, Serialize};
-use sim::geodesy::{self, Geodetic};
+use geodesy::{self, Geodetic};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct End {

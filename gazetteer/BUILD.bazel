@@ -11,7 +11,7 @@ rust_binary(
     deps = [
         "//geodesy",
         "//laps",
-        "//session",
+        "//session:airfield",
         "//terrain:format",
         "//tiler:source",
         "@crates//:clap",

@@ -1,15 +1,47 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
 
+# Where flights start: the record of an airport and the index of the
+# airports. What the tools that write those files link (//gazetteer,
+# //modeller): a change to a flight builds none of them again.
+AIRFIELD = [
+    "src/airfield.rs",
+    "src/airport.rs",
+    "src/index.rs",
+]
+
+rust_library(
+    name = "airfield",
+    srcs = AIRFIELD,
+    crate_root = "src/airfield.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "airfield_test",
+    size = "small",
+    crate = ":airfield",
+    edition = "2024",
+    deps = ["//sim"],
+)
+
 # The state of a flight and how a frame advances it, as the page runs it,
 # and a pilot at the keyboard: no browser in any of it.
 rust_library(
     name = "session",
-    srcs = glob(["src/**/*.rs"]),
+    srcs = glob(["src/**/*.rs"], exclude = AIRFIELD),
     # The tutorial's words (`tutorial::SCRIPT`).
     compile_data = ["src/tutorial.md"],
     edition = "2024",
     visibility = ["//visibility:public"],
     deps = [
+        ":airfield",
         "//input",
         "//sim",
         "//sound",

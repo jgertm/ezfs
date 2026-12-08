@@ -3,6 +3,9 @@
 The session crate holds the state of one flight and advances it one frame at a time (`flight::tick`).
 It has no browser code. The page, the native program, and the tests call the same functions.
 
+`//session:airfield` holds the airport record (`airport`) and the airport index (`index`).
+The build tools that write those files link `//session:airfield` only. A flight change does not compile them again.
+
 ## Autopilot
 
 The autopilot is a wing leveller with an altitude hold (`src/autopilot.rs`).

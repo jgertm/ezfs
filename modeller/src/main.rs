@@ -523,14 +523,14 @@ fn run(command: Command) -> Result<(), String> {
             // Where flights start: the record's runways, in WGS 84.
             let end = |end: &landmark::airport::RunwayEnd| {
                 let at = geodesy::from_ecef(glam::DVec3::from_array(end.position));
-                session::airport::End { id: end.id.clone(), lat: at.lat.to_degrees(), lon: at.lon.to_degrees(), displaced: end.displaced }
+                airfield::airport::End { id: end.id.clone(), lat: at.lat.to_degrees(), lon: at.lon.to_degrees(), displaced: end.displaced }
             };
             write(
                 &runways,
-                &session::airport::Airport {
+                &airfield::airport::Airport {
                     name: airport.name.clone(),
                     ident: airport.ident.clone(),
-                    runways: airport.runways.iter().map(|r| session::airport::Runway { width: r.width, ends: [end(&r.ends[0]), end(&r.ends[1])] }).collect(),
+                    runways: airport.runways.iter().map(|r| airfield::airport::Runway { width: r.width, ends: [end(&r.ends[0]), end(&r.ends[1])] }).collect(),
                 },
             )?;
             // What it lays on the ground, at each level, on the ground

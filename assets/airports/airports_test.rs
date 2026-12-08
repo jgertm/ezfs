@@ -1,4 +1,4 @@
-//! The index of airports flights can start at (`session::index`), as
+//! The index of airports flights can start at (`airfield::index`), as
 //! built from the FAA's airport data, against the real world.
 //!
 //! The independent source is OpenStreetMap: its runways are drawn by
@@ -16,7 +16,7 @@
 use std::fs;
 
 use serde_json::Value;
-use session::index::{Entry, Index};
+use airfield::index::{Entry, Index};
 
 /// WGS 84's semi-major axis, m, and first eccentricity squared (NIMA
 /// TR8350.2, tables 3.1 and 3.3).
@@ -144,7 +144,7 @@ fn san_francisco_oakland_and_san_jose_are_where_openstreetmap_has_them() {
 fn the_airports_modelled_are_where_their_own_records_have_them() {
     let index = index();
     for name in ["kpao", "ksql", "ksfo"] {
-        let own = session::airport::Airport::from_json(&read(&format!("assets/airports/{name}.runways.json"))).unwrap();
+        let own = airfield::airport::Airport::from_json(&read(&format!("assets/airports/{name}.runways.json"))).unwrap();
         let code = name.to_uppercase();
         let indexed = index.airport(&code).unwrap_or_else(|| panic!("{code} is not in the index"));
         assert_eq!((indexed.ident.as_str(), indexed.name.as_str()), (own.ident.as_str(), own.name.as_str()));
@@ -174,7 +174,7 @@ fn the_index_is_of_every_airport_it_can_be_and_small() {
     // and those without a runway's ends.
     assert!((2200..2400).contains(&index.airports.len()), "{} airports", index.airports.len());
     for entry in &index.airports {
-        assert_eq!(session::index::code(&entry.icao).as_deref(), Some(entry.icao.as_str()));
+        assert_eq!(airfield::index::code(&entry.icao).as_deref(), Some(entry.icao.as_str()));
         assert!(!entry.runways.is_empty(), "{}", entry.icao);
         for end in entry.runways.iter().flat_map(|r| &r.ends) {
             assert!((24.0..50.0).contains(&end.lat) && (-125.0..-66.0).contains(&end.lon), "{} {}: {}, {}", entry.icao, end.id, end.lat, end.lon);

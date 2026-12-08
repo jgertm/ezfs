@@ -183,7 +183,7 @@ rust_test(
     ],
     edition = "2024",
     deps = [
-        "//session",
+        "//session:airfield",
         "@crates//:serde_json",
     ],
 )
@@ -215,5 +215,5 @@ rust_test(
         "AIRPORTS": ",".join(AIRPORTS.keys()),
         "RECORD_ONLY": ",".join(RECORD_ONLY),
     },
-    deps = ["//session"],
+    deps = ["//session:airfield"],
 )

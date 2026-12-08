@@ -45,7 +45,7 @@
 
 use glam::DVec3;
 use serde::{Deserialize, Serialize};
-use sim::geodesy::{Geodetic, WGS84};
+use geodesy::{Geodetic, WGS84};
 
 use crate::airport::{self, Airport};
 
@@ -242,7 +242,7 @@ mod tests {
             assert_eq!(site.displaced, displaced);
             let start = site.start();
             let end = airport.takeoff(id).map(|s| s.on_centreline(-s.length / 2.0)).unwrap();
-            let apart = sim::geodesy::to_ecef(start).distance(sim::geodesy::to_ecef(end));
+            let apart = geodesy::to_ecef(start).distance(geodesy::to_ecef(end));
             assert!((apart - airport::DOWN_THE_RUNWAY).abs() < 1e-3, "{id}: {apart} m from the end");
         }
         assert!(airport.takeoff("28C").is_none());

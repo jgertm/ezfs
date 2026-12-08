@@ -1,5 +1,5 @@
 //! The airports drawn from their records alone (airports.bzl), against
-//! the index of airports flights start at (`session::index`), which is
+//! the index of airports flights start at (`airfield::index`), which is
 //! made from the same record by another tool (`//gazetteer`): every
 //! runway each draws has its ends where the index has them and its
 //! width, and the list is every airport of the index in the Bay Area's
@@ -7,7 +7,7 @@
 
 use std::fs;
 
-use session::index::Index;
+use airfield::index::Index;
 
 /// WGS 84's semi-major axis, m, and first eccentricity squared (NIMA
 /// TR8350.2, tables 3.1 and 3.3).
@@ -45,7 +45,7 @@ fn every_record_only_runway_is_where_the_index_has_it() {
     let record_only = names("RECORD_ONLY");
     assert!(record_only.len() >= 20, "{record_only:?}");
     for name in &record_only {
-        let drawn = session::airport::Airport::from_json(&read(&format!("assets/airports/{name}.runways.json"))).unwrap();
+        let drawn = airfield::airport::Airport::from_json(&read(&format!("assets/airports/{name}.runways.json"))).unwrap();
         let code = name.to_uppercase();
         let indexed = index.entry(&code).unwrap_or_else(|| panic!("{code} is not in the index"));
         // Every runway of the index is drawn, its ends in the same order.
