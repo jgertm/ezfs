@@ -173,7 +173,7 @@ impl Skin<'_> {
     }
 }
 /// The levels' tolerances, m. The last is for a cemetery seen from so
-/// far that a pixel is 32 m or more: the lawns alone, in panels four
+/// far that a pixel is 32 m or more: the lawns alone, in panels eight
 /// times the size, and the monuments; its trees, 9 m across, and its
 /// avenues are under a pixel.
 const TOLERANCES: [f64; 4] = [0.5, 2., 8., 32.];
@@ -375,7 +375,7 @@ fn main() -> Result<(), String> {
             },
             plan,
             ground: &ground,
-            coarse: if level == AFAR { 4. } else { 1. },
+            coarse: if level == AFAR { 8. } else { 1. },
         };
         let mut monuments = Vec::new();
         for site in &sites {

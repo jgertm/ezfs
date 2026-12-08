@@ -139,7 +139,8 @@ fn named_cemeteries_are_placed_on_their_hills() {
             let mesh = model.mesh();
             assert_eq!(mesh.indices.len() as u64 / 3, level.triangles);
             assert!(
-                level.triangles > 1000 && level.triangles < 100_000,
+                // The farthest level is the lawns in large panels.
+                level.triangles > if i == 3 { 400 } else { 1000 } && level.triangles < 100_000,
                 "{} triangles",
                 level.triangles
             );
