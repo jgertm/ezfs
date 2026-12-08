@@ -409,9 +409,14 @@ server(
 # run together, each with its own Chrome.
 browser_test(
     name = "drawing_test",
-    # Three actions, a third of the cases each (gallery/renderer.bzl):
-    # two go over their time when the worker is busy.
-    apart = 3,
+    # Three actions (gallery/renderer.bzl), each with about a third of
+    # the time of the cases run one after another: 46, 44 and 47 s of
+    # 138 s.
+    apart = [
+        ["building_pan::", "propeller::"],
+        ["switches::", "fetching::"],
+        ["day::", "memory::"],
+    ],
     srcs = [
         "tests/building_pan.rs",
         "tests/day.rs",
@@ -529,9 +534,14 @@ browser_test(
 # with its own Chrome.
 browser_test(
     name = "probes_test",
-    # Three actions, a third of the cases each (gallery/renderer.bzl):
-    # two go over their time when the worker is busy.
-    apart = 3,
+    # Three actions (gallery/renderer.bzl), each with about a third of
+    # the time of the cases run one after another: 37, 40 and 42 s of
+    # 120 s.
+    apart = [
+        ["haze::", "water::"],
+        ["view_fixed::", "sky_view_kept::"],
+        ["sky::", "paint::", "penumbra::"],
+    ],
     srcs = [
         "tests/haze.rs",
         "tests/page.rs",

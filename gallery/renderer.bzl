@@ -68,7 +68,8 @@ def renderer_env(env):
 
 # Runs a test binary and writes its test.xml. With `apart` it runs the
 # binary's share of its tests: one test case or more to each of Bazel's
-# shards, in the order the binary lists them. Bazel makes the test.xml
+# shards, in the order the binary lists them, or each to the shard
+# that names it (`_assign`). Bazel makes the test.xml
 # of a test that wrote none in a second action with the test's
 # requirements, which waits in the GPU worker's queue a second time.
 # Plain sh, which every machine has at /bin/sh, and only its builtins: a
@@ -91,8 +92,10 @@ run() {{
   while IFS= read -r line; do
     case "$line" in
       *": test")
-        if [ $((n % TEST_TOTAL_SHARDS)) -eq "$TEST_SHARD_INDEX" ]; then
-          names="$names ${{line%: test}}"
+        name=${{line%: test}}
+        {assign}
+        if [ "$shard" -eq "$TEST_SHARD_INDEX" ]; then
+          names="$names $name"
         fi
         n=$((n + 1))
         ;;
@@ -126,19 +129,32 @@ fi
 exit "$status"
 """
 
-def _runner(ctx, test, apart):
+# Sets `shard` for the test case `name`, the n-th listed: each in turn.
+_IN_TURN = "shard=$((n % TEST_TOTAL_SHARDS))"
+
+def _assign(name, shards):
+    """Sets `shard` for the test case `name`: the shard that names it.
+
+    `shards` has a list for each shard: the starts of the names of its
+    test cases, as `day::`. A case that no shard names fails the test.
+    """
+    arms = ["%s) shard=%d ;;" % ("|".join([start + "*" for start in starts]), n) for n, starts in enumerate(shards)]
+    arms.append("*) echo \"$name is in no shard of %s: add it to apart\"; return 1 ;;" % name)
+    return "case \"$name\" in " + " ".join(arms) + " esac"
+
+def _runner(ctx, test, apart, assign = _IN_TURN):
     """The script of `_RUN` for `test`, as the rule's executable."""
     executable = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.write(
         output = executable,
-        content = _RUN.format(test = test[DefaultInfo].files_to_run.executable.short_path, apart = 1 if apart else 0),
+        content = _RUN.format(test = test[DefaultInfo].files_to_run.executable.short_path, apart = 1 if apart else 0, assign = assign),
         is_executable = True,
     )
     return executable
 
 def _browser_test_impl(ctx):
     test = ctx.attr.test
-    executable = _runner(ctx, test, ctx.attr.apart)
+    executable = _runner(ctx, test, ctx.attr.apart, ctx.attr.assign)
     runfiles = ctx.runfiles(files = [executable, test[DefaultInfo].files_to_run.executable]).merge(test[DefaultInfo].default_runfiles)
     # Chrome talks to the server over the loopback interface.
     requirements = {"requires-network": ""}
@@ -163,6 +179,7 @@ _browser_test = rule(
     attrs = {
         "test": attr.label(mandatory = True, executable = True, cfg = "target"),
         "apart": attr.bool(doc = "Whether each shard runs its share of the test cases."),
+        "assign": attr.string(default = _IN_TURN, doc = "Shell that sets `shard` for the test case `name`."),
         "_renderer": attr.label(default = "//gallery:renderer"),
     },
 )
@@ -261,7 +278,7 @@ def _mac_browser_test(name, env, size, tags, shard_count, apart, data, **kwargs)
         # Nothing in //... needs the Mac.
         tags = depset(tags + ["manual"]).to_list(),
         shard_count = apart or shard_count,
-        apart_script = _RUN.replace("{apart}", "1") if apart else "",
+        apart_script = _RUN.replace("{apart}", "1").replace("{assign}", _IN_TURN) if apart else "",
     )
 
 def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_count = None, apart = None, **kwargs):
@@ -299,14 +316,21 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         many actions as the GPU's memory holds, each allowed what one
         Chrome holds (tools/keeper/src/setup.sh); a test whose cases ran
         side by side in one action held three Chromes' worth
-        (`//app:start_test`, 2.9 GiB, 2026-11-28).
+        (`//app:start_test`, 2.9 GiB, 2026-11-28). Or a list for each
+        action, of the starts of the names of its test cases, as
+        `["day::", "memory::"]`: for a test whose cases take unequal
+        times, so that each action takes about the same.
       **kwargs: passed to rust_test.
     """
     if apart and shard_count:
         fail("browser_test %s: apart and shard_count: apart sets shard_count" % name)
     if pool not in POOLS:
         fail("browser_test %s: pool = %r: the pools are %s" % (name, pool, ", ".join(POOLS)))
+    shards = apart if type(apart) == "list" else None
+    apart = len(shards) if shards else apart
     if pool == "mac":
+        if shards:
+            fail("browser_test %s: a Mac test's cases go to its actions in turn" % name)
         _mac_browser_test(name, env, size, tags, shard_count, apart, kwargs.pop("data", []), **kwargs)
         return
     if pool != "shared":
@@ -325,4 +349,5 @@ def browser_test(name, env, size = "medium", tags = [], pool = "shared", shard_c
         tags = tags,
         shard_count = apart or shard_count,
         apart = bool(apart),
+        assign = _assign(name, shards) if shards else _IN_TURN,
     )
