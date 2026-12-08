@@ -11,7 +11,10 @@ The first remote action requests a worker. Local actions use the build queue.
 
 The keeper writes its state, journal, and log under `~/.local/state/ezfs/keeper/`.
 The keeper records the number of concurrent actions of each rented host in `slots` in the state directory.
-It ranks the offers by price for each concurrent action. A host rented in the last week counts with its recorded number.
+A host rented in the last week counts with its recorded number. The keeper estimates the number for each other host.
+The estimate is the minimum of the CPU count, the GPU memory divided by 1.25 GiB, and the thread limit.
+The work of a host is its concurrent actions with two CPUs of 3 GHz for each action.
+The keeper ranks the offers within the price limit by work. It tries the cheaper of two equal offers first.
 The journal has a `worker <pool> up:` line for each rental. The line and `status` give the GPU model, its memory, the driver version, and the CPU model.
 While actions run on the shared worker, the journal has a `load shared` line every 10 seconds. It gives the busy CPUs, the GPU use and memory, and the host load average.
 Each `action shared finished` line ends with the last such values.

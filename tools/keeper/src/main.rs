@@ -661,14 +661,16 @@ async fn main() -> io::Result<()> {
             let offers = worker::by_driver(measured, &settings);
             for offer in &offers {
                 println!(
-                    "{:>10} machine {:>7} ${:.3}/h {:>2.0} actions{} {:>4.0} CPUs of {} reliability {:.3} driver {:<12} {:>8} {}",
+                    "{:>10} machine {:>7} ${:.3}/h work {:>4.1} {:>2.0} actions{} {:>4.0} CPUs {:.1} GHz of {} reliability {:.3} driver {:<12} {:>8} {}",
                     offer.id,
                     offer.machine,
                     offer.price,
+                    worker::work(offer, &known),
                     worker::slots(offer, &known),
                     // Measured at a rental, or worked out of the offer.
                     if known.contains_key(&offer.machine) { " (measured)" } else { "" },
                     offer.cpus,
+                    offer.ghz,
                     offer.cpu,
                     offer.reliability,
                     offer.driver,

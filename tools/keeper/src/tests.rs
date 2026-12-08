@@ -369,6 +369,7 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
         price: 0.1,
         reliability: 0.99,
         cpus: 8.0,
+        ghz: 3.0,
         gpu_mib: 12288.0,
         gpu: String::new(),
         cpu: String::new(),
@@ -466,6 +467,7 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
         price: 0.1,
         reliability: 0.99,
         cpus,
+        ghz: 3.0,
         gpu_mib: 12288.0,
         gpu: String::new(),
         cpu: String::new(),
@@ -475,10 +477,20 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
         rtt_ms: None,
     };
     let known = std::collections::BTreeMap::from([(7, 3)]);
-    // 12 GiB allow nine; the CPUs fewer or more.
+    // 12 GiB allow nine; the threads of fewer CPUs allow fewer, as the
+    // hosts rented gave: three on 6 CPUs, five on 8.
     assert_eq!(crate::worker::slots(&offer(1, 16.0), &known), 9.0);
-    assert_eq!(crate::worker::slots(&offer(2, 4.0), &known), 4.0);
-    assert_eq!(crate::worker::slots(&offer(3, 1.0), &known), 2.0);
+    assert_eq!(crate::worker::slots(&offer(2, 6.0), &known), 3.0);
+    assert_eq!(crate::worker::slots(&offer(4, 8.0), &known), 5.0);
+    assert_eq!(crate::worker::slots(&offer(3, 1.0), &known), 0.0);
+    // Each action has two CPUs of 3 GHz, or the machine does less work.
+    assert_eq!(crate::worker::work(&offer(1, 16.0), &known), 8.0);
+    assert_eq!(crate::worker::work(&offer(2, 6.0), &known), 3.0);
+    assert_eq!(crate::worker::work(&Offer { ghz: 2.0, ..offer(1, 16.0) }, &known), 16.0 * (2.0 / 3.0) / 2.0);
+    assert_eq!(crate::worker::work(&Offer { ghz: 0.0, ..offer(1, 16.0) }, &known), 8.0);
+    // The most work first, the cheaper of two that do the same.
+    let order: Vec<u64> = crate::worker::measure(vec![offer(2, 6.0), Offer { price: 0.12, ..offer(1, 16.0) }, offer(5, 16.0)], 80.0, &known).iter().map(|o| o.machine).collect();
+    assert_eq!(order, [5, 1, 2]);
     // Sixteen CPUs, and its thread limit let three actions run.
     assert_eq!(crate::worker::slots(&offer(7, 16.0), &known), 3.0);
     let said = "installed\nNativeLink, 8 actions at a time, on 12 CPUs (24 cores), a GPU of 12288 MiB, with 4096 threads allowed, 60 an action and 40 besides\n";

@@ -454,10 +454,13 @@ fn round_trip(ip: &str) -> Option<f64> {
 }
 
 /// Measures the round trip to every offer, all at once, and puts them in
-/// the order to try: cheapest first among those within `max_rtt_ms`,
-/// then the ones that could not be measured, cheapest first; those
-/// measured further away are dropped; by price for each action it can
-/// run at once rather than by price. Where a machine is matters more
+/// the order to try: among those within `max_rtt_ms` the one that does
+/// the most work at once first (`work`), the cheaper of two that do the
+/// same; then the ones that could not be measured, likewise; those
+/// measured further away are dropped. Every offer is within the price
+/// limit already (`Wanted::max_price`): the builds wait for the worker
+/// more than for anything else, and a host of twice the CPUs costs a
+/// cent or two an hour more. Where a machine is matters more
 /// than vast.ai says: the first upload is 1.5 GB in 56,000 files, and
 /// each connection carries a window per round trip. (Its country labels
 /// are not to be trusted either: "China" answered in 12 ms from the US.)
@@ -470,22 +473,43 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &BTreeMap<u64, u32>) 
         handles.into_iter().filter_map(|handle| handle.join().ok()).collect()
     });
     offers.retain(|offer| offer.rtt_ms.is_none_or(|rtt| rtt <= max_rtt_ms));
-    let per_slot = |offer: &Offer| offer.price / slots(offer, known);
-    offers.sort_by(|a, b| (a.rtt_ms.is_none(), per_slot(a)).partial_cmp(&(b.rtt_ms.is_none(), per_slot(b))).expect("prices are numbers"));
+    let order = |offer: &Offer| (offer.rtt_ms.is_none(), -work(offer, known), offer.price);
+    offers.sort_by(|a, b| order(a).partial_cmp(&order(b)).expect("prices are numbers"));
     offers
 }
 
+/// The CPUs an action has on a worker whose actions take what they are
+/// budgeted for: three actions at once on six CPUs of 3 GHz, all six
+/// busy (the keeper's journal, `load`).
+const CPUS_AN_ACTION: f64 = 2.0;
+const REFERENCE_GHZ: f64 = 3.0;
+
 /// How many actions an offer's machine runs at once. A machine rented
-/// before gives what its setup.sh said then (`known`): its thread limit
-/// may allow fewer than its CPUs and its GPU's memory do, and that limit
-/// is not known before renting. Another machine gives the estimate:
-/// setup.sh runs an action for every CPU and for every 1.25 GiB of the
-/// GPU's memory, two to twelve.
+/// before gives what its setup.sh said then (`known`). Another machine
+/// gives what setup.sh would work out: an action for every CPU, for
+/// every 1.25 GiB of the GPU's memory, and for every 220 threads of the
+/// container's limit beside the 560 the rest takes, at most twelve.
+/// That limit is not in the offer; the hosts rented so far allowed 256
+/// threads for each CPU but one (1,280 on 6 CPUs, 1,792 on 8, 2,560 on
+/// 11, 3,328 on 14, 4,352 on 18).
 pub fn slots(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
     match known.get(&offer.machine) {
         Some(&slots) => f64::from(slots.max(1)),
-        None => offer.cpus.min(offer.gpu_mib / 1280.0).floor().clamp(2.0, 12.0),
+        None => {
+            let threads = (256.0 * (offer.cpus - 1.0) - 560.0) / 220.0;
+            offer.cpus.min(offer.gpu_mib / 1280.0).min(threads).floor().clamp(0.0, 12.0)
+        }
     }
+}
+
+/// The actions an offer's machine runs at once, each in the time it
+/// takes on the reference: its slots, or fewer where its CPUs are too
+/// few or too slow to give each action `CPUS_AN_ACTION` of the
+/// reference's. The clock is all an offer says of a CPU's speed; one
+/// that says none counts as the reference.
+pub fn work(offer: &Offer, known: &BTreeMap<u64, u32>) -> f64 {
+    let speed = if offer.ghz > 0.0 { (offer.ghz / REFERENCE_GHZ).clamp(0.5, 1.5) } else { 1.0 };
+    slots(offer, known).min(offer.cpus * speed / CPUS_AN_ACTION)
 }
 
 /// The number of actions at a time in what setup.sh says at its end:
