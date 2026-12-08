@@ -79,9 +79,9 @@ rust_binary(
 
 genrule(
     name = "prepared",
-    srcs = [":shaders"],
+    srcs = [":wgsl"],
     outs = ["shaders.prepared.txt"],
-    cmd = "$(execpath :prepare) --out $@ $(execpaths :shaders)",
+    cmd = "$(execpath :prepare) --out $@ $(execpaths :wgsl)",
     tools = [":prepare"],
     visibility = [
         "//app:__pkg__",
@@ -92,6 +92,33 @@ genrule(
 filegroup(
     name = "shaders",
     srcs = glob(["shaders/*.wgsl"]),
+    visibility = ["//visibility:public"],
+)
+
+# The shaders as the site ships them and the programs hold them: each of
+# :shaders without its comments and its layout (strip.rs), in wgsl/. A
+# change to a comment or to the layout of a shader changes no file here,
+# and so no action that has the site or a program as input.
+rust_binary(
+    name = "strip",
+    srcs = ["strip.rs"],
+    edition = "2024",
+    deps = ["@crates//:clap"],
+)
+
+rust_test(
+    name = "strip_test",
+    size = "small",
+    crate = ":strip",
+    edition = "2024",
+)
+
+genrule(
+    name = "wgsl",
+    srcs = [":shaders"],
+    outs = ["wgsl/" + shader[len("shaders/"):] for shader in glob(["shaders/*.wgsl"])],
+    cmd = "$(execpath :strip) --out $(RULEDIR)/wgsl $(execpaths :shaders)",
+    tools = [":strip"],
     visibility = ["//visibility:public"],
 )
 
@@ -165,8 +192,9 @@ rust_binary(
 browser_test(
     name = "land_points_wgsl_test",
     srcs = ["tests/land_points_wgsl.rs"],
-    compile_data = [":shaders"],
+    compile_data = [":wgsl"],
     data = ["//server:shaders"],
+    rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:shaders)"},
     deps = [
@@ -183,11 +211,12 @@ browser_test(
 browser_test(
     name = "waves_wgsl_test",
     srcs = ["tests/waves_wgsl.rs"],
-    compile_data = [":shaders"],
+    compile_data = [":wgsl"],
     data = [
         "//assets/waves:tiles",
         "//server:shaders",
     ],
+    rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
     edition = "2024",
     env = {
         "SERVER": "$(rootpath //server:shaders)",

@@ -251,14 +251,14 @@ pub async fn load_text(path: &str) -> Result<String, Error> {
 
 /// The path a shader of `render::SHADERS` is served at.
 fn shader_path(name: &str) -> String {
-    format!("render/shaders/{name}.wgsl")
+    format!("render/wgsl/{name}.wgsl")
 }
 
 pub async fn load(path: &str) -> Result<String, Error> {
     macro_rules! shaders {
         ($($name:literal),*) => {
             match path {
-                $(concat!("render/shaders/", $name, ".wgsl") => Ok(include_str!(concat!(env!("SHADERS"), "/", $name, ".wgsl"))),)*
+                $(concat!("render/wgsl/", $name, ".wgsl") => Ok(include_str!(concat!(env!("SHADERS"), "/", $name, ".wgsl"))),)*
                 _ => Err(format!("{path}: unknown asset")),
             }
         };

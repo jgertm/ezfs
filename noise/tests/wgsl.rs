@@ -197,18 +197,18 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
     // Any page of the server will do: WebGPU wants a secure context,
     // which localhost is. The shader file itself is one.
-    chrome.open(&format!("http://localhost:{}/render/shaders/noise.wgsl", server.port))?;
+    chrome.open(&format!("http://localhost:{}/render/wgsl/noise.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
     // The shader as the page would be served it.
     let served = chrome.evaluate("fetch(location.href).then(r => r.text())")?;
-    assert_eq!(served.as_str(), Some(include_str!("../../render/shaders/noise.wgsl")));
+    assert_eq!(served.as_str(), Some(include_str!(concat!(env!("SHADERS"), "/noise.wgsl"))));
 
     let inputs: Vec<[u32; IN]> = (0..PLACES as u32).map(input).collect();
     let script = RUN
         .replace("IN_WORDS", &IN.to_string())
         .replace("OUT_WORDS", &OUT.to_string())
         .replace("INPUT", &serde_json::to_string(&inputs.concat()).unwrap())
-        .replace("CODE", &serde_json::to_string(&format!("{}{MAIN}", include_str!("../../render/shaders/noise.wgsl"))).unwrap());
+        .replace("CODE", &serde_json::to_string(&format!("{}{MAIN}", include_str!(concat!(env!("SHADERS"), "/noise.wgsl")))).unwrap());
     let output = chrome.evaluate(&script)?;
     let output: Vec<u32> = output.as_array().expect("an array of words").iter().map(|w| w.as_u64().expect("a word") as u32).collect();
     assert_eq!(output.len(), PLACES * OUT);

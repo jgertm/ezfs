@@ -132,6 +132,9 @@ fn a_shader_that_does_not_compile_stops_the_start_and_says_so() -> io::Result<()
     let shown = shown.as_str().unwrap_or_default().to_string();
     // Every pipeline the browser refused is named, each with why.
     assert!(shown.contains("pipelines the browser cannot make:") && shown.contains("\nterrain: "), "{shown}");
+    // With the line of the shader it is in: its text finds it in the
+    // file as written, where the line's number does not.
+    assert!(shown.contains("`fn broken( {`"), "{shown}");
     assert_eq!(chrome.evaluate("document.body.classList.contains('loading')")?, false);
     assert_eq!(chrome.evaluate("getComputedStyle(document.getElementById('loading')).display")?, "none");
     // The many pipelines' lines, wrapped, fit a phone's screen either way.

@@ -310,10 +310,10 @@ fn the_shader_is_the_crate() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/render/shaders/clouds.wgsl", server.port))?;
+    chrome.open(&format!("http://localhost:{}/render/wgsl/clouds.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
     let served = chrome.evaluate("fetch(location.href).then(r => r.text())")?;
-    let shader = include_str!("../../render/shaders/clouds.wgsl");
+    let shader = include_str!(concat!(env!("SHADERS"), "/clouds.wgsl"));
     assert_eq!(served.as_str(), Some(shader));
     let reads = [
         ("return textureSampleLevel(cloud_low, cloud_sampler, c / CLOUD_LOW, lod);", "return cloud_low_computed(c);"),
@@ -325,10 +325,10 @@ fn the_shader_is_the_crate() -> io::Result<()> {
         replaced = replaced.replace(read, computed);
     }
     let code = [
-        include_str!("../../render/shaders/noise.wgsl"),
+        include_str!(concat!(env!("SHADERS"), "/noise.wgsl")),
         PRELUDE,
         &replaced,
-        include_str!("../../render/shaders/cloud_weather.wgsl"),
+        include_str!(concat!(env!("SHADERS"), "/cloud_weather.wgsl")),
         TABLE,
     ]
     .join("\n");

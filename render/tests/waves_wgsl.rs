@@ -132,7 +132,7 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
-    chrome.open(&format!("http://localhost:{}/render/shaders/waves.wgsl", server.port))?;
+    chrome.open(&format!("http://localhost:{}/render/wgsl/waves.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
 
     let utc = 1_782_010_800.75;
@@ -180,8 +180,8 @@ fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
         }
     }
     // Prepared as the page prepares it, its variants for timing left out.
-    let waves_wgsl = render::shader::preprocess(include_str!("../shaders/waves.wgsl"), &[]).expect("waves.wgsl preprocesses");
-    let code = format!("{}{}{MAIN}", include_str!("../shaders/noise.wgsl"), waves_wgsl);
+    let waves_wgsl = render::shader::preprocess(include_str!(concat!(env!("SHADERS"), "/waves.wgsl")), &[]).expect("waves.wgsl preprocesses");
+    let code = format!("{}{}{MAIN}", include_str!(concat!(env!("SHADERS"), "/noise.wgsl")), waves_wgsl);
     let uniform_words: &[u32] = bytemuck::cast_slice(std::slice::from_ref(&uniform));
     let script = RUN
         .replace("TILE_SIDE", &waves::tiles::SIDE.to_string())
