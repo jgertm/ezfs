@@ -46,7 +46,7 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 18;
+pub const GENERATION: u32 = 19;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
@@ -270,8 +270,11 @@ pub struct Config {
     max_rtt_ms: f64,
 
     /// The slowest a machine may take uploads from here, MB/s, measured
-    /// once it is up. The first upload to a worker is 1.5 GB.
-    #[arg(long, global = true, default_value_t = 20.0)]
+    /// once it is up. The first upload to a worker is 2.4 GB, the scene
+    /// site: four minutes at the least, once for a rental. Machines
+    /// across the Atlantic take 12 to 15 MB/s from here, two in three of
+    /// those on offer.
+    #[arg(long, global = true, default_value_t = 10.0)]
     min_upload_mb_per_s: f64,
 
     /// The kit that times the scene page on a rented machine
