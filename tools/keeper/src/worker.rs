@@ -489,14 +489,13 @@ pub fn measure(offers: Vec<Offer>, max_rtt_ms: f64, known: &Known) -> Vec<Offer>
     offers
 }
 
-/// The CPUs an action has (setup.sh): three actions at once on six
-/// CPUs, all six busy (the keeper's journal, `load`).
-const CPUS_AN_ACTION: f64 = 2.0;
+/// The CPUs an action has (setup.sh).
+const CPUS_AN_ACTION: f64 = 3.0;
 const REFERENCE_GHZ: f64 = 3.0;
 
 /// How many actions an offer's machine runs at once. A machine rented
 /// before gives what its setup.sh said then (`known`). Another machine
-/// gives what setup.sh would work out: an action for every two CPUs,
+/// gives what setup.sh would work out: an action for every three CPUs,
 /// for every 1.25 GiB of the GPU's memory, and for every 220 threads of
 /// the container's limit beside the 560 the rest takes, at most twelve.
 /// That limit is not in the offer; the hosts rented so far allowed 256

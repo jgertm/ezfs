@@ -27,13 +27,14 @@ if [ "${quota%% *}" != max ] && [ "${quota%% *}" != -1 ]; then
   cpus=$(( ($1 + $2 - 1) / $2 ))
   cpus=$(( cpus < cores ? cpus : cores ))
 fi
-# One browser action for every two CPUs, between two and twelve: an
-# action keeps two CPUs busy (a page's main thread and Chrome's GPU
-# process), and its other threads in bursts. With an action for every
-# CPU the container went over its quota, and the kernel stopped it for
-# the rest of each period: a quarter of the periods on a host of 8 CPUs
-# with five actions, whose pages then took eight times as long.
-inflight=$(( cpus / 2 ))
+# One browser action for every three CPUs, between two and twelve: an
+# action alone keeps 2 to 3.5 CPUs busy (a page's main thread, Chrome's
+# GPU process, and the other threads in bursts). With more actions the
+# container goes over its CPU quota, and the kernel stops it for the
+# rest of each period: a quarter of the periods with an action for
+# every CPU, a seventh with one for every two, and a page then takes
+# three to eight times as long.
+inflight=$(( cpus / 3 ))
 inflight=$(( inflight < 2 ? 2 : inflight > 12 ? 12 : inflight ))
 # Reserve 1280 MiB of GPU memory per browser action for the page and driver.
 vram=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>/dev/null | head -1)
