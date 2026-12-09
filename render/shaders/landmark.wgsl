@@ -701,8 +701,8 @@ fn fs(in: VsOut) -> FsOut {
     let marked = material == MATERIAL_ROAD || material == MATERIAL_BALLAST;
 #endif
 #if PLACED
-    let finish = Finish(in.base.rgb, in.response.x, in.base.w, in.response.y,
-                        in.modes.x, in.detail, in.modes.y, in.window, in.modes.z);
+    let finish = Finish(in.response.x, in.base.w, in.response.y, in.modes.x,
+                        in.detail, in.modes.y, in.window, in.modes.z, in.base.rgb);
 #endif
     var paint = vec4f(0.0);
     if marked {

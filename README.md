@@ -34,6 +34,7 @@ For a list of server options, run `bazelisk run //server -- --help`.
 
 The browser tests and the gallery use a remote GPU by default.
 See the [build rules](CLAUDE.md#running) for worker access and the software renderer.
+See the [browser tests](browser/README.md) for the smoke tests in Chrome and Firefox, and their limits.
 
 ## Flight controls
 

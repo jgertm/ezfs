@@ -5,6 +5,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 rust_library(
     name = "browser",
     srcs = [
+        "src/firefox.rs",
         "src/lib.rs",
         "src/mac.rs",
     ],

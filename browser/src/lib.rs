@@ -26,7 +26,87 @@ use base64::Engine;
 use serde_json::{Value, json};
 use tungstenite::{Message, WebSocket};
 
+#[cfg(target_os = "linux")]
+pub mod firefox;
 pub mod mac;
+
+#[cfg(target_os = "linux")]
+pub use firefox::Firefox;
+
+/// A page open in a browser: what a test that runs in more than one
+/// browser engine asks of it (app/tests/engines.rs).
+pub trait Page {
+    /// The browser's name: "Chrome", "Firefox".
+    fn browser(&self) -> &'static str;
+    /// Starts loading `url` in the page.
+    fn open(&mut self, url: &str) -> io::Result<()>;
+    /// The value of a JavaScript expression in the page, as JSON. A
+    /// promise is awaited.
+    fn evaluate(&mut self, expression: &str) -> io::Result<Value>;
+    /// Presses or releases a key, by its `KeyboardEvent.code`.
+    fn key(&mut self, code: &str, down: bool) -> io::Result<()>;
+    /// The page as it is drawn now, as a PNG file.
+    fn screenshot(&mut self) -> io::Result<Vec<u8>>;
+    /// What the page wrote to the console and the errors it did not
+    /// catch ("uncaught: ..."), oldest first.
+    fn console(&self) -> &[String];
+    /// How long to wait for the page to load or draw.
+    fn patience(&self) -> Duration;
+
+    /// Evaluates `expression` until it is truthy, and returns that value.
+    /// Fails at once if the page shows that it could not start, and
+    /// after `limit` with what the page logged.
+    fn wait_for(&mut self, expression: &str, limit: Duration) -> io::Result<Value> {
+        let start = Instant::now();
+        loop {
+            let value = self.evaluate(expression)?;
+            if !matches!(&value, Value::Null | Value::Bool(false)) && value != json!("") && value != json!(0) {
+                return Ok(value);
+            }
+            let fatal = self.evaluate("document.querySelector('#status.fatal')?.textContent ?? ''")?;
+            if let Some(message) = fatal.as_str().filter(|m| !m.is_empty()) {
+                return Err(other(format!("the page could not start in {}: {message}\nConsole:\n{}", self.browser(), self.console().join("\n"))));
+            }
+            if start.elapsed() > limit {
+                let shown = self.evaluate("(document.body?.innerText ?? '').trim().slice(0, 600)").unwrap_or_default();
+                return Err(other(format!(
+                    "{expression} still not true after {limit:?} in {}. The page shows:\n{}\nConsole:\n{}",
+                    self.browser(),
+                    shown.as_str().unwrap_or(""),
+                    self.console().join("\n")
+                )));
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+impl Page for Chrome {
+    fn browser(&self) -> &'static str {
+        "Chrome"
+    }
+    fn open(&mut self, url: &str) -> io::Result<()> {
+        Chrome::open(self, url)
+    }
+    fn evaluate(&mut self, expression: &str) -> io::Result<Value> {
+        Chrome::evaluate(self, expression)
+    }
+    fn key(&mut self, code: &str, down: bool) -> io::Result<()> {
+        Chrome::key(self, code, down)
+    }
+    fn screenshot(&mut self) -> io::Result<Vec<u8>> {
+        Chrome::screenshot(self)
+    }
+    fn console(&self) -> &[String] {
+        &self.console
+    }
+    fn patience(&self) -> Duration {
+        Chrome::patience(self)
+    }
+    fn wait_for(&mut self, expression: &str, limit: Duration) -> io::Result<Value> {
+        Chrome::wait_for(self, expression, limit)
+    }
+}
 
 /// What makes Chrome offer a WebGPU adapter without a GPU. SwiftShader
 /// stands in for the GPU three times: under ANGLE for drawing the page,

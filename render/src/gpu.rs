@@ -10156,6 +10156,164 @@ mod tests {
         }
     }
 
+    /// Whether naga writes member `index` of struct `ty` for Metal as a
+    /// packed vector (`packed_float3`): a three-component vector whose
+    /// next member, or the struct's end, is less than 16 bytes after it.
+    fn packed_member(module: &naga::Module, ty: naga::Handle<naga::Type>, index: usize) -> bool {
+        match &module.types[ty].inner {
+            naga::TypeInner::Struct { members, span } => {
+                let member = &members[index];
+                let next = members.get(index + 1).map_or(*span, |m| m.offset);
+                matches!(module.types[member.ty].inner, naga::TypeInner::Vector { size: naga::VectorSize::Tri, .. }) && next - member.offset < 16
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a value of type `ty` holds a packed vector anywhere.
+    fn holds_packed(module: &naga::Module, ty: naga::Handle<naga::Type>) -> bool {
+        match &module.types[ty].inner {
+            naga::TypeInner::Struct { members, .. } => {
+                (0..members.len()).any(|i| packed_member(module, ty, i) || holds_packed(module, members[i].ty))
+            }
+            naga::TypeInner::Array { base, .. } | naga::TypeInner::BindingArray { base, .. } => holds_packed(module, *base),
+            _ => false,
+        }
+    }
+
+    /// The module-scope constants that hold a packed vector. naga writes
+    /// such a constant for Metal as `constant S c = S {metal::float3(..),
+    /// ..};`, and a packed vector made from a `float3` is no constant
+    /// expression to Apple's compiler: it refuses the stage with "cannot
+    /// have global constructors (llvm.global_ctors)". Firefox on a Mac
+    /// then has no pipeline. Put a three-component member where 16 bytes
+    /// follow it: before a `vec4f`, or last.
+    fn packed_constants(module: &naga::Module) -> Vec<String> {
+        module
+            .constants
+            .iter()
+            .filter(|(_, c)| holds_packed(module, c.ty))
+            .map(|(_, c)| format!("the constant {} holds a packed three-component member, which Metal cannot make at compile time", c.name.as_deref().unwrap_or("?")))
+            .collect()
+    }
+
+    /// The bit casts (`bitcast<vec3u>(v)`) of a packed vector
+    /// (`packed_member`). naga writes the cast as `as_type<uint3>` of the
+    /// packed vector, which Metal refuses: the two are "of different
+    /// size". Firefox on a Mac then has no pipeline. Cast each component
+    /// instead.
+    fn packed_casts(module: &naga::Module, info: &naga::valid::ModuleInfo) -> Vec<String> {
+        use naga::{Expression as E, TypeInner as T};
+        let packed = |ty: naga::Handle<naga::Type>, index: u32| packed_member(module, ty, index as usize);
+        let mut found = Vec::new();
+        let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
+        let entries = module.entry_points.iter().enumerate().map(|(i, e)| (&e.function, info.get_entry_point(i)));
+        for (function, types) in functions.chain(entries) {
+            // The struct a member is read from, by value or through a
+            // pointer.
+            let structure = |base: naga::Handle<naga::Expression>| match types[base].ty {
+                naga::proc::TypeResolution::Handle(h) => match module.types[h].inner {
+                    T::Pointer { base, .. } => Some(base),
+                    _ => Some(h),
+                },
+                naga::proc::TypeResolution::Value(T::Pointer { base, .. }) => Some(base),
+                _ => None,
+            };
+            for (_, expression) in function.expressions.iter() {
+                let E::As { expr, convert: None, .. } = *expression else { continue };
+                let mut operand = expr;
+                if let E::Load { pointer } = function.expressions[operand] {
+                    operand = pointer;
+                }
+                if let E::AccessIndex { base, index } = function.expressions[operand] {
+                    if structure(base).is_some_and(|ty| packed(ty, index)) {
+                        let name = function.name.as_deref().unwrap_or("?");
+                        found.push(format!("in {name}, a bit cast of a packed three-component member, which Metal refuses"));
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// Every draw's shaders translate to Metal's shading language, as
+    /// Firefox on a Mac translates them: naga's MSL back end with the
+    /// options of wgpu-hal's Metal device (`load_shader` in
+    /// wgpu-hal/src/metal/device.rs at gfx-rs/wgpu 4fe54b02, which
+    /// Firefox 162 builds), for each Metal language version of an Apple
+    /// silicon Mac. Chrome compiles the shaders with Tint instead, and
+    /// the Linux GPU worker's Firefox with naga's SPIR-V back end: no
+    /// browser test reaches this back end.
+    ///
+    /// Apple's Metal compiler, which reads the MSL text, is not on this
+    /// machine. Of what it refuses, two faults are known and checked here
+    /// (`packed_casts`, `packed_constants`). Not checked: the vertex pulling and the
+    /// bindings, which need the pipeline's layouts. naga here is the
+    /// crate's release; Firefox builds a later commit of the same line.
+    /// With `--test_env=MSL_DUMP=<dir>`, each stage's MSL is written to
+    /// that directory.
+    #[test]
+    fn the_shaders_translate_to_metal_as_firefox_translates_them() {
+        use naga::back::msl;
+        let shaders = shaders();
+        let checks = naga::proc::BoundsCheckPolicies {
+            index: naga::proc::BoundsCheckPolicy::Restrict,
+            buffer: naga::proc::BoundsCheckPolicy::Restrict,
+            image_load: naga::proc::BoundsCheckPolicy::Restrict,
+            binding_array: naga::proc::BoundsCheckPolicy::Unchecked,
+        };
+        let mut failed = Vec::new();
+        for draw in DRAWS {
+            let (shaken, _) = source(&shaders, draw, &defines(false)).unwrap();
+            let module = validate(draw.name(), &shaken).unwrap();
+            let info = naga::valid::Validator::new(
+                naga::valid::ValidationFlags::all(),
+                naga::valid::Capabilities::SHADER_FLOAT16_IN_FLOAT32 | naga::valid::Capabilities::MULTISAMPLED_SHADING,
+            )
+            .validate(&module)
+            .unwrap();
+            failed.extend(packed_casts(&module, &info).into_iter().chain(packed_constants(&module)).map(|at| format!("{}: {at}", draw.name())));
+            for entry in &module.entry_points {
+                // Metal 2.3 is macOS 11's, the first on Apple silicon;
+                // 4.0 is macOS 26's.
+                for lang_version in [(2, 3), (4, 0)] {
+                    let options = msl::Options {
+                        lang_version,
+                        per_entry_point_map: Default::default(),
+                        inline_samplers: Default::default(),
+                        spirv_cross_compatibility: false,
+                        fake_missing_bindings: true,
+                        bounds_check_policies: checks,
+                        zero_initialize_workgroup_memory: true,
+                        force_loop_bounding: true,
+                        task_dispatch_limits: None,
+                        mesh_shader_primitive_indices_clamp: false,
+                        emit_int_div_checks: true,
+                        ray_query_initialization_tracking: false,
+                    };
+                    let pipeline = msl::PipelineOptions {
+                        entry_point: Some((entry.stage, entry.name.clone())),
+                        allow_and_force_point_size: false,
+                        vertex_pulling_transform: false,
+                        vertex_buffer_mappings: Vec::new(),
+                        binding_array_length_map: Default::default(),
+                    };
+                    match msl::write_string(&module, &info, &options, &pipeline) {
+                        Err(e) => failed.push(format!("{} {} MSL {lang_version:?}: {e:?}", draw.name(), entry.name)),
+                        Ok((text, _)) => {
+                            if let (Some(dir), (4, 0)) = (std::env::var_os("MSL_DUMP"), lang_version) {
+                                let dir = std::path::PathBuf::from(dir);
+                                std::fs::create_dir_all(&dir).unwrap();
+                                std::fs::write(dir.join(format!("{} {}.metal", draw.name(), entry.name)), text).unwrap();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(failed.is_empty(), "naga cannot write these for Metal:\n{}", failed.join("\n"));
+    }
+
     /// No draw uses the noise yet, so it is checked by itself: it stands
     /// alone, and in front of any draw's shader it names nothing they do.
     #[test]

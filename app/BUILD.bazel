@@ -1070,6 +1070,38 @@ browser_test(
     ],
 )
 
+# The smoke test's checks of the page's start (tests/page.rs, `starts`)
+# in Firefox on the GPU worker: Firefox's WebGPU, and its compiler of
+# the page's shaders, naga. Only this test carries Firefox.
+browser_test(
+    name = "firefox_smoke_test",
+    srcs = [
+        "tests/engines.rs",
+        "tests/page.rs",
+    ],
+    crate_root = "tests/engines.rs",
+    data = [
+        "//server:packed",
+        "@firefox//:files",
+        "@firefox//:firefox",
+        "@firefox//:libs",
+        "@firefox//:libs_root",
+    ],
+    edition = "2024",
+    env = {
+        "FIREFOX": "$(rlocationpath @firefox//:firefox)",
+        "FIREFOX_LIBS_ROOT": "$(rlocationpath @firefox//:libs_root)",
+        "SERVER": "$(rootpath //server:packed)",
+    },
+    # Firefox's processes held 839 MiB of the GPU's memory.
+    gpu_mib = 1100,
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
 # The About page in the pinned headless Chrome: the build, the issues,
 # the Deck's page, the Credits.
 browser_test(

@@ -144,8 +144,9 @@ fn the_page_takes_keys_touch_a_pad_and_clicks_and_keeps_its_address() -> io::Res
     c.wait_for("document.pointerLockElement === null && JSON.parse(document.body.dataset.mouse).captured === false", patience)?;
     assert_eq!(menu(c)?, "");
 
+    // What every browser engine passes (engines.rs): the picture, the
+    // flight, the pause menu, and a console with no error.
+    page::starts(c)?;
     let _ = server;
-    let problems = gallery::problems(c);
-    assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
 }

@@ -630,8 +630,12 @@ pub fn save_report(dir: &Path, report: &Report) -> io::Result<std::path::PathBuf
 
 /// What the page logged that should never be logged.
 pub fn problems(chrome: &Chrome) -> Vec<&String> {
-    chrome
-        .console
+    problems_in(&chrome.console)
+}
+
+/// `problems` among the console lines of any browser.
+pub fn problems_in(console: &[String]) -> Vec<&String> {
+    console
         .iter()
         .filter(|line| {
             line.contains("panicked")
@@ -641,6 +645,9 @@ pub fn problems(chrome: &Chrome) -> Vec<&String> {
                 // the frame drawn without it.
                 || line.contains("is invalid due to a previous error")
                 || line.contains("Error while parsing WGSL")
+                // And as Firefox logs them: wgpu's and naga's words.
+                || line.contains("Validation Error")
+                || line.contains("Shader module creation failed")
         })
         .collect()
 }

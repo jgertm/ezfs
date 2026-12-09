@@ -1,0 +1,27 @@
+exports_files(["libs.lock.json"])
+
+alias(
+    name = "firefox",
+    actual = "@firefox_linux64//:firefox",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "files",
+    actual = "@firefox_linux64//:files",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "libs_root",
+    actual = "@firefox_libs//:ROOT",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "libs",
+    actual = "@firefox_libs//:files",
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["credits.toml"])

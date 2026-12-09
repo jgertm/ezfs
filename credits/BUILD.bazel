@@ -13,6 +13,7 @@ SOURCES = [
     "@faa_dof//:credits.toml",
     "@faa_nasr//:credits.toml",
     "@fhwa_nbi//:credits.toml",
+    "@firefox//:credits.toml",
     "@geoids//:credits.toml",
     "@macos_sdk//:credits.toml",
     "@microsoft_buildings//:credits.toml",
