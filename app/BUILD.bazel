@@ -293,6 +293,7 @@ asked(
         "frame_work",
         "gamepad",
         "menu_fit",
+        "menu_touch",
         "mouse",
         "pause",
         "settings",

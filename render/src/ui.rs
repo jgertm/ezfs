@@ -165,16 +165,18 @@ impl Frame {
     /// rows to (label, value, group); pause screens always take precedence.
     pub fn actions(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str) {
         let scale = (self.size.1 as f32 / 800.0).clamp(0.65, 1.5);
-        self.actions_at(rows, selected, aircraft, 24.0 * scale, 66.0 * scale, 360.0 * scale, scale);
+        self.actions_at(rows, selected, aircraft, 24.0 * scale, 66.0 * scale, 360.0 * scale, scale, false);
     }
 
     /// The Aircraft Actions list at a place, width and scale of the
     /// caller's: the page's touch controls keep it between them. Its
     /// title, ACTIONS and the aircraft's type; a row each, half a row
     /// between groups; labels and values in ink, the focused row's value
-    /// amber.
+    /// amber. `ends`: the rows are tapped (`actions_hit`), a ◄ and a ►
+    /// at the ends of each row whose value is a number, the label and the
+    /// value inside them; a switch's ON and OFF are tapped as they are.
     #[allow(clippy::too_many_arguments)]
-    pub fn actions_at(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str, x: f32, y: f32, width: f32, scale: f32) {
+    pub fn actions_at(&mut self, rows: &[(&str, &str, u8)], selected: usize, aircraft: &str, x: f32, y: f32, width: f32, scale: f32, ends: bool) {
         if self.paused || rows.is_empty() {
             return;
         }
@@ -189,30 +191,34 @@ impl Frame {
         self.text(x + 16.0 * scale, y + 14.0 * scale, ts, "ACTIONS", INK);
         let crumb = format!("/ {aircraft}");
         self.text(x + 16.0 * scale + 8.0 * advance, y + 14.0 * scale, ts, &crumb, DIM);
-        let mut at = y + 1.5 * line;
-        for (i, (label, value, group)) in rows.iter().enumerate() {
-            if i > 0 && rows[i - 1].2 != *group {
-                at += 0.5 * line;
-            }
+        for (i, at) in actions_tops(rows, y, scale).into_iter().enumerate() {
+            let (label, value, _) = rows[i];
+            // Inside the ends' ◄ and ►, where they are drawn.
+            let arrows = ends && !matches!(value, "on" | "off");
+            let inset = if arrows { 2.0 * advance } else { 0.0 };
+            let (x, width) = (x + inset, width - 2.0 * inset);
             if i == selected {
-                self.rect(x + 6.0 * scale, at - 7.0 * scale, width - 12.0 * scale, line - 2.0 * scale, [0.118, 0.169, 0.22, 1.0]);
-                self.rect(x + 6.0 * scale, at - 7.0 * scale, 3.0 * scale, line - 2.0 * scale, GOLD);
+                self.rect(x - inset + 6.0 * scale, at - 7.0 * scale, width + 2.0 * inset - 12.0 * scale, line - 2.0 * scale, [0.118, 0.169, 0.22, 1.0]);
+                self.rect(x - inset + 6.0 * scale, at - 7.0 * scale, 3.0 * scale, line - 2.0 * scale, GOLD);
+            }
+            if arrows {
+                self.text(x - inset + 16.0 * scale, at, ts, "◄", DIM);
+                self.text(x + width + inset - 16.0 * scale - advance, at, ts, "►", DIM);
             }
             // A label that would run into its value is cut short: only in
             // a list narrower than its labels and values need.
             // On and off as a switch; anything else as it reads.
-            let switch = matches!(*value, "on" | "off");
+            let switch = matches!(value, "on" | "off");
             let value_width = if switch { 5.0 * advance + 2.0 * ts } else { font::display_chars(value).count() as f32 * advance };
             let room = width - 41.0 * scale - value_width;
             let fits = (room / advance).max(0.0) as usize;
             let label: String = font::display_chars(label).take(fits).collect();
             self.text(x + 16.0 * scale, at, ts, &label, INK);
             if switch {
-                self.switch(x + width - 16.0 * scale, at, ts, *value == "on");
+                self.switch(x + width - 16.0 * scale, at, ts, value == "on");
             } else {
                 self.text(x + width - 16.0 * scale - value_width, at, ts, value, if i == selected { GOLD } else { INK });
             }
-            at += line;
         }
     }
     /// An on-off switch, ON | OFF, ending at `right`, its letters' top
@@ -685,6 +691,59 @@ fn read(at: vec2i)->vec4f { return textureLoad(scene,clamp(at,vec2i(0),vec2i(tex
 
 /// The Aircraft Actions list's height in rows (`Frame::actions_at`):
 /// its rows, the title's two, and half a row between groups.
+/// Where each row of the Aircraft Actions list drawn at `y` and `scale`
+/// (`Frame::actions_at`) has its text's top: under the title, a row
+/// each, half a row between groups.
+pub fn actions_tops(rows: &[(&str, &str, u8)], y: f32, scale: f32) -> Vec<f32> {
+    let line = 30.0 * scale;
+    let mut at = y + 1.5 * line;
+    let mut out = Vec::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        if i > 0 && rows[i - 1].2 != row.2 {
+            at += 0.5 * line;
+        }
+        out.push(at);
+        at += line;
+    }
+    out
+}
+
+/// What a tap at (`px`, `py`) does to the Aircraft Actions list drawn at
+/// `x`, `y`, `width` and `scale`, its text `ts` high (`Frame::actions_at`):
+/// the row it is on, and which way. On a switch's ON 1, on its OFF -1;
+/// on a number's row its left quarter (its ◄) -1, its right quarter (its
+/// ►) 1; else 0. A row is as tall as its highlight.
+pub fn actions_hit(rows: &[(&str, &str, u8)], (x, y, width, scale): (f32, f32, f32, f32), ts: f32, (px, py): (f32, f32)) -> Option<(usize, i32)> {
+    if px < x || px >= x + width {
+        return None;
+    }
+    let line = 30.0 * scale;
+    let row = actions_tops(rows, y, scale).iter().position(|&at| py >= at - 7.0 * scale && py < at - 7.0 * scale + line)?;
+    if matches!(rows[row].1, "on" | "off") {
+        // The switch's two halves, as `Frame::switch` draws them.
+        let (advance, pad) = (7.0 * ts / 8.0, ts / 2.0);
+        let right = x + width - 16.0 * scale;
+        let off = right - 3.0 * advance - 2.0 * pad;
+        let on = off - 2.0 * advance - 2.0 * pad;
+        let way = if (on..off).contains(&px) {
+            1
+        } else if (off..right).contains(&px) {
+            -1
+        } else {
+            0
+        };
+        return Some((row, way));
+    }
+    let way = if px < x + width / 4.0 {
+        -1
+    } else if px >= x + 3.0 * width / 4.0 {
+        1
+    } else {
+        0
+    };
+    Some((row, way))
+}
+
 pub fn actions_lines(rows: &[(&str, &str, u8)]) -> f32 {
     let gaps = rows.windows(2).filter(|w| w[0].2 != w[1].2).count();
     rows.len() as f32 + 2.0 + 0.5 * gaps as f32

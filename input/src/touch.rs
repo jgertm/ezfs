@@ -113,10 +113,11 @@ impl Control {
         }
     }
 
-    /// Its label: what it does in a mode. Flying, the d-pad trims and
-    /// sets the flaps; working a list or a menu, it moves and adjusts.
+    /// Its label: what it does in a mode. Flying or with the list open,
+    /// the d-pad trims and sets the flaps; a menu has no d-pad, but a
+    /// pad's labels are kept for it.
     pub fn label(self, mode: Mode) -> &'static str {
-        let flying = mode == Mode::Flight;
+        let flying = mode != Mode::Menu;
         match self {
             Control::Brake if flying => "BRAKE",
             Control::Brake => "OK",
@@ -224,14 +225,11 @@ pub enum Mode {
 /// (`reach`, and the test of it below), with the whole side 50 mm high,
 /// the height left of a 4.7-inch iPhone in landscape under Safari's bar.
 ///
-/// Flying, a side is the throttle strip on its outer edge, the brakes
-/// under the thumb, the pad above them, VIEW and CTR above the pad, ACT,
-/// MENU and FULL above those: three columns, 24 mm, and nothing over the
-/// middle of the screen. Trim and flaps are in Aircraft Actions (ACT); a
-/// tablet, with room beside the pad, has them as a d-pad there too, and
-/// works the list with them; a phone with the list open has the d-pad
-/// above the pad (`LIST`). A menu has the d-pad,
-/// OK and BACK where the pad was, and MENU where it always is.
+/// Flying, the right side is POWER at its outer edge, YAW along its
+/// foot, BRAKE above YAW, the trims and the flaps beside BRAKE, VIEW,
+/// LOOK AHEAD and GEAR above them, and MORE, PAUSE and FULL SCREEN at
+/// the top: nothing over the middle third of the screen. The list open
+/// keeps them; a menu has BACK and RESUME alone, its rows tapped.
 const fn cell(column: f64, row: f64, columns: f64) -> [f64; 4] {
     [column * PITCH, row * PITCH, column * PITCH + (columns - 1.0) * PITCH + BUTTON, row * PITCH + BUTTON]
 }
@@ -272,28 +270,10 @@ const SHORTCUTS: &[(Control, [f64; 4])] = &[
     (Control::Left, cell(3.0, 1.0, 1.0)),
     (Control::Right, cell(3.0, 2.0, 1.0)),
 ];
-/// A phone with the Aircraft Actions list open: the d-pad over the pad,
-/// where VIEW and CTR were, beside ACT and MENU, so that the list has the
-/// middle of the screen.
-const LIST: &[(Control, [f64; 4])] = &[
-    (Control::Throttle, THROTTLE),
-    (Control::Yaw, YAW),
-    (Control::Brake, cell(1.0, 1.0, 1.0)),
-    TRIMS[0],
-    TRIMS[1],
-    TRIMS[2],
-    (Control::Left, cell(1.0, 3.0, 1.0)),
-    (Control::Right, cell(2.0, 3.0, 1.0)),
-    (Control::Actions, cell(1.0, 4.0, 1.0)),
-    (Control::Pause, cell(1.0, 5.0, 1.0)),
-];
+/// A menu: its rows are tapped (`pause`), so the only keys are BACK
+/// where BRAKE is and RESUME where PAUSE is.
 const MENU: &[(Control, [f64; 4])] = &[
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
-    (Control::Left, cell(1.0, 1.0, 1.0)),
-    (Control::Right, cell(2.0, 1.0, 1.0)),
-    (Control::Down, cell(1.0, 2.0, 1.0)),
-    (Control::Back, cell(2.0, 2.0, 1.0)),
-    (Control::Up, cell(1.0, 3.0, 1.0)),
+    (Control::Back, cell(1.0, 1.0, 1.0)),
     (Control::Pause, cell(1.0, 5.0, 1.0)),
 ];
 /// Where the safe area is less than `SHORT` high, as Safari's toolbar
@@ -317,26 +297,9 @@ const FLIGHT_SHORT: &[(Control, [f64; 4])] = &[
     (Control::Actions, cell(1.0, 4.0, 1.0)),
     (Control::Pause, cell(2.0, 4.0, 1.0)),
 ];
-const LIST_SHORT: &[(Control, [f64; 4])] = &[
-    (Control::Throttle, THROTTLE_SHORT),
-    (Control::Yaw, YAW),
-    (Control::Brake, cell(1.0, 1.0, 1.0)),
-    TRIMS[0],
-    TRIMS[1],
-    TRIMS[2],
-    (Control::Left, cell(1.0, 3.0, 1.0)),
-    (Control::Right, cell(2.0, 3.0, 1.0)),
-    (Control::Actions, cell(1.0, 4.0, 1.0)),
-    (Control::Pause, cell(2.0, 4.0, 1.0)),
-];
 const MENU_SHORT: &[(Control, [f64; 4])] = &[
-    (Control::Brake, cell(1.0, 0.0, 2.0)),
-    (Control::Left, cell(1.0, 1.0, 1.0)),
-    (Control::Right, cell(2.0, 1.0, 1.0)),
-    (Control::Down, cell(1.0, 2.0, 1.0)),
-    (Control::Back, cell(2.0, 2.0, 1.0)),
-    (Control::Up, cell(1.0, 3.0, 1.0)),
-    (Control::Pause, cell(1.0, 4.0, 1.0)),
+    (Control::Back, cell(1.0, 1.0, 1.0)),
+    (Control::Pause, cell(2.0, 4.0, 1.0)),
 ];
 
 /// The pad, drawn as a faint ring: where the thumb rests. Any touch on a
@@ -378,16 +341,13 @@ const UPRIGHT: &[(Control, [f64; 4])] = &[
 pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Control, [f64; 4])> {
     match mode {
         Mode::Menu if short => MENU_SHORT.to_vec(),
-        Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
+        Mode::Menu => MENU.to_vec(),
         Mode::Flight if short && !tablet => FLIGHT_SHORT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Flight if upright && !tablet => UPRIGHT.to_vec(),
-        // Upright with the list open: its d-pad over the pad, YAW two
-        // cells long.
-        Mode::Actions if upright && !tablet => LIST.iter().map(|&(c, r)| (c, if c == Control::Yaw { YAW_UPRIGHT } else { r })).collect(),
         Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
-        Mode::Menu => MENU.to_vec(),
-        Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
-        Mode::Actions => LIST.to_vec(),
+        // The list's rows are tapped (`pause::actions_tap`): the keys are
+        // the flight's, but LOOK AHEAD, which the list would cover.
+        Mode::Actions => design(Mode::Flight, tablet, short, upright).into_iter().filter(|&(c, _)| c != Control::Recenter).collect(),
     }
 }
 
@@ -1096,9 +1056,8 @@ mod tests {
     }
 
     /// Every input but the stick is on the right: the pedals, throttle
-    /// and brakes, the camera, the pause menu; trim, flaps and the rest
-    /// through Aircraft Actions, which then shows its d-pad and OK there
-    /// too. The left has the stick alone, in every mode.
+    /// and brakes, the trims and the flaps, the camera, Aircraft Actions,
+    /// the pause menu. The left has the stick alone, in every mode.
     #[test]
     fn the_right_has_every_input_and_the_left_the_stick_alone() {
         for (w, h) in [(667.0, 375.0), (1210.0, 834.0)] {
@@ -1107,14 +1066,15 @@ mod tests {
             for c in [Control::Throttle, Control::Yaw, Control::Brake, Control::Up, Control::Down, Control::Level, Control::Left, Control::Right, Control::View, Control::Recenter, Control::Actions, Control::Pause, Control::Fullscreen] {
                 assert!(has(Mode::Flight, c), "{w}: {c:?}");
             }
-            for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
+            // The list open keeps the flight's keys but LOOK AHEAD; its
+            // rows are tapped.
+            for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Level, Control::Brake, Control::Actions, Control::Throttle, Control::Yaw, Control::Pause] {
                 assert!(has(Mode::Actions, c), "{w}: {c:?} with the list open");
             }
-            // R3 is the list's then.
-            assert!(!has(Mode::Actions, Control::Recenter), "{w}: CTR with the list open");
-            for c in [Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake, Control::Back, Control::Pause] {
-                assert!(has(Mode::Menu, c), "{w}: {c:?} in a menu");
-            }
+            assert!(!has(Mode::Actions, Control::Recenter), "{w}: LOOK AHEAD with the list open");
+            // A menu's rows are tapped: BACK and RESUME alone.
+            let menu: Vec<Control> = Layout::new(w, h, Insets::default(), Mode::Menu).controls.iter().map(|&(_, c, _)| c).collect();
+            assert_eq!(menu, [Control::Back, Control::Pause], "{w}: a menu's keys");
             for mode in [Mode::Flight, Mode::Actions, Mode::Menu] {
                 let l = Layout::new(w, h, Insets::default(), mode);
                 assert!(l.controls.iter().all(|&(s, _, _)| s == Side::Right), "{w} {mode:?}: a control on the left");
@@ -1307,7 +1267,7 @@ mod tests {
         for (mode, controls) in [
             (Mode::Flight, &[Control::View, Control::Pause, Control::Brake, Control::Actions, Control::Recenter, Control::Up, Control::Down, Control::Level, Control::Left, Control::Right][..]),
             (Mode::Actions, &[Control::Up, Control::Down, Control::Left, Control::Right, Control::Brake][..]),
-            (Mode::Menu, &[Control::Back, Control::Up, Control::Brake][..]),
+            (Mode::Menu, &[Control::Back, Control::Pause][..]),
         ] {
             let l = layout_in(mode);
             let context = Context { mode, throttle: 0.0 };
@@ -1329,17 +1289,6 @@ mod tests {
     }
 
     #[test]
-    fn the_d_pad_keeps_its_order_on_the_screen() {
-        for mode in [Mode::Actions, Mode::Menu] {
-            let l = layout_in(mode);
-            for side in [Side::Right] {
-                assert!(l.rect(side, Control::Left).right <= l.rect(side, Control::Right).left, "{mode:?} {side:?}");
-                assert!(l.rect(side, Control::Up).bottom <= l.rect(side, Control::Down).top, "{mode:?} {side:?}");
-            }
-        }
-    }
-
-    #[test]
     fn in_a_menu_the_sky_and_the_sides_go_to_the_menu() {
         let l = layout_in(Mode::Menu);
         let menu = Context { mode: Mode::Menu, throttle: 0.0 };
@@ -1347,10 +1296,8 @@ mod tests {
         assert_eq!(t.fingers[0].role, Role::Nothing);
         let t = down(&Touch::default(), &l, 1, (20.0, PHONE.1 - 150.0), menu, &all);
         assert_eq!(t.fingers[0].role, Role::Nothing);
-        for side in [Side::Right] {
-            let t = down(&Touch::default(), &l, 1, centre(l.rect(side, Control::Brake)), menu, &all);
-            assert_eq!(t.fingers[0].role, Role::Button(Control::Brake), "OK, no steering");
-        }
+        let t = down(&Touch::default(), &l, 1, centre(l.rect(Side::Right, Control::Back)), menu, &all);
+        assert_eq!(t.fingers[0].role, Role::Button(Control::Back));
         assert!(l.pads.is_empty());
     }
 

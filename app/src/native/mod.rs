@@ -383,6 +383,26 @@ impl Sim {
         self.app.borrow_mut().touch.viewport = css;
     }
 
+    /// A finger down at (`x`, `y`), window pixels, where the touch
+    /// controls' page would pass it on: to the pause menu (a tap where
+    /// it lifts, or a drag), or a row of the Aircraft Actions list,
+    /// tapped. Whether either took it.
+    pub fn touch_down(&mut self, id: i32, x: f32, y: f32) -> bool {
+        let app = &mut *self.app.borrow_mut();
+        crate::pause::touch_down(app, id, x, y) || crate::pause::actions_tap(app, x, y)
+    }
+
+    /// The finger moved: a drag of the menu's rows.
+    pub fn touch_move(&mut self, id: i32, x: f32, y: f32) -> bool {
+        crate::pause::touch_move(&mut self.app.borrow_mut(), id, x, y)
+    }
+
+    /// The finger lifted: a tap on the menu where it went down, if it
+    /// did not drag.
+    pub fn touch_up(&mut self, id: i32) -> bool {
+        crate::pause::touch_up(&mut self.app.borrow_mut(), id)
+    }
+
     /// Where the menu's rows, the instruments' strip and the list are
     /// drawn with the touch controls, and what the strip shows, CSS
     /// pixels: the page's `data-touch` `drawn`.

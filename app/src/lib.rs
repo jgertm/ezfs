@@ -912,6 +912,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The touch controls are one more pad (`touch`).
     let flying: Vec<input::Pad> = if app.setup.is_some() || setup_shortcut.is_some() { Vec::new() } else { raw.clone() };
     let flying: Vec<input::Pad> = flying.into_iter().chain(touch::pad(app)).chain(mouse::pad(app, now)).collect();
+    // With the touch controls shown the Aircraft Actions list is tapped.
+    app.flight.actions.tapped = touch::layout(app).is_some();
     for pad in &flying {
         if !app.tunings.contains_key(&pad.id) {
             let tuning = gamepad::saved_tuning(&app.window, &pad.id).unwrap_or_default();
@@ -1486,7 +1488,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
-        "actions_rows": session::actions::listed(&app.aircraft).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
+        "actions_rows": session::actions::shown(&app.aircraft, &flight).iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
         // To the millisecond: the simulation's clock, by which a test
         // reckons, whatever the frame rate.
         "utc": (app.flight.utc * 1000.0).round() / 1000.0,

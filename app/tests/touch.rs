@@ -478,72 +478,70 @@ fn a_takeoff_and_a_turn_by_touch(chrome: &mut Chrome) -> io::Result<()> {
     Ok(())
 }
 
-/// Moves the pause menu's focus to the row `label` with this side's d-pad
-/// and selects it with its OK.
-/// Moves to the row that opens the screen titled `label` (by what it
-/// opens, not its words), or else the first row whose words hold it,
-/// and taps OK.
-fn choose(chrome: &mut Chrome, hands: &mut Hands, side: Side, label: &str) -> io::Result<()> {
+/// Taps the pause menu's row that opens the screen titled `label` (by
+/// what it opens, not its words), or else the first whose words hold
+/// it; drags the rows up into view first where it is not shown.
+fn choose(chrome: &mut Chrome, hands: &mut Hands, _side: Side, label: &str) -> io::Result<()> {
     let state = page::pause(chrome)?;
     let rows = state["rows"].clone();
     let opens = state["actions"].as_array().and_then(|a| a.iter().position(|a| a["screen"] == label));
     let target = opens
         .or_else(|| rows.as_array().and_then(|r| r.iter().position(|row| row.as_str().is_some_and(|s| s.contains(label)))))
         .ok_or_else(|| io::Error::other(format!("no {label} in {rows}")))?;
+    // Dragged up until it is shown, then tapped.
     for _ in 0..rows.as_array().unwrap().len() + 1 {
-        let focus = page::pause(chrome)?["focus"].as_u64().unwrap() as usize;
-        if focus == target {
-            break;
+        let drawn = touch_state(chrome)?["drawn"].clone();
+        let first = drawn["first"].as_u64().unwrap() as usize;
+        let shown = drawn["rows"].as_array().unwrap().clone();
+        let middle = |r: &Value| ((r[0].as_f64().unwrap() + r[2].as_f64().unwrap()) / 2.0, (r[1].as_f64().unwrap() + r[3].as_f64().unwrap()) / 2.0);
+        if let Some(r) = target.checked_sub(first).and_then(|i| shown.get(i)) {
+            hands.tap(chrome, 3, middle(r))?;
+            return settle(chrome);
         }
-        let way = if focus < target { "down" } else { "up" };
-        let point = at(chrome, side, way)?;
-        hands.tap(chrome, 3, point)?;
+        // As many rows as it is below, a screenful at most, in one drag.
+        let by = (target + 1 - first - shown.len()).min(shown.len() - 1);
+        let (last, to) = (middle(&shown[shown.len() - 1]), middle(&shown[shown.len() - 1 - by]));
+        hands.press(chrome, 3, last)?;
+        hands.slide(chrome, 3, ((last.0 + to.0) / 2.0, (last.1 + to.1) / 2.0))?;
+        hands.slide(chrome, 3, to)?;
+        hands.lift(chrome, 3)?;
         settle(chrome)?;
     }
-    assert_eq!(page::pause(chrome)?["focus"].as_u64(), Some(target as u64), "{side:?} d-pad to {label}");
-    let point = at(chrome, side, "brake")?;
-    hands.tap(chrome, 3, point)?;
-    settle(chrome)
+    Err(io::Error::other(format!("{label} never shown")))
 }
 
 fn wait_menu(chrome: &mut Chrome, title: &str) -> io::Result<()> {
     chrome.wait_for(&format!("document.body.dataset.menu === {title:?}"), chrome.patience()).map(|_| ())
 }
 
-/// Taps ACT, moves the list to the row of `row` (an action's name, as
-/// `actions_rows` lists them) with this side's d-pad, and changes it
-/// `times` times with < (negative) or >.
-fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, times: i32) -> io::Result<()> {
+/// Taps MORE, then the list's row of `row` (an action's name, as
+/// `actions_rows` lists them) on its ◄ (`way` -1), its middle (0) or
+/// its ► (1), then CLOSE.
+fn in_the_list(chrome: &mut Chrome, hands: &mut Hands, side: Side, row: &str, way: i32) -> io::Result<()> {
     let point = at(chrome, side, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'actions'", chrome.patience())?;
     settle(chrome)?;
-    for _ in 0..12 {
-        let f = flight(chrome)?;
-        let selected = f["actions_row"].as_str().unwrap();
-        if selected == row {
-            break;
-        }
-        let rows = f["actions_rows"].as_array().unwrap();
-        let place = |name: &str| rows.iter().position(|r| r == name).unwrap_or_else(|| panic!("{side:?}: no {name} row in {rows:?}"));
-        let point = at(chrome, side, if place(selected) < place(row) { "down" } else { "up" })?;
-        hands.tap(chrome, 1, point)?;
-        settle(chrome)?;
-    }
-    assert_eq!(flight(chrome)?["actions_row"].as_str(), Some(row), "{side:?}: the list's row");
-    for _ in 0..times.abs() {
-        let point = at(chrome, side, if times < 0 { "left" } else { "right" })?;
-        hands.tap(chrome, 1, point)?;
-        settle(chrome)?;
-    }
+    let rows = flight(chrome)?["actions_rows"].clone();
+    let i = rows.as_array().unwrap().iter().position(|r| r == row).unwrap_or_else(|| panic!("{side:?}: no {row} row in {rows}"));
+    let r = touch_state(chrome)?["drawn"]["list_rows"][i].clone();
+    let (l, t, rt, b) = (r[0].as_f64().unwrap(), r[1].as_f64().unwrap(), r[2].as_f64().unwrap(), r[3].as_f64().unwrap());
+    let x = match way {
+        -1 => l + 0.05 * (rt - l),
+        1 => l + 0.95 * (rt - l),
+        _ => (l + rt) / 2.0,
+    };
+    hands.tap(chrome, 1, (x, (t + b) / 2.0))?;
+    settle(chrome)?;
+    assert_eq!(flight(chrome)?["actions_row"].as_str(), Some(row), "{side:?}: the row tapped");
     let point = at(chrome, side, "actions")?;
     hands.tap(chrome, 1, point)?;
     chrome.wait_for("JSON.parse(document.body.dataset.touch).mode === 'flight'", chrome.patience()).map(|_| ())
 }
 
 /// Each key of the right side once, and the flight it changes: the
-/// brakes, the trim, the flaps from their keys and from Aircraft
-/// Actions (MORE, its d-pad, CLOSE), the camera, the view turned by a
+/// brakes, the trim, the flaps, the fuel from Aircraft Actions (MORE,
+/// its row tapped, CLOSE), the camera, the view turned by a
 /// drag on the sky and LOOK AHEAD; then the menu to a nearby airport and
 /// back. What each control shows and does is held without a browser
 /// (`//input:input_test`, `input::touch` and `input::touch::view`): this
@@ -573,8 +571,13 @@ fn everything(chrome: &mut Chrome) -> io::Result<()> {
     hands.tap(chrome, 1, point)?;
     steps(chrome, 2)?;
     assert!((control(chrome, "flaps")? - 1.0 / 3.0).abs() < 1e-6, "{s}: FLAPS DN, a notch");
-    in_the_list(chrome, hands, side, "Flaps", -1)?;
-    assert_eq!(control(chrome, "flaps")?, 0.0, "{s}: flaps up in the list");
+    // MORE: the fuel's row tapped, off and on again. Where on a row a
+    // tap does what: headless_menu_touch_test.
+    let cutoff = |chrome: &mut Chrome| chrome.evaluate("JSON.parse(document.body.dataset.controls).cutoff");
+    in_the_list(chrome, hands, side, "Fuel", 0)?;
+    assert_eq!(cutoff(chrome)?, json!(true), "{s}: the fuel off in the list");
+    in_the_list(chrome, hands, side, "Fuel", 0)?;
+    assert_eq!(cutoff(chrome)?, json!(false), "{s}: the fuel on in the list");
 
     let camera = flight(chrome)?["camera"].clone();
     let point = at(chrome, side, "view")?;

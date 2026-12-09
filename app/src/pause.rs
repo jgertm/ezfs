@@ -130,6 +130,12 @@ struct Draft {
 pub(crate) struct State {
     screen: Screen,
     focus: HashMap<Screen, usize>,
+    /// The first row shown on a screen a drag has scrolled (`touch_move`);
+    /// the focus scrolls it on from there (`geometry`).
+    top: HashMap<Screen, usize>,
+    /// A finger down on the menu: a tap where it lifts unless it has
+    /// dragged the rows (`touch_down`).
+    press: Option<Press>,
     draft: Draft,
     edit: Option<(String, String, usize)>,
     pub(crate) busy: bool,
@@ -445,6 +451,8 @@ pub(crate) fn open(app: &mut App, screen: Screen) {
         app.pause = Some(State {
             screen,
             focus: HashMap::new(),
+            top: HashMap::new(),
+            press: None,
             draft: draft(app),
             edit: None,
             busy: false,
@@ -1762,8 +1770,102 @@ fn geometry(app: &App) -> (f32, f32, f32, usize, usize) {
     if app.pause.as_ref().unwrap().screen == Screen::Pad && p.touch && p.portrait {
         capacity = (capacity / 2).max(3);
     }
-    let start = f.saturating_sub(capacity - 1);
+    // Where a drag has scrolled the rows, from there; else the focus
+    // the last row shown once it is past the first screenful.
+    let p = app.pause.as_ref().unwrap();
+    let start = match p.top.get(&p.screen) {
+        Some(&t) if !typing(p) => {
+            let t = t.min(r.len().saturating_sub(capacity));
+            if f < t {
+                f
+            } else if f >= t + capacity {
+                f + 1 - capacity
+            } else {
+                t
+            }
+        }
+        _ => f.saturating_sub(capacity - 1),
+    };
     (scale, top, height, capacity, start)
+}
+
+/// A finger down on the menu, CSS-free: renderer pixels.
+#[derive(Clone, Copy)]
+pub(crate) struct Press {
+    id: i32,
+    at: (f32, f32),
+    /// The first row shown as it went down.
+    top: usize,
+    dragged: bool,
+}
+
+/// A finger down on the menu (the touch controls'): nothing yet; a tap
+/// where it lifts, or a drag. Whether the menu took it.
+pub(crate) fn touch_down(app: &mut App, id: i32, x: f32, y: f32) -> bool {
+    if app.pause.is_none() {
+        return false;
+    }
+    let (_, _, _, _, start) = geometry(app);
+    app.pause.as_mut().unwrap().press = Some(Press { id, at: (x, y), top: start, dragged: false });
+    true
+}
+
+/// The finger moved: past a third of a row up or down, it drags the rows
+/// with it, and the focus stays on a row shown.
+pub(crate) fn touch_move(app: &mut App, id: i32, _x: f32, y: f32) -> bool {
+    let Some(press) = app.pause.as_ref().and_then(|p| p.press).filter(|p| p.id == id) else {
+        return false;
+    };
+    let (_, _, height, capacity, _) = geometry(app);
+    let dy = y - press.at.1;
+    if !press.dragged && dy.abs() < height / 3.0 {
+        return true;
+    }
+    let n = rows(app).len();
+    let top = (press.top as f32 - dy / height).round().clamp(0.0, n.saturating_sub(capacity) as f32) as usize;
+    let p = app.pause.as_mut().unwrap();
+    p.press = Some(Press { dragged: true, ..press });
+    if !typing(p) {
+        p.top.insert(p.screen, top);
+        let f = focus(p).clamp(top, (top + capacity).min(n).saturating_sub(1));
+        set_focus(p, f);
+    }
+    publish(app);
+    true
+}
+
+/// The finger lifted: a tap where it went down, if it did not drag.
+pub(crate) fn touch_up(app: &mut App, id: i32) -> bool {
+    let Some(press) = app.pause.as_ref().and_then(|p| p.press).filter(|p| p.id == id) else {
+        return false;
+    };
+    app.pause.as_mut().unwrap().press = None;
+    if !press.dragged {
+        pointer(app, press.at.0, press.at.1);
+    }
+    true
+}
+
+/// Whether a row's value steps by left and right (`adjust`): a picker,
+/// a date or a time, a number, a setting of the controls, the
+/// tutorial's step. With the touch controls its ends are its ◄ and ►.
+fn steps(p: &State, row: &Row) -> bool {
+    match &row.action {
+        Action::Tune(_) | Action::Tutorial(crate::tutorial::Row::Step) => true,
+        Action::Field(id) => id == "aerosol" || id == PRESET || !editors::parts(id).is_empty() || field(&p.draft, id).parse::<f64>().is_ok(),
+        _ => false,
+    }
+}
+
+/// How far a row's text keeps from its ends for its ◄ and ►, renderer
+/// pixels: two characters on a row that steps with the touch controls
+/// shown, else none.
+fn ends(app: &App, p: &State, row: &Row) -> f32 {
+    if panel(app).touch && !typing(p) && steps(p, row) {
+        2.0 * 7.0 * text_size(app) / 8.0
+    } else {
+        0.0
+    }
 }
 fn row_bounds(app: &App, i: usize, start: usize, top: f32, height: f32) -> (f32, f32, f32) {
     let p = panel(app);
@@ -1803,9 +1905,19 @@ pub(crate) fn pointer(app: &mut App, x: f32, y: f32) -> bool {
     let r = rows(app);
     for (i, row) in r.iter().enumerate().skip(start).take(capacity) {
         let (left, at, width) = row_bounds(app, i, start, top, height);
+        let width = if typing(app.pause.as_ref().unwrap()) { width } else { row_width(app, app.pause.as_ref().unwrap()) };
         if !matches!(row.action, Action::None) && x >= left && x < left + width && y >= at - 9.0 * scale && y < at + height - 9.0 * scale {
             set_focus(app.pause.as_mut().unwrap(), i);
-            activate(app, row.action.clone());
+            // A row that steps: its left quarter is its ◄, its right
+            // quarter its ►, with the touch controls.
+            let stepping = ends(app, app.pause.as_ref().unwrap(), row) > 0.0;
+            if stepping && x < left + width / 4.0 {
+                adjust(app, -1.0);
+            } else if stepping && x >= left + 3.0 * width / 4.0 {
+                adjust(app, 1.0);
+            } else {
+                activate(app, row.action.clone());
+            }
             break;
         }
     }
@@ -2300,9 +2412,30 @@ pub(crate) fn draw_actions(app: &App, frame: &mut Frame) {
     let selected = session::actions::index(&app.aircraft, &app.flight);
     let aircraft = app.entries[app.entry].icao_type.clone();
     match actions_place(app, render::ui::actions_lines(&labels)) {
-        Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale),
+        Some((x, y, width, scale)) => frame.actions_at(&labels, selected, &aircraft, x, y, width, scale, app.flight.actions.tapped),
         None => frame.actions(&labels, selected, &aircraft),
     }
+}
+
+/// A tap at (`x`, `y`), renderer pixels, on the Aircraft Actions list
+/// while it is tapped (`session::actions::State::tapped`): the row it is
+/// on worked, by its ◄, its middle or its ►, or by its switch's ON or OFF
+/// (`render::ui::actions_hit`).
+/// Whether it was on a row.
+pub(crate) fn actions_tap(app: &mut App, x: f32, y: f32) -> bool {
+    if !app.flight.actions.open || !app.flight.actions.tapped || app.pause.is_some() {
+        return false;
+    }
+    let rows = session::actions::rows(&app.aircraft, &app.flight);
+    let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let Some(place) = actions_place(app, render::ui::actions_lines(&labels)) else {
+        return false;
+    };
+    let Some((row, way)) = render::ui::actions_hit(&labels, place, text_size(app), (x, y)) else {
+        return false;
+    };
+    session::actions::tap(&app.aircraft, &mut app.flight, row, way);
+    true
 }
 
 /// Where the Aircraft Actions list goes with the touch controls shown,
@@ -2457,9 +2590,10 @@ fn shown(app: &App) -> Vec<&'static (&'static str, &'static str)> {
     STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && wanted(id)).collect()
 }
 
-/// Where the menu's rows and the instruments' strip are drawn with the
+/// Where the menu's rows (from the `first` shown), the instruments'
+/// strip, the Aircraft Actions list and its rows are drawn with the
 /// touch controls shown, CSS pixels as [left, top, right, bottom], for
-/// the tests that hold them clear of the controls.
+/// the tests that hold them clear of the controls and tap them.
 pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
     let w = app.renderer.size().0 as f32;
     if css <= 0.0 || w <= 0.0 {
@@ -2467,6 +2601,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
     }
     let k = w / css as f32;
     let css_rect = |l: f32, t: f32, width: f32, height: f32| [l / k, t / k, (l + width) / k, (t + height) / k];
+    let first = app.pause.as_ref().map(|_| geometry(app).4);
     let rows: Vec<[f32; 4]> = match &app.pause {
         Some(p) => {
             let r = rows(app);
@@ -2487,16 +2622,19 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         let b = touch_strip(app, n).backing;
         css_rect(b[0], b[1], b[2], b[3])
     });
-    let list = (app.pause.is_none() && app.flight.actions.open).then(|| {
-        let rows = session::actions::rows(&app.aircraft, &app.flight);
-        let labels: Vec<_> = rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
-        let lines = render::ui::actions_lines(&labels);
-        actions_place(app, lines).map(|(x, y, width, scale)| css_rect(x, y, width, lines * 30.0 * scale))
-    }).flatten();
+    let list_rows = session::actions::rows(&app.aircraft, &app.flight);
+    let labels: Vec<_> = list_rows.iter().map(|r| (r.label, r.value.as_str(), r.group)).collect();
+    let lines = render::ui::actions_lines(&labels);
+    let place = (app.pause.is_none() && app.flight.actions.open).then(|| actions_place(app, lines)).flatten();
+    let list = place.map(|(x, y, width, scale)| css_rect(x, y, width, lines * 30.0 * scale));
+    // Each of the list's rows, as tall as its highlight.
+    let list_rows: Vec<[f32; 4]> = place
+        .map(|(x, y, width, scale)| render::ui::actions_tops(&labels, y, scale).into_iter().map(|at| css_rect(x, at - 7.0 * scale, width, 28.0 * scale)).collect())
+        .unwrap_or_default();
     // What the strip shows, and its readouts' and labels' cap heights.
     let shows: Vec<&str> = shown(app).iter().map(|(_, label)| *label).collect();
     let sizes = [readout_size(app) / k, text_size(app) / k];
-    serde_json::json!({"rows": rows, "strip": strip, "list": list, "shows": shows, "sizes": sizes})
+    serde_json::json!({"rows": rows, "first": first, "strip": strip, "list": list, "list_rows": list_rows, "shows": shows, "sizes": sizes})
 }
 
 /// Where the Paused screen draws the row whose label starts with
@@ -2656,7 +2794,12 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 frame.rect(left, row_top, cell_width, row_height, FOCUS);
                 frame.rect(left, row_top, 3.0 * u, row_height, GOLD);
             }
-            let t = row_text(app, p, row, left, row_top, cell_width);
+            let inset = ends(app, p, row);
+            let t = row_text(app, p, row, left + inset, row_top, cell_width - 2.0 * inset);
+            if inset > 0.0 {
+                frame.text(left + 16.0 * s, t.y, ts, "◄", DIM);
+                frame.text(left + cell_width - 16.0 * s - 7.0 * ts / 8.0, t.y, ts, "►", DIM);
+            }
             // Resume, the row most chosen, in amber.
             let ink = if matches!(row.action, Action::Resume) { GOLD } else { INK };
             if t.cells.is_empty() {
@@ -2680,7 +2823,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
                 _ => None,
             };
             if !row.value.is_empty() || typed {
-                let right = left + cell_width - 16.0 * s;
+                let right = left + cell_width - inset - 16.0 * s;
                 let unit = if row.unit.is_empty() { 0.0 } else { font.width(&row.unit, ts) + 7.0 * ts / 8.0 };
                 let x = right - unit - font.width(&row.value, ts);
                 let color = if typed || parted.is_some() || row.staged || row.warn {
@@ -3008,6 +3151,12 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
                 event.prevent_default();
                 return;
             }
+            // A finger on the menu: a tap where it lifts, or a drag.
+            let touch = js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("touch");
+            if touch && touch_down(app, get("pointerId") as i32, x * w as f32 / cw, y * h as f32 / ch) {
+                event.prevent_default();
+                return;
+            }
             if pointer(app, x * w as f32 / cw, y * h as f32 / ch) {
                 event.prevent_default();
             } else if js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("mouse")
@@ -3019,6 +3168,32 @@ pub(crate) fn watch_pointer(shared: &crate::Shared) {
             }
         }
     });
+    // A finger on the menu moving, and lifting.
+    for name in ["pointermove", "pointerup", "pointercancel"] {
+        let shared = shared.clone();
+        crate::listen(&window, name, move |event: web_sys::Event| {
+            let get = |key: &str| js_sys::Reflect::get(event.as_ref(), &JsValue::from_str(key)).ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+            let touch = js_sys::Reflect::get(event.as_ref(), &JsValue::from_str("pointerType")).ok().and_then(|t| t.as_string()).as_deref() == Some("touch");
+            if !touch {
+                return;
+            }
+            let Ok(mut app) = shared.try_borrow_mut() else { return };
+            let app = &mut *app;
+            let id = get("pointerId") as i32;
+            let taken = match name {
+                "pointermove" => {
+                    let css = app.window.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1.0);
+                    let k = app.renderer.size().0 as f64 / css;
+                    touch_move(app, id, (get("clientX") * k) as f32, (get("clientY") * k) as f32)
+                }
+                "pointerup" => touch_up(app, id),
+                _ => app.pause.as_mut().is_some_and(|p| p.press.take().is_some()),
+            };
+            if taken {
+                event.prevent_default();
+            }
+        });
+    }
     let _ = window;
 }
 
@@ -3035,7 +3210,8 @@ fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
     let text = (0..r.len()).map(|j| {
         let (left, y, cell) = row_bounds(app, j, if typing(p) { start } else { j }, top, height);
         let cell = if typing(p) { cell } else { width };
-        let t = row_text(app, p, &r[j], left, y - 9.0 * s, cell);
+        let inset = ends(app, p, &r[j]);
+        let t = row_text(app, p, &r[j], left + inset, y - 9.0 * s, cell - 2.0 * inset);
         let longest = t.lines.iter().map(|l| drawn_len(l)).max().unwrap_or(0);
         let advance = 7.0 * t.size / 8.0;
         // A value ends at the row's right margin; a table's row where
@@ -3045,9 +3221,9 @@ fn drawn_rows(app: &App, p: &State) -> serde_json::Value {
         } else if r[j].value.is_empty() {
             t.x + longest as f32 * advance
         } else {
-            left + cell - 16.0 * s
+            left + cell - inset - 16.0 * s
         };
-        serde_json::json!({"row": j, "lines": t.lines, "value": r[j].value, "unit": r[j].unit, "right": right})
+        serde_json::json!({"row": j, "lines": t.lines, "value": r[j].value, "unit": r[j].unit, "right": right, "ends": inset > 0.0})
     }).collect::<Vec<_>>();
     let missing = r.iter().filter_map(|row| {
         let m = render::ui::missing_glyphs(&row.text());

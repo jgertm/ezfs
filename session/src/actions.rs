@@ -45,6 +45,13 @@ pub struct State {
     /// whether it can be (`flight::fly`).
     #[serde(skip)]
     pub autopilot: bool,
+    /// The list is worked by taps, the touch controls shown: its rows
+    /// and their ◄ ► are tapped (`tap`); the pad's d-pad and right stick
+    /// stay the flight's, as with the list shut; and what has a key of
+    /// its own (the flaps, the pitch trim, trim for level flight) is not
+    /// listed (`shown`).
+    #[serde(skip)]
+    pub tapped: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -107,23 +114,30 @@ pub fn listed(ac: &Aircraft) -> Vec<Action> {
     ORDER.into_iter().filter(|a| has(ac, *a)).collect()
 }
 
-/// The rows of what the aircraft has, as the list shows them: for what
-/// draws the list. The flight does not read them.
-pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
-    listed(ac).into_iter().map(|action| row(flight, action)).collect()
+/// What the list shows: what the aircraft has (`listed`), less what has
+/// a key of its own where the list is tapped (`State::tapped`).
+pub fn shown(ac: &Aircraft, flight: &Flight) -> Vec<Action> {
+    let keyed = |a: &Action| flight.actions.tapped && matches!(a, Action::Flaps | Action::PitchTrim | Action::LevelTrim);
+    listed(ac).into_iter().filter(|a| !keyed(a)).collect()
 }
 
-/// The row chosen, of those listed: the first where the one chosen is
-/// not listed.
+/// The rows the list shows, as it shows them: for what draws the list.
+/// The flight does not read them.
+pub fn rows(ac: &Aircraft, flight: &Flight) -> Vec<Row> {
+    shown(ac, flight).into_iter().map(|action| row(flight, action)).collect()
+}
+
+/// The row chosen, of those shown: the first where the one chosen is
+/// not shown.
 pub fn selected(ac: &Aircraft, flight: &Flight) -> Action {
-    let listed = listed(ac);
+    let listed = shown(ac, flight);
     listed.iter().find(|a| **a == flight.actions.selected).or(listed.first()).copied().unwrap_or(flight.actions.selected)
 }
 
 /// Where the row chosen is in the list, for drawing it.
 pub fn index(ac: &Aircraft, flight: &Flight) -> usize {
     let chosen = selected(ac, flight);
-    listed(ac).iter().position(|a| *a == chosen).unwrap_or(0)
+    shown(ac, flight).iter().position(|a| *a == chosen).unwrap_or(0)
 }
 
 /// A listed action's row: its label, its group and what it is set to.
@@ -190,10 +204,24 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
     }
 }
 
+/// A tap on the `row`th row shown: chooses it, and works it as A does
+/// (`direction` 0) or as left or right does (-1, 1) on its ◄ or ►. A
+/// trim's ◄ ► step it once (`input::trim::STEP`).
+pub fn tap(ac: &Aircraft, flight: &mut Flight, row: usize, direction: i32) {
+    if let Some(&action) = shown(ac, flight).get(row) {
+        flight.actions.selected = action;
+        // A trim's middle has nothing to do: its ◄ ► move it.
+        let trim = matches!(action, Action::PitchTrim | Action::RollTrim | Action::YawTrim);
+        if direction != 0 || !trim {
+            change(ac, flight, action, direction);
+        }
+    }
+}
+
 /// The shared app can call this for keyboard/pointer UI events too.
 pub fn navigate(ac: &Aircraft, flight: &mut Flight, delta: i32) {
     if flight.actions.open && delta != 0 {
-        let listed = listed(ac);
+        let listed = shown(ac, flight);
         let at = index(ac, flight) as i32;
         flight.actions.selected = listed[(at + delta).rem_euclid(listed.len() as i32) as usize];
     }
@@ -231,7 +259,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
         Some(input::press::Gesture::Long) => flight.actions.autopilot = true,
         None => {}
     }
-    if flight.actions.open {
+    if flight.actions.open && !flight.actions.tapped {
         flight.captured |= CAPTURE;
         flight.actions.stick_held = true;
         if pressed(1) {
@@ -283,7 +311,7 @@ pub fn input(ac: &Aircraft, flight: &mut Flight, inputs: &input::Inputs, dt: f64
             }
         }
     }
-    if !flight.actions.open {
+    if !flight.actions.open || flight.actions.tapped {
         flight.actions.held = Default::default();
         flight.actions.stick = Default::default();
         flight.actions.stick_armed = false;

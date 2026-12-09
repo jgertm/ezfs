@@ -312,6 +312,12 @@ fn pointer(shared: &Shared, kind: Kind, event: &Event) {
             if !app.touch.shown {
                 show(app);
             }
+            // A row of the Aircraft Actions list, tapped.
+            let k = app.renderer.size().0 as f64 / app.touch.layout.width.max(1.0);
+            if crate::pause::actions_tap(app, (at.0 * k) as f32, (at.1 * k) as f32) {
+                take(event);
+                return;
+            }
             let context = Context { mode: app.touch.mode, throttle: app.flight.controls.throttle };
             let status = status(app);
             let shown = move |c: Control| status.shows(c);

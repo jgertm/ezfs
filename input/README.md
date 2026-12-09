@@ -24,14 +24,17 @@ Each function has one control. The position of a thumb sets its function. The or
 - BRAKE is above YAW. Slide a thumb on BRAKE to the side to steer while you brake. When the parking brake is set, BRAKE shows PARK in amber.
 - TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the trim for level flight at the current power.
 - FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
-- With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list. On a phone, FLAPS UP and FLAPS DN are not shown then.
 - On an upright phone, the keys are in two columns. YAW is two keys long. Column 1 has BRAKE, TRIM LEVEL, VIEW, MORE and PAUSE from the bottom.
   Column 2 has TRIM UP, TRIM DN, FLAPS DN, FLAPS UP and LOOK AHEAD. The pause menu has the full screen command.
 - VIEW selects the next camera. A drag on the sky turns the view. LOOK AHEAD shows only while the view is turned. A tap on LOOK AHEAD centres the view.
-- MORE opens the Aircraft Actions list. The list has the lights, the fuel, the airbrake and the other trims. In the list, the same key shows CLOSE.
+- MORE opens the Aircraft Actions list. In the list, the same key shows CLOSE. The other keys keep their functions while the list is open.
+- The list has the gear, the airbrake, the lights, the fuel, the autopilot and the other trims. The flaps and the pitch trim have keys, so the list does not show them.
+- Tap a row of the list to select it and operate it. Tap the ◄ or the ► at the end of a row to set its value down or up.
 - A long press of MORE engages the autopilot. MORE shows in amber while the autopilot holds.
 - GEAR shows only for an aircraft with retractable gear. Its label shows the position of the gear lever. On an upright phone, the gear is in Aircraft Actions.
-- PAUSE opens the pause menu. In the menu, the same key shows RESUME.
+- PAUSE opens the pause menu. In the menu, the same key shows RESUME. BACK is where BRAKE is. The menu has no other keys.
+- Tap a row of the menu to select it. A row with a value that steps has a ◄ and a ► at its ends. Tap them to step the value.
+- Drag the rows up or down to scroll a long menu. A drag does not select a row.
 - FULL SCREEN shows only where the browser can show the page full screen.
 
 Sizes are in millimetres. A thumb moves the same distance on a tablet and on a phone.
