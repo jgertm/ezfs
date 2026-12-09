@@ -363,8 +363,7 @@ fn labelled(chrome: &mut Chrome, when: &str) -> io::Result<()> {
 /// The instruments' overlay flying with the touch controls: at the foot
 /// of the picture, within the safe area, so that the top is clear; its
 /// readouts at the reduced size (a font pixel one and a half device
-/// pixels, rounded down, at least two), its labels at the one size; and
-/// no aileron or rudder trim in it.
+/// pixels, rounded down, at least two), its labels at the one size.
 fn overlay(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let v = chrome.evaluate(
         "({drawn: JSON.parse(document.body.dataset.touch).drawn, height: innerHeight, ratio: devicePixelRatio, \
@@ -379,9 +378,7 @@ fn overlay(chrome: &mut Chrome, when: &str) -> io::Result<()> {
     let sizes: Vec<f64> = v["drawn"]["sizes"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
     let readout = 8.0 * (1.5 * k).floor().max(2.0) / v["ratio"].as_f64().unwrap();
     assert!((sizes[0] - readout).abs() < 0.05 && (sizes[1] - 8.0 * k / v["ratio"].as_f64().unwrap()).abs() < 0.05, "{when}: sizes {sizes:?}");
-    let shows = v["drawn"]["shows"].to_string();
-    assert!(!shows.contains("AIL TRIM") && !shows.contains("RUD TRIM") && shows.contains("TRIM"), "{when}: the strip shows {shows}");
-    assert_eq!(v["drawn"]["shows"], json!(["IAS KT", "ALT FT", "HDG", "VS FPM", "TRIM", "FLAPS"]), "{when}: the strip shows six on touch");
+    // What it shows, and in how many rows: headless_touch_strip_test.
     Ok(())
 }
 

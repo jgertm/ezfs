@@ -383,6 +383,15 @@ impl Sim {
         self.app.borrow_mut().touch.viewport = css;
     }
 
+    /// Where the menu's rows, the instruments' strip and the list are
+    /// drawn with the touch controls, and what the strip shows, CSS
+    /// pixels: the page's `data-touch` `drawn`.
+    pub fn touch_drawn(&self) -> serde_json::Value {
+        let app = self.app.borrow();
+        let css = app.touch.viewport.map_or(0.0, |(w, _)| w);
+        crate::pause::drawn(&app, css)
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }

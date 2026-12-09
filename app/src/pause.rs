@@ -2440,11 +2440,21 @@ const STRIP: [(&str, &str); 11] = [
 /// desktop's strip.
 const TOUCH_READOUTS: [&str; 6] = ["ias", "alt", "hdg", "vs", "trim", "flaps"];
 
+/// With the touch controls on a phone held upright, the strip shows
+/// only these four, which fit one row of the narrow band above the
+/// controls. A tablet upright keeps `TOUCH_READOUTS`.
+const UPRIGHT_READOUTS: [&str; 4] = ["ias", "alt", "hdg", "vs"];
+
 /// The instruments the strip shows now: those the aircraft has, and with
-/// the touch controls only `TOUCH_READOUTS`.
+/// the touch controls only `TOUCH_READOUTS`, upright `UPRIGHT_READOUTS`.
 fn shown(app: &App) -> Vec<&'static (&'static str, &'static str)> {
-    let touch = crate::touch::panel(app).is_some();
-    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && (!touch || TOUCH_READOUTS.contains(id))).collect()
+    let touch = crate::touch::layout(app).map(|l| l.portrait && !l.tablet);
+    let wanted = |id: &str| match touch {
+        None => true,
+        Some(true) => UPRIGHT_READOUTS.contains(&id),
+        Some(false) => TOUCH_READOUTS.contains(&id),
+    };
+    STRIP.iter().filter(|(id, _)| !app.hud.text(id).is_empty() && wanted(id)).collect()
 }
 
 /// Where the menu's rows and the instruments' strip are drawn with the

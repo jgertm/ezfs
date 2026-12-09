@@ -25,7 +25,8 @@ Each function has one control. The position of a thumb sets its function. The or
 - TRIM UP is below TRIM DN. The upper key moves the nose down, as a forward stick does. Hold a key to trim more. TRIM LEVEL sets the trim for level flight at the current power.
 - FLAPS UP is above FLAPS DN, next to the trim keys. Each tap moves the flap lever one notch.
 - With the Aircraft Actions list open, TRIM UP and TRIM DN move in the list. On a phone, FLAPS UP and FLAPS DN are not shown then.
-- On an upright phone, the flap keys are above the trim keys. The pause menu has the full screen command.
+- On an upright phone, the keys are in two columns. YAW is two keys long. Column 1 has BRAKE, TRIM LEVEL, VIEW, MORE and PAUSE from the bottom.
+  Column 2 has TRIM UP, TRIM DN, FLAPS DN, FLAPS UP and LOOK AHEAD. The pause menu has the full screen command.
 - VIEW selects the next camera. A drag on the sky turns the view. LOOK AHEAD shows only while the view is turned. A tap on LOOK AHEAD centres the view.
 - MORE opens the Aircraft Actions list. The list has the lights, the fuel, the airbrake and the other trims. In the list, the same key shows CLOSE.
 - A long press of MORE engages the autopilot. MORE shows in amber while the autopilot holds.
@@ -50,7 +51,7 @@ It measures each label against its halo. The minimum contrast is 7 : 1. The test
 
 ## Instruments
 
-With the touch controls, the instruments show IAS, ALT, HDG, VS, TRIM and FLAPS. POWER shows the throttle. The cockpit tachometer shows RPM. Aircraft Actions shows the gear and the airbrake.
+With the touch controls, the instruments show IAS, ALT, HDG, VS, TRIM and FLAPS. On an upright phone, they show only IAS, ALT, HDG and VS. POWER shows the throttle. The cockpit tachometer shows RPM. Aircraft Actions shows the gear and the airbrake.
 
 The instruments go where the picture is least important for the pilot:
 

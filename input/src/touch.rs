@@ -354,11 +354,25 @@ pub const STICK_ZONE: [f64; 4] = [0.0, 0.0, 20.0 + STICK_TRAVEL, 40.0];
 /// not. With the list open there is no CTR: its button, R3, applies the
 /// list's row then, as a pad's right stick's click does
 /// (`session::actions::input`).
-/// A phone upright: the flaps in the second column, over the trims, where
-/// two columns of keys leave room for the stick beside them.
-const UPRIGHT_FLAPS: &[(Control, [f64; 4])] = &[
-    (Control::Left, cell(2.0, 4.0, 1.0)),
-    (Control::Right, cell(2.0, 5.0, 1.0)),
+/// A phone upright: two columns of keys, so that the stick has room
+/// beside them. YAW two cells long; the flaps in the second column over
+/// the trims, FLAPS DN under FLAPS UP (named the other way round, as
+/// `SHORTCUTS`), and LOOK AHEAD at the top in CTR's place. GEAR and FULL
+/// SCREEN are in Aircraft Actions and the pause menu.
+const YAW_UPRIGHT: [f64; 4] = [PITCH, 0.0, 2.0 * PITCH + BUTTON, BUTTON];
+const UPRIGHT: &[(Control, [f64; 4])] = &[
+    (Control::Throttle, THROTTLE),
+    (Control::Yaw, YAW_UPRIGHT),
+    (Control::Brake, cell(1.0, 1.0, 1.0)),
+    TRIMS[0],
+    TRIMS[1],
+    TRIMS[2],
+    (Control::Left, cell(2.0, 3.0, 1.0)),
+    (Control::Right, cell(2.0, 4.0, 1.0)),
+    (Control::Recenter, cell(2.0, 5.0, 1.0)),
+    (Control::View, cell(1.0, 3.0, 1.0)),
+    (Control::Actions, cell(1.0, 4.0, 1.0)),
+    (Control::Pause, cell(1.0, 5.0, 1.0)),
 ];
 
 pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Control, [f64; 4])> {
@@ -366,9 +380,10 @@ pub fn design(mode: Mode, tablet: bool, short: bool, upright: bool) -> Vec<(Cont
         Mode::Menu if short => MENU_SHORT.to_vec(),
         Mode::Actions if short && !tablet => LIST_SHORT.to_vec(),
         Mode::Flight if short && !tablet => FLIGHT_SHORT.iter().chain(SHORTCUTS).copied().collect(),
-        // Upright, the flaps take FULL's place: full screen is the pause
-        // menu's row there, and the gear is in Aircraft Actions.
-        Mode::Flight if upright && !tablet => FLIGHT.iter().filter(|&&(c, _)| !matches!(c, Control::Fullscreen | Control::Gear)).chain(UPRIGHT_FLAPS).copied().collect(),
+        Mode::Flight if upright && !tablet => UPRIGHT.to_vec(),
+        // Upright with the list open: its d-pad over the pad, YAW two
+        // cells long.
+        Mode::Actions if upright && !tablet => LIST.iter().map(|&(c, r)| (c, if c == Control::Yaw { YAW_UPRIGHT } else { r })).collect(),
         Mode::Flight => FLIGHT.iter().chain(SHORTCUTS).copied().collect(),
         Mode::Menu => MENU.to_vec(),
         Mode::Actions if tablet => FLIGHT.iter().chain(SHORTCUTS).copied().filter(|&(c, _)| c != Control::Recenter).collect(),
@@ -919,6 +934,7 @@ pub mod reach {
             // status bar's 47 and the home indicator's 34 kept clear.
             Device { name: "iPhone 14 upright in Safari", width: 390.0, height: 699.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, ..Insets::default() }, screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
             Device { name: "iPhone 14 upright from the home screen", width: 390.0, height: 844.0, mm_per_px: mm(460.0 / 3.0), insets: Insets { top: 47.0, bottom: 34.0, ..Insets::default() }, screen: Screen { width: 390.0, height: 844.0, ratio: 3.0 } },
+            Device { name: "iPhone SE upright from the home screen", width: 375.0, height: 667.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() }, screen: Screen { width: 375.0, height: 667.0, ratio: 2.0 } },
             Device { name: "iPhone SE upright in Safari", width: 375.0, height: 553.0, mm_per_px: mm(163.0), insets: Insets { top: 20.0, ..Insets::default() }, screen: Screen { width: 375.0, height: 667.0, ratio: 2.0 } },
         ]
     }

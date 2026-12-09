@@ -273,6 +273,36 @@ mod tests {
         assert!(view(&upright, &Touch::default(), &Status { gear: Some(false), ..Status::default() }).get(Side::Right, Control::Gear).is_none());
     }
 
+    /// A phone upright: every key in two columns over YAW, two cells
+    /// long, POWER at the edge; column 1 BRAKE, TRIM LEVEL, VIEW, MORE,
+    /// PAUSE from the bottom, column 2 TRIM UP, TRIM DN, FLAPS DN, FLAPS
+    /// UP, LOOK AHEAD; no GEAR and no FULL SCREEN, which are in Aircraft
+    /// Actions and the pause menu.
+    #[test]
+    fn upright_the_keys_are_in_two_columns() {
+        let upright = Layout::new(390.0, 699.0, Insets::default(), Mode::Flight);
+        let all = Status { gear: Some(false), fullscreen_available: true, looking: true, ..Status::default() };
+        let v = view(&upright, &Touch::default(), &all);
+        let key = |c| v.get(Side::Right, c).unwrap_or_else(|| panic!("{c:?}"));
+        let columns = |names: &[Control]| -> Vec<(String, f64)> { names.iter().map(|&c| (key(c).label.clone(), key(c).rect.bottom)).collect() };
+        let one = columns(&[Control::Brake, Control::Level, Control::View, Control::Actions, Control::Pause]);
+        let two = columns(&[Control::Down, Control::Up, Control::Right, Control::Left, Control::Recenter]);
+        assert_eq!(one.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["BRAKE", "TRIM\nLEVEL", "VIEW", "MORE", "PAUSE"]);
+        assert_eq!(two.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["TRIM\nUP", "TRIM\nDN", "FLAPS\nDN", "FLAPS\nUP", "LOOK\nAHEAD"]);
+        for column in [&one, &two] {
+            assert!(column.windows(2).all(|w| w[1].1 < w[0].1), "bottom to top: {column:?}");
+        }
+        for (a, b) in one.iter().zip(&two) {
+            assert!((a.1 - b.1).abs() < 0.01, "a row: {a:?} {b:?}");
+        }
+        // Column 2 is inward of column 1; YAW spans the two.
+        assert!(key(Control::Down).rect.right <= key(Control::Brake).rect.left);
+        let yaw = key(Control::Yaw).rect;
+        assert!((yaw.left - key(Control::Down).rect.left).abs() < 0.01 && (yaw.right - key(Control::Brake).rect.right).abs() < 0.01);
+        assert!(key(Control::Throttle).rect.left >= key(Control::Brake).rect.right);
+        assert!(v.get(Side::Right, Control::Gear).is_none() && v.get(Side::Right, Control::Fullscreen).is_none());
+    }
+
     #[test]
     fn more_is_on_while_the_autopilot_holds() {
         let l = layout(Mode::Flight);
