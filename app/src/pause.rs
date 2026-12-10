@@ -2650,7 +2650,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         Some(p) => {
             let r = rows(app);
             let (s, top, height, capacity, start) = geometry(app);
-            let row_width = panel(app).width - 2.0 * panel(app).margin;
+            let row_width = row_width(app, p);
             (start..r.len().min(start + capacity))
                 .map(|j| {
                     let (left, y, cell) = row_bounds(app, j, start, top, height);
