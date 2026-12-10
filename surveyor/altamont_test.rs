@@ -30,17 +30,45 @@ fn project_counts_and_surveyed_towers() {
     for t in &turbines {
         *counts.entry(t.project.as_str()).or_insert(0) += 1;
     }
+    // USWTDB v9.1 in the Bay Area box: all but the two turbines of
+    // "unknown Solano County", which it gives no size or FAA number for.
     assert_eq!(
         counts,
         BTreeMap::from([
+            ("Anheuser-Busch Fairfield", 2),
             ("Buena Vista", 38),
             ("Diablo Winds", 31),
             ("Golden Hills", 48),
             ("Golden Hills North", 20),
+            ("High Winds", 90),
+            ("McEvoy Ranch", 1),
+            ("Montezuma", 16),
+            ("Montezuma Winds II", 34),
+            ("Patterson Pass", 1),
+            ("Patterson Wind", 5),
+            ("Safeway Tracy", 2),
+            ("Shiloh II", 75),
+            ("Shiloh III", 50),
+            ("Shiloh IV", 50),
+            ("Shiloh Wind Project", 106),
+            ("Solano IV Repower", 19),
+            ("Solano Phase 3", 55),
+            ("Solano Phase IIA", 8),
+            ("Solano Wind Project", 21),
             ("Summit Wind Repowering", 23),
-            ("Vasco (repower)", 34)
+            ("Superior Farms", 1),
+            ("Teichert Aggregates", 1),
+            ("Vasco (repower)", 34),
+            ("unknown Alameda County", 19),
+            ("unknown Merced County", 25),
         ])
     );
+    // Mulqueeney Ranch, which the inventory does not size: from the FAA's
+    // 499 ft to the blade tip (06-323927), within the Draft Subsequent
+    // EIR's table 2-2, hub 80 to 86 m and rotor 120 to 136 m.
+    let m = turbines.iter().find(|t| t.id == 3148928).unwrap();
+    assert!((m.height + m.diameter / 2. - 499. * 0.3048).abs() < 0.01);
+    assert!((80.0..86.0).contains(&m.height) && (120.0..=136.0).contains(&m.diameter));
     let case = |id| turbines.iter().find(|t| t.id == id).unwrap();
     // The FAA's 06-020764, 06-038238 and 06-038398, WGS 84.
     for (id, lat, lon, height, diameter) in [

@@ -18,6 +18,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
 - The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
 - Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
+- A point light shows only above the pilot threshold of ICAO Doc 9328, adapted to the image. The fade near the threshold is a rule. Stars omit the threshold.
 - Aircraft lights use minimum regulatory intensities and representative beams. They cast no shadows. The landing light does not illuminate the aircraft itself.
 
 ## Sky and clouds

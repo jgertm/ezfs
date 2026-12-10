@@ -6,7 +6,7 @@ rust_binary(
     edition = "2024",
     visibility = ["//assets/landmarks:__pkg__"],
     deps = [
-        "//geodesy", "//landmark/format", "//landmark:ground", "//laps", "//lights/records", "//surveyor:nadcon",
+        "//geodesy", "//landmark/format", "//landmark:ground", "//laps", "//lights/records", "//surveyor:nadcon", "//landmark/turbines/rotors",
         "@crates//:clap", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json",
     ],
 )

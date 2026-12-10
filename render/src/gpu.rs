@@ -2383,7 +2383,7 @@ struct FrameUniform {
     tuning: [u32; 4],
     rotor_plane: [f32; 4],
     disc_rect: [f32; 4],
-    turbine: [[f32; 4]; 2],
+    turbine: [[f32; 4]; TURBINE_SLOTS / 4],
 }
 
 /// Mirrors `Rotors` in common.wgsl.
@@ -2658,24 +2658,23 @@ fn pacific_hour(utc: f64) -> f32 {
     (utc / 3600.0 - offset).rem_euclid(24.0) as f32
 }
 
-// Model order follows landmark/turbines. See README, “Altamont Pass” for the
-// manufacturers' speed ranges. The control curve interpolates from cut-in
-// to rated wind. Compute phase in f64 before sending a single turn to WGSL.
-fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; 2] {
+// One rotor clock for each kind of turbine, in the order of
+// `turbine_rotors::rotors` (landmark/turbines/rotors), and the upwind
+// unit vector in east and north in the last two places. The angles are
+// worked out in f64 and sent as a single turn each.
+const TURBINE_SLOTS: usize = 20;
+const _: () = assert!(turbine_rotors::CLOCKS + 2 <= TURBINE_SLOTS);
+
+fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; TURBINE_SLOTS / 4] {
     let speed = wind.length();
     let bearing = -wind.try_normalize().unwrap_or(glam::DVec2::X);
-    let angle = |start: f64, rated: f64, stop: f64, low: f64, high: f64| {
-        let rpm = if (start..stop).contains(&speed) {
-            low + (high - low) * ((speed - start) / (rated - start)).clamp(0., 1.)
-        } else { 0. };
-        -((utc * rpm / 60.).rem_euclid(1.) * std::f64::consts::TAU) as f32
-    };
-    [
-        [angle(3.5, 12.5, 25., 6., 16.), angle(3., 12.5, 25., 19.8, 19.8),
-         angle(4., 15., 25., 28.5, 28.5), angle(3., 12., 25., 7.9, 15.6)],
-        [angle(3., 12., 25., 7.4, 15.7), angle(3.5, 12., 25., 9.65, 16.1),
-         bearing.y as f32, bearing.x as f32],
-    ]
+    let mut slots = [0f32; TURBINE_SLOTS];
+    for (slot, rotor) in slots.iter_mut().zip(turbine_rotors::rotors()) {
+        *slot = turbine_rotors::angle(&rotor, speed, utc);
+    }
+    slots[TURBINE_SLOTS - 2] = bearing.y as f32;
+    slots[TURBINE_SLOTS - 1] = bearing.x as f32;
+    std::array::from_fn(|k| [slots[4 * k], slots[4 * k + 1], slots[4 * k + 2], slots[4 * k + 3]])
 }
 
 fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
@@ -2764,7 +2763,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         tuning: [0; 4],
         rotor_plane: [0.0, 0.0, 0.0, f32::MAX],
         disc_rect: [0.0; 4],
-        turbine: [[0.; 4]; 2],
+        turbine: [[0.; 4]; TURBINE_SLOTS / 4],
     }
 }
 

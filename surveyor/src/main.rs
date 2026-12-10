@@ -629,7 +629,7 @@ fn run(command: Command) -> Result<(), String> {
             enum Position {
                 Tower([f64; 3]),
                 Installed { lighting: char, fixtures: Vec<(lights::Fixture, [f64; 3])> },
-                Turbine { turbine_hub: [f64; 3], rate: u8, phase: f32 },
+                Turbine { turbine_hub: [f64; 3], farm: lights::Farm, phase: f32 },
                 Cable { on_cable: [f64; 3] },
                 Retired { retired: String },
             }
@@ -643,6 +643,11 @@ fn run(command: Command) -> Result<(), String> {
                     }
                 }
             }
+            let inventoried: std::collections::BTreeSet<String> = tops
+                .iter()
+                .filter(|(_, p)| matches!(p, Position::Turbine { .. }))
+                .map(|(id, _)| id.clone())
+                .collect();
             for obstacle in &obstacles {
                 let mut levels = dof::lights(obstacle);
                 if let Some((plan, mast)) = surveyed.remove(&obstacle.number) {
@@ -667,18 +672,22 @@ fn run(command: Command) -> Result<(), String> {
                             }));
                             continue;
                         }
-                        Position::Turbine { turbine_hub, rate, phase } => {
-                            // FAA AC 70/7460-1N, ch. 13: nacelle-level L-864
-                            // beacons throughout a project flash in unison.
-                            if matches!(obstacle.lighting, 'W' | 'R') {
-                                fixtures.push(lights::Light {
-                                    what: format!("obstruction, {} WINDMILL", obstacle.number),
-                                    at: turbine_hub, ground: false, mount: 0., facing: 0.,
-                                    fixture: lights::Fixture::TurbineL864 { rate }, phase,
-                                });
-                            } else if obstacle.lighting != 'N' {
-                                return Err(format!("unexpected turbine lighting {}", obstacle.lighting));
-                            }
+                        Position::Turbine { turbine_hub, farm, phase } => {
+                            // FAA AC 70/7460-1L 13.5.1: an L-864 high on the
+                            // nacelle, on the farm's controller (`lights::Farm`).
+                            // Medium intensity white and red (`D`): white by
+                            // day, the same red at night, on a farm whose
+                            // lights flash together.
+                            let fixture = match obstacle.lighting {
+                                'W' | 'R' => Some(lights::Fixture::TurbineL864 { farm }),
+                                'D' if farm.cycle() == 0.0 => Some(lights::Fixture::L864L865),
+                                'N' | 'U' => None,
+                                other => return Err(format!("unexpected turbine lighting {other} of {}", obstacle.number)),
+                            };
+                            fixtures.extend(fixture.map(|fixture| lights::Light {
+                                what: format!("obstruction, {} WINDMILL", obstacle.number),
+                                at: turbine_hub, ground: false, mount: 0., facing: 0., fixture, phase,
+                            }));
                             continue;
                         }
                         Position::Tower(point) => point,
@@ -700,6 +709,13 @@ fn run(command: Command) -> Result<(), String> {
                         light.ground = false;
                         light.mount = 0.;
                     }
+                }
+                // A windmill the turbine inventory, which is read from
+                // aerial pictures, does not hold for its number is not
+                // built, or no longer stands: the FAA lists what it was
+                // told of, before and after (landmark/turbines).
+                if obstacle.kind == "WINDMILL" && !inventoried.contains(&obstacle.number) {
+                    continue;
                 }
                 fixtures.extend(levels);
             }

@@ -6,4 +6,4 @@ licence_statement = 'The release metadata states under Use Constraints: "None. U
 licence_source = "https://energy.usgs.gov/uswtdb/assets/data/uswtdb_V9_1_20260928.xml"
 licence_checked = "2026-12-04"
 url = "https://doi.org/10.5066/F7TX3DN0"
-use = "Altamont Pass wind turbine locations, project membership, hub heights and rotor diameters."
+use = "Wind turbine locations, project membership, hub heights and rotor diameters in the Bay Area terrain box."
