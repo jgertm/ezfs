@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
+load(":defs.bzl", "DATE", "TIME", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -2397,6 +2397,19 @@ name = "golden-gate-marine",
             sway = "6.67,20",
             date = "2026-04-21",
             time = "02:40",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "sf-civic-center",
+            title = "San Francisco Civic Center Plaza",
+            date = DATE,
+            time = TIME,
+            about = "City Hall faces the plaza. The library and the Asian Art Museum frame the view from Fulton Street.",
+            lat = 37.77927,
+            lon = -122.41448,
+            agl = 138,
+            heading = 277,
+            pitch = -15,
             camera = "cockpit",
         ),
     ],
