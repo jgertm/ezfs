@@ -51,6 +51,49 @@ struct Program {
     tally: Tally,
     /// The fidelity's level as last written to the log (`data-level`).
     level: Option<String>,
+    /// `--frame-log`'s file, the frames finished when it was last
+    /// written, and the fidelity as last read.
+    frame_log: Option<FrameLog>,
+}
+
+/// One line for each frame finished: when, the interval, and the
+/// fidelity (`Cli::frame_log`).
+struct FrameLog {
+    out: std::io::BufWriter<std::fs::File>,
+    first: Option<Instant>,
+    last: Option<Instant>,
+    drawn: u64,
+    read: Option<Instant>,
+    fidelity: String,
+}
+
+impl FrameLog {
+    fn open(path: &std::path::Path) -> Result<FrameLog, String> {
+        use std::io::Write;
+        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut out = std::io::BufWriter::new(file);
+        writeln!(out, "seconds,interval_ms,frames,reach,rung,scale,rate,cpu_ms,gpu_ms,why").map_err(|e| e.to_string())?;
+        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into() })
+    }
+
+    fn frame(&mut self, sim: &Sim, now: Instant) {
+        use std::io::Write;
+        let drawn = sim.drawn();
+        if drawn == self.drawn {
+            return;
+        }
+        if self.read.is_none_or(|read| now - read >= Duration::from_secs(1)) {
+            self.read = Some(now);
+            let f: serde_json::Value = sim.body("data-fidelity").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            let n = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x}"));
+            self.fidelity = format!("{},{},{},{},{},{},{}", n(&f["reach"]), n(&f["rung"]), n(&f["scale"]), n(&f["rate"]), n(&f["load"]["cpu"]), n(&f["load"]["gpu"]), f["why"].as_str().unwrap_or(""));
+        }
+        let first = *self.first.get_or_insert(now);
+        let interval = self.last.map_or(0.0, |last| (now - last).as_secs_f64() * 1000.0);
+        let _ = writeln!(self.out, "{:.4},{interval:.2},{},{}", (now - first).as_secs_f64(), drawn - self.drawn, self.fidelity);
+        self.last = Some(now);
+        self.drawn = drawn;
+    }
 }
 
 /// The frames of a flight since the last report to the log: how many, how many had no picture, and the longest.
@@ -230,6 +273,9 @@ impl Program {
                 crate::log::line(&format!("level: {level}"));
             }
             self.level = level;
+        }
+        if let Some(log) = self.frame_log.as_mut() {
+            log.frame(sim, now);
         }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
             crate::log::line(&report);
@@ -412,12 +458,13 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None }
 }
 
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
-    run(program(cli, root, Mode::Fly { query, pads: Pads::new() }))
+    let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
+    run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new() }) })
 }
 
 /// Times `scenes` in a window, and writes the report to `out`.

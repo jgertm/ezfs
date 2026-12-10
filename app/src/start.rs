@@ -54,6 +54,7 @@
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
 //! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
 //! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
+//! | `reach` | a factor from 1 to 2.83, as `2`: the ordinary buildings chosen as for a picture that factor as tall, the houses drawn that much further out, and held there (`render::scale`, "Reach"). Without it a flight's reach is chosen as it flies where the GPU has room, and a still picture has none | chosen |
 //! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
@@ -135,6 +136,9 @@ pub struct Start {
     /// tiles and strides at the same pixels, to time what its triangles
     /// cost a GPU. 1 as drawn.
     pub detail: f64,
+    /// The buildings chosen as for a picture this factor as tall
+    /// (`render::scale::REACH`), held; `None` where the fidelity chooses.
+    pub reach: Option<f64>,
     /// The level every chunk of the airports' pavement is drawn at, the
     /// finest 0, in place of the one its footprint asks for: to look at
     /// what each level draws (`paving=2`).
@@ -241,6 +245,7 @@ impl Default for Start {
             sway: (0.0, 0.0),
             hold_exposure: false,
             detail: 1.0,
+            reach: None,
             slow: 1.0,
             fed: false,
             paving: None,
@@ -558,6 +563,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "paving" => match value.parse::<usize>() {
                 Ok(level) => start.paving = Some(level),
                 _ => return Err(format!("paving={value}: a level of the pavement, the finest 0")),
+            },
+            "reach" => match value.parse::<f64>() {
+                Ok(factor) if (1.0..=render::scale::farthest()).contains(&factor) => start.reach = Some(factor),
+                _ => return Err(format!("reach={value}: a factor from 1 to {:.2}", render::scale::farthest())),
             },
             "detail" => match value.parse::<f64>() {
                 Ok(share) if share > 0.0 && share <= 1.0 => start.detail = share,

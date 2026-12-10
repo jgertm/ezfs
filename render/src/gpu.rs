@@ -2677,7 +2677,7 @@ fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; TURBINE_SLOTS / 4] 
     std::array::from_fn(|k| [slots[4 * k], slots[4 * k + 1], slots[4 * k + 2], slots[4 * k + 3]])
 }
 
-fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
+fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
     let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
     let model = Mat4::from_rotation_translation(
@@ -2718,7 +2718,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         sky_x: sky_x.extend((planet_radius + ground.altitude) as f32).to_array(),
         sky_y: sky_y.extend(planet_radius as f32).to_array(),
         aerial: [aerial as f32, 1.0 / aerial as f32, 0.0, 0.0],
-        viewport: [width as f32, rows as f32, pixel * pixel, 0.0],
+        viewport: [width as f32, rows as f32, pixel * pixel, detail],
         night: view.night.extend(0.0).to_array(),
         celestial,
         up: ground.up.extend(height as f32).to_array(),
@@ -5830,6 +5830,9 @@ pub struct Renderer {
     /// to the canvas.
     picture: (u32, u32),
     scale: f32,
+    /// The factor the picture's height is taken by for the buildings'
+    /// tiles (`set_buildings_detail`).
+    buildings_detail: f32,
     tables: Tables,
     aircraft: Aircraft,
     /// How much of each rotor's blades its disc draws this frame
@@ -6626,6 +6629,7 @@ impl Renderer {
             clouded: false,
             picture,
             scale,
+            buildings_detail: 1.0,
             probe_asked: None,
             probing: None,
             meter_failures: 0,
@@ -6845,6 +6849,15 @@ impl Renderer {
     /// picture up to the canvas: fewer pixels shaded where the GPU
     /// cannot keep up. Anything drawn over the canvas (the HUD) is the
     /// page's, at its own size.
+    /// The page chooses the buildings' tiles as for a picture `detail`
+    /// times as tall (the app's `Eye::pixels` for them: the rung's
+    /// detail and the reach, `scale::Level`), and the low buildings fade
+    /// before a coarser tile leaves them out (landmark.wgsl) at the same
+    /// pixels. 1 draws as the picture's pixels say.
+    pub fn set_buildings_detail(&mut self, detail: f32) {
+        self.buildings_detail = if detail.is_finite() && detail > 0.0 { detail } else { 1.0 };
+    }
+
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale.clamp(crate::scale::STEP, 1.0);
         self.size_picture();
@@ -7941,7 +7954,7 @@ impl Renderer {
     /// changed, their indices copied together.
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
         let large = if self.tuning.large_pixels == 0 { LARGE_PIXELS } else { self.tuning.large_pixels as f32 };
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, (self.tuning.hybrid && !self.tuning.solid_buildings).then_some(large), !self.tuning.houses_full);
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, (self.tuning.hybrid && !self.tuning.solid_buildings).then_some(large), !self.tuning.houses_full);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -8049,7 +8062,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: Option<f32>, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -8081,14 +8094,16 @@ impl Renderer {
                         if cheap && cell.thickest <= crate::HOUSE_THICKNESS && crate::HOUSE <= crate::HOUSE_CHEAP * (near * pixel as f64) as f32 {
                             return (CHEAP_CELL, CHEAP_CELL);
                         }
-                        // Low buildings fade from 3.2 m/screen-pixel
-                        // (landmark.wgsl). They must use the coverage
-                        // pass then: the opaque pass ignores its mask.
+                        // Low buildings fade from 3.2 m/screen-pixel at
+                        // the buildings' pixels, `detail` times the
+                        // picture's (landmark.wgsl). They must use the
+                        // coverage pass then: the opaque pass ignores
+                        // its mask.
                         // A half thickness of at least (19.2 + SINK)/2
                         // guarantees the building is above the fade's
                         // height range, including its buried 4 m skirt.
                         let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start
-                            && (across <= 3.2 || band.thinnest >= (19.2 + 4.0) / 2.0);
+                            && (across <= 3.2 * detail || band.thinnest >= (19.2 + 4.0) / 2.0);
                         let prefix = cell.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0);
                         let wide = match large {
                             Some(large) => cell.bands.iter().filter(shown).filter(|band| large * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix),
@@ -8583,7 +8598,7 @@ impl Renderer {
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos, pixel);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
-        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
+        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
         uniform.tuning[2] = self.tuning.roads_far;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);

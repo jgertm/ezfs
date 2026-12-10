@@ -908,7 +908,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         ],
     )
 
-def switched(views, switches):
+def switched(views, switches, prefix = "switched"):
     """Timing switches against the scene without them (README, "Timing switches").
 
     For each switch, and for `off`, none set, `:switched_<switch>_drawn`
@@ -924,38 +924,40 @@ def switched(views, switches):
     Args:
       views: {name: the page's query}, as the user flies them.
       switches: {name: what the switch adds to the query}.
+      prefix: what the targets' names and the pictures' directories
+        begin with, for a second set of views and switches.
     """
     for way, setting in [("off", "")] + list(switches.items()):
         _picture(
-            name = "switched_%s_drawn" % way,
+            name = "%s_%s_drawn" % (prefix, way),
             queries = [query + "&still&overdraw" + setting for query in views.values()],
-            pngs = ["switched/%s/%s.png" % (way, view) for view in views],
-            counts = ["switched/%s/%s.counts.json" % (way, view) for view in views],
+            pngs = ["%s/%s/%s.png" % (prefix, way, view) for view in views],
+            counts = ["%s/%s/%s.counts.json" % (prefix, way, view) for view in views],
             tags = ["manual"],
         )
         for view, query in views.items():
             _picture(
-                name = "switched_%s_native_%s" % (way, view),
+                name = "%s_%s_native_%s" % (prefix, way, view),
                 queries = [query + "&still&overdraw" + setting],
-                pngs = ["switched_native/%s/%s.png" % (way, view)],
-                counts = ["switched_native/%s/%s.counts.json" % (way, view)],
+                pngs = ["%s_native/%s/%s.png" % (prefix, way, view)],
+                counts = ["%s_native/%s/%s.counts.json" % (prefix, way, view)],
                 width = NATIVE_WIDTH,
                 height = NATIVE_HEIGHT,
                 tags = ["manual"],
             )
         native.filegroup(
-            name = "switched_%s_native_drawn" % way,
-            srcs = ["switched_%s_native_%s" % (way, view) for view in views],
+            name = "%s_%s_native_drawn" % (prefix, way),
+            srcs = ["%s_%s_native_%s" % (prefix, way, view) for view in views],
             tags = ["manual"],
         )
     for way in switches:
         for suffix in ["", "_native"]:
             rust_binary(
-                name = "switched_%s%s" % (way, suffix),
+                name = "%s_%s%s" % (prefix, way, suffix),
                 srcs = ["src/switched.rs"],
                 crate_root = "src/switched.rs",
-                args = ["--switch", way, "$(rootpaths :switched_off%s_drawn)" % suffix, "$(rootpaths :switched_%s%s_drawn)" % (way, suffix)] + (["$(rootpaths :switched_control%s_drawn)" % suffix] if "control" in switches and way != "control" else []),
-                data = [":switched_off%s_drawn" % suffix, ":switched_%s%s_drawn" % (way, suffix)] + ([":switched_control%s_drawn" % suffix] if "control" in switches and way != "control" else []),
+                args = ["--switch", way, "$(rootpaths :%s_off%s_drawn)" % (prefix, suffix), "$(rootpaths :%s_%s%s_drawn)" % (prefix, way, suffix)] + (["$(rootpaths :%s_control%s_drawn)" % (prefix, suffix)] if "control" in switches and way != "control" else []),
+                data = [":%s_off%s_drawn" % (prefix, suffix), ":%s_%s%s_drawn" % (prefix, way, suffix)] + ([":%s_control%s_drawn" % (prefix, suffix)] if "control" in switches and way != "control" else []),
                 edition = "2024",
                 tags = ["manual"],
                 deps = [

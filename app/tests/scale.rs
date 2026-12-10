@@ -204,6 +204,11 @@ mod fed {
         let up = fly(&mut chrome, &mut t, &light, 20)?;
         println!("light: {up}");
         assert_eq!((up["scale"].as_f64(), up["rung"].as_f64(), up["rate"].as_f64()), (Some(1.0), Some(0.0), Some(60.0)), "{up}");
+        // With room to spare, and the GPU's time measured, the buildings
+        // reach out past full detail (`render::scale`, "Reach").
+        if up["most_reach"].as_u64().is_some_and(|most| most > 0) {
+            assert!(up["reach"].as_u64().is_some_and(|reach| reach > 0), "room to spare and the reach not taken: {up}");
+        }
         drawn_at(&mut chrome, 1.0)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
 

@@ -487,7 +487,10 @@ fn vs(in: VsIn) -> VsOut {
         // it can replace children from 6.4 m/pixel. Ease low roofs into
         // the terrain before that switch, using the existing coverage
         // mask. Use screen pixel size, as the LOD traversal does, rather
-        // than the grazing-angle ground footprint used by road decks.
+        // than the grazing-angle ground footprint used by road decks:
+        // the traversal's pixels, `viewport.w` (the buildings' detail)
+        // times the picture's, so that the fade moves out with the
+        // switch.
         // All low blocks finish fading; taper the effect on taller ones
         // to avoid a new boundary between houses and larger buildings.
         // The vertical reach includes the 4 m buried wall skirt
@@ -495,7 +498,7 @@ fn vs(in: VsIn) -> VsOut {
         // keeps a narrow tall building out of the suburb fade.
         let height = 2.0 * in.place.z - 4.0;
         let low = 1.0 - smoothstep(9.6, 19.2, height);
-        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
+        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
     }
 #endif
     position += moved;

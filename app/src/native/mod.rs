@@ -184,6 +184,11 @@ impl Sim {
         rate
     }
 
+    /// How many frames the GPU has finished since the start.
+    pub fn drawn(&self) -> u64 {
+        self.app.borrow().counted
+    }
+
     /// Whether the scene's first complete picture has been drawn: all
     /// of the scene is loaded. The picture settles some frames later.
     pub fn completed(&self) -> bool {
