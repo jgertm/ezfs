@@ -11,3 +11,13 @@ licence_source = "https://nfdc.faa.gov/webContent/28DaySub/2026-11-26/README.txt
 licence_checked = "2026-11-27"
 url = "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
 use = "Airports: where their runways' ends are, how long and wide they are, their surfaces, markings and lights."
+
+[[source]]
+name = "NASR 28-day subscription, class airspace and VFR waypoints"
+provider = "U.S. Federal Aviation Administration"
+licence = "Public domain (U.S. Government work)"
+licence_statement = "The subscription's page and its README state no licence or terms. It is the FAA's own work, and 17 U.S.C. § 105(a): \"Copyright protection under this title is not available for any work of the United States Government\"."
+licence_source = "https://nfdc.faa.gov/webContent/28DaySub/2026-11-26/README.txt, https://www.law.cornell.edu/uscode/text/17/105"
+licence_checked = "2026-12-10"
+url = "https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/"
+use = "The pause menu's map: the class B, C and D airspace and the VFR waypoints."

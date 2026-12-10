@@ -92,7 +92,7 @@ fn some_data() -> Data {
 fn labels_do_not_overlap_each_other_or_the_aircraft() {
     for heading in [0.0, 37.0, 180.0, 271.0] {
         let v = view(KPAO[0], KPAO[1], heading);
-        let d = draw(&v, &some_data(), &|_, _| Some(Ground { height: 10.0, water: 0.0 }), &Palette::AMBER);
+        let d = draw(&v, &some_data(), &|_, _| Some(Ground { height: 10.0, water: 0.0, built: 0.0 }), &Palette::AMBER);
         let t = Transform::new(&v);
         let u = v.text / 8.0;
         let plane = Rect { x: t.centre[0] as f32 - 8.0 * u, y: t.centre[1] as f32 - 8.0 * u, w: 16.0 * u, h: 16.0 * u };
@@ -114,7 +114,7 @@ fn labels_do_not_overlap_each_other_or_the_aircraft() {
 #[test]
 fn the_same_view_gives_the_same_map() {
     let v = view(KPAO[0], KPAO[1], 123.0);
-    let ground = |lat: f64, lon: f64| Some(Ground { height: ((lat * 977.0).sin() * (lon * 911.0).cos() * 300.0) as f32, water: 0.0 });
+    let ground = |lat: f64, lon: f64| Some(Ground { height: ((lat * 977.0).sin() * (lon * 911.0).cos() * 300.0) as f32, water: 0.0, built: 0.0 });
     let (a, b) = (draw(&v, &some_data(), &ground, &Palette::AMBER), draw(&v, &some_data(), &ground, &Palette::AMBER));
     assert_eq!(a.labels, b.labels);
     assert_eq!(a.lines, b.lines);

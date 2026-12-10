@@ -50,7 +50,6 @@ pub struct Data {
     pub roads: Vec<Road>,
     pub towns: Vec<Town>,
     pub waypoints: Vec<Waypoint>,
-    pub built: Vec<tile::Built>,
 }
 
 /// The ground at a place.
@@ -60,6 +59,8 @@ pub struct Ground {
     pub height: f32,
     /// How much is water, 0 to 1.
     pub water: f32,
+    /// How built up it is, 0 to 1 (`tile::built_at`).
+    pub built: f32,
 }
 
 /// What the map is of, and how big it is drawn.
@@ -146,12 +147,12 @@ impl Palette {
     /// the menus' amber.
     pub const AMBER: Palette = Palette {
         name: "amber",
-        land: [[0.075, 0.098, 0.106], [0.106, 0.122, 0.114], [0.149, 0.145, 0.125], [0.20, 0.19, 0.17]],
-        water: [0.024, 0.055, 0.094],
-        built: [0.24, 0.20, 0.12],
-        built_share: 0.45,
-        blue: [0.45, 0.78, 1.0, 1.0],
-        magenta: [1.0, 0.73, 0.34, 1.0],
+        land: [[0.115, 0.135, 0.13], [0.15, 0.16, 0.14], [0.20, 0.19, 0.16], [0.26, 0.24, 0.21]],
+        water: [0.02, 0.05, 0.09],
+        built: [0.36, 0.29, 0.14],
+        built_share: 0.6,
+        blue: [0.45, 0.78, 1.0, 0.9],
+        magenta: [1.0, 0.73, 0.34, 0.9],
         road: [0.80, 0.80, 0.74, 0.85],
         trunk: [0.62, 0.62, 0.58, 0.75],
         ink: [0.91, 0.94, 0.97, 1.0],
@@ -162,12 +163,12 @@ impl Palette {
     /// A chart's own blue and magenta, darkened to the menus' panels.
     pub const CHART: Palette = Palette {
         name: "chart",
-        land: [[0.082, 0.106, 0.098], [0.11, 0.13, 0.11], [0.15, 0.145, 0.12], [0.20, 0.185, 0.16]],
-        water: [0.035, 0.075, 0.13],
-        built: [0.27, 0.24, 0.10],
-        built_share: 0.5,
-        blue: [0.38, 0.62, 1.0, 1.0],
-        magenta: [0.93, 0.38, 0.78, 1.0],
+        land: [[0.12, 0.15, 0.12], [0.16, 0.175, 0.14], [0.21, 0.20, 0.16], [0.27, 0.25, 0.21]],
+        water: [0.03, 0.07, 0.13],
+        built: [0.38, 0.33, 0.12],
+        built_share: 0.6,
+        blue: [0.40, 0.64, 1.0, 0.9],
+        magenta: [0.93, 0.42, 0.80, 0.9],
         road: [0.85, 0.85, 0.80, 0.85],
         trunk: [0.65, 0.65, 0.60, 0.75],
         ink: [0.91, 0.94, 0.97, 1.0],
@@ -179,9 +180,9 @@ impl Palette {
     /// cyan, the aircraft amber.
     pub const NIGHT: Palette = Palette {
         name: "night",
-        land: [[0.055, 0.067, 0.08], [0.078, 0.09, 0.10], [0.11, 0.12, 0.125], [0.15, 0.155, 0.16]],
-        water: [0.012, 0.02, 0.035],
-        built: [0.16, 0.16, 0.15],
+        land: [[0.09, 0.10, 0.115], [0.12, 0.13, 0.14], [0.16, 0.165, 0.17], [0.21, 0.215, 0.22]],
+        water: [0.01, 0.015, 0.03],
+        built: [0.25, 0.25, 0.24],
         built_share: 0.6,
         blue: [0.50, 0.85, 0.95, 1.0],
         magenta: [0.50, 0.85, 0.95, 1.0],
@@ -326,7 +327,6 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     let u = view.text / 8.0;
     let bounds = Rect { x: 0.0, y: 0.0, w, h };
     relief(&mut d, &t, view, data, ground, palette);
-    built(&mut d, &t, view, data, palette);
     // Roads, the trunks first.
     for road in data.roads.iter().filter(|r| !r.motorway).chain(data.roads.iter().filter(|r| r.motorway)) {
         let (width, color) = if road.motorway { (1.6 * u, palette.road) } else { (1.1 * u, palette.trunk) };
@@ -400,6 +400,9 @@ fn relief(d: &mut Display, t: &Transform, view: &View, _data: &Data, ground: &dy
             let light = glam::Vec3::new(-1.0, 1.0, 1.4).normalize();
             let shade = (n.dot(light) / glam::Vec3::Z.dot(light)).clamp(0.4, 1.6);
             let lit = land(p, g.height).map(|c| (c * (0.35 + 0.65 * shade)).min(1.0));
+            // Built-up land, a chart's yellow: a soft step at half.
+            let built = ((g.built - 0.4) / 0.2).clamp(0.0, 1.0) * p.built_share;
+            let lit = mix(lit, p.built, built);
             let c = mix(lit, p.water, (g.water * 1.6 - 0.3).clamp(0.0, 1.0));
             with_alpha(c, 1.0)
         })
@@ -410,22 +413,6 @@ fn relief(d: &mut Display, t: &Transform, view: &View, _data: &Data, ground: &dy
             let (a, b, c, e) = (corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1));
             d.ground.push([a, b, c]);
             d.ground.push([c, b, e]);
-        }
-    }
-}
-
-/// Built-up land, a chart's yellow: its outlines filled over the ground.
-fn built(d: &mut Display, t: &Transform, view: &View, data: &Data, p: &Palette) {
-    let reach = view.size[0].hypot(view.size[1]) as f64 / t.scale;
-    let color = with_alpha(p.built, p.built_share);
-    for area in &data.built {
-        let corners: Vec<[f32; 2]> = area.ring.iter().map(|q| t.pixel(q[0], q[1])).collect();
-        let near = area.ring.first().map(|q| t.plane.project(q[0], q[1]).length() < reach + 20_000.0).unwrap_or(false);
-        if near && corners.len() >= 3 {
-            let clipped = clip_polygon(&corners, &Rect { x: 0.0, y: 0.0, w: view.size[0], h: view.size[1] });
-            if clipped.len() >= 3 {
-                d.fills.push((clipped, color));
-            }
         }
     }
 }
@@ -518,10 +505,11 @@ fn airspace(d: &mut Display, t: &Transform, view: &View, data: &Data, p: &Palett
     let u = view.text / 8.0;
     for a in &data.airspace {
         let (color, width, dash) = match a.class {
-            Class::B => (p.blue, 1.6 * u, None),
-            Class::C => (p.magenta, 1.6 * u, None),
-            Class::D => (p.blue, 1.1 * u, Some([4.0 * u, 3.0 * u])),
-            Class::E => (p.magenta, 1.1 * u, Some([4.0 * u, 3.0 * u])),
+            Class::B => (p.blue, 1.25 * u, None),
+            Class::C => (p.magenta, 1.25 * u, None),
+            Class::D => (p.blue, 1.0 * u, Some([4.0 * u, 3.0 * u])),
+            // Class E surface areas are proposed, not drawn.
+            Class::E => continue,
         };
         for ring in &a.rings {
             if !ring.iter().any(|q| t.plane.project(q[0], q[1]).length() < reach + 5.0 * NM) {
@@ -541,7 +529,7 @@ fn airspace(d: &mut Display, t: &Transform, view: &View, data: &Data, p: &Palett
 /// The aircraft: a small amber aeroplane, nose up, on a dark edge.
 fn aircraft(d: &mut Display, c: [f32; 2], u: f32, p: &Palette) {
     let shape = |k: f32| -> Vec<Vec<[f32; 2]>> {
-        let s = u * k;
+        let s = u * k * 1.5;
         let at = |x: f32, y: f32| [c[0] + x * s, c[1] + y * s];
         vec![
             // Fuselage.
@@ -675,7 +663,8 @@ fn airspace_labels(d: &mut Display, labels: &mut place::Placer, t: &Transform, d
     for a in data.airspace.iter() {
         let color = match a.class {
             Class::B | Class::D => p.blue,
-            Class::C | Class::E => p.magenta,
+            Class::C => p.magenta,
+            Class::E => continue,
         };
         let text = a.limits();
         let rings: Vec<Vec<[f32; 2]>> = a.rings.iter().map(|ring| ring.iter().map(|q| t.pixel(q[0], q[1])).collect()).collect();
@@ -693,11 +682,13 @@ fn waypoints(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &
         let s = 3.0 * u;
         let symbol = Rect { x: c[0] - s, y: c[1] - s, w: 2.0 * s, h: 2.0 * s };
         let name = w.name.as_deref().unwrap_or(&w.ident);
-        if labels.place(d, name, symbol, p.magenta) {
+        let mut color = p.magenta;
+        color[3] *= 0.75;
+        if labels.place(d, name, symbol, color) {
             // A four-pointed star.
             let star = vec![[c[0], c[1] - s], [c[0] + 0.3 * s, c[1] - 0.3 * s], [c[0] + s, c[1]], [c[0] + 0.3 * s, c[1] + 0.3 * s],
                 [c[0], c[1] + s], [c[0] - 0.3 * s, c[1] + 0.3 * s], [c[0] - s, c[1]], [c[0] - 0.3 * s, c[1] - 0.3 * s]];
-            d.fills.push((star, p.magenta));
+            d.fills.push((star, color));
             d.marks.push(("waypoint", name.to_string(), c));
         }
     }

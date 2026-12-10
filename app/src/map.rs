@@ -1,0 +1,242 @@
+//! The pause menu's map in the page: its tiles as they come, and the
+//! map drawn into the menu's frame. `chart` makes the map; this module
+//! gives it the place, the ground and the tiles.
+//!
+//! The tiles of the place are asked for once the start's picture is
+//! complete, so a start waits for none of them: the index, then the
+//! tiles within `REACH` of the flight, as it flies. The pause menu draws
+//! with the tiles that have come. Where none is, the map has the ground
+//! and the airports of the airports' index, if the page has it.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
+
+use chart::tile::{ChartTile, LEVEL};
+use render::ui::Frame;
+
+use crate::{App, assets, platform};
+
+/// The tiles' index, and the directory of the tiles.
+pub const INDEX: &str = "assets/chart/tiles/index.json";
+const TILES: &str = "assets/chart/tiles/";
+
+/// How far from the flight the tiles are wanted, m: the map's corners
+/// at its widest range, with the airspace beyond them.
+pub const REACH: f64 = 40_000.0;
+
+/// Nautical miles across the map.
+pub const WIDTH_NM: f64 = 20.0;
+
+#[derive(Default)]
+pub(crate) struct Map {
+    /// Each tile's label, by its file name; None until the index has come.
+    index: Option<BTreeMap<String, String>>,
+    asked_index: bool,
+    tiles: HashMap<(u32, u32), Rc<ChartTile>>,
+    asked: BTreeSet<(u32, u32)>,
+    come: Rc<RefCell<Vec<((u32, u32), Result<Vec<u8>, String>)>>>,
+    /// The files that could not be fetched or read, and why: none is
+    /// asked for again (`data-map-failed`).
+    pub(crate) failed: Vec<String>,
+    /// The last map drawn, and what it was drawn for.
+    drawn: RefCell<Option<(Key, Rc<chart::Display>)>>,
+}
+
+/// What a map depends on: a change of any part draws it again.
+#[derive(Clone, Copy, PartialEq)]
+struct Key {
+    view: [i64; 6],
+    tiles: usize,
+    terrain: u64,
+}
+
+fn name(x: u32, y: u32) -> String {
+    format!("{x}_{y}.chart")
+}
+
+/// The tiles of the chart's level within `REACH` of a place, degrees.
+fn about(lat: f64, lon: f64) -> Vec<(u32, u32)> {
+    let size = 180.0 / (1u64 << LEVEL) as f64;
+    let dlat = REACH / 111_000.0;
+    let dlon = REACH / (111_000.0 * lat.to_radians().cos().max(0.01));
+    let columns = 2u32 << LEVEL;
+    let (y0, y1) = (((lat - dlat + 90.0) / size).floor().max(0.0) as u32, ((lat + dlat + 90.0) / size).floor().min((1 << LEVEL) as f64 - 1.0) as u32);
+    let (x0, x1) = (((lon - dlon + 180.0) / size).floor() as i64, ((lon + dlon + 180.0) / size).floor() as i64);
+    (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x.rem_euclid(columns as i64) as u32, y))).collect()
+}
+
+/// Asks for the index once the start is complete, and for the tiles
+/// about the flight that the index has; takes those that have come.
+pub(crate) fn want(app: &mut App) {
+    if !app.completed {
+        return;
+    }
+    let map = &mut app.map;
+    if map.index.is_none() {
+        if !map.asked_index {
+            map.asked_index = true;
+            let weak = app.this.clone();
+            platform::spawn(async move {
+                let index = assets::load_text(&assets::labelled(INDEX)).await.map_err(|e| crate::said(&e)).and_then(|text| {
+                    let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                    Ok(v["tiles"].as_object().map(|o| o.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect()).unwrap_or_default())
+                });
+                if let Some(shared) = weak.upgrade() {
+                    match index {
+                        Ok(index) => shared.borrow_mut().map.index = Some(index),
+                        // No map data: the map has the ground alone.
+                        Err(e) => {
+                            let mut app = shared.borrow_mut();
+                            app.map.failed.push(format!("{INDEX}: {e}"));
+                            app.map.index = Some(BTreeMap::new());
+                        }
+                    }
+                }
+            });
+        }
+        return;
+    }
+    let come: Vec<_> = map.come.borrow_mut().drain(..).collect();
+    for (at, file) in come {
+        match file.and_then(|bytes| ChartTile::decode(&bytes)) {
+            Ok(tile) => {
+                map.tiles.insert(at, Rc::new(tile));
+            }
+            Err(e) => map.failed.push(format!("{}: {e}", name(at.0, at.1))),
+        }
+    }
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let index = map.index.as_ref().unwrap();
+    for at in about(g.lat.to_degrees(), g.lon.to_degrees()) {
+        let Some(label) = index.get(&name(at.0, at.1)) else { continue };
+        if map.asked.insert(at) {
+            let (come, path) = (map.come.clone(), format!("{TILES}{}?v={label}", name(at.0, at.1)));
+            platform::spawn(async move {
+                let file = assets::load_bytes(&path).await.map_err(|e| crate::said(&e));
+                come.borrow_mut().push((at, file));
+            });
+        }
+    }
+}
+
+/// The map's data about the flight: the tiles' that have come, or the
+/// airports' index's where none has.
+fn data(app: &App, lat: f64, lon: f64) -> chart::Data {
+    let near: Vec<&ChartTile> = about(lat, lon).iter().filter_map(|at| app.map.tiles.get(at).map(|t| t.as_ref())).collect();
+    let mut data = chart::tile::merge(near.iter().copied());
+    if near.is_empty()
+        && let Some(index) = &app.index
+    {
+        let here = sim::Geodetic::from_degrees(lat, lon, 0.0);
+        data.airports = index
+            .within_radius_nm(here, REACH / chart::NM)
+            .into_iter()
+            .map(|(e, _)| {
+                let runways: Vec<[[f64; 2]; 2]> = e.runways.iter().map(|r| [[r.ends[0].lat, r.ends[0].lon], [r.ends[1].lat, r.ends[1].lon]]).collect();
+                let n = runways.len().max(1) as f64;
+                let lat = runways.iter().map(|r| r[0][0] + r[1][0]).sum::<f64>() / (2.0 * n);
+                let lon = runways.iter().map(|r| r[0][1] + r[1][1]).sum::<f64>() / (2.0 * n);
+                chart::Airport { ident: e.ident.clone(), name: e.name.clone(), lat, lon, towered: None, hard: None, runways }
+            })
+            .collect();
+    }
+    data
+}
+
+/// The map's colours by name; the menus' amber by default.
+fn palette(name: &str) -> chart::Palette {
+    [chart::Palette::CHART, chart::Palette::NIGHT].into_iter().find(|p| p.name == name).unwrap_or(chart::Palette::AMBER)
+}
+
+/// The flight's true heading, radians, as the instruments' HDG has it
+/// (`sim::telemetry`).
+fn heading(app: &App) -> f64 {
+    let local = sim::geodesy::local(app.flight.state.pos);
+    let (yaw, _, _) = (local.frame.conjugate() * app.flight.state.att).to_euler(glam::EulerRot::ZYX);
+    yaw.rem_euclid(std::f64::consts::TAU)
+}
+
+/// The map of the paused flight, `size` pixels, with the menus' text
+/// size: made again only when what it shows has changed.
+fn display(app: &App, size: [f32; 2], text: f32) -> Rc<chart::Display> {
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    let heading = heading(app);
+    let terrain = app.terrain.borrow().changes();
+    let key = Key {
+        view: [(lat * 1e6) as i64, (lon * 1e6) as i64, (heading * 1e4) as i64, size[0] as i64, size[1] as i64, (text * 8.0) as i64],
+        tiles: app.map.tiles.len(),
+        terrain,
+    };
+    if let Some((k, d)) = app.map.drawn.borrow().as_ref()
+        && *k == key
+    {
+        return d.clone();
+    }
+    let view = chart::View { lat, lon, heading, width_nm: WIDTH_NM, size, text };
+    let data = data(app, lat, lon);
+    let near: Vec<ChartTile> = about(lat, lon).iter().filter_map(|at| app.map.tiles.get(at).map(|t| (**t).clone())).collect();
+    let cache = app.terrain.borrow();
+    let ground = |lat: f64, lon: f64| {
+        let height = cache.tiles.height(lat, lon)?;
+        let sea = app.geoid.height_if_there(lat, lon)?;
+        Some(chart::Ground { height: (height - sea) as f32, water: cache.tiles.water(lat, lon).unwrap_or(0.0) as f32, built: chart::tile::built_at(&near, lat, lon) })
+    };
+    let d = Rc::new(chart::draw(&view, &data, &ground, &palette(&app.start.map)));
+    *app.map.drawn.borrow_mut() = Some((key, d.clone()));
+    d
+}
+
+/// Draws the map into `frame` at `rect` (x, y, width, height), pixels.
+pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
+    let [x, y, w, h] = rect;
+    let d = display(app, [w, h], text);
+    let at = |p: [f32; 2]| [x + p[0], y + p[1]];
+    frame.mesh(d.ground.iter().flat_map(|t| t.iter().map(|&(p, c)| (at(p), c))));
+    for l in &d.lines {
+        frame.smooth_line(at(l.a), at(l.b), l.width, l.color);
+    }
+    for (corners, color) in &d.fills {
+        let corners: Vec<[f32; 2]> = corners.iter().map(|&p| at(p)).collect();
+        frame.polygon(&corners, *color);
+    }
+    let u = text / 8.0;
+    for label in &d.labels {
+        let [lx, ly] = at(label.at);
+        // A dark halo, a font pixel all round, under the letters.
+        for (dx, dy) in [(-u, 0.0), (u, 0.0), (0.0, -u), (0.0, u)] {
+            frame.text(lx + dx, ly + dy, text, &label.text, [0.02, 0.03, 0.045, 1.0]);
+        }
+        frame.text(lx, ly, text, &label.text, label.color);
+    }
+}
+
+/// What the map shows, for tests: where it is drawn, the tiles it has,
+/// each thing its labels name with its kind and pixel, the labels, and
+/// the files that failed. Null where the menu draws no map.
+pub(crate) fn shown(app: &App) -> serde_json::Value {
+    let Some(p) = &app.pause else { return serde_json::Value::Null };
+    let Some(rect) = crate::pause::map_place(app, p) else { return serde_json::Value::Null };
+    let d = display(app, [rect[2], rect[3]], crate::pause::text_size(app));
+    serde_json::json!({
+        "rect": rect,
+        "tiles": app.map.tiles.len(),
+        "marks": d.marks.iter().map(|(kind, name, at)| serde_json::json!({"kind": kind, "name": name, "at": at})).collect::<Vec<_>>(),
+        "labels": d.labels.iter().map(|l| l.text.clone()).collect::<Vec<_>>(),
+        "rects": d.rects.iter().map(|r| [r.x, r.y, r.w, r.h]).collect::<Vec<_>>(),
+        "lines": d.lines.len(),
+        "built": built_here(app),
+        "failed": app.map.failed,
+    })
+}
+
+/// How built up the land is under the aircraft, 0 to 1, and the cells
+/// each tile about it has: for tests.
+fn built_here(app: &App) -> serde_json::Value {
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    let near: Vec<ChartTile> = about(lat, lon).iter().filter_map(|at| app.map.tiles.get(at).map(|t| (**t).clone())).collect();
+    let sizes: Vec<usize> = near.iter().map(|t| t.built.len()).collect();
+    serde_json::json!([chart::tile::built_at(&near, lat, lon), sizes])
+}

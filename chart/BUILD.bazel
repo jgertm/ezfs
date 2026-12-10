@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
 # The pause menu's map: pure functions over plain data, with no GPU and
@@ -25,3 +25,28 @@ rust_test(
     crate = ":chart",
     edition = "2024",
 )
+
+# Writes the map's tiles: //assets/chart. Run by the build, not by hand.
+rust_binary(
+    name = "tool",
+    srcs = ["tool/main.rs"],
+    crate_root = "tool/main.rs",
+    edition = "2024",
+    visibility = ["//assets/chart:__pkg__"],
+    deps = [
+        ":chart",
+        "//geodesy",
+        "//laps",
+        "//mapfile",
+        "//road",
+        "@crates//:clap",
+        "@crates//:csv",
+        "@crates//:osmpbf",
+        "@crates//:serde",
+        "@crates//:serde_json",
+        "@crates//:sha2",
+    ],
+)
+
+# The names of the VFR checkpoints, read off the FAA's charts: README.
+exports_files(["checkpoints.json"])

@@ -2143,6 +2143,39 @@ fn beside(app: &App, p: &State) -> (bool, bool) {
      p.screen == Screen::Aircraft && !typing(p))
 }
 
+/// Where the map is drawn, renderer pixels as [left, top, width,
+/// height]: right of the menu's panel, on a screen with nothing else
+/// there, where it has room; None where it has not, as on an upright
+/// phone.
+pub(crate) fn map_place(app: &App, p: &State) -> Option<[f32; 4]> {
+    if typing(p) || matches!(p.screen, Screen::Airport | Screen::Pad) {
+        return None;
+    }
+    let (chart, preview) = beside(app, p);
+    if chart || preview {
+        return None;
+    }
+    let pn = panel(app);
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let u = pn.u;
+    if pn.touch {
+        // In the column beside the rows, in landscape.
+        if pn.portrait {
+            return None;
+        }
+        let x = pn.left + pn.width * 0.56;
+        let y = geometry(app).1 - 9.0 * pn.s;
+        let (width, height) = (pn.left + pn.width - pn.margin - x, pn.bottom - 34.0 * pn.s - y);
+        return (width >= 120.0 * u && height >= 120.0 * u).then_some([x, y, width, height]);
+    }
+    let x = pn.left + pn.width + 48.0 * u;
+    let width = (w - x - pn.left).min(720.0 * u);
+    // Down to the keycaps' line at the foot.
+    let bottom = h - 28.0 * u - text_size(app) - 16.0 * u;
+    let height = bottom - pn.y;
+    (width >= 160.0 * u && height >= 160.0 * u).then_some([x, pn.y, width, height])
+}
+
 /// How wide a row is drawn, renderer pixels: the panel's, or half of it
 /// beside a chart or a picture.
 fn row_width(app: &App, p: &State) -> f32 {
@@ -2151,7 +2184,8 @@ fn row_width(app: &App, p: &State) -> f32 {
     // The Gamepad screen's readout beside the rows, a column held in
     // landscape (`readout_place`).
     let readout = p.screen == Screen::Pad && pn.touch && !pn.portrait;
-    if (chart || preview || readout) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+    let map = pn.touch && map_place(app, p).is_some();
+    if (chart || preview || readout || map) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
 /// A row's label as drawn: from `x`, its first line's top at `y`, in
@@ -2922,6 +2956,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if chart_shown && room {
             frame.rect(side_x, pn.y, side_w, 320.0 * u, PANEL);
             chart(frame, &p.draft, ts, u, [side_x + 64.0 * u, pn.y + 24.0 * u, side_w - 88.0 * u, 248.0 * u]);
+        }
+        if let Some(rect) = map_place(app, p) {
+            let [x, y, w, h] = rect;
+            frame.rect(x - 2.0 * u, y - 2.0 * u, w + 4.0 * u, h + 4.0 * u, PANEL);
+            crate::map::draw(app, frame, rect, ts);
         }
         if p.screen == Screen::Airport && !typing(p) && room {
             let (airport, chosen) = p.draft.airport.as_ref().map_or((&app.airport, &app.runway), |(_, a, r)| (a, r));

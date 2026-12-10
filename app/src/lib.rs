@@ -51,6 +51,11 @@ mod pause;
 #[cfg(stage)]
 #[path = "stage/pause.rs"]
 mod pause;
+#[cfg(not(stage))]
+mod map;
+#[cfg(stage)]
+#[path = "stage/map.rs"]
+mod map;
 mod readout;
 mod tune;
 mod bridges;
@@ -181,6 +186,8 @@ struct App {
     /// it had when `data-geoid-tiles` last said.
     sea: sea::Sea,
     sea_tiles: usize,
+    /// The pause menu's map's tiles (`map`).
+    map: map::Map,
     /// No cloud is drawn or read before the noise is there, and a flight
     /// with cloud in its weather waits for it (`cloud_noise`).
     noise: Noise,
@@ -812,6 +819,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.last_frame = Some(now);
         return false;
     }
+    map::want(app);
     // A test's lost device (`lose`): once three frames are drawn.
     if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
         app.renderer.lose_device();
@@ -3070,6 +3078,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         noise,
         sea: sea::Sea::of(geoid_digest),
         sea_tiles: 0,
+        map: map::Map::default(),
         window,
         canvas,
         aircraft,

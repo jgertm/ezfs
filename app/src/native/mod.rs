@@ -412,6 +412,22 @@ impl Sim {
         crate::pause::drawn(&app, css)
     }
 
+    /// The menus and the map as the frame draws them over the picture:
+    /// for a test to read or to make a picture of.
+    pub fn menu_frame(&self) -> render::ui::Frame {
+        let app = self.app.borrow();
+        let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
+        frame.text_size = crate::pause::text_size(&app);
+        crate::pause::draw(&app, &mut frame);
+        frame
+    }
+
+    /// Where the pause menu draws its map, renderer pixels, and what it
+    /// shows: `map::shown`.
+    pub fn map(&self) -> serde_json::Value {
+        crate::map::shown(&self.app.borrow())
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }

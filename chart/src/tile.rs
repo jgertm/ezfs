@@ -1,5 +1,5 @@
-//! A tile of the map's own data: the airspace, the major roads, the
-//! towns, the VFR waypoints and the built-up land that reach one tile
+//! A tile of the map's own data: the airports, the airspace, the major
+//! roads, the towns, the VFR waypoints and the built-up land that reach one tile
 //! of the terrain's quadtree at `LEVEL`. `//assets/chart` writes the
 //! tiles; the page reads them with the terrain's tiles of the place.
 //!
@@ -23,7 +23,7 @@
 //!
 //! An airspace that reaches several tiles is whole in each, with the
 //! same `id`; a reader keeps one. A road is whole in each tile it
-//! reaches. A town and a waypoint are in the tile they are in.
+//! reaches. An airport, a town and a waypoint are in the tile they are in.
 //!
 //! The roads and the towns are a database derived from OpenStreetMap,
 //! under the Open Database License; the airspace and the waypoints are
@@ -104,11 +104,8 @@ pub struct Waypoint {
     pub lon: f64,
 }
 
-/// An outline of built-up land, [lat, lon] degrees.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Built {
-    pub ring: Vec<[f64; 2]>,
-}
+/// Cells along a side of a tile's grid of built-up land.
+pub const BUILT: usize = 64;
 
 /// A tile, as read.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,7 +117,11 @@ pub struct ChartTile {
     pub roads: Vec<Road>,
     pub towns: Vec<Town>,
     pub waypoints: Vec<Waypoint>,
-    pub built: Vec<Built>,
+    pub airports: Vec<crate::Airport>,
+    /// How built up the land is, 0 for none to 255, in `BUILT` by
+    /// `BUILT` cells, rows from the south, each west to east; generalised
+    /// as a chart's outlines of towns are. Empty where none is.
+    pub built: Vec<u8>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -129,7 +130,10 @@ struct Body {
     roads: Vec<(bool, Vec<i32>)>,
     towns: Vec<(String, i32, i32, u32)>,
     waypoints: Vec<(String, Option<String>, i32, i32)>,
-    built: Vec<Vec<i32>>,
+    built: Vec<u8>,
+    /// Ident, name, position, tower and hard surface (0 no, 1 yes, 2
+    /// not known), and each runway's two ends.
+    airports: Vec<(String, String, i32, i32, u8, u8, Vec<Vec<i32>>)>,
 }
 
 fn unit(v: f64) -> i32 {
@@ -162,7 +166,11 @@ impl ChartTile {
             roads: self.roads.iter().map(|r| (r.motorway, pack(&r.points))).collect(),
             towns: self.towns.iter().map(|t| (t.name.clone(), unit(t.lat), unit(t.lon), t.population)).collect(),
             waypoints: self.waypoints.iter().map(|w| (w.ident.clone(), w.name.clone(), unit(w.lat), unit(w.lon))).collect(),
-            built: self.built.iter().map(|b| pack(&b.ring)).collect(),
+            built: self.built.clone(),
+            airports: self.airports.iter().map(|a| {
+                let flag = |f: Option<bool>| f.map_or(2, u8::from);
+                (a.ident.clone(), a.name.clone(), unit(a.lat), unit(a.lon), flag(a.towered), flag(a.hard), a.runways.iter().map(|r| pack(r)).collect())
+            }).collect(),
         };
         let raw = postcard::to_allocvec(&body).expect("a tile's body serialises");
         let mut out = Vec::with_capacity(HEADER + raw.len() / 3);
@@ -193,7 +201,11 @@ impl ChartTile {
             roads: body.roads.into_iter().map(|(motorway, p)| Road { motorway, points: unpack(&p) }).collect(),
             towns: body.towns.into_iter().map(|(name, lat, lon, population)| Town { name, lat: at(lat), lon: at(lon), population }).collect(),
             waypoints: body.waypoints.into_iter().map(|(ident, name, lat, lon)| Waypoint { ident, name, lat: at(lat), lon: at(lon) }).collect(),
-            built: body.built.into_iter().map(|p| Built { ring: unpack(&p) }).collect(),
+            built: body.built,
+            airports: body.airports.into_iter().map(|(ident, name, lat, lon, towered, hard, runways)| {
+                let flag = |f: u8| (f < 2).then_some(f == 1);
+                crate::Airport { ident, name, lat: at(lat), lon: at(lon), towered: flag(towered), hard: flag(hard), runways: runways.iter().map(|r| { let e = unpack(r); [e[0], e[1]] }).collect() }
+            }).collect(),
         })
     }
 }
@@ -207,7 +219,7 @@ pub fn merge<'a>(tiles: impl IntoIterator<Item = &'a ChartTile>) -> crate::Data 
         data.roads.extend(tile.roads.iter().cloned());
         data.towns.extend(tile.towns.iter().cloned());
         data.waypoints.extend(tile.waypoints.iter().cloned());
-        data.built.extend(tile.built.iter().cloned());
+        data.airports.extend(tile.airports.iter().cloned());
     }
     data
 }
@@ -226,7 +238,8 @@ mod tests {
             roads: vec![Road { motorway: true, points: vec![[37.44, -122.11], [37.45, -122.12]] }],
             towns: vec![Town { name: "Palo Alto".into(), lat: 37.44188, lon: -122.14302, population: 68572 }],
             waypoints: vec![Waypoint { ident: "VPBBV".into(), name: None, lat: 37.49355, lon: -122.45482 }],
-            built: vec![Built { ring: vec![[37.4, -122.1], [37.41, -122.1], [37.41, -122.09]] }],
+            airports: vec![crate::Airport { ident: "PAO".into(), name: "PALO ALTO".into(), lat: 37.46112, lon: -122.11505, towered: Some(true), hard: None, runways: vec![[[37.46375, -122.11766], [37.45849, -122.11244]]] }],
+            built: (0..BUILT * BUILT).map(|n| (n % 251) as u8).collect(),
         };
         let back = ChartTile::decode(&tile.encode()).unwrap();
         assert_eq!(back.encode(), tile.encode());
@@ -241,4 +254,19 @@ mod tests {
         assert_eq!(a(Class::B, None, 10000), "100/SFC");
         assert_eq!(a(Class::D, None, 1500), "[15]");
     }
+}
+
+/// How built up the land is at a place, 0 to 1, from the tiles that
+/// hold it: the grid's cells interpolated.
+pub fn built_at(tiles: &[ChartTile], lat: f64, lon: f64) -> f32 {
+    let size = 180.0 / (1u64 << LEVEL) as f64;
+    let (x, y) = (((lon + 180.0) / size).floor(), ((lat + 90.0) / size).floor());
+    let Some(tile) = tiles.iter().find(|t| t.x as f64 == x && t.y as f64 == y && t.built.len() == BUILT * BUILT) else { return 0.0 };
+    let fx = ((lon + 180.0) / size - x) * BUILT as f64 - 0.5;
+    let fy = ((lat + 90.0) / size - y) * BUILT as f64 - 0.5;
+    let cell = |i: f64, j: f64| tile.built[(j.clamp(0.0, BUILT as f64 - 1.0) as usize) * BUILT + i.clamp(0.0, BUILT as f64 - 1.0) as usize] as f32 / 255.0;
+    let (i, j) = (fx.floor(), fy.floor());
+    let (a, b) = ((fx - i) as f32, (fy - j) as f32);
+    let row = |j: f64| cell(i, j) * (1.0 - a) + cell(i + 1.0, j) * a;
+    row(j) * (1.0 - b) + row(j + 1.0) * b
 }

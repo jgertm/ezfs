@@ -50,6 +50,7 @@ _SHARED_DEPS = [
     "@crates//:png",
     "@crates//:futures-util",
     "//building",
+    "//chart",
     "//clouds",
     "//input",
     "//land",
@@ -282,6 +283,7 @@ asked(
             "//input",
             "//session",
             "//sim",
+            "@crates//:png",
             "@crates//:serde_json",
         ],
     )
@@ -292,6 +294,7 @@ asked(
         "flies",
         "frame_work",
         "gamepad",
+        "map",
         "menu_fit",
         "menu_touch",
         "mouse",
