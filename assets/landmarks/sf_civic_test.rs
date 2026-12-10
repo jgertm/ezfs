@@ -83,9 +83,14 @@ fn delivered_civic_center() {
             );
             if i == 0 {
                 let expected: &[u8] = match id {
-                    "sf_city_hall" => &[material::GOLD_FINISH, 75, material::OFFICE_STRIP],
-                    "sf_davies" => &[material::CURTAIN_WALL, material::OFFICE_STRIP],
-                    _ => &[material::OFFICE_STRIP],
+                    "sf_city_hall" => &[
+                        material::GOLD_FINISH,
+                        material::CIVIC_COPPER,
+                        material::CIVIC_ARCH,
+                    ],
+                    "sf_davies" => &[material::CURTAIN_WALL, material::CIVIC_CASEMENT],
+                    "sf_main_library" => &[material::CIVIC_CASEMENT],
+                    _ => &[material::CIVIC_ARCH],
                 };
                 for finish in expected {
                     assert!(
@@ -99,6 +104,25 @@ fn delivered_civic_center() {
                 .iter()
                 .map(|v| plan.of(mesh.origin + v.position.as_dvec3()))
                 .collect();
+            if matches!(id, "sf_main_library" | "sf_asian_art" | "sf_earl_warren") {
+                let mut area = 0.;
+                let mut steep = 0.;
+                for t in mesh.indices.chunks_exact(3) {
+                    if mesh.vertices[t[0] as usize].material != material::METAL_ROOF {
+                        continue;
+                    }
+                    let [a, b, c] = [t[0], t[1], t[2]].map(|i| points[i as usize]);
+                    let n = (b - a).cross(c - a);
+                    area += n.z.abs();
+                    if n.truncate().length() > n.z.abs() * 5_f64.to_radians().tan() {
+                        steep += n.z.abs();
+                    }
+                }
+                assert!(
+                    area > 0. && steep < 0.01 * area,
+                    "{id} level {i} steep area {steep}/{area}"
+                );
+            }
             for j in 0..16 {
                 let axis = DVec2::from_angle(std::f64::consts::TAU * j as f64 / 16.);
                 let source = footprint
@@ -124,6 +148,47 @@ fn delivered_civic_center() {
                     "dome at level {i}: {} m",
                     highest - base
                 );
+                // The office wing is about 80 ft above grade (SF Planning Civic Center Study, p. 23).
+                // HABS CAL-1881 gives an 86 ft springing diameter at 191 ft. SEAONC gives 112 ft overall.
+                // https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0633/data/ca0633data.pdf
+                // https://legacy.seaonc.org/structure/sf-city-hall/
+                let section = |h: f64, finish: u8| -> Vec<_> {
+                    points
+                        .iter()
+                        .zip(&mesh.vertices)
+                        .filter(|(p, v)| (p.z - base - h).abs() < 0.45 && v.material == finish)
+                        .map(|(p, _)| *p)
+                        .collect()
+                };
+                let width = |v: &[glam::DVec3]| {
+                    v.iter()
+                        .flat_map(|a| v.iter().map(move |b| a.truncate().distance(b.truncate())))
+                        .fold(0., f64::max)
+                };
+                let roof = section(80. * 0.3048, material::METAL_ROOF);
+                assert!(
+                    width(&roof) > 70. && (highest - roof[0].z - (307.5 - 80.) * 0.3048).abs() < 1.,
+                    "{id} wing and lantern level {i}"
+                );
+                assert!(
+                    (width(&section(191. * 0.3048, material::CIVIC_COPPER)) - 86. * 0.3048).abs()
+                        < 2.,
+                    "{id} springing diameter level {i}"
+                );
+                let drum = section(if i < 2 { 40. } else { 35. }, material::CIVIC_GRANITE);
+                let center = points
+                    .iter()
+                    .max_by(|a, b| a.z.total_cmp(&b.z))
+                    .unwrap()
+                    .truncate();
+                let drum: Vec<_> = drum
+                    .into_iter()
+                    .filter(|p| p.truncate().distance(center) < 20.)
+                    .collect();
+                assert!(
+                    (width(&drum) - 112. * 0.3048).abs() < 2.,
+                    "{id} drum diameter level {i}"
+                );
                 assert_eq!(survey["measurements"]["courts"], 2);
             }
         }
@@ -146,6 +211,13 @@ fn paving_and_lamps() {
             .filter(|l| l["what"] == "architectural downlight")
             .count(),
         12
+    );
+    assert!(
+        fixtures
+            .iter()
+            .filter(|l| l["what"] == "facade wash")
+            .count()
+            >= 8
     );
     assert!(fixtures.iter().any(|l| l["what"] == "plaza lamp"));
     assert!(fixtures.iter().all(|l| l["fixture"]["kind"] == "roadway"));

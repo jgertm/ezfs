@@ -14,8 +14,8 @@ Facade materials, occupied windows, weathering, and small fixtures usually use e
 | Caltrain stations | Platforms use a straight grade. Canopies omit columns and wires. Lamps and interiors use representative values. The models omit trains and platform furniture. |
 | Stanford Dish | The reflector stays at one measured tilt. The distant model replaces the open grid with a solid bowl. |
 | Downtown Palo Alto | Floor bands, balcony edges, and window divisions repeat. The model groups small roof fittings. |
-| San Francisco Civic Center | City Hall has two light courts and a dome with a colonnade. Lamps on the cornices use representative positions and output. The plaza pavement follows mapped paths around the lawns. |
-| Civic Center performance halls, museum, and library | The Opera House and Veterans Building have paired columns. The roofs follow the Golden Gate lidar survey. Facade glass and stone use representative finishes. The regional vegetation model supplies the trees. |
+| San Francisco Civic Center | City Hall has two light courts and a dome with a colonnade. Steady lamps on the main facades and the dome cornices use representative positions and output. The copper panels have gilt ribs. The office wing has a rusticated base, arched bays and an attic. The plaza pavement follows mapped paths around the lawns. |
+| Civic Center performance halls, museum, and library | The Opera House and Veterans Building have paired columns. Level roof regions have one height and vertical sides. The raised roofs on Davies Hall and the auditorium follow radial sections of the lidar survey. Facade glass and stone use representative finishes. The regional vegetation model supplies the trees. |
 | Marin County Civic Center | The model repeats arcade bays. Spire height above the last lidar return uses the mapped height. Bridges, ornament, and landscaping have limited detail. |
 | Ferry Building | The clock faces omit hands and numerals. Slips, passenger bridges, and boats use the regional scenery. |
 | Candlestick Point | The survey cannot separate all pier piles. The shore omits riprap, individual planks, and trees. |

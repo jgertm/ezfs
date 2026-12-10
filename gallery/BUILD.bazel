@@ -492,6 +492,8 @@ gallery(
     # The cumulus in motion against the truth: marched by brute force,
     # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
     clip_steps = {
+        # Cover 3 km in the manual three-second clip. The wing stays level.
+        "sf-civic-center": {"approach": "lat=37.77926&lon=-122.38533&heading=270&pitch=-5&agl=140&speed=1020"},
         "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
         # The buildings' one-sample cutoff at 8 pixels, for flicker.
         "user-3": {"onesample8": "buildings=onesample:8"},

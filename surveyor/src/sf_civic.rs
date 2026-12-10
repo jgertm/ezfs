@@ -9,25 +9,41 @@ pub(super) fn hall(s: &mut Survey, building: i64, glass: bool) -> Result<(), Str
     let base = grade(&cloud)?;
     // The 2010 Golden Gate survey uses class 4 for above-ground structures.
     let pts = within(&cloud, rings, 4);
-    // Broad roofs with many separate height steps use a regular surface grid.
-    let regular = matches!(building, 24446086 | 260137839);
-    let surface = roof_samples(&outline, &pts, base)?;
-    let mut sheet = roof_grid(
-        &outline,
-        &surface,
-        base,
-        if regular { "facets" } else { "depot" },
-        4.,
-        3.,
-    )?;
-    sheet["wall_material"] = json!(material::OFFICE_STRIP);
-    // Representative window bays. Lidar supplies the wall height at each bay.
-    sheet["window_spacing"] = json!([4.3, 4.8]);
-    if glass {
-        // The Davies lobby curves around the corner of Grove and Van Ness.
-        sheet["glazed_front"] = json!(DVec2::ONE.normalize());
+    let samples = roof_samples(&outline, &pts, base)?;
+    let upper = heights(&samples, 0.9)?;
+    let roofs: Vec<_> = samples
+        .iter()
+        .copied()
+        .filter(|p| p.z > base + 0.38 * (upper - base))
+        .collect();
+    let deck = heights(&roofs, 0.18)?;
+    let bays = if building == 24446086 || glass {
+        material::CIVIC_CASEMENT
+    } else {
+        material::CIVIC_ARCH
+    };
+    let height = deck - base;
+    for (lo, hi, wall) in [
+        (0., 0.22, material::CIVIC_GRANITE),
+        (0.22, 0.83, bays),
+        (0.83, 1., material::CIVIC_CASEMENT),
+    ] {
+        let mut shell = band(
+            level(rings, |_| base + lo * height),
+            level(rings, |_| base + hi * height),
+            wall,
+            (hi == 1.).then_some(material::METAL_ROOF),
+        );
+        if lo > 0. {
+            shell["window_spacing"] =
+                json!([4.2, if wall == material::CIVIC_ARCH { 9. } else { 5. }]);
+        }
+        if glass && hi == 0.83 {
+            shell["glazed_front"] = json!(DVec2::ONE.normalize());
+        }
+        s.shells.push(shell);
     }
-    sheet["roof_material"] = json!(material::METAL_ROOF);
+    terraces(s, &outline, &samples, deck, building)?;
     // OSM end nodes of the loggias on Van Ness Avenue, southwest to northwest.
     let front = match building {
         32865161 => Some([370199316, 370199317]),
@@ -71,8 +87,177 @@ pub(super) fn hall(s: &mut Survey, building: i64, glass: bool) -> Result<(), Str
             }
         }
     }
-    s.roofs.push(sheet);
+
     s.measurements = json!({"outline":outline,"grade":base,"height":heights(&pts,0.999)?-base});
+    Ok(())
+}
+
+/// Group the echoes in cells aligned with the longest exterior wall. The
+/// histogram supplies a common elevation for each group of level cells.
+fn terraces(
+    s: &mut Survey,
+    outline: &Ring,
+    pts: &[DVec3],
+    deck: f64,
+    building: i64,
+) -> Result<(), String> {
+    let axis = outline
+        .iter()
+        .zip(outline.iter().cycle().skip(1))
+        .map(|(a, b)| DVec2::from_array(*b) - DVec2::from_array(*a))
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .ok_or("missing wall")?
+        .normalize();
+    let across = axis.perp();
+    let pitch = 4.;
+    let xy = |x: i32, y: i32| (axis * x as f64 + across * y as f64) * pitch;
+    let mut cells = BTreeMap::<(i32, i32), Vec<f64>>::new();
+    for p in pts {
+        let v = p.truncate();
+        cells
+            .entry((
+                (v.dot(axis) / pitch).floor() as i32,
+                (v.dot(across) / pitch).floor() as i32,
+            ))
+            .or_default()
+            .push(p.z);
+    }
+    if matches!(building, 25759141 | 32865746) {
+        let threshold = if building == 25759141 {
+            deck + 2.5
+        } else {
+            heights(pts, 0.55)? - 1.5
+        };
+        let raised: Vec<_> = pts.iter().copied().filter(|p| p.z > threshold).collect();
+        let limits = |dir: DVec2| -> Result<(f64, f64), String> {
+            let offsets: Vec<_> = raised.iter().map(|p| dir.dot(p.truncate())).collect();
+            Ok((
+                q(offsets.clone(), 0.025)? - pitch / 2.,
+                q(offsets, 0.975)? + pitch / 2.,
+            ))
+        };
+        let (u0, u1) = limits(axis)?;
+        let (v0, v1) = limits(across)?;
+        let center = axis * (u0 + u1) / 2. + across * (v0 + v1) / 2.;
+        let radii = DVec2::new((u1 - u0) / 2., (v1 - v0) / 2.);
+        let radial = |p: DVec2| {
+            let d = p - center;
+            (DVec2::new(axis.dot(d), across.dot(d)) / radii).length()
+        };
+        let mut profile = Vec::new();
+        for (outer, inner) in [
+            (1., 0.8),
+            (0.78, 0.58),
+            (0.55, 0.35),
+            (0.32, 0.12),
+            (0.10, 0.),
+        ] {
+            let z = raised
+                .iter()
+                .filter(|p| (inner..=outer).contains(&radial(p.truncate())))
+                .map(|p| p.z)
+                .collect::<Vec<_>>();
+            if z.len() >= 3 {
+                profile.push((outer, q(z, 0.5)?));
+            }
+        }
+        let contour = |r: f64, h: f64| {
+            vec![
+                (0..16)
+                    .map(|i| {
+                        let a =
+                            DVec2::from_angle(std::f64::consts::TAU * i as f64 / 16.) * radii * r;
+                        (center + axis * a.x + across * a.y).extend(h)
+                    })
+                    .collect(),
+            ]
+        };
+        if let Some(&(r, z)) = profile.first() {
+            let mut skirt = band(
+                contour(r, deck),
+                contour(r, z),
+                if building == 32865746 {
+                    material::WHITE_QUARTZ
+                } else {
+                    material::CIVIC_GRANITE
+                },
+                None,
+            );
+            skirt["outline_tolerance_limit"] = json!(0.);
+            skirt["preserve_small_faces"] = json!(true);
+            s.shells.push(skirt);
+            for (i, pair) in profile.windows(2).enumerate() {
+                let [(r0, z0), (r1, z1)] = [pair[0], pair[1]];
+                let mut panel = band(
+                    contour(r0, z0),
+                    contour(r1, z1),
+                    material::METAL_ROOF,
+                    (i + 2 == profile.len()).then_some(material::METAL_ROOF),
+                );
+                panel["preserve_small_faces"] = json!(true);
+                panel["outline_tolerance_limit"] = json!(0.);
+                s.shells.push(panel);
+            }
+            cells.retain(|&(x, y), _| radial((xy(x, y) + xy(x + 1, y + 1)) * 0.5) > 1.1);
+        }
+    }
+    let mut bins = BTreeMap::<i32, Vec<f64>>::new();
+    let mut tiles = BTreeMap::new();
+    for ((x, y), zs) in cells {
+        let z = q(zs, 0.5)?;
+        if z < deck + 1.4
+            || ![(x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)]
+                .into_iter()
+                .all(|(i, j)| {
+                    building::shape::contains(std::slice::from_ref(outline), xy(i, j).to_array())
+                })
+        {
+            continue;
+        }
+        let k = ((z - deck) / 2.).round() as i32;
+        bins.entry(k).or_default().push(z);
+        tiles.insert((x, y), k);
+    }
+    let levels = bins
+        .into_iter()
+        .filter(|(_, v)| v.len() >= 5)
+        .map(|(k, v)| Ok((k, q(v, 0.5)?)))
+        .collect::<Result<BTreeMap<_, _>, String>>()?;
+    while let Some((&(x, y), &k)) = tiles.first_key_value() {
+        let mut end = x + 1;
+        while tiles.get(&(end, y)) == Some(&k) {
+            end += 1;
+        }
+        let mut back = y + 1;
+        while (x..end).all(|i| tiles.get(&(i, back)) == Some(&k)) {
+            back += 1;
+        }
+        for i in x..end {
+            for j in y..back {
+                tiles.remove(&(i, j));
+            }
+        }
+        let Some(&top) = levels.get(&k) else {
+            continue;
+        };
+        if (end - x) * (back - y) < 3 {
+            continue;
+        }
+        let corners = vec![
+            vec![xy(x, y), xy(end, y), xy(end, back), xy(x, back)]
+                .into_iter()
+                .map(|p| p.to_array())
+                .collect(),
+        ];
+        let mut shell = band(
+            level(&corners, |_| deck),
+            level(&corners, |_| top),
+            material::CIVIC_GRANITE,
+            Some(material::METAL_ROOF),
+        );
+        shell["max_tolerance"] = json!(((end - x).min(back - y) as f64 * pitch).min(12.8));
+        s.shells.push(shell);
+    }
     Ok(())
 }
 
@@ -121,6 +306,9 @@ fn roof_samples(outline: &Ring, points: &[DVec3], base: f64) -> Result<Vec<DVec3
     Ok(samples)
 }
 
+// SF Planning's Civic Center Study, p. 23, puts the office wing at about 80 ft.
+// https://archives.sfplanning.org/CivicCenterPublicRealmPlan/civiccentersf.org/wp-content/uploads/1994-Civic-Center-Study.pdf
+const WING_HEIGHT: f64 = 80. * 0.3048;
 pub(super) fn city_hall(s: &mut Survey, outline_id: i64, group: i64) -> Result<(), String> {
     use landmark::osm::Kind;
     let outline = s.relation(outline_id)?;
@@ -188,17 +376,38 @@ pub(super) fn city_hall(s: &mut Survey, outline_id: i64, group: i64) -> Result<(
                     .collect::<Result<Vec<_>, String>>()?
             }
         };
-        for rings in sections {
+        for mut rings in sections {
+            // SEAONC gives 112 ft across the outer dome assembly. HABS CAL-1881
+            // gives 86 ft at the springing line, 191 ft above grade.
+            // https://legacy.seaonc.org/structure/sf-city-hall/
+            // https://tile.loc.gov/storage-services/master/pnp/habshaer/ca/ca0600/ca0633/data/ca0633data.pdf
+            if matches!(m.id, 494810790 | 494810785) {
+                let radius = (building::shape::area(&rings) / std::f64::consts::PI).sqrt();
+                let ct = DVec2::from_array(building::shape::centroid(&rings));
+                let target = if m.id == 494810790 { 112. } else { 86. } * 0.3048 / 2.;
+                for p in rings.iter_mut().flatten() {
+                    *p = (ct + (DVec2::from_array(*p) - ct) * target / radius).to_array();
+                }
+            }
+            let wing_level = |z: f64| if z <= 30. { z * WING_HEIGHT / 30. } else { z };
+            let bottom = if m.id == 494810785 {
+                191. * 0.3048
+            } else {
+                wing_level(bottom)
+            };
+            let top = if m.id == 494810841 {
+                191. * 0.3048
+            } else {
+                wing_level(top)
+            };
             let curved = shape == Some("dome");
             let pointed = shape == Some("pyramidal") && top > 80.;
             if curved || pointed {
                 let ct = DVec2::from_array(building::shape::centroid(&rings));
-                // Finish 75 is the light grey-green patina of the copper cap.
-                const PATINATED_COPPER: u8 = 75;
                 let mat = if pointed {
                     material::GOLD_FINISH
                 } else {
-                    PATINATED_COPPER
+                    material::CIVIC_COPPER
                 };
                 let steps = if curved { 8 } else { 1 };
                 let rim = (building::shape::area(&rings) / std::f64::consts::PI).sqrt();
@@ -235,12 +444,38 @@ pub(super) fn city_hall(s: &mut Survey, outline_id: i64, group: i64) -> Result<(
                     ]
                 };
                 for i in 0..steps {
-                    s.shells.push(band(
+                    if m.id == 494810785 {
+                        for j in (0..rings[0].len()).step_by(4) {
+                            let rib = |tier: usize| {
+                                let (r, z) = sections[tier];
+                                let ray = DVec2::from_array(rings[0][j]) - ct;
+                                let p = ct + ray * r;
+                                let side = ray.normalize().perp() * 0.14;
+                                let face = p + ray.normalize() * 0.12;
+                                vec![vec![
+                                    (p - side).extend(z),
+                                    (face - side).extend(z + 0.07),
+                                    (face + side).extend(z + 0.07),
+                                    (p + side).extend(z),
+                                ]]
+                            };
+                            let mut trim = band(rib(i), rib(i + 1), material::GOLD_FINISH, None);
+                            trim["max_tolerance"] = json!(0.65);
+                            trim["preserve_small_faces"] = json!(true);
+                            s.shells.push(trim);
+                        }
+                    }
+                    let mut skin = band(
                         contour(i),
                         contour(i + 1),
                         mat,
                         (i + 1 == steps).then_some(mat),
-                    ));
+                    );
+                    // Adjacent curved panels share a profile. Keep shallow panels
+                    // at the springing line when their vertical rise is subpixel.
+                    skin["preserve_small_faces"] = json!(true);
+                    skin["outline_tolerance_limit"] = json!(1.4);
+                    s.shells.push(skin);
                 }
             } else {
                 if m.id == 494810787 {
@@ -250,17 +485,32 @@ pub(super) fn city_hall(s: &mut Survey, outline_id: i64, group: i64) -> Result<(
                 let mat = if bottom >= 74. {
                     material::GOLD_FINISH
                 } else {
-                    material::PALE_MASONRY
+                    material::CIVIC_GRANITE
                 };
-                let mut shell = band(
+                let shell = band(
                     level(&rings, |_| base + bottom),
                     level(&rings, |_| base + top),
                     mat,
                     Some(material::METAL_ROOF),
                 );
                 if m.id == 7445290 {
-                    shell["wall"] = json!(material::OFFICE_STRIP);
-                    shell["window_spacing"] = json!([4.5, 5.5]);
+                    for (lo, hi, wall) in [
+                        (0., 0.22, material::CIVIC_GRANITE),
+                        (0.22, 0.80, material::CIVIC_ARCH),
+                        (0.80, 1., material::CIVIC_CASEMENT),
+                    ] {
+                        let mut facade = band(
+                            level(&rings, |_| base + bottom + (top - bottom) * lo),
+                            level(&rings, |_| base + bottom + (top - bottom) * hi),
+                            wall,
+                            (hi == 1.).then_some(material::METAL_ROOF),
+                        );
+                        if lo > 0. {
+                            facade["window_spacing"] = json!([4.8, 8.]);
+                        }
+                        s.shells.push(facade);
+                    }
+                    continue;
                 }
                 s.shells.push(shell);
             }
@@ -283,7 +533,7 @@ fn drum(s: &mut Survey, rings: &[Ring], low: f64, high: f64) {
     s.shells.push(band(
         level(&inner, |_| low),
         level(&inner, |_| high),
-        material::PALE_MASONRY,
+        material::CIVIC_GRANITE,
         None,
     ));
     // The City Hall Dome Virtual Tour counts 32 columns around the drum.
@@ -307,7 +557,7 @@ fn shaft(s: &mut Survey, centre: DVec2, radius: f64, low: f64, high: f64) {
     let mut shaft = band(
         level(&ring, |_| low),
         level(&ring, |_| high),
-        material::PALE_MASONRY,
+        material::CIVIC_GRANITE,
         None,
     );
     shaft["max_tolerance"] = json!(2. * radius);
@@ -388,6 +638,29 @@ pub(super) fn plazas(
             });
         }
     }
+    let facade = s.map.way(494810795).ok_or("missing City Hall facade")?;
+    let ring = s.ring(&facade.nodes, true)?;
+    let centre = DVec2::from_array(building::shape::centroid(std::slice::from_ref(&ring)));
+    for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+        let (a, b) = (DVec2::from_array(*a), DVec2::from_array(*b));
+        let count = (a.distance(b) / 15.).round() as usize;
+        for i in 0..count {
+            let p = a.lerp(b, (i as f64 + 0.5) / count as f64);
+            let at = (p + 1.2 * (p - centre).normalize()).extend(grade + WING_HEIGHT - 0.2);
+            fixtures.push(lights::Light {
+                what: "facade wash".into(),
+                at: s.plan.position(at).to_array(),
+                mount: 0.,
+                ground: false,
+                facing: 0.,
+                phase: 0.,
+                fixture: lights::Fixture::Roadway {
+                    lumens: design.lumens(),
+                    kelvin: design.kelvin,
+                },
+            });
+        }
+    }
     let set = lights::Set {
         format: lights::FORMAT,
         name: "City Hall and Civic Center plazas".into(),
@@ -403,7 +676,7 @@ pub(super) fn plazas(
 fn distant_city_hall(s: &mut Survey, outline: &[Ring], base: f64) -> Result<(), String> {
     for shell in &mut s.shells {
         if shell.get("max_tolerance").is_none() {
-            shell["max_tolerance"] = json!(2.0);
+            shell["max_tolerance"] = json!(3.2);
         }
     }
     let first = s.shells.len();
@@ -423,17 +696,11 @@ fn distant_city_hall(s: &mut Survey, outline: &[Ring], base: f64) -> Result<(), 
             .collect::<Vec<_>>()
     };
     let block = simplified(outline);
-    let eave = base
-        + source(494810791)?
-            .tags
-            .get("min_height")
-            .ok_or("missing transept base")?
-            .parse::<f64>()
-            .map_err(|_| "invalid transept base")?;
+    let eave = base + WING_HEIGHT;
     s.shells.push(band(
         level(&block, |_| base),
         level(&block, |_| eave),
-        material::PALE_MASONRY,
+        material::CIVIC_GRANITE,
         Some(material::METAL_ROOF),
     ));
     let transept = simplified(&[s.ring(&source(494810791)?.nodes, true)?]);
@@ -441,13 +708,13 @@ fn distant_city_hall(s: &mut Survey, outline: &[Ring], base: f64) -> Result<(), 
     s.shells.push(band(
         level(&transept, |_| eave),
         level(&transept, |_| ridge),
-        material::PALE_MASONRY,
+        material::CIVIC_GRANITE,
         Some(material::METAL_ROOF),
     ));
     let drum = vec![s.ring(&source(494810785)?.nodes, true)?];
     let centre = DVec2::from_array(building::shape::centroid(&drum));
-    let radius = (building::shape::area(&drum) / std::f64::consts::PI).sqrt();
-    let spring = base + height(494810841)?;
+    let radius = 86. * 0.3048 / 2.;
+    let spring = base + 191. * 0.3048;
     let crown = base + height(494810785)?;
     let lantern = base + height(494810839)?;
     // Use the highest near contour, including the published lantern height.
@@ -466,13 +733,17 @@ fn distant_city_hall(s: &mut Survey, outline: &[Ring], base: f64) -> Result<(), 
         ]
     };
     let sections = [
-        (1.15, ridge, material::PALE_MASONRY),
-        (1.12, spring, material::PALE_MASONRY),
-        (1., spring, material::PALE_MASONRY),
-        (0.72, spring + (crown - spring) * 0.40, 75),
-        (0.38, crown, 75),
+        (112. / 86., ridge, material::CIVIC_GRANITE),
+        (1.12, spring, material::CIVIC_GRANITE),
+        (1., spring, material::CIVIC_GRANITE),
+        (
+            0.72,
+            spring + (crown - spring) * 0.40,
+            material::CIVIC_COPPER,
+        ),
+        (0.38, crown, material::CIVIC_COPPER),
         (0.20, lantern, material::GOLD_FINISH),
-        (0.12, apex - 4., 75),
+        (0.12, apex - 4., material::CIVIC_COPPER),
         (0.01, apex, material::GOLD_FINISH),
     ];
     for pair in sections.windows(2) {
@@ -481,7 +752,7 @@ fn distant_city_hall(s: &mut Survey, outline: &[Ring], base: f64) -> Result<(), 
             .push(band(contour(r0, z0), contour(r1, z1), mat, None));
     }
     for shell in &mut s.shells[first..] {
-        shell["min_tolerance"] = json!(3.2);
+        shell["min_tolerance"] = json!(12.8);
         shell["outline_tolerance_limit"] = json!(0.);
         shell["preserve_small_faces"] = json!(true);
     }

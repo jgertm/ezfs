@@ -786,8 +786,9 @@ fn fs(in: VsOut) -> FsOut {
         if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
-            let occupied = select(0.0, 1.0, f32(hash >> 8u) < 0.35 * 16777216.0);
-            window_light = pane * mix(0.35, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
+            let fraction = select(0.35, 0.14, material == 99u || material == 101u);
+            let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
+            window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
         }
     }
 #endif

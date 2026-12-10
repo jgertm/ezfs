@@ -992,6 +992,8 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 #[derive(Deserialize)]
 struct Shell {
     min_tolerance: Option<f64>,
+    glazed_front: Option<DVec2>,
+    #[serde(default)]
     window_spacing: Option<DVec2>,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
@@ -1039,7 +1041,9 @@ impl Shell {
 
                 let points = [bottom[i], bottom[j], top[i], top[j]];
                 if let Some(spacing) = self.window_spacing {
-                    out.windows(points, self.wall, spacing);
+                    let edge = (bottom[j] - bottom[i]).truncate();
+                    let glass = self.glazed_front.is_some_and(|front| -edge.perp().normalize().dot(front) > 0.3);
+                    out.windows(points, if glass { material::CURTAIN_WALL } else { self.wall }, spacing);
                 } else {
                     out.face(points, self.wall, bottom[i].distance(bottom[j]) * 0.5);
                 }
