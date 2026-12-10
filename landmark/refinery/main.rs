@@ -113,25 +113,55 @@ const STACK_KINDS: [&str; 2] = ["STACK", "REFINERY"];
 const DECK_ABOVE_WATER: f64 = 5.0;
 const DECK_DEPTH: f64 = 1.2;
 
-/// Lamps stand on a square grid this many metres apart, each moved by
-/// up to a third of that, this high above the ground or the pier's
-/// deck, and none on a tank. Each is a 16,000 lm area light that is not
-/// cut off: a twentieth of its light goes above the level, which is
-/// what an aircraft sees of it. Its lumens in the zones of `ZonalRoadway`, 0-30,
-/// 30-60, 60-80, 80-90, 90-100 and 100-180 degrees from the nadir, and
-/// its colour. Rules: no survey of the site's lamps was made, and no
-/// luminaire was measured.
-const LAMP_SPACING: f64 = 50.0;
+/// The site is cut into squares this many metres across. A square holds
+/// a lamp at this chance, at a place in it that `noise` gives: no row
+/// or column shows from the air. A lamp stands this high above the
+/// ground or the pier's deck, and none on a tank. Each is a 15,300 lm
+/// area light; a hundredth of its light goes above the level, which is
+/// what an aircraft sees of it. Its lumens in the zones of
+/// `ZonalRoadway`, 0-30, 30-60, 60-80, 80-90, 90-100 and 100-180
+/// degrees from the nadir, and its colour. Rules: no survey of the
+/// site's lamps was made, and no luminaire was measured. The light
+/// above the level makes the site, seen from 5 km, about as bright as
+/// the built-up city beside it (gallery scene `refinery-5km-night`).
+const LAMP_CELL: f64 = 70.0;
+const LAMP_CHANCE: f64 = 0.6;
 const LAMP_MOUNT: f32 = 12.0;
 const PIER_LAMP_MOUNT: f64 = 8.0;
-const LAMP_FLUX: [f32; 6] = [2800.0, 6200.0, 3600.0, 2600.0, 500.0, 300.0];
+const LAMP_FLUX: [f32; 6] = [2800.0, 6200.0, 3600.0, 2600.0, 60.0, 40.0];
 const LAMP_KELVIN: f32 = 3_000.0;
 /// The most roadway lights a landmark lights itself by: `render::landmark::MAX_LAMPS`.
 const MAX_PIER_LAMPS: usize = 96;
 
 /// The finishes: `render/shaders/materials.wgsl`.
-const TANK_SHELL: u8 = 54; // White painted structural steel
+///
+/// A tank's shell is one of these pale finishes, each the share of the
+/// tanks given: white, off-white, pale grey, light tan and silver-grey
+/// paint. Rules, from no source. No finish shows rust streaks.
+const SHELLS: [(u8, f64, &str); 5] = [
+    (54, 0.35, "white"),       // White painted structural steel
+    (31, 0.25, "off-white"),   // Quartz wings
+    (67, 0.20, "pale grey"),   // Pale composite shell
+    (66, 0.12, "tan"),         // Pale station stucco
+    (53, 0.08, "silver-grey"), // Silver-grey bridge coating
+];
 const TANK_ROOF: u8 = 67; // Pale composite shell
+/// A tank this wide or wider, m, has an open top and an external
+/// floating roof: crude oil and products are kept in large tanks with
+/// floating roofs (API 650 Annex C). The width is a rule. Its shell is
+/// one of the first finishes, and its roof is dark steel below the rim.
+const FLOATING_WIDTH: f64 = 30.0;
+const FLOATING_SHELLS: usize = 3;
+const FLOATING_DECK: u8 = 59; // Dark roof membrane
+/// The floating roof's depth below the rim, a fraction of the tank's
+/// height, and the inner radius of the rim, a fraction of the tank's.
+/// Rules: a roof floats at the level of the tank's contents.
+const FLOATING_DEPTH: f32 = 0.3;
+const RIM: f32 = 0.97;
+/// The tanks' groups, each of one shape and one finish: a fixed roof
+/// in each shell finish, then a floating roof in each of the first
+/// finishes.
+const TANK_GROUPS: usize = SHELLS.len() + FLOATING_SHELLS;
 const STACK_SHAFT: u8 = material::CONCRETE;
 const STACK_CROWN: u8 = 59; // Dark roof membrane: soot at the top
 const DECK: u8 = material::CONCRETE;
@@ -295,14 +325,71 @@ fn main() -> Result<(), String> {
     let attribution = vec![map.attribution.clone()];
     let mut entries = Vec::new();
 
-    // Tanks: copies of a unit cylinder, scaled to each.
-    let tank_copies: Vec<(DVec3, Vec3)> = tanks
-        .iter()
-        .map(|t| (geodesy::to_ecef(Geodetic::from_degrees(t.lat, t.lon, t.foot)), Vec3::new((t.diameter / 2.0) as f32, (t.diameter / 2.0) as f32, (t.top - t.foot) as f32)))
-        .collect();
+    // Tanks: in groups by roof and finish. In each kind of roof, the tanks in the order of
+    // their `noise` value take the finishes by their shares.
+    let mut group = vec![0; tanks.len()];
+    for floating in [false, true] {
+        let shells = if floating { &SHELLS[..FLOATING_SHELLS] } else { &SHELLS[..] };
+        let first = if floating { SHELLS.len() } else { 0 };
+        let mut kind: Vec<(f64, usize)> = (0..tanks.len())
+            .filter(|&n| (tanks[n].diameter >= FLOATING_WIDTH) == floating)
+            .map(|n| (chance(Geodetic::from_degrees(tanks[n].lat, tanks[n].lon, 0.0), 4), n))
+            .collect();
+        kind.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let total: f64 = shells.iter().map(|s| s.1).sum();
+        for (rank, &(_, n)) in kind.iter().enumerate() {
+            let at = (rank as f64 + 0.5) / kind.len() as f64 * total;
+            let mut sum = 0.0;
+            group[n] = first + shells.iter().position(|s| {
+                sum += s.1;
+                at < sum
+            }).unwrap_or(shells.len() - 1);
+        }
+    }
+    // Each group is a unit cylinder; each tank is its group's shape,
+    // scaled and put in place in one mesh: one draw for all the tanks.
+    let origin = tanks.iter().map(|t| geodesy::to_ecef(Geodetic::from_degrees(t.lat, t.lon, t.foot))).sum::<DVec3>() / tanks.len() as f64;
+    let mut levels = Vec::new();
+    for (sides, tolerance) in [(32u16, 0.25), (12, 1.5), (6, 6.0)] {
+        let mut model = Model { origin, tolerance: tolerance as f32, lines: vec![], templates: vec![], sweeps: vec![] };
+        let mut first = Vec::new();
+        for g in 0..TANK_GROUPS {
+            let floating = g >= SHELLS.len();
+            let shell = SHELLS[if floating { g - SHELLS.len() } else { g }].0;
+            let unit = cylinder(sides, 1.0, shell, if floating { Roof::Floating } else { Roof::Flat(TANK_ROOF) }, None);
+            first.push((model.templates.len() as u16, unit.sweeps));
+            model.templates.extend(unit.templates);
+        }
+        for (t, &g) in tanks.iter().zip(&group) {
+            let at = Geodetic::from_degrees(t.lat, t.lon, t.foot);
+            let plan = Plan::at(at);
+            let foot = geodesy::to_ecef(at) - origin;
+            let (r, h) = ((t.diameter / 2.0) as f32, (t.top - t.foot) as f32);
+            let (offset, sweeps) = &first[g];
+            for sweep in sweeps {
+                model.sweeps.push(Sweep {
+                    template: offset + sweep.template,
+                    reach: sweep.reach * r.max(h),
+                    rings: sweep
+                        .rings
+                        .iter()
+                        .map(|ring| Ring {
+                            anchor: (foot + plan.up() * f64::from(ring.anchor.z * h)).as_vec3(),
+                            right: plan.east().as_vec3(),
+                            up: plan.north().as_vec3(),
+                            half: ring.half.map(|half| half * r),
+                            along: ring.along * h,
+                            ..ring.clone()
+                        })
+                        .collect(),
+                });
+            }
+        }
+        outward(&model);
+        levels.push((tolerance, PlacedLevel { model, placements: vec![] }));
+    }
     let largest = tanks.iter().map(|t| t.diameter).fold(0.0, f64::max);
-    let levels = [(32u16, 0.25), (12, 1.5), (6, 6.0)].map(|(sides, tolerance)| (tolerance, cylinder(sides, 1.0, TANK_SHELL, TANK_ROOF, None)));
-    entries.push(placed(&args, &format!("{} tanks", args.name), "tanks", &attribution, &tank_copies, &levels, largest)?);
+    entries.push(level_entry(&args, &format!("{} tanks", args.name), "tanks", &attribution, &levels, largest)?);
 
     // Stacks: copies of a tapered cylinder with a dark crown.
     let stack_copies: Vec<(DVec3, Vec3)> = stacks
@@ -314,7 +401,7 @@ fn main() -> Result<(), String> {
         .collect();
     let widest = stacks.iter().map(|s| 2.0 * s.radius).fold(0.0, f64::max);
     // The top twentieth of each stack is its dark crown.
-    let levels = [(16u16, 0.1), (6, 0.8)].map(|(sides, tolerance)| (tolerance, cylinder(sides, STACK_TAPER, STACK_SHAFT, STACK_SHAFT, Some((0.95, STACK_CROWN)))));
+    let levels = [(16u16, 0.1), (6, 0.8)].map(|(sides, tolerance)| (tolerance, cylinder(sides, STACK_TAPER, STACK_SHAFT, Roof::Flat(STACK_SHAFT), Some((0.95, STACK_CROWN)))));
     entries.push(placed(&args, &format!("{} stacks", args.name), "stacks", &attribution, &stack_copies, &levels, widest)?);
 
     // The pier's deck: its outline, top and sides.
@@ -376,7 +463,7 @@ fn main() -> Result<(), String> {
         }
     }
     let obstruction = fixtures.len();
-    let mut areas: Vec<Vec<DVec2>> = map
+    let areas: Vec<Vec<DVec2>> = map
         .ways
         .iter()
         .filter(|w| w.tags.get("industrial").is_some_and(|v| v == "refinery"))
@@ -400,14 +487,18 @@ fn main() -> Result<(), String> {
         lo = lo.min(*p);
         hi = hi.max(*p);
     }
-    let mut y = (lo.y / LAMP_SPACING).floor() * LAMP_SPACING;
+    let mut y = (lo.y / LAMP_CELL).floor() * LAMP_CELL;
     while y <= hi.y {
-        let mut x = (lo.x / LAMP_SPACING).floor() * LAMP_SPACING;
+        let mut x = (lo.x / LAMP_CELL).floor() * LAMP_CELL;
         while x <= hi.x {
             let cell = DVec2::new(x, y);
             let (lat, lon) = degrees(cell);
             let g = Geodetic::from_degrees(lat, lon, 0.0);
-            let p = cell + (DVec2::new(chance(g, 2), chance(g, 3)) - 0.5) * (2.0 * LAMP_SPACING / 3.0);
+            x += LAMP_CELL;
+            if chance(g, 5) >= LAMP_CHANCE {
+                continue;
+            }
+            let p = cell + DVec2::new(chance(g, 2), chance(g, 3)) * LAMP_CELL;
             let on_site = areas.iter().any(|a| plan::inside(&a.iter().map(|q| q.to_array()).collect::<Vec<_>>(), p));
             let on_tank = tank_discs.iter().any(|(c, r)| c.distance(p) < *r);
             let lamp = |at: [f64; 3], ground: bool, mount: f32| lights::Light {
@@ -426,9 +517,8 @@ fn main() -> Result<(), String> {
             } else if on_site && !on_tank {
                 fixtures.push(lamp(geodesy::to_ecef(Geodetic::from_degrees(lat, lon, 0.0)).to_array(), true, LAMP_MOUNT));
             }
-            x += LAMP_SPACING;
         }
-        y += LAMP_SPACING;
+        y += LAMP_CELL;
     }
     let lamps = fixtures.len() - obstruction;
     let set = lights::Set {
@@ -437,7 +527,7 @@ fn main() -> Result<(), String> {
         attribution: attribution.clone(),
         sources: vec![
             format!("obstruction: the FAA's Digital Obstacle File and the mapped chimneys; red lights by the rules of FAA AC 70/7460-1N chapter 5 where the file gives no lighting (landmark/refinery)"),
-            format!("area lamps: a {LAMP_SPACING} m grid over the mapped site, a rule (landmark/refinery)"),
+            format!("area lamps: one in {LAMP_CHANCE} of the {LAMP_CELL} m squares over the mapped site, a rule (landmark/refinery)"),
         ],
         lights: fixtures,
     };
@@ -449,12 +539,13 @@ fn main() -> Result<(), String> {
         format: lights::FORMAT,
         name: pier_name.clone(),
         attribution: attribution.clone(),
-        sources: vec![format!("area lamps: a {LAMP_SPACING} m grid over the mapped pier, a rule (landmark/refinery)")],
+        sources: vec![format!("area lamps: one in {LAMP_CHANCE} of the {LAMP_CELL} m squares over the mapped pier, a rule (landmark/refinery)")],
         lights: pier_lamps,
     };
     let pier_json = format!("{}\n", serde_json::to_string(&pier_set).map_err(|e| e.to_string())?);
     fs::write(args.out.join("pier.lights.json"), &pier_json).map_err(|e| e.to_string())?;
-    entries[2].lights = Some(index::Lights::of(&pier_set, &pier_json, format!("{}/pier.lights.json", args.path)));
+    let pier_entry = entries.len() - 1;
+    entries[pier_entry].lights = Some(index::Lights::of(&pier_set, &pier_json, format!("{}/pier.lights.json", args.path)));
     write(&args.positions, &positions)?;
     let mut owned: Vec<i64> = tanks.iter().map(|t| t.way).chain([args.pier]).collect();
     owned.sort_unstable();
@@ -502,36 +593,61 @@ fn ring(z: f32, half: f32) -> Ring {
     Ring { anchor: Vec3::Z * z, right: Vec3::X, up: Vec3::Y, half: [half; 2], along: z, light: 1.0, shape: vec![], sky: vec![] }
 }
 
-/// A regular polygon of `sides` in the ring's plane, its normals outward
-/// (`normal` 0) or along the sweep's axis, which is down for a ring with
-/// east right and north up (`normal` -1 faces up).
-fn polygon(sides: u16, material: u8, up: f32) -> Template {
+/// A regular polygon of `sides` in the ring's plane, its normals away
+/// from the axis (`radial` 1), toward it (-1), or along the sweep's
+/// axis, which is down for a ring with east right and north up (`axial`
+/// -1 faces up).
+fn polygon(sides: u16, material: u8, radial: f32, axial: f32) -> Template {
     let vertices = (0..sides)
         .map(|k| {
             let (v, u) = (std::f32::consts::TAU * f32::from(k) / f32::from(sides)).sin_cos();
-            let normal = if up == 0.0 { [u, v, 0.0] } else { [0.0, 0.0, up] };
+            let normal = [u * radial, v * radial, axial];
             TemplateVertex { u, v, normal, material, light: 1.0, across: u.atan2(v) }
         })
         .collect();
     Template { vertices, edges: (0..sides).map(|k| [k, (k + 1) % sides]).collect() }
 }
 
+/// The top of a cylinder: flat at the top in a finish, or a rim with
+/// the tank's floating roof below it.
+#[derive(Clone, Copy)]
+enum Roof {
+    Flat(u8),
+    Floating,
+}
+
 /// A unit cylinder from 0 to 1 up, radius 1 at its foot and `taper` at
-/// its top, with a flat top; from `band` up, the shell is another
-/// finish.
-fn cylinder(sides: u16, taper: f32, shell: u8, roof: u8, band: Option<(f32, u8)>) -> Model {
-    let mut templates = vec![polygon(sides, shell, 0.0), polygon(sides, roof, -1.0)];
+/// its top; from `band` up, the shell is another finish.
+fn cylinder(sides: u16, taper: f32, shell: u8, roof: Roof, band: Option<(f32, u8)>) -> Model {
+    let top = match roof {
+        Roof::Flat(finish) => finish,
+        Roof::Floating => shell,
+    };
+    let mut templates = vec![polygon(sides, shell, 1.0, 0.0), polygon(sides, top, 0.0, -1.0)];
     let radius = |z: f32| 1.0 + (taper - 1.0) * z;
     let mut sweeps = Vec::new();
     match band {
         Some((from, finish)) => {
-            templates.push(polygon(sides, finish, 0.0));
+            templates.push(polygon(sides, finish, 1.0, 0.0));
             sweeps.push(Sweep { template: 0, reach: from / 2.0, rings: vec![ring(0.0, 1.0), ring(from, radius(from))] });
             sweeps.push(Sweep { template: 2, reach: (1.0 - from) / 2.0, rings: vec![ring(from, radius(from)), ring(1.0, taper)] });
         }
         None => sweeps.push(Sweep { template: 0, reach: 0.5, rings: vec![ring(0.0, 1.0), ring(1.0, taper)] }),
     }
-    sweeps.push(Sweep { template: 1, reach: taper, rings: vec![ring(1.0, taper), ring(1.0, 0.0)] });
+    match roof {
+        Roof::Flat(_) => sweeps.push(Sweep { template: 1, reach: taper, rings: vec![ring(1.0, taper), ring(1.0, 0.0)] }),
+        Roof::Floating => {
+            // The rim, the shell's inside down to the roof, and the roof.
+            let rim = taper * RIM;
+            let deck = 1.0 - FLOATING_DEPTH;
+            let inside = templates.len() as u16;
+            templates.push(polygon(sides, shell, -1.0, 0.0));
+            templates.push(polygon(sides, FLOATING_DECK, 0.0, -1.0));
+            sweeps.push(Sweep { template: 1, reach: taper - rim, rings: vec![ring(1.0, taper), ring(1.0, rim)] });
+            sweeps.push(Sweep { template: inside, reach: FLOATING_DEPTH / 2.0, rings: vec![ring(1.0, rim), ring(deck, rim)] });
+            sweeps.push(Sweep { template: inside + 1, reach: rim, rings: vec![ring(deck, rim), ring(deck, 0.0)] });
+        }
+    }
     let model = Model { origin: DVec3::ZERO, tolerance: 0.0, lines: vec![], templates, sweeps };
     outward(&model);
     model
@@ -652,8 +768,9 @@ mod tests {
 
     #[test]
     fn shapes_face_outward() {
-        cylinder(32, 1.0, TANK_SHELL, TANK_ROOF, None);
-        cylinder(6, STACK_TAPER, STACK_SHAFT, STACK_SHAFT, Some((0.95, STACK_CROWN)));
+        cylinder(32, 1.0, SHELLS[0].0, Roof::Flat(TANK_ROOF), None);
+        cylinder(6, 1.0, SHELLS[0].0, Roof::Floating, None);
+        cylinder(6, STACK_TAPER, STACK_SHAFT, Roof::Flat(STACK_SHAFT), Some((0.95, STACK_CROWN)));
         let mut m = Model { origin: DVec3::ZERO, tolerance: 0.0, lines: vec![], templates: vec![], sweeps: vec![] };
         face(&mut m, [DVec3::ZERO, DVec3::X, DVec3::Y, DVec3::Y], DECK);
         face(&mut m, [DVec3::ZERO, DVec3::X, DVec3::X + DVec3::Z, DVec3::Z], DECK);

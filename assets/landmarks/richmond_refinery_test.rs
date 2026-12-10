@@ -36,6 +36,19 @@ fn levels(name: &str) -> Vec<PlacedLevel> {
     entry.levels.iter().map(|l| PlacedLevel::decode(&fs::read(&l.path).unwrap()).unwrap()).collect()
 }
 
+/// Every tank of a delivered level: the ECEF place of its foot, its
+/// radius, and its shell's finish. A tank's shell is the one sweep
+/// that starts at the texture coordinate 0, at its foot.
+fn tanks(level: &PlacedLevel) -> Vec<(DVec3, f64, u8)> {
+    let model = &level.model;
+    model
+        .sweeps
+        .iter()
+        .filter(|s| s.rings[0].along == 0.0)
+        .map(|s| (model.origin + s.rings[0].anchor.as_dvec3(), f64::from(s.rings[0].half[0]), model.templates[s.template as usize].vertices[0].material))
+        .collect()
+}
+
 fn degrees(ecef: DVec3) -> (f64, f64) {
     let g = geodesy::from_ecef(ecef);
     (g.lat.to_degrees(), g.lon.to_degrees())
@@ -80,7 +93,14 @@ fn every_mapped_tank_is_drawn_where_and_as_wide_as_mapped() {
         hi = (hi.0.max(lat), hi.1.max(lon));
     }
     for (n, level) in levels("Richmond refinery tanks").iter().enumerate() {
-        let drawn = copies(level);
+        let drawn: Vec<(DVec3, (), f64)> = tanks(level).into_iter().map(|t| (t.0, (), t.1)).collect();
+        let finishes: std::collections::BTreeSet<u8> = tanks(level).iter().map(|t| t.2).collect();
+        assert!(finishes.len() >= 4, "level {n}: the shells have the finishes {finishes:?}");
+        // A floating roof, the dark finish 59, is in a wide tank
+        // (FLOATING_WIDTH in landmark/refinery).
+        let floating = level.model.sweeps.iter().filter(|s| level.model.templates[s.template as usize].vertices[0].material == 59).collect::<Vec<_>>();
+        assert!(!floating.is_empty(), "level {n}: no floating roof");
+        assert!(floating.iter().all(|s| s.rings[0].half[0] >= 14.0), "level {n}: a narrow tank with a floating roof");
         assert_eq!(drawn.len(), mapped.len(), "level {n}: tanks drawn and mapped");
         let area: f64 = drawn.iter().map(|c| std::f64::consts::PI * c.2 * c.2).sum();
         assert!((area / mapped_area - 1.0).abs() < 0.02, "level {n}: {area:.0} m² of tank roofs drawn, {mapped_area:.0} m² mapped");
@@ -137,12 +157,12 @@ fn stacks_carry_red_obstruction_lights_and_the_site_has_lamps() {
     let survey = json("assets/landmarks/richmond_refinery.survey.json");
     let stacks = survey["stacks"].as_array().unwrap().len();
     assert!(red >= stacks - 1, "{red} red lights on {stacks} stacks");
-    assert!((300..3000).contains(&lamps), "{lamps} lamps");
+    assert!((100..1500).contains(&lamps), "{lamps} lamps");
     // The wharf's lamps are its own, and light its deck.
     let wharf = index().landmarks.into_iter().find(|e| e.name == "Richmond refinery wharf").unwrap();
     let file = wharf.lights.expect("the wharf has lamps");
     let on_deck: Set = serde_json::from_slice(&fs::read(&file.path).unwrap()).unwrap();
-    assert!((10..=96).contains(&on_deck.lights.len()) && on_deck.lights.iter().all(|l| !l.ground), "{} lamps on the wharf", on_deck.lights.len());
+    assert!((3..=96).contains(&on_deck.lights.len()) && on_deck.lights.iter().all(|l| !l.ground), "{} lamps on the wharf", on_deck.lights.len());
     // The one stack the FAA lists as lit has the region's lights on its crown.
     let obstacles: Set = serde_json::from_slice(&fs::read("assets/landmarks/obstacles.lights.json").unwrap()).unwrap();
     let crown = survey["stacks"].as_array().unwrap().iter().find(|s| s["obstacle"] == "06-002155").unwrap();
