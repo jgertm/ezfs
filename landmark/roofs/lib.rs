@@ -45,6 +45,7 @@ struct Hall {
 }
 #[derive(Deserialize)]
 struct Roof {
+    max_tolerance: Option<f64>,
     hall: Option<Hall>,
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
@@ -954,7 +955,9 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
         },
     };
     for roof in &s.roofs {
-        roof.draw(&mut out, tol)?;
+        if roof.max_tolerance.is_none_or(|limit| tol <= limit) {
+            roof.draw(&mut out, tol)?;
+        }
     }
     for shell in &s.shells {
         shell.draw(&mut out, tol)?;
@@ -967,6 +970,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 // in the survey's tangent frame. The optional cap uses the upper vertices.
 #[derive(Deserialize)]
 struct Shell {
+    min_tolerance: Option<f64>,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
     wall: u8,
@@ -980,7 +984,7 @@ struct Shell {
 }
 impl Shell {
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
-        if self.max_tolerance.is_some_and(|limit| tol > limit) {
+        if self.max_tolerance.is_some_and(|limit| tol > limit) || self.min_tolerance.is_some_and(|limit| tol < limit) {
             return Ok(());
         }
         if self.lower.is_empty() || self.upper.len() != self.lower.len() {

@@ -23,8 +23,11 @@ Pinned by checksum:
   County; its nodes to depth 8, points 1.45 m apart, over downtown
   Oakland (37.795 to 37.816 N, 122.287 to 122.258 W) and Berkeley
   (37.862 to 37.876 N, 122.276 to 122.258 W): the regional buildings'
-  heights where the map has none (building/defs.bzl; README,
+  heights and hospital roof profiles (building/defs.bzl; README,
   "Buildings"); 242 files, 77 MB.
+- CA_FEMALevee_1_D23, 2023 FEMA California Levees: the nodes that
+  intersect hospital footprints in South Sacramento, through depth 9.
+  NOAA documents the source at https://www.fisheries.noaa.gov/inport/item/74205.
 """
 
 module(name = "usgs_ept")
@@ -39,6 +42,44 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
         url = "https://s3-us-west-2.amazonaws.com/usgs-lidar-public/{}/ept-data/{}.laz".format(survey, node),
     )
     for survey, node, integrity in [
+        ("CA_FEMALevee_1_D23", "0-0-0-0", "sha256-/6+4lCPGwrZMM6TWr0THZM8Tcz+q3p+yltb5IGn20YA="),  # 228775 bytes, 18053 points
+        ("CA_FEMALevee_1_D23", "1-0-1-0", "sha256-kMgE83Q8EfdzV//ZlVjtH6/iORqzwjv455LoGORxRWs="),  # 58712 bytes, 4528 points
+        ("CA_FEMALevee_1_D23", "2-1-3-1", "sha256-2Dvrxe5w34behFOAeDEwsdsaa06KKaA6BUKnFscv/lk="),  # 21190 bytes, 1506 points
+        ("CA_FEMALevee_1_D23", "3-2-6-3", "sha256-ThOmTZzaB4Byo1k6tDDhSG9RDEooPrCHhte0ty8UExM="),  # 63143 bytes, 4729 points
+        ("CA_FEMALevee_1_D23", "4-5-12-7", "sha256-K/A6e3eWljevNgJXuv7RV8NwmYMtSzRYLJnHVQRjJQ4="),  # 50983 bytes, 3852 points
+        ("CA_FEMALevee_1_D23", "5-10-24-15", "sha256-s5f+F5sLu6MDm11djTNwyg9RCvh7n548ZzBWL2bLAFk="),  # 112038 bytes, 9184 points
+        ("CA_FEMALevee_1_D23", "6-20-48-31", "sha256-tbMaoitmctvecntK2/D8H2/LyL8yaIP6nRFImrEwDnE="),  # 244203 bytes, 21762 points
+        ("CA_FEMALevee_1_D23", "6-21-48-31", "sha256-qAB5slaad8OVJt/SiqVk7OPzqCpkohaADMgeB02+KFg="),  # 191943 bytes, 17043 points
+        ("CA_FEMALevee_1_D23", "7-40-96-63", "sha256-lmZtJo5DcsTT181tkjyX2juO7xIuQA/VK07mYHrvPSw="),  # 295262 bytes, 29212 points
+        ("CA_FEMALevee_1_D23", "7-40-97-63", "sha256-TRbt98xsPssnJ1q07slNnDv2dt+khxgfRXTBJc63olE="),  # 184096 bytes, 18136 points
+        ("CA_FEMALevee_1_D23", "7-41-96-63", "sha256-h6X3j2ECub4HJQ648y8F5VRhUSn9W8tPPMiyRUxB1Bo="),  # 296355 bytes, 29432 points
+        ("CA_FEMALevee_1_D23", "7-41-97-63", "sha256-0oJ2d09Q02+m+2KXLcEPCz4CUL0tcK8OHudKo0SnTEQ="),  # 236429 bytes, 23330 points
+        ("CA_FEMALevee_1_D23", "7-42-96-63", "sha256-P5h49+h9KIfVS1c/tZ6aWipPID/i/uEc/Nd1ORRMhbg="),  # 248593 bytes, 24154 points
+        ("CA_FEMALevee_1_D23", "8-81-193-127", "sha256-uPjtzlnT1PCxSKNM9GC0NeSHF4wF79iwb1J5cY0kreE="),  # 299990 bytes, 34468 points
+        ("CA_FEMALevee_1_D23", "8-81-194-127", "sha256-p94a4I55/jpAIKeI1agfEZ+tQmvdWjiY0r+K2h77a5Q="),  # 264908 bytes, 30217 points
+        ("CA_FEMALevee_1_D23", "8-82-193-127", "sha256-h793Xq2AkQzxmqx1gATHH8ZdccEmaklyB3//S00+trM="),  # 338066 bytes, 39362 points
+        ("CA_FEMALevee_1_D23", "8-82-194-127", "sha256-6Wsi5sq0paGuIlk9xZoHl3BsuuWI2GVRQKQtv+GZtbk="),  # 261688 bytes, 29880 points
+        ("CA_FEMALevee_1_D23", "8-83-193-127", "sha256-c8bylTEOoDgVxW3DeQ4QMs91ven2f1NIQlkLpKHHytE="),  # 305098 bytes, 34993 points
+        ("CA_FEMALevee_1_D23", "8-83-194-127", "sha256-7b4LQt3hrwXUwGKcOFgYz5F0KoxvWVicKIuGcQY76lo="),  # 265212 bytes, 30250 points
+        ("CA_FEMALevee_1_D23", "8-83-195-127", "sha256-xooURN+2OYFNbBXQoBLDj7ws2y41GGTrWyjtFk8INGk="),  # 214515 bytes, 23945 points
+        ("CA_FEMALevee_1_D23", "8-84-193-127", "sha256-ipAcWDmRsv+GLefzZFBc580nyuhEbLJWZutaBruhbPg="),  # 251213 bytes, 27731 points
+        ("CA_FEMALevee_1_D23", "9-163-387-255", "sha256-4ZXGOh3mbmtdP6z6XAUcvdWgpmpinbW+5NbzlEbevcw="),  # 277318 bytes, 38266 points
+        ("CA_FEMALevee_1_D23", "9-163-388-255", "sha256-/U9W4WEidM08SMmZm5dDrTTzB4+vOSd8/kd8+v8IDv8="),  # 204091 bytes, 27441 points
+        ("CA_FEMALevee_1_D23", "9-163-389-255", "sha256-tZjki+UwyayzvgRohxN3rxT2nHsZf9aVSKfsUksTRho="),  # 186314 bytes, 25183 points
+        ("CA_FEMALevee_1_D23", "9-164-387-255", "sha256-zMY/DAcI5aTOoVdXrPtjrWXQv/+FnAcQAXHBBqUwFAI="),  # 281826 bytes, 38594 points
+        ("CA_FEMALevee_1_D23", "9-164-388-255", "sha256-9JjFz+rd0uOLy/oYCKURyjdryNeqIS1mt7P6aobBN0I="),  # 290254 bytes, 48469 points
+        ("CA_FEMALevee_1_D23", "9-164-389-255", "sha256-hML8v80DVu9zTwDUXMNVnAbsab2AbpCImfuCHXSGSWs="),  # 223243 bytes, 31200 points
+        ("CA_FEMALevee_1_D23", "9-165-388-255", "sha256-KzoTebOIM6rzPJ6aNZbAOSrNIJyGZDvKB00BokMZ8hY="),  # 240957 bytes, 35809 points
+        ("CA_FEMALevee_1_D23", "9-165-389-255", "sha256-ZcA3pAZFARDkBPhgHYlKJsgQfwrXLzWKHerJGnC8Ls8="),  # 288044 bytes, 45307 points
+        ("CA_FEMALevee_1_D23", "9-166-388-255", "sha256-Qzl35DTQkbDNKNeKIHvFLU4J4bSTA78jE1NP2ToZUCc="),  # 193624 bytes, 29147 points
+        ("CA_FEMALevee_1_D23", "9-166-389-255", "sha256-Xfe+kj+Mt/P6dV+xcyIAeODljWp3jyVbExQ1/yAZXKs="),  # 229425 bytes, 30619 points
+        ("CA_FEMALevee_1_D23", "9-166-390-255", "sha256-sBLE3zCfqhHV0BsQZ3DnLUtC9qTUK++db/dh3CVwQCo="),  # 187171 bytes, 26035 points
+        ("CA_FEMALevee_1_D23", "9-167-386-255", "sha256-WW23gBzAxrNUHj8lLZWZbZIKFN7/Ooc2E9VzT68wXYg="),  # 262033 bytes, 38180 points
+        ("CA_FEMALevee_1_D23", "9-167-387-255", "sha256-8TtZyPZxwgWmvESzOw/6uQ+FXmqPhvL8+bLC4yC6dJE="),  # 295073 bytes, 45017 points
+        ("CA_FEMALevee_1_D23", "9-167-388-255", "sha256-WBJGVl11PtvWNiGaQvmLZpEtG7vUhpT5v0cbtC1OtEw="),  # 267434 bytes, 39046 points
+        ("CA_FEMALevee_1_D23", "9-167-389-255", "sha256-Q99mGleqp417wy8/GlrbIa5atPm4rWj1TuY3jZOqXPk="),  # 222793 bytes, 31901 points
+        ("CA_FEMALevee_1_D23", "9-168-386-255", "sha256-cuo7qTaU/b5h4fcA7x8g8wIShg/msgPu3u6r4Cu6qQ0="),  # 251350 bytes, 35762 points
+        ("CA_FEMALevee_1_D23", "9-168-387-255", "sha256-IrtVsxmSBdDDjlEEQEOAg5yePAAx3dYltizH9DR2ZcI="),  # 225600 bytes, 29169 points
         ("CA_AlamedaCo_1_2021", "0-0-0-0", "sha256-jcg1HkySa0ithMH+fjnKeay+bifO6B4FwIHCxbuMuZs="),  # 123637 bytes, 10664 points
         ("CA_AlamedaCo_1_2021", "1-1-1-1", "sha256-Im6Qv2HWg6njRzex/hcLJ8gxMR7jnkjqRelkbWGfdlg="),  # 74381 bytes, 5271 points
         ("CA_AlamedaCo_1_2021", "2-3-2-2", "sha256-ZXHMsZti513DQYD58OJNKIU3WwkTqSkbZYrhqnq/dxY="),  # 181086 bytes, 13594 points

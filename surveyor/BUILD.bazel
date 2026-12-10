@@ -478,3 +478,22 @@ rust_test(
     },
     deps = ALL_DEPS + [LANDMARK["buildings"]],
 )
+
+rust_binary(
+    name = "hospital_footprints",
+    srcs = ["src/hospitals.rs"],
+    edition = "2024",
+    aliases = {"//terrain:format": "terrain"},
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = ["//building", "//laps", "//mapfile:areas", "//terrain:format", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"],
+)
+
+rust_binary(
+    name = "hospital_roofs",
+    srcs = ["src/hospital_roofs.rs", "src/datum.rs", "src/lidar.rs"],
+    crate_root = "src/hospital_roofs.rs",
+    edition = "2024",
+    aliases = {"//landmark/records": "landmark"},
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = LIDAR + ["//building", "//landmark/records", "//landmark:ground", "@crates//:serde"],
+)

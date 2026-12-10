@@ -2656,3 +2656,18 @@ rust_test(
         "PICTURES": "$(rootpaths reference/gpu/alcatraz.json) $(rootpaths reference/gpu/alcatraz.png) $(rootpaths reference/gpu/bay-noon.json) $(rootpaths reference/gpu/bay-noon.png)",
     },
 )
+
+browser_test(
+    name = "hospital_views",
+    shard_count = 2,
+    srcs = ["hospital_views.rs"],
+    data = ["//server:stage", "//assets/landmarks:hospital_footprints"],
+    env = {
+        "SERVER": "$(rootpath //server:stage)",
+        "CAMPUSES": "$(rootpath //assets/landmarks:hospital_footprints)",
+    },
+    edition = "2024",
+    size = "large",
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser", "//building", "//geodesy", "@crates//:serde", "@crates//:serde_json"],
+)

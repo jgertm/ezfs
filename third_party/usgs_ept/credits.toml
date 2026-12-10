@@ -11,3 +11,13 @@ licence_source = "https://github.com/awslabs/open-data-registry/blob/main/datase
 licence_checked = "2026-11-29"
 url = "https://registry.opendata.aws/usgs-lidar/"
 use = "The heights of the ordinary buildings of downtown Oakland and Berkeley where the map gives none."
+
+[[source]]
+name = "2023 FEMA Lidar: California Levees"
+provider = "Federal Emergency Management Agency and U.S. Geological Survey 3D Elevation Program"
+licence = "Public domain"
+licence_statement = "The registry's entry for the bucket: \"License: US Government Public Domain https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map\""
+licence_source = "https://github.com/awslabs/open-data-registry/blob/main/datasets/usgs-lidar.yaml"
+licence_checked = "2026-12-10"
+url = "https://www.fisheries.noaa.gov/inport/item/74205"
+use = "The survey supplies roof elevations for the South Sacramento campus."

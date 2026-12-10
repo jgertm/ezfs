@@ -1,0 +1,237 @@
+//! Check the shipped meshes against the independently decoded regional footprints.
+use building::shape;
+use geodesy::{Geodetic, to_ecef};
+use landmark::{
+    mesh::{Model, material},
+    plan::Plan,
+};
+use serde::Deserialize;
+use std::{collections::HashSet, fs};
+#[derive(Deserialize)]
+struct Campus {
+    name: String,
+    buildings: Vec<Footprint>,
+    area_m2: f64,
+    bounds: [f64; 4],
+}
+#[derive(Deserialize)]
+struct Footprint {
+    source: i64,
+    mapped_height: Option<f64>,
+    rings: Vec<Vec<[f64; 2]>>,
+    part: bool,
+}
+
+#[derive(Deserialize)]
+struct Measurement {
+    source: i64,
+    base: f64,
+    peak_eave: f64,
+    tiles: Vec<String>,
+}
+#[derive(Deserialize)]
+struct Survey {
+    measurements: Vec<Measurement>,
+    osm_ways: Vec<i64>,
+    osm_relations: Vec<i64>,
+}
+
+// Count occupied sample cells. A wing over a larger footprint counts once.
+fn raster(rings: &[Vec<[f64; 2]>], out: &mut HashSet<(i32, i32)>) {
+    const STEP: f64 = 3.;
+    let extent = rings[0].iter().fold(
+        [
+            f64::INFINITY,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::NEG_INFINITY,
+        ],
+        |b, p| {
+            [
+                b[0].min(p[0]),
+                b[1].min(p[1]),
+                b[2].max(p[0]),
+                b[3].max(p[1]),
+            ]
+        },
+    );
+    for x in (extent[0] / STEP).floor() as i32..=(extent[2] / STEP).floor() as i32 {
+        for y in (extent[1] / STEP).floor() as i32..=(extent[3] / STEP).floor() as i32 {
+            if shape::contains(rings, [(x as f64 + 0.5) * STEP, (y as f64 + 0.5) * STEP]) {
+                out.insert((x, y));
+            }
+        }
+    }
+}
+
+#[test]
+fn campus_footprints_and_level_costs() {
+    let root = "assets/landmarks";
+    let index = landmark::index::Index::from_json(
+        &fs::read_to_string(format!("{root}/landmarks.json")).unwrap(),
+    )
+    .unwrap();
+    let sites: Vec<Campus> =
+        serde_json::from_slice(&fs::read(format!("{root}/hospital_footprints.json")).unwrap())
+            .unwrap();
+    assert!((10..=15).contains(&sites.len()));
+    let mut vallejo_reference = false;
+    for (i, site) in sites.iter().enumerate() {
+        assert!(site.area_m2 >= 40000.);
+        let entry = index
+            .landmarks
+            .iter()
+            .find(|e| e.name == site.name)
+            .expect("campus in shipped index");
+        assert_eq!(entry.levels.len(), 4);
+        let [s, w, n, e] = site.bounds;
+        let plan = Plan::at(Geodetic::from_degrees((s + n) / 2., (w + e) / 2., 0.));
+        let mut expected = HashSet::new();
+        for f in site.buildings.iter().filter(|f| !f.part) {
+            let rings: Vec<_> = f
+                .rings
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|p| {
+                            plan.of(to_ecef(Geodetic::from_degrees(p[0], p[1], 0.)))
+                                .truncate()
+                                .to_array()
+                        })
+                        .collect()
+                })
+                .collect();
+            raster(&rings, &mut expected);
+        }
+        let survey: Survey =
+            serde_json::from_slice(&fs::read(format!("{root}/hospital_{i}.survey.json")).unwrap())
+                .unwrap();
+        let measured: HashSet<_> = survey.measurements.iter().map(|m| m.source).collect();
+        let owned: HashSet<_> = survey
+            .osm_ways
+            .iter()
+            .map(|id| id * 4)
+            .chain(survey.osm_relations.iter().map(|id| id * 4 + 1))
+            .collect();
+        assert_eq!(owned, measured);
+        let mut errors = Vec::new();
+        for m in &survey.measurements {
+            assert!(!m.tiles.is_empty());
+            let footprint = site
+                .buildings
+                .iter()
+                .find(|f| f.source == m.source)
+                .expect("ownership on campus");
+            // FAA Digital Obstacle File, cycle 260802, building 06-038716.
+            // Its position falls within OSM way 174609100 at the Vallejo campus.
+            if m.source == building::Source::Way(174609100).code() {
+                let height = m.peak_eave - (m.base + 1.);
+                assert!(
+                    (height - 47. * 0.3048).abs() < 3.,
+                    "Vallejo roof is {height:.1} m above ground"
+                );
+                vallejo_reference = true;
+            }
+            if let Some(height) = footprint.mapped_height {
+                // OSM height is the highest point, including any plant above the eave.
+                // The model skirt extends one metre below the lowest sampled terrain.
+                errors.push((m.peak_eave - (m.base + 1.) - height).abs());
+            }
+        }
+        if !errors.is_empty() {
+            errors.sort_by(f64::total_cmp);
+            let median = errors[errors.len() / 2];
+            assert!(
+                median < 6.,
+                "campus {i} median roof-height difference {median:.2} m against {} OSM height tags",
+                errors.len()
+            );
+        }
+        for (level, record) in entry.levels.iter().enumerate() {
+            let bytes = fs::read(&record.path).unwrap();
+            assert_eq!(bytes.len() as u64, record.bytes);
+            let mesh = Model::decode(&bytes).unwrap().mesh();
+            let triangles = mesh.indices.len() / 3;
+            assert_eq!(triangles as u64, record.triangles);
+            println!(
+                "campus {i}, level {level}, {triangles} triangles, {} bytes",
+                bytes.len()
+            );
+            let (tri_limit, byte_limit) = [
+                (40000, 2000000),
+                (20000, 1000000),
+                (6000, 300000),
+                (400, 8192),
+            ][level];
+            assert!(
+                triangles > 0 && triangles <= tri_limit && bytes.len() <= byte_limit,
+                "campus {i} level {level} cost {triangles} / {}",
+                bytes.len()
+            );
+            let mut seen = HashSet::new();
+            for triangle in mesh.indices.chunks_exact(3) {
+                if mesh.vertices[triangle[0] as usize].material != material::LIGHT_MEMBRANE {
+                    continue;
+                }
+                let ring = triangle
+                    .iter()
+                    .map(|&j| {
+                        plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3())
+                            .truncate()
+                            .to_array()
+                    })
+                    .collect();
+                raster(&[ring], &mut seen);
+            }
+            let overlap = expected.intersection(&seen).count() as f64;
+            let covered = overlap / expected.len() as f64;
+            // The decoded level may move an edge by its simplification tolerance.
+            // Test position against a band of one quarter of that tolerance.
+            let radius = (mesh.tolerance as f64 / 12.).round() as i32;
+            let on_site = seen
+                .iter()
+                .filter(|&&(x, y)| {
+                    (-radius..=radius).any(|dx| {
+                        (-radius..=radius).any(|dy| {
+                            dx * dx + dy * dy <= radius * radius
+                                && expected.contains(&(x + dx, y + dy))
+                        })
+                    })
+                })
+                .count() as f64
+                / seen.len() as f64;
+            assert!(
+                on_site > 0.75,
+                "campus {i} level {level} has only {on_site:.2} of the roof over mapped buildings"
+            );
+            if level == 0 {
+                let area_ratio = seen.len() as f64 / expected.len() as f64;
+                assert!(
+                    (0.85..=1.10).contains(&area_ratio),
+                    "campus {i} footprint area ratio {area_ratio:.3}"
+                );
+                let centroid = |cells: &HashSet<(i32, i32)>| {
+                    let (x, y) = cells.iter().fold((0i64, 0i64), |(sx, sy), &(x, y)| {
+                        (sx + x as i64, sy + y as i64)
+                    });
+                    (
+                        3. * x as f64 / cells.len() as f64,
+                        3. * y as f64 / cells.len() as f64,
+                    )
+                };
+                let (x, y) = centroid(&seen);
+                let (reference_x, reference_y) = centroid(&expected);
+                let displacement = (x - reference_x).hypot(y - reference_y);
+                assert!(
+                    displacement < 25.,
+                    "campus {i} footprint centroid moved {displacement:.1} m"
+                );
+                assert!(
+                    covered > 0.85,
+                    "campus {i} covers {covered:.2} of the OSM footprint"
+                );
+            }
+        }
+    }
+    assert!(vallejo_reference, "missing FAA reference building");
+}
