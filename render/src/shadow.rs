@@ -173,6 +173,10 @@ pub struct Casting {
     pub tiles: Vec<Caster>,
     /// The landmarks drawn in sight.
     pub landmarks: Vec<Caster>,
+    /// The tiles chosen to cast into each cascade (`View::bridge_cascaded`).
+    pub cast: [Vec<u64>; CASCADES],
+    /// The triangles of bridges and buildings drawn into each cascade.
+    pub triangles: [u64; CASCADES],
 }
 
 impl Casting {

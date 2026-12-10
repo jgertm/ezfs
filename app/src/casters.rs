@@ -7,9 +7,9 @@
 //! caster whose top is `h` above the ellipsoid shades points no lower
 //! than `LOWEST` at most `(h - LOWEST) / sin(elevation)` from it along
 //! the sunlight (`scene::Sweep`). So a caster is kept only where its
-//! shadow can be in the picture. Sizes, and so levels, are the camera's,
-//! so that a caster is drawn into the map at the level it is drawn at in
-//! sight.
+//! shadow can be in the picture. Sizes, and so levels, are the camera's;
+//! a coarse cascade then takes a coarser level of a tree of bridges or
+//! buildings, as its texel asks (`bridges::cascaded`).
 //!
 //! The renderer keeps choosing, for each group of a caster's parts,
 //! whether it reaches the cube and whether its shadow can reach the

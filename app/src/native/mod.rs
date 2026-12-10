@@ -431,6 +431,15 @@ impl Sim {
         landmarks.casts_in(n, k, texel)
     }
 
+    /// Whether the tile of renderer key `coarse` is an ancestor of the
+    /// tile of key `fine` (`bridges::ancestor`).
+    pub fn tile_ancestor(coarse: u64, fine: u64) -> bool {
+        crate::bridges::ancestor(coarse, fine)
+    }
+
+    /// The cascades the decks cast into (`bridges::DECK_CASCADES`).
+    pub const DECK_CASCADES: usize = crate::bridges::DECK_CASCADES;
+
     pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
         std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)
     }

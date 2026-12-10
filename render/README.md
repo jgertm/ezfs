@@ -8,9 +8,11 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 
 - Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.
 - Shadow maps limit the sharpness and range of shadows. One thin member can darken another.
-- Buildings, bridges, and landmarks cast shadows to 24 km from the camera. Each shadow map holds what can shade the picture.
-- A building or deck part narrower than a map texel casts no shadow in that map. Its shadow fades out where the finer map ends.
-- Trees cast shadows to 900 m. Their shadows fade out between 720 m and 855 m. Ground plants cast no shadows.
+- Buildings and landmarks cast shadows to 24 km from the camera. Each shadow map holds what can shade the picture.
+- The two coarsest maps get the buildings from a coarse level, within two texels of their shapes. A block top can be lower than its tallest building.
+- A building narrower than half a map texel casts no shadow in that map. Its shadow fades out where the finer map ends.
+- Bridge and viaduct decks, trees, and the Oakland containers cast shadows to 900 m. Their shadows fade out between 720 m and 855 m.
+- Ground plants cast no shadows.
 - Landmark shadows get the solar penumbra from the mean distance of the nearby blockers. Coarse map texels limit its shape.
 - A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
 - Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.

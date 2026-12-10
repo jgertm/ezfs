@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use building::lod;
 use render::bridges::CELLS;
+use render::shadow::CASCADES;
 use building::tile::{Root, Tile};
 use glam::DVec3;
 use landmark::bridges::Node;
@@ -122,8 +123,15 @@ impl Buildings {
     }
 
     /// What to draw from `eye`, and what casts a shadow into the cascades
-    /// seen from `casting`, as `bridges::Bridges::select`.
-    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
+    /// seen from `casting`, as `bridges::Bridges::select`; and, for each
+    /// cascade of texel `texels`, the tiles that cast into it
+    /// (`Selection::cascaded`).
+    ///
+    /// A cascade takes each tile chosen at the coarsest level whose
+    /// tolerance is within `bridges::CAST_TEXELS` of its texels
+    /// (`bridges::cascaded`): the blocks of a coarse level stand in for
+    /// the buildings in the coarse maps.
+    pub fn select(&self, eye: &Eye, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
         let camera = eye.view();
         let view = scene::View {
             cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
@@ -132,18 +140,23 @@ impl Buildings {
         };
         let tree = Tree { buildings: self };
         let chosen = scene::traverse(&tree, &view, SHARP, scene::Limits::default());
-        let (mut draws, mut casters) = (Vec::new(), Vec::new());
+        let (mut draws, mut seen_casting) = (Vec::new(), Vec::new());
         for node in chosen.draws {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
             if camera.sees(&volume) {
                 draws.push(node.id());
             } else if casting.iter().any(|view| view.sees(&volume)) {
-                casters.push(node.id());
+                seen_casting.push(node.id());
             }
         }
+        // The root level leaves out the low blocks (`lod`): no coarser
+        // stands in for the buildings.
+        let levels = (self.root.root_level + 1, self.root.leaf_level);
+        let (cascaded, casters) = crate::bridges::cascaded(&draws, &seen_casting, texels, levels, lod::tolerance, |id| self.meshes.contains_key(id), CASCADES);
         Selection {
             draws,
             casters,
+            cascaded,
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,

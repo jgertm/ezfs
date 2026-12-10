@@ -18,6 +18,7 @@ use glam::DVec3;
 use landmark::bridges::{self, Node, Root, Tile};
 use scene::FLAT_ENOUGH;
 use landmark::mesh::paint;
+use render::shadow::CASCADES;
 use terrain::TileId;
 use crate::platform::Error;
 
@@ -30,6 +31,64 @@ pub const ROOT: &str = "assets/bridges/bridges.json";
 /// A tile's key in the renderer.
 pub fn key(id: TileId) -> u64 {
     (id.level as u64) << 56 | (id.x as u64) << 28 | id.y as u64
+}
+
+/// How many texels of each cascade of the shadow maps a tile's tolerance
+/// may come to where the cascade takes it (`cascaded`): one in the three
+/// finest, so that a house's shadow there is cast by the house with its
+/// own roof; two in the coarser, which the shadow lookup's soft edge
+/// spans (`cascade_ahead` in common.wgsl reads two texels each way),
+/// and which hold most of what casts.
+pub const CAST_TEXELS: [f64; CASCADES] = [1.0, 1.0, 1.0, 2.0, 2.0];
+
+/// The cascades the decks cast into: the three finest, to 900 m. A deck
+/// is made of the same cross-section at every level, so a coarse level
+/// is hardly lighter; the decks in the coarser two would come to more
+/// triangles than everything else drawn into the maps.
+pub const DECK_CASCADES: usize = 3;
+
+/// For each cascade of the shadow maps, of texel `texels`, the tiles
+/// that cast into it, and of those the ones not drawn, held for their
+/// shadows: `Selection::cascaded` and `Selection::casters`.
+///
+/// Each of the first `cascades` cascades takes each tile chosen, `draws`
+/// and `casting`, at the coarsest level of the tree, `levels` from the
+/// root to the leaves, whose `tolerance` is no more than `CAST_TEXELS`
+/// of its texels: its ancestor there, or the coarsest ancestor finer
+/// than that which is `held`, or itself. A coarse map's shadows are cast
+/// from a coarse level's shapes, as a landmark's are
+/// (`Landmarks::select`). A tile chosen coarser casts as it is.
+#[allow(clippy::too_many_arguments)]
+pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (root, leaf): (u8, u8), tolerance: fn(u8) -> f64, held: impl Fn(&TileId) -> bool, cascades: usize) -> ([Vec<TileId>; CASCADES], Vec<TileId>) {
+    let cascaded: [Vec<TileId>; CASCADES] = std::array::from_fn(|k| {
+        if k >= cascades {
+            return Vec::new();
+        }
+        let level = (root..leaf).find(|&l| tolerance(l) <= CAST_TEXELS[k] * texels[k]).unwrap_or(leaf);
+        let mut tiles: Vec<TileId> = draws
+            .iter()
+            .chain(casting)
+            .map(|&id| (level..id.level).map(|l| id.ancestor(l)).find(|a| held(a)).unwrap_or(id))
+            .collect();
+        tiles.sort_unstable();
+        tiles.dedup();
+        tiles
+    });
+    let drawn: HashSet<TileId> = draws.iter().copied().collect();
+    let mut casters: Vec<TileId> = cascaded.iter().flatten().filter(|id| !drawn.contains(id)).copied().collect();
+    casters.sort_unstable();
+    casters.dedup();
+    (cascaded, casters)
+}
+
+/// Whether the tile of renderer key `coarse` is an ancestor of the tile
+/// of key `fine`, both of bridges or both of buildings (`key`,
+/// `buildings::key`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn ancestor(coarse: u64, fine: u64) -> bool {
+    let id = |key: u64| TileId { level: (key >> 56 & 0x7f) as u8, x: (key >> 28 & 0xfff_ffff) as u32, y: (key & 0xfff_ffff) as u32 };
+    let (kind, coarse, fine) = (coarse >> 63 == fine >> 63, id(coarse), id(fine));
+    kind && coarse.level < fine.level && fine.ancestor(coarse.level) == coarse
 }
 
 pub struct Bridges {
@@ -61,6 +120,10 @@ pub struct Selection {
     pub draws: Vec<TileId>,
     /// Tiles out of sight that cast a shadow into it.
     pub casters: Vec<TileId>,
+    /// For each cascade of the shadow maps, the tiles that cast into
+    /// it, of those drawn and `casters`: for buildings, each at the
+    /// level the cascade's texel asks for (`Buildings::select`).
+    pub cascaded: [Vec<TileId>; render::shadow::CASCADES],
     /// Tiles looked into, which are kept with those drawn.
     pub used: Vec<TileId>,
     /// Tiles to fetch, most wanted first, with their nodes.
@@ -136,8 +199,10 @@ impl Bridges {
     /// What to draw from `eye`, and what casts a shadow into the cascades
     /// seen from `casting` (`casters::views`, the ones the bridges cast
     /// into). One walk for all of them, so that a tile is refined the
-    /// same way for its shadow as for the picture.
-    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
+    /// same way for its shadow as for the picture. Each of the cascades
+    /// the decks cast into (`DECK_CASCADES`), of texel `texels`, takes
+    /// the tiles chosen at a level of its own (`cascaded`).
+    pub fn select(&self, eye: &Eye, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
         let camera = eye.view();
         let view = scene::View {
             cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
@@ -146,18 +211,21 @@ impl Bridges {
         };
         let tree = Tree { bridges: self };
         let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
-        let (mut draws, mut casters) = (Vec::new(), Vec::new());
+        let (mut draws, mut seen_casting) = (Vec::new(), Vec::new());
         for node in chosen.draws {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
             if camera.sees(&volume) {
                 draws.push(node.id());
             } else if casting.iter().any(|view| view.sees(&volume)) {
-                casters.push(node.id());
+                seen_casting.push(node.id());
             }
         }
+        let levels = (self.root.root_level, self.root.leaf_level);
+        let (cascaded, casters) = cascaded(&draws, &seen_casting, texels, levels, bridges::tolerance, |id| self.meshes.contains_key(id), DECK_CASCADES);
         Selection {
             draws,
             casters,
+            cascaded,
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,

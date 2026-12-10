@@ -459,9 +459,9 @@ pub(crate) struct Bridges {
     /// those together, for the shadow maps; none without (`drawn` then
     /// serves).
     pub casting: Option<Run>,
-    /// For each cascade, the tiles that cast there. The bridges and the
-    /// buildings cast into every cascade: a texel there is 2.4 cm to
-    /// 23 m. Only a part at least a texel thick casts into a cascade: the
+    /// For each cascade, the tiles that cast there, of those chosen for
+    /// it (`View::bridge_cascaded`): a texel there is 2.4 cm to 23 m.
+    /// Only a part at least a texel thick casts into a cascade: the
     /// landmarks' thinner parts cast a shadow as much fainter, a second
     /// draw a cascade the frame's budget has no room for. So the shadow
     /// of a building narrower than a texel fades out where the shader

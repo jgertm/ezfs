@@ -5169,6 +5169,8 @@ struct CastingSeen {
     tan_y: f32,
     aspect: f32,
     landmarks: Vec<u64>,
+    /// `View::bridge_cascaded`.
+    cast: [Vec<u64>; shadow::CASCADES],
 }
 
 struct CasterGroup {
@@ -7995,7 +7997,8 @@ impl Renderer {
                 });
             }
         }
-        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks })
+        let triangles = std::array::from_fn(|layer| b.casters[layer].ranges.iter().map(|r| r.len() as u64).sum::<u64>() / 3);
+        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
     }
 
     pub fn has_bridges(&self, key: u64) -> bool {
@@ -8854,6 +8857,7 @@ impl Renderer {
             tan_y: (view.fov_y * 0.5).tan(),
             aspect: self.picture.0 as f32 / self.picture.1 as f32,
             landmarks: view.landmarks.clone(),
+            cast: view.bridge_cascaded.clone(),
         });
         laps.lap("render: bridge casters");
         // Single-caster batches read the mesh's existing index range.
@@ -9879,10 +9883,13 @@ impl Renderer {
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
             let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+            // The tiles chosen for this cascade (`View::bridge_cascaded`).
+            let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
             // With the sun down where the cascade shades, nothing casts.
             if shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
-                // A tile casts into the cascade if it is within the
-                // cascade's cube, or near enough for its shadow to reach
+                // Of the tiles chosen for the cascade
+                // (`View::bridge_cascaded`), a tile casts into it if it is
+                // within the cascade's cube, or near enough for its shadow to reach
                 // it: as far as its tallest thing (`Mesh::tallest`:
                 // `TALLEST` for decks, a tile of buildings its tallest's)
                 // throws a shadow at this sun. Of those, only the tiles
@@ -9910,7 +9917,7 @@ impl Renderer {
                     let held = &b.held[key];
                     let tile = start;
                     start = end;
-                    if end == tile {
+                    if end == tile || !cast.contains(key) {
                         continue;
                     }
                     let offset = (held.origin - view.camera_pos).as_vec3();
