@@ -282,6 +282,7 @@ asked(
             "//input",
             "//session",
             "//sim",
+            "@crates//:glam",
             "@crates//:serde_json",
         ],
     )
@@ -289,6 +290,7 @@ asked(
         "aircraft",
         "airport",
         "credits",
+        "draw_distance",
         "flies",
         "frame_work",
         "gamepad",
@@ -1193,6 +1195,30 @@ browser_test(
     name = "fidelity_trace_test",
     srcs = ["tests/fidelity_trace.rs"],
     apart = 9,
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "bench",
+    size = "large",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# Frame times of a live flight near Byron and over San Francisco on the
+# bench worker at a Steam Deck's 1280 by 720, with the buildings' reach
+# held at today's and as the page chooses it (render::scale, "Reach"). A
+# timing, which nothing is built from: manual, with --config=bench. Its
+# outputs are reach-*.json.
+browser_test(
+    name = "reach_flight_test",
+    srcs = ["tests/reach_flight.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

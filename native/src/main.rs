@@ -117,6 +117,12 @@ pub struct Cli {
     /// and stop
     #[arg(long)]
     adapters: bool,
+
+    /// While flying, write a CSV line to this file for each frame drawn:
+    /// seconds since the first, milliseconds since the frame before, and
+    /// the fidelity's level and load as it last said them
+    #[arg(long)]
+    frame_log: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

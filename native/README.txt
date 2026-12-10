@@ -43,6 +43,9 @@ The benchmark waits for each scene to load. It draws ten warm-up frames.
 The default measurement uses 300 frames. It writes the report in ~/.local/share/ezfs/benchmarks/.
 Use --out to select a different location. Use --help for all options.
 
+Use --frame-log FILE to record each displayed frame of a flight.
+Each line gives the time, the interval, and the detail level at that time.
+
 The Deck scene list is gallery/deck.json. Select a route with this command.
 
     ./ezfs-native --set deck --scene neighborhood-dawn --size 1280x800

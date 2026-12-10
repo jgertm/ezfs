@@ -47,6 +47,27 @@
 //! again and again; a step that holds halves it. The page goes on
 //! adapting for as long as it flies, slowly up and promptly down, as a
 //! phone that grows hot after some minutes asks.
+//!
+//! **Reach.** A GPU that holds the display's rate at the most scale and
+//! full detail with room to spare has the ordinary buildings chosen as
+//! for a taller picture (`REACH`): the houses, which a coarse tile of
+//! blocks leaves out (`building::lod::LOW_LEFT_OUT`) where they are a
+//! few pixels across, are drawn further out. Everything else is drawn
+//! within a pixel of what it is already, and more of it would not be
+//! seen: a reach of 2.8 drew 3.5 times the terrain's triangles near
+//! Byron for nothing in the picture (2026-12-10). A step out is taken last, only where
+//! the model says the frame would be under `REACH_AIM` of its budget,
+//! with what the step was measured to add the last time it was taken
+//! (`State::added`, `REACH_HOPE` until then); a frame over `REACH_HIGH`
+//! of it takes a step back in at once, before any frame is late, and
+//! comes back first of all levers when a frame misses its rate. Where
+//! the buildings' tiles fall behind the flight (`Input::Behind`: a fast
+//! aircraft low over a city, a slow network), a step comes back in too,
+//! and none is taken out for a hold after: the reach never takes the
+//! tiles near the aircraft longer to come. So a
+//! device never draws less far than at full detail without it. Only a
+//! page whose GPU's time is measured, and with no memory budget, reaches
+//! out (`Bounds::reach`): its cost is seen, and its tiles fit.
 
 /// The steps the scale moves in, a share of the canvas.
 pub const STEP: f32 = 1.0 / 16.0;
@@ -125,6 +146,31 @@ pub struct Rung {
     pub detail: f64,
 }
 
+/// How far out the buildings reach, past the picture's own pixels: the
+/// factor the buildings' `Eye::pixels`, and with it their fade, take
+/// the picture's height by (`Renderer::set_buildings_detail`). Each
+/// step is the root of two: twice the area of houses, and 2.8 times
+/// their distance at the last, which brings a picture 720 rows high (a
+/// Steam Deck's) to the houses one 2,036 rows high draws without it.
+pub const REACH: [f64; 4] = [1.0, std::f64::consts::SQRT_2, 2.0, 2.0 * std::f64::consts::SQRT_2];
+
+/// The most the detail may be: the last of `REACH`.
+pub fn farthest() -> f64 {
+    REACH[REACH.len() - 1]
+}
+
+/// Shares of a frame's budget for the reach: a step out is taken where
+/// the frame would then be under `REACH_AIM` of it; a frame over
+/// `REACH_HIGH` takes a step back in. Under `HIGH` and the rate's own
+/// `MISSED`: the reach gives way before any frame is late.
+pub const REACH_AIM: f64 = 0.7;
+pub const REACH_HIGH: f64 = 0.85;
+/// What a step out is taken to add to the frame until it is measured.
+pub const REACH_HOPE: f64 = 0.3;
+/// The least it is taken to add once measured: a step that seemed free
+/// at one place is not free at every place.
+pub const REACH_LEAST: f64 = 0.05;
+
 /// Available fidelity levels, in order.
 pub const LADDER: [Rung; 3] = [Rung { name: "full", detail: 1.0 }, Rung { name: "detail0.7", detail: 0.7 }, Rung { name: "detail0.5", detail: 0.5 }];
 
@@ -135,6 +181,9 @@ pub struct Bounds {
     pub least: f32,
     pub most: f32,
     pub start: f32,
+    /// The farthest step of `REACH` the page may take: 0 where its cost
+    /// cannot be seen or its tiles may not fit (`State` notes).
+    pub reach: usize,
 }
 
 /// Up to a step.
@@ -155,7 +204,7 @@ pub fn bounds((width, height): (u32, u32), ratio: f64) -> Bounds {
     let most = down_to_step((MOST_PER_CSS / ratio).min(1.0)).min(1.0);
     let least = up_to_step((LEAST_PER_CSS / ratio).max((LEAST_PIXELS / area).sqrt()).min(1.0)).min(most);
     let start = down_to_step((START_PIXELS / area).sqrt()).clamp(least, most);
-    Bounds { least, most, start }
+    Bounds { least, most, start, reach: REACH.len() - 1 }
 }
 
 /// What the page draws at.
@@ -167,11 +216,20 @@ pub struct Level {
     /// Frames a second the page paces itself to: it gives the GPU a
     /// frame no sooner than a frame of it after the last.
     pub rate: f64,
+    /// Of `REACH`: above 0 only at the first rung, the most scale and
+    /// the display's rate.
+    pub reach: usize,
 }
 
 impl Level {
     pub fn rung(&self) -> &'static Rung {
         &LADDER[self.rung.min(LADDER.len() - 1)]
+    }
+
+    /// The factor of `REACH` the buildings are chosen by, past the
+    /// rung's detail.
+    pub fn reach(&self) -> f64 {
+        REACH[self.reach.min(REACH.len() - 1)]
     }
 }
 
@@ -201,6 +259,9 @@ pub enum Input {
     Interrupt(f64),
     /// The canvas has new bounds.
     Resized(f64, Bounds),
+    /// The buildings' tiles have not kept up with the flight for a
+    /// while, ms (the page's `fidelity::BEHIND`).
+    Behind(f64),
 }
 
 /// The medians of a window of frames.
@@ -229,6 +290,9 @@ pub enum Why {
     TakenBack,
     Futile,
     Resized,
+    /// A step of the reach out, and one back in.
+    Farther,
+    Nearer,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -242,6 +306,9 @@ pub struct State {
     /// What each rung saved of the frame, from the one below, when it
     /// was last taken.
     pub bought: [Option<f64>; LADDER.len()],
+    /// What each step of the reach added to the frame, from the one
+    /// before, when it was last taken.
+    pub added: [Option<f64>; REACH.len()],
     /// The last window's medians, and at what level.
     pub load: Option<Load>,
     /// Whether the level holds: a window judged with nothing to change.
@@ -268,6 +335,8 @@ pub struct State {
     before: Option<(Level, Load, Why)>,
     /// Whether a window after the last change was left out as a stall.
     stalled: bool,
+    /// When the buildings last fell behind, ms.
+    behind: f64,
 }
 
 impl State {
@@ -276,8 +345,8 @@ impl State {
     /// start, at the display's rate.
     pub fn new(now: f64, bounds: Bounds, saved: Option<Level>) -> State {
         let (level, why) = match saved {
-            Some(l) => (Level { scale: l.scale.clamp(bounds.least, bounds.most), rung: l.rung.min(LADDER.len() - 1), rate: l.rate.clamp(30.0, 240.0) }, Why::Saved),
-            None => (Level { scale: bounds.start, rung: 0, rate: 60.0 }, Why::Start),
+            Some(l) => (Level { scale: l.scale.clamp(bounds.least, bounds.most), rung: l.rung.min(LADDER.len() - 1), rate: l.rate.clamp(30.0, 240.0), reach: if l.rung == 0 { l.reach.min(bounds.reach) } else { 0 } }, Why::Saved),
+            None => (Level { scale: bounds.start, rung: 0, rate: 60.0, reach: 0 }, Why::Start),
         };
         State {
             level,
@@ -285,6 +354,7 @@ impl State {
             display: 60.0,
             share: FIRST_SHARE,
             bought: [None; LADDER.len()],
+            added: [None; REACH.len()],
             load: None,
             settled: false,
             short: false,
@@ -298,6 +368,7 @@ impl State {
             ladder_from: now,
             before: None,
             stalled: false,
+            behind: f64::NEG_INFINITY,
         }
     }
 }
@@ -400,11 +471,24 @@ pub fn step(mut s: State, input: Input) -> State {
         Input::Resized(now, bounds) => {
             s.bounds = bounds;
             s.level.scale = s.level.scale.clamp(bounds.least, bounds.most);
+            // The reach is found again for the new picture, from in.
+            s.level.reach = 0;
             s.why = Why::Resized;
             s.before = None;
             interrupt(s, now)
         }
         Input::Frame(sample) => frame(s, sample),
+        Input::Behind(now) => {
+            // As a step that did not hold: not tried again so soon.
+            s.behind = now;
+            s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
+            if s.level.reach == 0 {
+                return s;
+            }
+            let nearer = Level { reach: s.level.reach - 1, ..s.level };
+            let load = s.load.unwrap_or(Load { cpu: 0.0, gpu: 0.0, interval: 0.0 });
+            change(s, now, nearer, load, Why::Nearer)
+        }
     }
 }
 
@@ -489,6 +573,16 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
                 return change(s, now, back, load, Why::Futile);
             }
         }
+        if s.level.reach > was.reach && before.frame() > 0.0 {
+            s.added[s.level.reach] = Some((frame / before.frame() - 1.0).max(0.0));
+        }
+        if why == Why::Farther {
+            if frame > REACH_HIGH * budget {
+                s.hold = (s.hold * 2.0).min(LONGEST_HOLD);
+                return change(s, now, was, load, Why::TakenBack);
+            }
+            s.hold = (s.hold / 2.0).max(HOLD);
+        }
         let up = matches!(why, Why::Up | Why::Rate)
             && (s.level.rate > was.rate + 0.5 || (s.level.rate - was.rate).abs() < 0.5 && (s.level.scale > was.scale || s.level.rung < was.rung));
         if up {
@@ -499,13 +593,18 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
             s.hold = (s.hold / 2.0).max(HOLD);
         }
     }
+    // The reach gives way first, and before a frame is late.
+    if s.level.reach > 0 && (frame > REACH_HIGH * budget || missed(&load, budget, frame)) {
+        let nearer = Level { reach: s.level.reach - 1, ..s.level };
+        return change(s, now, nearer, load, Why::Nearer);
+    }
     let rates = rates(s.display);
     let lowest = *rates.last().unwrap_or(&30.0);
     if missed(&load, budget, frame) {
         return down(s, load, now, &rates, lowest);
     }
     if now - s.changed >= s.hold {
-        if let Some((level, why)) = up(&s, &load, &rates) {
+        if let Some((level, why)) = up(&s, &load, &rates, now) {
             return change(s, now, level, load, why);
         }
     }
@@ -578,7 +677,7 @@ fn down(s: State, load: Load, now: f64, rates: &[f64], lowest: f64) -> State {
 
 /// One step up, if the frame would still be under `AIM` of its budget:
 /// a rung back, the scale up, or a higher rate.
-fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
+fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
     let (b, level) = (s.bounds, s.level);
     let budget = 1000.0 / level.rate;
     // A rung back: what it saved comes back.
@@ -598,7 +697,7 @@ fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
     }
     // The scale up, as far as the model says stays under `AIM`, by a step
     // at least, by four at most.
-    if level.scale < b.most {
+    if level.scale < b.most && level.reach == 0 {
         let sc = scale_for(load, level.scale, s.share, AIM * budget).unwrap_or(0.0);
         // Where the page's own time bounds the frame, as far as the
         // GPU's stays under it.
@@ -609,6 +708,17 @@ fn up(s: &State, load: &Load, rates: &[f64]) -> Option<(Level, Why)> {
         let fits = after.cpu + 0.5 * after.gpu <= budget;
         if scale > level.scale && fits && (after.frame() <= AIM * budget || after.frame() <= load.frame() * 1.01) {
             return Some((Level { scale, ..level }, Why::Up));
+        }
+    }
+    // Last, a step of the reach out: at the first rung, the most scale
+    // and the display's own rate, where the frame would still be under
+    // `REACH_AIM` of its budget with what the step adds, and the
+    // buildings kept up for a hold.
+    let top = rates.first().is_none_or(|&r| level.rate >= r - 0.5);
+    if level.rung == 0 && level.scale >= b.most && top && level.reach < b.reach && now - s.behind >= s.hold {
+        let added = s.added[level.reach + 1].map_or(REACH_HOPE, |a| a.max(REACH_LEAST));
+        if load.frame() * (1.0 + added) <= REACH_AIM * budget {
+            return Some((Level { reach: level.reach + 1, ..level }, Why::Farther));
         }
     }
     None
@@ -635,19 +745,22 @@ mod tests {
         timestamps: bool,
         /// Whether the GPU's time is known at all.
         gpu_known: bool,
+        /// What each step of the reach adds to the page's time and the
+        /// GPU's fixed part.
+        reach_adds: f64,
     }
 
     impl Device {
         fn gpu(&self, level: &Level, most: f32) -> f64 {
-            let rung = (1.0 - self.rung_saves).powi(level.rung as i32);
+            let rung = (1.0 - self.rung_saves).powi(level.rung as i32) * (1.0 + self.reach_adds).powi(level.reach as i32);
             self.fixed * rung + self.pixels * (level.scale as f64 / most as f64).powi(2) * 0.97f64.powi(level.rung as i32)
         }
         fn cpu(&self, level: &Level) -> f64 {
-            self.cpu * (1.0 - self.rung_saves).powi(level.rung as i32)
+            self.cpu * (1.0 - self.rung_saves).powi(level.rung as i32) * (1.0 + self.reach_adds).powi(level.reach as i32)
         }
     }
 
-    const MAC: Bounds = Bounds { least: 0.25, most: 1.0, start: 0.625 };
+    const MAC: Bounds = Bounds { least: 0.25, most: 1.0, start: 0.625, reach: 0 };
 
     /// Flies `device` for `seconds` from `s`, `stall` adding to one frame
     /// at that time, ms, a pause of the tab from `pause` for a few
@@ -700,7 +813,7 @@ mod tests {
     }
 
     fn device(hz: f64, cpu: f64, fixed: f64, pixels: f64) -> Device {
-        Device { hz, cpu, fixed, pixels, rung_saves: 0.2, timestamps: true, gpu_known: true }
+        Device { hz, cpu, fixed, pixels, rung_saves: 0.2, timestamps: true, gpu_known: true, reach_adds: 0.3 }
     }
 
     fn frame_ms(s: &State, d: &Device) -> f64 {
@@ -711,6 +824,10 @@ mod tests {
     fn holds(levels: &[(f64, Level)], end: f64, quiet: f64) {
         assert!(levels.iter().all(|(at, _)| *at <= end - quiet * 1000.0), "changed in the last {quiet} s: {levels:?}");
     }
+
+    /// A Steam Deck's 1280 by 720 at one pixel to a CSS pixel, with the
+    /// reach.
+    const DECK: Bounds = Bounds { least: 0.5, most: 1.0, start: 1.0, reach: REACH.len() - 1 };
 
     fn start(bounds: Bounds) -> State {
         State::new(0.0, bounds, None)
@@ -748,7 +865,7 @@ mod tests {
     fn a_light_frame_rises_to_full_size_at_sixty_and_holds() {
         let d = device(60.0, 3.0, 1.0, 7.0);
         let (s, levels) = fly(start(MAC), |_| d, 0.0, 30.0, &[]);
-        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0 }, "{levels:?}");
+        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0, reach: 0 }, "{levels:?}");
         holds(&levels, 30_000.0, 15.0);
     }
 
@@ -822,7 +939,7 @@ mod tests {
     #[test]
     fn geometry_bound_climbs_the_ladder() {
         let d = device(60.0, 5.0, 38.0, 6.0);
-        let (s, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0 }), |_| d, 0.0, 60.0, &[]);
+        let (s, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, reach: 0 }), |_| d, 0.0, 60.0, &[]);
         println!("{levels:?} share {}", s.share);
         assert!(s.level.rung >= 1, "{:?}", s.level);
         assert!(s.share < PIXEL_BOUND);
@@ -925,10 +1042,10 @@ mod tests {
     /// A level saved is where the page starts, within the bounds.
     #[test]
     fn the_saved_level_is_the_start() {
-        let saved = Level { scale: 0.8125, rung: 1, rate: 30.0 };
+        let saved = Level { scale: 0.8125, rung: 1, rate: 30.0, reach: 0 };
         let s = State::new(0.0, MAC, Some(saved));
         assert_eq!((s.level, s.why), (saved, Why::Saved));
-        let s = State::new(0.0, Bounds { least: 0.5, most: 0.75, start: 0.75 }, Some(saved));
+        let s = State::new(0.0, Bounds { least: 0.5, most: 0.75, start: 0.75, reach: 0 }, Some(saved));
         assert_eq!(s.level.scale, 0.75);
         // And a device that holds it stays there.
         let d = device(60.0, 4.0, 4.0, 45.0);
@@ -947,7 +1064,7 @@ mod tests {
         let light = device(60.0, 3.0, 1.0, 7.0);
         let (s, levels) = fly(s, |_| light, 40_000.0, 60.0, &[]);
         println!("{levels:?}");
-        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0 });
+        assert_eq!(s.level, Level { scale: 1.0, rung: 0, rate: 60.0, reach: 0 });
     }
 
     /// No hunting: on a device just over 60's budget at full size, a
@@ -956,7 +1073,7 @@ mod tests {
     fn it_does_not_hunt_at_the_edge() {
         for pixels in [13.0, 14.0, 15.0, 16.0, 17.0] {
             let d = device(60.0, 3.0, 1.5, pixels);
-            let (_, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0 }), |_| d, 0.0, 120.0, &[]);
+            let (_, levels) = fly(start(Bounds { least: 0.5, most: 1.0, start: 1.0, reach: 0 }), |_| d, 0.0, 120.0, &[]);
             assert!(levels.len() <= 6, "{pixels}: {levels:?}");
             holds(&levels, 120_000.0, 60.0);
         }
@@ -969,5 +1086,100 @@ mod tests {
         let (s, _) = fly(start(MAC), |_| d, 0.0, 120.0, &[]);
         assert_eq!(s.level.rate, 30.0);
         assert!(s.short, "{:?}", s);
+    }
+
+    /// A device with room to spare at full size and 60 reaches out, a
+    /// step at a time, as far as keeps its frame under `REACH_AIM`, and
+    /// holds there.
+    #[test]
+    fn room_to_spare_reaches_out_and_holds() {
+        let d = device(60.0, 3.0, 4.0, 3.0);
+        let (s, levels) = fly(start(DECK), |_| d, 0.0, 90.0, &[]);
+        println!("{levels:?}");
+        // 7 ms, then 8.2, 9.8, 11.8 by the model: the third step would
+        // be over 0.7 of 16.7 ms.
+        assert_eq!((s.level.scale, s.level.rung, s.level.rate, s.level.reach), (1.0, 0, 60.0, 2), "{levels:?}");
+        assert!(frame_ms(&s, &d) <= REACH_AIM * 1000.0 / 60.0);
+        holds(&levels, 90_000.0, 40.0);
+        assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.reach() >= 1.0), "{levels:?}");
+    }
+
+    /// Where a step out costs more than hoped, it is taken back at once
+    /// and not tried again: what it added is known.
+    #[test]
+    fn a_step_out_that_costs_too_much_is_taken_back_once() {
+        let d = Device { reach_adds: 0.8, ..device(60.0, 3.0, 7.0, 2.0) };
+        let (s, levels) = fly(start(DECK), |_| d, 0.0, 120.0, &[]);
+        println!("{levels:?}");
+        assert_eq!(s.level.reach, 0, "{levels:?}");
+        let out = levels.iter().filter(|(_, l)| l.reach > 0).count();
+        assert!(out <= 1, "stepped out {out} times: {levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.rate == 60.0 && l.rung == 0 && l.scale == 1.0), "{levels:?}");
+    }
+
+    /// A scene that grows heavier under a device reached out: the reach
+    /// comes in before any frame is late, and the rate, the scale and
+    /// the detail stay where they were.
+    #[test]
+    fn the_reach_gives_way_before_a_frame_is_late() {
+        let light = device(60.0, 3.0, 4.0, 3.0);
+        let heavy = device(60.0, 3.0, 8.0, 3.0);
+        let (s, _) = fly(start(DECK), |_| light, 0.0, 90.0, &[]);
+        assert_eq!(s.level.reach, 2);
+        let (s, levels) = fly(s, |_| heavy, 90_000.0, 60.0, &[]);
+        println!("{levels:?}");
+        assert!(s.level.reach < 2, "{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.rate == 60.0 && l.rung == 0 && l.scale == 1.0), "{levels:?}");
+        // Each level it held was under the budget: no frame late.
+        for (_, level) in &levels {
+            let ms = heavy.gpu(level, 1.0).max(heavy.cpu(level));
+            assert!(ms <= 1000.0 / 60.0, "{level:?} at {ms:.1} ms");
+        }
+    }
+
+    /// A device that holds 60 at full size without the reach is never
+    /// drawn with less detail, a smaller picture or a lower rate than
+    /// that, whatever the reach does.
+    #[test]
+    fn the_reach_never_takes_detail_below_full() {
+        for (fixed, pixels) in [(2.0, 3.0), (4.0, 4.0), (6.0, 5.0), (8.0, 4.0)] {
+            let d = device(60.0, 3.0, fixed, pixels);
+            let (_, levels) = fly(start(DECK), |_| d, 0.0, 120.0, &[]);
+            assert!(levels.iter().skip(1).all(|(_, l)| l.rung == 0 && l.scale == 1.0 && l.rate == 60.0), "{fixed} {pixels}: {levels:?}");
+        }
+    }
+
+    /// Without the reach in its bounds (a memory budget, or the GPU's
+    /// time not measured) a page never reaches out.
+    #[test]
+    fn bounds_without_the_reach_keep_it_in() {
+        let d = device(60.0, 2.0, 1.0, 2.0);
+        let (s, levels) = fly(start(Bounds { reach: 0, ..DECK }), |_| d, 0.0, 60.0, &[]);
+        assert!(levels.iter().all(|(_, l)| l.reach == 0), "{levels:?}");
+        assert_eq!(s.level.reach, 0);
+    }
+
+    /// Buildings that fall behind the flight bring the reach in a step,
+    /// and keep it from going out again while they do.
+    #[test]
+    fn buildings_behind_bring_the_reach_in() {
+        let d = device(60.0, 3.0, 4.0, 3.0);
+        let (s, _) = fly(start(DECK), |_| d, 0.0, 90.0, &[]);
+        assert_eq!(s.level.reach, 2);
+        // Behind every 4 s for 40 s, as the page says it.
+        let mut s = s;
+        let mut levels = Vec::new();
+        for n in 0..10 {
+            let at = 90_000.0 + n as f64 * 4000.0;
+            s = step(s, Input::Behind(at));
+            let (after, l) = fly(s, |_| d, at, 4.0, &[]);
+            s = after;
+            levels.extend(l);
+        }
+        println!("{levels:?}");
+        assert_eq!(s.level.reach, 0, "{levels:?}");
+        // And out again once they keep up, after the longest hold.
+        let (s, levels) = fly(s, |_| d, 130_000.0, 150.0, &[]);
+        assert_eq!(s.level.reach, 2, "{levels:?}");
     }
 }

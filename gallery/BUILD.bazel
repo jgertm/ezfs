@@ -295,6 +295,28 @@ switched(
     },
 )
 
+# How far the houses reach (render::scale, "Reach"): the views near
+# Byron where the user found the houses short, and over Palo Alto,
+# without the reach and at each of its steps, at the
+# gallery's 1280 by 720, a Steam Deck's picture in Gaming Mode.
+# `bazelisk build //gallery:reach_reach2_drawn`, then
+# `bazel-bin/gallery/reach/<switch>/<view>.png`. Manual.
+switched(
+    prefix = "reach",
+    switches = {
+        "reach1_4": "&reach=1.4142",
+        "reach2": "&reach=2",
+        "reach2_8": "&reach=2.8284",
+    },
+    views = {
+        "byron-brentwood-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=300&heading=330&pitch=-3&date=2026-11-29&time=20:00",
+        "byron-brentwood-1200": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=1200&heading=330&pitch=-6&date=2026-11-29&time=20:00",
+        "byron-tracy-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=300&heading=120&pitch=-3&date=2026-11-29&time=20:00",
+        "byron-discovery-bay-600": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.80&lon=-121.61&agl=600&heading=0&pitch=-4&date=2026-11-29&time=20:00",
+        "palo-alto-450": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.4743&lon=-122.1389&agl=450&heading=300&pitch=-3&date=2026-11-29&time=20:00",
+    },
+)
+
 # The scoreboard: the views of scoreboard.json, as the user flies them,
 # at the user's canvas on the user's Mac (README, "The Mac worker"):
 # `bazelisk run //gallery:mac -- scoreboard`. Seven shards of three or
