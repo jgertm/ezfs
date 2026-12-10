@@ -70,10 +70,50 @@ pub struct Lights {
     /// (`terrain::Tiles::changes`): the same until they make another.
     drawn: Vec<DVec3>,
     grounded_at: Option<u64>,
+    /// What each steady light of `placed` sent when it was last worked
+    /// out, and from where (`Kept`).
+    kept: Vec<Option<Kept>>,
+    /// The lights near enough, in the order they are drawn in, and what
+    /// they were chosen from: the groups in reach, `day`, and how many
+    /// lights there were.
+    near: Vec<u32>,
+    near_of: Option<(Vec<usize>, bool, usize)>,
+    /// Where the eye last was (`lamps`).
+    eye: DVec3,
     /// The roadway lights of landmarks that have arrived and are not yet
     /// in the renderer, by the landmark's number in the list: they light
     /// its deck.
     pub decks: Vec<(String, render::landmark::Lamps)>,
+}
+
+/// What a steady light sent towards the eye when the eye was at `eye`.
+/// It is what the light sends for as long as the eye is within `reach`
+/// of there, m: the direction from the light has then turned less than
+/// `TURN`.
+struct Kept {
+    eye: DVec3,
+    reach: f64,
+    seen: Option<lights::Seen>,
+}
+
+/// How far the direction from a steady light to the eye may turn before
+/// what the light sends that way is worked out again, rad: 3.4 minutes
+/// of arc, a seventeenth of a degree. What a steady fixture sends
+/// changes over degrees; where its beam has an edge, the edge is seen
+/// that much late. Over the Peninsula at night a kept light sends
+/// within 1.2% of what it would, half of them within 0.1%. A light a
+/// kilometre away is worked out again when the eye has moved a metre, a
+/// frame of a flight at 60 m/s.
+const TURN: f64 = 1e-3;
+
+/// Whether a fixture sends the same at every moment: it has no flash.
+/// `Photometry::glare` is 1 in every mode for a fixture without a flash
+/// and for the flashing L-810, which does have one.
+/// The PAPI is not taken for steady: its change from red to white is the
+/// one thing a fixture sends that `TURN` would be a visible share of.
+fn steady(fixture: &lights::Fixture) -> bool {
+    use lights::Photometry;
+    fixture.glare() == [1.0; 3] && !matches!(fixture, lights::Fixture::L810Flashing | lights::Fixture::Papi { .. })
 }
 
 pub type Shared = Rc<RefCell<Lights>>;
@@ -166,6 +206,9 @@ impl Lights {
                 })
                 .collect();
             self.grounded_at = Some(changes);
+            // The lights have moved with the ground, or more have come.
+            self.kept.clear();
+            self.kept.resize_with(self.placed.len(), || None);
         }
         laps.lap("lamps: grounded");
         // The groups that may hold a light near enough, and their lights
@@ -174,17 +217,60 @@ impl Lights {
         let filing = index::Filing { cells: &self.cells, filed: &self.filed };
         let chosen = scene::traverse(&filing, &view, scene::FLAT_ENOUGH, scene::Limits::default());
         laps.lap("lamps: traverse");
-        let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).filter(|&n| !(day && lights::dark_by_day(&self.placed[n as usize].fixture))).collect();
-        near.sort_unstable_by_key(|&n| self.placed[n as usize].order);
+        // The same lights in the same order for as long as the same
+        // groups are in reach.
+        if !self.near_of.as_ref().is_some_and(|(draws, of_day, lights)| *draws == chosen.draws && *of_day == day && *lights == self.placed.len()) {
+            let mut near: Vec<u32> = chosen.draws.iter().flat_map(|&g| self.groups[g].iter().copied()).filter(|&n| !(day && lights::dark_by_day(&self.placed[n as usize].fixture))).collect();
+            near.sort_unstable_by_key(|&n| self.placed[n as usize].order);
+            self.near = near;
+            self.near_of = Some((chosen.draws, day, self.placed.len()));
+        }
         laps.lap("lamps: sorted");
-        for n in near {
+        for &n in &self.near {
             let light = &self.placed[n as usize];
             if (light.at - eye).length_squared() > FARTHEST * FARTHEST {
                 continue;
             }
-            push(out, &light.fixture, self.drawn[n as usize], light.axes, light.phase, eye, utc);
+            let position = self.drawn[n as usize];
+            if !steady(&light.fixture) {
+                push(out, &light.fixture, position, light.axes, light.phase, eye, utc);
+                continue;
+            }
+            // A steady light: what it sends is worked out again only
+            // once the eye has moved enough to tell (`TURN`); where it
+            // is from the eye, every frame.
+            let kept = &mut self.kept[n as usize];
+            if !kept.as_ref().is_some_and(|kept| (eye - kept.eye).length_squared() <= kept.reach * kept.reach) {
+                *kept = Some(Kept { eye, reach: TURN * (eye - position).length(), seen: lights::seen(&light.fixture, position, light.axes, light.phase, eye, utc) });
+            }
+            if let Some(seen) = kept.as_ref().and_then(|kept| kept.seen) {
+                push_seen(out, lights::Seen { offset: (position - eye).as_vec3(), ..seen });
+            }
         }
+        self.eye = eye;
         laps.lap("lamps: seen");
+    }
+
+    /// For a test: of the steady lights last looked at, how many there
+    /// were, how many were not worked out again that frame, and how many
+    /// of those would now send something else by more than a fiftieth.
+    pub fn kept(&self) -> (usize, usize, usize) {
+        let (mut all, mut held, mut other) = (0, 0, 0);
+        for &n in &self.near {
+            let light = &self.placed[n as usize];
+            let Some(kept) = self.kept.get(n as usize).and_then(Option::as_ref).filter(|_| steady(&light.fixture)) else { continue };
+            all += 1;
+            if kept.eye == self.eye {
+                continue;
+            }
+            held += 1;
+            let now = lights::seen(&light.fixture, self.drawn[n as usize], light.axes, light.phase, self.eye, 0.0).map_or(0.0, |seen| seen.modes.most());
+            let was = kept.seen.map_or(0.0, |seen| seen.modes.most());
+            if (now - was).abs() > 0.02 * now.max(was) {
+                other += 1;
+            }
+        }
+        (all, held, other)
     }
 }
 
@@ -194,6 +280,12 @@ fn push(out: &mut Vec<Lamp>, fixture: &lights::Fixture, position: DVec3, axes: [
         return;
     }
     let Some(seen) = lights::seen(fixture, position, axes, phase, eye, utc) else { return };
+    push_seen(out, seen);
+}
+
+/// What a light sends towards the eye as the renderer takes it, if it
+/// is enough to be seen.
+fn push_seen(out: &mut Vec<Lamp>, seen: lights::Seen) {
     let d2 = seen.offset.length_squared() as f64;
     let mean = seen.mean.iter().fold(0.0f32, |a, &b| a.max(b));
     if ((seen.modes.most().max(mean)) as f64) < FAINTEST * d2 {
