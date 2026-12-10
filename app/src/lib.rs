@@ -865,6 +865,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.renderer.set_scale(level.scale);
             app.detail = fidelity.detail(&level);
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
+            set_body(&app.window, "data-level", Some(&fidelity.line()));
             let (width, height) = app.renderer.picture_size();
             set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
         }

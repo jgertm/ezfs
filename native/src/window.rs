@@ -49,6 +49,8 @@ struct Program {
     /// What the surface last said, for the log, and the frames since the log's last report (`Tally`).
     said: &'static str,
     tally: Tally,
+    /// The fidelity's level as last written to the log (`data-level`).
+    level: Option<String>,
 }
 
 /// The frames of a flight since the last report to the log: how many, how many had no picture, and the longest.
@@ -61,6 +63,8 @@ struct Tally {
     last: Option<Instant>,
     /// Changes of what the surface said since the report; more than `CHANGES` are counted, not written.
     changes: u32,
+    /// Changes of the fidelity's level since the report; more than `LEVELS` are counted, not written.
+    levels: u32,
 }
 
 /// The time between the log's reports of the frames.
@@ -68,6 +72,9 @@ const REPORT: Duration = Duration::from_secs(300);
 
 /// The changes of the surface written to the log between two reports.
 const CHANGES: u32 = 20;
+
+/// The changes of the fidelity's level written to the log between two reports.
+const LEVELS: u32 = 60;
 
 impl Tally {
     /// Counts a frame at `now`; returns a report when one is due.
@@ -84,12 +91,13 @@ impl Tally {
         }
         let seconds = (now - since).as_secs_f64();
         let report = format!(
-            "frames: {} in {seconds:.0} s ({:.1}/s), {} with no picture, longest {:.0} ms, {} surface changes",
+            "frames: {} in {seconds:.0} s ({:.1}/s), {} with no picture, longest {:.0} ms, {} surface changes, {} level changes",
             self.frames,
             f64::from(self.frames) / seconds,
             self.refused,
             self.longest.as_secs_f64() * 1000.0,
-            self.changes
+            self.changes,
+            self.levels
         );
         *self = Tally { since: Some(now), last: Some(now), ..Tally::default() };
         Some(report)
@@ -212,6 +220,16 @@ impl Program {
                 crate::log::line(&format!("surface: {said}"));
             }
             self.said = said;
+        }
+        // The fidelity's level at each change: what the picture's size,
+        // its detail and the rate held were chosen from.
+        let level = sim.body("data-level");
+        if level != self.level {
+            self.tally.levels += 1;
+            if let (Some(level), true) = (&level, self.tally.levels <= LEVELS) {
+                crate::log::line(&format!("level: {level}"));
+            }
+            self.level = level;
         }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
             crate::log::line(&report);
@@ -394,7 +412,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default() }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None }
 }
 
 /// Flies from the page's address's `query`.

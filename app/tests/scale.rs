@@ -177,6 +177,11 @@ mod fed {
         assert!(scale < 1.0 && scale >= 0.5, "{down}");
         assert_eq!(down["settled"], true, "{down}");
         assert_eq!(down["saved"]["scale"].as_f64(), Some(scale), "the level held is saved: {down}");
+        // The line the native program writes to its log at each change
+        // says the same level, and the times it was chosen from.
+        let line = chrome.evaluate("document.body.dataset.level")?;
+        let line = line.as_str().unwrap_or_default();
+        assert!(line.starts_with(&format!("scale {scale:.4} of ")) && line.contains(", detail ") && line.contains(", 30 frames/s of 60 Hz, cpu ") && line.contains(" ms, gpu "), "{line}");
         drawn_at(&mut chrome, scale)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
         let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v1')")?;
