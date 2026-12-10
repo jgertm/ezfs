@@ -133,6 +133,103 @@ pub fn casts_into(cascade: &Cascade, centre: Vec3, radius: f32) -> bool {
     at.x.abs() <= 1.0 + across && at.y.abs() <= 1.0 + across && at.z - across / 2.0 <= 1.0
 }
 
+/// A thing that casts into the shadow maps as a frame drew it
+/// (`Renderer::shadow_casting`).
+#[derive(Clone, Debug)]
+pub struct Caster {
+    /// Its key in the renderer.
+    pub key: u64,
+    /// A sphere about it, its centre relative to the camera, m.
+    pub centre: Vec3,
+    pub radius: f32,
+    /// A tile's tallest thing above the ground, m.
+    pub tallest: f32,
+    /// A landmark's group's widest part across the sunlight, m: in a
+    /// cascade whose texel is wider, it casts as a faint part or not at
+    /// all (`landmark_shadow.wgsl`). Without end for a tile.
+    pub widest: f32,
+    /// A tile of buildings, not of decks.
+    pub buildings: bool,
+    /// Whether it was drawn in sight.
+    pub drawn: bool,
+    /// Whether it was drawn into each cascade.
+    pub cascades: [bool; CASCADES],
+}
+
+/// What a frame drew into the shadow maps, and what it drew them from.
+#[derive(Clone, Debug)]
+pub struct Casting {
+    pub cascades: [Cascade; CASCADES],
+    /// Towards the sun, and its elevation at the camera, rad.
+    pub sun: Vec3,
+    pub elevation: f32,
+    /// The camera's rotation, the tangent of half its field of view up
+    /// and down, and the picture's width over its height.
+    pub rotation: glam::Quat,
+    pub tan_y: f32,
+    pub aspect: f32,
+    /// The tiles of bridges and buildings drawn, and those drawn only
+    /// for their shadows.
+    pub tiles: Vec<Caster>,
+    /// The landmarks drawn in sight.
+    pub landmarks: Vec<Caster>,
+}
+
+impl Casting {
+    /// The cascades a caster must be drawn into: `needs`, where it is at
+    /// least a sixteenth of a texel wide (`GONE` in parts.wgsl).
+    pub fn needed(&self, caster: &Caster) -> [bool; CASCADES] {
+        let length = shadow_length(caster.tallest, self.elevation);
+        std::array::from_fn(|k| {
+            caster.widest >= self.cascades[k].texel as f32 / 16.0
+                && needs(&self.cascades, k, caster.centre, caster.radius, length, self.sun, self.rotation, self.tan_y, self.aspect)
+        })
+    }
+}
+
+/// Where the shader blends a cascade into the next: from this share of
+/// its reach from the camera across the map (`landmark_shadow`,
+/// common.wgsl, `smoothstep(0.8, 0.95, edge)`).
+pub const BLEND: f32 = 0.8;
+
+/// Whether a sphere, its centre relative to the camera, and its shadow
+/// `length` m along the sunlight are all where the cascade finer than
+/// `k` serves alone: within `BLEND` of the finer cube's reach across the
+/// map, and inside its depth. A shadow falls along the sunlight, so its
+/// place across the map is its caster's. Such a caster shades no point
+/// that the shader reads from cascade `k`.
+pub fn inside_finer(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32, length: f32) -> bool {
+    k > 0 && {
+        let finer = &cascades[k - 1];
+        let at = finer.light.transform_point3(centre);
+        let reach = finer.reach as f32;
+        let r = (radius + 2.0 * finer.texel as f32) / reach;
+        at.x.abs() + r < BLEND && at.y.abs() + r < BLEND && at.z - r / 2.0 > 0.0 && at.z + (r + length / reach) / 2.0 < 1.0
+    }
+}
+
+/// Whether a caster's sphere, its shadow `length` m along the sunlight,
+/// must be drawn into cascade `k` for its shadow to be in the picture:
+/// it can cast into the cube, its shadow reaches the cube from the sun's
+/// side, its shadow can reach the view, and it is not all where a finer
+/// cascade serves.
+#[allow(clippy::too_many_arguments)]
+pub fn needs(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32, length: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
+    let cascade = &cascades[k];
+    let depth = cascade.light.transform_point3(centre).z;
+    casts_into(cascade, centre, radius)
+        && depth + (radius + length + 4.0 * cascade.texel as f32) / (2.0 * cascade.reach as f32) >= 0.0
+        && shadow_in_view(cascade, centre, radius, sun, camera, tan_y, aspect)
+        && !inside_finer(cascades, k, centre, radius, length)
+}
+
+/// How far a shadow of a thing `tallest` m high runs along the sunlight
+/// at most, m, with the sun `elevation` rad up: as far as the bridges'
+/// casters follow it (`gpu::Renderer::prepare_bridge_casters`).
+pub fn shadow_length(tallest: f32, elevation: f32) -> f32 {
+    tallest / elevation.sin().max(0.02)
+}
+
 /// Whether any point downstream of a caster's bounding sphere can
 /// reach both the camera frustum and this cascade's receiver cube.
 /// Clip the shadow ray against each plane expanded by the sphere

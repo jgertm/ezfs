@@ -137,7 +137,7 @@ impl Buildings {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
             if camera.sees(&volume) {
                 draws.push(node.id());
-            } else if node.id().level >= lod::CASTS && casting.iter().any(|view| view.sees(&volume)) {
+            } else if casting.iter().any(|view| view.sees(&volume)) {
                 casters.push(node.id());
             }
         }
@@ -287,7 +287,7 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         tallest = tallest.max(part.height + part.rise);
         parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
-    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true, cells }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, buildings: true, cells }
 }
 
 /// How far a building's colours are varied from its material's, either

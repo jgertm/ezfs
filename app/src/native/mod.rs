@@ -416,6 +416,21 @@ impl Sim {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }
 
+    /// The file of a landmark's finest level, by its number in the list
+    /// (`landmarks::key`, above the level's eight bits).
+    pub fn landmark_path(&self, n: usize) -> Option<String> {
+        self.app.borrow().landmarks.borrow().index.landmarks.get(n).map(|entry| entry.levels[0].path.clone())
+    }
+
+    /// Whether a landmark, by its number in the list, casts into a
+    /// cascade at all (`landmarks::Landmarks::casts_in`).
+    pub fn landmark_casts_in(&self, n: usize, k: usize) -> bool {
+        let app = self.app.borrow();
+        let texel = 2.0 * render::shadow::CASCADE_REACH[k] / app.renderer.tuning().cascade_size as f64;
+        let landmarks = app.landmarks.borrow();
+        landmarks.casts_in(n, k, texel)
+    }
+
     pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
         std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)
     }

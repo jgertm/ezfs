@@ -5160,6 +5160,17 @@ struct CasterBatch {
     count: u32,
 }
 
+/// What a frame chose its shadows' casters from: `Renderer::shadow_casting`.
+struct CastingSeen {
+    camera: glam::DVec3,
+    sun: Vec3,
+    elevation: f32,
+    rotation: glam::Quat,
+    tan_y: f32,
+    aspect: f32,
+    landmarks: Vec<u64>,
+}
+
 struct CasterGroup {
     centre: Vec3,
     radius: f32,
@@ -5759,6 +5770,9 @@ pub struct Renderer {
     /// The rotors' uniform (`RotorsUniform`), written every frame.
     rotors_buffer: wgpu::Buffer,
     cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
+    /// What the frame being drawn chose its casters from
+    /// (`shadow_casting`).
+    casting_seen: Option<CastingSeen>,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
@@ -6608,6 +6622,7 @@ impl Renderer {
             cascades_buffer,
             rotors_buffer,
             cascades: None,
+            casting_seen: None,
             atmosphere_buffer,
             atmosphere: None,
             tone_buffer,
@@ -7695,7 +7710,7 @@ impl Renderer {
         );
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, false, &[]);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
         let buffer = |label, contents: &[u8], usage| {
@@ -7764,12 +7779,12 @@ impl Renderer {
         self.note(format!("bridges {key:x}"));
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings, &mesh.cells);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.buildings, &mesh.cells);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool, cells: &[u32]) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, buildings: bool, cells: &[u32]) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -7876,7 +7891,6 @@ impl Renderer {
                 centre,
                 radius,
                 tallest,
-                casts,
                 buildings,
                 cells: held_cells,
             },
@@ -7906,6 +7920,72 @@ impl Renderer {
                 b.split.tiles.clear();
             }
         }
+    }
+
+    /// What the last frame drew into the shadow maps, and what it drew
+    /// in sight: for a test that no shadow in the picture is missing
+    /// (app/tests/headless_shadow_pop.rs).
+    pub fn shadow_casting(&self) -> Option<shadow::Casting> {
+        let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
+        let b = &self.bridges;
+        let run = b.casting.as_ref().unwrap_or(&b.drawn);
+        let mut cast = vec![[false; shadow::CASCADES]; run.keys.len()];
+        for (layer, casters) in b.casters.iter().enumerate() {
+            let mut start = 0;
+            for (n, &end) in run.ends.iter().enumerate() {
+                cast[n][layer] = end > start && casters.ranges.iter().any(|range| range.start <= start && end <= range.end);
+                start = end;
+            }
+        }
+        // A tile with nothing in it casts nothing.
+        let tiles = run
+            .keys
+            .iter()
+            .zip(cast)
+            .filter(|(key, _)| b.held[*key].indices.1 > 0)
+            .map(|(key, cascades)| {
+                let held = &b.held[key];
+                shadow::Caster {
+                    key: *key,
+                    centre: (held.origin - seen.camera).as_vec3() + held.centre,
+                    radius: held.radius,
+                    tallest: held.tallest,
+                    widest: f32::INFINITY,
+                    buildings: held.buildings,
+                    drawn: b.drawn.keys.contains(key),
+                    cascades,
+                }
+            })
+            .collect();
+        // Each group of each landmark drawn in sight; a cascade may draw
+        // the landmark at a coarser level (`View::cascaded`), whose key
+        // is the same above its level's eight bits.
+        let mut landmarks = Vec::new();
+        for key in &seen.landmarks {
+            let Some(landmark) = self.landmarks.get(key) else { continue };
+            let offset = (landmark.origin - seen.camera).as_vec3();
+            let same = |k: &u64| k >> 8 == key >> 8;
+            for (i, group) in landmark.caster_groups.iter().enumerate() {
+                let start = (i * PLACED_RUN) as u32;
+                let cascades = std::array::from_fn(|layer| {
+                    self.caster_batches[layer].iter().any(|batch| {
+                        // A run of another level holds other groups.
+                        batch.keys.iter().any(same) || batch.runs.iter().any(|(k, range)| same(k) && (k != key || landmark.turbine || range.contains(&start)))
+                    })
+                });
+                landmarks.push(shadow::Caster {
+                    key: *key,
+                    centre: offset + group.centre,
+                    radius: group.radius,
+                    tallest: 0.0,
+                    widest: group.widest,
+                    buildings: false,
+                    drawn: true,
+                    cascades,
+                });
+            }
+        }
+        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks })
     }
 
     pub fn has_bridges(&self, key: u64) -> bool {
@@ -8120,15 +8200,14 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        // The decks first, drawn over the terrain, then the buildings,
-        // drawn before it (`draw_bridges`), the nearest of them first.
-        // Those that cast shadows meet in the middle, the decks' the
-        // farthest first and the buildings' the nearest first, so that
-        // every cascade's draw is one range of them about where the two
-        // meet (`draw_bridge_casters`).
+        // The decks first, drawn over the terrain, the farthest first;
+        // then the buildings, drawn before it (`draw_bridges`), the
+        // nearest first. They meet in the middle, so that a cascade's
+        // draw is one range or a few about where the two meet
+        // (`draw_bridge_casters`).
         let order = |key: &u64| {
             let h = &held[key];
-            let side = if h.buildings { if h.casts { 2 } else { 3 } } else if h.casts { 1 } else { 0 };
+            let side = if h.buildings { 2 } else { 1 };
             let gap = gap(key);
             (side, if side == 1 { -gap } else { gap })
         };
@@ -8757,6 +8836,15 @@ impl Renderer {
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
         self.prepare_bridge_casters(view, &cascades);
+        self.casting_seen = Some(CastingSeen {
+            camera: view.camera_pos,
+            sun: view.sun.direction,
+            elevation: view.sun.direction.dot(view.ground.up).asin(),
+            rotation: view.camera_rot,
+            tan_y: (view.fov_y * 0.5).tan(),
+            aspect: self.picture.0 as f32 / self.picture.1 as f32,
+            landmarks: view.landmarks.clone(),
+        });
         laps.lap("render: bridge casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
@@ -9788,17 +9876,15 @@ impl Renderer {
                 // it: as far as its tallest thing (`Mesh::tallest`:
                 // `TALLEST` for decks, a tile of buildings its tallest's)
                 // throws a shadow at this sun. Of those, only the tiles
-                // whose shadows reach the view are drawn.
-                let reach = (cascade.reach * 3f64.sqrt()) as f32;
+                // whose shadows reach the view are drawn, and not those
+                // all where a finer cascade serves alone
+                // (`shadow::needs`).
                 let mut start = 0;
                 for (key, &end) in run.keys.iter().zip(&run.ends) {
                     let held = &b.held[key];
                     let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
-                    let casts = held.casts
-                        && end > start
-                        && centre.length() - held.radius <= reach + held.tallest / elevation.tan().max(0.02)
-                        && shadow::casts_into(cascade, centre, held.radius)
-                        && shadow::shadow_in_view(cascade, centre, held.radius, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    let casts = end > start
+                        && shadow::needs(cascades, layer, centre, held.radius, shadow::shadow_length(held.tallest, elevation), view.sun.direction, view.camera_rot, tan_y, aspect);
                     if casts {
                         match ranges.last_mut().filter(|r| r.end == start) {
                             Some(range) => range.end = end,

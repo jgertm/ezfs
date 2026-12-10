@@ -1147,7 +1147,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let spanning = bridges.select(&eye, &casting);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -1155,7 +1155,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
-        let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let built = buildings.select(&eye, &casting);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);

@@ -58,6 +58,14 @@ impl Eye {
         self.view().pixels_per_metre(&Volume::sphere(centre, radius))
     }
 
+    /// The sides of the view's pyramid as planes, inward.
+    pub fn planes(&self) -> [Plane; 4] {
+        self.sides().map(|side| {
+            let normal = self.rotation * side;
+            Plane { normal, offset: -normal.dot(self.position) }
+        })
+    }
+
     /// The camera's view: its pyramid, its horizon, its eye.
     pub fn view(&self) -> View {
         View {
@@ -100,8 +108,9 @@ pub enum Cull {
 /// How far a shadow can fall: a caster whose top is `h` above the
 /// ellipsoid shades points as low as `floor` at most `(h - floor) /
 /// sin(elevation)` from it along the sunlight. The last plane of a
-/// swept `Cull::Planes`, the one facing away from the sun, is moved out
-/// by that for each volume tested against it.
+/// swept `Cull::Planes` faces away from the sun. Each plane is moved out
+/// by as much of that length as runs along the last plane's normal, for
+/// each volume tested against it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sweep {
     /// The lowest a shadow is received, m above the ellipsoid.
@@ -132,6 +141,19 @@ impl Cull {
         if sweep.is_some() {
             planes.push(sunward);
         }
+        Cull::Planes { planes, sweep }
+    }
+
+    /// A cascade's cube (`cascade`), less what can shade only the part of
+    /// it out of sight: the camera's pyramid is swept towards the sun as
+    /// the cube is. Without a sweep, a side that faces away from the sun
+    /// would be moved without end, and is left out.
+    pub fn cascade_seen(centre: DVec3, x: DVec3, y: DVec3, towards_sun: DVec3, reach: f64, sweep: Option<Sweep>, seen: [Plane; 4]) -> Cull {
+        let Cull::Planes { mut planes, sweep } = Cull::cascade(centre, x, y, towards_sun, reach, sweep) else { unreachable!() };
+        let sides = seen.into_iter().filter(|side| sweep.is_some() || side.normal.dot(towards_sun) >= 0.0);
+        // The sunward side stays last.
+        let at = if sweep.is_some() { planes.len() - 1 } else { planes.len() };
+        planes.splice(at..at, sides);
         Cull::Planes { planes, sweep }
     }
 }
@@ -175,12 +197,13 @@ impl View {
             }
             Cull::Ball { centre: from, reach } => volume.distance(*from) <= *reach,
             Cull::Planes { planes, sweep } => {
-                let last = planes.len().wrapping_sub(1);
-                planes.iter().enumerate().all(|(n, plane)| {
-                    let extra = match sweep {
-                        Some(sweep) if n == last => (volume.top_height() - sweep.floor).max(0.0) * sweep.per_metre,
-                        _ => 0.0,
-                    };
+                // With a sweep, the last plane faces away from the sun. A
+                // shadow as long as the sweep says runs against each plane
+                // by as much of it as goes the last one's way.
+                let length = sweep.map_or(0.0, |sweep| (volume.top_height() - sweep.floor).max(0.0) * sweep.per_metre);
+                let away = planes.last().map_or(DVec3::ZERO, |last| last.normal);
+                planes.iter().all(|plane| {
+                    let extra = length * plane.normal.dot(away).max(0.0);
                     plane.normal.dot(centre) + plane.offset + extra >= -volume.extent(plane.normal)
                 })
             }

@@ -392,7 +392,7 @@ pub struct View {
     /// The chunks of airports' pavement to draw (`pavement`).
     pub pavement: Vec<pavement::Draw>,
     /// The tiles of bridges out of sight that can shade one of the
-    /// cascades the bridges cast into (`bridges::SHADOW_CASCADES`).
+    /// cascades.
     pub bridge_casters: Vec<u64>,
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,

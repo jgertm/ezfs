@@ -43,10 +43,6 @@ pub const ROOT_LEVEL: u8 = 10;
 pub const LEAF_LEVEL: u8 = 16;
 /// The finest level at which buildings are merged into blocks.
 pub const BLOCKS: u8 = 14;
-/// The coarsest level whose buildings cast shadows (`render::bridges`,
-/// "casts"): it is drawn within 1.1 km, and the cascades the bridges and
-/// buildings cast into reach 900 m.
-pub const CASTS: u8 = 15;
 /// The coarsest level that draws pitched roofs: coarser, a pitched roof
 /// is flat, halfway up its rise.
 pub const ROOFS: u8 = 15;
