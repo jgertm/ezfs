@@ -12,20 +12,26 @@ struct Args {
     #[arg(long)]
     minimum_area: f64,
     #[arg(long)]
+    candidates: PathBuf,
+    #[arg(long)]
     out: PathBuf,
     #[arg(required = true)]
     blocks: Vec<PathBuf>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Outline {
     source: i64,
     part: bool,
     mapped_height: Option<f32>,
+    mapped_levels: Option<f32>,
+    kind: u8,
+    wall_family: Option<usize>,
+    wall_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Campus {
     name: String,
     bounds: [f64; 4],
@@ -35,8 +41,20 @@ struct Campus {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let named = map_areas::read_named(&args.osm, |mut tags| {
-        tags.any(|tag| tag == ("amenity", "hospital")).then_some(1)
+    let named = map_areas::read_named(&args.osm, |tags| {
+        let mut site = false;
+        let mut hospital = false;
+        for tag in tags {
+            site |= tag == ("amenity", "hospital");
+            hospital |= matches!(tag, ("building" | "healthcare", "hospital"));
+        }
+        if site {
+            Some(1)
+        } else if hospital {
+            Some(2)
+        } else {
+            None
+        }
     })?;
     let (names, areas): (Vec<_>, Vec<_>) = named.into_iter().unzip();
     let pieces = laps::parallel::map(&args.blocks, |_, path| -> Result<Vec<_>, String> {
@@ -105,7 +123,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .collect();
             let centre = plane.from_plane(centroid(&rings));
             for &(index, campus) in &nearby {
-                if campus.contains(centre[0], centre[1]) {
+                // A concave building can have its centroid outside its own outline.
+                let same_outline = campus
+                    .bounds
+                    .iter()
+                    .zip(extent)
+                    .all(|(a, b)| (a - b).abs() < 1e-7);
+                if same_outline || campus.contains(centre[0], centre[1]) {
                     selected.push((
                         index,
                         area(&rings),
@@ -113,6 +137,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             source: f.source.code(),
                             part: f.part,
                             mapped_height: f.height,
+                            mapped_levels: f.levels,
+                            kind: f.kind.code(),
+                            wall_family: f.style.wall.map(|w| {
+                                building::look::Family::ALL
+                                    .iter()
+                                    .position(|family| *family == w.0)
+                                    .unwrap()
+                            }),
+                            wall_colour: f.style.wall_colour,
                             rings: f.rings.clone(),
                         },
                     ));
@@ -139,6 +172,71 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             sites[index].buildings.push(outline);
         }
     }
+    // Group mapped pieces of one named institution within a kilometre.
+    // Distinct branches of the same organisation keep their own entry.
+    let mut grouped = Vec::<Campus>::new();
+    for site in sites
+        .iter()
+        .filter(|s| !s.name.is_empty() && !s.buildings.is_empty())
+    {
+        let centre = |s: &Campus| {
+            [
+                (s.bounds[0] + s.bounds[2]) * 0.5,
+                (s.bounds[1] + s.bounds[3]) * 0.5,
+            ]
+        };
+        let previous = grouped.iter_mut().find(|g| {
+            let a = centre(g);
+            let b = centre(site);
+            g.name.eq_ignore_ascii_case(&site.name)
+                && ((a[0] - b[0]) * 111_000.)
+                    .hypot((a[1] - b[1]) * 111_000. * a[0].to_radians().cos())
+                    < 1_000.
+        });
+        if let Some(g) = previous {
+            for f in &site.buildings {
+                if !g.buildings.iter().any(|p| p.source == f.source) {
+                    if !f.part {
+                        let plane = Plane::new(f.rings[0][0]);
+                        g.area_m2 += area(
+                            &f.rings
+                                .iter()
+                                .map(|r| r.iter().map(|&p| plane.to_plane(p)).collect())
+                                .collect::<Vec<_>>(),
+                        );
+                    }
+                    g.buildings.push(f.clone());
+                }
+            }
+            for j in 0..2 {
+                g.bounds[j] = g.bounds[j].min(site.bounds[j]);
+                g.bounds[j + 2] = g.bounds[j + 2].max(site.bounds[j + 2]);
+            }
+        } else {
+            grouped.push(site.clone());
+        }
+    }
+    grouped.retain(|s| {
+        s.area_m2 >= 5_000.
+            || s.buildings.iter().any(|f| {
+                f.mapped_height.is_some_and(|h| h >= 24.)
+                    || f.mapped_levels.is_some_and(|l| l >= 7.)
+            })
+    });
+    grouped.sort_by(|a, b| {
+        a.name
+            .cmp(&b.name)
+            .then(a.bounds[0].total_cmp(&b.bounds[0]))
+    });
+    fs::write(args.candidates, serde_json::to_vec(&grouped)?)?;
+    // The existing tile procurement covers the original area cohort. Keep the
+    // wider discovery output available for the next coverage decision.
+    sites = sites
+        .into_iter()
+        .zip(&areas)
+        .filter(|(_, a)| a.class == 1)
+        .map(|(s, _)| s)
+        .collect();
     sites.retain(|s| s.area_m2 >= args.minimum_area);
     sites.sort_by(|a, b| {
         a.bounds[0]

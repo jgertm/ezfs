@@ -31,11 +31,18 @@ struct Measurement {
 }
 #[derive(Deserialize)]
 struct Survey {
+    shells: Vec<Shell>,
     measurements: Vec<Measurement>,
     osm_ways: Vec<i64>,
     osm_relations: Vec<i64>,
 }
 
+#[derive(Deserialize)]
+struct Shell {
+    lower: Vec<Vec<[f64; 3]>>,
+    upper: Vec<Vec<[f64; 3]>>,
+    max_tolerance: f64,
+}
 // Count occupied sample cells. A wing over a larger footprint counts once.
 fn raster(rings: &[Vec<[f64; 2]>], out: &mut HashSet<(i32, i32)>) {
     const STEP: f64 = 3.;
@@ -75,6 +82,28 @@ fn campus_footprints_and_level_costs() {
         serde_json::from_slice(&fs::read(format!("{root}/hospital_footprints.json")).unwrap())
             .unwrap();
     assert!((10..=15).contains(&sites.len()));
+    let candidates: Vec<Campus> =
+        serde_json::from_slice(&fs::read(format!("{root}/hospital_candidates.json")).unwrap())
+            .unwrap();
+    for name in [
+        "University of California Medical Center",
+        "UCSF Medical Center at Mission Bay",
+        "San Francisco General Hospital",
+        "CPMC Van Ness Campus",
+        "Stanford Hospital",
+        "John Muir Medical Center",
+        "Highland Hospital",
+    ] {
+        assert!(
+            candidates.iter().any(|c| c.name == name),
+            "missing mapped campus {name}"
+        );
+    }
+    let stanford = candidates
+        .iter()
+        .find(|c| c.name == "Stanford Hospital")
+        .unwrap();
+    assert!(stanford.buildings.len() >= 2 && stanford.area_m2 > 40000.);
     let mut vallejo_reference = false;
     for (i, site) in sites.iter().enumerate() {
         assert!(site.area_m2 >= 40000.);
@@ -106,6 +135,65 @@ fn campus_footprints_and_level_costs() {
         let survey: Survey =
             serde_json::from_slice(&fs::read(format!("{root}/hospital_{i}.survey.json")).unwrap())
                 .unwrap();
+        for shell in &survey.shells {
+            // Raised terraces are the fine-only shells whose lower plane is another roof.
+            let raised = shell.max_tolerance == 2.
+                && survey
+                    .measurements
+                    .iter()
+                    .all(|m| (m.base - shell.lower[0][0][2]).abs() > 0.001);
+            if raised && shell.upper[0][0][2] - shell.lower[0][0][2] > 6. {
+                let ring = &shell.upper[0];
+                assert_eq!(ring.len(), 4);
+                for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                    assert!(
+                        (a[0] - b[0]).hypot(a[1] - b[1]) >= 7.99,
+                        "narrow raised terrace at {}",
+                        site.name
+                    );
+                }
+            }
+        }
+        let projected: Vec<_> = survey
+            .shells
+            .iter()
+            .map(|s| {
+                s.upper
+                    .iter()
+                    .map(|r| r.iter().map(|p| [p[0], p[1]]).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for (k, shell) in survey.shells.iter().enumerate() {
+            let ring = &projected[k][0];
+            let thin = ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let len = dx.hypot(dy);
+                let range = ring
+                    .iter()
+                    .map(|p| p[0] * dy - p[1] * dx)
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| {
+                        (lo.min(p), hi.max(p))
+                    });
+                len > 0. && range.1 - range.0 < 5.99 * len
+            });
+            if thin {
+                let neighbour = survey
+                    .shells
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| {
+                        *j != k && shape::distance(&projected[k], &projected[*j]) <= 8.01
+                    })
+                    .map(|(_, s)| s.upper[0][0][2])
+                    .fold(shell.lower[0][0][2] + 1., f64::max);
+                assert!(
+                    shell.upper[0][0][2] <= neighbour + 6.01,
+                    "isolated narrow high roof at {}",
+                    site.name
+                );
+            }
+        }
         let measured: HashSet<_> = survey.measurements.iter().map(|m| m.source).collect();
         let owned: HashSet<_> = survey
             .osm_ways
@@ -169,10 +257,22 @@ fn campus_footprints_and_level_costs() {
                 bytes.len()
             );
             let mut seen = HashSet::new();
+            let mut steep_area = 0.;
+            let mut roof_area = 0.;
             for triangle in mesh.indices.chunks_exact(3) {
                 if mesh.vertices[triangle[0] as usize].material != material::LIGHT_MEMBRANE {
                     continue;
                 }
+                let xyz: Vec<_> = triangle
+                    .iter()
+                    .map(|&j| plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3()))
+                    .collect();
+                let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
+                let area = normal.length() * 0.5;
+                if normal.z.abs() < normal.length() * 5f64.to_radians().cos() {
+                    steep_area += area;
+                }
+                roof_area += area;
                 let ring = triangle
                     .iter()
                     .map(|&j| {
@@ -183,6 +283,11 @@ fn campus_footprints_and_level_costs() {
                     .collect();
                 raster(&[ring], &mut seen);
             }
+            assert!(
+                steep_area < 0.005 * roof_area,
+                "{} level {level}: steep roof area {steep_area}/{roof_area}",
+                site.name
+            );
             let overlap = expected.intersection(&seen).count() as f64;
             let covered = overlap / expected.len() as f64;
             // The decoded level may move an edge by its simplification tolerance.

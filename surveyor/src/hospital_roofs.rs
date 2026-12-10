@@ -44,6 +44,9 @@ struct Campus {
 struct Outline {
     source: i64,
     part: bool,
+    kind: u8,
+    wall_family: Option<usize>,
+    wall_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
 }
 
@@ -61,11 +64,101 @@ struct Envelope {
     rings: Vec<Vec<[f64; 2]>>,
     base: f64,
     height: f64,
-    upper: Vec<Vec<f64>>,
     area: f64,
     sources: BTreeSet<usize>,
-    surface: Vec<[i32; 3]>,
-    pitch: f64,
+    steps: Vec<Step>,
+    wall: u8,
+}
+
+struct Step {
+    ring: Vec<[f64; 2]>,
+    z: f64,
+}
+
+// Work in axes parallel to the longest mapped edge. A supported 2 by 2
+// core is at least 8 m wide. Extend that core only over cells at its level.
+fn terraces(rings: &[Vec<[f64; 2]>], samples: &[(DVec2, f64)]) -> (f64, Vec<Step>) {
+    let ring = &rings[0];
+    let edge = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| DVec2::from(*b) - DVec2::from(*a))
+        .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+        .unwrap();
+    let along = edge.normalize();
+    let across = along.perp();
+    let at = |x: i32, y: i32| CELL * (along * x as f64 + across * y as f64);
+    let mut bins = BTreeMap::<(i32, i32), Vec<f64>>::new();
+    for &(xy, z) in samples {
+        bins.entry((cell(xy.dot(along)), cell(xy.dot(across))))
+            .or_default()
+            .push(z);
+    }
+    let cells: BTreeMap<_, _> = bins
+        .into_iter()
+        .map(|(k, mut zs)| (k, median(&mut zs)))
+        .collect();
+    let mut elevations: Vec<_> = cells.values().copied().collect();
+    let fallback = median(&mut elevations);
+    let mut supported = Vec::new();
+    for (&(x, y), &z) in &cells {
+        if [(1, 0), (0, 1), (1, 1)].iter().all(|&(dx, dy)| {
+            cells
+                .get(&(x + dx, y + dy))
+                .is_some_and(|v| (v - z).abs() < 1.5)
+        }) {
+            supported.push(z);
+        }
+    }
+    if supported.is_empty() {
+        return (fallback, vec![]);
+    }
+    supported.sort_by(f64::total_cmp);
+    let low = supported[supported.len() / 5];
+    let mut basal: Vec<_> = supported
+        .iter()
+        .copied()
+        .filter(|z| (z - low).abs() < 1.5)
+        .collect();
+    let base = median(&mut basal);
+    let mut raised: BTreeMap<_, _> = cells
+        .into_iter()
+        .filter(|&((x, y), z)| {
+            z > base + 2.
+                && [(0, 0), (1, 0), (1, 1), (0, 1)]
+                    .iter()
+                    .all(|&(dx, dy)| shape::contains(rings, at(x + dx, y + dy).to_array()))
+        })
+        .collect();
+    let mut steps = Vec::new();
+    while let Some((&(x, y), &z)) = raised.first_key_value() {
+        let same = |i, j| raised.get(&(i, j)).is_some_and(|h| (h - z).abs() < 1.5);
+        let mut w = 0;
+        while same(x + w, y) && same(x + w, y + 1) {
+            w += 1;
+        }
+        if w < 2 {
+            raised.remove(&(x, y));
+            continue;
+        }
+        let mut h = 2;
+        while (0..w).all(|dx| same(x + dx, y + h)) {
+            h += 1;
+        }
+        let mut zs = Vec::new();
+        for dx in 0..w {
+            for dy in 0..h {
+                zs.push(raised.remove(&(x + dx, y + dy)).unwrap());
+            }
+        }
+        steps.push(Step {
+            ring: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+                .map(|(i, j)| at(i, j).to_array())
+                .to_vec(),
+            z: median(&mut zs),
+        });
+    }
+    (base, steps)
 }
 
 fn measure(
@@ -118,65 +211,53 @@ fn measure(
     if samples.len() < 3 {
         return Ok(None);
     }
-    let mut elevations: Vec<_> = samples.iter().map(|s| s.1).collect();
-    let height = median(&mut elevations);
-    // Fit the eave to nearby roof cells. A sparse edge takes the median of the footprint.
-    let upper = rings
-        .iter()
-        .map(|ring| {
-            ring.iter()
-                .map(|p| {
-                    let p = DVec2::from(*p);
-                    let mut near: Vec<_> = samples
-                        .iter()
-                        .filter(|(q, _)| q.distance_squared(p) < (CELL * 3.).powi(2))
-                        .map(|s| s.1)
-                        .collect();
-                    if near.len() >= 3 {
-                        median(&mut near)
-                    } else {
-                        height
-                    }
-                })
-                .collect()
-        })
-        .collect();
-    // Fit an interior profile to broad, uneven roofs. Group cells before the
-    // constrained triangulation so isolated high returns cannot dictate a ridge.
+    let (height, steps) = terraces(&rings, &samples);
     let area = shape::area(&rings);
-    let pitch = ((area / 100.).sqrt() / CELL).ceil().max(2.) * CELL;
-    let mut surface = Vec::new();
-    if rings.len() == 1 && area > 500. {
-        elevations.sort_by(f64::total_cmp);
-        if elevations[elevations.len() * 9 / 10] - elevations[elevations.len() / 10] > 3. {
-            let mut bins = BTreeMap::<(i32, i32), Vec<f64>>::new();
-            for (xy, z) in &samples {
-                bins.entry(((xy.x / pitch).floor() as i32, (xy.y / pitch).floor() as i32))
-                    .or_default()
-                    .push(*z);
-            }
-            for ((x, y), mut returns) in bins {
-                let p = [(x as f64 + 0.5) * pitch, (y as f64 + 0.5) * pitch];
-                if returns.len() >= 2 && shape::contains(&rings, p) {
-                    surface.push([x, y, (median(&mut returns) * 100.).round() as i32]);
-                }
-            }
-            if surface.len() < 6 {
-                surface.clear();
-            }
-        }
-    }
+    use building::look::{Family, Form, Style, WALLS, WallTag};
+    let style = Style {
+        wall: outline.wall_family.map(|i| WallTag(Family::ALL[i])),
+        wall_colour: outline.wall_colour,
+        ..Style::default()
+    };
+    let (wall_id, _) = building::look::choose(
+        building::Kind::from_code(outline.kind)?,
+        height - base,
+        area,
+        &style,
+        building::look::foot_of(&outline.rings, 0.),
+    );
+    let finish = WALLS[wall_id as usize];
+    let wall = match (finish.form, finish.family) {
+        (Form::Curtain, _) => 29,
+        (_, Family::Brick) => 38,
+        _ => 39,
+    };
     Ok(Some(Envelope {
         sources,
         source: outline.source,
         area,
-        pitch,
-        surface,
+        wall,
+        steps,
         rings,
         base: base - 1.,
         height,
-        upper,
     }))
+}
+
+// A narrow mapped footprint can collect returns from a wall beside it.
+fn narrow(ring: &[[f64; 2]]) -> bool {
+    ring.iter().zip(ring.iter().cycle().skip(1)).any(|(a, b)| {
+        let Some(axis) = (DVec2::from(*b) - DVec2::from(*a)).perp().try_normalize() else {
+            return false;
+        };
+        let (lo, hi) = ring
+            .iter()
+            .map(|p| DVec2::from(*p).dot(axis))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| {
+                (lo.min(v), hi.max(v))
+            });
+        hi - lo < 6.
+    })
 }
 
 // Bound the error where a wide tolerance would bridge the arms of a narrow wing.
@@ -305,9 +386,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if envelopes.is_empty() {
         return Err("no roof measurements".into());
     }
+    let broad: Vec<_> = envelopes
+        .iter()
+        .filter(|e| !narrow(&e.rings[0]))
+        .map(|e| (e.rings.clone(), e.height))
+        .collect();
+    for e in &mut envelopes {
+        if narrow(&e.rings[0]) {
+            let adjacent = broad
+                .iter()
+                .filter(|(r, _)| shape::distance(&e.rings, r) <= 8.)
+                .map(|(_, z)| *z)
+                .fold(e.base + 1., f64::max);
+            e.height = e.height.min(adjacent + 6.);
+        }
+    }
     envelopes.sort_by(|a, b| b.area.total_cmp(&a.area).then(a.source.cmp(&b.source)));
     let mut shells = Vec::<Value>::new();
-    let mut roofs = Vec::<Value>::new();
+    let roofs = Vec::<Value>::new();
     let mut ways = vec![];
     let mut relations = vec![];
     for (i, e) in envelopes.iter().enumerate() {
@@ -317,12 +413,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .map(|r| r.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>())
                 .collect::<Vec<_>>()
         };
-        let upper: Vec<Vec<_>> = e
-            .rings
-            .iter()
-            .zip(&e.upper)
-            .map(|(r, h)| r.iter().zip(h).map(|(p, z)| [p[0], p[1], *z]).collect())
-            .collect();
         let cutoff = if i < 3 {
             32.
         } else if e.area >= 400. {
@@ -330,20 +420,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             2.
         };
-        // Finish 61 is the unlit campus facade. Finish 49 is formed concrete.
-        // The finish choice is an estimate for multi-storey wings and low service buildings.
-        let wall = if e.height - e.base >= 10. { 61 } else { 49 };
-        let min_tolerance = if e.surface.is_empty() {
-            None
-        } else {
-            roofs.push(json!({
-                "kind":"depot","outline":e.rings[0],"base":e.base,"wall_material":wall,"roof_material":43,
-                "surface":e.surface,"cell":e.pitch,"pitch":e.pitch,"max_tolerance":2.,
-                "garden":[],"inlet":[],"solar":[],"windows":[],"canopy":[],"collars":[],"seating":[]
-            }));
-            Some(8.)
-        };
-        shells.push(json!({"lower":rings_at(e.base),"upper":upper,"wall":wall,"cap":43,"min_tolerance":min_tolerance,"max_tolerance":cutoff,"outline_tolerance_limit":outline_tolerance(&e.rings[0]),"preserve_small_faces":true}));
+        shells.push(json!({"lower":rings_at(e.base),"upper":rings_at(e.height),"wall":e.wall,"facade":true,"cap":43,"max_tolerance":cutoff,"outline_tolerance_limit":outline_tolerance(&e.rings[0]),"preserve_small_faces":true}));
+        for step in &e.steps {
+            let contour = |z: f64| {
+                vec![
+                    step.ring
+                        .iter()
+                        .map(|p| [p[0], p[1], z])
+                        .collect::<Vec<_>>(),
+                ]
+            };
+            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":true,"cap":43,"max_tolerance":2.,"outline_tolerance_limit":0.5,"preserve_small_faces":true}));
+        }
         match building::Source::from_code(e.source) {
             building::Source::Way(id) => ways.push(id),
             building::Source::Relation(id) => relations.push(id),
@@ -365,7 +453,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|e| {
             json!({
-                "source": e.source, "base": e.base, "median_roof": e.height, "peak_eave": e.upper.iter().flatten().copied().fold(f64::NEG_INFINITY,f64::max),
+                "source": e.source, "base": e.base, "median_roof": e.height, "peak_eave": e.steps.iter().map(|s|s.z).fold(e.height,f64::max),
                 "tiles": e.sources.iter().map(|&i|name_of(i)).collect::<Vec<_>>()
             })
         })

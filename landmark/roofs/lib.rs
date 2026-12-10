@@ -45,7 +45,6 @@ struct Hall {
 }
 #[derive(Deserialize)]
 struct Roof {
-    max_tolerance: Option<f64>,
     hall: Option<Hall>,
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
@@ -955,9 +954,7 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
         },
     };
     for roof in &s.roofs {
-        if roof.max_tolerance.is_none_or(|limit| tol <= limit) {
-            roof.draw(&mut out, tol)?;
-        }
+        roof.draw(&mut out, tol)?;
     }
     for shell in &s.shells {
         shell.draw(&mut out, tol)?;
@@ -970,7 +967,8 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 // in the survey's tangent frame. The optional cap uses the upper vertices.
 #[derive(Deserialize)]
 struct Shell {
-    min_tolerance: Option<f64>,
+    #[serde(default)]
+    facade: bool,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
     wall: u8,
@@ -984,7 +982,7 @@ struct Shell {
 }
 impl Shell {
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
-        if self.max_tolerance.is_some_and(|limit| tol > limit) || self.min_tolerance.is_some_and(|limit| tol < limit) {
+        if self.max_tolerance.is_some_and(|limit| tol > limit) {
             return Ok(());
         }
         if self.lower.is_empty() || self.upper.len() != self.lower.len() {
@@ -1015,11 +1013,16 @@ impl Shell {
                     continue;
                 }
 
-                out.face(
-                    [bottom[i], bottom[j], top[i], top[j]],
-                    self.wall,
-                    bottom[i].distance(bottom[j]) * 0.5,
-                );
+                let points = [bottom[i], bottom[j], top[i], top[j]];
+                let length = bottom[i].distance(bottom[j]);
+                if self.facade {
+                    // One texture period per facade bay and per storey.
+                    let bays = (length / 3.).round().max(1.) as f32;
+                    let floors = (top[i].distance(bottom[i]) / 3.5).round().max(1.) as f32;
+                    out.textured_face(points, self.wall, length * 0.5, false, [0., bays], [0., floors]);
+                } else {
+                    out.face(points, self.wall, length * 0.5);
+                }
             }
             rings.push(indices.iter().map(|&i| xy[i]).collect());
             vertices.extend(indices.into_iter().map(|i| top[i]));

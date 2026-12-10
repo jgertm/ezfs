@@ -8,14 +8,15 @@ HOSPITALS = ["hospital_" + str(i) for i in range(10)]
 
 def hospitals():
     native.genrule(
-        name = "hospital_footprints",
+        name = "hospital_selection",
         srcs = ["@openstreetmap//:norcal", "//assets/buildings:bay_area_footprints"],
-        outs = ["hospital_footprints.json"],
+        outs = ["hospital_footprints.json", "hospital_candidates.json"],
         tools = ["//surveyor:hospital_footprints"],
-        cmd = "$(location //surveyor:hospital_footprints) --osm $(location @openstreetmap//:norcal) --minimum-area 40000 --out $@ $(locations //assets/buildings:bay_area_footprints)",
+        cmd = "$(location //surveyor:hospital_footprints) --osm $(location @openstreetmap//:norcal) --minimum-area 40000 --out $(location :hospital_footprints.json) --candidates $(location :hospital_candidates.json) $(locations //assets/buildings:bay_area_footprints)",
         visibility = ["//gallery:__pkg__"],
         tags = ["cpu:8"],
     )
+    native.alias(name = "hospital_footprints", actual = ":hospital_footprints.json", visibility = ["//gallery:__pkg__"])
     inputs = [
         "@noaa_lidar//:sclara_2020_hospitals",
         "@noaa_lidar//:sf_bay_2025_hospitals",

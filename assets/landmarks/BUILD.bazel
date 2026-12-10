@@ -1601,7 +1601,7 @@ rust_test(
     name = "hospitals_test",
     size = "small",
     srcs = ["hospitals_test.rs"],
-    data = [":hospital_footprints", ":landmarks"] + [":" + site + "_survey" for site in HOSPITALS],
+    data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks"] + [":" + site + "_survey" for site in HOSPITALS],
     edition = "2024",
     deps = ["//building", "//geodesy", "//landmark", "@crates//:serde", "@crates//:serde_json"],
 )

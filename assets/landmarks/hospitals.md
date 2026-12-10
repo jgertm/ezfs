@@ -1,15 +1,18 @@
 # Hospital campuses
 
-A campus is a mapped area with the OpenStreetMap tag `amenity=hospital`.
-The survey reads closed ways and multipolygons, including holes.
+The survey reads closed OpenStreetMap ways and multipolygons, including holes.
 It uses the same regional footprints as the building layer.
 
 ## Selection
 
-The survey assigns a building to a campus if the centroid of its footprint is inside the campus.
-It adds the areas of the building outlines in a local WGS 84 tangent plane. It subtracts courtyards.
-It excludes building parts from this sum because the parent outline contains them.
-A campus qualifies at 40,000 m². The build uses this area rule across the regional extract.
+The survey reads areas with `amenity=hospital`, `healthcare=hospital`, or `building=hospital`.
+It assigns a building to an area if its footprint centroid is inside the area.
+It groups areas that have the same name and centers within 1 km.
+Each source outline counts once in a group. The area excludes courtyards and building parts.
+A named group qualifies for the coverage report at 5,000 m², a mapped height of 24 m, or seven mapped floors.
+The output is `hospital_candidates.json`.
+The installed survey tiles serve the ten area-tagged campuses with at least 40,000 m².
+Other candidates use regional buildings until a roof source is selected.
 
 ## Shape
 
@@ -24,12 +27,17 @@ The USGS reader also accepts unassigned returns over mapped buildings.
 Each roof needs three cells above the local terrain.
 The regional layer retains buildings without a roof measurement where its own selection rules permit them.
 
-Each roof edge uses the median of nearby cells inside the footprint.
-An edge with fewer than three nearby cells uses the median of the whole footprint.
-The two near levels also fit interior elevations on large, uneven roofs without courtyards.
-These levels insert samples where a roof triangle misses the measured elevation by more than its tolerance.
-Other roofs use triangles between the measured edges. Small ridges and roof equipment can disappear between samples.
-The wall and roof finishes are estimates. The roof survey does not identify the facade material.
+The longest outline edge sets the direction of the roof grid.
+Four adjacent 4 m cells with elevations within 1.5 m of each other support a level.
+The lower fifth of the supported elevations locates the main roof. Nearby cells set its median elevation.
+Higher cells must form a rectangle at least two cells wide in each direction.
+Each terrace has a flat cap at its median elevation and vertical walls.
+A footprint less than 6 m wide can rise up to 6 m above a wider roof within 8 m.
+If there is no such roof, the same limit applies from ground level.
+The survey omits small roof equipment. A sloping roof can appear as terraces.
+The regional material rule selects the wall family from the mapped tags and measured height.
+The wall uses a window finish with texture coordinates for its bays and floors.
+The roof uses the membrane finish.
 
 The four mesh levels have tolerances of 0.5, 2, 8, and 32 m.
 The distant levels simplify the outlines and omit small wings. The last level keeps three large outlines.
