@@ -200,6 +200,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     let [x, y, w, h] = rect;
     let d = display(app, [w, h], text);
     let at = |p: [f32; 2]| [x + p[0], y + p[1]];
+    let mark = frame.mark();
     frame.mesh(d.ground.iter().flat_map(|t| t.iter().map(|&(p, c)| (at(p), c))));
     for l in &d.lines {
         frame.smooth_line(at(l.a), at(l.b), l.width, l.color);
@@ -219,6 +220,9 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
         }
         frame.text(lx, ly, text, &label.text, label.color);
     }
+    // Nothing of the map goes past its frame: a symbol, a line or a
+    // label at the edge is cut there.
+    frame.clip(mark, rect);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
