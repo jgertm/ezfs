@@ -11,12 +11,12 @@ The map has the symbology of an FAA VFR chart, adapted to the dark menu panels.
 | Item | How the map shows it | Source |
 |---|---|---|
 | Ground | Four bands of height with hillshade. A thin line shows each band edge. | Terrain tiles, EGM2008 for mean sea level |
-| Water | One tone. A blue line shows the shore. | Water in the terrain tiles |
-| Built-up land | A yellow tone with a definite edge. Small areas are not shown. | Night lights in the road tiles |
-| Roads | Motorways and trunk roads | Road tiles (OpenStreetMap) |
+| Water | One tone. A blue line shows the shore. Water narrower than approximately 300 m is not shown. | Water in the terrain tiles |
+| Built-up land | A yellow tone with a smooth, definite edge. Small areas are not shown. | Night lights in the road tiles |
+| Roads | Motorways and trunk roads. Ticks show the ends of a bridge longer than 500 m. | Road tiles and bridge ways (OpenStreetMap) |
 | Airspace | Class B and D in blue, class C in magenta, with the ceiling and floor | FAA class airspace (NASR) |
 | Airports | The chart symbols of the FAA Chart Users' Guide, with the ICAO code | FAA airports (NASR) |
-| Checkpoints | A magenta flag and the name | [checkpoints.json](checkpoints.json), read from the FAA San Francisco TAC |
+| Checkpoints | A flag and the name, in a quieter magenta than airspace | [checkpoints.json](checkpoints.json), read from the FAA San Francisco TAC |
 | Towns | A dot and the name. A wider range shows only the larger towns. | OpenStreetMap places |
 
 The aircraft is a gold symbol below the centre. A dashed range ring and its distance in NM go around it. A mark shows north.
@@ -46,6 +46,14 @@ It gives the chart edition and the position of the foot of each flag, in NAD 83.
 A checkpoint with a VFR waypoint ident uses the position of that waypoint in NASR.
 The build stops when such a flag is more than 1 km from its waypoint (`NEAR` in [main.rs](tool/main.rs)).
 The map does not show VFR waypoints that have no name.
+
+## Bridges
+
+The road tiles do not contain bridge ways, because the bridge models draw the bridges.
+The chart tool reads the motorway and trunk bridge ways from OpenStreetMap and adds them to the chart roads.
+`BRIDGES` in [main.rs](tool/main.rs) lists the bridges that must cross the bay.
+The build stops if a listed bridge is missing.
+The build also stops if a bridge end is more than 60 m from a road (`JOINED`).
 
 ## Chart tiles
 

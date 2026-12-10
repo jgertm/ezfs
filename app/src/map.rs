@@ -212,13 +212,16 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     for label in &d.labels {
         let [lx, ly] = at(label.at);
         // A dark halo, a font pixel all round, under the letters.
-        for (dx, dy) in [(-u, 0.0), (u, 0.0), (0.0, -u), (0.0, u)] {
+        // A dark halo all round, so that a label reads over the lines.
+        let k = 1.5 * u;
+        for (dx, dy) in [(-k, 0.0), (k, 0.0), (0.0, -k), (0.0, k), (-u, -u), (u, -u), (-u, u), (u, u)] {
             frame.text(lx + dx, ly + dy, text, &label.text, [0.02, 0.03, 0.045, 1.0]);
         }
         frame.text(lx, ly, text, &label.text, label.color);
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// What the map shows, for tests: where it is drawn, the tiles it has,
 /// each thing its labels name with its kind and pixel, the labels, and
 /// the files that failed. Null where the menu draws no map.
@@ -226,18 +229,54 @@ pub(crate) fn shown(app: &App) -> serde_json::Value {
     let Some(p) = &app.pause else { return serde_json::Value::Null };
     let Some(rect) = crate::pause::map_place(app, p) else { return serde_json::Value::Null };
     let d = display(app, [rect[2], rect[3]], crate::pause::text_size(app));
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let data = data(app, g.lat.to_degrees(), g.lon.to_degrees());
     serde_json::json!({
         "rect": rect,
         "tiles": app.map.tiles.len(),
-        "marks": d.marks.iter().map(|(kind, name, at)| serde_json::json!({"kind": kind, "name": name, "at": at})).collect::<Vec<_>>(),
+        "marks": d.marks.iter().map(|(kind, name, at)| {
+            // An airport's place, for tests of the map's scale.
+            let place = (*kind == "airport").then(|| data.airports.iter().find(|a| &a.ident == name).map(|a| [a.lat, a.lon])).flatten();
+            serde_json::json!({"kind": kind, "name": name, "at": at, "place": place})
+        }).collect::<Vec<_>>(),
         "labels": d.labels.iter().map(|l| l.text.clone()).collect::<Vec<_>>(),
         "rects": d.rects.iter().map(|r| [r.x, r.y, r.w, r.h]).collect::<Vec<_>>(),
         "lines": d.lines.len(),
         "built": built_here(app),
+        "water": water_here(app),
+        "road": road_here(&data, g.lat.to_degrees(), g.lon.to_degrees()),
         "failed": app.map.failed,
     })
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+/// How far the nearest motorway or trunk road is from a place, m: for tests.
+fn road_here(data: &chart::Data, lat: f64, lon: f64) -> f64 {
+    let plane = chart::Plane::new(lat, lon);
+    let mut best = f64::INFINITY;
+    for road in &data.roads {
+        for w in road.points.windows(2) {
+            let (a, b) = (plane.project(w[0][0], w[0][1]), plane.project(w[1][0], w[1][1]));
+            let d = b - a;
+            let t = (-a.dot(d) / d.length_squared().max(1e-9)).clamp(0.0, 1.0);
+            best = best.min((a + d * t).length());
+        }
+    }
+    best
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+/// The water under the aircraft, 0 to 1, and the level of the terrain
+/// tile that says so: for tests.
+fn water_here(app: &App) -> serde_json::Value {
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    let cache = app.terrain.borrow();
+    let tile = cache.tiles.finest_loaded(lat, lon);
+    serde_json::json!([cache.tiles.water(lat, lon), tile.map(|t| t.id.level)])
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 /// How built up the land is under the aircraft, 0 to 1, and the cells
 /// each tile about it has: for tests.
 fn built_here(app: &App) -> serde_json::Value {

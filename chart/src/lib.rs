@@ -152,6 +152,8 @@ pub struct Palette {
     /// Class B and D, and C and E: a chart's blue and magenta.
     pub blue: [f32; 4],
     pub magenta: [f32; 4],
+    /// The checkpoints: quieter than the airports and the airspace.
+    pub checkpoint: [f32; 4],
     pub road: [f32; 4],
     pub trunk: [f32; 4],
     pub ink: [f32; 4],
@@ -176,6 +178,7 @@ impl Palette {
         shore: [0.30, 0.50, 0.78, 0.9],
         blue: [0.40, 0.64, 1.0, 0.9],
         magenta: [0.93, 0.42, 0.80, 0.9],
+        checkpoint: [0.72, 0.46, 0.66, 0.8],
         road: [0.85, 0.85, 0.80, 0.85],
         trunk: [0.65, 0.65, 0.60, 0.75],
         ink: [0.91, 0.94, 0.97, 1.0],
@@ -292,6 +295,9 @@ fn with_alpha(c: [f32; 3], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
+/// The length, m, from which a bridge has a chart's ticks at its ends.
+const BRIDGE_TICKS: f64 = 500.0;
+
 /// The map of a view: see the crate's documentation.
 pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground>, palette: &Palette) -> Display {
     let t = Transform::new(view);
@@ -305,6 +311,22 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
         let (width, color) = if road.motorway { (1.6 * u, palette.road) } else { (1.1 * u, palette.trunk) };
         let points: Vec<[f32; 2]> = road.points.iter().map(|p| t.pixel(p[0], p[1])).collect();
         polyline(&mut d.lines, &points, width, color, None, &bounds);
+        // A long bridge as a chart draws it: short ticks out at each end.
+        let long = road.bridge && road.points.windows(2).map(|w| t.plane.project(w[0][0], w[0][1]).distance(t.plane.project(w[1][0], w[1][1]))).sum::<f64>() > BRIDGE_TICKS;
+        if long && points.len() >= 2 {
+            let n = points.len();
+            for (end, next) in [(points[0], points[1]), (points[n - 1], points[n - 2])] {
+                let (dx, dy) = (end[0] - next[0], end[1] - next[1]);
+                let l = dx.hypot(dy).max(1e-3);
+                let (ax, ay) = (dx / l, dy / l);
+                for side in [-1.0f32, 1.0] {
+                    let (nx, ny) = (-ay * side, ax * side);
+                    let a = [end[0] + nx * 1.2 * width, end[1] + ny * 1.2 * width];
+                    let b = [a[0] + (ax + nx) * 2.0 * u, a[1] + (ay + ny) * 2.0 * u];
+                    polyline(&mut d.lines, &[a, b], 0.8 * u, color, None, &bounds);
+                }
+            }
+        }
     }
     airspace(&mut d, &t, view, data, palette, &bounds);
     // The range ring, dim, and its figure.
@@ -435,6 +457,13 @@ fn relief(d: &mut Display, t: &Transform, view: &View, ground: &dyn Fn(f64, f64)
     for _ in 0..2 {
         water = box_blur(&water, nx + 1, ny + 1, reach);
     }
+    // The built-up land likewise over about 600 m, half its grid's cell
+    // (`tile::BUILT`), so that its edge does not show the cells' corners.
+    let wide = ((300.0 / metres).round() as usize).clamp(1, 8);
+    let mut built: Vec<f32> = samples.iter().map(|g| g.map_or(0.0, |g| g.built)).collect();
+    for _ in 0..2 {
+        built = box_blur(&built, nx + 1, ny + 1, wide);
+    }
     // The relief three times as steep as it is, so that it reads.
     const STEEPER: f32 = 3.0;
     let light = glam::Vec3::new(-1.0, 1.0, 1.4).normalize();
@@ -447,7 +476,7 @@ fn relief(d: &mut Display, t: &Transform, view: &View, ground: &dyn Fn(f64, f64)
             // y is down on the map.
             let n = glam::Vec3::new(-STEEPER * dx, STEEPER * dy, 1.0).normalize();
             let shade = (n.dot(light) / glam::Vec3::Z.dot(light)).clamp(0.25, 1.7);
-            Some(Corner { at: [i as f32 * sx, j as f32 * sy], height: g.height.max(0.0), water: water[j * (nx + 1) + i], built: g.built, light: shade })
+            Some(Corner { at: [i as f32 * sx, j as f32 * sy], height: g.height.max(0.0), water: water[j * (nx + 1) + i], built: built[j * (nx + 1) + i], light: shade })
         })
         .collect();
     let corner = |i: usize, j: usize| corners[j * (nx + 1) + i];
@@ -880,7 +909,7 @@ fn waypoints(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &
         }
         let top = [c[0] + 1.2 * u, c[1] - 8.0 * u];
         let symbol = Rect { x: c[0] - 1.0 * u, y: top[1] - 0.5 * u, w: 7.5 * u, h: 9.0 * u };
-        let color = p.magenta;
+        let color = p.checkpoint;
         if labels.clear_of(&symbol) && labels.place(d, name, symbol, color) {
             labels.keep_clear(symbol);
             d.fills.push((bar(c, top, 0.45 * u), color));

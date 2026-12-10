@@ -60,7 +60,7 @@ impl Placer {
     }
 
     fn free(&self, r: &Rect) -> bool {
-        let pad = self.size / 3.0;
+        let pad = self.size / 2.0;
         let g = r.grown(pad);
         r.within(&self.bounds) && !self.placed.iter().chain(&self.clear).chain(&self.marks).any(|o| o.overlaps(&g))
     }

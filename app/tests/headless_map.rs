@@ -47,14 +47,8 @@ fn palo_alto() {
     assert!(labels.contains(&"KPAO"), "{labels:?}");
     // Only named checkpoints: no waypoint's ident.
     assert!(!labels.iter().any(|l| l.starts_with("VP")), "{labels:?}");
-    // No two labels overlap.
-    let rects: Vec<[f32; 4]> = map["rects"].as_array().unwrap().iter().map(|r| std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)).collect();
-    for (i, a) in rects.iter().enumerate() {
-        for b in &rects[i + 1..] {
-            let apart = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
-            assert!(apart, "{a:?} and {b:?} overlap");
-        }
-    }
+    apart(&map, "kpao");
+    conformal(&map, "kpao");
     // The map is right of the menu's panel, and on the screen.
     let [x, y, w, h] = rect(&map);
     assert!(x > 0.0 && y >= 0.0 && x + w <= DECK.0 as f32 && y + h <= DECK.1 as f32, "{map}");
@@ -64,8 +58,48 @@ fn palo_alto() {
 #[test]
 fn golden_gate() {
     let mut sim = paused("?paused&lat=37.8199&lon=-122.4783&agl=600&heading=80&date=2026-04-20&time=19:00", DECK);
-    map(&mut sim, true);
+    let map = map(&mut sim, true);
     picture(&sim, "golden-gate-deck");
+    apart(&map, "golden gate");
+    // The road crosses the bridge: the road tiles leave a bridge's ways
+    // to its model, and the chart tiles carry them.
+    assert!(map["road"].as_f64().unwrap() < 100.0, "no road on the Golden Gate Bridge: {}", map["road"]);
+    // The strait under the bridge is water.
+    let water = map["water"][0].as_f64().unwrap_or(0.0);
+    assert!(water > 0.5, "the Golden Gate is not water: {}", map["water"]);
+}
+
+/// A narrow water: the Carquinez Strait is water under the aircraft.
+#[test]
+fn narrow_waters_are_water() {
+    for (name, lat, lon) in [("carquinez", 38.0636, -122.2236)] {
+        let mut sim = paused(&format!("?paused&lat={lat}&lon={lon}&agl=600&heading=0&date=2026-04-20&time=19:00"), DECK);
+        let map = map(&mut sim, true);
+        picture(&sim, &format!("{name}-deck"));
+        let water = map["water"][0].as_f64().unwrap_or(0.0);
+        assert!(water > 0.5, "{name} is not water: {}", map["water"]);
+    }
+}
+
+/// The middle of the San Mateo Bridge, where the FAA puts its
+/// checkpoint MID-SPAN SAN MATEO BRIDGE (VPMID, NASR): a road there.
+#[test]
+fn a_bridge_is_drawn_across_the_water() {
+    let mut sim = paused("?paused&lat=37.60471111&lon=-122.19679722&agl=600&heading=270&date=2026-04-20&time=19:00", DECK);
+    let map = map(&mut sim, true);
+    picture(&sim, "san-mateo-bridge-deck");
+    assert!(map["road"].as_f64().unwrap() < 100.0, "no road on the San Mateo Bridge: {}", map["road"]);
+}
+
+/// Over San Jose, heading south east.
+#[test]
+fn san_jose() {
+    let mut sim = paused("?paused&lat=37.3626&lon=-121.9290&agl=600&heading=135&date=2026-04-20&time=19:00", DECK);
+    let map = map(&mut sim, true);
+    picture(&sim, "ksjc-deck");
+    assert!(names(&map, "airport").contains(&"KSJC".to_string()), "{map}");
+    apart(&map, "san jose");
+    conformal(&map, "san jose");
 }
 
 /// Over the bay between KSFO, KOAK and KHWD: their symbols close up.
@@ -78,6 +112,8 @@ fn the_bay() {
     for want in ["KSFO", "KOAK", "KHWD"] {
         assert!(airports.contains(&want.to_string()), "{airports:?}");
     }
+    apart(&map, "the bay");
+    conformal(&map, "the bay");
     close_ups(&map, &pixels, &["KSFO", "KOAK", "KHWD"]);
 }
 
@@ -114,6 +150,8 @@ fn fits_beside_the_menu_at_every_size() {
             // Clear of the rows: beside the panel, or in its right part with touch.
             let rows_end = if touch { panel[0] + 0.52 * (panel[1] - panel[0]) } else { panel[1] };
             assert!(x >= rows_end, "{name}: over the rows, {x} before {rows_end}");
+            apart(&map, name);
+            conformal(&map, name);
             picture(sim, &format!("size-{name}"));
         }
         assert!(!(touch && upright && map["rect"].is_array()), "{name}: a map on a phone upright");
@@ -140,6 +178,45 @@ fn no_map_data() {
     picture(&sim, "zurich-deck");
     assert_eq!(map["tiles"], 0);
     assert_eq!(map["failed"], serde_json::json!([]), "{map}");
+}
+
+/// No two labels overlap.
+fn apart(map: &Value, name: &str) {
+    let rects: Vec<[f32; 4]> = map["rects"].as_array().unwrap().iter().map(|r| std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)).collect();
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            let apart = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+            assert!(apart, "{name}: labels at {a:?} and {b:?} overlap");
+        }
+    }
+}
+
+/// One scale both ways: each pair of airports is as far apart on the
+/// map, at its width's 20 NM, as on the ground, within 2 %.
+fn conformal(map: &Value, name: &str) {
+    let scale = rect(map)[2] as f64 / (20.0 * 1852.0);
+    let ecef = |lat: f64, lon: f64| {
+        // WGS 84 (NIMA TR8350.2), on the ellipsoid.
+        let (a, e2) = (6_378_137.0, 6.694_379_990_14e-3);
+        let (lat, lon) = (lat.to_radians(), lon.to_radians());
+        let n = a / (1.0 - e2 * lat.sin().powi(2)).sqrt();
+        [n * lat.cos() * lon.cos(), n * lat.cos() * lon.sin(), n * (1.0 - e2) * lat.sin()]
+    };
+    let airports: Vec<([f64; 2], [f64; 3])> = map["marks"].as_array().unwrap().iter().filter(|m| m["place"].is_array()).map(|m| {
+        let at = [m["at"][0].as_f64().unwrap(), m["at"][1].as_f64().unwrap()];
+        (at, ecef(m["place"][0].as_f64().unwrap(), m["place"][1].as_f64().unwrap()))
+    }).collect();
+    assert!(airports.len() >= 2, "{name}: two airports to measure by");
+    for (i, a) in airports.iter().enumerate() {
+        for b in &airports[i + 1..] {
+            let ground = (0..3).map(|k| (a.1[k] - b.1[k]).powi(2)).sum::<f64>().sqrt();
+            let pixels = (a.0[0] - b.0[0]).hypot(a.0[1] - b.0[1]);
+            if ground > 3000.0 {
+                let ratio = pixels / (ground * scale);
+                assert!((ratio - 1.0).abs() < 0.02, "{name}: {ratio} of the scale between two airports {ground:.0} m apart");
+            }
+        }
+    }
 }
 
 fn rect(map: &Value) -> [f32; 4] {

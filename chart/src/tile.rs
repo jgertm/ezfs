@@ -84,6 +84,8 @@ impl Airspace {
 pub struct Road {
     /// A motorway; else a trunk road.
     pub motorway: bool,
+    /// A bridge: the map's roads on the ground stop at a bridge.
+    pub bridge: bool,
     pub points: Vec<[f64; 2]>,
 }
 
@@ -127,7 +129,8 @@ pub struct ChartTile {
 #[derive(Serialize, Deserialize)]
 struct Body {
     airspace: Vec<(u32, Class, Option<u32>, u32, Vec<Vec<i32>>)>,
-    roads: Vec<(bool, Vec<i32>)>,
+    /// Motorway, bridge, and the line.
+    roads: Vec<(bool, bool, Vec<i32>)>,
     towns: Vec<(String, i32, i32, u32)>,
     waypoints: Vec<(String, Option<String>, i32, i32)>,
     built: Vec<u8>,
@@ -165,7 +168,7 @@ impl ChartTile {
     pub fn encode(&self) -> Vec<u8> {
         let body = Body {
             airspace: self.airspace.iter().map(|a| (a.id, a.class, a.floor, a.ceiling, a.rings.iter().map(|r| pack(r)).collect())).collect(),
-            roads: self.roads.iter().map(|r| (r.motorway, pack(&r.points))).collect(),
+            roads: self.roads.iter().map(|r| (r.motorway, r.bridge, pack(&r.points))).collect(),
             towns: self.towns.iter().map(|t| (t.name.clone(), unit(t.lat), unit(t.lon), t.population)).collect(),
             waypoints: self.waypoints.iter().map(|w| (w.ident.clone(), w.name.clone(), unit(w.lat), unit(w.lon))).collect(),
             built: self.built.clone(),
@@ -207,7 +210,7 @@ impl ChartTile {
             x: word(8),
             y: word(12),
             airspace: body.airspace.into_iter().map(|(id, class, floor, ceiling, rings)| Airspace { id, class, floor, ceiling, rings: rings.iter().map(|r| unpack(r)).collect() }).collect(),
-            roads: body.roads.into_iter().map(|(motorway, p)| Road { motorway, points: unpack(&p) }).collect(),
+            roads: body.roads.into_iter().map(|(motorway, bridge, p)| Road { motorway, bridge, points: unpack(&p) }).collect(),
             towns: body.towns.into_iter().map(|(name, lat, lon, population)| Town { name, lat: at(lat), lon: at(lon), population }).collect(),
             waypoints: body.waypoints.into_iter().map(|(ident, name, lat, lon)| Waypoint { ident, name, lat: at(lat), lon: at(lon) }).collect(),
             built: body.built,
@@ -253,7 +256,7 @@ mod tests {
             x: 165,
             y: 362,
             airspace: vec![Airspace { id: 7, class: Class::B, floor: Some(4000), ceiling: 10000, rings: vec![vec![[37.5, -122.3], [37.6, -122.3], [37.6, -122.2], [37.5, -122.3]]] }],
-            roads: vec![Road { motorway: true, points: vec![[37.44, -122.11], [37.45, -122.12]] }],
+            roads: vec![Road { motorway: true, bridge: false, points: vec![[37.44, -122.11], [37.45, -122.12]] }],
             towns: vec![Town { name: "Palo Alto".into(), lat: 37.44188, lon: -122.14302, population: 68572 }],
             waypoints: vec![Waypoint { ident: "VPBBV".into(), name: None, lat: 37.49355, lon: -122.45482 }],
             airports: vec![crate::Airport {

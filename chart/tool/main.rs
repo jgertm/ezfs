@@ -312,9 +312,99 @@ fn roads(tile: &road::RoadTile) -> Vec<Road> {
         .filter(|l| matches!(l.class, road::Class::Motorway | road::Class::Trunk))
         .map(|l| Road {
             motorway: l.class == road::Class::Motorway,
+            bridge: false,
             points: thin(&l.points.iter().map(|p| [south + p[1] as f64 * step, west + p[0] as f64 * step]).collect::<Vec<_>>(), 20.0),
         })
         .collect()
+}
+
+/// The bridges the map must draw whole: the name each has in
+/// OpenStreetMap, in part. The build stops if one is missing or does
+/// not meet the roads on the ground at both ends.
+const BRIDGES: [&str; 8] = ["Dumbarton", "San Mateo", "Bay Bridge", "Golden Gate", "Richmond", "Carquinez", "Benicia", "Antioch"];
+
+/// The farthest, m, that a bridge's end may be from a road on the
+/// ground or another bridge.
+const JOINED: f64 = 60.0;
+
+/// The motorways and trunk roads on bridges, which the road tiles leave
+/// to the bridges' own models: from OpenStreetMap, as lines.
+fn bridges(args: &Args, region: [f64; 4], ground: &[Road]) -> Result<Vec<Road>, String> {
+    use osmpbf::Element;
+    use std::collections::{HashMap, HashSet};
+    let ways = mapfile::gather(&args.osm, |e, out: &mut Vec<(bool, String, Vec<i64>)>| {
+        if let Element::Way(w) = e {
+            let (mut class, mut bridge, mut name, mut bridge_name) = (None, false, String::new(), None);
+            for (k, v) in w.tags() {
+                match k {
+                    "highway" if matches!(v, "motorway" | "trunk") => class = Some(v == "motorway"),
+                    "bridge" => bridge = v != "no",
+                    "name" => name = v.to_string(),
+                    "bridge:name" => bridge_name = Some(v.to_string()),
+                    _ => {}
+                }
+            }
+            // The bridge's own name where the way has one: a way's name
+            // is often the road's.
+            let name = bridge_name.unwrap_or(name);
+            if let (Some(motorway), true) = (class, bridge) {
+                out.push((motorway, name, w.refs().collect()));
+            }
+        }
+    })?;
+    let wanted: HashSet<i64> = ways.iter().flat_map(|w| w.2.iter().copied()).collect();
+    let nodes: HashMap<i64, [f64; 2]> = mapfile::gather(&args.osm, |e, out: &mut Vec<(i64, [f64; 2])>| match e {
+        Element::Node(n) if wanted.contains(&n.id()) => out.push((n.id(), [n.lat(), n.lon()])),
+        Element::DenseNode(n) if wanted.contains(&n.id()) => out.push((n.id(), [n.lat(), n.lon()])),
+        _ => {}
+    })?
+    .into_iter()
+    .collect();
+    let mut out = Vec::new();
+    let mut named = Vec::new();
+    for (motorway, name, refs) in &ways {
+        let points: Option<Vec<[f64; 2]>> = refs.iter().map(|id| nodes.get(id).copied()).collect();
+        let Some(points) = points.filter(|p| p.len() >= 2) else { continue };
+        if !overlaps(extent(points.iter().copied()), region) {
+            continue;
+        }
+        named.push((name.clone(), out.len()));
+        out.push(Road { motorway: *motorway, bridge: true, points: thin(&points, 5.0) });
+    }
+    // Each listed bridge is there and meets the roads at both ends.
+    let near = |q: [f64; 2], skip: usize| -> f64 {
+        let k = q[0].to_radians().cos();
+        let metres = |a: [f64; 2]| [(a[1] - q[1]) * k * 111_320.0, (a[0] - q[0]) * 111_320.0];
+        let to_segment = |a: [f64; 2], b: [f64; 2]| {
+            let (a, b) = (metres(a), metres(b));
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let t = (-(a[0] * d[0] + a[1] * d[1]) / (d[0] * d[0] + d[1] * d[1]).max(1e-9)).clamp(0.0, 1.0);
+            (a[0] + t * d[0]).hypot(a[1] + t * d[1])
+        };
+        ground.iter().chain(out.iter().enumerate().filter(|(n, _)| *n != skip).map(|(_, r)| r))
+            .flat_map(|r| r.points.windows(2).map(move |w| (w[0], w[1])))
+            .map(|(a, b)| to_segment(a, b))
+            .fold(f64::INFINITY, f64::min)
+    };
+    for want in BRIDGES {
+        let mine: Vec<usize> = named.iter().filter(|(name, _)| name.contains(want)).map(|(_, n)| *n).collect();
+        if mine.is_empty() {
+            let mut long: Vec<&str> = named.iter().filter(|(_, n)| { let p = &out[*n].points; chord(p[0][0], p[0][1], p[p.len() - 1][0], p[p.len() - 1][1]) > 700.0 }).map(|(name, _)| name.as_str()).collect();
+            long.sort();
+            long.dedup();
+            return Err(format!("no motorway or trunk bridge named {want}; the longer ones: {long:?}"));
+        }
+        for n in mine {
+            let r = &out[n];
+            for end in [r.points[0], r.points[r.points.len() - 1]] {
+                let gap = near(end, n);
+                if gap > JOINED {
+                    return Err(format!("{want} (a way of {} points) ends {gap:.0} m from any road at {end:?}", r.points.len()));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// How built up the land is over the box, from the light it sends up
@@ -496,7 +586,11 @@ fn run(args: &Args) -> Result<(), String> {
     laps::lap("towns");
     let roads_by_tile = road_tiles(args)?;
     let built = built(&roads_by_tile, [x0, y0, x1, y1]);
+    let ground: BTreeMap<(u32, u32), Vec<Road>> = roads_by_tile.iter().map(|(&at, t)| (at, roads(t))).collect();
+    let all_ground: Vec<Road> = ground.values().flatten().cloned().collect();
     laps::lap("roads");
+    let bridges = bridges(args, region, &all_ground)?;
+    laps::lap("bridges");
     std::fs::create_dir_all(&args.out).map_err(|e| format!("{}: {e}", args.out.display()))?;
     let mut index = BTreeMap::new();
     let mut total = 0;
@@ -509,7 +603,7 @@ fn run(args: &Args) -> Result<(), String> {
                 x,
                 y,
                 airspace: airspace.iter().filter(|a| overlaps(extent(a.rings.iter().flatten().copied()), b)).cloned().collect(),
-                roads: roads_by_tile.get(&(x, y)).map(roads).unwrap_or_default(),
+                roads: ground.get(&(x, y)).cloned().unwrap_or_default().into_iter().chain(bridges.iter().filter(|r| overlaps(extent(r.points.iter().copied()), b)).cloned()).collect(),
                 towns: towns.iter().filter(|t| inside(t.lat, t.lon)).cloned().collect(),
                 waypoints: waypoints.iter().filter(|w| inside(w.lat, w.lon)).cloned().collect(),
                 airports: airports.iter().filter(|a| inside(a.lat, a.lon)).cloned().collect(),

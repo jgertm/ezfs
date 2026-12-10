@@ -2159,9 +2159,18 @@ pub(crate) fn map_place(app: &App, p: &State) -> Option<[f32; 4]> {
     let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
     let u = pn.u;
     if pn.touch {
-        // In the column beside the rows, in landscape.
+        // In landscape only: right of the column where the screen has
+        // room, square to four by three; else in the column beside the rows.
         if pn.portrait {
             return None;
+        }
+        let x = pn.left + pn.width + 24.0 * u;
+        let (top, bottom) = (pn.top - 9.0 * pn.s, pn.bottom - 34.0 * pn.s);
+        // As wide as the room, from three by four to four by three.
+        let width = (w - 16.0 * u - x).min((bottom - top) * 4.0 / 3.0);
+        let height = (bottom - top).min(width * 4.0 / 3.0);
+        if width >= 200.0 * u && height >= 160.0 * u {
+            return Some([x, top, width, height]);
         }
         let x = pn.left + pn.width * 0.56;
         let y = pn.top - 9.0 * pn.s;
@@ -2184,7 +2193,8 @@ fn row_width(app: &App, p: &State) -> f32 {
     // The Gamepad screen's readout beside the rows, a column held in
     // landscape (`readout_place`).
     let readout = p.screen == Screen::Pad && pn.touch && !pn.portrait;
-    let map = pn.touch && map_place(app, p).is_some();
+    // A map in the column narrows the rows; one right of it does not.
+    let map = pn.touch && map_place(app, p).is_some_and(|m| m[0] < pn.left + pn.width);
     if (chart || preview || readout || map) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
