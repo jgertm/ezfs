@@ -1,0 +1,27 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools:rust.bzl", "DEVELOPMENT")
+
+# The pause menu's map: pure functions over plain data, with no GPU and
+# no page in them, so the tests run on the build machine. And the file
+# of the map's own tiles.
+rust_library(
+    name = "chart",
+    rustc_flags = DEVELOPMENT,
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:glam",
+        "@crates//:miniz_oxide",
+        "@crates//:postcard",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "chart_test",
+    size = "small",
+    crate = ":chart",
+    edition = "2024",
+)
