@@ -14,6 +14,10 @@ struct Args {
     #[arg(long)]
     candidates: PathBuf,
     #[arg(long)]
+    extensions: PathBuf,
+    #[arg(long,num_args=1..)]
+    microsoft: Vec<PathBuf>,
+    #[arg(long)]
     out: PathBuf,
     #[arg(required = true)]
     blocks: Vec<PathBuf>,
@@ -25,6 +29,8 @@ struct Outline {
     part: bool,
     mapped_height: Option<f32>,
     mapped_levels: Option<f32>,
+    parking: bool,
+    microsoft_height: Option<f32>,
     kind: u8,
     wall_family: Option<usize>,
     wall_colour: Option<[u8; 3]>,
@@ -44,12 +50,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let named = map_areas::read_named(&args.osm, |tags| {
         let mut site = false;
         let mut hospital = false;
+        let mut parking = false;
         for tag in tags {
+            parking |= matches!(tag, ("building", "parking") | ("parking", "multi-storey"));
             site |= tag == ("amenity", "hospital");
             hospital |= matches!(tag, ("building" | "healthcare", "hospital"));
         }
         if site {
             Some(1)
+        } else if parking {
+            Some(3)
         } else if hospital {
             Some(2)
         } else {
@@ -87,6 +97,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
             })
             .collect();
+        let (parking, nearby): (Vec<_>, Vec<_>) =
+            nearby.into_iter().partition(|(_, a)| a.class == 3);
         let mut selected = Vec::new();
         if nearby.is_empty() {
             return Ok(selected);
@@ -134,6 +146,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         index,
                         area(&rings),
                         Outline {
+                            parking: parking.iter().any(|(_, p)| {
+                                p.contains(centre[0], centre[1])
+                                    || p.bounds
+                                        .iter()
+                                        .zip(extent)
+                                        .all(|(a, b)| (a - b).abs() < 1e-7)
+                            }),
+                            microsoft_height: None,
                             source: f.source.code(),
                             part: f.part,
                             mapped_height: f.height,
@@ -243,7 +263,99 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .total_cmp(&b.bounds[0])
             .then(a.bounds[1].total_cmp(&b.bounds[1]))
     });
+    let extensions: Vec<String> = serde_json::from_slice(&fs::read(args.extensions)?)?;
+    for name in extensions {
+        if !sites.iter().any(|s| s.name == name) {
+            let mut found = grouped.iter().filter(|s| s.name == name);
+            let site = found
+                .next()
+                .ok_or_else(|| format!("missing hospital {name}"))?;
+            if found.next().is_some() {
+                return Err(format!("ambiguous hospital {name}").into());
+            }
+            sites.push(site.clone());
+        }
+    }
+    // Match one Microsoft outline and height to one whole mapped building.
+    // Use the same centroid and factor-of-two area test as the regional survey.
+    let matches = laps::parallel::map(&args.microsoft, |_, path| -> Result<Vec<_>, String> {
+        let block = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .ok_or("missing block")?;
+        let coords = block
+            .split('_')
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "bad block")?;
+        let [level, x, y] = coords[..] else {
+            return Err("bad block".into());
+        };
+        let tile = terrain::TileId {
+            level: level as u8,
+            x,
+            y,
+        };
+        let local: Vec<_> = sites
+            .iter()
+            .filter(|s| {
+                s.bounds[0] <= tile.south() + tile.size()
+                    && s.bounds[2] >= tile.south()
+                    && s.bounds[1] <= tile.west() + tile.size()
+                    && s.bounds[3] >= tile.west()
+            })
+            .collect();
+        let mut hits = vec![];
+        if local.is_empty() {
+            return Ok(hits);
+        }
+        for m in decode_footprints(&fs::read(path).map_err(|e| e.to_string())?)? {
+            let Some(h) = m.height.filter(|h| *h > 0.) else {
+                continue;
+            };
+            let [lat, lon] = m.rings[0][0];
+            for site in &local {
+                let [s, w, n, e] = site.bounds;
+                if lat < s - 0.001 || lat > n + 0.001 || lon < w - 0.001 || lon > e + 0.001 {
+                    continue;
+                }
+                let plane = Plane::new([lat, lon]);
+                let project = |rings: &Vec<Vec<[f64; 2]>>| {
+                    rings
+                        .iter()
+                        .map(|r| r.iter().map(|&p| plane.to_plane(p)).collect())
+                        .collect::<Vec<_>>()
+                };
+                let mr = project(&m.rings);
+                let centre = plane.from_plane(centroid(&mr));
+                let ma = area(&mr);
+                for f in site
+                    .buildings
+                    .iter()
+                    .filter(|f| !f.part && building::shape::contains(&f.rings, centre))
+                {
+                    let ratio = ma / area(&project(&f.rings));
+                    if (0.5..=2.).contains(&ratio) {
+                        hits.push((f.source, ma, h));
+                    }
+                }
+            }
+        }
+        Ok(hits)
+    });
+    let mut heights = std::collections::BTreeMap::<i64, (f64, f32)>::new();
+    for block in matches {
+        for (id, a, h) in block? {
+            let v = heights.entry(id).or_insert((0., 0.));
+            if a > v.0 {
+                *v = (a, h);
+            }
+        }
+    }
     for site in &mut sites {
+        for f in &mut site.buildings {
+            f.microsoft_height = heights.get(&f.source).map(|h| h.1);
+        }
         site.buildings.sort_by_key(|f| f.source);
     }
     eprintln!("{} hospital campuses qualify", sites.len());

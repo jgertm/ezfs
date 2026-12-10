@@ -312,7 +312,7 @@ rust_test(
     data = ["@geoids//:nadcon5_2007_2011"],
     env = {"NADCON5": "$(rootpath @geoids//:nadcon5_2007_2011)"},
     edition = "2024",
-    deps = ["//tiler:source", "@crates//:tiff"],
+    deps = ["//geodesy", "//tiler:source", "@crates//:tiff"],
 )
 
 rust_binary(
@@ -455,7 +455,7 @@ rust_library(
     srcs = ["src/nadcon.rs"],
     edition = "2024",
     visibility = ["//landmark/turbines:__pkg__"],
-    deps = ["//tiler:source", "@crates//:tiff"],
+    deps = ["//geodesy", "//tiler:source", "@crates//:tiff"],
 )
 
 rust_test(
@@ -490,10 +490,10 @@ rust_binary(
 
 rust_binary(
     name = "hospital_roofs",
-    srcs = ["src/hospital_roofs.rs", "src/datum.rs", "src/lidar.rs"],
+    srcs = ["src/hospital_roofs.rs", "src/datum.rs", "src/lidar.rs", "src/nadcon.rs"],
     crate_root = "src/hospital_roofs.rs",
     edition = "2024",
     aliases = {"//landmark/records": "landmark"},
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = LIDAR + ["//building", "//landmark/records", "//landmark:ground", "@crates//:serde"],
+    deps = LIDAR + ["//building", "//landmark/records", "//landmark:ground", "@crates//:serde", "@crates//:tiff"],
 )

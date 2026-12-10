@@ -11,21 +11,22 @@ It groups areas that have the same name and centers within 1 km.
 Each source outline counts once in a group. The area excludes courtyards and building parts.
 A named group qualifies for the coverage report at 5,000 m², a mapped height of 24 m, or seven mapped floors.
 The output is `hospital_candidates.json`.
-The installed survey tiles serve the ten area-tagged campuses with at least 40,000 m².
-Other candidates use regional buildings until a roof source is selected.
+The installed models include the area-tagged campuses with at least 40,000 m² and the seven named candidates in `hospital_extensions.json`.
+Each installed campus has its own group of survey nodes. Other candidates use regional buildings.
 
 ## Shape
 
 Mapped building parts replace their parent outline.
-NOAA Digital Coast and USGS 3DEP supply roof samples.
+USGS 3DEP supplies Entwine Point Tiles (EPT). Each input node intersects a mapped campus building.
+The build reuses a shared node across campuses. At Parnassus it also reads the pinned 2010 Golden Gate tile.
+NADCON5 shifts the horizontal positions in that tile from NSRS2007 to NAD 83(2011).
 The survey converts NAVD 88 elevations with GEOID18. It converts the NAD 83(2011) positions to the simulation frame.
 The regional terrain sets the bottom of each wall.
 
 The survey groups roof samples in four-metre cells. Each cell uses its median elevation.
 The survey prefers returns in the building class. It can use single unassigned returns inside a footprint.
 The USGS reader also accepts unassigned returns over mapped buildings.
-Each roof needs three cells above the local terrain.
-The regional layer retains buildings without a roof measurement where its own selection rules permit them.
+A roof measurement needs three cells above the local terrain. Where the cells are insufficient, the survey uses the mapped height, the mapped floor count, or a matching Microsoft height, in that order. Each such outline has one flat roof.
 
 The longest outline edge sets the direction of the roof grid.
 Four adjacent 4 m cells with elevations within 1.5 m of each other support a level.
@@ -34,10 +35,10 @@ Higher cells must form a rectangle at least two cells wide in each direction.
 Each terrace has a flat cap at its median elevation and vertical walls.
 A footprint less than 6 m wide can rise up to 6 m above a wider roof within 8 m.
 If there is no such roof, the same limit applies from ground level.
-The survey omits small roof equipment. A sloping roof can appear as terraces.
+A pitch needs at least 16 measured cells across a run of 10 m or more. The survey fits a plane or two planes with a common ridge. At least 90 percent of the cells must agree within 0.65 m. Each fifth of the run must have support. A complex roof can still have unresolved sections.
 The regional material rule selects the wall family from the mapped tags and measured height.
 The wall uses a window finish with texture coordinates for its bays and floors.
-The roof uses the membrane finish.
+Flat roofs have a membrane finish. Pitched roofs have a roofing finish. A mapped parking structure has concrete walls and a flat concrete deck.
 
 The four mesh levels have tolerances of 0.5, 2, 8, and 32 m.
 The distant levels simplify the outlines and omit small wings. The last level keeps three large outlines.
@@ -52,3 +53,5 @@ Each measured outline has an ownership record for the regional building layer.
 
 A footprint is the horizontal outline of a building, including its courtyards.
 An eave is the edge where the roof meets a wall.
+
+A parking deck can have a raised concrete enclosure. Its roof must stand at least 2.5 m above the deck and meet the same width and sample requirements as a terrace.

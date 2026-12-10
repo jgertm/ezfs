@@ -1,6 +1,7 @@
 //! Fit hospital building envelopes to the mapped polygons and roof returns.
 mod datum;
 mod lidar;
+mod nadcon;
 
 use building::shape;
 use clap::Parser;
@@ -28,6 +29,8 @@ struct Args {
     out: PathBuf,
     #[arg(long)]
     geoid18: PathBuf,
+    #[arg(long)]
+    nadcon: PathBuf,
     #[arg(long, num_args=1.., required=true)]
     terrain: Vec<PathBuf>,
     #[arg(long, num_args=1.., required=true)]
@@ -45,6 +48,10 @@ struct Outline {
     source: i64,
     part: bool,
     kind: u8,
+    parking: bool,
+    mapped_height: Option<f32>,
+    mapped_levels: Option<f32>,
+    microsoft_height: Option<f32>,
     wall_family: Option<usize>,
     wall_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
@@ -68,6 +75,9 @@ struct Envelope {
     sources: BTreeSet<usize>,
     steps: Vec<Step>,
     wall: u8,
+    parking: bool,
+    pitch: Option<Pitch>,
+    basis: &'static str,
 }
 
 struct Step {
@@ -75,6 +85,104 @@ struct Step {
     z: f64,
 }
 
+/// A single plane or two planes that meet along a straight ridge.
+#[derive(Clone, Copy)]
+struct Pitch {
+    axis: DVec2,
+    station: f64,
+    slope: f64,
+    intercept: f64,
+    gable: bool,
+}
+impl Pitch {
+    fn z(self, p: DVec2) -> f64 {
+        let x = p.dot(self.axis) - self.station;
+        self.intercept + self.slope * if self.gable { x.abs() } else { x }
+    }
+}
+
+// Test the measured elevation profile normal to each principal footprint
+// edge. Each occupied part of the run must agree, including the middle,
+// where a step between two flat decks departs most from a sloping plane.
+fn pitched(ring: &[[f64; 2]], samples: &[(DVec2, f64)]) -> Option<Pitch> {
+    if samples.len() < 16 {
+        return None;
+    }
+    let (a, b) = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .max_by(|(a, b), (c, d)| {
+            DVec2::from(**a)
+                .distance_squared(DVec2::from(**b))
+                .total_cmp(&DVec2::from(**c).distance_squared(DVec2::from(**d)))
+        })?;
+    let along = (DVec2::from(*b) - DVec2::from(*a)).try_normalize()?;
+    let mut best = None;
+    let mut best_error = f64::INFINITY;
+    for axis in [along, along.perp()] {
+        let (lo, hi) = samples
+            .iter()
+            .map(|(p, _)| p.dot(axis))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+                (a.min(v), b.max(v))
+            });
+        if hi - lo < 10. {
+            continue;
+        }
+        for (gable, fraction) in [(false, 0.5), (true, 0.4), (true, 0.5), (true, 0.6)] {
+            let station = lo + fraction * (hi - lo);
+            let mut bins = [0usize; 5];
+            let x = |p: DVec2| {
+                let t = p.dot(axis) - station;
+                if gable { t.abs() } else { t }
+            };
+            let n = samples.len() as f64;
+            let mx = samples.iter().map(|(p, _)| x(*p)).sum::<f64>() / n;
+            let mz = samples.iter().map(|(_, z)| z).sum::<f64>() / n;
+            let var = samples
+                .iter()
+                .map(|(p, _)| (x(*p) - mx).powi(2))
+                .sum::<f64>();
+            if var < n {
+                continue;
+            }
+            let slope = samples
+                .iter()
+                .map(|(p, z)| (x(*p) - mx) * (z - mz))
+                .sum::<f64>()
+                / var;
+            if !(0.10..=1.).contains(&slope.abs()) || (gable && slope >= 0.) {
+                continue;
+            }
+            let fit = Pitch {
+                axis,
+                station,
+                slope,
+                intercept: mz - slope * mx,
+                gable,
+            };
+            let mut err = 0.;
+            let mut support = 0usize;
+            for &(p, z) in samples {
+                let dz = (fit.z(p) - z).abs();
+                if dz < 0.65 {
+                    support += 1;
+                    bins[(((p.dot(axis) - lo) / (hi - lo) * 5.) as usize).min(4)] += 1;
+                }
+                err += dz.min(2.).powi(2);
+            }
+            if support * 10 >= samples.len() * 9
+                && bins.iter().all(|&n| n >= 2)
+                && err / n < 0.38f64.powi(2)
+                && err < best_error
+            {
+                best_error = err;
+                best = Some(fit);
+            }
+        }
+    }
+    best
+}
 // Work in axes parallel to the longest mapped edge. A supported 2 by 2
 // core is at least 8 m wide. Extend that core only over cells at its level.
 fn terraces(rings: &[Vec<[f64; 2]>], samples: &[(DVec2, f64)]) -> (f64, Vec<Step>) {
@@ -208,10 +316,49 @@ fn measure(
             }
         }
     }
-    if samples.len() < 3 {
-        return Ok(None);
-    }
-    let (height, steps) = terraces(&rings, &samples);
+    let kind = building::Kind::from_code(outline.kind)?;
+    let pitch = if outline.parking || narrow(&rings[0]) {
+        None
+    } else {
+        pitched(&rings[0], &samples)
+    };
+    let (height, steps, basis) = if samples.len() >= 3 {
+        if outline.parking || pitch.is_some() {
+            let mut elevations = samples.iter().map(|s| s.1).collect::<Vec<_>>();
+            let deck = median(&mut elevations);
+            let mut enclosures = Vec::new();
+            if outline.parking {
+                enclosures = terraces(&rings, &samples).1;
+                enclosures.retain(|step| step.z >= deck + 2.5);
+            }
+            (deck, enclosures, "lidar")
+        } else {
+            let (z, steps) = terraces(&rings, &samples);
+            (z, steps, "lidar")
+        }
+    } else {
+        let fallback = outline
+            .mapped_height
+            .map(|h| (f64::from(h), "OSM height"))
+            .or_else(|| {
+                outline.mapped_levels.map(|l| {
+                    (
+                        building::rules::walls(kind, l as f64, building::Roof::Flat),
+                        "OSM levels",
+                    )
+                })
+            })
+            .or_else(|| {
+                outline
+                    .microsoft_height
+                    .map(|h| (h as f64, "Microsoft height"))
+            });
+        let Some((h, basis)) = fallback else {
+            return Ok(None);
+        };
+        sources.clear();
+        (highest + h, vec![], basis)
+    };
     let area = shape::area(&rings);
     use building::look::{Family, Form, Style, WALLS, WallTag};
     let style = Style {
@@ -236,7 +383,10 @@ fn measure(
         sources,
         source: outline.source,
         area,
-        wall,
+        wall: if outline.parking { 49 } else { wall },
+        parking: outline.parking,
+        pitch,
+        basis,
         steps,
         rings,
         base: base - 1.,
@@ -315,19 +465,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // LAS 1.4 R15, table 17. Prefer the building class in each cell.
     // Unassigned single returns supply roof samples where a survey only classifies ground.
     let mut cells = BTreeMap::<_, (Vec<(f64, usize)>, Vec<(f64, usize)>)>::new();
+    let mut nadcon = nadcon::Adjustment::open(&args.nadcon)?;
+    let geoid = source::load(&args.geoid18, bounds.grown(0.1))?.ok_or("outside GEOID18")?;
     for (file, (_, adjustment, returns, _)) in tiles.into_iter().enumerate() {
-        if adjustment != datum::Nad83::Adjustment2011 {
-            return Err("unsupported horizontal adjustment".into());
-        }
         for r in returns {
             if r.class != 6 && !r.single {
                 continue;
             }
-            let p = plan.of(to_ecef(Geodetic {
+            let mut g = Geodetic {
                 lat: r.lat,
                 lon: r.lon,
                 height: r.height,
-            }));
+            };
+            if adjustment == datum::Nad83::Nsrs2007 {
+                g = nadcon.correct_lidar(g, &geoid)?;
+            }
+            let p = plan.of(to_ecef(g));
             let (roof, other) = cells.entry((cell(p.x), cell(p.y))).or_default();
             if r.class == 6 {
                 roof.push((p.z, file));
@@ -420,7 +573,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             2.
         };
-        shells.push(json!({"lower":rings_at(e.base),"upper":rings_at(e.height),"wall":e.wall,"facade":true,"cap":43,"max_tolerance":cutoff,"outline_tolerance_limit":outline_tolerance(&e.rings[0]),"preserve_small_faces":true}));
+        let mut upper = rings_at(e.height);
+        if let Some(fit) = e.pitch {
+            for p in upper.iter_mut().flatten() {
+                p[2] = fit.z(DVec2::new(p[0], p[1]));
+            }
+        }
+        let fold = e
+            .pitch
+            .filter(|p| p.gable)
+            .map(|p| [p.axis.x, p.axis.y, p.station, p.slope]);
+        shells.push(json!({"lower":rings_at(e.base),"upper":upper,"fold":fold,"wall":e.wall,"facade":!e.parking,"cap":if e.parking{1}else if e.pitch.is_some(){7}else{43},"max_tolerance":cutoff,"outline_tolerance_limit":outline_tolerance(&e.rings[0]),"preserve_small_faces":true}));
         for step in &e.steps {
             let contour = |z: f64| {
                 vec![
@@ -430,7 +593,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .collect::<Vec<_>>(),
                 ]
             };
-            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":true,"cap":43,"max_tolerance":2.,"outline_tolerance_limit":0.5,"preserve_small_faces":true}));
+            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":!e.parking,"cap":if e.parking{1}else{43},"max_tolerance":2.,"outline_tolerance_limit":0.5,"preserve_small_faces":true}));
         }
         match building::Source::from_code(e.source) {
             building::Source::Way(id) => ways.push(id),
@@ -453,7 +616,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|e| {
             json!({
-                "source": e.source, "base": e.base, "median_roof": e.height, "peak_eave": e.steps.iter().map(|s|s.z).fold(e.height,f64::max),
+                "source": e.source, "basis":e.basis, "parking":e.parking,"pitched":e.pitch.is_some(),"base": e.base, "median_roof": e.height, "peak_eave": e.steps.iter().map(|s|s.z).fold(e.height,f64::max),
                 "tiles": e.sources.iter().map(|&i|name_of(i)).collect::<Vec<_>>()
             })
         })

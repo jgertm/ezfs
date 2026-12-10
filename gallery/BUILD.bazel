@@ -2659,7 +2659,7 @@ rust_test(
 
 browser_test(
     name = "hospital_views",
-    shard_count = 2,
+    shard_count = 4,
     srcs = ["hospital_views.rs"],
     data = ["//server:stage", "//assets/landmarks:hospital_footprints"],
     env = {

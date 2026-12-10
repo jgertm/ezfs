@@ -27,6 +27,9 @@ struct Measurement {
     source: i64,
     base: f64,
     peak_eave: f64,
+    basis: String,
+    pitched: bool,
+    parking: bool,
     tiles: Vec<String>,
 }
 #[derive(Deserialize)]
@@ -42,6 +45,8 @@ struct Shell {
     lower: Vec<Vec<[f64; 3]>>,
     upper: Vec<Vec<[f64; 3]>>,
     max_tolerance: f64,
+    cap: u8,
+    facade: bool,
 }
 // Count occupied sample cells. A wing over a larger footprint counts once.
 fn raster(rings: &[Vec<[f64; 2]>], out: &mut HashSet<(i32, i32)>) {
@@ -81,7 +86,7 @@ fn campus_footprints_and_level_costs() {
     let sites: Vec<Campus> =
         serde_json::from_slice(&fs::read(format!("{root}/hospital_footprints.json")).unwrap())
             .unwrap();
-    assert!((10..=15).contains(&sites.len()));
+    assert_eq!(sites.len(), 17);
     let candidates: Vec<Campus> =
         serde_json::from_slice(&fs::read(format!("{root}/hospital_candidates.json")).unwrap())
             .unwrap();
@@ -105,8 +110,9 @@ fn campus_footprints_and_level_costs() {
         .unwrap();
     assert!(stanford.buildings.len() >= 2 && stanford.area_m2 > 40000.);
     let mut vallejo_reference = false;
+    let mut height_mismatches = Vec::new();
     for (i, site) in sites.iter().enumerate() {
-        assert!(site.area_m2 >= 40000.);
+        assert!(site.area_m2 >= 5000.);
         let entry = index
             .landmarks
             .iter()
@@ -135,7 +141,30 @@ fn campus_footprints_and_level_costs() {
         let survey: Survey =
             serde_json::from_slice(&fs::read(format!("{root}/hospital_{i}.survey.json")).unwrap())
                 .unwrap();
+        if site.name == "Napa State Hospital" {
+            assert!(
+                survey.measurements.iter().any(|m| m.pitched),
+                "no surveyed pitched roofs at Napa"
+            );
+        }
+        if site.name == "Oakland Medical Center" {
+            assert!(
+                survey.measurements.iter().any(|m| m.parking),
+                "no Oakland parking decks"
+            );
+        }
         for shell in &survey.shells {
+            if shell.cap == material::CONCRETE {
+                assert!(!shell.facade);
+                let z = shell.upper[0][0][2];
+                assert!(
+                    shell
+                        .upper
+                        .iter()
+                        .flatten()
+                        .all(|p| (p[2] - z).abs() < 1e-6)
+                );
+            }
             // Raised terraces are the fine-only shells whose lower plane is another roof.
             let raised = shell.max_tolerance == 2.
                 && survey
@@ -204,7 +233,7 @@ fn campus_footprints_and_level_costs() {
         assert_eq!(owned, measured);
         let mut errors = Vec::new();
         for m in &survey.measurements {
-            assert!(!m.tiles.is_empty());
+            assert_eq!(m.basis == "lidar", !m.tiles.is_empty());
             let footprint = site
                 .buildings
                 .iter()
@@ -229,11 +258,9 @@ fn campus_footprints_and_level_costs() {
         if !errors.is_empty() {
             errors.sort_by(f64::total_cmp);
             let median = errors[errors.len() / 2];
-            assert!(
-                median < 6.,
-                "campus {i} median roof-height difference {median:.2} m against {} OSM height tags",
-                errors.len()
-            );
+            if median >= 6. {
+                height_mismatches.push(format!("{} differs by {median:.2} m across {} OSM height tags", site.name, errors.len()));
+            }
         }
         for (level, record) in entry.levels.iter().enumerate() {
             let bytes = fs::read(&record.path).unwrap();
@@ -260,7 +287,11 @@ fn campus_footprints_and_level_costs() {
             let mut steep_area = 0.;
             let mut roof_area = 0.;
             for triangle in mesh.indices.chunks_exact(3) {
-                if mesh.vertices[triangle[0] as usize].material != material::LIGHT_MEMBRANE {
+                let finish = mesh.vertices[triangle[0] as usize].material;
+                if !matches!(
+                    finish,
+                    material::LIGHT_MEMBRANE | material::ROOFING | material::CONCRETE
+                ) {
                     continue;
                 }
                 let xyz: Vec<_> = triangle
@@ -269,7 +300,9 @@ fn campus_footprints_and_level_costs() {
                     .collect();
                 let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
                 let area = normal.length() * 0.5;
-                if normal.z.abs() < normal.length() * 5f64.to_radians().cos() {
+                if finish != material::ROOFING
+                    && normal.z.abs() < normal.length() * 5f64.to_radians().cos()
+                {
                     steep_area += area;
                 }
                 roof_area += area;
@@ -338,5 +371,6 @@ fn campus_footprints_and_level_costs() {
             }
         }
     }
+    assert!(height_mismatches.is_empty(), "{}", height_mismatches.join(", "));
     assert!(vallejo_reference, "missing FAA reference building");
 }

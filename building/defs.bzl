@@ -28,7 +28,7 @@ _CORES = {1: _cores_1, 2: _cores_2, 4: _cores_4, 8: _cores_8}
 def _block_name(block):
     return block.replace(",", "_")
 
-_Footprints = provider(fields = ["blocks", "runways", "places"])
+_Footprints = provider(fields = ["blocks", "runways", "places", "microsoft"])
 
 def _footprints_impl(ctx):
     name = ctx.attr.region
@@ -57,28 +57,6 @@ def _footprints_impl(ctx):
         progress_message = "Reading the buildings of %{label} from the map",
     )
 
-    return [
-        DefaultInfo(files = depset(footprints)),
-        _Footprints(blocks = footprints, runways = runways, places = places),
-    ]
-
-_footprints = rule(
-    implementation = _footprints_impl,
-    attrs = {
-        "region": attr.string(mandatory = True),
-        "blocks": attr.string_list(mandatory = True),
-        "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
-        "places": attr.string_list(),
-        "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
-    },
-)
-
-def _buildings_impl(ctx):
-    name = ctx.label.name
-    blocks = ctx.attr.blocks
-    source = ctx.attr.footprints[_Footprints]
-    footprints, runways, places = source.blocks, source.runways, source.places
-
     # Microsoft's, a file at a time, shared out among the blocks: each
     # block's heights read only theirs of each file.
     microsoft = {b: [] for b in blocks}
@@ -101,6 +79,32 @@ def _buildings_impl(ctx):
         )
         for block, out in zip(blocks, outs):
             microsoft[block].append(out)
+
+    return [
+        DefaultInfo(files = depset(footprints)),
+        _Footprints(blocks = footprints, runways = runways, places = places, microsoft = microsoft),
+        OutputGroupInfo(microsoft = depset([f for b in blocks for f in microsoft[b]])),
+    ]
+
+_footprints = rule(
+    implementation = _footprints_impl,
+    attrs = {
+        "microsoft": attr.label_list(allow_files = [".gz"], doc = "Microsoft's files of footprints over the blocks."),
+        "region": attr.string(mandatory = True),
+        "blocks": attr.string_list(mandatory = True),
+        "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
+        "places": attr.string_list(),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
+    },
+)
+
+def _buildings_impl(ctx):
+    name = ctx.label.name
+    blocks = ctx.attr.blocks
+    source = ctx.attr.footprints[_Footprints]
+    footprints, runways, places = source.blocks, source.runways, source.places
+
+    microsoft = source.microsoft
 
     # What of the landmarks is each block's: a landmark added makes again
     # only the blocks it is in.
@@ -267,7 +271,7 @@ the steps hand each other (`building::record`), the runways and the places, for 
     attrs = {
         "blocks": attr.string_list(mandatory = True, doc = "Tiles of one level, `level,x,y`, at level 10 or coarser."),
         "footprints": attr.label(mandatory = True, providers = [_Footprints]),
-        "microsoft": attr.label_list(allow_files = [".gz"], doc = "Microsoft's files of footprints over the blocks."),
+
         "obstacles": attr.label(mandatory = True, allow_single_file = True, doc = "The FAA's Digital Obstacle File of the state."),
         "overrides": attr.label(allow_single_file = [".json"], doc = "Heights the map has wrong, each with its source (surveyor/src/buildings.rs, `Override`)."),
         "landmarks": attr.label_list(allow_files = [".json"], doc = "What the landmarks stand for: `osm_ways`, `osm_relations`."),
@@ -284,15 +288,17 @@ the steps hand each other (`building::record`), the runways and the places, for 
     },
 )
 
-def buildings(name, blocks, osm, places = [], **kwargs):
+def buildings(name, blocks, osm, places = [], microsoft = [], **kwargs):
     """Share the source footprints with landmark surveys before exclusions."""
     source = name + "_footprints"
     _footprints(
         name = source,
         region = name,
+        microsoft = microsoft,
         blocks = blocks,
         osm = osm,
         places = places,
         visibility = ["//assets/landmarks:__pkg__"],
     )
+    native.filegroup(name = name + "_microsoft", srcs = [":" + source], output_group = "microsoft", visibility = ["//assets/landmarks:__pkg__"])
     _buildings(name = name, blocks = blocks, footprints = ":" + source, **kwargs)

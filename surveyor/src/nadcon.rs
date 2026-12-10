@@ -24,6 +24,16 @@ impl Adjustment {
         })
     }
 
+    /// Convert the common lidar reader's provisional 2011 position back to
+    /// NSRS2007, shift it horizontally, then apply GEOID18 at the new point.
+    pub fn correct_lidar(&mut self, g: geodesy::Geodetic, geoid: &source::Source) -> Result<geodesy::Geodetic,String> {
+        let raw=geodesy::wgs84_to_nad83(g);
+        let (lat,lon)=(raw.lat.to_degrees(),raw.lon.to_degrees());
+        let navd88=raw.height-geoid.at(lat,lon).ok_or("outside GEOID18")?;
+        let (lat,lon)=self.horizontal(lat,lon)?;
+        Ok(geodesy::nad83_to_wgs84(geodesy::Geodetic::from_degrees(lat,lon,navd88+geoid.at(lat,lon).ok_or("outside GEOID18")?)))
+    }
+
     pub fn horizontal(&mut self, lat: f64, lon: f64) -> Result<(f64, f64), String> {
         let (x, y) = self.grid.fractional(lat, lon);
         let (col, row) = (x.round() as i32, y.round() as i32);
