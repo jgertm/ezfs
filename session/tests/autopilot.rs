@@ -1,14 +1,16 @@
 //! The autopilot, the wing leveller, flown end to end in each aircraft
 //! through the page's own frame (`flight::tick`, 60 frames a second,
 //! hands off) and engaged as a scripted sequence engages it, by the
-//! command (`Command::ToggleAutopilot`, `flight::apply`): from cruise,
-//! from upsets, from a slow full-power climb, in a crosswind and in
-//! moderate turbulence, for five minutes. Each settles to the wings
-//! within 2 degrees of level and the vertical speed within 100 ft a
-//! minute of nothing, takes the altitude there and holds it within
-//! 50 ft, at full throttle, under its never-exceed speed, never stalling
-//! and within its load factor's limits; on the ground it cannot be
-//! engaged, and a pilot's
+//! command (`Command::ToggleAutopilot`, `flight::apply`): each aircraft
+//! at a low and a high speed, from level flight, a climb, a descent, a
+//! turn and a steep descending turn, from upsets, through an updraft,
+//! in a crosswind and in moderate turbulence, for five minutes. It
+//! holds the altitude it was engaged at: each comes back to the wings
+//! within 2 degrees of level, the vertical speed within 100 ft a minute
+//! of nothing and the altitude within 50 ft of that one, in a stated
+//! time and with a stated excursion, and stays there, at full throttle,
+//! under its never-exceed speed, never stalling and within its load
+//! factor's limits. On the ground it cannot be engaged, and a pilot's
 //! input on the stick or the trim disconnects it. The long and the short
 //! press of the Actions button are flown through the pad's path.
 use glam::{DQuat, DVec3, EulerRot};
@@ -41,6 +43,13 @@ fn trimmed(ac: &Aircraft, feet: f64, knots: f64, throttle: f64) -> Flight {
     Flight { state: t.state, controls: flightlab::measure::forces(ac, &t), ..Flight::in_air(ac, &Earth::SMOOTH, &site()) }
 }
 
+/// Level at `knots` true airspeed and `feet`.
+fn level(ac: &Aircraft, feet: f64, knots: f64) -> Flight {
+    let t = flightlab::trim::trim(ac, &Earth::SMOOTH, &flightlab::trim::Problem::level(feet * FOOT, knots * KNOT));
+    assert!(t.converged, "no level trim at {knots} kt, {feet} ft");
+    Flight { state: t.state, controls: flightlab::measure::forces(ac, &t), ..Flight::in_air(ac, &Earth::SMOOTH, &site()) }
+}
+
 /// The same flight turned to `bank` and `pitch`, degrees, its velocity
 /// turned with it, and not rotating.
 fn upset(ac: &Aircraft, f: Flight, bank: f64, pitch: f64) -> Flight {
@@ -51,6 +60,22 @@ fn upset(ac: &Aircraft, f: Flight, bank: f64, pitch: f64) -> Flight {
     let body = f.state.att.conjugate() * f.state.vel;
     Flight { state: State { att, vel: att * body, omega: DVec3::ZERO, ..f.state }, ..f }
 }
+
+/// As `upset`, and turning at the rate of a coordinated turn at that
+/// bank.
+fn turning(ac: &Aircraft, f: Flight, bank: f64, pitch: f64) -> Flight {
+    let f = upset(ac, f, bank, pitch);
+    let t = sim::telemetry(ac, &Earth::SMOOTH, &f.state);
+    let ned = sim::geodesy::ned_frame(t.lat, t.lon);
+    let rate = 9.80665 * bank.to_radians().tan() / f.state.vel.length();
+    let omega = f.state.att.conjugate() * (ned * DVec3::new(0.0, 0.0, rate));
+    Flight { state: State { omega, ..f.state }, ..f }
+}
+
+/// An updraft a minute after it engages, a disturbance once it holds
+/// the altitude: from 60 to 65 s, of 8 m/s at most, the "one minus
+/// cosine" shape of a discrete gust (EASA CS-25.341(a)).
+const UPDRAFT: (f64, f64, f64) = (60.0, 65.0, 8.0);
 
 /// Moderate turbulence: the air's velocity about the mean wind, a
 /// field of place frozen in the air (`noise::TURBULENCE`), gradient
@@ -63,13 +88,15 @@ fn gust(at: DVec3) -> DVec3 {
 }
 
 struct Run {
-    /// Bank, deg, and vertical speed, ft/min, each frame.
+    /// Bank, deg, vertical speed, ft/min, and the altitude from the one
+    /// it engaged at, ft, each frame.
     bank: Vec<f64>,
     climb: Vec<f64>,
-    /// When it took the altitude, s, and the most it was below and above
-    /// it after, ft.
-    captured: Option<f64>,
-    error: (f64, f64),
+    error: Vec<f64>,
+    /// Whether the altitude it holds was the altimeter's as it engaged.
+    target: bool,
+    /// The load factor's extremes while steady, g.
+    steady_load: (f64, f64),
     /// At the end: pitch attitude, deg; indicated airspeed, kt.
     pitch: f64,
     ias: f64,
@@ -111,9 +138,11 @@ fn trims(c: &sim::Controls) -> [f64; 3] {
 /// Engages it, then flies `seconds` hands off, in turbulence if asked.
 /// Then disconnects it and flies 20 s hands off. `crosswind`: a steady
 /// wind from the left of the heading, m/s.
-fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) -> Run {
+fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64, updraft: bool) -> Run {
     let (keys, tracking) = (Keys::new(), Tracking::default());
+    let engaged_at = sim::telemetry(ac, &Earth::SMOOTH, &f.state).altitude;
     let mut f = flight::apply(ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
+    let target = f.autopilot.altitude.expect("an altitude at engagement");
     let at_start = (trims(&f.controls), trim_rows(ac, &f));
     let heading = sim::telemetry(ac, &Earth::SMOOTH, &f.state).heading;
     let steady = Weather::wind_from(heading - std::f64::consts::FRAC_PI_2, crosswind);
@@ -121,8 +150,9 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     let mut out = Run {
         bank: vec![],
         climb: vec![],
-        captured: None,
-        error: (0.0, 0.0),
+        error: vec![],
+        target: (target - engaged_at).abs() < 0.01,
+        steady_load: (f64::MAX, f64::MIN),
         pitch: 0.0,
         ias: 0.0,
         load: (f64::MAX, f64::MIN),
@@ -143,7 +173,15 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     let mut gusts = 0.0;
     let frames = (seconds / FRAME).round() as usize;
     for i in 0..frames {
-        let wind = steady + if turbulent { gust(f.state.pos) } else { DVec3::ZERO };
+        let time = i as f64 * FRAME;
+        // The wind is north, east and down: an updraft is up.
+        let up = if updraft && (UPDRAFT.0..UPDRAFT.1).contains(&time) {
+            let phase = std::f64::consts::TAU * (time - UPDRAFT.0) / (UPDRAFT.1 - UPDRAFT.0);
+            DVec3::new(0.0, 0.0, -UPDRAFT.2 * 0.5 * (1.0 - phase.cos()))
+        } else {
+            DVec3::ZERO
+        };
+        let wind = steady + up + if turbulent { gust(f.state.pos) } else { DVec3::ZERO };
         gusts += wind.length_squared();
         let earth = Earth { weather: Weather { wind, ..Weather::STANDARD }, ..Earth::SMOOTH };
         f = flight::tick(ac, &earth, &f, &Inputs::new(&keys, &tracking), FRAME);
@@ -151,15 +189,14 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
         let r = sim::rates(ac, &earth, &f.state, &f.controls);
         out.bank.push(t.roll.to_degrees());
         out.climb.push(t.vertical_speed / FOOT * 60.0);
-        if let Some(h) = f.autopilot.altitude {
-            out.captured.get_or_insert(i as f64 * FRAME);
-            let e = (t.altitude - h) / FOOT;
-            out.error = (out.error.0.min(e), out.error.1.max(e));
-        }
+        out.error.push((t.altitude - target) / FOOT);
         out.pitch = t.pitch.to_degrees();
         out.ias = t.ias / KNOT;
         let n = r.load_factor();
         out.load = (out.load.0.min(n), out.load.1.max(n));
+        if f.autopilot.steady {
+            out.steady_load = (out.steady_load.0.min(n), out.steady_load.1.max(n));
+        }
         out.roll_rate = out.roll_rate.max(f.state.omega.x.abs().to_degrees());
         out.flow = out.flow.min(t.attached);
         out.stalled |= t.stalled;
@@ -190,11 +227,17 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     out
 }
 
-/// When the bank had come within 2 degrees of level and the vertical
-/// speed within 100 ft a minute of nothing, to stay there, s; None if it
+/// The altitude it holds, ft either way of the one it engaged at: in
+/// still air, and in moderate turbulence.
+const ALTITUDE: f64 = 50.0;
+const TURBULENT_ALTITUDE: f64 = 150.0;
+
+/// When the bank had come within 2 degrees of level, the vertical
+/// speed within 100 ft a minute of nothing and the altitude within
+/// `ALTITUDE` of the one it engaged at, to stay there, s; None if it
 /// never did.
 fn settled(run: &Run) -> Option<f64> {
-    let outside = run.bank.iter().zip(&run.climb).rposition(|(b, c)| b.abs() > 2.0 || c.abs() > 100.0);
+    let outside = (0..run.bank.len()).rposition(|i| run.bank[i].abs() > 2.0 || run.climb[i].abs() > 100.0 || run.error[i].abs() > ALTITUDE);
     match outside {
         None => Some(0.0),
         Some(i) if i + 1 < run.bank.len() => Some((i + 1) as f64 * FRAME),
@@ -202,31 +245,72 @@ fn settled(run: &Run) -> Option<f64> {
     }
 }
 
+/// The altitude's excursion from the one it engaged at, ft: the
+/// farthest either way, signed; and the overshoot after it, the most it
+/// went past that altitude the other way as it came back.
+fn excursion(run: &Run) -> (f64, f64) {
+    let (peak, far) = run.error.iter().enumerate().fold((0, 0.0f64), |(i, m), (j, &e)| if e.abs() > m.abs() { (j, e) } else { (i, m) });
+    let over = run.error[peak..].iter().fold(0.0f64, |m, &e| m.max(-far.signum() * e));
+    (far, over)
+}
+
 struct Case {
     name: &'static str,
     aircraft: &'static str,
     start: fn(&Aircraft) -> Flight,
     turbulent: bool,
-    /// The most time it may take to settle, s.
-    within: f64,
     /// A steady wind from the left, m/s.
     crosswind: f64,
+    /// An updraft once it holds the altitude (`UPDRAFT`).
+    updraft: bool,
+    /// The most time it may take to settle, s (from the updraft's end,
+    /// where there is one), and the most excursion from the altitude it
+    /// engaged at, ft.
+    within: f64,
+    excursion: f64,
 }
 
+/// The most overshoot, ft, as it comes back to the altitude it engaged
+/// at.
+const OVERSHOOT: f64 = 30.0;
+
+/// Each aircraft at a low and a high speed: the 172S at 65 and 120 kt,
+/// the PC-21 at 140 and 280 kt.
 fn cases() -> Vec<Case> {
+    let case = |name, aircraft, start: fn(&Aircraft) -> Flight, within, excursion| Case { name, aircraft, start, turbulent: false, crosswind: 0.0, updraft: false, within, excursion };
     vec![
-        Case { name: "172 cruise", aircraft: "c172sp", start: |ac| trimmed(ac, 5000.0, 105.0, 0.65), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "172 upset 45 bank 15 pitch", aircraft: "c172sp", start: |ac| upset(ac, trimmed(ac, 5000.0, 105.0, 0.65), 45.0, 15.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "172 upset 60 left, 10 down", aircraft: "c172sp", start: |ac| upset(ac, trimmed(ac, 5000.0, 105.0, 0.65), -60.0, -10.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "172 slow climb, full power", aircraft: "c172sp", start: |ac| trimmed(ac, 3000.0, 62.0, 1.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "172 turbulence", aircraft: "c172sp", start: |ac| trimmed(ac, 3000.0, 105.0, 0.65), turbulent: true, within: f64::INFINITY, crosswind: 0.0 },
-        Case { name: "PC-21 cruise", aircraft: "pc21", start: |ac| trimmed(ac, 10_000.0, 250.0, 0.6), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "PC-21 upset 45 bank 15 pitch", aircraft: "pc21", start: |ac| upset(ac, trimmed(ac, 10_000.0, 250.0, 0.6), 45.0, 15.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "PC-21 upset 60 left, 10 down", aircraft: "pc21", start: |ac| upset(ac, trimmed(ac, 10_000.0, 250.0, 0.6), -60.0, -10.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "PC-21 slow climb, full power", aircraft: "pc21", start: |ac| trimmed(ac, 3000.0, 110.0, 1.0), turbulent: false, within: 15.0, crosswind: 0.0 },
-        Case { name: "PC-21 crosswind 30 kt", aircraft: "pc21", start: |ac| trimmed(ac, 3000.0, 250.0, 0.6), turbulent: false, within: 15.0, crosswind: 15.4 },
-        Case { name: "172 crosswind 20 kt", aircraft: "c172sp", start: |ac| trimmed(ac, 3000.0, 105.0, 0.65), turbulent: false, within: 15.0, crosswind: 10.3 },
-        Case { name: "PC-21 turbulence", aircraft: "pc21", start: |ac| trimmed(ac, 3000.0, 250.0, 0.6), turbulent: true, within: f64::INFINITY, crosswind: 0.0 },
+        case("172 level 65 kt", "c172sp", |ac| level(ac, 5000.0, 65.0), 15.0, 20.0),
+        case("172 level 120 kt", "c172sp", |ac| level(ac, 5000.0, 120.0), 15.0, 20.0),
+        case("172 cruise", "c172sp", |ac| trimmed(ac, 5000.0, 105.0, 0.65), 15.0, 20.0),
+        case("172 slow climb, full power", "c172sp", |ac| trimmed(ac, 3000.0, 62.0, 1.0), 15.0, 30.0),
+        case("172 climb 90 kt, full power", "c172sp", |ac| trimmed(ac, 3000.0, 90.0, 1.0), 15.0, 30.0),
+        case("172 descent 65 kt, idle", "c172sp", |ac| trimmed(ac, 5000.0, 65.0, 0.0), 15.0, 30.0),
+        case("172 descent 120 kt, idle", "c172sp", |ac| trimmed(ac, 5000.0, 120.0, 0.0), 15.0, 50.0),
+        case("172 turn 30 bank 65 kt", "c172sp", |ac| turning(ac, level(ac, 5000.0, 65.0), 30.0, 0.0), 15.0, 50.0),
+        case("172 turn 30 bank 120 kt", "c172sp", |ac| turning(ac, level(ac, 5000.0, 120.0), 30.0, 0.0), 15.0, 50.0),
+        case("172 steep descending turn 65 kt", "c172sp", |ac| turning(ac, level(ac, 5000.0, 65.0), 50.0, -10.0), 30.0, 170.0),
+        case("172 steep descending turn 120 kt", "c172sp", |ac| turning(ac, level(ac, 5000.0, 120.0), 50.0, -10.0), 30.0, 170.0),
+        case("172 upset 45 bank 15 pitch", "c172sp", |ac| upset(ac, trimmed(ac, 5000.0, 105.0, 0.65), 45.0, 15.0), 20.0, 100.0),
+        case("172 upset 60 left, 10 down", "c172sp", |ac| upset(ac, trimmed(ac, 5000.0, 105.0, 0.65), -60.0, -10.0), 60.0, 350.0),
+        Case { updraft: true, ..case("172 updraft", "c172sp", |ac| trimmed(ac, 5000.0, 105.0, 0.65), 10.0, 50.0) },
+        Case { crosswind: 10.3, ..case("172 crosswind 20 kt", "c172sp", |ac| trimmed(ac, 3000.0, 105.0, 0.65), 15.0, 20.0) },
+        Case { turbulent: true, ..case("172 turbulence", "c172sp", |ac| trimmed(ac, 3000.0, 105.0, 0.65), f64::INFINITY, TURBULENT_ALTITUDE) },
+        case("PC-21 level 140 kt", "pc21", |ac| level(ac, 10_000.0, 140.0), 15.0, 25.0),
+        case("PC-21 level 280 kt", "pc21", |ac| level(ac, 10_000.0, 280.0), 15.0, 25.0),
+        case("PC-21 cruise", "pc21", |ac| trimmed(ac, 10_000.0, 250.0, 0.6), 15.0, 25.0),
+        case("PC-21 slow climb, full power", "pc21", |ac| trimmed(ac, 3000.0, 110.0, 1.0), 40.0, 200.0),
+        case("PC-21 climb 200 kt, full power", "pc21", |ac| trimmed(ac, 3000.0, 200.0, 1.0), 45.0, 260.0),
+        case("PC-21 descent 140 kt, idle", "pc21", |ac| trimmed(ac, 10_000.0, 140.0, 0.0), 20.0, 40.0),
+        case("PC-21 descent 280 kt, idle", "pc21", |ac| trimmed(ac, 10_000.0, 280.0, 0.0), 35.0, 220.0),
+        case("PC-21 turn 30 bank 140 kt", "pc21", |ac| turning(ac, level(ac, 10_000.0, 140.0), 30.0, 0.0), 15.0, 90.0),
+        case("PC-21 turn 30 bank 280 kt", "pc21", |ac| turning(ac, level(ac, 10_000.0, 280.0), 30.0, 0.0), 15.0, 30.0),
+        case("PC-21 steep descending turn 140 kt", "pc21", |ac| turning(ac, level(ac, 10_000.0, 140.0), 50.0, -10.0), 60.0, 430.0),
+        case("PC-21 steep descending turn 280 kt", "pc21", |ac| turning(ac, level(ac, 10_000.0, 280.0), 50.0, -10.0), 95.0, 650.0),
+        case("PC-21 upset 45 bank 15 pitch", "pc21", |ac| upset(ac, trimmed(ac, 10_000.0, 250.0, 0.6), 45.0, 15.0), 60.0, 400.0),
+        case("PC-21 upset 60 left, 10 down", "pc21", |ac| upset(ac, trimmed(ac, 10_000.0, 250.0, 0.6), -60.0, -10.0), 95.0, 680.0),
+        Case { updraft: true, ..case("PC-21 updraft", "pc21", |ac| trimmed(ac, 10_000.0, 250.0, 0.6), 10.0, 50.0) },
+        Case { crosswind: 15.4, ..case("PC-21 crosswind 30 kt", "pc21", |ac| trimmed(ac, 3000.0, 250.0, 0.6), 15.0, 35.0) },
+        Case { turbulent: true, ..case("PC-21 turbulence", "pc21", |ac| trimmed(ac, 3000.0, 250.0, 0.6), f64::INFINITY, TURBULENT_ALTITUDE) },
     ]
 }
 
@@ -236,11 +320,6 @@ fn cases() -> Vec<Case> {
 /// Without those trims (the 172S) the rudder force it held goes, and
 /// the aircraft rolls slowly.
 const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
-
-/// The altitude it holds after it takes it, ft either way: in still
-/// air, and in moderate turbulence.
-const ALTITUDE: f64 = 50.0;
-const TURBULENT_ALTITUDE: f64 = 150.0;
 
 /// The never-exceed speeds, KEAS (the model's indicated airspeed is
 /// the equivalent airspeed): the 172S's Vne, 163 KIAS (POH 2-4), and the
@@ -254,32 +333,36 @@ fn never_exceed(id: &str) -> f64 {
 /// bank is held to the same band most of the time, and never far
 /// outside it.
 #[test]
-fn it_holds_the_wings_level_and_the_altitude() {
+fn it_holds_the_wings_level_and_the_altitude_it_was_engaged_at() {
     let cases = cases();
     let outcomes = laps::parallel::map_singly(&cases, |_, case| {
         let ac = aircraft(case.aircraft);
-        let r = run(&ac, (case.start)(&ac), 300.0, case.turbulent, case.crosswind);
-        let settle = settled(&r);
+        let r = run(&ac, (case.start)(&ac), 300.0, case.turbulent, case.crosswind, case.updraft);
+        let settle = settled(&r).map(|s| if case.updraft { s - UPDRAFT.1 } else { s });
+        let (far, over) = excursion(&r);
         let tail = |v: &[f64]| v[v.len() / 4..].iter().fold(0.0f64, |m, x| m.max(x.abs()));
+        let minute = r.error[r.error.len() - (60.0 / FRAME) as usize..].iter().fold(0.0f64, |m, e| m.max(e.abs()));
         let inside = r.bank.iter().skip(r.bank.len() / 4).filter(|b| b.abs() <= 2.0).count() as f64 / (r.bank.len() - r.bank.len() / 4) as f64;
         let report = format!(
-            "{:<30} settled {:>5}  captured {:>5}  altitude {:+.0}..{:+.0} ft  end: pitch {:+.1}°, IAS {:.0} kt  bank {:>4.1}°  in band {:>3.0}%  g {:.2}..{:.2}  roll rate {:>4.1}°/s  ball {:.3} g  flow {:.2}",
+            "{:<36} settled {:>6}  excursion {:+4.0} ft  overshoot {:3.0} ft  last minute ±{:3.0} ft  end: pitch {:+.1}°, IAS {:.0} kt  bank {:>4.1}°  in band {:>3.0}%  g {:.2}..{:.2} (steady {:.2}..{:.2})  roll rate {:>4.1}°/s  ball {:.3} g  flow {:.2}",
             case.name,
             settle.map_or("never".into(), |s| format!("{s:.1}s")),
-            r.captured.map_or("never".into(), |s| format!("{s:.1}s")),
-            r.error.0,
-            r.error.1,
+            far,
+            over,
+            minute,
             r.pitch,
             r.ias,
             tail(&r.bank),
             inside * 100.0,
             r.load.0,
             r.load.1,
+            r.steady_load.0,
+            r.steady_load.1,
             r.roll_rate,
             r.ball,
             r.flow,
         ) + &format!(
-            "\n{:<30} IAS {:.0}..{:.0} kt  gust {:.1} m/s  held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}°",
+            "\n{:<36} IAS {:.0}..{:.0} kt  gust {:.1} m/s  held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}°",
             "",
             r.speed.0,
             r.speed.1,
@@ -294,20 +377,32 @@ fn it_holds_the_wings_level_and_the_altitude() {
         if !r.engaged {
             failures.push("disconnected".to_string());
         }
+        if !r.target {
+            failures.push("the altitude it holds is not the one it engaged at".into());
+        }
         if r.stalled {
             failures.push("stalled".into());
         }
         if r.throttle < 1.0 {
             failures.push(format!("throttle {}", r.throttle));
         }
-        // Gusts load the wing whatever it does: in turbulence the load
-        // factor is the air's.
-        if !case.turbulent && (r.load.0 < autopilot::LOAD_FACTOR.0 - 0.1 || r.load.1 > autopilot::LOAD_FACTOR.1 + 0.1) {
+        // Gusts load the wing whatever it does: in turbulence and in the
+        // updraft the load factor is the air's.
+        let calm = !case.turbulent && !case.updraft;
+        if calm && (r.load.0 < autopilot::LOAD_FACTOR.0 - 0.1 || r.load.1 > autopilot::LOAD_FACTOR.1 + 0.1) {
             failures.push(format!("load factor {:.2}..{:.2}", r.load.0, r.load.1));
         }
-        let band = if case.turbulent { TURBULENT_ALTITUDE } else { ALTITUDE };
-        if r.captured.is_none() || r.error.0 < -band || r.error.1 > band {
-            failures.push(format!("altitude {:+.0}..{:+.0} ft, captured at {:?}", r.error.0, r.error.1, r.captured));
+        if calm && (r.steady_load.0 < autopilot::HOLD_LOAD_FACTOR.0 - 0.05 || r.steady_load.1 > autopilot::HOLD_LOAD_FACTOR.1 + 0.05) {
+            failures.push(format!("load factor while steady {:.2}..{:.2}", r.steady_load.0, r.steady_load.1));
+        }
+        if far.abs() > case.excursion {
+            failures.push(format!("excursion {far:+.0} ft"));
+        }
+        if !case.turbulent && over > OVERSHOOT {
+            failures.push(format!("overshoot {over:.0} ft"));
+        }
+        if case.turbulent && r.error[(15.0 / FRAME) as usize..].iter().any(|e| e.abs() > TURBULENT_ALTITUDE) {
+            failures.push("altitude in turbulence".into());
         }
         if r.speed.1 > never_exceed(case.aircraft) {
             failures.push(format!("{:.0} kt, over its never-exceed speed", r.speed.1));
@@ -360,30 +455,35 @@ fn it_holds_the_wings_level_and_the_altitude() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-/// Above its ceiling, where full power cannot hold level flight (the
-/// 172S's published service ceiling is 14,000 ft): it holds the nose
-/// above the stall margin and sinks, and shows amber while it does,
-/// engaged, never stalling, never at its `FAIL` flow.
+/// Above its ceiling, where full power cannot hold the altitude it was
+/// engaged at (the 172S's published service ceiling is 14,000 ft, the
+/// PC-21's 38,000 ft): it holds the altitude while the speed lasts, then
+/// holds the nose above the stall margin and sinks. It shows amber
+/// through the last 30 s, engaged, never stalling, never at its `FAIL`
+/// flow.
 #[test]
 fn where_full_power_cannot_hold_the_altitude_it_sinks_above_the_stall() {
-    let ac = aircraft("c172sp");
-    let f = trimmed(&ac, 18_000.0, 75.0, 1.0);
-    let (keys, tracking) = (Keys::new(), Tracking::default());
-    let mut f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
-    let (mut least, mut amber, mut climb) = (1.0f64, 0, 0.0);
-    let frames = (120.0 / FRAME).round() as usize;
-    for _ in 0..frames {
-        f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &tracking), FRAME);
-        let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
-        assert!(f.autopilot.engaged && !t.stalled, "disconnected or stalled");
-        least = least.min(t.attached);
-        amber += f.autopilot.amber(f.state.time) as usize;
-        climb = t.vertical_speed / FOOT * 60.0;
+    for (id, feet, knots) in [("c172sp", 18_000.0, 75.0), ("pc21", 42_000.0, 240.0)] {
+        let ac = aircraft(id);
+        let f = trimmed(&ac, feet, knots, 1.0);
+        let (keys, tracking) = (Keys::new(), Tracking::default());
+        let mut f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
+        let (mut least, mut amber, mut climb, mut fastest) = (1.0f64, 0, 0.0, 0.0f64);
+        let (frames, last) = ((180.0 / FRAME).round() as usize, (30.0 / FRAME).round() as usize);
+        for i in 0..frames {
+            f = flight::tick(&ac, &Earth::SMOOTH, &f, &Inputs::new(&keys, &tracking), FRAME);
+            let t = sim::telemetry(&ac, &Earth::SMOOTH, &f.state);
+            assert!(f.autopilot.engaged && !t.stalled, "{id}: disconnected or stalled");
+            least = least.min(t.attached);
+            amber += (i >= frames - last && f.autopilot.amber(f.state.time)) as usize;
+            climb = t.vertical_speed / FOOT * 60.0;
+            fastest = fastest.min(climb);
+        }
+        println!("{id} above the ceiling: least flow {least:.2}, {climb:+.0} ft/min at the end, {fastest:+.0} ft/min at most");
+        assert!(least > autopilot::FAIL, "{id}: the flow went to {least:.2}");
+        assert_eq!(amber, last, "{id}: amber for only {amber} of the last {last} frames");
+        assert!(climb < 0.0, "{id}: it holds its height at {feet} ft: {climb:+.0} ft/min");
     }
-    println!("above the ceiling: least flow {least:.2}, amber {:.0}% of the time, {climb:+.0} ft/min at the end", 100.0 * amber as f64 / frames as f64);
-    assert!(least > autopilot::FAIL, "the flow went to {least:.2}");
-    assert!(amber > frames / 2, "amber for only {amber} of {frames} frames");
-    assert!(climb < 0.0, "it holds its height at 18,000 ft: {climb:+.0} ft/min");
 }
 
 #[test]
