@@ -428,6 +428,13 @@ impl Sim {
         crate::map::shown(&self.app.borrow())
     }
 
+    /// The steady lights of the last frame: how many, how many were
+    /// kept from an earlier frame, and how many of those would send
+    /// something else now (`lights::Lights::kept`).
+    pub fn lamps_kept(&self) -> (usize, usize, usize) {
+        self.app.borrow().lights.borrow().kept()
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }

@@ -30,6 +30,7 @@ Report a problem
 
 The program writes a log in ~/.local/share/ezfs/native.log.
 The log records the start, the GPU, the window, the surface, the gamepads, and a program that stops.
+A level line records each change of the render scale, the detail, and the frame rate, with the frame times.
 A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
 Send both files with a report of a hang or a failure.
 

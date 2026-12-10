@@ -231,6 +231,25 @@ impl Fidelity {
 }
 
 impl Fidelity {
+    /// The level and what it was judged by, as a line for a log: the
+    /// native program writes it at each change (`data-level`).
+    pub fn line(&self) -> String {
+        let s = &self.state;
+        let load = s.load.map_or("not measured".to_string(), |l| format!("cpu {:.1} ms, gpu {:.1} ms, between frames {:.1} ms", l.cpu, l.gpu, l.interval));
+        format!(
+            "scale {:.4} of {:.4} to {:.4}, detail {}, {:.0} frames/s of {:.0} Hz, {load}, pixels' share {:.2}, {:?}{}",
+            s.level.scale,
+            s.bounds.least,
+            s.bounds.most,
+            s.level.rung().name,
+            s.level.rate,
+            s.display,
+            s.share,
+            s.why,
+            if s.short { ", short of the lowest rate" } else { "" }
+        )
+    }
+
     /// What telemetry sends of it.
     pub fn telemetry(&self) -> telemetry::Fidelity {
         let s = &self.state;
