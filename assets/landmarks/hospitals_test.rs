@@ -27,6 +27,10 @@ struct Measurement {
     source: i64,
     base: f64,
     peak_eave: f64,
+    median_roof: f64,
+    mean_ground: f64,
+    high_ground: f64,
+    roof_navd88: f64,
     basis: String,
     pitched: bool,
     parking: bool,
@@ -109,7 +113,7 @@ fn campus_footprints_and_level_costs() {
         .find(|c| c.name == "Stanford Hospital")
         .unwrap();
     assert!(stanford.buildings.len() >= 2 && stanford.area_m2 > 40000.);
-    let mut vallejo_reference = false;
+    let mut checked_controls = HashSet::new();
     let mut height_mismatches = Vec::new();
     for (i, site) in sites.iter().enumerate() {
         assert!(site.area_m2 >= 5000.);
@@ -239,27 +243,69 @@ fn campus_footprints_and_level_costs() {
                 .iter()
                 .find(|f| f.source == m.source)
                 .expect("ownership on campus");
-            // FAA Digital Obstacle File, cycle 260802, building 06-038716.
-            // Its position falls within OSM way 174609100 at the Vallejo campus.
-            if m.source == building::Source::Way(174609100).code() {
-                let height = m.peak_eave - (m.base + 1.);
-                assert!(
-                    (height - 47. * 0.3048).abs() < 3.,
-                    "Vallejo roof is {height:.1} m above ground"
-                );
-                vallejo_reference = true;
+            let low = m.base + 1.; // One metre of skirt below terrain.
+            let peak_agl = m.peak_eave - low;
+            let main_msl = m.roof_navd88 - (m.peak_eave - m.median_roof);
+            // Sources, feature matches, units and tolerances are in hospitals.md.
+            let source = building::Source::from_code(m.source);
+            let strong = match source {
+                building::Source::Way(174609100) => {
+                    assert!((peak_agl - 47. * 0.3048).abs() < 3.);
+                    assert!((m.roof_navd88 - 82. * 0.3048).abs() < 3.);
+                    true
+                }
+                building::Source::Relation(3830592) => {
+                    assert!(
+                        (m.roof_navd88 - 194.04).abs() < 5.,
+                        "Parnassus peak {}",
+                        m.roof_navd88
+                    );
+                    true
+                }
+                building::Source::Relation(1753562) => {
+                    assert!(
+                        (main_msl - (26.365 + 50. * 0.3048)).abs() < 3.,
+                        "300 Pasteur main roof {main_msl}"
+                    );
+                    true
+                }
+                building::Source::Way(891732466) => {
+                    assert!((m.roof_navd88 - 244. * 0.3048).abs() < 3.);
+                    // FAA 06-038281 measures the obstacle top above this roof.
+                    assert!((0. ..=10.).contains(&(269. * 0.3048 - m.roof_navd88)));
+                    true
+                }
+                _ => false,
+            };
+            if strong {
+                assert_eq!(m.basis, "lidar");
+                checked_controls.insert(m.source);
             }
             if let Some(height) = footprint.mapped_height {
-                // OSM height is the highest point, including any plant above the eave.
-                // The model skirt extends one metre below the lowest sampled terrain.
-                errors.push((m.peak_eave - (m.base + 1.) - height).abs());
+                let error = peak_agl - height;
+                println!(
+                    "{} {:?}: roof {:.2} m NAVD88, above perimeter low/mean/high {:.2}/{:.2}/{:.2} m, OSM {height} m, difference {error:+.2} m",
+                    site.name,
+                    m.source,
+                    m.roof_navd88,
+                    peak_agl,
+                    m.peak_eave - m.mean_ground,
+                    m.peak_eave - m.high_ground
+                );
+                if !strong {
+                    errors.push(error.abs());
+                }
             }
         }
         if !errors.is_empty() {
             errors.sort_by(f64::total_cmp);
             let median = errors[errors.len() / 2];
             if median >= 6. {
-                height_mismatches.push(format!("{} differs by {median:.2} m across {} OSM height tags", site.name, errors.len()));
+                height_mismatches.push(format!(
+                    "{} differs by {median:.2} m across {} OSM height tags",
+                    site.name,
+                    errors.len()
+                ));
             }
         }
         for (level, record) in entry.levels.iter().enumerate() {
@@ -371,6 +417,14 @@ fn campus_footprints_and_level_costs() {
             }
         }
     }
-    assert!(height_mismatches.is_empty(), "{}", height_mismatches.join(", "));
-    assert!(vallejo_reference, "missing FAA reference building");
+    assert!(
+        height_mismatches.is_empty(),
+        "{}",
+        height_mismatches.join(", ")
+    );
+    assert_eq!(
+        checked_controls.len(),
+        4,
+        "missing surveyed control building"
+    );
 }

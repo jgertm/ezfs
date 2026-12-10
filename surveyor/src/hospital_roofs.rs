@@ -70,6 +70,8 @@ struct Envelope {
     source: i64,
     rings: Vec<Vec<[f64; 2]>>,
     base: f64,
+    mean_ground: f64,
+    high_ground: f64,
     height: f64,
     area: f64,
     sources: BTreeSet<usize>,
@@ -277,15 +279,27 @@ fn measure(
 ) -> Result<Option<Envelope>, String> {
     let mut base = f64::INFINITY;
     let mut highest = f64::NEG_INFINITY;
+    let mut perimeter = 0.;
+    let mut ground_integral = 0.;
     let mut rings = vec![];
     for ring in &outline.rings {
+        let mut ground_points = Vec::new();
         let mut xy = vec![];
         for &[lat, lon] in ring {
             let h = ground.height(lat, lon).ok_or("footprint outside terrain")?;
             let p = plan.of(to_ecef(Geodetic::from_degrees(lat, lon, h)));
             base = base.min(p.z);
             highest = highest.max(p.z);
+            ground_points.push(p);
             xy.push(p.truncate().to_array());
+        }
+        for (a, b) in ground_points
+            .iter()
+            .zip(ground_points.iter().cycle().skip(1))
+        {
+            let length = (a.truncate() - b.truncate()).length();
+            perimeter += length;
+            ground_integral += length * (a.z + b.z) / 2.;
         }
         rings.push(xy);
     }
@@ -390,6 +404,8 @@ fn measure(
         steps,
         rings,
         base: base - 1.,
+        mean_ground: ground_integral / perimeter,
+        high_ground: highest,
         height,
     }))
 }
@@ -614,13 +630,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let measurements: Vec<_> = envelopes
         .iter()
-        .map(|e| {
-            json!({
-                "source": e.source, "basis":e.basis, "parking":e.parking,"pitched":e.pitch.is_some(),"base": e.base, "median_roof": e.height, "peak_eave": e.steps.iter().map(|s|s.z).fold(e.height,f64::max),
+        .map(|e| -> Result<Value, String> {
+            let mut peak = (e.rings[0][0], e.height);
+            if let Some(pitch) = e.pitch {
+                peak.1 = pitch.z(peak.0.into());
+                for ring in &e.rings {
+                    for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+                        let (a, b) = (DVec2::from(*a), DVec2::from(*b));
+
+                        let d = pitch.axis.dot(b - a);
+                        if pitch.gable && d != 0. {
+                            let t = (pitch.station - pitch.axis.dot(a)) / d;
+                            if (0. ..=1.).contains(&t) && pitch.intercept > peak.1 {
+                                peak = (a.lerp(b, t).to_array(), pitch.intercept);
+                            }
+                        }
+                        if pitch.z(a) > peak.1 {
+                            peak = (a.to_array(), pitch.z(a));
+                        }
+                    }
+                }
+            }
+            for step in &e.steps {
+                if step.z > peak.1 {
+                    peak = (step.ring[0], step.z);
+                }
+            }
+            let position = plan.position(DVec2::from(peak.0).extend(peak.1));
+            let g = geodesy::wgs84_to_nad83(geodesy::from_ecef(position));
+            let undulation = geoid.at(g.lat.to_degrees(), g.lon.to_degrees()).ok_or("roof outside GEOID18")?;
+            Ok(json!({
+                "mean_ground": e.mean_ground, "high_ground": e.high_ground,
+                "roof_navd88": g.height - undulation,
+                "source": e.source, "basis":e.basis, "parking":e.parking,"pitched":e.pitch.is_some(),"base": e.base, "median_roof": e.height, "peak_eave": peak.1,
                 "tiles": e.sources.iter().map(|&i|name_of(i)).collect::<Vec<_>>()
-            })
+            }))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let survey = json!({"name":site.name,"plan":plan,"roofs":roofs,"shells":shells,
         "osm_ways":ways,"osm_relations":relations,"measurements":measurements,
         "attribution":[landmark::osm::ATTRIBUTION,"NOAA Digital Coast and USGS 3DEP lidar"]});

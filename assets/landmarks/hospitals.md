@@ -55,3 +55,14 @@ A footprint is the horizontal outline of a building, including its courtyards.
 An eave is the edge where the roof meets a wall.
 
 A parking deck can have a raised concrete enclosure. Its roof must stand at least 2.5 m above the deck and meet the same width and sample requirements as a terrace.
+
+## Roof height checks
+
+The survey reports the roof elevation in NAVD 88. It converts the roof point from WGS 84 to NAD 83(2011) and subtracts GEOID18. The model also reports height above the lowest, mean, and highest ground along the mapped rings. The mean weights each edge by length.
+
+* At Vallejo, FAA obstacle 06-038716 gives 47 ft above ground and 82 ft above sea level. The test allows 3 m for each comparison.
+* At Parnassus, the pinned FAA file has no building position in the mapped outline. The largest overlapping city footprint, ID 201006.0000390, gives a peak first-return elevation of 194.04 m NAVD 88. The test allows 5 m between a peak return and a supported roof terrace. [San Francisco building footprint record](https://data.sfgov.org/resource/ynuv-fyni.json?sf16_bldgid=201006.0000390)
+* At 300 Pasteur Drive, the city gives an approximate height of 50 ft for the original hospital complex. This height excludes roof equipment. Twelve evenly spaced samples along the outer ring give a mean ground elevation of 26.365 m NAVD 88. The samples start at the first mapped vertex and use the USGS one-metre DEM of March 2020. The test compares the main roof to 41.61 m and allows 3 m for the approximate grade and the roof level. [City project description](https://www.paloalto.gov/files/assets/public/v/1/planning-amp-development-services/file-migration/development-projects/sumc/stanford-deir.pdf#page=161) · [USGS ground elevation service](https://epqs.nationalmap.gov/v1/json?x=-122.1762174&y=37.4341149&wkid=4326&units=Meters&includeDate=true)
+* At 500 Pasteur Drive, the west rooftop reference is 244 ft MSL. The test allows 3 m for differences between the roof surface and its fitted level. FAA obstacle 06-038281 on this building is 269 ft MSL. The test allows the obstacle to stand up to 10 m above the roof. The original hospital at 300 Pasteur Drive has a separate footprint. [Caltrans roof elevations](https://heliplates.dot.ca.gov/pdfs/Stanford_Hospital_HP.pdf) · [Stanford building identification](https://med.stanford.edu/news/insights/2019/11/the-new-stanford-hospital-welcomes-its-first-patients.html)
+
+Each mapped height tag gives a secondary comparison. Buildings with a surveyed or published control use that control for the test. The remaining mapped heights retain the 6 m campus median error limit.
