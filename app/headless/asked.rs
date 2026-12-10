@@ -5,7 +5,7 @@
 //! (deploy/src/release.rs, `unserved`).
 //!
 //! The flights are a day start at the first airport, flown until the
-//! clouds' noise and the whole geoid have come, and a night flight low
+//! clouds' noise, the whole geoid and the map's tiles have come, and a night flight low
 //! over a city, flown to its complete picture: terrain, land, roads,
 //! bridges, buildings, landmarks and lights.
 
@@ -39,6 +39,8 @@ fn main() {
         day.fly();
     }
     assert_eq!(tiles(&day), 648, "the whole geoid");
+    // The pause menu's map: its index and the chart tiles about the airport.
+    headless::until(&mut day, 600, "the map's tiles", |sim| sim.map()["tiles"].as_u64().unwrap_or(0) > 0);
     drop(day);
 
     let night = headless::loaded(&format!("?lat=37.79&lon=-122.40&agl=400&heading=300&speed=60&{NIGHT}"), window);

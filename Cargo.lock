@@ -155,6 +155,7 @@ version = "0.1.0"
 dependencies = [
  "browser",
  "building",
+ "chart",
  "clouds",
  "console_error_panic_hook",
  "cpal",
@@ -479,6 +480,17 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "chart"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
+ "glam",
+ "miniz_oxide 0.9.1",
+ "postcard",
+ "serde",
+]
 
 [[package]]
 name = "chrono"

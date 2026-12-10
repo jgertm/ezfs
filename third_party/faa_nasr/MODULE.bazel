@@ -46,3 +46,33 @@ exports_files(["APT_BASE.csv", "APT_RWY.csv", "APT_RWY_END.csv"])
     type = "zip",
     url = "https://nfdc.faa.gov/webContent/28DaySub/extra/{}_{}_{}_APT_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0]),
 )
+
+# The cycle's class airspace: each class B, C, D and E volume as a
+# polygon with its floor and ceiling, a shapefile in NAD 83, 72 MB
+# (400 MB unpacked). Its attributes are named in the shapefile's DBF:
+# CLASS, LOCAL_TYPE, LOWER_VAL and LOWER_CODE, UPPER_VAL and UPPER_CODE.
+# chart/tool/main.rs reads it.
+http_archive(
+    name = "class_airspace",
+    build_file_content = """
+filegroup(
+    name = "class_airspace",
+    srcs = ["Shape_Files/Class_Airspace.dbf", "Shape_Files/Class_Airspace.shp", "Shape_Files/Class_Airspace.shx"],
+    visibility = ["//visibility:public"],
+)
+""",
+    integrity = "sha256-pMVYocMX36GsCWxP5aRIbYZYMrqr8fMkxJ0IaQgNugE=",
+    url = "https://nfdc.faa.gov/webContent/28DaySub/{}-{}-{}/class_airspace_shape_files.zip".format(_CYCLE[0], {"Jan": "01", "Feb": "02", "Mar": "03", "Apr": "04", "May": "05", "Jun": "06", "Jul": "07", "Aug": "08", "Sep": "09", "Oct": "10", "Nov": "11", "Dec": "12"}[_CYCLE[1]], _CYCLE[2]),
+)
+
+# The cycle's fixes as tables (`FIX_CSV_DATA_STRUCTURE.csv` in it):
+# FIX_BASE.csv's rows with FIX_USE_CODE "VFR" are the VFR waypoints,
+# named VPxxx, their positions NAD 83.
+http_archive(
+    name = "fix",
+    build_file_content = """
+exports_files(["FIX_BASE.csv"])
+""",
+    integrity = "sha256-kzifRBRxbtMwwOg47R5APKeMJOKulmU/+iGP+DsAXFQ=",
+    url = "https://nfdc.faa.gov/webContent/28DaySub/extra/{}_{}_{}_FIX_CSV.zip".format(_CYCLE[2], _CYCLE[1], _CYCLE[0]),
+)

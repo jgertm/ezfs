@@ -1,0 +1,32 @@
+# The pause menu's map tiles (chart/src/tile.rs): the airspace, the
+# VFR waypoints, the towns, and the motorways and built-up land of the
+# roads' tiles of level 9, over the roads' box: tiles 162 to 167 east,
+# 360 to 365 north. index.json gives each file's label.
+CHART_TILES = ["%d_%d.chart" % (x, y) for y in range(360, 366) for x in range(162, 168)]
+
+genrule(
+    name = "chart",
+    srcs = [
+        "//assets/roads:roads",
+        "//chart:checkpoints.json",
+        "@faa_nasr//:apt",
+        "@faa_nasr//:class_airspace",
+        "@faa_nasr//:fixes",
+        "@openstreetmap//:norcal",
+    ],
+    outs = ["tiles/" + name for name in CHART_TILES] + ["tiles/index.json"],
+    cmd = " ".join([
+        "$(execpath //chart:tool)",
+        "--airspace $(locations @faa_nasr//:class_airspace)",
+        "--airports $(locations @faa_nasr//:apt)",
+        "--fixes $(location @faa_nasr//:fixes)",
+        "--names $(location //chart:checkpoints.json)",
+        "--osm $(location @openstreetmap//:norcal)",
+        "--roads $(locations //assets/roads:roads)",
+        "--tiles 162,360,167,365",
+        "--out $(RULEDIR)/tiles",
+    ]),
+    tags = ["cpu:8"],
+    tools = ["//chart:tool"],
+    visibility = ["//visibility:public"],
+)

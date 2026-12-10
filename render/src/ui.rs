@@ -91,6 +91,13 @@ impl Frame {
         self.vertices.chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
     }
 
+    /// Each corner of each triangle in drawing order: its clip x, y and
+    /// w, its colour, and its stroke (`smooth_line`: along, across, half
+    /// length, half width; a w below 0 for none). A test rasterises them.
+    pub fn corners(&self) -> Vec<([f32; 3], [f32; 4], [f32; 4])> {
+        self.vertices.iter().map(|v| (v.position, v.color, v.stroke)).collect()
+    }
+
     /// Keeps only the triangles whose colour `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn([f32; 4]) -> bool) {
         let kept: Vec<Vertex> = self.vertices.chunks_exact(3).filter(|t| keep(t[0].color)).flatten().copied().collect();
@@ -135,6 +142,16 @@ impl Frame {
         };
         let triangles = ears(corners);
         self.vertices.extend(triangles.iter().flat_map(|t| t.map(|i| point(corners[i]))));
+    }
+    /// Triangles with a colour at each corner, blended between them: the
+    /// pause menu's map's ground. Corners in pixels, three a triangle.
+    pub fn mesh(&mut self, corners: impl IntoIterator<Item = ([f32; 2], [f32; 4])>) {
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        self.vertices.extend(corners.into_iter().map(|(p, color)| Vertex {
+            position: [2.0 * p[0] / w - 1.0, 1.0 - 2.0 * p[1] / h, 1.0],
+            color,
+            stroke: [0., 0., 0., -1.],
+        }));
     }
     /// Capsule stroke with analytic pixel coverage, used by the instrument fonts.
     /// Derivatives in the fragment shader keep the fringe one screen pixel wide

@@ -12,6 +12,7 @@ Use the targets below to inspect the output for a region or feature.
 | Regional buildings | `//assets/buildings:report` | `//assets/buildings:buildings_test` |
 | Surveyed landmarks | `//assets/landmarks:landmarks` | `//assets/landmarks/...` |
 | Palo Alto airport pavement and buildings | `//assets/airports:kpao` | `//assets/airports/...` |
+| [Moving map](../chart/README.md) chart tiles | `//assets/chart` | `//chart/...` |
 
 Use `bazelisk build` with a build target. Use `bazelisk test` with a test target.
 
