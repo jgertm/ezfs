@@ -1734,8 +1734,18 @@ fn panel(app: &App) -> Panel {
             // No wider than 480 CSS pixels, in the middle of the column:
             // the rows of a wide column (a tablet's 926) stretched apart.
             let (column, width) = (r.width() as f32 * k, (r.width() as f32).min(480.0) * k);
-            let left = r.left as f32 * k + (column - width) / 2.0;
+            let mut left = r.left as f32 * k + (column - width) / 2.0;
             let u = text_size(app) / 8.0;
+            // Paused in landscape with room for the map right of the
+            // panel (`map_place`): the panel and the map as one group in
+            // the middle of the screen, the map up to four by three.
+            if app.pause.is_some() && !portrait {
+                let height = (r.bottom as f32 * k - 34.0 * s) - (y + 62.0 * s - 9.0 * s);
+                let map = (height * 4.0 / 3.0).min(w - 32.0 * u - width - 24.0 * u);
+                if map >= 200.0 * u && height >= 160.0 * u {
+                    left = left.min(((w - width - 24.0 * u - map) / 2.0).max(r.left as f32 * k));
+                }
+            }
             Panel { s, left, width, margin: 6.0 * k, top: y + 62.0 * s, reserve: 34.0 * s, touch: true, y, bottom: r.bottom as f32 * k, k, portrait, u, bar: 0.0, title_y: y + 30.0 * s }
         }
         None => {

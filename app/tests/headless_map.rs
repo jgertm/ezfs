@@ -61,6 +61,7 @@ fn golden_gate() {
     let map = map(&mut sim, true);
     picture(&sim, "golden-gate-deck");
     apart(&map, "golden gate");
+    inside(&sim, "golden gate");
     // The road crosses the bridge: the road tiles leave a bridge's ways
     // to its model, and the chart tiles carry them.
     assert!(map["road"].as_f64().unwrap() < 100.0, "no road on the Golden Gate Bridge: {}", map["road"]);
@@ -99,6 +100,7 @@ fn san_jose() {
     picture(&sim, "ksjc-deck");
     assert!(names(&map, "airport").contains(&"KSJC".to_string()), "{map}");
     apart(&map, "san jose");
+    inside(&sim, "san jose");
     conformal(&map, "san jose");
 }
 
@@ -150,8 +152,15 @@ fn fits_beside_the_menu_at_every_size() {
             // Clear of the rows: beside the panel, or in its right part with touch.
             let rows_end = if touch { panel[0] + 0.52 * (panel[1] - panel[0]) } else { panel[1] };
             assert!(x >= rows_end, "{name}: over the rows, {x} before {rows_end}");
+            // Beside the panel with touch: the panel and the map as one
+            // group in the middle of the screen.
+            if touch && x > panel[1] {
+                let (left, right) = (panel[0], w - x - mw);
+                assert!((left - right).abs() < 0.02 * w, "{name}: the menu and the map off the middle, {left} and {right} px clear");
+            }
             apart(&map, name);
             conformal(&map, name);
+            inside(sim, name);
             picture(sim, &format!("size-{name}"));
         }
         assert!(!(touch && upright && map["rect"].is_array()), "{name}: a map on a phone upright");
@@ -170,6 +179,54 @@ fn fits_beside_the_menu_at_every_size() {
     println!("{}", table.join("\n"));
 }
 
+/// A bright sky behind the menu, at day, sunrise and night: the map
+/// covers its rectangle, so it is the same over any picture, and it is
+/// the same at any time of day. Pictures of each over the sky.
+#[test]
+fn reads_over_a_bright_scene_at_any_time() {
+    // `page::DAY`, `page::SUNRISE` and `page::NIGHT`.
+    let times = [("day", "date=2026-04-20&time=17:30"), ("sunrise", "date=2026-06-21&time=13:50"), ("night", "date=2026-06-15&time=07:00")];
+    // A bright sky from the horizon's haze to blue, as a day picture.
+    let sky = |_: usize, y: usize| {
+        let f = y as f32 / DECK.1 as f32;
+        [0.55 + 0.35 * f, 0.7 + 0.22 * f, 0.92 + 0.05 * f]
+    };
+    let mut first: Option<Vec<u8>> = None;
+    for (name, when) in times {
+        // A start each: the map's tiles come with a start.
+        let mut sim = paused(&format!("?paused&{when}"), DECK);
+        let map = map(&mut sim, true);
+        let [x, y, mw, mh] = rect(&map);
+        let frame = sim.menu_frame();
+        let (w, h) = (frame.size.0 as usize, frame.size.1 as usize);
+        let dark = raster(&frame.corners(), w, h);
+        let bright = raster_over(&frame.corners(), w, h, sky);
+        write(&format!("sky-{name}-deck"), w as u32, h as u32, &bright);
+        // The map's rectangle: the same pixels over black and over the sky.
+        let crop = |pixels: &[u8]| -> Vec<u8> {
+            (y.ceil() as usize..(y + mh).floor() as usize).flat_map(|r| pixels[(r * w + x.ceil() as usize) * 3..(r * w + (x + mw).floor() as usize) * 3].to_vec()).collect()
+        };
+        // Within 8 of 255: this test's rasteriser can let one sample
+        // of four through at a seam of two triangles, the GPU none.
+        let (a, b) = (crop(&dark), crop(&bright));
+        let differ: Vec<usize> = (0..a.len() / 3).filter(|&i| (0..3).any(|c| a[3 * i + c].abs_diff(b[3 * i + c]) > 8)).collect();
+        let cw = (x + mw).floor() as usize - x.ceil() as usize;
+        assert!(differ.is_empty(), "{name}: the picture behind shows through the map at {} pixels, first {:?}", differ.len(), differ.iter().take(8).map(|i| (i % cw, i / cw, &a[3 * i..3 * i + 3], &b[3 * i..3 * i + 3])).collect::<Vec<_>>());
+        // The same map at every time of day.
+        let here = crop(&dark);
+        match &first {
+            None => first = Some(here),
+            // The same palette: the ground's detail can differ a little
+            // with the terrain tiles that have come.
+            Some(day) => {
+                let changed = (0..here.len() / 3).filter(|&i| (0..3).any(|c| here[3 * i + c].abs_diff(day[3 * i + c]) > 24)).count();
+                println!("{name}: {changed} of {} map pixels unlike the day's", here.len() / 3);
+                assert!(changed * 100 < here.len() / 3, "{name}: the map is unlike the day's at {changed} pixels");
+            }
+        }
+    }
+}
+
 /// Far from the map's tiles: the ground alone, and no file failed.
 #[test]
 fn no_map_data() {
@@ -178,6 +235,21 @@ fn no_map_data() {
     picture(&sim, "zurich-deck");
     assert_eq!(map["tiles"], 0);
     assert_eq!(map["failed"], serde_json::json!([]), "{map}");
+}
+
+/// No corner of the map's triangles is outside its rectangle: a
+/// symbol, a line or a label at the edge is cut there.
+fn inside(sim: &Sim, name: &str) {
+    let (rect, frame) = sim.map_frame().unwrap_or_else(|| panic!("{name}: no map"));
+    let (w, h) = (frame.size.0 as f32, frame.size.1 as f32);
+    let [x, y, mw, mh] = rect;
+    let corners = frame.corners();
+    assert!(!corners.is_empty(), "{name}: an empty map");
+    for (p, _, _) in corners {
+        let (px, py) = ((p[0] + 1.0) / 2.0 * w, (1.0 - p[1]) / 2.0 * h);
+        let e = 0.01;
+        assert!(px >= x - e && px <= x + mw + e && py >= y - e && py <= y + mh + e, "{name}: a corner at {px}, {py} outside {rect:?}");
+    }
 }
 
 /// No two labels overlap.
@@ -270,8 +342,13 @@ fn close_ups(map: &Value, (w, pixels): &(usize, Vec<u8>), idents: &[&str]) {
 /// a corner's colour blended across its triangle, a stroke's coverage
 /// as the overlay's shader takes it (`Frame::smooth_line`).
 fn raster(corners: &[([f32; 3], [f32; 4], [f32; 4])], w: usize, h: usize) -> Vec<u8> {
+    raster_over(corners, w, h, |_, _| [0.0; 3])
+}
+
+/// `raster` over a picture behind: `behind(x, y)` gives its colour.
+fn raster_over(corners: &[([f32; 3], [f32; 4], [f32; 4])], w: usize, h: usize, behind: impl Fn(usize, usize) -> [f32; 3]) -> Vec<u8> {
     const SUB: [(f32, f32); 4] = [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)];
-    let mut image = vec![[0.0f32; 3]; w * h * 4];
+    let mut image: Vec<[f32; 3]> = (0..w * h * 4).map(|i| behind((i / 4) % w, (i / 4) / w)).collect();
     for t in corners.chunks_exact(3) {
         let p: Vec<[f32; 2]> = t.iter().map(|c| [(c.0[0] + 1.0) * 0.5 * w as f32, (1.0 - c.0[1]) * 0.5 * h as f32]).collect();
         let area = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);

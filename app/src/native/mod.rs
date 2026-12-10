@@ -412,6 +412,17 @@ impl Sim {
         crate::pause::drawn(&app, css)
     }
 
+    /// The map alone as the pause menu draws it, with its rectangle,
+    /// pixels: none where the menu draws no map.
+    pub fn map_frame(&self) -> Option<([f32; 4], render::ui::Frame)> {
+        let app = self.app.borrow();
+        let p = app.pause.as_ref()?;
+        let rect = crate::pause::map_place(&app, p)?;
+        let mut frame = render::ui::Frame::new(app.renderer.size(), true);
+        crate::map::draw(&app, &mut frame, rect, crate::pause::text_size(&app));
+        Some((rect, frame))
+    }
+
     /// The menus and the map as the frame draws them over the picture:
     /// for a test to read or to make a picture of.
     pub fn menu_frame(&self) -> render::ui::Frame {
