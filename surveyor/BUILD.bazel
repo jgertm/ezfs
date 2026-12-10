@@ -413,7 +413,7 @@ rust_binary(
 )
 rust_binary(
     name = "surveyor_sites",
-    srcs = ["src/sites.rs", "src/museums.rs", "src/skylights.rs", "src/stations.rs", "src/platforms.rs", "src/rings.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    srcs = ["src/sites.rs", "src/sf_civic.rs", "src/museums.rs", "src/skylights.rs", "src/stations.rs", "src/platforms.rs", "src/rings.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/sites.rs",
     aliases = {LANDMARK["sites"]: "landmark"},
     edition = "2024",

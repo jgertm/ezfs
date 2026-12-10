@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
+load(":defs.bzl", "DATE", "TIME", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -492,6 +492,8 @@ gallery(
     # The cumulus in motion against the truth: marched by brute force,
     # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
     clip_steps = {
+        # Cover 3 km in the manual three-second clip. The wing stays level.
+        "sf-civic-center": {"approach": "lat=37.77926&lon=-122.38533&heading=270&pitch=-5&agl=140&speed=1020"},
         "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
         # The buildings' one-sample cutoff at 8 pixels, for flicker.
         "user-3": {"onesample8": "buildings=onesample:8"},
@@ -2403,6 +2405,19 @@ name = "golden-gate-marine",
             sway = "6.67,20",
             date = "2026-04-21",
             time = "02:40",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "sf-civic-center",
+            title = "San Francisco Civic Center Plaza",
+            date = DATE,
+            time = TIME,
+            about = "City Hall faces the plaza. The library and the Asian Art Museum frame the view from Fulton Street.",
+            lat = 37.77927,
+            lon = -122.41448,
+            agl = 138,
+            heading = 277,
+            pitch = -15,
             camera = "cockpit",
         ),
     ],

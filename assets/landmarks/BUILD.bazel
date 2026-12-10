@@ -1,3 +1,4 @@
+load(":sf_civic.bzl", "sf_civic_center")
 load(":turbines.bzl", "turbines")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
@@ -30,6 +31,7 @@ regional_maps(
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "marin_civic_map": "37.996,-122.536,38.004,-122.525",
+        "sf_civic_map": "37.7755,-122.4255,37.7825,-122.4125",
         "ferry_map": "37.793,-122.397,37.798,-122.390",
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
@@ -241,6 +243,14 @@ landmark_index(
         ":dish",
         ":marin_civic",
         ":ferry",
+        ":sf_city_hall_paved",
+        ":sf_opera",
+        ":sf_veterans",
+        ":sf_davies",
+        ":sf_asian_art",
+        ":sf_main_library",
+        ":sf_civic_auditorium",
+        ":sf_earl_warren",
         ":umunhum",
         ":pillar_point",
         ":pacifica",
@@ -1320,6 +1330,8 @@ rust_test(
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},
 )
+
+sf_civic_center()
 
 osm_extract(name = "music_concourse_map")
 osm_extract(name = "sf_tree_map")

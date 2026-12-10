@@ -46,6 +46,9 @@ struct Hall {
 #[derive(Deserialize)]
 struct Roof {
     hall: Option<Hall>,
+    /// Direction from the hall towards a glazed street frontage, east and north.
+    glazed_front: Option<DVec2>,
+    window_spacing: Option<DVec2>,
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
     #[serde(default)]
@@ -146,6 +149,15 @@ impl Skin {
             reach: extent as f32,
             rings: vec![ring(a, b, floors[0]), end],
         });
+    }
+    fn windows(&mut self, points: [DVec3; 4], finish: u8, spacing: DVec2) {
+        let length = points[0].distance(points[1]);
+        let height = (points[2].z + points[3].z - points[0].z - points[1].z) / 2.;
+        self.textured_face(
+            points, finish, length * 0.5, false,
+            [0., (length / spacing.x).round().max(1.) as f32],
+            [0., (height / spacing.y).round().max(1.) as f32],
+        );
     }
     fn polygon(
         &mut self,
@@ -378,6 +390,15 @@ impl Roof {
                     a,
                     b,
                 ];
+                if let Some(front) = self.glazed_front {
+                    let edge = (b - a).truncate();
+                    if (-edge.perp()).dot(front) > 0.4 * edge.length() {
+                        // Representative bays and two tall tiers in the public lobby.
+                        let bays = (edge.length() / 3.).round().max(1.) as f32;
+                        out.textured_face(points, material::CURTAIN_WALL, edge.length() * 0.5, false, [0., bays], [0., 2.]);
+                        continue;
+                    }
+                }
                 if let Some(hall) = &self.hall {
                     let [lo, hi] = hall.ends;
                     let along = [a, b].map(|p| p.truncate().dot(hall.axis));
@@ -402,7 +423,11 @@ impl Roof {
                         continue;
                     }
                 }
-                out.face(points, wall, a.distance(b) * 0.5);
+                if let Some(spacing) = self.window_spacing {
+                    out.windows(points, wall, spacing);
+                } else {
+                    out.face(points, wall, a.distance(b) * 0.5);
+                }
             }
         }
         Ok(())
@@ -594,7 +619,7 @@ impl Roof {
                         Self::planted_panel(out, &poly, &garden, &holes, &z, extent)?;
                     } else {
                         let sheet = match self.kind {
-                            Kind::Facets => PALE_SHEET,
+                            Kind::Facets => self.roof_material.unwrap_or(PALE_SHEET),
                             Kind::Membrane => material::LIGHT_MEMBRANE,
                             Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
@@ -647,16 +672,15 @@ impl Roof {
                             } else if exterior == material::GLAZING {
                                 self.office_wall(out, e, f, p, q, &z, tol);
                             } else {
-                                out.face(
-                                    [
-                                        p.extend(self.base),
-                                        q.extend(self.base),
-                                        p.extend(z(p)),
-                                        q.extend(z(q)),
-                                    ],
-                                    exterior,
-                                    extent,
-                                );
+                                let points = [p.extend(self.base), q.extend(self.base), p.extend(z(p)), q.extend(z(q))];
+                                if let Some(spacing) = self.window_spacing {
+                                    let axis = (f - e).normalize();
+                                    let bays = [p, q].map(|x| ((x - e).dot(axis) / spacing.x) as f32);
+                                    let floors = ((z(p) + z(q)) * 0.5 - self.base) / spacing.y;
+                                    out.textured_face(points, exterior, extent, false, bays, [0., floors as f32]);
+                                } else {
+                                    out.face(points, exterior, extent);
+                                }
                             }
                         }
                     }
@@ -967,6 +991,10 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 // in the survey's tangent frame. The optional cap uses the upper vertices.
 #[derive(Deserialize)]
 struct Shell {
+    min_tolerance: Option<f64>,
+    glazed_front: Option<DVec2>,
+    #[serde(default)]
+    window_spacing: Option<DVec2>,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
     wall: u8,
@@ -980,7 +1008,7 @@ struct Shell {
 }
 impl Shell {
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
-        if self.max_tolerance.is_some_and(|limit| tol > limit) {
+        if self.max_tolerance.is_some_and(|limit| tol > limit) || self.min_tolerance.is_some_and(|limit| tol < limit) {
             return Ok(());
         }
         if self.lower.is_empty() || self.upper.len() != self.lower.len() {
@@ -1011,11 +1039,14 @@ impl Shell {
                     continue;
                 }
 
-                out.face(
-                    [bottom[i], bottom[j], top[i], top[j]],
-                    self.wall,
-                    bottom[i].distance(bottom[j]) * 0.5,
-                );
+                let points = [bottom[i], bottom[j], top[i], top[j]];
+                if let Some(spacing) = self.window_spacing {
+                    let edge = (bottom[j] - bottom[i]).truncate();
+                    let glass = self.glazed_front.is_some_and(|front| -edge.perp().normalize().dot(front) > 0.3);
+                    out.windows(points, if glass { material::CURTAIN_WALL } else { self.wall }, spacing);
+                } else {
+                    out.face(points, self.wall, bottom[i].distance(bottom[j]) * 0.5);
+                }
             }
             rings.push(indices.iter().map(|&i| xy[i]).collect());
             vertices.extend(indices.into_iter().map(|i| top[i]));

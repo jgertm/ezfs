@@ -176,7 +176,7 @@ const TUNNEL_LAMP = 32u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 80>(
+const FINISHES = array<Finish, 84>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -257,6 +257,10 @@ const FINISHES = array<Finish, 80>(
     Finish(0, .30, 0, PLAIN, NONE, METRIC, CLOSED, TUNNEL_LAMP, vec3f(.90,.90,.88)), // 96 Tunnel lamp
     Finish(0, .85, .15, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.55,.55,.53)), // 97 Tunnel concrete
     Finish(0, .60, .10, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.62,.30,.06)), // 98 Tunnel bay paint
+    Finish(0, .85, .20, PLAIN, NONE, SURVEY, vec4f(.48,.82,GREY_GLASS,ARCH), OCCUPIED, vec3f(.45,.44,.42)), // 99 Granite arcade
+    Finish(0, .9, .24, COURSES, vec4f(.50,1.05,.025,.35), METRIC, CLOSED, OFF, vec3f(.40,.40,.38)), // 100 Rusticated granite
+    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED, vec3f(.59,.59,.56)), // 101 Pale granite casements
+    Finish(.24, .65, .18, PATCHES, vec4f(.14,0,0,0), METRIC, CLOSED, OFF, vec3f(.16,.20,.18)), // 102 Grey-green dome sheathing
 );
 
 fn finish_of(id: u32) -> Finish {
