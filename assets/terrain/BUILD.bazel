@@ -270,12 +270,6 @@ filegroup(
     visibility = ["//assets/landmarks:__pkg__"],
 )
 
-filegroup(
-    name = "altamont_ground",
-    srcs = [":bay_area_ground_8_82_181", ":bay_area_ground_8_83_181"],
-    visibility = ["//assets/landmarks:__pkg__"],
-)
-
 # The tutorial's end flown over the terrain: the autopilot from every
 # heading meets no hill for a minute and a half.
 rust_test(

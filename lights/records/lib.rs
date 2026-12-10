@@ -18,6 +18,37 @@ impl Flash {
     }
 }
 
+/// How the nacelle lights of a wind farm flash: `rate` times a minute.
+///
+/// FAA AC 70/7460-1L paragraph 13.5.3: the lights of a farm flash
+/// together, within 0.05 s. A farm with `scattered` zero does that, at
+/// the `phase` its lights share. A farm with a cycle does not: for
+/// `scattered` seconds each light flashes on its own clock, its own
+/// `phase`; then all are dark for `dark` seconds; then all are lit
+/// together for `together` seconds, one long flash; and again. The
+/// cycle is the farm's data, not a rule.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Farm {
+    pub rate: u8,
+    pub scattered: f32,
+    pub dark: f32,
+    pub together: f32,
+    /// Where the farm is in its cycle at the epoch, s.
+    pub start: f32,
+}
+
+impl Farm {
+    /// A farm whose lights always flash together.
+    pub const fn synchronised(rate: u8) -> Farm {
+        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, start: 0.0 }
+    }
+
+    /// The length of its cycle, s: zero for a farm always together.
+    pub fn cycle(&self) -> f64 {
+        f64::from(self.scattered) + f64::from(self.dark) + f64::from(self.together)
+    }
+}
+
 /// Which way an aircraft's position light shows: 14 CFR 23.1387.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -66,8 +97,8 @@ pub enum Fixture {
     L810,
     L810Flashing,
     L864,
-    /// Nacelle-mounted L-864 on a project clock, in flashes per minute.
-    TurbineL864 { rate: u8 },
+    /// L-864 on a wind turbine's nacelle, on its farm's controller.
+    TurbineL864 { farm: Farm },
     L865,
     L864L865,
     L856,

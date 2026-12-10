@@ -12,6 +12,7 @@ clouds = { path = "../clouds" }
 land = { path = "../land" }
 noise = { path = "../noise" }
 sky = { path = "../sky" }
+turbine_rotors = { path = "../landmark/turbines/rotors" }
 naga = { workspace = true }
 png = { workspace = true }
 wgpu = { workspace = true }

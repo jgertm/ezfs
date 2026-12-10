@@ -112,7 +112,7 @@ fn placed_vertex(raw: VsIn, p: Placement) -> VsIn {
     var rotation = p.rotation;
     let material = raw.material & 255u;
     if material == 78u || material == 79u {
-        let wind = frame.turbine[1].zw;
+        let wind = frame.turbine[4].zw;
         let yaw = 0.5 * atan2(wind.y, wind.x);
         let q = vec4f(0.0, 0.0, sin(yaw), cos(yaw));
         var turn = q;

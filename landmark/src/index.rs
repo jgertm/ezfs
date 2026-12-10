@@ -478,7 +478,7 @@ impl Entry {
     }
 
     pub fn is_wind_farm(&self) -> bool {
-        self.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/altamont/"))
+        self.levels.first().is_some_and(|level| level.path.starts_with("assets/landmarks/wind_turbines/"))
     }
 
     pub fn is_ground_vegetation(&self) -> bool {

@@ -2337,6 +2337,12 @@ name = "golden-gate-marine",
             },
         ),
         scene(
+            name = "kpao-east-night", title = "East from above Palo Alto by night",
+            about = "The far wind farms past the East Bay hills, 50 to 60 km off: their red lights are below what the eye sees.",
+            lat = 37.461, lon = -122.115, agl = 1000, heading = 52, pitch = -3,
+            time = "07:00", wind = "290,18", camera = "cockpit",
+        ),
+        scene(
             name = "slac-tunnel-entrance",
             title = "The SLAC tunnel's west portal",
             about = "A game element: 70 m out on the tunnel's axis at mid height, the lit frame of the west portal and the lamps inside.",

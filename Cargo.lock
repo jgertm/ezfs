@@ -3152,6 +3152,7 @@ dependencies = [
  "noise",
  "png",
  "sky",
+ "turbine_rotors",
  "wgpu",
 ]
 
@@ -4167,6 +4168,10 @@ dependencies = [
  "thiserror 2.0.21",
  "utf-8",
 ]
+
+[[package]]
+name = "turbine_rotors"
+version = "0.1.0"
 
 [[package]]
 name = "typenum"

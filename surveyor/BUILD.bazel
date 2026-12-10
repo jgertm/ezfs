@@ -467,13 +467,13 @@ rust_test(
     aliases = {"//terrain:format": "terrain", LANDMARK["buildings"]: "landmark"},
     data = [
         "@geoids//:geoid18",
-        "//assets/landmarks:altamont_survey",
+        "//assets/landmarks:wind_turbines_survey",
         "@usgs_ept//:altamont_2021",
     ],
     edition = "2024",
     env = {
         "GEOID18": "$(rootpath @geoids//:geoid18)",
-        "TURBINES": "$(rootpath //assets/landmarks:altamont_survey)",
+        "TURBINES": "$(rootpath //assets/landmarks:wind_turbines_survey)",
         "USGS": "$(rootpaths @usgs_ept//:altamont_2021)",
     },
     deps = ALL_DEPS + [LANDMARK["buildings"]],
