@@ -70,6 +70,14 @@ pub struct Fidelity {
     /// The most the picture may be, as a share of the canvas across: a
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
+    /// The display's rate, Hz, where the program knows it: a window's
+    /// monitor's. The ticks told are then the display's own, each
+    /// `1000 / display` ms after the last, and not the calls for a
+    /// frame: a program's loop calls when it will, a browser at each
+    /// tick.
+    pub display: Option<f64>,
+    /// The rate the ticks told last were of, and the last one's number.
+    ticked: Option<(f64, f64)>,
 }
 
 /// The fidelity's bounds kept within `most` (`render::memory::Plan`).
@@ -112,7 +120,7 @@ impl Fidelity {
         let bounds = capped(scale::bounds(size, ratio), most);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, display: None, ticked: None }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -128,11 +136,34 @@ impl Fidelity {
         if self.fed {
             return;
         }
-        self.step(Input::Tick(now));
+        match self.display {
+            None => self.step(Input::Tick(now)),
+            Some(hz) => self.display_ticks(now, hz),
+        }
         let loading = self.incomplete && now - self.applied_at < LOADING;
         if !measuring || loading {
             self.step(Input::Interrupt(now));
             self.last_done = None;
+        }
+    }
+
+    /// Tells the controller the ticks of a display of `hz` that have
+    /// come by `now` since the last call: every one, so that the gaps
+    /// it sees are the display's, however far apart the calls are. A
+    /// call after `scale::GAP` tells one tick, and the controller takes
+    /// the gap as its interruption.
+    fn display_ticks(&mut self, now: f64, hz: f64) {
+        let period = 1000.0 / hz;
+        let tick = (now / period).floor();
+        let from = match self.ticked {
+            Some((of, last)) if of == hz && (tick - last) * period <= scale::GAP => last + 1.0,
+            _ => tick,
+        };
+        self.ticked = Some((hz, tick));
+        let mut n = from;
+        while n <= tick {
+            self.step(Input::Tick(n * period));
+            n += 1.0;
         }
     }
 

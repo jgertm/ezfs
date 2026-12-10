@@ -101,6 +101,45 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
     assert!(!sim.surface_lost());
 }
 
+/// The display's ticks are the monitor's, not the loop's calls. Told the monitor's rate (`Sim::set_display`), the
+/// fidelity's controller has that rate as the display's whatever the time between calls: 0.5 ms (a loop that
+/// spins), 4 ms, a tick, 46 ms (a GPU slower than the display). Calls taken as ticks would make calls 4 ms
+/// apart a display of 240 Hz, and the rate held a seventh of it. A call that gives no frame waits for the next tick:
+/// a loop that waits as `Sim::wait` says makes two calls a tick at most, not one each half millisecond.
+#[test]
+fn the_display_is_the_monitors_whatever_the_loop_does() {
+    const HZ: f64 = 60.0;
+    let mut sim = headless::start(&format!("{QUERY}&{}", headless::PLAIN), headless::SMALL);
+    sim.draw_every_frame();
+    sim.set_display(HZ);
+    let mut sim = flown(sim);
+    for (step, calls) in [(0.0005, 600), (0.004, 300), (1.0 / HZ, 120), (0.046, 60), (0.002, 400)] {
+        for call in 0..calls {
+            frames_of(&mut sim, 1, step);
+            assert_eq!(sim.display(), Some(HZ), "call {call} of those {} ms apart", step * 1000.0);
+        }
+    }
+    // The loop of the window, for two seconds of the clock: a call, then the wait it asks for, and half a
+    // millisecond of the call's own work.
+    let (began, mut calls, mut waited) = (app::native::now(), 0, 0);
+    while app::native::now() - began < 2000.0 {
+        sim.fly();
+        calls += 1;
+        let wait = sim.wait();
+        assert!(wait.as_secs_f64() <= 1.0 / HZ, "a wait of {wait:?}, longer than a tick");
+        waited += u32::from(wait > Duration::ZERO);
+        // The wait ends on a tick: the call after it is the tick's. The clock runs on between the two readings.
+        if wait > Duration::ZERO {
+            let ends = (app::native::now() + wait.as_secs_f64() * 1000.0) * HZ / 1000.0;
+            assert!((ends - ends.round()).abs() < 0.02, "the wait ends {ends} ticks on the clock");
+        }
+        skip_clock(wait.as_secs_f64() * 1000.0 + 0.5);
+        assert_eq!(sim.display(), Some(HZ));
+    }
+    eprintln!("headless: {calls} calls in 2 s of a {HZ} Hz display, {waited} of them waited after");
+    assert!(calls <= 250 && waited >= 60, "{calls} calls, {waited} waits");
+}
+
 /// The Actions button (X, 2) held with no release, as when Steam's overlay takes the release, engages the
 /// autopilot once at the long press and does nothing more, however long it stays down. The list never opens.
 #[test]
