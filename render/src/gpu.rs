@@ -7929,34 +7929,43 @@ impl Renderer {
         let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
         let b = &self.bridges;
         let run = b.casting.as_ref().unwrap_or(&b.drawn);
-        let mut cast = vec![[false; shadow::CASCADES]; run.keys.len()];
-        for (layer, casters) in b.casters.iter().enumerate() {
-            let mut start = 0;
-            for (n, &end) in run.ends.iter().enumerate() {
-                cast[n][layer] = end > start && casters.ranges.iter().any(|range| range.start <= start && end <= range.end);
-                start = end;
+        // Each cell of each tile with something in it, and whether the
+        // part of it each cascade takes (`prepare_bridge_casters`) was
+        // drawn there.
+        let covered = |layer: usize, range: std::ops::Range<u32>| range.is_empty() || b.casters[layer].ranges.iter().any(|r| r.start <= range.start && range.end <= r.end);
+        let mut tiles = Vec::new();
+        let mut start = 0;
+        for (key, &end) in run.keys.iter().zip(&run.ends) {
+            let (tile, held) = (start, &b.held[key]);
+            start = end;
+            if end == tile {
+                continue;
             }
-        }
-        // A tile with nothing in it casts nothing.
-        let tiles = run
-            .keys
-            .iter()
-            .zip(cast)
-            .filter(|(key, _)| b.held[*key].indices.1 > 0)
-            .map(|(key, cascades)| {
-                let held = &b.held[key];
-                shadow::Caster {
+            let offset = (held.origin - seen.camera).as_vec3();
+            let whole = !held.buildings || held.cells.len() < 2;
+            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band])> = if whole {
+                vec![(held.centre, held.radius, tile..end, &[])]
+            } else {
+                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..])).collect()
+            };
+            for (centre, radius, range, bands) in cells {
+                let cascades = std::array::from_fn(|layer| {
+                    let half_texel = (cascades[layer].texel / 2.0) as f32;
+                    let count = bands.iter().find(|band| band.thinnest <= half_texel).map_or(range.len() as u32, |band| band.indices);
+                    covered(layer, range.start..range.start + count)
+                });
+                tiles.push(shadow::Caster {
                     key: *key,
-                    centre: (held.origin - seen.camera).as_vec3() + held.centre,
-                    radius: held.radius,
+                    centre: offset + centre,
+                    radius,
                     tallest: held.tallest,
                     widest: f32::INFINITY,
                     buildings: held.buildings,
                     drawn: b.drawn.keys.contains(key),
                     cascades,
-                }
-            })
-            .collect();
+                });
+            }
+        }
         // Each group of each landmark drawn in sight; a cascade may draw
         // the landmark at a coarser level (`View::cascaded`), whose key
         // is the same above its level's eight bits.
@@ -7977,7 +7986,8 @@ impl Renderer {
                     key: *key,
                     centre: offset + group.centre,
                     radius: group.radius,
-                    tallest: 0.0,
+                    // As tall as its sphere: how far its shadow is followed.
+                    tallest: 2.0 * group.radius,
                     widest: group.widest,
                     buildings: false,
                     drawn: true,
@@ -9878,20 +9888,50 @@ impl Renderer {
                 // throws a shadow at this sun. Of those, only the tiles
                 // whose shadows reach the view are drawn, and not those
                 // all where a finer cascade serves alone
-                // (`shadow::needs`).
+                // (`shadow::needs`). A tile of buildings is judged cell by
+                // cell, and of each cell only the buildings at least half
+                // a texel across in every way are drawn (`Cell::bands`,
+                // thickest first): a part thinner than a texel across the
+                // sunlight is left out of the map's depth anyway
+                // (`widened` in parts.wgsl, `WHOLE` in
+                // landmark_shadow.wgsl).
+                let half_texel = (cascade.texel / 2.0) as f32;
                 let mut start = 0;
+                let mut add = |range: std::ops::Range<u32>| {
+                    if range.is_empty() {
+                        return;
+                    }
+                    match ranges.last_mut().filter(|r| r.end == range.start) {
+                        Some(last) => last.end = range.end,
+                        None => ranges.push(range),
+                    }
+                };
                 for (key, &end) in run.keys.iter().zip(&run.ends) {
                     let held = &b.held[key];
-                    let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
-                    let casts = end > start
-                        && shadow::needs(cascades, layer, centre, held.radius, shadow::shadow_length(held.tallest, elevation), view.sun.direction, view.camera_rot, tan_y, aspect);
-                    if casts {
-                        match ranges.last_mut().filter(|r| r.end == start) {
-                            Some(range) => range.end = end,
-                            None => ranges.push(start..end),
-                        }
-                    }
+                    let tile = start;
                     start = end;
+                    if end == tile {
+                        continue;
+                    }
+                    let offset = (held.origin - view.camera_pos).as_vec3();
+                    let length = shadow::shadow_length(held.tallest, elevation);
+                    let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    // The tile's sphere, grown to hold its cells' spheres.
+                    let radius = held.cells.iter().map(|c| (c.centre - held.centre).length() + c.radius).fold(held.radius, f32::max);
+                    if !needs(held.centre, radius) {
+                        continue;
+                    }
+                    if !held.buildings || held.cells.len() < 2 {
+                        add(tile..end);
+                        continue;
+                    }
+                    for cell in &held.cells {
+                        if cell.count == 0 || !needs(cell.centre, cell.radius) {
+                            continue;
+                        }
+                        let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
+                        add(tile + cell.offset..tile + cell.offset + count);
+                    }
                 }
             }
             if casters.made == run.made && casters.ranges == ranges {

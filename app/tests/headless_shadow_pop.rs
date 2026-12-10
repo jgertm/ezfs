@@ -1,6 +1,8 @@
-//! No shadow appears late: every tile of buildings or of bridges drawn
-//! in sight is drawn into each cascade of the shadow maps that its
-//! shadow in the picture is read from (`render::shadow::needs`).
+//! No shadow appears late: every tile of bridges and every cell of a
+//! tile of buildings drawn in sight is drawn into each cascade of the
+//! shadow maps that its shadow in the picture is read from
+//! (`render::shadow::needs`), and every landmark into each cascade it
+//! casts into at all.
 //!
 //! The flight is the one where the user saw the shadows of downtown's
 //! towers come in late: 750 ft over the east of San Francisco, heading
@@ -39,8 +41,6 @@ struct Seen {
     /// and the nearest of those, m, with its cascade.
     missing: usize,
     nearest: Option<(f32, usize)>,
-    /// Per cascade, how far the farthest tile drawn into it was, m.
-    farthest: [f32; CASCADES],
     /// The same of the landmarks drawn.
     landmarks: usize,
     landmarks_missing: usize,
@@ -67,11 +67,6 @@ fn check(sim: &Sim, seen: &mut Seen) {
     seen.frames += 1;
     for tile in casting.tiles.iter() {
         let distance = (tile.centre.length() - tile.radius).max(0.0);
-        for k in 0..CASCADES {
-            if tile.cascades[k] {
-                seen.farthest[k] = seen.farthest[k].max(distance);
-            }
-        }
         if !tile.drawn {
             continue;
         }
@@ -120,8 +115,8 @@ fn fly(when: &str, speed: f64, rate: u32, seconds: f64) -> Seen {
     }
     let (late, farthest, never) = seen.late();
     eprintln!(
-        "{when} at {speed} m/s: {} frames, {} tiles drawn, {} without a shadow they need (nearest {:?} m, cascade); {late} tiles' shadows came after them, the farthest at {farthest:.0} m, {never} never had theirs; drawn into each cascade to {:?} m; landmarks {} groups, {} without (nearest {:?}); heightfield adrift {:.0} m at most",
-        seen.frames, seen.tiles, seen.missing, seen.nearest, seen.farthest.map(|f| f.round()), seen.landmarks, seen.landmarks_missing, seen.landmark_nearest, sim.work().most.adrift
+        "{when} at {speed} m/s: {} frames, {} tiles and cells drawn, {} without a shadow they need (nearest {:?} m, cascade); {late} tiles' shadows came after them, the farthest at {farthest:.0} m, {never} never had theirs; landmarks {} groups, {} without (nearest {:?}); heightfield adrift {:.0} m at most",
+        seen.frames, seen.tiles, seen.missing, seen.nearest, seen.landmarks, seen.landmarks_missing, seen.landmark_nearest, sim.work().most.adrift
     );
     for &(n, k) in &seen.landmarks_which {
         eprintln!("  landmark {n} {:?} lacks cascade {k}", sim.landmark_path(n as usize));

@@ -168,8 +168,8 @@ pub struct Casting {
     pub rotation: glam::Quat,
     pub tan_y: f32,
     pub aspect: f32,
-    /// The tiles of bridges and buildings drawn, and those drawn only
-    /// for their shadows.
+    /// The tiles of bridges and the cells of the tiles of buildings
+    /// (`bridges::Cell`), drawn in sight or only for their shadows.
     pub tiles: Vec<Caster>,
     /// The landmarks drawn in sight.
     pub landmarks: Vec<Caster>,
@@ -208,18 +208,18 @@ pub fn inside_finer(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radi
     }
 }
 
-/// Whether a caster's sphere, its shadow `length` m along the sunlight,
-/// must be drawn into cascade `k` for its shadow to be in the picture:
-/// it can cast into the cube, its shadow reaches the cube from the sun's
-/// side, its shadow can reach the view, and it is not all where a finer
-/// cascade serves.
+/// Whether a caster's sphere, its shadow `length` m along the sunlight
+/// (`shadow_length`), must be drawn into cascade `k` for its shadow to
+/// be in the picture: it can cast into the cube, its shadow reaches the
+/// cube from the sun's side, its shadow reaches the view before the
+/// ground, and it is not all where a finer cascade serves.
 #[allow(clippy::too_many_arguments)]
 pub fn needs(cascades: &[Cascade; CASCADES], k: usize, centre: Vec3, radius: f32, length: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
     let cascade = &cascades[k];
     let depth = cascade.light.transform_point3(centre).z;
     casts_into(cascade, centre, radius)
         && depth + (radius + length + 4.0 * cascade.texel as f32) / (2.0 * cascade.reach as f32) >= 0.0
-        && shadow_in_view(cascade, centre, radius, sun, camera, tan_y, aspect)
+        && shadow_in_view_within(cascade, centre, radius, length, sun, camera, tan_y, aspect)
         && !inside_finer(cascades, k, centre, radius, length)
 }
 
@@ -235,6 +235,13 @@ pub fn shadow_length(tallest: f32, elevation: f32) -> f32 {
 /// Clip the shadow ray against each plane expanded by the sphere
 /// radius. Four extra texels cover widening, normal offset and PCF.
 pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
+    shadow_in_view_within(cascade, centre, radius, f32::INFINITY, sun, camera, tan_y, aspect)
+}
+
+/// `shadow_in_view` of a shadow that ends `length` m along the sunlight
+/// from the sphere, where it meets the ground (`shadow_length`).
+#[allow(clippy::too_many_arguments)]
+pub fn shadow_in_view_within(cascade: &Cascade, centre: Vec3, radius: f32, length: f32, sun: Vec3, camera: glam::Quat, tan_y: f32, aspect: f32) -> bool {
     let radius = radius + 4.0 * cascade.texel as f32;
     let eye = camera.conjugate() * centre;
     let ray = camera.conjugate() * -sun;
@@ -248,7 +255,7 @@ pub fn shadow_in_view(cascade: &Cascade, centre: Vec3, radius: f32, sun: Vec3, c
         return false;
     }
     let mut start = (-2.0 * reach * at.z - radius).max(0.0);
-    let mut end = 2.0 * reach * (1.0 - at.z) + radius;
+    let mut end = (2.0 * reach * (1.0 - at.z)).min(length) + radius;
     for plane in [Vec3::new(1.0, 0.0, -tan_x), Vec3::new(-1.0, 0.0, -tan_x), Vec3::new(0.0, 1.0, -tan_y), Vec3::new(0.0, -1.0, -tan_y)] {
         let offset = plane.dot(eye) + radius * plane.length();
         let slope = plane.dot(ray);
