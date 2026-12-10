@@ -23,10 +23,10 @@ impl Flash {
 /// FAA AC 70/7460-1L paragraph 13.5.3: the lights of a farm flash
 /// together, within 0.05 s. A farm with `scattered` zero does that, at
 /// the `phase` its lights share. A farm with a cycle does not: for
-/// `scattered` seconds each light flashes on its own clock, its own
-/// `phase`; then all are dark for `dark` seconds; then all are lit
-/// together for `together` seconds, one long flash; and again. The
-/// cycle is the farm's data, not a rule.
+/// `scattered` seconds each light flashes on its own slow clock, its own
+/// `phase` and its own period (`Farm::own_period`); then all are dark
+/// for `dark` seconds; then all are lit together for `together` seconds,
+/// one long flash; and again. The cycle is the farm's data, not a rule.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Farm {
     pub rate: u8,
@@ -35,17 +35,30 @@ pub struct Farm {
     pub together: f32,
     /// Where the farm is in its cycle at the epoch, s.
     pub start: f32,
+    /// The middle period of a light's own clock in the scattered part, s.
+    pub period: f32,
+    /// How far a light's own period is from `period` at the most, s.
+    pub spread: f32,
 }
 
 impl Farm {
     /// A farm whose lights always flash together.
     pub const fn synchronised(rate: u8) -> Farm {
-        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, start: 0.0 }
+        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, start: 0.0, period: 0.0, spread: 0.0 }
     }
 
     /// The length of its cycle, s: zero for a farm always together.
     pub fn cycle(&self) -> f64 {
         f64::from(self.scattered) + f64::from(self.dark) + f64::from(self.together)
+    }
+
+    /// The period of the own clock of the light at `phase` (its noise,
+    /// `phase`), s: from `period - spread` to `period + spread`, by a
+    /// second hash of the stream `LIGHT_PHASE`.
+    pub fn own_period(&self, phase: f32) -> f64 {
+        let hash = noise::xxh32(noise::LIGHT_PHASE.key().0, &[phase.to_bits(), 1]);
+        let share = (hash >> 8) as f64 / 16_777_216.0;
+        f64::from(self.period) + f64::from(self.spread) * (2.0 * share - 1.0)
     }
 }
 

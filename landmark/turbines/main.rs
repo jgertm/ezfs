@@ -110,12 +110,22 @@ struct Scattered {
 /// four times an L-864's 0.5 s flash.
 const LONG_FLASH: f32 = 2.0;
 
+/// The middle period of a light's own clock in a scattered part, s: one
+/// L-864 flash of 0.5 s each period, so that a few lights at a time
+/// flash. A choice: the pilot gives no period.
+const OWN_PERIOD: f32 = 5.0;
+
+/// How far a light's own period is from `OWN_PERIOD` at the most, s, by
+/// the noise of its place: a choice.
+const OWN_SPREAD: f32 = 1.0;
+
 /// The Altamont Pass Wind Resource Area, its box drawn about its
 /// projects from Vasco Road to Mulqueeney Ranch. A pilot who flies over
 /// it at night describes its lights: first each blinks on its own, then a
 /// short pause, then all light up together, and again. The pilot gives
-/// 10 s on their own and a 3 s pause; the long flash is `LONG_FLASH`,
-/// and the lights scatter again at once after it.
+/// 10 s on their own and a 3 s pause; on their own each flashes once in
+/// about `OWN_PERIOD`; the long flash is `LONG_FLASH`, and the lights
+/// scatter again at once after it.
 const SCATTERED: [Scattered; 1] = [Scattered {
     name: "Altamont Pass Wind Resource Area",
     bounds: [37.62, -121.76, 37.85, -121.53],
@@ -230,7 +240,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some(s) => {
                     let [south, west, north, east] = s.bounds;
                     let centre = to_ecef(Geodetic::from_degrees((south + north) / 2., (west + east) / 2., 0.));
-                    let mut farm = Farm { rate: RATE, scattered: s.scattered, dark: s.dark, together: s.together, start: 0.0 };
+                    let mut farm = Farm {
+                        rate: RATE,
+                        scattered: s.scattered,
+                        dark: s.dark,
+                        together: s.together,
+                        start: 0.0,
+                        period: OWN_PERIOD,
+                        spread: OWN_SPREAD,
+                    };
                     farm.start = lights::phase(centre) * farm.cycle() as f32;
                     (farm, lights::phase(foot(t)))
                 }

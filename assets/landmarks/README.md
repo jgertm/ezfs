@@ -33,7 +33,7 @@ Facade materials, occupied windows, weathering, and small fixtures usually use e
 | Transamerica Pyramid | Windows use a repeating pattern. A steady light represents the spire. The night scene omits special-event colours. |
 | Salesforce Tower | The crown has steady luminance. The model omits individual sunshades, crown perforations, and the animated artwork. |
 | Wind turbines | USWTDB v9.1 gives each position and size. A rule sizes a turbine without inventory dimensions from its FAA tip height. One prototype serves each project, model, and size. Rotor speeds without a manufacturer figure use a tip-speed rule. |
-| Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, then a 3 s pause, then one 2 s flash of all lights. The 2 s length is an estimate. Other farms flash in synchrony. |
+| Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, then a 3 s pause, then one 2 s flash of all lights. In the individual part, each light flashes once in 4 to 6 s. The 2 s length and the 4 to 6 s period are estimates. Other farms flash in synchrony. |
 | Apple Park and KGO towers | The campus uses uniform floor heights and glazing. The antenna towers use regular bracing and estimated paint. |
 
 ## Bridges

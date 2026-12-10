@@ -86,7 +86,7 @@ fn showing(flash: Flash, utc: f64, phase: f64) -> bool {
 
 /// Whether a wind turbine's light on `farm`'s controller shows a flash
 /// at `utc`, its own clock `phase` (`Farm`): in the farm's scattered
-/// part on that clock, in its dark part never, and in its together part
+/// part on that clock, one L-864 flash each `Farm::own_period`, in its dark part never, and in its together part
 /// all the time, one long flash.
 fn farm_showing(farm: Farm, utc: f64, phase: f64) -> bool {
     let flash = Flash::per_minute(farm.rate.into(), L864_FLASH.duration);
@@ -97,7 +97,8 @@ fn farm_showing(farm: Farm, utc: f64, phase: f64) -> bool {
     let t = (utc + f64::from(farm.start)).rem_euclid(cycle);
     let (scattered, dark) = (f64::from(farm.scattered), f64::from(farm.dark));
     if t < scattered {
-        showing(flash, utc, phase)
+        let own = Flash { period: farm.own_period(phase as f32), duration: L864_FLASH.duration };
+        showing(own, utc, phase)
     } else {
         t >= scattered + dark
     }
@@ -264,11 +265,16 @@ impl Photometry for Fixture {
         let lit = self.lit(toward);
         let [day, twilight, night] = flashes(self).map(|flash| flash.map_or(1.0, |f| (f.duration.max(SHOWN) / f.period) as f32));
         // A farm with a cycle flashes for its scattered part, is dark,
-        // and is lit for its together part.
+        // and is lit for its together part. Its lights' own periods are
+        // even from `period - spread` to `period + spread`: the mean of
+        // one over the period is ln((p + s) / (p - s)) / 2s.
         let [day, twilight, night] = match self {
             Fixture::TurbineL864 { farm } if farm.cycle() > 0.0 => {
-                let lit = |duty: f32| ((f64::from(duty) * f64::from(farm.scattered) + f64::from(farm.together)) / farm.cycle()) as f32;
-                [lit(day), lit(twilight), lit(night)]
+                let (p, s) = (f64::from(farm.period), f64::from(farm.spread));
+                let rate = if s > 0.0 { ((p + s) / (p - s)).ln() / (2.0 * s) } else { 1.0 / p };
+                let duty = L864_FLASH.duration.max(SHOWN) * rate;
+                let lit = ((duty * f64::from(farm.scattered) + f64::from(farm.together)) / farm.cycle()) as f32;
+                [lit; 3]
             }
             _ => [day, twilight, night],
         };
@@ -784,26 +790,34 @@ mod tests {
         }
     }
 
-    /// A farm with a cycle: its lights flash each on its own clock,
-    /// then all are dark, then all are lit together, one long flash.
+    /// A farm with a cycle: its lights flash each on its own slow clock,
+    /// a few at a time, then all are dark, then all are lit together,
+    /// one long flash.
     #[test]
     fn a_farm_scatters_pauses_and_flashes_together() {
-        let farm = Farm { rate: 30, scattered: 10.0, dark: 3.0, together: 2.0, start: 7.0 };
+        let farm = Farm { rate: 30, scattered: 10.0, dark: 3.0, together: 2.0, start: 7.0, period: 5.0, spread: 1.0 };
         let fixture = Fixture::TurbineL864 { farm };
         let toward = Toward::from_degrees(0.0, 2.0);
         let on = |utc: f64, phase: f64| fixture.intensity(toward, utc, phase).night.max_element() > 0.0;
-        let phases: Vec<f64> = (0..40).map(|k| k as f64 / 40.0).collect();
+        let phases: Vec<f64> = (0..40).map(|k| (k as f64 + 0.37) / 40.0).collect();
+        // The own periods are from 4 s to 6 s and differ.
+        let periods: Vec<f64> = phases.iter().map(|&p| farm.own_period(p as f32)).collect();
+        assert!(periods.iter().all(|p| (4.0..=6.0).contains(p)), "{periods:?}");
+        assert!(periods.iter().any(|&p| p < 4.6) && periods.iter().any(|&p| p > 5.4), "{periods:?}");
         // A start of the cycle.
         let base = 1_800_000_000.0 - (1_800_000_000.0f64 + 7.0).rem_euclid(15.0);
         for cycle in [0.0, 15.0, 300.0] {
             let at = |t: f64| base + cycle + t;
-            // Scattered: at no moment are all lit, and over a period each is.
+            // Scattered: a few lit at a time, each light lit once in a
+            // window of 6 s, and no more than three flashes in 10 s.
             for k in 0..100 {
                 let t = 0.1 * k as f64;
-                assert!(phases.iter().filter(|&&p| on(at(t), p)).count() < phases.len(), "all lit at {t}");
+                assert!(phases.iter().filter(|&&p| on(at(t), p)).count() <= phases.len() / 4, "many lit at {t}");
             }
             for &p in &phases {
-                assert!((0..40).any(|k| on(at(2.0 + 0.05 * k as f64), p)), "{p} never lit");
+                assert!((0..120).any(|k| on(at(2.0 + 0.05 * k as f64), p)), "{p} never lit");
+                let rises = (1..1000).filter(|&k| on(at(0.01 * k as f64), p) && !on(at(0.01 * (k - 1) as f64), p)).count();
+                assert!(rises <= 3, "{p} flashed {rises} times");
             }
             // Dark, then all lit, all the time.
             for k in 0..30 {
@@ -816,7 +830,8 @@ mod tests {
         let mean = fixture.mean(toward).night.max_element();
         let steady = Fixture::L864.mean(toward).night.max_element();
         let duty = 0.5 / 2.0;
-        assert!((mean / steady - (duty * 10.0 + 2.0) / 15.0 / duty).abs() < 1e-5);
+        let scattered = 0.5 * (6.0f64 / 4.0).ln() / 2.0;
+        assert!((f64::from(mean / steady) - (scattered * 10.0 + 2.0) / 15.0 / duty).abs() < 1e-5);
     }
 
     fn luminance(c: Vec3) -> f64 {
