@@ -35,6 +35,15 @@ Resume shows the number of staged screens. Discard changes shows when a change i
 A restart applies staged changes, restarts the flight, and resumes.
 Full screen shows only when the page can go full screen and is not full screen.
 
+## Map
+
+Paused shows a [moving map](../chart/README.md) to the right of the menu panel (`pause::map_place`).
+The map shows only when it has a minimum of 160 font pixels in width and height.
+With touch controls, the map shows only in landscape orientation. It is not on a phone in portrait orientation.
+The map does not show when Airport, a pad editor, or a preview is open.
+The map shows 20 NM across its width. The current heading is at the top.
+The map gets its data from the chart tiles near the aircraft. The page asks for them after the start is complete.
+
 ## Tables
 
 Nearby, Keys, Credits, a credited source, and Rust crates are tables (`pause::tables`).

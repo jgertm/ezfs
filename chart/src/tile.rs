@@ -32,7 +32,7 @@
 use serde::{Deserialize, Serialize};
 
 const MAGIC: &[u8; 4] = b"FSCH";
-const VERSION: u8 = 1;
+const VERSION: u8 = 2;
 const HEADER: usize = 16;
 
 /// The level of the terrain's quadtree the tiles are at: 0.35 degrees
@@ -132,8 +132,10 @@ struct Body {
     waypoints: Vec<(String, Option<String>, i32, i32)>,
     built: Vec<u8>,
     /// Ident, name, position, tower and hard surface (0 no, 1 yes, 2
-    /// not known), and each runway's two ends.
-    airports: Vec<(String, String, i32, i32, u8, u8, Vec<Vec<i32>>)>,
+    /// not known), each runway's two ends and width in whole metres,
+    /// the site (0 land, 1 heliport, 2 seaplane base), and flags: 1
+    /// private, 2 fuel, 4 beacon.
+    airports: Vec<(String, String, i32, i32, u8, u8, Vec<(Vec<i32>, u16)>, u8, u8)>,
 }
 
 fn unit(v: f64) -> i32 {
@@ -169,7 +171,14 @@ impl ChartTile {
             built: self.built.clone(),
             airports: self.airports.iter().map(|a| {
                 let flag = |f: Option<bool>| f.map_or(2, u8::from);
-                (a.ident.clone(), a.name.clone(), unit(a.lat), unit(a.lon), flag(a.towered), flag(a.hard), a.runways.iter().map(|r| pack(r)).collect())
+                let site = match a.site {
+                    crate::Site::Land => 0,
+                    crate::Site::Heliport => 1,
+                    crate::Site::Seaplane => 2,
+                };
+                let flags = u8::from(a.private) | u8::from(a.fuel) << 1 | u8::from(a.beacon) << 2;
+                let runways = a.runways.iter().map(|r| (pack(&r.ends), r.width.round().clamp(0.0, u16::MAX as f64) as u16)).collect();
+                (a.ident.clone(), a.name.clone(), unit(a.lat), unit(a.lon), flag(a.towered), flag(a.hard), runways, site, flags)
             }).collect(),
         };
         let raw = postcard::to_allocvec(&body).expect("a tile's body serialises");
@@ -202,9 +211,18 @@ impl ChartTile {
             towns: body.towns.into_iter().map(|(name, lat, lon, population)| Town { name, lat: at(lat), lon: at(lon), population }).collect(),
             waypoints: body.waypoints.into_iter().map(|(ident, name, lat, lon)| Waypoint { ident, name, lat: at(lat), lon: at(lon) }).collect(),
             built: body.built,
-            airports: body.airports.into_iter().map(|(ident, name, lat, lon, towered, hard, runways)| {
+            airports: body.airports.into_iter().map(|(ident, name, lat, lon, towered, hard, runways, site, flags)| {
                 let flag = |f: u8| (f < 2).then_some(f == 1);
-                crate::Airport { ident, name, lat: at(lat), lon: at(lon), towered: flag(towered), hard: flag(hard), runways: runways.iter().map(|r| { let e = unpack(r); [e[0], e[1]] }).collect() }
+                let site = match site {
+                    1 => crate::Site::Heliport,
+                    2 => crate::Site::Seaplane,
+                    _ => crate::Site::Land,
+                };
+                let runways = runways.iter().map(|(r, width)| {
+                    let e = unpack(r);
+                    crate::Runway { ends: [e[0], e[1]], width: *width as f64 }
+                }).collect();
+                crate::Airport { ident, name, lat: at(lat), lon: at(lon), towered: flag(towered), hard: flag(hard), runways, site, private: flags & 1 != 0, fuel: flags & 2 != 0, beacon: flags & 4 != 0 }
             }).collect(),
         })
     }
@@ -238,7 +256,19 @@ mod tests {
             roads: vec![Road { motorway: true, points: vec![[37.44, -122.11], [37.45, -122.12]] }],
             towns: vec![Town { name: "Palo Alto".into(), lat: 37.44188, lon: -122.14302, population: 68572 }],
             waypoints: vec![Waypoint { ident: "VPBBV".into(), name: None, lat: 37.49355, lon: -122.45482 }],
-            airports: vec![crate::Airport { ident: "PAO".into(), name: "PALO ALTO".into(), lat: 37.46112, lon: -122.11505, towered: Some(true), hard: None, runways: vec![[[37.46375, -122.11766], [37.45849, -122.11244]]] }],
+            airports: vec![crate::Airport {
+                ident: "KPAO".into(),
+                name: "PALO ALTO".into(),
+                lat: 37.46112,
+                lon: -122.11505,
+                towered: Some(true),
+                hard: None,
+                runways: vec![crate::Runway { ends: [[37.46375, -122.11766], [37.45849, -122.11244]], width: 21.0 }],
+                site: crate::Site::Land,
+                private: false,
+                fuel: true,
+                beacon: true,
+            }],
             built: (0..BUILT * BUILT).map(|n| (n % 251) as u8).collect(),
         };
         let back = ChartTile::decode(&tile.encode()).unwrap();

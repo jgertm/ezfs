@@ -185,8 +185,17 @@ fn airspace(args: &Args, region: [f64; 4]) -> Result<Vec<Airspace>, String> {
     Ok(out)
 }
 
-/// The names read off the charts, by VFR waypoint, and the named
-/// checkpoints that have none: chart/checkpoints.json.
+/// The farthest, in metres, that a flag's foot read off the chart lies
+/// from its waypoint. The chart moves a symbol clear of others.
+const NEAR: f64 = 1000.0;
+
+/// The straight distance in metres between two places in degrees.
+fn chord(a: f64, b: f64, c: f64, d: f64) -> f64 {
+    let at = |lat: f64, lon: f64| geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, 0.0));
+    at(a, b).distance(at(c, d))
+}
+
+/// The named checkpoints read off the charts: chart/checkpoints.json.
 #[derive(serde::Deserialize)]
 struct Names {
     points: Vec<Named>,
@@ -211,25 +220,34 @@ fn waypoints(args: &Args, region: [f64; 4]) -> Result<Vec<Waypoint>, String> {
         Some(path) => serde_json::from_str::<Names>(&std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?).map_err(|e| format!("{}: {e}", path.display()))?.points,
         None => Vec::new(),
     };
-    let mut out = Vec::new();
+    // The VFR waypoints by ident, NAD 83 as published.
+    let mut fixes = BTreeMap::new();
     for row in reader.records() {
         let row = row.map_err(|e| e.to_string())?;
         if row[use_code].trim() != "VFR" {
             continue;
         }
         let (Ok(a), Ok(b)) = (row[lat].parse::<f64>(), row[lon].parse::<f64>()) else { continue };
-        let [a, b] = wgs84(a, b);
-        if !overlaps([a, b, a, b], region) {
-            continue;
-        }
-        let ident = row[id].trim().to_string();
-        let name = names.iter().find(|n| n.ident.as_deref() == Some(ident.as_str())).map(|n| n.name.clone());
-        out.push(Waypoint { ident, name, lat: a, lon: b });
+        fixes.insert(row[id].trim().to_string(), [a, b]);
     }
-    // Checkpoints without a waypoint, as the chart places them.
-    for n in names.iter().filter(|n| n.ident.is_none()) {
-        if overlaps([n.lat, n.lon, n.lat, n.lon], region) {
-            out.push(Waypoint { ident: String::new(), name: Some(n.name.clone()), lat: n.lat, lon: n.lon });
+    // Only the named checkpoints. A checkpoint with a waypoint takes the
+    // waypoint's place; its place read off the chart must be near it.
+    let mut out = Vec::new();
+    for n in &names {
+        let [a, b] = match &n.ident {
+            Some(ident) => {
+                let &[a, b] = fixes.get(ident).ok_or(format!("checkpoints.json: {ident} ({}) is not a VFR waypoint", n.name))?;
+                let off = chord(a, b, n.lat, n.lon);
+                if off > NEAR {
+                    return Err(format!("checkpoints.json: {} ({ident}) is {off:.0} m from its waypoint; at most {NEAR} m", n.name));
+                }
+                [a, b]
+            }
+            None => [n.lat, n.lon],
+        };
+        let [a, b] = wgs84(a, b);
+        if overlaps([a, b, a, b], region) {
+            out.push(Waypoint { ident: n.ident.clone().unwrap_or_default(), name: Some(n.name.clone()), lat: a, lon: b });
         }
     }
     out.sort_by(|a, b| a.ident.cmp(&b.ident).then(a.name.cmp(&b.name)));
@@ -411,16 +429,25 @@ impl Table {
 fn airports(args: &Args, region: [f64; 4]) -> Result<Vec<chart::Airport>, String> {
     let file = |name: &str| args.airports.iter().find(|p| p.file_name().is_some_and(|f| f == name)).ok_or(format!("--airports: no {name}"));
     let (base, runways, ends) = (Table::read(file("APT_BASE.csv")?)?, Table::read(file("APT_RWY.csv")?)?, Table::read(file("APT_RWY_END.csv")?)?);
-    let [site, kind, id, name, lat, lon, usage, status, tower] = ["SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "ARPT_NAME", "LAT_DECIMAL", "LONG_DECIMAL", "FACILITY_USE_CODE", "ARPT_STATUS", "TWR_TYPE_CODE"].map(|c| base.column(c));
-    let [r_site, r_id, r_len, r_surface] = ["SITE_NO", "RWY_ID", "RWY_LEN", "SURFACE_TYPE_CODE"].map(|c| runways.column(c));
+    let [site, kind, id, icao, name, lat, lon, usage, status, tower, fuel, beacon] =
+        ["SITE_NO", "SITE_TYPE_CODE", "ARPT_ID", "ICAO_ID", "ARPT_NAME", "LAT_DECIMAL", "LONG_DECIMAL", "FACILITY_USE_CODE", "ARPT_STATUS", "TWR_TYPE_CODE", "FUEL_TYPES", "BCN_LGT_SKED"].map(|c| base.column(c));
+    let [r_site, r_id, r_len, r_width, r_surface] = ["SITE_NO", "RWY_ID", "RWY_LEN", "RWY_WIDTH", "SURFACE_TYPE_CODE"].map(|c| runways.column(c));
     let [e_site, e_rwy, e_lat, e_lon] = ["SITE_NO", "RWY_ID", "LAT_DECIMAL", "LONG_DECIMAL"].map(|c| ends.column(c));
-    let (site, kind, id, name, lat, lon, usage, status, tower) = (site?, kind?, id?, name?, lat?, lon?, usage?, status?, tower?);
-    let (r_site, r_id, r_len, r_surface, e_site, e_rwy, e_lat, e_lon) = (r_site?, r_id?, r_len?, r_surface?, e_site?, e_rwy?, e_lat?, e_lon?);
+    let (site, kind, id, icao, name, lat, lon, usage, status, tower, fuel, beacon) = (site?, kind?, id?, icao?, name?, lat?, lon?, usage?, status?, tower?, fuel?, beacon?);
+    let (r_site, r_id, r_len, r_width, r_surface, e_site, e_rwy, e_lat, e_lon) = (r_site?, r_id?, r_len?, r_width?, r_surface?, e_site?, e_rwy?, e_lat?, e_lon?);
     let mut out = Vec::new();
     for row in &base.rows {
-        if row[kind] != "A" || row[usage] != "PU" || row[status] != "O" {
+        if row[status] != "O" {
             continue;
         }
+        let public = row[usage] == "PU";
+        // Land fields, public or private; public heliports; seaplane bases.
+        let kind = match (row[kind].as_str(), public) {
+            ("A", _) => chart::Site::Land,
+            ("H", true) => chart::Site::Heliport,
+            ("C", _) => chart::Site::Seaplane,
+            _ => continue,
+        };
         let (Ok(a), Ok(b)) = (row[lat].parse::<f64>(), row[lon].parse::<f64>()) else { continue };
         let [a, b] = wgs84(a, b);
         if !overlaps([a, b, a, b], region) {
@@ -432,16 +459,25 @@ fn airports(args: &Args, region: [f64; 4]) -> Result<Vec<chart::Airport>, String
         let hard = longest.map(|r| ["ASPH", "CONC", "PEM", "BITU"].iter().any(|h| r[r_surface].contains(h)));
         let runway_ends = mine.iter().filter_map(|r| {
             let both: Vec<[f64; 2]> = ends.rows.iter().filter(|e| e[e_site] == row[site] && e[e_rwy] == r[r_id]).filter_map(|e| Some(wgs84(e[e_lat].parse().ok()?, e[e_lon].parse().ok()?))).collect();
-            (both.len() == 2).then(|| [both[0], both[1]])
+            let width = r[r_width].parse::<f64>().unwrap_or(0.0) * 0.3048;
+            (both.len() == 2).then(|| chart::Runway { ends: [both[0], both[1]], width })
         }).collect();
+        let towered = row[tower].starts_with("ATCT");
         out.push(chart::Airport {
-            ident: row[id].clone(),
+            // The ICAO location indicator where there is one.
+            ident: if row[icao].trim().is_empty() { row[id].clone() } else { row[icao].trim().to_string() },
             name: row[name].clone(),
             lat: a,
             lon: b,
-            towered: Some(row[tower].starts_with("ATCT")),
+            towered: Some(towered),
             hard,
             runways: runway_ends,
+            site: kind,
+            // A military or government field with a tower is charted as
+            // other towered fields are.
+            private: !public && !towered,
+            fuel: !row[fuel].trim().is_empty(),
+            beacon: row[beacon].trim() == "SS-SR",
         });
     }
     out.sort_by(|a, b| a.ident.cmp(&b.ident));

@@ -2164,7 +2164,7 @@ pub(crate) fn map_place(app: &App, p: &State) -> Option<[f32; 4]> {
             return None;
         }
         let x = pn.left + pn.width * 0.56;
-        let y = geometry(app).1 - 9.0 * pn.s;
+        let y = pn.top - 9.0 * pn.s;
         let (width, height) = (pn.left + pn.width - pn.margin - x, pn.bottom - 34.0 * pn.s - y);
         return (width >= 120.0 * u && height >= 120.0 * u).then_some([x, y, width, height]);
     }

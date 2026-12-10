@@ -19,9 +19,25 @@ pub use tile::{Airspace, Class, Road, Town, Waypoint};
 /// A nautical mile, m.
 pub const NM: f64 = 1852.0;
 
+/// What kind of landing place an airport is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Site {
+    Land,
+    Heliport,
+    Seaplane,
+}
+
+/// A runway: its two ends, [lat, lon] degrees, and its width, m.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Runway {
+    pub ends: [[f64; 2]; 2],
+    pub width: f64,
+}
+
 /// What the map shows of an airport.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Airport {
+    /// The ICAO location indicator where it has one, else the FAA's.
     pub ident: String,
     pub name: String,
     /// Degrees, WGS 84.
@@ -31,14 +47,20 @@ pub struct Airport {
     pub towered: Option<bool>,
     /// Whether its longest runway has a hard surface; None where the data does not say.
     pub hard: Option<bool>,
-    /// Each runway's two ends, [lat, lon] degrees.
-    pub runways: Vec<[[f64; 2]; 2]>,
+    pub runways: Vec<Runway>,
+    pub site: Site,
+    /// Not open to the public.
+    pub private: bool,
+    /// Fuel is sold there.
+    pub fuel: bool,
+    /// It has a rotating beacon, lit from sunset to sunrise.
+    pub beacon: bool,
 }
 
 impl Airport {
     /// The longest runway's length, m.
     pub fn longest(&self) -> f64 {
-        self.runways.iter().map(|[a, b]| Plane::new(a[0], a[1]).project(b[0], b[1]).length()).fold(0.0, f64::max)
+        self.runways.iter().map(|r| Plane::new(r.ends[0][0], r.ends[0][1]).project(r.ends[1][0], r.ends[1][1]).length()).fold(0.0, f64::max)
     }
 }
 
@@ -119,13 +141,14 @@ pub struct Display {
 /// The colours of the map.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Palette {
-    pub name: &'static str,
     /// Land from the lowest to the highest band (`BANDS`).
     pub land: [[f32; 3]; 4],
     pub water: [f32; 3],
     pub built: [f32; 3],
-    /// How much the built-up tint covers the land, 0 to 1.
-    pub built_share: f32,
+    /// The lines between the bands, round the built-up land, and along the shore.
+    pub contour: [f32; 4],
+    pub edge: [f32; 4],
+    pub shore: [f32; 4],
     /// Class B and D, and C and E: a chart's blue and magenta.
     pub blue: [f32; 4],
     pub magenta: [f32; 4],
@@ -143,30 +166,14 @@ pub const BANDS: [f32; 4] = [0.0, 300.0, 900.0, 2000.0];
 pub const GOLD: [f32; 4] = [1.0, 0.73, 0.34, 1.0];
 
 impl Palette {
-    /// The menus' colours: the chart's blue a cold cyan, its magenta
-    /// the menus' amber.
-    pub const AMBER: Palette = Palette {
-        name: "amber",
-        land: [[0.115, 0.135, 0.13], [0.15, 0.16, 0.14], [0.20, 0.19, 0.16], [0.26, 0.24, 0.21]],
-        water: [0.02, 0.05, 0.09],
-        built: [0.36, 0.29, 0.14],
-        built_share: 0.6,
-        blue: [0.45, 0.78, 1.0, 0.9],
-        magenta: [1.0, 0.73, 0.34, 0.9],
-        road: [0.80, 0.80, 0.74, 0.85],
-        trunk: [0.62, 0.62, 0.58, 0.75],
-        ink: [0.91, 0.94, 0.97, 1.0],
-        dim: [0.58, 0.67, 0.75, 1.0],
-        aircraft: GOLD,
-        halo: [0.02, 0.03, 0.045, 0.9],
-    };
-    /// A chart's own blue and magenta, darkened to the menus' panels.
+    /// A chart's own colours, darkened to the menus' panels.
     pub const CHART: Palette = Palette {
-        name: "chart",
-        land: [[0.12, 0.15, 0.12], [0.16, 0.175, 0.14], [0.21, 0.20, 0.16], [0.27, 0.25, 0.21]],
-        water: [0.03, 0.07, 0.13],
-        built: [0.38, 0.33, 0.12],
-        built_share: 0.6,
+        land: [[0.115, 0.145, 0.115], [0.165, 0.175, 0.13], [0.225, 0.205, 0.155], [0.30, 0.27, 0.22]],
+        water: [0.03, 0.075, 0.14],
+        built: [0.33, 0.29, 0.10],
+        contour: [0.02, 0.03, 0.02, 0.55],
+        edge: [0.62, 0.55, 0.20, 0.9],
+        shore: [0.30, 0.50, 0.78, 0.9],
         blue: [0.40, 0.64, 1.0, 0.9],
         magenta: [0.93, 0.42, 0.80, 0.9],
         road: [0.85, 0.85, 0.80, 0.85],
@@ -175,23 +182,6 @@ impl Palette {
         dim: [0.58, 0.67, 0.75, 1.0],
         aircraft: GOLD,
         halo: [0.02, 0.03, 0.045, 0.9],
-    };
-    /// Ink on night: everything a shade of the menus' ink, the airspace
-    /// cyan, the aircraft amber.
-    pub const NIGHT: Palette = Palette {
-        name: "night",
-        land: [[0.09, 0.10, 0.115], [0.12, 0.13, 0.14], [0.16, 0.165, 0.17], [0.21, 0.215, 0.22]],
-        water: [0.01, 0.015, 0.03],
-        built: [0.25, 0.25, 0.24],
-        built_share: 0.6,
-        blue: [0.50, 0.85, 0.95, 1.0],
-        magenta: [0.50, 0.85, 0.95, 1.0],
-        road: [0.70, 0.74, 0.78, 0.8],
-        trunk: [0.50, 0.54, 0.58, 0.7],
-        ink: [0.91, 0.94, 0.97, 1.0],
-        dim: [0.58, 0.67, 0.75, 1.0],
-        aircraft: GOLD,
-        halo: [0.0, 0.0, 0.0, 0.9],
     };
 }
 
@@ -302,23 +292,6 @@ fn with_alpha(c: [f32; 3], a: f32) -> [f32; 4] {
     [c[0], c[1], c[2], a]
 }
 
-fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
-    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-}
-
-/// The land's colour at a height, m above sea level.
-fn land(p: &Palette, h: f32) -> [f32; 3] {
-    let h = h.max(0.0);
-    let i = BANDS.iter().rposition(|&b| h >= b).unwrap_or(0);
-    if i + 1 >= BANDS.len() {
-        return p.land[BANDS.len() - 1];
-    }
-    // Bands with soft steps between them, as a chart's tints.
-    let t = ((h - BANDS[i]) / (BANDS[i + 1] - BANDS[i])).clamp(0.0, 1.0);
-    let t = ((t - 0.85) / 0.15).clamp(0.0, 1.0);
-    mix(p.land[i], p.land[i + 1], t)
-}
-
 /// The map of a view: see the crate's documentation.
 pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground>, palette: &Palette) -> Display {
     let t = Transform::new(view);
@@ -326,7 +299,7 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     let [w, h] = view.size;
     let u = view.text / 8.0;
     let bounds = Rect { x: 0.0, y: 0.0, w, h };
-    relief(&mut d, &t, view, data, ground, palette);
+    relief(&mut d, &t, view, ground, palette);
     // Roads, the trunks first.
     for road in data.roads.iter().filter(|r| !r.motorway).chain(data.roads.iter().filter(|r| r.motorway)) {
         let (width, color) = if road.motorway { (1.6 * u, palette.road) } else { (1.1 * u, palette.trunk) };
@@ -347,19 +320,19 @@ pub fn draw(view: &View, data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground
     polyline(&mut d.lines, &ring_points, u, ring_color, Some([4.0 * u, 4.0 * u]), &bounds);
     let mut labels = place::Placer::new(bounds, view.text);
     // The aircraft and the north mark keep clear of labels.
-    labels.keep_clear(Rect { x: centre[0] - 10.0 * u, y: centre[1] - 10.0 * u, w: 20.0 * u, h: 22.0 * u });
+    labels.keep_mark_clear(Rect { x: centre[0] - 12.0 * u, y: centre[1] - 12.0 * u, w: 24.0 * u, h: 24.0 * u });
     north(&mut d, &mut labels, &t, view, palette);
     let figure = format!("{} NM", format_nm(ring));
     // The ring's figure where the ring crosses the lower left.
     let a = std::f32::consts::PI * 1.25;
     let at = [centre[0] + radius * a.sin(), centre[1] - radius * a.cos()];
     labels.fixed(&mut d, &figure, [at[0] - labels.width(&figure) - 2.0 * u, at[1] + 2.0 * u], palette.dim);
-    // Airports, the larger first; then towns, the larger first; then
-    // the airspace's limits; then the VFR waypoints.
+    // In order of priority, each clear of all before it: airports, the
+    // checkpoints, towns, the larger first, and the airspace's limits.
     airports(&mut d, &mut labels, &t, data, palette, &bounds, u);
+    waypoints(&mut d, &mut labels, &t, data, palette, &bounds, u);
     towns(&mut d, &mut labels, &t, view, data, palette, &bounds, u);
     airspace_labels(&mut d, &mut labels, &t, data, palette, &bounds);
-    waypoints(&mut d, &mut labels, &t, data, palette, &bounds, u);
     aircraft(&mut d, centre, u, palette);
     d.rects = labels.placed;
     d
@@ -369,13 +342,80 @@ fn format_nm(nm: f64) -> String {
     if nm.fract() == 0.0 { format!("{nm:.0}") } else { format!("{nm}") }
 }
 
+/// The ground at a corner of the mesh: its pixel, height, water,
+/// built-up land and light.
+#[derive(Clone, Copy)]
+struct Corner {
+    at: [f32; 2],
+    height: f32,
+    water: f32,
+    built: f32,
+    light: f32,
+}
+
+impl Corner {
+    fn lerp(&self, o: &Corner, t: f32) -> Corner {
+        let l = |a: f32, b: f32| a + (b - a) * t;
+        Corner {
+            at: [l(self.at[0], o.at[0]), l(self.at[1], o.at[1])],
+            height: l(self.height, o.height),
+            water: l(self.water, o.water),
+            built: l(self.built, o.built),
+            light: l(self.light, o.light),
+        }
+    }
+}
+
+/// The part of a convex polygon where `f` is at least nought.
+fn part(poly: &[Corner], f: &dyn Fn(&Corner) -> f32) -> Vec<Corner> {
+    let mut out = Vec::with_capacity(poly.len() + 2);
+    for (k, cur) in poly.iter().enumerate() {
+        let prev = &poly[(k + poly.len() - 1) % poly.len()];
+        let (a, b) = (f(prev), f(cur));
+        if (a >= 0.0) != (b >= 0.0) {
+            out.push(prev.lerp(cur, a / (a - b)));
+        }
+        if b >= 0.0 {
+            out.push(*cur);
+        }
+    }
+    if out.len() < 3 { Vec::new() } else { out }
+}
+
+/// Where `f` is nought across a convex polygon, if it is.
+fn crossing(poly: &[Corner], f: &dyn Fn(&Corner) -> f32) -> Option<([f32; 2], [f32; 2])> {
+    let mut found = Vec::with_capacity(2);
+    for (k, cur) in poly.iter().enumerate() {
+        let prev = &poly[(k + poly.len() - 1) % poly.len()];
+        let (a, b) = (f(prev), f(cur));
+        if (a >= 0.0) != (b >= 0.0) {
+            found.push(prev.lerp(cur, a / (a - b)).at);
+        }
+    }
+    (found.len() == 2).then(|| (found[0], found[1]))
+}
+
+/// A convex polygon as triangles, a colour at each corner from `color`.
+fn fan(d: &mut Display, poly: &[Corner], color: &dyn Fn(&Corner) -> [f32; 3]) {
+    for k in 1..poly.len().saturating_sub(1) {
+        let v = |c: &Corner| (c.at, with_alpha(color(c), 1.0));
+        d.ground.push([v(&poly[0]), v(&poly[k]), v(&poly[k + 1])]);
+    }
+}
+
+fn lit(c: [f32; 3], light: f32) -> [f32; 3] {
+    c.map(|v| (v * (0.3 + 0.7 * light)).min(1.0))
+}
+
 /// The ground as a mesh on the map's own grid, so it needs no clipping
-/// and turns with the heading for nothing: its colour at each corner,
-/// the land's band, water or built-up land, lit from the map's upper
-/// left.
-fn relief(d: &mut Display, t: &Transform, view: &View, _data: &Data, ground: &dyn Fn(f64, f64) -> Option<Ground>, p: &Palette) {
+/// and turns with the heading for nothing. Each cell is cut where the
+/// water, the built-up land and the bands of height change, so each
+/// has a definite edge, and a line is drawn on each edge. The land is
+/// lit from the map's upper left.
+fn relief(d: &mut Display, t: &Transform, view: &View, ground: &dyn Fn(f64, f64) -> Option<Ground>, p: &Palette) {
     let [w, h] = view.size;
-    let cell = (view.text / 2.0).max(4.0);
+    let u = view.text / 8.0;
+    let cell = (view.text / 3.0).max(4.0);
     let (nx, ny) = ((w / cell).ceil() as usize, (h / cell).ceil() as usize);
     let (sx, sy) = (w / nx as f32, h / ny as f32);
     let samples: Vec<Option<Ground>> = (0..=ny)
@@ -388,33 +428,95 @@ fn relief(d: &mut Display, t: &Transform, view: &View, _data: &Data, ground: &dy
     let at = |i: usize, j: usize| samples[j * (nx + 1) + i];
     let height = |i: usize, j: usize| at(i, j).map_or(0.0, |g| g.height.max(0.0));
     let metres = (sx as f64 / t.scale) as f32;
-    let colors: Vec<[f32; 4]> = (0..=ny)
+    // The water smoothed over about 300 m, twice, so that the shore is a
+    // clean line and not the steps of the tiles' grid of water.
+    let reach = ((150.0 / metres).round() as usize).clamp(1, 4);
+    let mut water: Vec<f32> = samples.iter().map(|g| g.map_or(0.0, |g| g.water)).collect();
+    for _ in 0..2 {
+        water = box_blur(&water, nx + 1, ny + 1, reach);
+    }
+    // The relief three times as steep as it is, so that it reads.
+    const STEEPER: f32 = 3.0;
+    let light = glam::Vec3::new(-1.0, 1.0, 1.4).normalize();
+    let corners: Vec<Option<Corner>> = (0..=ny)
         .flat_map(|j| (0..=nx).map(move |i| (i, j)))
         .map(|(i, j)| {
-            let Some(g) = at(i, j) else { return [0.03, 0.04, 0.05, 1.0] };
-            // The slope across two cells, the relief exaggerated twice.
+            let g = at(i, j)?;
             let dx = (height((i + 1).min(nx), j) - height(i.saturating_sub(1), j)) / (2.0 * metres);
             let dy = (height(i, (j + 1).min(ny)) - height(i, j.saturating_sub(1))) / (2.0 * metres);
-            let n = glam::Vec3::new(-2.0 * dx, 2.0 * dy, 1.0).normalize();
-            // Light from the upper left, 45 degrees up; y is down.
-            let light = glam::Vec3::new(-1.0, 1.0, 1.4).normalize();
-            let shade = (n.dot(light) / glam::Vec3::Z.dot(light)).clamp(0.4, 1.6);
-            let lit = land(p, g.height).map(|c| (c * (0.35 + 0.65 * shade)).min(1.0));
-            // Built-up land, a chart's yellow: a soft step at half.
-            let built = ((g.built - 0.4) / 0.2).clamp(0.0, 1.0) * p.built_share;
-            let lit = mix(lit, p.built, built);
-            let c = mix(lit, p.water, (g.water * 1.6 - 0.3).clamp(0.0, 1.0));
-            with_alpha(c, 1.0)
+            // y is down on the map.
+            let n = glam::Vec3::new(-STEEPER * dx, STEEPER * dy, 1.0).normalize();
+            let shade = (n.dot(light) / glam::Vec3::Z.dot(light)).clamp(0.25, 1.7);
+            Some(Corner { at: [i as f32 * sx, j as f32 * sy], height: g.height.max(0.0), water: water[j * (nx + 1) + i], built: g.built, light: shade })
         })
         .collect();
-    let corner = |i: usize, j: usize| ([i as f32 * sx, j as f32 * sy], colors[j * (nx + 1) + i]);
+    let corner = |i: usize, j: usize| corners[j * (nx + 1) + i];
+    let none = [0.03, 0.04, 0.05];
+    let mut lines = Vec::new();
     for j in 0..ny {
         for i in 0..nx {
-            let (a, b, c, e) = (corner(i, j), corner(i + 1, j), corner(i, j + 1), corner(i + 1, j + 1));
-            d.ground.push([a, b, c]);
-            d.ground.push([c, b, e]);
+            let quad = [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)];
+            for tri in [[quad[0], quad[1], quad[2]], [quad[2], quad[1], quad[3]]] {
+                let Some(tri) = tri.iter().map(|&(i, j)| corner(i, j)).collect::<Option<Vec<Corner>>>() else {
+                    let blank: Vec<Corner> = tri.iter().map(|&(i, j)| Corner { at: [i as f32 * sx, j as f32 * sy], height: 0.0, water: 0.0, built: 0.0, light: 1.0 }).collect();
+                    fan(d, &blank, &|_| none);
+                    continue;
+                };
+                let wet = |c: &Corner| c.water - 0.5;
+                let built = |c: &Corner| c.built - 0.5;
+                fan(d, &part(&tri, &wet), &|_| p.water);
+                let land = part(&tri, &|c| -wet(c) - 1e-6);
+                if land.is_empty() {
+                    continue;
+                }
+                if let Some(s) = crossing(&tri, &wet) {
+                    lines.push((s, 1.2 * u, p.shore));
+                }
+                fan(d, &part(&land, &built), &|c| lit(p.built, c.light));
+                let open = part(&land, &|c| -built(c) - 1e-6);
+                for k in 0..BANDS.len() {
+                    let low = BANDS[k];
+                    let band = part(&open, &|c| c.height - low);
+                    let band = match BANDS.get(k + 1) {
+                        Some(&high) => part(&band, &|c| high - c.height - 1e-6),
+                        None => band,
+                    };
+                    fan(d, &band, &|c| lit(p.land[k], c.light));
+                }
+                if let Some(s) = crossing(&land, &built) {
+                    lines.push((s, 0.9 * u, p.edge));
+                }
+                for &level in &BANDS[1..] {
+                    if let Some(s) = crossing(&land, &|c| c.height - level) {
+                        lines.push((s, 0.7 * u, p.contour));
+                    }
+                }
+            }
         }
     }
+    // Contours first, then the edges of towns, then the shore.
+    lines.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for ((a, b), width, color) in lines {
+        d.lines.push(Line { a, b, width, color });
+    }
+}
+
+/// The mean over a square `reach` each way, along the rows, then the columns.
+fn box_blur(v: &[f32], w: usize, h: usize, reach: usize) -> Vec<f32> {
+    let pass = |v: &[f32], step: usize, along: usize, across: usize| -> Vec<f32> {
+        let mut out = vec![0.0; v.len()];
+        for k in 0..across {
+            let base = if step == 1 { k * w } else { k };
+            for i in 0..along {
+                let (a, b) = (i.saturating_sub(reach), (i + reach).min(along - 1));
+                let sum: f32 = (a..=b).map(|m| v[base + m * step]).sum();
+                out[base + i * step] = sum / (b - a + 1) as f32;
+            }
+        }
+        out
+    };
+    let rows = pass(v, 1, w, h);
+    pass(&rows, w, h, w)
 }
 
 /// A polygon clipped to a rectangle (Sutherland and Hodgman).
@@ -576,7 +678,7 @@ fn north(d: &mut Display, labels: &mut place::Placer, t: &Transform, view: &View
     let nw = labels.width(n);
     let ln = [at[0] - nw / 2.0 - 6.0 * u * sin, at[1] - view.text / 2.0 + 6.0 * u * cos];
     labels.fixed(d, n, ln, p.ink);
-    labels.keep_clear(Rect { x: at[0] - 6.0 * u, y: at[1] - 6.0 * u, w: 12.0 * u, h: 12.0 * u });
+    labels.keep_mark_clear(Rect { x: at[0] - 6.0 * u, y: at[1] - 6.0 * u, w: 12.0 * u, h: 12.0 * u });
 }
 
 fn circle_points(c: [f32; 2], r: f32, n: usize) -> Vec<[f32; 2]> {
@@ -590,50 +692,144 @@ fn inside(r: &Rect, q: [f32; 2], margin: f32) -> bool {
     q[0] >= r.x + margin && q[0] <= r.x + r.w - margin && q[1] >= r.y + margin && q[1] <= r.y + r.h - margin
 }
 
-/// A chart's airport symbols: a hard-surfaced field's runways inside a
-/// circle, a long one's runways alone, a soft field an open circle;
-/// blue with a tower, magenta without.
+fn disc(c: [f32; 2], r: f32, n: usize) -> Vec<[f32; 2]> {
+    (0..n).map(|i| {
+        let a = i as f32 / n as f32 * std::f32::consts::TAU;
+        [c[0] + r * a.cos(), c[1] + r * a.sin()]
+    }).collect()
+}
+
+/// A bar from `a` to `b`, `half` wide each side: four corners.
+fn bar(a: [f32; 2], b: [f32; 2], half: f32) -> Vec<[f32; 2]> {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let l = dx.hypot(dy).max(1e-3);
+    let (nx, ny) = (-dy / l * half, dx / l * half);
+    vec![[a[0] + nx, a[1] + ny], [b[0] + nx, b[1] + ny], [b[0] - nx, b[1] - ny], [a[0] - nx, a[1] - ny]]
+}
+
+/// A five-pointed star, `r` to its points, one point up.
+fn star(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+    (0..10).map(|i| {
+        let a = i as f32 * std::f32::consts::PI / 5.0;
+        let k = if i % 2 == 0 { r } else { 0.42 * r };
+        [c[0] + k * a.sin(), c[1] - k * a.cos()]
+    }).collect()
+}
+
+/// The longest runway, in feet, that a chart draws inside the airport's
+/// disc; a longer one is drawn to scale (FAA Chart Users' Guide,
+/// effective 9 July 2026, VFR Terms and Symbols, Airports, p. 14).
+const PATTERN_FT: f64 = 8069.0;
+
+/// A chart's airport symbols (FAA Chart Users' Guide, effective 9 July
+/// 2026, VFR Terms and Symbols, Airports, pp. 14 and 23):
+///
+/// - a hard runway to 8069 ft: a filled disc, the runways cut out of it
+///   in their true directions;
+/// - a longer one: the runways outlined to scale;
+/// - another surface: an open circle; a heliport an H in it, a seaplane
+///   base an anchor, a private field an R;
+/// - fuel: four ticks round the symbol; a rotating beacon: a star on top;
+/// - blue with a control tower, magenta without.
+///
+/// The more important first; one that would cover another is left out.
 fn airports(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &Data, p: &Palette, r: &Rect, u: f32) {
     let mut order: Vec<(&Airport, f64)> = data.airports.iter().map(|a| (a, a.longest())).collect();
-    order.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.ident.cmp(&b.0.ident)));
+    let rank = |a: &Airport| (a.private, a.site != Site::Land, a.towered != Some(true));
+    order.sort_by(|a, b| rank(a.0).cmp(&rank(b.0)).then(b.1.total_cmp(&a.1)).then(a.0.ident.cmp(&b.0.ident)));
+    let radius = 9.0 * u;
+    let cut = [p.halo[0], p.halo[1], p.halo[2], 1.0];
     for (a, longest) in order {
         let c = t.pixel(a.lat, a.lon);
         if !inside(r, c, 2.0 * u) {
             continue;
         }
         let color = if a.towered == Some(true) { p.blue } else { p.magenta };
-        let radius = 6.0 * u;
-        let long = longest > 8069.0 * 0.3048;
-        let hard = a.hard != Some(false);
-        let mut lines = Vec::new();
-        if hard {
-            for [e0, e1] in &a.runways {
-                let (p0, p1) = (t.pixel(e0[0], e0[1]), t.pixel(e1[0], e1[1]));
-                // At least the symbol's size, so a runway's direction shows.
-                let (dx, dy) = (p1[0] - p0[0], p1[1] - p0[1]);
-                let length = dx.hypot(dy).max(1e-3);
-                let want = if long { length.max(2.0 * radius) } else { 1.4 * radius };
-                let (mx, my) = ((p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0);
-                let (hx, hy) = (dx / length * want / 2.0, dy / length * want / 2.0);
-                lines.push(([mx - hx, my - hy], [mx + hx, my + hy]));
+        let ends: Vec<[[f32; 2]; 2]> = a.runways.iter().map(|w| [t.pixel(w.ends[0][0], w.ends[0][1]), t.pixel(w.ends[1][0], w.ends[1][1])]).collect();
+        let hard = a.site == Site::Land && !a.private && a.hard != Some(false) && !ends.is_empty();
+        let long = hard && longest > PATTERN_FT * 0.3048;
+        let symbol = if long {
+            let (mut x0, mut y0, mut x1, mut y1) = (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+            for q in ends.iter().flatten() {
+                (x0, y0, x1, y1) = (x0.min(q[0]), y0.min(q[1]), x1.max(q[0]), y1.max(q[1]));
+            }
+            Rect { x: x0 - 2.0 * u, y: y0 - 2.0 * u, w: x1 - x0 + 4.0 * u, h: y1 - y0 + 4.0 * u }
+        } else {
+            let s = radius + if a.fuel { 0.5 * radius } else { 0.0 };
+            Rect { x: c[0] - s, y: c[1] - s, w: 2.0 * s, h: 2.0 * s }
+        };
+        if !labels.clear_of(&symbol) {
+            continue;
+        }
+        if long {
+            for (w, e) in a.runways.iter().zip(&ends) {
+                let half = ((w.width * t.scale) as f32 / 2.0).max(1.2 * u);
+                let outline = bar(e[0], e[1], half);
+                let mut fill = color;
+                fill[3] = 0.3;
+                d.fills.push((outline.clone(), fill));
+                let mut ring = outline;
+                ring.push(ring[0]);
+                polyline(&mut d.lines, &ring, 1.1 * u, color, None, r);
+            }
+        } else if hard {
+            d.fills.push((disc(c, radius, 32), color));
+            // The runways about their middle, the longest across most of the disc.
+            let n = ends.len() as f32 * 2.0;
+            let mid = [ends.iter().map(|e| e[0][0] + e[1][0]).sum::<f32>() / n, ends.iter().map(|e| e[0][1] + e[1][1]).sum::<f32>() / n];
+            let reach = ends.iter().flatten().map(|q| (q[0] - mid[0]).hypot(q[1] - mid[1])).fold(1e-3, f32::max);
+            let k = 0.72 * radius / reach;
+            let at = |q: [f32; 2]| [c[0] + (q[0] - mid[0]) * k, c[1] + (q[1] - mid[1]) * k];
+            for e in &ends {
+                d.fills.push((bar(at(e[0]), at(e[1]), 0.12 * radius), cut));
+            }
+        } else {
+            let ring = circle_points(c, 0.8 * radius, 32);
+            polyline(&mut d.lines, &ring, 1.4 * u, color, None, r);
+            let letter = match (a.site, a.private) {
+                (Site::Heliport, _) => Some("H"),
+                (Site::Land, true) => Some("R"),
+                _ => None,
+            };
+            if let Some(letter) = letter {
+                let size = view_text(u);
+                d.labels.push(Label { text: letter.into(), at: [c[0] - 7.0 * size / 16.0, c[1] - size / 2.0], color });
+            }
+            if a.site == Site::Seaplane {
+                // An anchor: a shank, a stock, and arms curved up.
+                let s = 0.5 * radius;
+                polyline(&mut d.lines, &[[c[0], c[1] - s], [c[0], c[1] + s]], 1.2 * u, color, None, r);
+                polyline(&mut d.lines, &[[c[0] - 0.5 * s, c[1] - 0.55 * s], [c[0] + 0.5 * s, c[1] - 0.55 * s]], 1.2 * u, color, None, r);
+                let arc: Vec<[f32; 2]> = (0..=12).map(|i| {
+                    let a = std::f32::consts::PI * i as f32 / 12.0;
+                    [c[0] - 0.75 * s * a.cos(), c[1] + 0.25 * s + 0.75 * s * a.sin()]
+                }).collect();
+                polyline(&mut d.lines, &arc, 1.2 * u, color, None, r);
             }
         }
-        if !long {
-            let ring = circle_points(c, radius, 24);
-            if hard {
-                polyline(&mut d.lines, &ring, 1.6 * u, color, None, r);
-            } else {
-                polyline(&mut d.lines, &ring, 1.2 * u, color, None, r);
+        if a.fuel && !long {
+            for k in 0..4 {
+                let ang = k as f32 * std::f32::consts::FRAC_PI_2;
+                let (sn, cs) = (ang.sin(), ang.cos());
+                let inner = if hard { radius } else { 0.8 * radius };
+                let q0 = [c[0] + sn * (inner - 0.5 * u), c[1] - cs * (inner - 0.5 * u)];
+                let q1 = [c[0] + sn * (inner + 0.4 * radius), c[1] - cs * (inner + 0.4 * radius)];
+                d.fills.push((bar(q0, q1, 0.12 * radius), color));
             }
         }
-        for (a0, a1) in lines {
-            polyline(&mut d.lines, &[a0, a1], if long { 2.2 * u } else { 1.6 * u }, color, None, r);
+        if a.beacon {
+            let top = [(symbol.x + symbol.w / 2.0), symbol.y + 0.15 * radius];
+            d.fills.push((star(top, 0.42 * radius), color));
         }
-        let symbol = Rect { x: c[0] - radius, y: c[1] - radius, w: 2.0 * radius, h: 2.0 * radius };
         labels.keep_clear(symbol);
         labels.place(d, &a.ident, symbol, color);
         d.marks.push(("airport", a.ident.clone(), c));
     }
+}
+
+/// The text size from the map's unit: a unit is an eighth of it.
+fn view_text(u: f32) -> f32 {
+    8.0 * u
 }
 
 /// Towns: a dot and the name, the larger first. At a wider range, only
@@ -650,7 +846,8 @@ fn towns(d: &mut Display, labels: &mut place::Placer, t: &Transform, view: &View
         }
         let dot = Rect { x: c[0] - 1.5 * u, y: c[1] - 1.5 * u, w: 3.0 * u, h: 3.0 * u };
         let color = if town.population >= 100_000 { p.ink } else { p.dim };
-        if labels.place(d, &town.name, dot, color) {
+        if labels.clear_of(&dot) && labels.place(d, &town.name, dot, color) {
+            labels.keep_clear(dot);
             d.fills.push((vec![[dot.x, dot.y], [dot.x + dot.w, dot.y], [dot.x + dot.w, dot.y + dot.h], [dot.x, dot.y + dot.h]], color));
             d.marks.push(("town", town.name.clone(), c));
         }
@@ -673,22 +870,21 @@ fn airspace_labels(d: &mut Display, labels: &mut place::Placer, t: &Transform, d
     }
 }
 
+/// The named VFR checkpoints: a chart's flag at the place and the name.
 fn waypoints(d: &mut Display, labels: &mut place::Placer, t: &Transform, data: &Data, p: &Palette, r: &Rect, u: f32) {
     for w in &data.waypoints {
+        let Some(name) = w.name.as_deref() else { continue };
         let c = t.pixel(w.lat, w.lon);
-        if !inside(r, c, 4.0 * u) {
+        if !inside(r, c, 8.0 * u) {
             continue;
         }
-        let s = 3.0 * u;
-        let symbol = Rect { x: c[0] - s, y: c[1] - s, w: 2.0 * s, h: 2.0 * s };
-        let name = w.name.as_deref().unwrap_or(&w.ident);
-        let mut color = p.magenta;
-        color[3] *= 0.75;
-        if labels.place(d, name, symbol, color) {
-            // A four-pointed star.
-            let star = vec![[c[0], c[1] - s], [c[0] + 0.3 * s, c[1] - 0.3 * s], [c[0] + s, c[1]], [c[0] + 0.3 * s, c[1] + 0.3 * s],
-                [c[0], c[1] + s], [c[0] - 0.3 * s, c[1] + 0.3 * s], [c[0] - s, c[1]], [c[0] - 0.3 * s, c[1] - 0.3 * s]];
-            d.fills.push((star, color));
+        let top = [c[0] + 1.2 * u, c[1] - 8.0 * u];
+        let symbol = Rect { x: c[0] - 1.0 * u, y: top[1] - 0.5 * u, w: 7.5 * u, h: 9.0 * u };
+        let color = p.magenta;
+        if labels.clear_of(&symbol) && labels.place(d, name, symbol, color) {
+            labels.keep_clear(symbol);
+            d.fills.push((bar(c, top, 0.45 * u), color));
+            d.fills.push((vec![top, [top[0] + 5.5 * u, top[1] + 1.6 * u], [top[0], top[1] + 3.2 * u]], color));
             d.marks.push(("waypoint", name.to_string(), c));
         }
     }

@@ -90,6 +90,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
+| Moving map | The chart tiles cover only the San Francisco Bay Area. Airspace, airports, and VFR waypoints come from FAA data, which covers the United States only. Towns and roads come from the northern California OpenStreetMap extract. Only checkpoints on the San Francisco TAC have names. | [Moving map](chart/README.md) |
 | Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
 
 ## Glossary

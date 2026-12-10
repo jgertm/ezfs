@@ -36,31 +36,100 @@ fn names(map: &Value, kind: &str) -> Vec<String> {
 fn palo_alto() {
     let mut sim = paused("?paused&date=2026-04-20&time=19:00", DECK);
     let map = map(&mut sim, true);
-    picture(&sim, "kpao-deck");
+    let pixels = picture(&sim, "kpao-deck");
     assert_eq!(map["failed"], serde_json::json!([]), "{map}");
     let airports = names(&map, "airport");
-    assert!(airports.contains(&"PAO".to_string()), "{airports:?}");
+    // ICAO location indicators, as the rest of the game has them.
+    for want in ["KPAO", "KSQL"] {
+        assert!(airports.contains(&want.to_string()), "{airports:?}");
+    }
     let labels: Vec<&str> = map["labels"].as_array().unwrap().iter().map(|l| l.as_str().unwrap()).collect();
-    assert!(labels.contains(&"PAO"), "{labels:?}");
+    assert!(labels.contains(&"KPAO"), "{labels:?}");
+    // Only named checkpoints: no waypoint's ident.
+    assert!(!labels.iter().any(|l| l.starts_with("VP")), "{labels:?}");
+    // No two labels overlap.
+    let rects: Vec<[f32; 4]> = map["rects"].as_array().unwrap().iter().map(|r| std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)).collect();
+    for (i, a) in rects.iter().enumerate() {
+        for b in &rects[i + 1..] {
+            let apart = a[0] + a[2] <= b[0] || b[0] + b[2] <= a[0] || a[1] + a[3] <= b[1] || b[1] + b[3] <= a[1];
+            assert!(apart, "{a:?} and {b:?} overlap");
+        }
+    }
     // The map is right of the menu's panel, and on the screen.
     let [x, y, w, h] = rect(&map);
     assert!(x > 0.0 && y >= 0.0 && x + w <= DECK.0 as f32 && y + h <= DECK.1 as f32, "{map}");
+    close_ups(&map, &pixels, &["KPAO", "KSQL"]);
 }
 
 #[test]
 fn golden_gate() {
-    let place = "?paused&lat=37.8199&lon=-122.4783&agl=600&heading=80&date=2026-04-20&time=19:00";
-    let mut sim = paused(place, DECK);
+    let mut sim = paused("?paused&lat=37.8199&lon=-122.4783&agl=600&heading=80&date=2026-04-20&time=19:00", DECK);
     map(&mut sim, true);
     picture(&sim, "golden-gate-deck");
-    // The other colours, while one is chosen.
-    for palette in ["chart", "night"] {
-        for (name, query) in [("golden-gate", place), ("kpao", "?paused&date=2026-04-20&time=19:00")] {
-            let mut sim = paused(&format!("{query}&map={palette}"), DECK);
-            map(&mut sim, true);
-            picture(&sim, &format!("{name}-deck-{palette}"));
-        }
+}
+
+/// Over the bay between KSFO, KOAK and KHWD: their symbols close up.
+#[test]
+fn the_bay() {
+    let mut sim = paused("?paused&lat=37.66&lon=-122.25&agl=600&heading=0&date=2026-04-20&time=19:00", DECK);
+    let map = map(&mut sim, true);
+    let pixels = picture(&sim, "bay-deck");
+    let airports = names(&map, "airport");
+    for want in ["KSFO", "KOAK", "KHWD"] {
+        assert!(airports.contains(&want.to_string()), "{airports:?}");
     }
+    close_ups(&map, &pixels, &["KSFO", "KOAK", "KHWD"]);
+}
+
+/// The screens of `headless_menu_fit`, CSS pixels: with the touch
+/// controls shown, at two device pixels to one; then with a pad, which
+/// hides them.
+const TOUCH: [(&str, u32, u32); 5] = [
+    ("iphone-upright", 390, 844),
+    ("iphone-se-upright", 375, 667),
+    ("iphone-side", 844, 390),
+    ("iphone-se-side", 667, 375),
+    ("tablet", 1210, 834),
+];
+const PADDED: [(&str, u32, u32); 2] = [("deck", 1280, 800), ("iphone-upright-pad", 390, 844)];
+
+/// At each screen the map is on the screen and clear of the menu's
+/// rows, or is not drawn; never on a phone upright. A table of what
+/// each size gets is in the test's log.
+#[test]
+fn fits_beside_the_menu_at_every_size() {
+    let mut sim = paused("?paused&date=2026-04-20&time=19:00", DECK);
+    map(&mut sim, true);
+    let mut table = Vec::new();
+    let mut check = |sim: &mut Sim, name: &str, touch: bool, upright: bool| {
+        frames(sim, 2);
+        let map = sim.map();
+        let pause = headless::pause(sim);
+        let panel: Vec<f32> = pause["drawn"]["panel"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap() as f32).collect();
+        let (w, h) = (pause["drawn"]["width"].as_f64().unwrap() as f32, sim.menu_frame().size.1 as f32);
+        let row = format!("{name}: {}", map["rect"].as_array().map_or("no map".to_string(), |r| format!("{:.0} by {:.0} px", r[2].as_f64().unwrap(), r[3].as_f64().unwrap())));
+        if map["rect"].is_array() {
+            let [x, y, mw, mh] = rect(&map);
+            assert!(x >= 0.0 && y >= 0.0 && x + mw <= w && y + mh <= h, "{name}: off the screen, {map}");
+            // Clear of the rows: beside the panel, or in its right part with touch.
+            let rows_end = if touch { panel[0] + 0.52 * (panel[1] - panel[0]) } else { panel[1] };
+            assert!(x >= rows_end, "{name}: over the rows, {x} before {rows_end}");
+            picture(sim, &format!("size-{name}"));
+        }
+        assert!(!(touch && upright && map["rect"].is_array()), "{name}: a map on a phone upright");
+        table.push(row);
+    };
+    for (name, width, height) in TOUCH {
+        sim.resize(2 * width, 2 * height);
+        sim.show_touch(Some((width as f64, height as f64)));
+        check(&mut sim, name, true, height > width);
+    }
+    sim.show_touch(None);
+    for (name, width, height) in PADDED {
+        sim.resize(width, height);
+        check(&mut sim, name, false, height > width);
+    }
+    println!("{}", table.join("\n"));
 }
 
 /// Far from the map's tiles: the ground alone, and no file failed.
@@ -78,17 +147,45 @@ fn rect(map: &Value) -> [f32; 4] {
     std::array::from_fn(|i| r[i].as_f64().unwrap() as f32)
 }
 
-/// Writes the menu and the map, as the frame has them, to the outputs.
-fn picture(sim: &Sim, name: &str) {
-    let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") else { return };
+/// The picture of the menu and the map, as the frame has them, written
+/// to the outputs: its width and its pixels.
+fn picture(sim: &Sim, name: &str) -> (usize, Vec<u8>) {
     let frame = sim.menu_frame();
     let (w, h) = frame.size;
     let pixels = raster(&frame.corners(), w as usize, h as usize);
+    write(name, w, h, &pixels);
+    (w as usize, pixels)
+}
+
+fn write(name: &str, w: u32, h: u32, pixels: &[u8]) {
+    let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") else { return };
     let file = std::fs::File::create(format!("{dir}/{name}.png")).unwrap();
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), w, h);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+    encoder.write_header().unwrap().write_image_data(pixels).unwrap();
+}
+
+/// Each airport's symbol three times as large, 160 pixels about it.
+fn close_ups(map: &Value, (w, pixels): &(usize, Vec<u8>), idents: &[&str]) {
+    const HALF: usize = 80;
+    const ZOOM: usize = 3;
+    let [x0, y0, _, _] = rect(map);
+    let h = pixels.len() / 3 / w;
+    for ident in idents {
+        let mark = map["marks"].as_array().unwrap().iter().find(|m| m["kind"] == "airport" && m["name"] == *ident).unwrap_or_else(|| panic!("no {ident}"));
+        let at = |i: usize| mark["at"][i].as_f64().unwrap() as f32;
+        let (cx, cy) = ((x0 + at(0)) as usize, (y0 + at(1)) as usize);
+        let side = 2 * HALF * ZOOM;
+        let mut out = Vec::with_capacity(side * side * 3);
+        for y in 0..side {
+            for x in 0..side {
+                let (sx, sy) = ((cx + x / ZOOM).saturating_sub(HALF).min(w - 1), (cy + y / ZOOM).saturating_sub(HALF).min(h - 1));
+                out.extend_from_slice(&pixels[(sy * w + sx) * 3..][..3]);
+            }
+        }
+        write(&format!("close-{}", ident.to_lowercase()), side as u32, side as u32, &out);
+    }
 }
 
 /// The triangles over black, in their order, at four samples a pixel,

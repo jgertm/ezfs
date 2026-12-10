@@ -133,20 +133,27 @@ fn data(app: &App, lat: f64, lon: f64) -> chart::Data {
             .within_radius_nm(here, REACH / chart::NM)
             .into_iter()
             .map(|(e, _)| {
-                let runways: Vec<[[f64; 2]; 2]> = e.runways.iter().map(|r| [[r.ends[0].lat, r.ends[0].lon], [r.ends[1].lat, r.ends[1].lon]]).collect();
+                let runways: Vec<chart::Runway> = e.runways.iter().map(|r| chart::Runway { ends: [[r.ends[0].lat, r.ends[0].lon], [r.ends[1].lat, r.ends[1].lon]], width: r.width }).collect();
                 let n = runways.len().max(1) as f64;
-                let lat = runways.iter().map(|r| r[0][0] + r[1][0]).sum::<f64>() / (2.0 * n);
-                let lon = runways.iter().map(|r| r[0][1] + r[1][1]).sum::<f64>() / (2.0 * n);
-                chart::Airport { ident: e.ident.clone(), name: e.name.clone(), lat, lon, towered: None, hard: None, runways }
+                let lat = runways.iter().map(|r| r.ends[0][0] + r.ends[1][0]).sum::<f64>() / (2.0 * n);
+                let lon = runways.iter().map(|r| r.ends[0][1] + r.ends[1][1]).sum::<f64>() / (2.0 * n);
+                chart::Airport {
+                    ident: e.icao.clone(),
+                    name: e.name.clone(),
+                    lat,
+                    lon,
+                    towered: None,
+                    hard: None,
+                    runways,
+                    site: chart::Site::Land,
+                    private: false,
+                    fuel: false,
+                    beacon: false,
+                }
             })
             .collect();
     }
     data
-}
-
-/// The map's colours by name; the menus' amber by default.
-fn palette(name: &str) -> chart::Palette {
-    [chart::Palette::CHART, chart::Palette::NIGHT].into_iter().find(|p| p.name == name).unwrap_or(chart::Palette::AMBER)
 }
 
 /// The flight's true heading, radians, as the instruments' HDG has it
@@ -183,7 +190,7 @@ fn display(app: &App, size: [f32; 2], text: f32) -> Rc<chart::Display> {
         let sea = app.geoid.height_if_there(lat, lon)?;
         Some(chart::Ground { height: (height - sea) as f32, water: cache.tiles.water(lat, lon).unwrap_or(0.0) as f32, built: chart::tile::built_at(&near, lat, lon) })
     };
-    let d = Rc::new(chart::draw(&view, &data, &ground, &palette(&app.start.map)));
+    let d = Rc::new(chart::draw(&view, &data, &ground, &chart::Palette::CHART));
     *app.map.drawn.borrow_mut() = Some((key, d.clone()));
     d
 }

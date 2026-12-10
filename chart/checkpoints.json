@@ -1,4 +1,300 @@
 {
-  "source": "",
-  "points": []
+ "source": "FAA San Francisco Terminal Area Chart, edition of 29 October 2026, GeoTIFF from https://aeronav.faa.gov/visual/10-29-2026/tac-files/San_Francisco_TAC.zip (sha256 f90b9170819523d5ee17f46a7d7a5206e04337ef8687dd5ccc90f1311097d3b9)",
+ "datum": "NAD 83, as the chart",
+ "read": "Each name and the foot of each flag's staff, read off the chart raster.",
+ "points": [
+  {
+   "name": "ALTAMONT PASS",
+   "ident": "VPALT",
+   "lat": 37.73816,
+   "lon": -121.59365
+  },
+  {
+   "name": "ANTIOCH BRIDGE",
+   "ident": "VPANT",
+   "lat": 38.02473,
+   "lon": -121.75069
+  },
+  {
+   "name": "BENICIA BRIDGE",
+   "ident": "VPBBR",
+   "lat": 38.03984,
+   "lon": -122.12338
+  },
+  {
+   "name": "CALAVERAS RESERVOIR",
+   "ident": "VPCAL",
+   "lat": 37.46946,
+   "lon": -121.81567
+  },
+  {
+   "name": "LAKE CHABOT",
+   "ident": "VPCBT",
+   "lat": 37.72663,
+   "lon": -122.11205
+  },
+  {
+   "name": "COYOTE HILLS",
+   "ident": "VPCOY",
+   "lat": 37.54168,
+   "lon": -122.08471
+  },
+  {
+   "name": "CARQUINEZ BRIDGE",
+   "ident": "VPCQZ",
+   "lat": 38.06104,
+   "lon": -122.22562
+  },
+  {
+   "name": "CRYSTAL SPRINGS CAUSEWAY",
+   "ident": "VPCRY",
+   "lat": 37.5082,
+   "lon": -122.35149
+  },
+  {
+   "name": "CAL STATE UNIVERSITY",
+   "ident": "VPCSH",
+   "lat": 37.65944,
+   "lon": -122.05044
+  },
+  {
+   "name": "DEL VALLE DAM",
+   "ident": "VPDAM",
+   "lat": 37.61805,
+   "lon": -121.74723
+  },
+  {
+   "name": "DUBLIN",
+   "ident": "VPDUB",
+   "lat": 37.70359,
+   "lon": -121.92858
+  },
+  {
+   "name": "EMBASSY SUITES",
+   "ident": "VPEMB",
+   "lat": 37.43584,
+   "lon": -121.89226
+  },
+  {
+   "name": "GOLDEN GATE FIELDS",
+   "ident": "VPGGF",
+   "lat": 37.88823,
+   "lon": -122.31126
+  },
+  {
+   "name": "KGO",
+   "ident": "VPKGO",
+   "lat": 37.52651,
+   "lon": -122.10178
+  },
+  {
+   "name": "LEXINGTON RESERVOIR",
+   "ident": "VPLEX",
+   "lat": 37.19393,
+   "lon": -121.98654
+  },
+  {
+   "name": "MID-SPAN SAN MATEO BRIDGE",
+   "ident": "VPMID",
+   "lat": 37.60644,
+   "lon": -122.19487
+  },
+  {
+   "name": "MINERAL PLANT",
+   "ident": "VPMIN",
+   "lat": 37.57118,
+   "lon": -121.87389
+  },
+  {
+   "name": "MORMON TEMPLE",
+   "ident": "VPMOR",
+   "lat": 37.80972,
+   "lon": -122.19912
+  },
+  {
+   "name": "OYSTER POINT",
+   "ident": "VPOYS",
+   "lat": 37.66139,
+   "lon": -122.39385
+  },
+  {
+   "name": "PRUNEYARD",
+   "ident": "VPPRU",
+   "lat": 37.29209,
+   "lon": -121.93316
+  },
+  {
+   "name": "ANO NUEVO",
+   "ident": "VPSAN",
+   "lat": 37.11647,
+   "lon": -122.33664
+  },
+  {
+   "name": "FARMERS MARKET",
+   "ident": "VPSBT",
+   "lat": 37.73715,
+   "lon": -122.40721
+  },
+  {
+   "name": "PENINSULA HS",
+   "ident": "VPSCS",
+   "lat": 37.61284,
+   "lon": -122.42634
+  },
+  {
+   "name": "SLAC/LINEAR ACCELERATOR",
+   "ident": "VPSLA",
+   "lat": 37.41335,
+   "lon": -122.23912
+  },
+  {
+   "name": "LAKE MERCED",
+   "ident": "VPSLM",
+   "lat": 37.72581,
+   "lon": -122.50277
+  },
+  {
+   "name": "INTERCHANGE",
+   "ident": "VPSPT",
+   "lat": 37.55324,
+   "lon": -122.29599
+  },
+  {
+   "name": "SHARP PARK",
+   "ident": "VPSSP",
+   "lat": 37.64099,
+   "lon": -122.49326
+  },
+  {
+   "name": "MARIN ACADEMY",
+   "ident": "VPSSR",
+   "lat": 37.97557,
+   "lon": -122.5329
+  },
+  {
+   "name": "STINSON BEACH",
+   "ident": "VPSTB",
+   "lat": 37.91152,
+   "lon": -122.67633
+  },
+  {
+   "name": "PLANT",
+   "ident": "VPTES",
+   "lat": 37.49418,
+   "lon": -121.94394
+  },
+  {
+   "name": "WALNUT CREEK",
+   "ident": "VPWAL",
+   "lat": 37.89813,
+   "lon": -122.07409
+  },
+  {
+   "name": "CEMENT PLANT",
+   "ident": "VPWFR",
+   "lat": 37.51773,
+   "lon": -122.20583
+  },
+  {
+   "name": "THREE CROSSES",
+   "ident": "VPXES",
+   "lat": 37.69282,
+   "lon": -122.09353
+  },
+  {
+   "name": "SONOMA RACEWAY",
+   "lat": 38.16713,
+   "lon": -122.45594
+  },
+  {
+   "name": "ISLETON",
+   "lat": 38.1594,
+   "lon": -121.60915
+  },
+  {
+   "name": "VALLEJO",
+   "lat": 38.10481,
+   "lon": -122.24745
+  },
+  {
+   "name": "POINT REYES STATION",
+   "lat": 38.07126,
+   "lon": -122.80383
+  },
+  {
+   "name": "MT TAMALPAIS RADOMES",
+   "lat": 37.92491,
+   "lon": -122.59902
+  },
+  {
+   "name": "MOUNT DIABLO",
+   "lat": 37.88478,
+   "lon": -121.91386
+  },
+  {
+   "name": "ST MARY'S",
+   "lat": 37.8409,
+   "lon": -122.11001
+  },
+  {
+   "name": "DANVILLE",
+   "lat": 37.82364,
+   "lon": -121.99814
+  },
+  {
+   "name": "BRUSHY PEAK",
+   "lat": 37.76835,
+   "lon": -121.7015
+  },
+  {
+   "name": "CAMP PARKS",
+   "lat": 37.71275,
+   "lon": -121.89716
+  },
+  {
+   "name": "JACKSON ST",
+   "lat": 37.63412,
+   "lon": -122.10909
+  },
+  {
+   "name": "NILES CANYON",
+   "lat": 37.58259,
+   "lon": -121.97284
+  },
+  {
+   "name": "STANFORD STADIUM",
+   "lat": 37.43948,
+   "lon": -122.16032
+  },
+  {
+   "name": "ALVISO",
+   "lat": 37.42318,
+   "lon": -121.97597
+  },
+  {
+   "name": "FAIRGROUNDS",
+   "lat": 37.29982,
+   "lon": -121.84734
+  },
+  {
+   "name": "IBM",
+   "lat": 37.25269,
+   "lon": -121.80408
+  },
+  {
+   "name": "SARATOGA",
+   "lat": 37.25423,
+   "lon": -122.0392
+  },
+  {
+   "name": "COYOTE CREEK GOLF COURSE",
+   "lat": 37.19495,
+   "lon": -121.70607
+  },
+  {
+   "name": "GILROY",
+   "lat": 37.02866,
+   "lon": -121.59734
+  }
+ ]
 }

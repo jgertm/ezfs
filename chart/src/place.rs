@@ -32,15 +32,17 @@ pub struct Placer {
     bounds: Rect,
     /// The cap height, pixels.
     pub size: f32,
-    /// What labels keep clear of: symbols and marks.
+    /// What labels and symbols keep clear of: symbols.
     clear: Vec<Rect>,
+    /// What labels alone keep clear of: the aircraft and the north mark.
+    marks: Vec<Rect>,
     /// The labels placed.
     pub placed: Vec<Rect>,
 }
 
 impl Placer {
     pub fn new(bounds: Rect, size: f32) -> Placer {
-        Placer { bounds, size, clear: Vec::new(), placed: Vec::new() }
+        Placer { bounds, size, clear: Vec::new(), marks: Vec::new(), placed: Vec::new() }
     }
 
     /// A text's width: Departure Mono's advance is 7/8 of its cap height.
@@ -52,10 +54,20 @@ impl Placer {
         self.clear.push(r);
     }
 
+    /// A mark that labels keep clear of and symbols may lie under.
+    pub fn keep_mark_clear(&mut self, r: Rect) {
+        self.marks.push(r);
+    }
+
     fn free(&self, r: &Rect) -> bool {
-        let pad = self.size / 4.0;
+        let pad = self.size / 3.0;
         let g = r.grown(pad);
-        r.within(&self.bounds) && !self.placed.iter().chain(&self.clear).any(|o| o.overlaps(&g))
+        r.within(&self.bounds) && !self.placed.iter().chain(&self.clear).chain(&self.marks).any(|o| o.overlaps(&g))
+    }
+
+    /// Whether a symbol there is clear of every label and symbol so far.
+    pub fn clear_of(&self, r: &Rect) -> bool {
+        !self.placed.iter().chain(&self.clear).any(|o| o.overlaps(r))
     }
 
     fn push(&mut self, d: &mut Display, text: &str, r: Rect, color: [f32; 4]) {

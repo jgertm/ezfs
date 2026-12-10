@@ -111,9 +111,6 @@ pub struct Start {
     pub camera: Camera,
     pub paused: bool,
     pub bare: bool,
-    /// The pause menu's map's colours, by the name of one of
-    /// `chart::Palette`'s: for pictures of each while one is chosen.
-    pub map: String,
     /// Offer the tutorial as on a first visit though the address says
     /// when it is (`tutorial::offer`): for its test.
     pub offer: bool,
@@ -235,7 +232,6 @@ impl Default for Start {
             camera: Camera::Chase,
             paused: false,
             bare: false,
-            map: String::new(),
             offer: false,
             still: false,
             trace_buildings: false,
@@ -386,7 +382,6 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "paused" => start.paused = true,
             "autopilot" => start.autopilot = true,
             "bare" => start.bare = true,
-            "map" => start.map = value.to_string(),
             "offer" => start.offer = true,
             "opt" => {}
             "still" => start.still = true,
