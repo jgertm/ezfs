@@ -237,6 +237,17 @@ rust_binary(
     ],
 )
 
+# The flights of :asked_addresses in the ordinary suite: a flight that
+# cannot finish stops a publish, so it fails here first.
+rust_test(
+    name = "asked_test",
+    size = "small",
+    srcs = ["tests/asked.rs"],
+    data = [":asked_addresses"],
+    edition = "2024",
+    env = {"ASKED": "$(rootpath :asked_addresses)"},
+)
+
 asked(
     name = "asked_addresses",
     testonly = True,
