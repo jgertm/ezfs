@@ -35,6 +35,7 @@ Facade materials, occupied windows, weathering, and small fixtures usually use e
 | Wind turbines | USWTDB v9.1 gives each position and size. A rule sizes a turbine without inventory dimensions from its FAA tip height. One prototype serves each project, model, and size. Rotor speeds without a manufacturer figure use a tip-speed rule. |
 | Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, then a 3 s pause, then one 2 s flash of all lights. The 2 s length is an estimate. Other farms flash in synchrony. |
 | Apple Park and KGO towers | The campus uses uniform floor heights and glazing. The antenna towers use regular bracing and estimated paint. |
+| Richmond refinery | Tank and unlisted chimney heights use [rules](../../landmark/refinery/README.md#rules). The model omits process units, pipes, flares, and ships. Lamp positions use a grid. |
 
 ## Bridges
 

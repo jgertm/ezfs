@@ -1,0 +1,31 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+# An industrial site's tanks, stacks, pier and lights (README.md).
+rust_binary(
+    name = "refinery",
+    srcs = ["main.rs", "//surveyor:dof_source"],
+    crate_root = "main.rs",
+    edition = "2024",
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = [
+        "//geodesy",
+        "//landmark/format",
+        "//landmark/records",
+        "//landmark:ground",
+        "//laps",
+        "//lights",
+        "//noise",
+        "@crates//:clap",
+        "@crates//:earcutr",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "refinery_test",
+    size = "small",
+    crate = ":refinery",
+    edition = "2024",
+)
