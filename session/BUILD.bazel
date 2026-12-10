@@ -159,9 +159,10 @@ rust_test(
 )
 
 # The autopilot, the wing leveller, end to end in each aircraft: from
-# cruise, an upset, a slow climb and in turbulence, to wings level and
-# the nose on the horizon; refused on the ground; the long and short
-# press of the Actions button; the pilot's input disconnecting it.
+# level flight, a climb, a descent, a turn, an upset, an updraft and
+# turbulence, to wings level and back at the altitude it was engaged
+# at; refused on the ground; the long and short press of the Actions
+# button; the pilot's input disconnecting it.
 rust_test(
     name = "autopilot_test",
     size = "small",

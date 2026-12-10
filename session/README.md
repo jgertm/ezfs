@@ -9,7 +9,7 @@ The build tools that write those files link `//session:airfield` only. A flight 
 ## Autopilot
 
 The autopilot is a wing leveller with an altitude hold (`src/autopilot.rs`).
-It holds the wings level, holds the altitude, and sets full throttle. The aircraft then flies straight and level.
+It holds the wings level, holds the altitude at engagement, and sets full throttle. The aircraft then flies straight and level.
 The autopilot does not hold a heading.
 
 | Device | Engage or disconnect |
@@ -59,7 +59,7 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 |---|---|---|
 | Roll | Bank rate = −1.0/s × bank | 10°/s |
 | Altitude | Vertical speed = −0.2/s × altitude error | 500 ft/min |
-| Pitch | Pitch rate = 0.6/s × flight path angle error | Before capture: 4°/s, load factor 0.5 g to 1.5 g. After capture: 2°/s, 0.8 g to 1.2 g |
+| Pitch | Pitch rate = 0.6/s × flight path angle error | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
 
 At more than 60° of bank, the autopilot rolls before it pulls.
@@ -69,10 +69,19 @@ At more than 60° of bank, the autopilot rolls before it pulls.
 The altitude is the altitude that the altimeter shows at the set QNH.
 In this atmosphere model, that altitude is equal to the height above mean sea level (`sim::atmosphere`).
 
-Before capture, the autopilot sets the vertical speed to zero.
-It captures the altitude when the bank is less than 10° and the vertical speed is less than 100 ft/min.
-In level flight, this occurs at engagement. After an upset, a climb, or a dive, it occurs where the aircraft is level again.
-The autopilot does not return to the altitude where an upset started. That return is a second manoeuvre that the pilot did not request.
+The autopilot holds the altitude at engagement (the target altitude).
+If the aircraft climbs, descends, or banks at engagement, it moves past the target altitude. The autopilot then returns to the target altitude.
+`//session:autopilot_test` gives the excursion, the overshoot, and the time to return for each case.
+
+The autopilot uses the recovery limits (see the table) until the aircraft is steady.
+The aircraft is steady when these three conditions are true:
+
+- The bank is less than 10°.
+- The vertical speed is within 100 ft/min of the vertical speed for the altitude error.
+- The load factor is between 0.8 g and 1.2 g.
+
+The autopilot then uses the steady limits. It uses the recovery limits again if the bank is more than 30° or the vertical speed error is more than 1,000 ft/min.
+The target altitude gives no terrain protection.
 
 At full throttle, the aircraft accelerates to its maximum level speed. The pitch attitude is the attitude that level flight at that speed needs.
 
