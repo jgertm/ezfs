@@ -34,6 +34,8 @@ struct Outline {
     kind: u8,
     wall_family: Option<usize>,
     wall_colour: Option<[u8; 3]>,
+    roof_family: Option<usize>,
+    roof_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
 }
 
@@ -166,6 +168,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     .unwrap()
                             }),
                             wall_colour: f.style.wall_colour,
+                            roof_family: f.style.roof.map(|r| {
+                                building::look::RoofFamily::ALL
+                                    .iter()
+                                    .position(|family| *family == r.0)
+                                    .unwrap()
+                            }),
+                            roof_colour: f.style.roof_colour,
                             rings: f.rings.clone(),
                         },
                     ));

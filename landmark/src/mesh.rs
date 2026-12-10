@@ -139,12 +139,10 @@ pub mod material {
     pub const WINDSOCK: u8 = 8;
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
-    /// Exclusive upper bound of a landmark material byte. The first 19 IDs
-    /// are the original surfaces; 19..99 index FINISHES in materials.wgsl.
-    /// A generator can assign a reserved row without changing this crate or
-    /// either wire layout. IDs at and above 99 are outside this format
-    /// (the regional building draw uses 200).
-    pub const COUNT: u8 = 99;
+    /// First of the twelve ordinary building roof finishes, in building::look::ROOFS order.
+    pub const REGIONAL_ROOF: u8 = 99;
+    /// Exclusive upper bound of the material byte. IDs from 19 index FINISHES.
+    pub const COUNT: u8 = REGIONAL_ROOF + 12;
     /// Pale ribbed roof sheets, used as siding.
     pub const PALE_ROOF_SHEETS: u8 = 58;
     /// A tunnel lamp's lit face, as bright by day as by night

@@ -20,6 +20,7 @@ struct Footprint {
     mapped_height: Option<f64>,
     rings: Vec<Vec<[f64; 2]>>,
     part: bool,
+    kind: u8,
 }
 
 #[derive(Deserialize)]
@@ -48,9 +49,9 @@ struct Survey {
 struct Shell {
     lower: Vec<Vec<[f64; 3]>>,
     upper: Vec<Vec<[f64; 3]>>,
-    max_tolerance: f64,
     cap: u8,
     facade: bool,
+    wall: u8,
 }
 // Count occupied sample cells. A wing over a larger footprint counts once.
 fn raster(rings: &[Vec<[f64; 2]>], out: &mut HashSet<(i32, i32)>) {
@@ -158,6 +159,9 @@ fn campus_footprints_and_level_costs() {
             );
         }
         for shell in &survey.shells {
+            if site.name == "Stanford Hospital" {
+                assert_ne!(shell.wall, 38, "brick on an untagged Stanford wall");
+            }
             if shell.cap == material::CONCRETE {
                 assert!(!shell.facade);
                 let z = shell.upper[0][0][2];
@@ -169,22 +173,18 @@ fn campus_footprints_and_level_costs() {
                         .all(|p| (p[2] - z).abs() < 1e-6)
                 );
             }
-            // Raised terraces are the fine-only shells whose lower plane is another roof.
-            let raised = shell.max_tolerance == 2.
-                && survey
+            // Raised terraces start on another roof.
+            let raised = survey
                     .measurements
                     .iter()
                     .all(|m| (m.base - shell.lower[0][0][2]).abs() > 0.001);
             if raised && shell.upper[0][0][2] - shell.lower[0][0][2] > 6. {
                 let ring = &shell.upper[0];
-                assert_eq!(ring.len(), 4);
-                for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
-                    assert!(
-                        (a[0] - b[0]).hypot(a[1] - b[1]) >= 7.99,
-                        "narrow raised terrace at {}",
-                        site.name
-                    );
-                }
+                assert!(
+                    shape::area(&[ring.iter().map(|p| [p[0], p[1]]).collect()]) >= 3. * 16.,
+                    "unsupported elevated region at {}",
+                    site.name
+                );
             }
         }
         let projected: Vec<_> = survey
@@ -330,14 +330,26 @@ fn campus_footprints_and_level_costs() {
                 bytes.len()
             );
             let mut seen = HashSet::new();
+            let mut roof_heights = std::collections::HashMap::<(i32, i32), f64>::new();
             let mut steep_area = 0.;
             let mut roof_area = 0.;
+            let pitched_rings: Vec<_> = survey
+                .shells
+                .iter()
+                .zip(&projected)
+                .filter_map(|(shell, rings)| {
+                    let z = shell.upper[0][0][2];
+                    shell
+                        .upper
+                        .iter()
+                        .flatten()
+                        .any(|p| (z - p[2]).abs() > 0.01)
+                        .then_some(rings)
+                })
+                .collect();
             for triangle in mesh.indices.chunks_exact(3) {
                 let finish = mesh.vertices[triangle[0] as usize].material;
-                if !matches!(
-                    finish,
-                    material::LIGHT_MEMBRANE | material::ROOFING | material::CONCRETE
-                ) {
+                if !matches!(finish, material::REGIONAL_ROOF..=110 | material::CONCRETE) {
                     continue;
                 }
                 let xyz: Vec<_> = triangle
@@ -346,8 +358,10 @@ fn campus_footprints_and_level_costs() {
                     .collect();
                 let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
                 let area = normal.length() * 0.5;
-                if finish != material::ROOFING
-                    && normal.z.abs() < normal.length() * 5f64.to_radians().cos()
+                if normal.z.abs() < normal.length() * 5f64.to_radians().cos()
+                    && !pitched_rings.iter().any(|r| {
+                        shape::contains(r, ((xyz[0] + xyz[1] + xyz[2]) / 3.).truncate().to_array())
+                    })
                 {
                     steep_area += area;
                 }
@@ -360,7 +374,22 @@ fn campus_footprints_and_level_costs() {
                             .to_array()
                     })
                     .collect();
-                raster(&[ring], &mut seen);
+                let mut triangle_cells = HashSet::new();
+                raster(&[ring], &mut triangle_cells);
+                if level == 0 && normal.z.abs() > 1e-6 {
+                    for &(x, y) in &triangle_cells {
+                        let (dx, dy) = (
+                            (x as f64 + 0.5) * 3. - xyz[0].x,
+                            (y as f64 + 0.5) * 3. - xyz[0].y,
+                        );
+                        let z = xyz[0].z - (dx * normal.x + dy * normal.y) / normal.z;
+                        roof_heights
+                            .entry((x, y))
+                            .and_modify(|old| *old = old.max(z))
+                            .or_insert(z);
+                    }
+                }
+                seen.extend(triangle_cells);
             }
             assert!(
                 steep_area < 0.005 * roof_area,
@@ -389,6 +418,62 @@ fn campus_footprints_and_level_costs() {
                 "campus {i} level {level} has only {on_site:.2} of the roof over mapped buildings"
             );
             if level == 0 {
+                for &(x, y) in &expected {
+                    if [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                        .iter()
+                        .all(|key| expected.contains(key))
+                    {
+                        assert!(
+                            roof_heights.contains_key(&(x, y)),
+                            "{} has no roof at interior cell ({x},{y})",
+                            site.name
+                        );
+                    }
+                }
+                for m in &survey.measurements {
+                    let f = site
+                        .buildings
+                        .iter()
+                        .find(|f| f.source == m.source)
+                        .unwrap();
+                    let rings: Vec<_> = f
+                        .rings
+                        .iter()
+                        .map(|r| {
+                            r.iter()
+                                .map(|p| {
+                                    plan.of(to_ecef(Geodetic::from_degrees(p[0], p[1], 0.)))
+                                        .truncate()
+                                        .to_array()
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    let mut inside = HashSet::new();
+                    raster(&rings, &mut inside);
+                    let storey =
+                        building::rules::storey(building::Kind::from_code(f.kind).unwrap());
+                    for &(x, y) in &inside {
+                        // Keep a one-cell margin for the half-metre outline simplification.
+                        if ![(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                            .iter()
+                            .all(|key| inside.contains(key))
+                        {
+                            continue;
+                        }
+                        let z = roof_heights
+                            .get(&(x, y))
+                            .copied()
+                            .unwrap_or(f64::NEG_INFINITY);
+                        assert!(
+                            z >= m.high_ground + storey - 0.05,
+                            "{} footprint {} interior roof at ({x},{y}) is {:.2} m above high ground",
+                            site.name,
+                            m.source,
+                            z - m.high_ground
+                        );
+                    }
+                }
                 let area_ratio = seen.len() as f64 / expected.len() as f64;
                 assert!(
                     (0.85..=1.10).contains(&area_ratio),

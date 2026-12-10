@@ -54,6 +54,8 @@ struct Outline {
     microsoft_height: Option<f32>,
     wall_family: Option<usize>,
     wall_colour: Option<[u8; 3]>,
+    roof_family: Option<usize>,
+    roof_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
 }
 
@@ -67,6 +69,7 @@ fn median(samples: &mut [f64]) -> f64 {
 }
 
 struct Envelope {
+    part: bool,
     source: i64,
     rings: Vec<Vec<[f64; 2]>>,
     base: f64,
@@ -77,13 +80,14 @@ struct Envelope {
     sources: BTreeSet<usize>,
     steps: Vec<Step>,
     wall: u8,
+    cap: u8,
     parking: bool,
     pitch: Option<Pitch>,
     basis: &'static str,
 }
 
 struct Step {
-    ring: Vec<[f64; 2]>,
+    rings: Vec<Vec<[f64; 2]>>,
     z: f64,
 }
 
@@ -185,22 +189,34 @@ fn pitched(ring: &[[f64; 2]], samples: &[(DVec2, f64)]) -> Option<Pitch> {
     }
     best
 }
-// Work in axes parallel to the longest mapped edge. A supported 2 by 2
-// core is at least 8 m wide. Extend that core only over cells at its level.
-fn terraces(rings: &[Vec<[f64; 2]>], samples: &[(DVec2, f64)]) -> (f64, Vec<Step>) {
-    let ring = &rings[0];
-    let edge = ring
+// Trace supported roof levels in wall coordinates. Each missing interior
+// sample inherits the closest supported level along the footprint.
+fn terraces(
+    rings: &[Vec<[f64; 2]>],
+    parts: &[Vec<Vec<[f64; 2]>>],
+    samples: &[(DVec2, f64)],
+    storey: f64,
+) -> (f64, Vec<Step>) {
+    use std::collections::VecDeque;
+    let walls: Vec<_> = rings
         .iter()
-        .zip(ring.iter().cycle().skip(1))
-        .map(|(a, b)| DVec2::from(*b) - DVec2::from(*a))
+        .chain(parts.iter().flatten())
+        .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)))
+        .map(|(a, b)| (DVec2::from(*a), DVec2::from(*b)))
+        .collect();
+    let axis = walls
+        .iter()
+        .map(|(a, b)| *b - *a)
         .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
-        .unwrap();
-    let along = edge.normalize();
-    let across = along.perp();
-    let at = |x: i32, y: i32| CELL * (along * x as f64 + across * y as f64);
+        .unwrap()
+        .normalize();
+    let cross = axis.perp();
+    let to_grid = |p: DVec2| DVec2::new(p.dot(axis), p.dot(cross)) / CELL;
+    let from_grid = |p: DVec2| (axis * p.x + cross * p.y) * CELL;
     let mut bins = BTreeMap::<(i32, i32), Vec<f64>>::new();
-    for &(xy, z) in samples {
-        bins.entry((cell(xy.dot(along)), cell(xy.dot(across))))
+    for &(p, z) in samples {
+        let q = to_grid(p);
+        bins.entry((q.x.floor() as i32, q.y.floor() as i32))
             .or_default()
             .push(z);
     }
@@ -210,65 +226,276 @@ fn terraces(rings: &[Vec<[f64; 2]>], samples: &[(DVec2, f64)]) -> (f64, Vec<Step
         .collect();
     let mut elevations: Vec<_> = cells.values().copied().collect();
     let fallback = median(&mut elevations);
-    let mut supported = Vec::new();
+    let mut levels = BTreeMap::new();
     for (&(x, y), &z) in &cells {
-        if [(1, 0), (0, 1), (1, 1)].iter().all(|&(dx, dy)| {
-            cells
-                .get(&(x + dx, y + dy))
-                .is_some_and(|v| (v - z).abs() < 1.5)
-        }) {
-            supported.push(z);
-        }
-    }
-    if supported.is_empty() {
-        return (fallback, vec![]);
-    }
-    supported.sort_by(f64::total_cmp);
-    let low = supported[supported.len() / 5];
-    let mut basal: Vec<_> = supported
-        .iter()
-        .copied()
-        .filter(|z| (z - low).abs() < 1.5)
-        .collect();
-    let base = median(&mut basal);
-    let mut raised: BTreeMap<_, _> = cells
-        .into_iter()
-        .filter(|&((x, y), z)| {
-            z > base + 2.
-                && [(0, 0), (1, 0), (1, 1), (0, 1)]
-                    .iter()
-                    .all(|&(dx, dy)| shape::contains(rings, at(x + dx, y + dy).to_array()))
-        })
-        .collect();
-    let mut steps = Vec::new();
-    while let Some((&(x, y), &z)) = raised.first_key_value() {
-        let same = |i, j| raised.get(&(i, j)).is_some_and(|h| (h - z).abs() < 1.5);
-        let mut w = 0;
-        while same(x + w, y) && same(x + w, y + 1) {
-            w += 1;
-        }
-        if w < 2 {
-            raised.remove(&(x, y));
-            continue;
-        }
-        let mut h = 2;
-        while (0..w).all(|dx| same(x + dx, y + h)) {
-            h += 1;
-        }
-        let mut zs = Vec::new();
-        for dx in 0..w {
-            for dy in 0..h {
-                zs.push(raised.remove(&(x + dx, y + dy)).unwrap());
+        let core = [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)];
+        if core
+            .iter()
+            .all(|k| cells.get(k).is_some_and(|h| (h - z).abs() < 1.5))
+        {
+            for k in core {
+                levels.insert(k, cells[&k]);
             }
         }
-        steps.push(Step {
-            ring: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
-                .map(|(i, j)| at(i, j).to_array())
-                .to_vec(),
-            z: median(&mut zs),
+    }
+    if levels.is_empty() {
+        return (fallback, vec![]);
+    }
+    let support = levels.clone();
+    let mut zs: Vec<_> = levels.values().copied().collect();
+    zs.sort_by(f64::total_cmp);
+    let low = zs[zs.len() / 5];
+    zs.retain(|z| (z - low).abs() < 1.5);
+    let base = median(&mut zs);
+    let neighbours = |(x, y): (i32, i32)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+    let mut queue: VecDeque<_> = levels.keys().copied().collect();
+    while let Some(k) = queue.pop_front() {
+        let z = levels[&k];
+        for n in neighbours(k) {
+            if levels.contains_key(&n) {
+                continue;
+            }
+            let p = from_grid(DVec2::new(n.0 as f64 + 0.5, n.1 as f64 + 0.5));
+            if shape::contains(rings, p.to_array())
+                && !parts.iter().any(|part| shape::contains(part, p.to_array()))
+            {
+                levels.insert(n, z);
+                queue.push_back(n);
+            }
+        }
+    }
+    levels.retain(|_, z| *z >= base + storey);
+    let mut steps = vec![];
+    while let Some((&k, &z)) = levels.first_key_value() {
+        let mut group = vec![k];
+        levels.remove(&k);
+        let mut i = 0;
+        while i < group.len() {
+            for n in neighbours(group[i]) {
+                if levels.get(&n).is_some_and(|h| (h - z).abs() < 1.5) {
+                    levels.remove(&n);
+                    group.push(n);
+                }
+            }
+            i += 1;
+        }
+        let mut observed: Vec<_> = group
+            .iter()
+            .filter_map(|k| support.get(k).copied())
+            .collect();
+        if observed.len() < 4 {
+            continue;
+        }
+        let (x0, x1, y0, y1) = group
+            .iter()
+            .fold((k.0, k.0, k.1, k.1), |(a, b, c, d), &(x, y)| {
+                (a.min(x), b.max(x), c.min(y), d.max(y))
+            });
+        let w = (x1 - x0 + 1) as usize;
+        let h = (y1 - y0 + 1) as usize;
+        if w < 2 || h < 2 {
+            continue;
+        }
+        let mut filled = vec![false; w * h];
+        for (x, y) in group {
+            filled[(y - y0) as usize * w + (x - x0) as usize] = true;
+        }
+        let mut contours: Vec<_> = shape::trace(&filled, w, h)
+            .into_iter()
+            .filter_map(|r| {
+                let xy: Vec<_> = r
+                    .into_iter()
+                    .map(|(x, y)| {
+                        from_grid(DVec2::new(x as f64 + x0 as f64, y as f64 + y0 as f64)).to_array()
+                    })
+                    .collect();
+                let simple = shape::simplify(&xy, CELL * 0.85)?;
+                let snapped = snap_contour(&simple, &walls, axis);
+                (shape::signed_area2(&snapped).abs() > 2. * CELL * CELL).then_some(snapped)
+            })
+            .collect();
+        contours.sort_by(|a, b| {
+            shape::signed_area2(b)
+                .abs()
+                .total_cmp(&shape::signed_area2(a).abs())
         });
+        let z = median(&mut observed);
+        for rings in mapped_regions(&contours, rings, parts) {
+            if shape::area(&rings) >= 3. * CELL * CELL
+                && !narrow(&rings[0])
+                && shape::triangulate(&rings).is_ok()
+            {
+                steps.push(Step { rings, z });
+            }
+        }
     }
     (base, steps)
+}
+
+// Fit each straight side to a mapped wall when the survey is within a
+// cell of it. Otherwise keep its offset and use the nearest wall bearing.
+fn snap_contour(ring: &[[f64; 2]], walls: &[(DVec2, DVec2)], axis: DVec2) -> Vec<[f64; 2]> {
+    let lines: Vec<_> = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| {
+            let (a, b) = (DVec2::from(*a), DVec2::from(*b));
+            let mid = (a + b) / 2.;
+            let dir = (b - a).normalize();
+            let mut bearing = if dir.dot(axis).abs() > dir.dot(axis.perp()).abs() {
+                axis
+            } else {
+                axis.perp()
+            };
+            let mut nearest = f64::INFINITY;
+            let mut anchor = mid;
+            for &(p, q) in walls {
+                let edge = q - p;
+                let len = edge.length();
+                if len < CELL {
+                    continue;
+                }
+                let unit = edge / len;
+                if unit.dot(dir).abs() < 0.94 {
+                    continue;
+                }
+                let t = (mid - p).dot(unit);
+                let dist = mid.distance(p + unit * t.clamp(0., len));
+                if dist < nearest && dist < CELL * 1.5 {
+                    nearest = dist;
+                    bearing = unit;
+                    anchor = p;
+                }
+            }
+            if nearest.is_infinite() && dir.dot(bearing).abs() < 0.94 {
+                bearing = dir;
+            }
+            (anchor, bearing)
+        })
+        .collect();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, &(a, u))| {
+            let (b, v) = lines[(i + lines.len() - 1) % lines.len()];
+            let old = DVec2::from(ring[i]);
+            let det = u.perp_dot(v);
+            if det.abs() > 0.1 {
+                let p = a + u * ((b - a).perp_dot(v) / det);
+                if p.distance(old) < 2. * CELL {
+                    return p.to_array();
+                }
+            }
+            ring[i]
+        })
+        .collect()
+}
+
+// Intersect the fitted region with the mapped outline and subtract its
+// courtyards and parts. Split boundary segments wherever they cross.
+// A piece belongs to the result when exactly one side is inside.
+fn mapped_regions(
+    region: &[Vec<[f64; 2]>],
+    outline: &[Vec<[f64; 2]>],
+    parts: &[Vec<Vec<[f64; 2]>>],
+) -> Vec<Vec<Vec<[f64; 2]>>> {
+    let inside = |p: DVec2| {
+        let xy = p.to_array();
+        shape::contains(region, xy)
+            && shape::contains(outline, xy)
+            && !parts.iter().any(|r| shape::contains(r, xy))
+    };
+    let edges: Vec<_> = region
+        .iter()
+        .chain(outline)
+        .chain(parts.iter().flatten())
+        .flat_map(|r| r.iter().zip(r.iter().cycle().skip(1)))
+        .map(|(a, b)| (DVec2::from(*a), DVec2::from(*b)))
+        .filter(|(a, b)| a.distance_squared(*b) > 1e-10)
+        .collect();
+    // A micrometre key joins the same intersection computed on its two edges.
+    let key = |p: DVec2| ((p.x * 1e6).round() as i64, (p.y * 1e6).round() as i64);
+    let point = |(x, y): (i64, i64)| DVec2::new(x as f64, y as f64) * 1e-6;
+    let mut boundary = BTreeMap::<_, BTreeSet<_>>::new();
+    for &(a, b) in &edges {
+        let ab = b - a;
+        let mut cuts = vec![0., 1.];
+        for &(c, d) in &edges {
+            let cd = d - c;
+            let den = ab.perp_dot(cd);
+            if den.abs() < 1e-9 {
+                if ab.perp_dot(c - a).abs() < 1e-8 {
+                    for p in [c, d] {
+                        cuts.push(((p - a).dot(ab) / ab.length_squared()).clamp(0., 1.));
+                    }
+                }
+            } else {
+                let t = (c - a).perp_dot(cd) / den;
+                let u = (c - a).perp_dot(ab) / den;
+                if (0. ..1.).contains(&t) && (-1e-9..=1. + 1e-9).contains(&u) {
+                    cuts.push(t);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        let normal = ab.perp().normalize() * 1e-5;
+        for ts in cuts.windows(2) {
+            let p = a + ab * ts[0];
+            let q = a + ab * ts[1];
+            let (start, end) = (key(p), key(q));
+            if start == end {
+                continue;
+            }
+            let mid = (p + q) / 2.;
+            let edge = match (inside(mid + normal), inside(mid - normal)) {
+                (true, false) => (start, end),
+                (false, true) => (end, start),
+                _ => continue,
+            };
+            boundary.entry(edge.0).or_default().insert(edge.1);
+        }
+    }
+    let mut outer = vec![];
+    let mut holes = vec![];
+    while let Some((&start, _)) = boundary.first_key_value() {
+        let mut ring = vec![];
+        let mut at = start;
+        loop {
+            let Some(next) = boundary.get_mut(&at) else {
+                break;
+            };
+            let to = next.pop_first().unwrap();
+            if next.is_empty() {
+                boundary.remove(&at);
+            }
+            ring.push(point(at).to_array());
+            at = to;
+            if at == start {
+                break;
+            }
+        }
+        if at != start {
+            continue;
+        }
+        let Some(ring) = shape::simplify(&ring, 0.00001) else {
+            continue;
+        };
+        if shape::signed_area2(&ring) > 0. {
+            outer.push(vec![ring]);
+        } else {
+            holes.push(ring);
+        }
+    }
+    for hole in holes {
+        if let Some(r) = outer
+            .iter_mut()
+            .filter(|r| shape::contains(r, hole[0]))
+            .min_by(|a, b| shape::area(a).total_cmp(&shape::area(b)))
+        {
+            r.push(hole);
+        }
+    }
+    outer
 }
 
 fn measure(
@@ -276,6 +503,7 @@ fn measure(
     plan: Plan,
     ground: &Ground,
     grid: &BTreeMap<(i32, i32), (f64, usize)>,
+    parts: &[&Outline],
 ) -> Result<Option<Envelope>, String> {
     let mut base = f64::INFINITY;
     let mut highest = f64::NEG_INFINITY;
@@ -319,18 +547,50 @@ fn measure(
             ]
         },
     );
+    let kind = building::Kind::from_code(outline.kind)?;
+    let part_rings: Vec<Vec<Vec<[f64; 2]>>> = parts
+        .iter()
+        .map(|p| {
+            p.rings
+                .iter()
+                .map(|r| {
+                    r.iter()
+                        .map(|v| {
+                            plan.of(to_ecef(Geodetic::from_degrees(v[0], v[1], 0.)))
+                                .truncate()
+                                .to_array()
+                        })
+                        .collect()
+                })
+                .collect()
+        })
+        .collect();
+    let outside_parts = |point| !part_rings.iter().any(|p| shape::contains(p, point));
+    if !parts.is_empty() {
+        let uncovered = (cell(extent[0])..=cell(extent[2])).any(|x| {
+            (cell(extent[1])..=cell(extent[3])).any(|y| {
+                let xy = [(x as f64 + 0.5) * CELL, (y as f64 + 0.5) * CELL];
+                shape::contains(&rings, xy) && outside_parts(xy)
+            })
+        });
+        if !uncovered {
+            return Ok(None);
+        }
+    }
     let mut samples = vec![];
     let mut sources = BTreeSet::new();
     for x in cell(extent[0])..=cell(extent[2]) {
         for (&(_, y), &(z, file)) in grid.range((x, cell(extent[1]))..=(x, cell(extent[3]))) {
             let centre = [(x as f64 + 0.5) * CELL, (y as f64 + 0.5) * CELL];
-            if z > highest + 1. && shape::contains(&rings, centre) {
+            if z >= highest + building::rules::storey(kind)
+                && shape::contains(&rings, centre)
+                && outside_parts(centre)
+            {
                 sources.insert(file);
                 samples.push((DVec2::from(centre), z));
             }
         }
     }
-    let kind = building::Kind::from_code(outline.kind)?;
     let pitch = if outline.parking || narrow(&rings[0]) {
         None
     } else {
@@ -342,12 +602,12 @@ fn measure(
             let deck = median(&mut elevations);
             let mut enclosures = Vec::new();
             if outline.parking {
-                enclosures = terraces(&rings, &samples).1;
-                enclosures.retain(|step| step.z >= deck + 2.5);
+                enclosures = terraces(&rings, &part_rings, &samples, 3.1).1;
+                enclosures.retain(|step| step.z >= deck + 3.1);
             }
             (deck, enclosures, "lidar")
         } else {
-            let (z, steps) = terraces(&rings, &samples);
+            let (z, steps) = terraces(&rings, &part_rings, &samples, building::rules::storey(kind));
             (z, steps, "lidar")
         }
     } else {
@@ -367,36 +627,47 @@ fn measure(
                     .microsoft_height
                     .map(|h| (h as f64, "Microsoft height"))
             });
-        let Some((h, basis)) = fallback else {
-            return Ok(None);
-        };
+        let (h, basis) = fallback.unwrap_or((building::rules::storey(kind), "regional storey"));
         sources.clear();
-        (highest + h, vec![], basis)
+        (
+            highest + h.max(building::rules::storey(kind)),
+            vec![],
+            basis,
+        )
     };
     let area = shape::area(&rings);
     use building::look::{Family, Form, Style, WALLS, WallTag};
     let style = Style {
         wall: outline.wall_family.map(|i| WallTag(Family::ALL[i])),
         wall_colour: outline.wall_colour,
-        ..Style::default()
+        roof: outline
+            .roof_family
+            .map(|i| building::look::RoofTag(building::look::RoofFamily::ALL[i])),
+        roof_colour: outline.roof_colour,
     };
-    let (wall_id, _) = building::look::choose(
+    let (wall_id, roof_id) = building::look::choose(
         building::Kind::from_code(outline.kind)?,
         height - base,
         area,
         &style,
-        building::look::foot_of(&outline.rings, 0.),
+        building::look::foot_of(&outline.rings, base),
     );
     let finish = WALLS[wall_id as usize];
     let wall = match (finish.form, finish.family) {
         (Form::Curtain, _) => 29,
-        (_, Family::Brick) => 38,
+        (_, Family::Brick) if outline.wall_family.is_some() => 38,
         _ => 39,
     };
     Ok(Some(Envelope {
         sources,
         source: outline.source,
+        part: outline.part,
         area,
+        cap: if outline.parking {
+            1
+        } else {
+            landmark::mesh::material::REGIONAL_ROOF + roof_id
+        },
         wall: if outline.parking { 49 } else { wall },
         parking: outline.parking,
         pitch,
@@ -483,6 +754,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut cells = BTreeMap::<_, (Vec<(f64, usize)>, Vec<(f64, usize)>)>::new();
     let mut nadcon = nadcon::Adjustment::open(&args.nadcon)?;
     let geoid = source::load(&args.geoid18, bounds.grown(0.1))?.ok_or("outside GEOID18")?;
+    let mut modern_cells = BTreeSet::new();
     for (file, (_, adjustment, returns, _)) in tiles.into_iter().enumerate() {
         for r in returns {
             if r.class != 6 && !r.single {
@@ -497,7 +769,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 g = nadcon.correct_lidar(g, &geoid)?;
             }
             let p = plan.of(to_ecef(g));
-            let (roof, other) = cells.entry((cell(p.x), cell(p.y))).or_default();
+            let key = (cell(p.x), cell(p.y));
+            let entry = cells.entry(key).or_default();
+            if adjustment == datum::Nad83::Nsrs2007 {
+                if modern_cells.contains(&key) {
+                    continue;
+                }
+            } else if modern_cells.insert(key) {
+                entry.0.clear();
+                entry.1.clear();
+            }
+            let (roof, other) = entry;
             if r.class == 6 {
                 roof.push((p.z, file));
             } else {
@@ -533,19 +815,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let triangle = shape::triangulate(&p.rings)
                 .ok()
                 .and_then(|t| t.get(..3).map(|v| [v[0], v[1], v[2]]));
-            triangle
+            let point = triangle
                 .map(|t| {
                     let [a, b, c] = t.map(|i| vertices[i as usize]);
                     [(a[0] + b[0] + c[0]) / 3., (a[1] + b[1] + c[1]) / 3.]
                 })
-                .unwrap_or(ring[0])
+                .unwrap_or(ring[0]);
+            (point, p)
         })
         .collect();
     let mut envelopes = laps::parallel::map(&site.buildings, |_, f| {
-        if !f.part && parts.iter().any(|&p| shape::contains(&f.rings, p)) {
-            return Ok(None);
-        }
-        measure(f, plan, &ground, &grid)
+        let children: Vec<_> = parts
+            .iter()
+            .filter_map(|(xy, part)| (!f.part && shape::contains(&f.rings, *xy)).then_some(*part))
+            .collect();
+        measure(f, plan, &ground, &grid, &children)
     })
     .into_iter()
     .collect::<Result<Vec<_>, _>>()?
@@ -567,7 +851,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .filter(|(r, _)| shape::distance(&e.rings, r) <= 8.)
                 .map(|(_, z)| *z)
                 .fold(e.base + 1., f64::max);
-            e.height = e.height.min(adjacent + 6.);
+            e.height = e.height.min(adjacent + 6.).max(e.high_ground + 3.9);
         }
     }
     envelopes.sort_by(|a, b| b.area.total_cmp(&a.area).then(a.source.cmp(&b.source)));
@@ -575,6 +859,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let roofs = Vec::<Value>::new();
     let mut ways = vec![];
     let mut relations = vec![];
+    let distant_step = envelopes
+        .iter()
+        .take(3)
+        .flat_map(|e| e.steps.iter().map(move |step| (e, step)))
+        .filter(|(e, s)| s.z - e.height >= 8. && shape::area(&s.rings) >= 600.)
+        .max_by(|(a, s), (b, t)| {
+            ((s.z - a.height) * shape::area(&s.rings))
+                .total_cmp(&((t.z - b.height) * shape::area(&t.rings)))
+        })
+        .map(|(_, s)| s);
     for (i, e) in envelopes.iter().enumerate() {
         let rings_at = |z: f64| {
             e.rings
@@ -599,17 +893,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .pitch
             .filter(|p| p.gable)
             .map(|p| [p.axis.x, p.axis.y, p.station, p.slope]);
-        shells.push(json!({"lower":rings_at(e.base),"upper":upper,"fold":fold,"wall":e.wall,"facade":!e.parking,"cap":if e.parking{1}else if e.pitch.is_some(){7}else{43},"max_tolerance":cutoff,"outline_tolerance_limit":outline_tolerance(&e.rings[0]),"preserve_small_faces":true}));
+        shells.push(json!({"lower":rings_at(e.base),"upper":upper,"fold":fold,"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":cutoff,"outline_tolerance_limit":if e.part {0.} else {outline_tolerance(&e.rings[0])},"preserve_small_faces":true}));
         for step in &e.steps {
-            let contour = |z: f64| {
-                vec![
-                    step.ring
-                        .iter()
-                        .map(|p| [p[0], p[1], z])
-                        .collect::<Vec<_>>(),
-                ]
+            let reach = if distant_step.is_some_and(|s| std::ptr::eq(s, step)) {
+                32.
+            } else if cutoff >= 8. && shape::area(&step.rings) >= 250. {
+                8.
+            } else {
+                2.
             };
-            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":!e.parking,"cap":if e.parking{1}else{43},"max_tolerance":2.,"outline_tolerance_limit":0.5,"preserve_small_faces":true}));
+            let contour = |z: f64| {
+                step.rings
+                    .iter()
+                    .map(|ring| ring.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>())
+                    .collect::<Vec<_>>()
+            };
+            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":reach,"outline_tolerance_limit":0.,"preserve_small_faces":true}));
         }
         match building::Source::from_code(e.source) {
             building::Source::Way(id) => ways.push(id),
@@ -653,7 +952,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             for step in &e.steps {
                 if step.z > peak.1 {
-                    peak = (step.ring[0], step.z);
+                    peak = (step.rings[0][0], step.z);
                 }
             }
             let position = plan.position(DVec2::from(peak.0).extend(peak.1));

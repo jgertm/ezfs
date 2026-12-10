@@ -176,7 +176,7 @@ const TUNNEL_LAMP = 32u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 80>(
+const FINISHES = array<Finish, 92>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -257,6 +257,19 @@ const FINISHES = array<Finish, 80>(
     Finish(0, .30, 0, PLAIN, NONE, METRIC, CLOSED, TUNNEL_LAMP, vec3f(.90,.90,.88)), // 96 Tunnel lamp
     Finish(0, .85, .15, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.55,.55,.53)), // 97 Tunnel concrete
     Finish(0, .60, .10, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.62,.30,.06)), // 98 Tunnel bay paint
+    // Regional roof choices, in building::look::ROOFS order.
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[0]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[1]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[2]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[3]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[4]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[5]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[6]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[7]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[8]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[9]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[10]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[11]),
 );
 
 fn finish_of(id: u32) -> Finish {

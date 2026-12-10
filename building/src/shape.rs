@@ -358,7 +358,7 @@ fn within(grid: &[bool], w: usize, h: usize, value: bool, reach: f64) -> Vec<boo
 /// of grid corners `(column, row)`: filled on the left, so outlines run
 /// anticlockwise and holes clockwise. Where two filled cells meet only
 /// at a corner, the rings keep them apart.
-fn trace(grid: &[bool], w: usize, h: usize) -> Vec<Vec<(i64, i64)>> {
+pub fn trace(grid: &[bool], w: usize, h: usize) -> Vec<Vec<(i64, i64)>> {
     use std::collections::HashMap;
     let filled = |c: i64, r: i64| c >= 0 && r >= 0 && (c as usize) < w && (r as usize) < h && grid[r as usize * w + c as usize];
     // Each directed edge from its start: a filled cell's sides that face
