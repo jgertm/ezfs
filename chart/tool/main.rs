@@ -322,20 +322,6 @@ fn built(tiles: &BTreeMap<(u32, u32), road::RoadTile>, [x0, y0, x1, y1]: [u32; 4
             }
         }
     }
-    if std::env::var_os("CHART_LIT").is_some() {
-        let with = tiles.values().filter(|t| t.glow.is_some()).count();
-        let mut nonzero = [0usize; 4];
-        for t in tiles.values() {
-            for c in t.glow.iter().flatten() {
-                for k in 0..4 { nonzero[k] += usize::from(c[k] > 0); }
-            }
-        }
-        eprintln!("{} tiles, {with} with light; cells lit by channel {nonzero:?}", tiles.len());
-        let mut sorted: Vec<f32> = tiles.values().flat_map(|t| t.glow.iter().flatten().map(|c| road::tile::glow_value(c[1], 1))).filter(|v| *v > 0.0).collect();
-        sorted.sort_by(f32::total_cmp);
-        let q = |f: f64| sorted.get(((sorted.len() as f64 - 1.0) * f) as usize).copied().unwrap_or(0.0);
-        eprintln!("lit cells {} of {}: quantiles 10% {} 50% {} 90% {} 99% {}", sorted.len(), field.len(), q(0.1), q(0.5), q(0.9), q(0.99));
-    }
     // Smoothed twice over three cells each way.
     for _ in 0..2 {
         let before = field.clone();

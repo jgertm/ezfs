@@ -727,10 +727,11 @@ pub fn place(start: &Start, site: &Site) -> (f64, f64) {
 
 /// The flight to start with, at `utc` (POSIX seconds).
 pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64) -> Flight {
-    let on_runway = Flight::on_runway(ac, earth, site);
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
+    // The start's own place: a start far from the site has no tiles there.
+    let on_runway = Flight::parked(ac, earth, lat, lon, heading);
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
