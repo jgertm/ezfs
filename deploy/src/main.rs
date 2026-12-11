@@ -309,7 +309,7 @@ fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
 }
 
 fn r2(c: &Credentials, token_id: &str, bucket: &str) -> R2Bucket {
-    R2Bucket { account: c.account.clone(), bucket: bucket.into(), access_key: token_id.into(), secret: sha256_hex(c.token.as_bytes()), scratch: scratch(), serial: false }
+    R2Bucket::new(&c.account, bucket, token_id.into(), sha256_hex(c.token.as_bytes()), scratch())
 }
 
 /// The stand-in's bucket and Worker.

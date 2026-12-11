@@ -53,6 +53,11 @@ A [build step](../app/headless/asked.rs) records these addresses in two flights 
 If the release lacks an asset or an object for an address, publish stops before the first upload.
 Run `bazelisk run //deploy -- served` to make this check alone.
 Publish checks the token, uploads missing objects, and deploys the Worker with its bindings.
+If R2 answers an upload with a 5xx status or gives no answer, publish sends that object again.
+It sends the object again up to three times, after pauses of 1, 4, and 16 seconds.
+Each retry writes one line with the key, the status, and the retry number. Publish then states the total number of retries.
+A 4xx answer or a fourth failure stops publish. The error gives the key, the status, and the answer from R2.
+A retry is safe because the key of an object identifies its content.
 Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.
 It reads every object of the release from the public site.
