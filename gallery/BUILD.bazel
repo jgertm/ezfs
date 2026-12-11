@@ -1064,7 +1064,9 @@ gallery(
             # Measured: 1,235 MiB, 4.65 M triangles, 465 draws, 20.0e9 fragment operations, 452,000 shadow triangles, 47 shadow draws.
             cost_limits = {
                 "triangles": 4800000, "draw_calls": 480, "memory_mib": 1260, "fragment_operations": 21000000000,
-                "shadow_triangles": 480000, "shadow_draw_calls": 50,
+                # 485,996 shadow triangles with the far casters and the
+                # hospital campuses in the far shadow maps.
+                "shadow_triangles": 490000, "shadow_draw_calls": 50,
             },
         ),
         scene(
@@ -1261,7 +1263,8 @@ gallery(
             native = True,
             # The terrain and the sea draw more tiles at this canvas at
             # night than the native budget allows for.
-            cost_limits = {"draw_calls": 460, "memory_mib": 1120},
+            # 464 with the hospital campuses and the refinery in view.
+            cost_limits = {"draw_calls": 470, "memory_mib": 1120},
         ),
         scene(
             name = "kpao-runway-night",
@@ -1424,7 +1427,8 @@ name = "golden-gate-marine",
             wind = "285,15",
             marine = "250,200",
             # Open sea to the horizon: the water's tiles are drawn twice.
-            cost_limits = {"draw_calls": 400},
+            # 406 with the hospital campuses on the far shore.
+            cost_limits = {"draw_calls": 410},
         ),
         scene(
             name = "south-bay-cumulus",
@@ -1478,6 +1482,8 @@ name = "golden-gate-marine",
             wind = "300,10",
             clouds = "BKN040CU/090",
             turn = 20,
+            # 342 with the far casters of the valley's large buildings.
+            cost_limits = {"draw_calls": 350},
         ),
         scene(
             name = "kpao-overcast",
@@ -1924,6 +1930,8 @@ name = "golden-gate-marine",
             pitch = -14,
             time = "18:30",
             camera = "cockpit",
+            # 343 with the South Bay hospital campuses across the valley.
+            cost_limits = {"draw_calls": 350},
         ),
         scene(
             name = "nvidia-headquarters",
@@ -2492,6 +2500,20 @@ name = "golden-gate-marine",
             time = "07:00",
             camera = "cockpit",
         ),
+        scene(
+            name = "soma-noon",
+            title = "SoMa at noon in December, heading 084",
+            about = "Where the user saw the shadows of the large buildings come in late: 750 ft over SoMa at noon on 10 December, heading 084 towards Rincon Hill and the Bay Bridge, downtown's towers ahead on the left; its clip flies 900 m in three seconds, for each tower's shadow to be seen there from the start.",
+            lat = 37.7800,
+            lon = -122.4100,
+            agl = 220,
+            heading = 84,
+            pitch = -8,
+            speed = 300,
+            date = "2026-12-10",
+            time = "20:02",
+            camera = "cockpit",
+        ),
     ],
     # The most any scene may take. The numbers are today's largest with
     # about a sixth to spare, so that a scene which grows by more than
@@ -2748,4 +2770,19 @@ rust_test(
         "ACCEPT": "$(rootpath :accept_alone)",
         "PICTURES": "$(rootpaths reference/gpu/alcatraz.json) $(rootpaths reference/gpu/alcatraz.png) $(rootpaths reference/gpu/bay-noon.json) $(rootpaths reference/gpu/bay-noon.png)",
     },
+)
+
+browser_test(
+    name = "hospital_views",
+    shard_count = 4,
+    srcs = ["hospital_views.rs"],
+    data = ["//server:stage", "//assets/landmarks:hospital_footprints"],
+    env = {
+        "SERVER": "$(rootpath //server:stage)",
+        "CAMPUSES": "$(rootpath //assets/landmarks:hospital_footprints)",
+    },
+    edition = "2024",
+    size = "large",
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser", "//building", "//geodesy", "@crates//:serde", "@crates//:serde_json"],
 )

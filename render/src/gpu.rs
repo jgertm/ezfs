@@ -5159,6 +5159,19 @@ struct CasterBatch {
     count: u32,
 }
 
+/// What a frame chose its shadows' casters from: `Renderer::shadow_casting`.
+struct CastingSeen {
+    camera: glam::DVec3,
+    sun: Vec3,
+    elevation: f32,
+    rotation: glam::Quat,
+    tan_y: f32,
+    aspect: f32,
+    landmarks: Vec<u64>,
+    /// `View::bridge_cascaded`.
+    cast: [Vec<u64>; shadow::CASCADES],
+}
+
 struct CasterGroup {
     centre: Vec3,
     radius: f32,
@@ -5758,6 +5771,9 @@ pub struct Renderer {
     /// The rotors' uniform (`RotorsUniform`), written every frame.
     rotors_buffer: wgpu::Buffer,
     cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
+    /// What the frame being drawn chose its casters from
+    /// (`shadow_casting`).
+    casting_seen: Option<CastingSeen>,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
@@ -6632,6 +6648,7 @@ impl Renderer {
             cascades_buffer,
             rotors_buffer,
             cascades: None,
+            casting_seen: None,
             atmosphere_buffer,
             atmosphere: None,
             tone_buffer,
@@ -7729,7 +7746,7 @@ impl Renderer {
         );
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, false, &[]);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
         let buffer = |label, contents: &[u8], usage| {
@@ -7798,12 +7815,12 @@ impl Renderer {
         self.note(format!("bridges {key:x}"));
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings, &mesh.cells);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.buildings, &mesh.cells);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool, cells: &[u32]) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, buildings: bool, cells: &[u32]) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -7910,7 +7927,6 @@ impl Renderer {
                 centre,
                 radius,
                 tallest,
-                casts,
                 buildings,
                 cells: held_cells,
             },
@@ -7940,6 +7956,85 @@ impl Renderer {
                 b.split.tiles.clear();
             }
         }
+    }
+
+    /// What the last frame drew into the shadow maps, and what it drew
+    /// in sight: for a test that no shadow in the picture is missing
+    /// (app/tests/headless_shadow_pop.rs).
+    pub fn shadow_casting(&self) -> Option<shadow::Casting> {
+        let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
+        let b = &self.bridges;
+        let run = b.casting.as_ref().unwrap_or(&b.drawn);
+        // Each cell of each tile with something in it, and whether the
+        // part of it each cascade takes (`prepare_bridge_casters`) was
+        // drawn there.
+        let covered = |layer: usize, range: std::ops::Range<u32>| range.is_empty() || b.casters[layer].ranges.iter().any(|r| r.start <= range.start && range.end <= r.end);
+        let mut tiles = Vec::new();
+        let mut start = 0;
+        for (key, &end) in run.keys.iter().zip(&run.ends) {
+            let (tile, held) = (start, &b.held[key]);
+            start = end;
+            if end == tile {
+                continue;
+            }
+            let offset = (held.origin - seen.camera).as_vec3();
+            let whole = !held.buildings || held.cells.len() < 2;
+            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
+                vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
+            } else {
+                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..], c.thickest)).collect()
+            };
+            for (centre, radius, range, bands, thickest) in cells {
+                let cascades = std::array::from_fn(|layer| {
+                    let half_texel = (cascades[layer].texel * crate::bridges::CUT_TEXELS[layer]) as f32;
+                    let count = bands.iter().find(|band| band.thinnest <= half_texel).map_or(range.len() as u32, |band| band.indices);
+                    covered(layer, range.start..range.start + count)
+                });
+                tiles.push(shadow::Caster {
+                    key: *key,
+                    centre: offset + centre,
+                    radius,
+                    tallest: held.tallest,
+                    widest: f32::INFINITY,
+                    thickest,
+                    buildings: held.buildings,
+                    drawn: b.drawn.keys.contains(key),
+                    cascades,
+                });
+            }
+        }
+        // Each group of each landmark drawn in sight; a cascade may draw
+        // the landmark at a coarser level (`View::cascaded`), whose key
+        // is the same above its level's eight bits.
+        let mut landmarks = Vec::new();
+        for key in &seen.landmarks {
+            let Some(landmark) = self.landmarks.get(key) else { continue };
+            let offset = (landmark.origin - seen.camera).as_vec3();
+            let same = |k: &u64| k >> 8 == key >> 8;
+            for (i, group) in landmark.caster_groups.iter().enumerate() {
+                let start = (i * PLACED_RUN) as u32;
+                let cascades = std::array::from_fn(|layer| {
+                    self.caster_batches[layer].iter().any(|batch| {
+                        // A run of another level holds other groups.
+                        batch.keys.iter().any(same) || batch.runs.iter().any(|(k, range)| same(k) && (k != key || landmark.turbine || range.contains(&start)))
+                    })
+                });
+                landmarks.push(shadow::Caster {
+                    key: *key,
+                    centre: offset + group.centre,
+                    radius: group.radius,
+                    // As tall as its sphere: how far its shadow is followed.
+                    tallest: 2.0 * group.radius,
+                    widest: group.widest,
+                    thickest: f32::INFINITY,
+                    buildings: false,
+                    drawn: true,
+                    cascades,
+                });
+            }
+        }
+        let triangles = std::array::from_fn(|layer| b.casters[layer].ranges.iter().map(|r| r.len() as u64).sum::<u64>() / 3);
+        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
     }
 
     pub fn has_bridges(&self, key: u64) -> bool {
@@ -8156,15 +8251,14 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        // The decks first, drawn over the terrain, then the buildings,
-        // drawn before it (`draw_bridges`), the nearest of them first.
-        // Those that cast shadows meet in the middle, the decks' the
-        // farthest first and the buildings' the nearest first, so that
-        // every cascade's draw is one range of them about where the two
-        // meet (`draw_bridge_casters`).
+        // The decks first, drawn over the terrain, the farthest first;
+        // then the buildings, drawn before it (`draw_bridges`), the
+        // nearest first. They meet in the middle, so that a cascade's
+        // draw is one range or a few about where the two meet
+        // (`draw_bridge_casters`).
         let order = |key: &u64| {
             let h = &held[key];
-            let side = if h.buildings { if h.casts { 2 } else { 3 } } else if h.casts { 1 } else { 0 };
+            let side = if h.buildings { 2 } else { 1 };
             let gap = gap(key);
             (side, if side == 1 { -gap } else { gap })
         };
@@ -8793,6 +8887,16 @@ impl Renderer {
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
         self.prepare_bridge_casters(view, &cascades);
+        self.casting_seen = Some(CastingSeen {
+            camera: view.camera_pos,
+            sun: view.sun.direction,
+            elevation: view.sun.direction.dot(view.ground.up).asin(),
+            rotation: view.camera_rot,
+            tan_y: (view.fov_y * 0.5).tan(),
+            aspect: self.picture.0 as f32 / self.picture.1 as f32,
+            landmarks: view.landmarks.clone(),
+            cast: view.bridge_cascaded.clone(),
+        });
         laps.lap("render: bridge casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
@@ -9817,31 +9921,64 @@ impl Renderer {
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
             let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+            // The tiles chosen for this cascade (`View::bridge_cascaded`).
+            let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
             // With the sun down where the cascade shades, nothing casts.
             if shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
-                // A tile casts into the cascade if it is within the
-                // cascade's cube, or near enough for its shadow to reach
+                // Of the tiles chosen for the cascade
+                // (`View::bridge_cascaded`), a tile casts into it if it is
+                // within the cascade's cube, or near enough for its shadow to reach
                 // it: as far as its tallest thing (`Mesh::tallest`:
                 // `TALLEST` for decks, a tile of buildings its tallest's)
                 // throws a shadow at this sun. Of those, only the tiles
-                // whose shadows reach the view are drawn.
-                let reach = (cascade.reach * 3f64.sqrt()) as f32;
+                // whose shadows reach the view are drawn, and not those
+                // all where a finer cascade serves alone
+                // (`shadow::needs`). A tile of buildings is judged cell by
+                // cell, and of each cell only the buildings at least
+                // `CUT_TEXELS` across in every way are drawn
+                // (`Cell::bands`, thickest first): a part thinner than a
+                // texel across the sunlight is left out of the map's
+                // depth anyway (`widened` in parts.wgsl, `WHOLE` in
+                // landmark_shadow.wgsl).
+                let half_texel = (cascade.texel * crate::bridges::CUT_TEXELS[layer]) as f32;
                 let mut start = 0;
+                let mut add = |range: std::ops::Range<u32>| {
+                    if range.is_empty() {
+                        return;
+                    }
+                    match ranges.last_mut().filter(|r| r.end == range.start) {
+                        Some(last) => last.end = range.end,
+                        None => ranges.push(range),
+                    }
+                };
                 for (key, &end) in run.keys.iter().zip(&run.ends) {
                     let held = &b.held[key];
-                    let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
-                    let casts = held.casts
-                        && end > start
-                        && centre.length() - held.radius <= reach + held.tallest / elevation.tan().max(0.02)
-                        && shadow::casts_into(cascade, centre, held.radius)
-                        && shadow::shadow_in_view(cascade, centre, held.radius, view.sun.direction, view.camera_rot, tan_y, aspect);
-                    if casts {
-                        match ranges.last_mut().filter(|r| r.end == start) {
-                            Some(range) => range.end = end,
-                            None => ranges.push(start..end),
-                        }
-                    }
+                    let tile = start;
                     start = end;
+                    if end == tile || !cast.contains(key) {
+                        continue;
+                    }
+                    let offset = (held.origin - view.camera_pos).as_vec3();
+                    let length = shadow::shadow_length(held.tallest, elevation);
+                    let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    // The tile's sphere, grown to hold its cells' spheres.
+                    let radius = held.cells.iter().map(|c| (c.centre - held.centre).length() + c.radius).fold(held.radius, f32::max);
+                    if !needs(held.centre, radius) {
+                        continue;
+                    }
+                    if !held.buildings || held.cells.len() < 2 {
+                        add(tile..end);
+                        continue;
+                    }
+                    for cell in &held.cells {
+                        // Houses cast only into the finer cascades
+                        // (`HOUSE_CASCADES`).
+                        if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
+                            continue;
+                        }
+                        let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
+                        add(tile + cell.offset..tile + cell.offset + count);
+                    }
                 }
             }
             if casters.made == run.made && casters.ranges == ranges {

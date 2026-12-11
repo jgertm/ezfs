@@ -12,7 +12,7 @@
 //!
 //! # The file
 //!
-//! Little-endian, `BLD5`, the length of the body once inflated as a
+//! Little-endian, `BLD6`, the length of the body once inflated as a
 //! u32, then the body as raw DEFLATE. The tile's address is not in it:
 //! whoever reads a tile knows which it asked for. The body:
 //!
@@ -24,6 +24,9 @@
 //! | 4, 4 | the level's tolerance, and the block's window scale (`window_scale`), f32 |
 //! | 4 | how many buildings, u32 |
 //! | | the buildings' fields, a column each, below |
+//! | | the commercial tail's length in bytes, a varint, then the tail |
+//! | 4 | how many far casters (`Tile::far`), u32 |
+//! | | the far casters' fields, a column each, as the buildings' |
 //!
 //! Each field of every building before the next field, so that like
 //! goes with like for DEFLATE (as the roads' tables are packed,
@@ -44,9 +47,9 @@
 //! | look | for each held: its walls and its roof, indices into `look::WALLS` and `look::ROOFS`, a byte each |
 //! | same | for each of its parent's: which of the parent's, from the one before |
 //!
-//! An optional tail lists the one-based indices of non-inherited parts
-//! eligible for commercial profiles, as unsigned varint deltas. Older
-//! tiles have no tail and older readers can skip it.
+//! The commercial tail lists the one-based indices of non-inherited
+//! parts eligible for commercial profiles, as unsigned varint deltas.
+//! A far caster is never its parent's, and its walls and roof are held.
 //!
 //! The quantum is a quarter of the tolerance. What a building holds that
 //! the file does not is worked out when it is read: its roof's triangles
@@ -63,12 +66,12 @@ use terrain::TileId;
 
 use crate::{Kind, Roof};
 
-pub const MAGIC: [u8; 4] = *b"BLD5";
-pub const FORMAT: u32 = 5;
+pub const MAGIC: [u8; 4] = *b"BLD6";
+pub const FORMAT: u32 = 6;
 
 /// A tile's origin: over the middle of the tile, at `base` above the
 /// ellipsoid. The build makes every tile's so, and a file holds `base`
-/// alone (BLD5, above).
+/// alone (BLD6, above).
 pub fn origin_of(id: TileId, base: f32) -> DVec3 {
     let middle = |lo: f64| lo + id.size() / 2.0;
     geodesy::to_ecef(geodesy::Geodetic::from_degrees(middle(id.south()), middle(id.west()), base as f64))
@@ -140,6 +143,10 @@ pub struct Tile {
     pub inherited: Vec<Option<u32>>,
     /// For each part not inherited, where its walls and roof come from.
     pub look_from: Vec<LookFrom>,
+    /// What casts its shadows into the coarse shadow maps, not drawn: a
+    /// level of blocks' buildings thicker than a house, merged as its
+    /// blocks are (`lod::far`). Empty for a level of buildings.
+    pub far: Vec<Part>,
 }
 
 /// Where a part's walls and roof come from (`look`): the rule, worked out
@@ -346,6 +353,189 @@ pub fn inherit(part: &Part, parent_origin: DVec3, origin: DVec3, tolerance: f32)
     Part { anchor, walls: part.height + part.rise > tolerance, roof_details: tolerance <= crate::lod::tolerance(crate::lod::LEAF_LEVEL) as f32, ..part.clone() }
 }
 
+/// Writes `parts` as the file's columns, and gives back the commercial
+/// tail: the one-based indices of the parts with commercial profiles.
+fn write_parts(out: &mut Vec<u8>, parts: &[Part], inherited: &[Option<u32>], look_from: &[LookFrom], origin: DVec3, tolerance: f32) -> Vec<u8> {
+    let q = quantum(tolerance);
+    let [east, north, up] = crate::mesh::axes(origin);
+    let mut cols: [Vec<u8>; 13] = Default::default();
+    let mut last_same = 0i64;
+    let (mut commercial, mut last_commercial) = (Vec::new(), 0);
+    let (mut last_ref, mut last) = (0i64, [0i64; 3]);
+    for (n, p) in parts.iter().enumerate() {
+        let inherited = inherited.get(n).copied().flatten();
+        cols[0].push(p.kind.code() | (p.roof.code() << 4) | if inherited.is_some() { 0x80 } else { 0 });
+        if let Some(k) = inherited {
+            varint(&mut cols[1], zigzag(k as i64 - last_ref));
+            last_ref = k as i64;
+            continue;
+        }
+        if p.commercial {
+            varint(&mut commercial, (n + 1 - last_commercial) as u64);
+            last_commercial = n + 1;
+        }
+        // The anchor in quanta and centimetres; the corners from where
+        // it then is, so that a corner moves by one rounding only.
+        let a = p.anchor.as_dvec3();
+        let at = [(a.dot(east) / q).round() as i64, (a.dot(north) / q).round() as i64, (a.dot(up) * 100.0).round() as i64];
+        let moved = east * (at[0] as f64 * q) + north * (at[1] as f64 * q) + up * (at[2] as f64 / 100.0) - a;
+        let [be, bn, _] = crate::mesh::axes(origin + a);
+        let shift = [moved.dot(be), moved.dot(bn)];
+        for (k, col) in [2, 3, 4].into_iter().enumerate() {
+            varint(&mut cols[col], zigzag(at[k] - last[k]));
+        }
+        last = at;
+        match look_from.get(n).copied().unwrap_or(LookFrom::Held) {
+            LookFrom::Rule => cols[10].push(0),
+            LookFrom::Held => {
+                cols[10].push(1);
+                cols[11].extend([p.wall, p.roofing]);
+            }
+            LookFrom::Parent(k) => {
+                cols[10].push(2);
+                varint(&mut cols[12], zigzag(k as i64 - last_same));
+                last_same = k as i64;
+            }
+        }
+        varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
+        if p.roof != Roof::Flat {
+            varint(&mut cols[5], (p.rise * 10.0).round().max(0.0) as u64);
+        }
+        // The corners in a frame turned to the building's longest
+        // wall, its angle in 256ths of a turn: walls at right
+        // angles to it then run along the axes.
+        let turn = longest(&p.rings[0]);
+        cols[9].push(turn);
+        let (sin, cos) = angle(turn).sin_cos();
+        let rings: Vec<Vec<[i64; 2]>> = p
+            .rings
+            .iter()
+            .map(|ring| {
+                ring.iter()
+                    .map(|c| {
+                        let (x, y) = (c[0] as f64 - shift[0], c[1] as f64 - shift[1]);
+                        [((x * cos + y * sin) / q).round() as i64, ((-x * sin + y * cos) / q).round() as i64]
+                    })
+                    .collect()
+            })
+            .collect();
+        // A parallelogram, a rectangle among them, as its first three
+        // corners: the fourth is the first and third less the second.
+        let parallel = rings.len() == 1 && rings[0].len() == 4 && (0..2).all(|k| rings[0][3][k] == rings[0][0][k] + rings[0][2][k] - rings[0][1][k]);
+        if parallel {
+            *cols[0].last_mut().expect("its flags") |= 0x40;
+        }
+        varint(&mut cols[6], rings.len() as u64);
+        for ring in &rings {
+            varint(&mut cols[6], ring.len() as u64);
+            let mut prev = [0i64; 2];
+            for c in &ring[..if parallel { 3 } else { ring.len() }] {
+                varint(&mut cols[7], zigzag(c[0] - prev[0]));
+                varint(&mut cols[8], zigzag(c[1] - prev[1]));
+                prev = *c;
+            }
+        }
+    }
+    for col in cols {
+        varint(out, col.len() as u64);
+        out.extend(col);
+    }
+    commercial
+}
+
+/// Reads `count` parts' columns (`write_parts`), of a tile about
+/// `origin` of `tolerance` whose parent is `parent`.
+fn read_parts(r: &mut Reader, count: usize, origin: DVec3, tolerance: f32, parent: Option<&Tile>) -> Result<(Vec<Part>, Vec<Option<u32>>, Vec<LookFrom>), String> {
+    let mut cols: Vec<Reader> = Vec::with_capacity(13);
+    for _ in 0..13 {
+        let n = r.varint()? as usize;
+        let slice = r.bytes.get(r.at..r.at + n).ok_or("a column runs past the file")?;
+        r.at += n;
+        cols.push(Reader { bytes: slice, at: 0 });
+    }
+    let q = quantum(tolerance);
+    let [east, north, up] = crate::mesh::axes(origin);
+    let (mut last_ref, mut last, mut last_same) = (0i64, [0i64; 3], 0i64);
+    let (mut parts, mut inherited, mut look_from) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::with_capacity(count));
+    for _ in 0..count {
+        let flags = cols[0].u8()?;
+        let kind = Kind::from_code(flags & 15)?;
+        let roof = Roof::from_code((flags >> 4) & 3)?;
+        if flags & 0x80 != 0 {
+            last_ref += unzigzag(cols[1].varint()?);
+            let parent = parent.ok_or("a building of its parent's, and no parent")?;
+            let part = parent.parts.get(last_ref as usize).ok_or("a building its parent does not have")?;
+            parts.push(inherit(part, parent.origin, origin, tolerance));
+            inherited.push(Some(last_ref as u32));
+            look_from.push(LookFrom::Parent(last_ref as u32));
+            continue;
+        }
+        for k in 0..3 {
+            last[k] += unzigzag(cols[2 + k].varint()?);
+        }
+        let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
+        let from = match cols[10].u8()? {
+            0 => LookFrom::Rule,
+            1 => LookFrom::Held,
+            2 => {
+                last_same += unzigzag(cols[12].varint()?);
+                LookFrom::Parent(last_same as u32)
+            }
+            n => return Err(format!("walls and a roof from {n}, which is nothing")),
+        };
+        let held = if from == LookFrom::Held { (cols[11].u8()?, cols[11].u8()?) } else { (0, 0) };
+        if held.0 as usize >= crate::look::WALLS.len() || held.1 as usize >= crate::look::ROOFS.len() {
+            return Err(format!("no such walls or roof as {held:?}"));
+        }
+        let height = cols[5].varint()? as f32 / 10.0;
+        let rise = if roof != Roof::Flat { cols[5].varint()? as f32 / 10.0 } else { 0.0 };
+        let turn = cols[9].u8()?;
+        let (sin, cos) = angle(turn).sin_cos();
+        let ring_count = cols[6].varint()? as usize;
+        let mut rings: Vec<Vec<[f32; 2]>> = Vec::with_capacity(ring_count);
+        let parallel = flags & 0x40 != 0;
+        for _ in 0..ring_count {
+            let n = cols[6].varint()? as usize;
+            let mut prev = [0i64; 2];
+            let mut at: Vec<[i64; 2]> = Vec::with_capacity(n);
+            for _ in 0..if parallel { 3.min(n) } else { n } {
+                prev = [prev[0] + unzigzag(cols[7].varint()?), prev[1] + unzigzag(cols[8].varint()?)];
+                at.push(prev);
+            }
+            if parallel {
+                if n != 4 || at.len() != 3 {
+                    return Err("a parallelogram of other than four corners".into());
+                }
+                at.push([at[0][0] + at[2][0] - at[1][0], at[0][1] + at[2][1] - at[1][1]]);
+            }
+            rings.push(
+                at.iter()
+                    .map(|c| {
+                        let (x, y) = (c[0] as f64 * q, c[1] as f64 * q);
+                        [(x * cos - y * sin) as f32, (x * sin + y * cos) as f32]
+                    })
+                    .collect(),
+            );
+        }
+        if rings.is_empty() || rings[0].len() < 3 {
+            return Err("a building with no outline".to_string());
+        }
+        let mut part = finish(kind, roof, anchor, height, rise, rings, origin, tolerance, held);
+        (part.wall, part.roofing) = match from {
+            LookFrom::Rule => crate::look::derived(&part, origin),
+            LookFrom::Held => held,
+            LookFrom::Parent(k) => {
+                let p = parent.and_then(|p| p.parts.get(k as usize)).ok_or("walls and a roof of a part its parent does not have")?;
+                (p.wall, p.roofing)
+            }
+        };
+        parts.push(part);
+        inherited.push(None);
+        look_from.push(from);
+    }
+    Ok((parts, inherited, look_from))
+}
+
 impl Tile {
     fn body(&self) -> Vec<u8> {
         let mut out = vec![self.children.len() as u8];
@@ -368,91 +558,11 @@ impl Tile {
         out.extend(self.tolerance.to_le_bytes());
         out.extend(self.window_scale.to_le_bytes());
         out.extend((self.parts.len() as u32).to_le_bytes());
-        let q = quantum(self.tolerance);
-        let [east, north, up] = crate::mesh::axes(self.origin);
-        let mut cols: [Vec<u8>; 13] = Default::default();
-        let mut last_same = 0i64;
-        let (mut commercial, mut last_commercial) = (Vec::new(), 0);
-        let (mut last_ref, mut last) = (0i64, [0i64; 3]);
-        for (n, p) in self.parts.iter().enumerate() {
-            let inherited = self.inherited.get(n).copied().flatten();
-            cols[0].push(p.kind.code() | (p.roof.code() << 4) | if inherited.is_some() { 0x80 } else { 0 });
-            if let Some(k) = inherited {
-                varint(&mut cols[1], zigzag(k as i64 - last_ref));
-                last_ref = k as i64;
-                continue;
-            }
-            if p.commercial {
-                varint(&mut commercial, (n + 1 - last_commercial) as u64);
-                last_commercial = n + 1;
-            }
-            // The anchor in quanta and centimetres; the corners from where
-            // it then is, so that a corner moves by one rounding only.
-            let a = p.anchor.as_dvec3();
-            let at = [(a.dot(east) / q).round() as i64, (a.dot(north) / q).round() as i64, (a.dot(up) * 100.0).round() as i64];
-            let moved = east * (at[0] as f64 * q) + north * (at[1] as f64 * q) + up * (at[2] as f64 / 100.0) - a;
-            let [be, bn, _] = crate::mesh::axes(self.origin + a);
-            let shift = [moved.dot(be), moved.dot(bn)];
-            for (k, col) in [2, 3, 4].into_iter().enumerate() {
-                varint(&mut cols[col], zigzag(at[k] - last[k]));
-            }
-            last = at;
-            match self.look_from.get(n).copied().unwrap_or(LookFrom::Held) {
-                LookFrom::Rule => cols[10].push(0),
-                LookFrom::Held => {
-                    cols[10].push(1);
-                    cols[11].extend([p.wall, p.roofing]);
-                }
-                LookFrom::Parent(k) => {
-                    cols[10].push(2);
-                    varint(&mut cols[12], zigzag(k as i64 - last_same));
-                    last_same = k as i64;
-                }
-            }
-            varint(&mut cols[5], (p.height * 10.0).round().max(0.0) as u64);
-            if p.roof != Roof::Flat {
-                varint(&mut cols[5], (p.rise * 10.0).round().max(0.0) as u64);
-            }
-            // The corners in a frame turned to the building's longest
-            // wall, its angle in 256ths of a turn: walls at right
-            // angles to it then run along the axes.
-            let turn = longest(&p.rings[0]);
-            cols[9].push(turn);
-            let (sin, cos) = angle(turn).sin_cos();
-            let rings: Vec<Vec<[i64; 2]>> = p
-                .rings
-                .iter()
-                .map(|ring| {
-                    ring.iter()
-                        .map(|c| {
-                            let (x, y) = (c[0] as f64 - shift[0], c[1] as f64 - shift[1]);
-                            [((x * cos + y * sin) / q).round() as i64, ((-x * sin + y * cos) / q).round() as i64]
-                        })
-                        .collect()
-                })
-                .collect();
-            // A parallelogram, a rectangle among them, as its first three
-            // corners: the fourth is the first and third less the second.
-            let parallel = rings.len() == 1 && rings[0].len() == 4 && (0..2).all(|k| rings[0][3][k] == rings[0][0][k] + rings[0][2][k] - rings[0][1][k]);
-            if parallel {
-                *cols[0].last_mut().expect("its flags") |= 0x40;
-            }
-            varint(&mut cols[6], rings.len() as u64);
-            for ring in &rings {
-                varint(&mut cols[6], ring.len() as u64);
-                let mut prev = [0i64; 2];
-                for c in &ring[..if parallel { 3 } else { ring.len() }] {
-                    varint(&mut cols[7], zigzag(c[0] - prev[0]));
-                    varint(&mut cols[8], zigzag(c[1] - prev[1]));
-                    prev = *c;
-                }
-            }
-        }
-        for col in cols {
-            varint(&mut out, col.len() as u64);
-            out.extend(col);
-        }
+        let commercial = write_parts(&mut out, &self.parts, &self.inherited, &self.look_from, self.origin, self.tolerance);
+        varint(&mut out, commercial.len() as u64);
         out.extend(commercial);
+        out.extend((self.far.len() as u32).to_le_bytes());
+        write_parts(&mut out, &self.far, &vec![None; self.far.len()], &vec![LookFrom::Held; self.far.len()], self.origin, self.tolerance);
         out
     }
 
@@ -469,7 +579,7 @@ impl Tile {
     /// none).
     pub fn decode(bytes: &[u8], id: TileId, parent: Option<&Tile>) -> Result<Tile, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
-            return Err("not a tile of buildings: it does not begin BLD5".into());
+            return Err("not a tile of buildings: it does not begin BLD6".into());
         }
         let length = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
         let body = miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], length).map_err(|e| format!("inflating: {e}"))?;
@@ -508,96 +618,14 @@ impl Tile {
         let tolerance = r.f32()?;
         let window_scale = r.f32()?;
         let count = r.u32()? as usize;
-        let mut cols: Vec<Reader> = Vec::with_capacity(13);
-        for _ in 0..13 {
-            let n = r.varint()? as usize;
-            let slice = body.get(r.at..r.at + n).ok_or("a column runs past the file")?;
-            r.at += n;
-            cols.push(Reader { bytes: slice, at: 0 });
-        }
-        let q = quantum(tolerance);
-        let [east, north, up] = crate::mesh::axes(origin);
-        let (mut last_ref, mut last, mut last_same) = (0i64, [0i64; 3], 0i64);
-        let (mut parts, mut inherited, mut look_from) = (Vec::with_capacity(count), Vec::with_capacity(count), Vec::with_capacity(count));
-        for _ in 0..count {
-            let flags = cols[0].u8()?;
-            let kind = Kind::from_code(flags & 15)?;
-            let roof = Roof::from_code((flags >> 4) & 3)?;
-            if flags & 0x80 != 0 {
-                last_ref += unzigzag(cols[1].varint()?);
-                let parent = parent.ok_or("a building of its parent's, and no parent")?;
-                let part = parent.parts.get(last_ref as usize).ok_or("a building its parent does not have")?;
-                parts.push(inherit(part, parent.origin, origin, tolerance));
-                inherited.push(Some(last_ref as u32));
-                look_from.push(LookFrom::Parent(last_ref as u32));
-                continue;
-            }
-            for k in 0..3 {
-                last[k] += unzigzag(cols[2 + k].varint()?);
-            }
-            let anchor = (east * (last[0] as f64 * q) + north * (last[1] as f64 * q) + up * (last[2] as f64 / 100.0)).as_vec3();
-            let from = match cols[10].u8()? {
-                0 => LookFrom::Rule,
-                1 => LookFrom::Held,
-                2 => {
-                    last_same += unzigzag(cols[12].varint()?);
-                    LookFrom::Parent(last_same as u32)
-                }
-                n => return Err(format!("walls and a roof from {n}, which is nothing")),
-            };
-            let held = if from == LookFrom::Held { (cols[11].u8()?, cols[11].u8()?) } else { (0, 0) };
-            if held.0 as usize >= crate::look::WALLS.len() || held.1 as usize >= crate::look::ROOFS.len() {
-                return Err(format!("no such walls or roof as {held:?}"));
-            }
-            let height = cols[5].varint()? as f32 / 10.0;
-            let rise = if roof != Roof::Flat { cols[5].varint()? as f32 / 10.0 } else { 0.0 };
-            let turn = cols[9].u8()?;
-            let (sin, cos) = angle(turn).sin_cos();
-            let ring_count = cols[6].varint()? as usize;
-            let mut rings: Vec<Vec<[f32; 2]>> = Vec::with_capacity(ring_count);
-            let parallel = flags & 0x40 != 0;
-            for _ in 0..ring_count {
-                let n = cols[6].varint()? as usize;
-                let mut prev = [0i64; 2];
-                let mut at: Vec<[i64; 2]> = Vec::with_capacity(n);
-                for _ in 0..if parallel { 3.min(n) } else { n } {
-                    prev = [prev[0] + unzigzag(cols[7].varint()?), prev[1] + unzigzag(cols[8].varint()?)];
-                    at.push(prev);
-                }
-                if parallel {
-                    if n != 4 || at.len() != 3 {
-                        return Err("a parallelogram of other than four corners".into());
-                    }
-                    at.push([at[0][0] + at[2][0] - at[1][0], at[0][1] + at[2][1] - at[1][1]]);
-                }
-                rings.push(
-                    at.iter()
-                        .map(|c| {
-                            let (x, y) = (c[0] as f64 * q, c[1] as f64 * q);
-                            [(x * cos - y * sin) as f32, (x * sin + y * cos) as f32]
-                        })
-                        .collect(),
-                );
-            }
-            if rings.is_empty() || rings[0].len() < 3 {
-                return Err("a building with no outline".to_string());
-            }
-            let mut part = finish(kind, roof, anchor, height, rise, rings, origin, tolerance, held);
-            (part.wall, part.roofing) = match from {
-                LookFrom::Rule => crate::look::derived(&part, origin),
-                LookFrom::Held => held,
-                LookFrom::Parent(k) => {
-                    let p = parent.and_then(|p| p.parts.get(k as usize)).ok_or("walls and a roof of a part its parent does not have")?;
-                    (p.wall, p.roofing)
-                }
-            };
-            parts.push(part);
-            inherited.push(None);
-            look_from.push(from);
-        }
+        let (mut parts, inherited, look_from) = read_parts(&mut r, count, origin, tolerance, parent)?;
+        let length = r.varint()? as usize;
+        let tail = body.get(r.at..r.at + length).ok_or("the commercial tail runs past the file")?;
+        r.at += length;
+        let mut tail = Reader { bytes: tail, at: 0 };
         let mut position = 0u64;
-        while r.at < body.len() {
-            let delta = r.varint()?;
+        while tail.at < tail.bytes.len() {
+            let delta = tail.varint()?;
             position = position.checked_add(delta).filter(|&i| delta > 0 && i <= count as u64)
                 .ok_or("invalid commercial profile index")?;
             let n = position as usize - 1;
@@ -606,7 +634,12 @@ impl Tile {
             }
             parts[n].commercial = true;
         }
-        Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited, look_from })
+        let count = r.u32()? as usize;
+        let (far, _, _) = read_parts(&mut r, count, origin, tolerance, None)?;
+        if r.at != body.len() {
+            return Err(format!("{} bytes after the far casters", body.len() - r.at));
+        }
+        Ok(Tile { id, children, origin, tolerance, window_scale, parts, inherited, look_from, far })
     }
 
     /// The tile as `decode` would give it back: its parts rounded as the
@@ -629,7 +662,7 @@ mod tests {
 
     fn tile(parts: Vec<Part>, origin: DVec3) -> Tile {
         let n = parts.len();
-        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n], look_from: vec![LookFrom::Held; n] }
+        Tile { id: here(), children: Vec::new(), origin, tolerance: 0.4, window_scale: 0.8, parts, inherited: vec![None; n], look_from: vec![LookFrom::Held; n], far: Vec::new() }
     }
 
     /// The level-16 tile at 37.79 N, 122.4 W.

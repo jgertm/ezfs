@@ -35,22 +35,37 @@ pub fn read_groups<const N: usize>(
     classify: impl Fn(osmpbf::TagIter) -> [Option<u8>; N] + Sync,
 ) -> Result<[Vec<Area>; N], String> {
     let outlines = outlines(map, classify)?;
-    let nodes = map.gather(mapfile::NODES, |e, out| match e {
-        Element::Node(n) => out.extend(outlines.node(n.id(), n.lat(), n.lon())),
-        Element::DenseNode(n) => out.extend(outlines.node(n.id(), n.lat(), n.lon())),
-        _ => (),
-    })?;
+    let nodes = outlines.nodes(map)?;
     Ok(outlines.areas(nodes))
+}
+
+/// Retain each polygon's OSM name, if present, for the landmark index.
+pub fn read_named(
+    map: &mapfile::Map,
+    classify: impl Fn(osmpbf::TagIter) -> Option<u8> + Sync,
+) -> Result<Vec<(String, Area)>, String> {
+    let outlines = outlines_with(
+        map,
+        |tags| [classify(tags)],
+        |mut tags| {
+            tags.find(|(k, _)| *k == "name")
+                .map(|(_, v)| v.to_owned())
+                .unwrap_or_default()
+        },
+    )?;
+    let nodes = outlines.nodes(map)?;
+    let [areas] = outlines.areas_with(nodes);
+    Ok(areas)
 }
 
 /// The outlines of areas by their nodes' numbers: what the map's
 /// relations and ways give, before a pass over its nodes. A tool with
 /// its own pass over the nodes gathers what `node` gives in it and
 /// hands that to `areas`; `read_groups` makes the pass itself.
-pub struct Outlines<const N: usize> {
-    relations: Vec<(Vec<i64>, [Option<u8>; N])>,
+pub struct Outlines<const N: usize, T = ()> {
+    relations: Vec<(Vec<i64>, [Option<u8>; N], T)>,
     members: [HashSet<i64>; N],
-    ways: Vec<(i64, Vec<i64>, [Option<u8>; N])>,
+    ways: Vec<(i64, Vec<i64>, [Option<u8>; N], T)>,
     /// The numbers of the nodes of `ways`, sorted.
     wanted: Vec<i64>,
 }
@@ -59,7 +74,15 @@ pub fn outlines<const N: usize>(
     map: &mapfile::Map,
     classify: impl Fn(osmpbf::TagIter) -> [Option<u8>; N] + Sync,
 ) -> Result<Outlines<N>, String> {
-    let relations: Vec<(Vec<i64>, [Option<u8>; N])> = map.gather(mapfile::RELATIONS, |e, out| {
+    outlines_with(map, classify, |_| ())
+}
+
+fn outlines_with<const N: usize, T: Clone + Send + Sync>(
+    map: &mapfile::Map,
+    classify: impl Fn(osmpbf::TagIter) -> [Option<u8>; N] + Sync,
+    metadata: impl Fn(osmpbf::TagIter) -> T + Sync,
+) -> Result<Outlines<N, T>, String> {
+    let relations: Vec<(Vec<i64>, [Option<u8>; N], T)> = map.gather(mapfile::RELATIONS, |e, out| {
         if let Element::Relation(r) = e
             && r.tags().any(|(k, v)| k == "type" && v == "multipolygon")
         {
@@ -71,6 +94,7 @@ pub fn outlines<const N: usize>(
                         .map(|m| m.member_id)
                         .collect(),
                     classes,
+                    metadata(r.tags()),
                 ));
             }
         }
@@ -78,17 +102,17 @@ pub fn outlines<const N: usize>(
     let members: [HashSet<i64>; N] = std::array::from_fn(|group| {
         relations
             .iter()
-            .filter(|(_, classes)| classes[group].is_some())
-            .flat_map(|(ids, _)| ids.iter().copied())
+            .filter(|(_, classes, _)| classes[group].is_some())
+            .flat_map(|(ids, _, _)| ids.iter().copied())
             .collect()
     });
-    let ways: Vec<(i64, Vec<i64>, [Option<u8>; N])> = map.gather(mapfile::WAYS, |e, out| {
+    let ways: Vec<(i64, Vec<i64>, [Option<u8>; N], T)> = map.gather(mapfile::WAYS, |e, out| {
         if let Element::Way(w) = e {
             let selected = classify(w.tags());
             if selected.iter().any(Option::is_some)
                 || members.iter().any(|group| group.contains(&w.id()))
             {
-                out.push((w.id(), w.refs().collect(), selected));
+                out.push((w.id(), w.refs().collect(), selected, metadata(w.tags())));
             }
         }
     })?;
@@ -96,7 +120,7 @@ pub fn outlines<const N: usize>(
     // filled on one core.
     let mut wanted: Vec<i64> = ways
         .iter()
-        .flat_map(|(_, ns, _)| ns.iter().copied())
+        .flat_map(|(_, ns, _, _)| ns.iter().copied())
         .collect();
     laps::parallel::sort_by(&mut wanted, i64::cmp);
     wanted.dedup();
@@ -105,26 +129,43 @@ pub fn outlines<const N: usize>(
 }
 
 impl<const N: usize> Outlines<N> {
+    /// The areas, from what `node` gave for every node of the map.
+    pub fn areas(self, nodes: Vec<(i64, Point)>) -> [Vec<Area>; N] {
+        self.areas_with(nodes).map(|group| group.into_iter().map(|(_, area)| area).collect())
+    }
+}
+
+impl<const N: usize, T: Clone + Send + Sync> Outlines<N, T> {
     /// A node of the map with where it is, if an outline has it.
     pub fn node(&self, id: i64, lat: f64, lon: f64) -> Option<(i64, Point)> {
         self.wanted.binary_search(&id).is_ok().then_some((id, (lat, lon)))
     }
 
-    /// The areas, from what `node` gave for every node of the map.
-    pub fn areas(self, mut nodes: Vec<(i64, Point)>) -> [Vec<Area>; N] {
+    /// What `node` gives for every node of the map: a pass over them.
+    fn nodes(&self, map: &mapfile::Map) -> Result<Vec<(i64, Point)>, String> {
+        map.gather(mapfile::NODES, |e, out| match e {
+            Element::Node(n) => out.extend(self.node(n.id(), n.lat(), n.lon())),
+            Element::DenseNode(n) => out.extend(self.node(n.id(), n.lat(), n.lon())),
+            _ => (),
+        })
+    }
+
+    fn areas_with(self, mut nodes: Vec<(i64, Point)>) -> [Vec<(T, Area)>; N] {
         let Outlines { relations, members, ways, .. } = self;
         if !nodes.is_sorted_by_key(|node| node.0) {
             laps::parallel::sort_by(&mut nodes, |a, b| a.0.cmp(&b.0));
         }
-        let by_id: HashMap<_, _> = ways.iter().map(|(id, ns, _)| (*id, ns)).collect();
+        let by_id: HashMap<_, _> = ways.iter().map(|(id, ns, _, _)| (*id, ns)).collect();
         let areas = std::array::from_fn(|group| {
-            let mut outlines: Vec<(Vec<Vec<i64>>, u8)> = ways
+            let mut outlines: Vec<(Vec<Vec<i64>>, u8, T)> = ways
                 .iter()
-                .filter(|(id, _, _)| !members[group].contains(id))
-                .filter_map(|(_, ns, classes)| Some((vec![ns.clone()], classes[group]?)))
+                .filter(|(id, _, _, _)| !members[group].contains(id))
+                .filter_map(|(_, ns, classes, name)| {
+                    Some((vec![ns.clone()], classes[group]?, name.clone()))
+                })
                 .collect();
             let mut broken = 0;
-            for (ids, classes) in &relations {
+            for (ids, classes, name) in &relations {
                 let Some(class) = classes[group] else {
                     continue;
                 };
@@ -133,7 +174,7 @@ impl<const N: usize> Outlines<N> {
                     .map(|id| by_id.get(id).map(|ns| (*ns).clone()))
                     .collect::<Option<Vec<_>>>()
                 {
-                    Some(outline) => outlines.push((outline, class)),
+                    Some(outline) => outlines.push((outline, class, name.clone())),
                     None => broken += 1,
                 }
             }
@@ -144,13 +185,13 @@ impl<const N: usize> Outlines<N> {
     }
 }
 
-fn assemble(
-    outlines: Vec<(Vec<Vec<i64>>, u8)>,
+fn assemble<T: Clone + Send + Sync>(
+    outlines: Vec<(Vec<Vec<i64>>, u8, T)>,
     nodes: &[(i64, Point)],
     mut broken: usize,
-) -> Vec<Area> {
+) -> Vec<(T, Area)> {
     // Each outline's nodes are looked up among millions: on every core.
-    let made = laps::parallel::map(&outlines, |_, (outline, class)| {
+    let made = laps::parallel::map(&outlines, |_, (outline, class, name)| {
         if !closed(outline) {
             return None;
         }
@@ -168,14 +209,17 @@ fn assemble(
             .fold([90f64, 180f64, -90f64, -180f64], |b, &(y, x)| {
                 [b[0].min(y), b[1].min(x), b[2].max(y), b[3].max(x)]
             });
-        Some(Area {
-            lines,
-            bounds,
-            class: *class,
-        })
+        Some((
+            name.clone(),
+            Area {
+                lines,
+                bounds,
+                class: *class,
+            },
+        ))
     });
     broken += made.iter().filter(|area| area.is_none()).count();
-    let areas: Vec<Area> = made.into_iter().flatten().collect();
+    let areas: Vec<(T, Area)> = made.into_iter().flatten().collect();
     eprintln!(
         "OSM: {} areas, {broken} incomplete outlines omitted",
         areas.len()

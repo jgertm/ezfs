@@ -1,4 +1,5 @@
 load(":sf_civic.bzl", "sf_civic_center")
+load(":hospitals.bzl", "HOSPITALS", "hospitals")
 load(":turbines.bzl", "turbines")
 load(":refinery.bzl", "industrial_site")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
@@ -315,7 +316,7 @@ landmark_index(
         ":richmond_refinery",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
-    ] + ["//assets/airports:" + name for name in AIRPORTS],
+    ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
     # The lights of the region's obstacles.
     lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json", ":richmond_refinery_lights"],
     visibility = ["//visibility:public"],
@@ -1635,4 +1636,15 @@ rust_test(
     env = {"OBSTACLES": "$(rootpath :obstacles)"},
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "//lights", "@crates//:glam", "@crates//:serde_json"],
+)
+
+hospitals()
+
+rust_test(
+    name = "hospitals_test",
+    size = "small",
+    srcs = ["hospitals_test.rs"],
+    data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks"] + [":" + site + "_survey" for site in HOSPITALS],
+    edition = "2024",
+    deps = ["//building", "//geodesy", "//landmark", "@crates//:serde", "@crates//:serde_json"],
 )

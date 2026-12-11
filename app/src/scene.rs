@@ -348,6 +348,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         clouds_still: false,
         bridges: Vec::new(),
         bridge_casters: Vec::new(),
+        bridge_cascaded: Default::default(),
         pavement: Vec::new(),
         // The world's are added by the page: lights.rs.
         lamps,

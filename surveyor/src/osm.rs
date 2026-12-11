@@ -274,7 +274,9 @@ impl std::ops::Add for Count {
 }
 
 /// The keys whose values say what kind of structure something is.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 14] = [
+    "amenity",
+    "healthcare",
     "man_made",
     "bridge",
     "bridge:structure",
@@ -293,6 +295,7 @@ const KEYS: [&str; 12] = [
 /// one could see from the air; the other keys are counted whole.
 fn counted(key: &str, value: &str) -> bool {
     match key {
+        "amenity" | "healthcare" => value == "hospital",
         "power" => matches!(value, "tower" | "line" | "plant" | "substation" | "generator" | "portal"),
         "aeroway" => matches!(value, "runway" | "taxiway" | "terminal" | "hangar" | "helipad" | "aerodrome" | "apron"),
         "tourism" => matches!(value, "attraction" | "viewpoint" | "theme_park"),
