@@ -35,7 +35,7 @@ Within the footprint, an empty cell takes the nearest supported level. Connected
 Each terrace has a flat cap at its median elevation and vertical walls.
 A footprint less than 6 m wide can rise up to 6 m above a wider roof within 8 m.
 If there is no such roof, the same limit applies from ground level.
-A pitch needs at least 16 measured cells across a run of 10 m or more. The survey fits a plane or two planes with a common ridge. At least 90 percent of the cells must agree within 0.65 m. Each fifth of the run must have support. A complex roof can still have unresolved sections.
+A pitch needs at least 16 measured cells across a run of 10 m or more. The survey fits a plane or two planes with a common ridge. At least 90 percent of the cells must agree within 0.65 m. Each fifth of the run must have support. Use the median height for a roof that meets these conditions. Each deck is horizontal. Each wall is vertical. Divide other measured regions into rectangles along the main wall directions before clipping them to the footprint.
 The regional material rule selects the wall family from the mapped tags and measured height.
 The wall uses a window finish with texture coordinates for its bays and floors.
 The regional roof rule selects the finish from the roof tags, use, size and position. Walls without a mapped material use concrete or glass. A brick finish requires a mapped brick wall. A mapped parking structure has concrete walls and a flat concrete deck.

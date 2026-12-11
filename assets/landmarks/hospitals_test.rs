@@ -175,9 +175,9 @@ fn campus_footprints_and_level_costs() {
             }
             // Raised terraces start on another roof.
             let raised = survey
-                    .measurements
-                    .iter()
-                    .all(|m| (m.base - shell.lower[0][0][2]).abs() > 0.001);
+                .measurements
+                .iter()
+                .all(|m| (m.base - shell.lower[0][0][2]).abs() > 0.001);
             if raised && shell.upper[0][0][2] - shell.lower[0][0][2] > 6. {
                 let ring = &shell.upper[0];
                 assert!(
@@ -331,41 +331,28 @@ fn campus_footprints_and_level_costs() {
             );
             let mut seen = HashSet::new();
             let mut roof_heights = std::collections::HashMap::<(i32, i32), f64>::new();
-            let mut steep_area = 0.;
-            let mut roof_area = 0.;
-            let pitched_rings: Vec<_> = survey
-                .shells
-                .iter()
-                .zip(&projected)
-                .filter_map(|(shell, rings)| {
-                    let z = shell.upper[0][0][2];
-                    shell
-                        .upper
-                        .iter()
-                        .flatten()
-                        .any(|p| (z - p[2]).abs() > 0.01)
-                        .then_some(rings)
-                })
-                .collect();
             for triangle in mesh.indices.chunks_exact(3) {
                 let finish = mesh.vertices[triangle[0] as usize].material;
-                if !matches!(finish, material::REGIONAL_ROOF..=110 | material::CONCRETE) {
-                    continue;
-                }
                 let xyz: Vec<_> = triangle
                     .iter()
                     .map(|&j| plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3()))
                     .collect();
                 let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
-                let area = normal.length() * 0.5;
-                if normal.z.abs() < normal.length() * 5f64.to_radians().cos()
-                    && !pitched_rings.iter().any(|r| {
-                        shape::contains(r, ((xyz[0] + xyz[1] + xyz[2]) / 3.).truncate().to_array())
-                    })
-                {
-                    steep_area += area;
+                if !matches!(finish, material::REGIONAL_ROOF..=110 | material::CONCRETE) {
+                    assert!(
+                        (0..3).any(
+                            |k| xyz[k].truncate().distance(xyz[(k + 1) % 3].truncate()) < 0.015
+                        ),
+                        "{} level {level}: tilted wall {xyz:?}",
+                        site.name
+                    );
+                    continue;
                 }
-                roof_area += area;
+                assert!(
+                    xyz.iter().all(|v| (v.z - xyz[0].z).abs() < 0.015),
+                    "{} level {level}: tilted roof {xyz:?}",
+                    site.name
+                );
                 let ring = triangle
                     .iter()
                     .map(|&j| {
@@ -391,11 +378,6 @@ fn campus_footprints_and_level_costs() {
                 }
                 seen.extend(triangle_cells);
             }
-            assert!(
-                steep_area < 0.005 * roof_area,
-                "{} level {level}: steep roof area {steep_area}/{roof_area}",
-                site.name
-            );
             let overlap = expected.intersection(&seen).count() as f64;
             let covered = overlap / expected.len() as f64;
             // The decoded level may move an edge by its simplification tolerance.

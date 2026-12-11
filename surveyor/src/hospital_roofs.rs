@@ -300,7 +300,9 @@ fn terraces(
         for (x, y) in group {
             filled[(y - y0) as usize * w + (x - x0) as usize] = true;
         }
-        let mut contours: Vec<_> = shape::trace(&filled, w, h)
+        let mut fitted = vec![false; w * h];
+        fit_rectangles(&filled, &mut fitted, w, [0, w, 0, h], 0);
+        let mut contours: Vec<_> = shape::trace(&fitted, w, h)
             .into_iter()
             .filter_map(|r| {
                 let xy: Vec<_> = r
@@ -309,7 +311,7 @@ fn terraces(
                         from_grid(DVec2::new(x as f64 + x0 as f64, y as f64 + y0 as f64)).to_array()
                     })
                     .collect();
-                let simple = shape::simplify(&xy, CELL * 0.85)?;
+                let simple = shape::simplify(&xy, 0.00001)?;
                 let snapped = snap_contour(&simple, &walls, axis);
                 (shape::signed_area2(&snapped).abs() > 2. * CELL * CELL).then_some(snapped)
             })
@@ -332,6 +334,64 @@ fn terraces(
     (base, steps)
 }
 
+// Use broad rectangles in wall coordinates. Split only where the two
+// pieces explain more occupied cells than a single rectangle does.
+fn fit_rectangles(mask: &[bool], out: &mut [bool], stride: usize, rect: [usize; 4], depth: usize) {
+    let [left, right, bottom, top] = rect;
+    let mut columns = vec![0usize; right - left];
+    let mut rows = vec![0usize; top - bottom];
+    for y in bottom..top {
+        for x in left..right {
+            if mask[y * stride + x] {
+                columns[x - left] += 1;
+                rows[y - bottom] += 1;
+            }
+        }
+    }
+    let count = rows.iter().sum::<usize>();
+    let area = columns.len() * rows.len();
+    let impurity = |n: usize, a: usize| n as f64 * (a - n) as f64 / a as f64;
+    let mut best = impurity(count, area) - 1.;
+    let mut split = None;
+    if depth < 4 {
+        for (horizontal, bins, span) in
+            [(false, &columns, rows.len()), (true, &rows, columns.len())]
+        {
+            let mut occupied = 0;
+            for (i, n) in bins.iter().enumerate() {
+                occupied += n;
+                let k = i + 1;
+                if k < 2 || bins.len() - k < 2 {
+                    continue;
+                }
+                let score =
+                    impurity(occupied, k * span) + impurity(count - occupied, area - k * span);
+                if score < best {
+                    best = score;
+                    split = Some((horizontal, k));
+                }
+            }
+        }
+    }
+    if let Some((horizontal, k)) = split {
+        let (mut a, mut b) = (rect, rect);
+        if horizontal {
+            a[3] = bottom + k;
+            b[2] = bottom + k;
+        } else {
+            a[1] = left + k;
+            b[0] = left + k;
+        }
+        for child in [a, b] {
+            fit_rectangles(mask, out, stride, child, depth + 1);
+        }
+    } else if count * 2 >= area {
+        for y in bottom..top {
+            out[y * stride + left..y * stride + right].fill(true);
+        }
+    }
+}
+
 // Fit each straight side to a mapped wall when the survey is within a
 // cell of it. Otherwise keep its offset and use the nearest wall bearing.
 fn snap_contour(ring: &[[f64; 2]], walls: &[(DVec2, DVec2)], axis: DVec2) -> Vec<[f64; 2]> {
@@ -342,7 +402,7 @@ fn snap_contour(ring: &[[f64; 2]], walls: &[(DVec2, DVec2)], axis: DVec2) -> Vec
             let (a, b) = (DVec2::from(*a), DVec2::from(*b));
             let mid = (a + b) / 2.;
             let dir = (b - a).normalize();
-            let mut bearing = if dir.dot(axis).abs() > dir.dot(axis.perp()).abs() {
+            let bearing = if dir.dot(axis).abs() > dir.dot(axis.perp()).abs() {
                 axis
             } else {
                 axis.perp()
@@ -361,15 +421,12 @@ fn snap_contour(ring: &[[f64; 2]], walls: &[(DVec2, DVec2)], axis: DVec2) -> Vec
                 }
                 let t = (mid - p).dot(unit);
                 let dist = mid.distance(p + unit * t.clamp(0., len));
-                if dist < nearest && dist < CELL * 1.5 {
+                if dist < nearest && dist < CELL * 0.65 {
                     nearest = dist;
-                    bearing = unit;
-                    anchor = p;
+                    anchor = p + unit * t;
                 }
             }
-            if nearest.is_infinite() && dir.dot(bearing).abs() < 0.94 {
-                bearing = dir;
-            }
+
             (anchor, bearing)
         })
         .collect();
@@ -883,17 +940,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         } else {
             2.
         };
-        let mut upper = rings_at(e.height);
-        if let Some(fit) = e.pitch {
-            for p in upper.iter_mut().flatten() {
-                p[2] = fit.z(DVec2::new(p[0], p[1]));
-            }
-        }
-        let fold = e
-            .pitch
-            .filter(|p| p.gable)
-            .map(|p| [p.axis.x, p.axis.y, p.station, p.slope]);
-        shells.push(json!({"lower":rings_at(e.base),"upper":upper,"fold":fold,"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":cutoff,"outline_tolerance_limit":if e.part {0.} else {outline_tolerance(&e.rings[0])},"preserve_small_faces":true}));
+        shells.push(json!({"lower":rings_at(e.base),"upper":rings_at(e.height),"upright":true,"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":cutoff,"outline_tolerance_limit":if e.part {0.} else {outline_tolerance(&e.rings[0])},"preserve_small_faces":true}));
         for step in &e.steps {
             let reach = if distant_step.is_some_and(|s| std::ptr::eq(s, step)) {
                 32.
@@ -908,7 +955,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .map(|ring| ring.iter().map(|p| [p[0], p[1], z]).collect::<Vec<_>>())
                     .collect::<Vec<_>>()
             };
-            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":reach,"outline_tolerance_limit":0.,"preserve_small_faces":true}));
+            shells.push(json!({"lower":contour(e.height),"upper":contour(step.z),"upright":true,"wall":e.wall,"facade":!e.parking,"cap":e.cap,"max_tolerance":reach,"outline_tolerance_limit":0.,"preserve_small_faces":true}));
         }
         match building::Source::from_code(e.source) {
             building::Source::Way(id) => ways.push(id),
@@ -931,25 +978,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(|e| -> Result<Value, String> {
             let mut peak = (e.rings[0][0], e.height);
-            if let Some(pitch) = e.pitch {
-                peak.1 = pitch.z(peak.0.into());
-                for ring in &e.rings {
-                    for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
-                        let (a, b) = (DVec2::from(*a), DVec2::from(*b));
-
-                        let d = pitch.axis.dot(b - a);
-                        if pitch.gable && d != 0. {
-                            let t = (pitch.station - pitch.axis.dot(a)) / d;
-                            if (0. ..=1.).contains(&t) && pitch.intercept > peak.1 {
-                                peak = (a.lerp(b, t).to_array(), pitch.intercept);
-                            }
-                        }
-                        if pitch.z(a) > peak.1 {
-                            peak = (a.to_array(), pitch.z(a));
-                        }
-                    }
-                }
-            }
             for step in &e.steps {
                 if step.z > peak.1 {
                     peak = (step.rings[0][0], step.z);

@@ -967,6 +967,8 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 // in the survey's tangent frame. The optional cap uses the upper vertices.
 #[derive(Deserialize)]
 struct Shell {
+    #[serde(default)]
+    upright: bool,
     /// Normal, station and change of slope at a measured roof ridge.
     fold: Option<[f64;4]>,
     #[serde(default)]
@@ -1006,6 +1008,12 @@ impl Shell {
         for (bottom, top) in self.lower.iter().zip(&self.upper) {
             if bottom.len() < 3 || bottom.len() != top.len() {
                 return Err("unmatched shell vertices".into());
+            }
+            if self.upright && (self.fold.is_some() || bottom.iter().zip(top).any(|(a, b)| {
+                !a.is_finite() || !b.is_finite() || a.truncate() != b.truncate()
+                    || a.z != self.lower[0][0].z || b.z != self.upper[0][0].z || b.z <= a.z
+            })) {
+                return Err("roof region needs vertical walls and horizontal decks".into());
             }
             let xy: Vec<_> = top.iter().map(|v| v.truncate().to_array()).collect();
             let outline_tol = self
