@@ -76,6 +76,10 @@ pub enum Fixture {
     Threshold,
     /// L-861T, an elevated taxiway edge light: blue all round.
     TaxiwayEdge,
+    /// L-852H in-pavement or L-860H elevated heliport perimeter light:
+    /// green all round (FAA AC 150/5390-2D, paragraph 4.13 and
+    /// appendix G).
+    HeliportPerimeter,
     /// L-849 style E, a runway end identifier light: a white flash
     /// along its axis, which points 15 degrees outward from the runway
     /// and 10 degrees up (AC 150/5340-30J figure A-79).

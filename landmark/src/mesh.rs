@@ -144,7 +144,12 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = REGIONAL_ROOF + 12;
+    pub const COUNT: u8 = MARKING_YELLOW + 1;
+    /// Airfield marking paint after the regional roofs: P-620 white, red
+    /// and yellow (a heliport's TLOF marking).
+    pub const MARKING_WHITE: u8 = REGIONAL_ROOF + 12;
+    pub const MARKING_RED: u8 = MARKING_WHITE + 1;
+    pub const MARKING_YELLOW: u8 = MARKING_WHITE + 2;
     /// First of the twelve ordinary building roof finishes, in building::look::ROOFS order.
     pub const REGIONAL_ROOF: u8 = 103;
     pub const CIVIC_COPPER: u8 = 102;

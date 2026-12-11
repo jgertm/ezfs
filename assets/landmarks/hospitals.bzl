@@ -9,10 +9,10 @@ HOSPITALS = ["hospital_" + str(i) for i in range(17)]
 def hospitals():
     native.genrule(
         name = "hospital_selection",
-        srcs = ["//assets/buildings:bay_area_microsoft", ":hospital_extensions.json", "@openstreetmap//:norcal", "//assets/buildings:bay_area_footprints"],
+        srcs = ["//assets/buildings:bay_area_microsoft", ":hospital_extensions.json", ":heliports.json", "@faa_nasr//:apt", "@openstreetmap//:norcal", "//assets/buildings:bay_area_footprints"],
         outs = ["hospital_footprints.json", "hospital_candidates.json"],
         tools = ["//surveyor:hospital_footprints"],
-        cmd = "$(location //surveyor:hospital_footprints) --osm $(location @openstreetmap//:norcal) --minimum-area 40000 --extensions $(location :hospital_extensions.json) --out $(location :hospital_footprints.json) --candidates $(location :hospital_candidates.json) --microsoft $(locations //assets/buildings:bay_area_microsoft) -- $(locations //assets/buildings:bay_area_footprints)",
+        cmd = "$(location //surveyor:hospital_footprints) --osm $(location @openstreetmap//:norcal) --minimum-area 40000 --extensions $(location :hospital_extensions.json) --heliports $(location :heliports.json) --apt $(locations @faa_nasr//:apt) --out $(location :hospital_footprints.json) --candidates $(location :hospital_candidates.json) --microsoft $(locations //assets/buildings:bay_area_microsoft) -- $(locations //assets/buildings:bay_area_footprints)",
         visibility = ["//gallery:__pkg__"],
         tags = ["cpu:8"],
     )
