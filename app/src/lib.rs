@@ -1197,6 +1197,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 fidelity.cost(now, shares);
             }
         }
+        laps.lap("buildings: reach");
         // What each step would cost from here, for a test to read.
         if app.start.trace_buildings {
             let budget = reach::budget(eye.pixels);

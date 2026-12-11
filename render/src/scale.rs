@@ -532,7 +532,8 @@ pub fn step(mut s: State, input: Input) -> State {
         }
         Input::Cost(now, cost) => {
             s.cost = cost;
-            if cost[s.level.reach] <= 1.0 {
+            // At full detail there is nothing nearer to go to.
+            if s.level.reach == 0 || cost[s.level.reach] <= 1.0 {
                 return s;
             }
             // To the farthest step within the budget, at once; and none
@@ -1283,6 +1284,17 @@ mod tests {
         assert_eq!(in_city.len(), 1, "one change over the city: {in_city:?}");
         assert_eq!(s.level.reach, REACH.len() - 1, "out again after");
         assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.scale == 1.0 && l.rate == 60.0), "{levels:?}");
+    }
+
+    /// A city costlier than the budget at full detail changes nothing:
+    /// the level holds as without the reach.
+    #[test]
+    fn a_city_over_the_budget_leaves_full_detail_alone() {
+        let d = device(60.0, 2.0, 2.0, 2.0);
+        let (s, levels) = fly_costed(start(DECK), d, 0.0, 60.0, |_| shares(1.7));
+        assert!(levels.iter().all(|(_, l)| l.reach == 0), "{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.scale == 1.0 && l.rate == 60.0), "{levels:?}");
+        assert!(s.settled, "{s:?}");
     }
 
     /// Along the edge of a town, the cost of the next step out going
