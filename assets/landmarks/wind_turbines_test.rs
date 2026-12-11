@@ -12,7 +12,8 @@ fn on(light: &lights::Light, utc: f64) -> bool {
 }
 
 /// The Altamont Pass lights: each on its own slow clock for 10 s, all
-/// dark for 3 s, all lit together for one long flash, and again.
+/// dark for 3 s, all lit together for one long flash, all dark for 3 s,
+/// and again. Each dark part is dark all its length.
 #[test]
 fn altamont_scatters_pauses_and_lights_up_together() {
     let set = set();
@@ -25,7 +26,8 @@ fn altamont_scatters_pauses_and_lights_up_together() {
     assert_eq!(altamont.len(), 136);
     let Fixture::TurbineL864 { farm } = altamont[0].fixture else { unreachable!() };
     assert!(altamont.iter().all(|l| l.fixture == altamont[0].fixture));
-    assert_eq!((farm.scattered, farm.dark, farm.together), (10., 3., 2.));
+    assert_eq!((farm.scattered, farm.dark, farm.together, farm.rest), (10., 3., 2., 3.));
+    assert_eq!(farm.cycle(), 18.);
     assert_eq!((farm.period, farm.spread), (5., 1.));
     let cycle = farm.cycle();
     // A start of the cycle.
@@ -42,8 +44,10 @@ fn altamont_scatters_pauses_and_lights_up_together() {
             let rises = (1..1000).filter(|&k| on(light, at(0.01 * k as f64)) && !on(light, at(0.01 * (k - 1) as f64))).count();
             assert!((1..=3).contains(&rises), "{rises} flashes in 10 s");
         }
-        assert!((0..30).all(|k| lit(10.05 + 0.098 * k as f64) == 0));
-        assert!((0..20).all(|k| lit(13.02 + 0.098 * k as f64) == altamont.len()));
+        assert!((0..300).all(|k| lit(10.001 + 0.01 * k as f64) == 0));
+        assert!((0..200).all(|k| lit(13.001 + 0.01 * k as f64) == altamont.len()));
+        assert!((0..300).all(|k| lit(15.001 + 0.01 * k as f64) == 0));
+        assert!(lit(18.5) > 0);
     }
 }
 

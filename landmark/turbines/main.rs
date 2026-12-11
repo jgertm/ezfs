@@ -15,7 +15,7 @@
 //! flash together on one controller (FAA AC 70/7460-1L 13.5.3), at the
 //! phase of its first turbine's place. The farms of `SCATTERED` follow
 //! their own observed cycle (`lights::Farm`): each light on its own clock
-//! by the noise of its place, then a pause, then all together.
+//! by the noise of its place, then a pause, then all together, then a pause.
 use clap::Parser;
 use geodesy::{Geodetic, nad83_to_wgs84, to_ecef};
 use glam::{DMat3, DQuat, DVec3, Vec3};
@@ -104,7 +104,12 @@ struct Scattered {
     scattered: f32,
     dark: f32,
     together: f32,
+    rest: f32,
 }
+
+/// The dark break of a scattered farm before and after its together
+/// part, s: the pilot's 3 s pause.
+const BREAK: f32 = 3.0;
 
 /// The long flash of a scattered farm's together part, s: a choice,
 /// four times an L-864's 0.5 s flash.
@@ -123,15 +128,16 @@ const OWN_SPREAD: f32 = 1.0;
 /// projects from Vasco Road to Mulqueeney Ranch. A pilot who flies over
 /// it at night describes its lights: first each blinks on its own, then a
 /// short pause, then all light up together, and again. The pilot gives
-/// 10 s on their own and a 3 s pause; on their own each flashes once in
-/// about `OWN_PERIOD`; the long flash is `LONG_FLASH`, and the lights
-/// scatter again at once after it.
+/// 10 s on their own and a `BREAK` pause at each change; on their own
+/// each flashes once in about `OWN_PERIOD`; the long flash is
+/// `LONG_FLASH`. A cycle is 18 s.
 const SCATTERED: [Scattered; 1] = [Scattered {
     name: "Altamont Pass Wind Resource Area",
     bounds: [37.62, -121.76, 37.85, -121.53],
     scattered: 10.0,
-    dark: 3.0,
+    dark: BREAK,
     together: LONG_FLASH,
+    rest: BREAK,
 }];
 
 fn inside(bounds: [f64; 4], lat: f64, lon: f64) -> bool {
@@ -245,6 +251,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                         scattered: s.scattered,
                         dark: s.dark,
                         together: s.together,
+                        rest: s.rest,
                         start: 0.0,
                         period: OWN_PERIOD,
                         spread: OWN_SPREAD,

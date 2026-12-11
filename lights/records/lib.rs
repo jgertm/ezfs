@@ -26,13 +26,15 @@ impl Flash {
 /// `scattered` seconds each light flashes on its own slow clock, its own
 /// `phase` and its own period (`Farm::own_period`); then all are dark
 /// for `dark` seconds; then all are lit together for `together` seconds,
-/// one long flash; and again. The cycle is the farm's data, not a rule.
+/// one long flash; then all are dark for `rest` seconds; and again. The
+/// cycle is the farm's data, not a rule.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Farm {
     pub rate: u8,
     pub scattered: f32,
     pub dark: f32,
     pub together: f32,
+    pub rest: f32,
     /// Where the farm is in its cycle at the epoch, s.
     pub start: f32,
     /// The middle period of a light's own clock in the scattered part, s.
@@ -44,12 +46,12 @@ pub struct Farm {
 impl Farm {
     /// A farm whose lights always flash together.
     pub const fn synchronised(rate: u8) -> Farm {
-        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, start: 0.0, period: 0.0, spread: 0.0 }
+        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, rest: 0.0, start: 0.0, period: 0.0, spread: 0.0 }
     }
 
     /// The length of its cycle, s: zero for a farm always together.
     pub fn cycle(&self) -> f64 {
-        f64::from(self.scattered) + f64::from(self.dark) + f64::from(self.together)
+        f64::from(self.scattered) + f64::from(self.dark) + f64::from(self.together) + f64::from(self.rest)
     }
 
     /// The period of the own clock of the light at `phase` (its noise,
