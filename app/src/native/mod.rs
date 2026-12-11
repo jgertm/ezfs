@@ -184,6 +184,11 @@ impl Sim {
         rate
     }
 
+    /// How many frames the GPU has finished since the start.
+    pub fn drawn(&self) -> u64 {
+        self.app.borrow().counted
+    }
+
     /// Whether the scene's first complete picture has been drawn: all
     /// of the scene is loaded. The picture settles some frames later.
     pub fn completed(&self) -> bool {
@@ -412,9 +417,73 @@ impl Sim {
         crate::pause::drawn(&app, css)
     }
 
+    /// The map alone as the pause menu draws it, with its rectangle,
+    /// pixels: none where the menu draws no map.
+    pub fn map_frame(&self) -> Option<([f32; 4], render::ui::Frame)> {
+        let app = self.app.borrow();
+        let p = app.pause.as_ref()?;
+        let rect = crate::pause::map_place(&app, p)?;
+        let mut frame = render::ui::Frame::new(app.renderer.size(), true);
+        crate::map::draw(&app, &mut frame, rect, crate::pause::text_size(&app));
+        Some((rect, frame))
+    }
+
+    /// The menus and the map as the frame draws them over the picture:
+    /// for a test to read or to make a picture of.
+    pub fn menu_frame(&self) -> render::ui::Frame {
+        let app = self.app.borrow();
+        let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
+        frame.text_size = crate::pause::text_size(&app);
+        crate::pause::draw(&app, &mut frame);
+        frame
+    }
+
+    /// Where the pause menu draws its map, renderer pixels, and what it
+    /// shows: `map::shown`.
+    pub fn map(&self) -> serde_json::Value {
+        crate::map::shown(&self.app.borrow())
+    }
+
+    /// The steady lights of the last frame: how many, how many were
+    /// kept from an earlier frame, and how many of those would send
+    /// something else now (`lights::Lights::kept`).
+    pub fn lamps_kept(&self) -> (usize, usize, usize) {
+        self.app.borrow().lights.borrow().kept()
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }
+
+    /// The file of a landmark's finest level, by its number in the list
+    /// (`landmarks::key`, above the level's eight bits).
+    pub fn landmark_path(&self, n: usize) -> Option<String> {
+        self.app.borrow().landmarks.borrow().index.landmarks.get(n).map(|entry| entry.levels[0].path.clone())
+    }
+
+    /// Whether a landmark, by its number in the list, casts into a
+    /// cascade at all (`landmarks::Landmarks::casts_in`).
+    pub fn landmark_casts_in(&self, n: usize, k: usize) -> bool {
+        let app = self.app.borrow();
+        let texel = 2.0 * render::shadow::CASCADE_REACH[k] / app.renderer.tuning().cascade_size as f64;
+        let landmarks = app.landmarks.borrow();
+        landmarks.casts_in(n, k, texel)
+    }
+
+    /// Whether the tile of renderer key `coarse` stands in for the tile
+    /// of key `fine` in a shadow map (`bridges::ancestor`).
+    pub fn tile_ancestor(coarse: u64, fine: u64) -> bool {
+        crate::bridges::ancestor(coarse, fine)
+    }
+
+    /// Whether renderer key `key` is the far casters of a held tile of
+    /// buildings that has some (`buildings::far_key`).
+    pub fn far_casters(&self, key: u64) -> bool {
+        key >> 62 == 0b11 && self.app.borrow().buildings.borrow().has_far(crate::bridges::tile_of(key))
+    }
+
+    /// The cascades the decks cast into (`bridges::DECK_CASCADES`).
+    pub const DECK_CASCADES: usize = crate::bridges::DECK_CASCADES;
 
     pub fn renderer_mut(&self) -> std::cell::RefMut<'_, render::Renderer> {
         std::cell::RefMut::map(self.app.borrow_mut(), |app| &mut app.renderer)

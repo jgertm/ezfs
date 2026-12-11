@@ -35,6 +35,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
+pub use gpu::{WORKER_MARK, memory_hints};
 pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::{Variant, prepare, prepare_variant, variants};
@@ -392,8 +393,13 @@ pub struct View {
     /// The chunks of airports' pavement to draw (`pavement`).
     pub pavement: Vec<pavement::Draw>,
     /// The tiles of bridges out of sight that can shade one of the
-    /// cascades the bridges cast into (`bridges::SHADOW_CASCADES`).
+    /// cascades.
     pub bridge_casters: Vec<u64>,
+    /// For each cascade of the shadow maps, the tiles of `bridges` and
+    /// `bridge_casters` that cast into it: a tile of buildings at the
+    /// level the cascade's texel asks for, where it has arrived
+    /// (app/src/buildings.rs).
+    pub bridge_cascaded: [Vec<u64>; shadow::CASCADES],
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,
     /// How much of the sun's light the clouds let through to the

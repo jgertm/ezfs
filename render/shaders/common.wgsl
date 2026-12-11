@@ -55,7 +55,8 @@ struct Frame {
     // x: the distance the haze volume reaches, m; y: its reciprocal.
     aerial: vec4f,
     // x, y: the target's size in pixels; z: the solid angle of a pixel at
-    // the centre, sr.
+    // the centre, sr; w: the factor the page takes the picture's height
+    // by for the buildings' tiles (`set_buildings_detail`).
     viewport: vec4f,
     // The light of the night sky from beyond the air, cd/m²: airglow and
     // the faint stars.

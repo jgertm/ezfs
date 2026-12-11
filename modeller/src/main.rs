@@ -132,8 +132,9 @@ enum Command {
         /// at a time, its own tile from theirs (`buildings-top`).
         #[arg(long)]
         quarter: String,
-        /// Where to write the blocks of buildings the quarter's tile
-        /// holds, JSON, for the block's tile to be made from.
+        /// Where to write the blocks of buildings and of far casters the
+        /// quarter's tile holds (`buildings::Items`), JSON, for the
+        /// block's tile to be made from.
         #[arg(long)]
         items: PathBuf,
         /// Its buildings, from `surveyor building-heights`.
@@ -613,7 +614,7 @@ fn run(command: Command) -> Result<(), String> {
             for ((items, nodes), report) in items.iter().zip(&quarter_nodes).zip(&quarter_report) {
                 let report: buildings::Report = serde_json::from_value(json(report)?).map_err(|e| format!("{}: {e}", report.display()))?;
                 let quarter = terrain::TileId { level: report.block[0] as u8, x: report.block[1], y: report.block[2] };
-                let found: Vec<building::lod::Item> = serde_json::from_value(json(items)?).map_err(|e| format!("{}: {e}", items.display()))?;
+                let found: buildings::Items = serde_json::from_value(json(items)?).map_err(|e| format!("{}: {e}", items.display()))?;
                 held.insert(quarter, found);
                 let roots: Vec<landmark::bridges::Node> = serde_json::from_value(json(nodes)?).map_err(|e| format!("{}: {e}", nodes.display()))?;
                 for node in roots {

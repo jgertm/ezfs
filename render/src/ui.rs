@@ -91,6 +91,13 @@ impl Frame {
         self.vertices.chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
     }
 
+    /// Each corner of each triangle in drawing order: its clip x, y and
+    /// w, its colour, and its stroke (`smooth_line`: along, across, half
+    /// length, half width; a w below 0 for none). A test rasterises them.
+    pub fn corners(&self) -> Vec<([f32; 3], [f32; 4], [f32; 4])> {
+        self.vertices.iter().map(|v| (v.position, v.color, v.stroke)).collect()
+    }
+
     /// Keeps only the triangles whose colour `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn([f32; 4]) -> bool) {
         let kept: Vec<Vertex> = self.vertices.chunks_exact(3).filter(|t| keep(t[0].color)).flatten().copied().collect();
@@ -135,6 +142,64 @@ impl Frame {
         };
         let triangles = ears(corners);
         self.vertices.extend(triangles.iter().flat_map(|t| t.map(|i| point(corners[i]))));
+    }
+    /// How many corners the frame has: a mark for `clip`.
+    pub fn mark(&self) -> usize {
+        self.vertices.len()
+    }
+
+    /// Cuts the triangles drawn since `mark` to the rectangle `rect`
+    /// (x, y, width, height, pixels). A cut corner's colour and stroke
+    /// are interpolated linearly, as the rasteriser does, so a cut
+    /// shape looks as before inside the rectangle.
+    pub fn clip(&mut self, mark: usize, rect: [f32; 4]) {
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        let [x, y, rw, rh] = rect;
+        // The rectangle's edges in clip space: (axis, bound, keep above).
+        let planes = [(0, 2.0 * x / w - 1.0, true), (0, 2.0 * (x + rw) / w - 1.0, false), (1, 1.0 - 2.0 * (y + rh) / h, true), (1, 1.0 - 2.0 * y / h, false)];
+        let lerp = |a: &Vertex, b: &Vertex, t: f32| {
+            let mix = |p: f32, q: f32| p + (q - p) * t;
+            Vertex {
+                position: std::array::from_fn(|i| mix(a.position[i], b.position[i])),
+                color: std::array::from_fn(|i| mix(a.color[i], b.color[i])),
+                stroke: std::array::from_fn(|i| mix(a.stroke[i], b.stroke[i])),
+            }
+        };
+        let tail = self.vertices.split_off(mark);
+        for t in tail.chunks_exact(3) {
+            let mut poly: Vec<Vertex> = t.to_vec();
+            for &(axis, bound, above) in &planes {
+                let inside = |v: &Vertex| if above { v.position[axis] >= bound } else { v.position[axis] <= bound };
+                let mut out = Vec::with_capacity(poly.len() + 1);
+                for i in 0..poly.len() {
+                    let (a, b) = (&poly[i], &poly[(i + 1) % poly.len()]);
+                    if inside(a) {
+                        out.push(*a);
+                    }
+                    if inside(a) != inside(b) {
+                        out.push(lerp(a, b, (bound - a.position[axis]) / (b.position[axis] - a.position[axis])));
+                    }
+                }
+                poly = out;
+                if poly.len() < 3 {
+                    break;
+                }
+            }
+            for i in 1..poly.len().saturating_sub(1) {
+                self.vertices.extend([poly[0], poly[i], poly[i + 1]]);
+            }
+        }
+    }
+
+    /// Triangles with a colour at each corner, blended between them: the
+    /// pause menu's map's ground. Corners in pixels, three a triangle.
+    pub fn mesh(&mut self, corners: impl IntoIterator<Item = ([f32; 2], [f32; 4])>) {
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        self.vertices.extend(corners.into_iter().map(|(p, color)| Vertex {
+            position: [2.0 * p[0] / w - 1.0, 1.0 - 2.0 * p[1] / h, 1.0],
+            color,
+            stroke: [0., 0., 0., -1.],
+        }));
     }
     /// Capsule stroke with analytic pixel coverage, used by the instrument fonts.
     /// Derivatives in the fragment shader keep the fringe one screen pixel wide

@@ -369,6 +369,11 @@ pub struct Fidelity {
     /// paces itself to, frames a second.
     pub rung: String,
     pub rate: f64,
+    /// The factor of `render::scale::REACH` the buildings are chosen by,
+    /// past the rung's detail. Absent from older reports, and 0 there:
+    /// they had none.
+    #[serde(default)]
+    pub reach: f64,
     /// The display's rate as its ticks say, Hz.
     pub display: f64,
     /// The medians of the last window of frames: the page's own time,

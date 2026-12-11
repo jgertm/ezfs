@@ -1734,8 +1734,18 @@ fn panel(app: &App) -> Panel {
             // No wider than 480 CSS pixels, in the middle of the column:
             // the rows of a wide column (a tablet's 926) stretched apart.
             let (column, width) = (r.width() as f32 * k, (r.width() as f32).min(480.0) * k);
-            let left = r.left as f32 * k + (column - width) / 2.0;
+            let mut left = r.left as f32 * k + (column - width) / 2.0;
             let u = text_size(app) / 8.0;
+            // Paused in landscape with room for the map right of the
+            // panel (`map_place`): the panel and the map as one group in
+            // the middle of the screen, the map up to four by three.
+            if app.pause.is_some() && !portrait {
+                let height = (r.bottom as f32 * k - 34.0 * s) - (y + 62.0 * s - 9.0 * s);
+                let map = (height * 4.0 / 3.0).min(w - 32.0 * u - width - 24.0 * u);
+                if map >= 200.0 * u && height >= 160.0 * u {
+                    left = left.min(((w - width - 24.0 * u - map) / 2.0).max(r.left as f32 * k));
+                }
+            }
             Panel { s, left, width, margin: 6.0 * k, top: y + 62.0 * s, reserve: 34.0 * s, touch: true, y, bottom: r.bottom as f32 * k, k, portrait, u, bar: 0.0, title_y: y + 30.0 * s }
         }
         None => {
@@ -2143,6 +2153,48 @@ fn beside(app: &App, p: &State) -> (bool, bool) {
      p.screen == Screen::Aircraft && !typing(p))
 }
 
+/// Where the map is drawn, renderer pixels as [left, top, width,
+/// height]: right of the menu's panel, on a screen with nothing else
+/// there, where it has room; None where it has not, as on an upright
+/// phone.
+pub(crate) fn map_place(app: &App, p: &State) -> Option<[f32; 4]> {
+    if typing(p) || matches!(p.screen, Screen::Airport | Screen::Pad) {
+        return None;
+    }
+    let (chart, preview) = beside(app, p);
+    if chart || preview {
+        return None;
+    }
+    let pn = panel(app);
+    let (w, h) = (app.renderer.size().0 as f32, app.renderer.size().1 as f32);
+    let u = pn.u;
+    if pn.touch {
+        // In landscape only: right of the column where the screen has
+        // room, square to four by three; else in the column beside the rows.
+        if pn.portrait {
+            return None;
+        }
+        let x = pn.left + pn.width + 24.0 * u;
+        let (top, bottom) = (pn.top - 9.0 * pn.s, pn.bottom - 34.0 * pn.s);
+        // As wide as the room, from three by four to four by three.
+        let width = (w - 16.0 * u - x).min((bottom - top) * 4.0 / 3.0);
+        let height = (bottom - top).min(width * 4.0 / 3.0);
+        if width >= 200.0 * u && height >= 160.0 * u {
+            return Some([x, top, width, height]);
+        }
+        let x = pn.left + pn.width * 0.56;
+        let y = pn.top - 9.0 * pn.s;
+        let (width, height) = (pn.left + pn.width - pn.margin - x, pn.bottom - 34.0 * pn.s - y);
+        return (width >= 120.0 * u && height >= 120.0 * u).then_some([x, y, width, height]);
+    }
+    let x = pn.left + pn.width + 48.0 * u;
+    let width = (w - x - pn.left).min(720.0 * u);
+    // Down to the keycaps' line at the foot.
+    let bottom = h - 28.0 * u - text_size(app) - 16.0 * u;
+    let height = bottom - pn.y;
+    (width >= 160.0 * u && height >= 160.0 * u).then_some([x, pn.y, width, height])
+}
+
 /// How wide a row is drawn, renderer pixels: the panel's, or half of it
 /// beside a chart or a picture.
 fn row_width(app: &App, p: &State) -> f32 {
@@ -2151,7 +2203,9 @@ fn row_width(app: &App, p: &State) -> f32 {
     // The Gamepad screen's readout beside the rows, a column held in
     // landscape (`readout_place`).
     let readout = p.screen == Screen::Pad && pn.touch && !pn.portrait;
-    if (chart || preview || readout) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
+    // A map in the column narrows the rows; one right of it does not.
+    let map = pn.touch && map_place(app, p).is_some_and(|m| m[0] < pn.left + pn.width);
+    if (chart || preview || readout || map) && pn.touch { pn.width * 0.52 } else { pn.width - 2.0 * pn.margin }
 }
 
 /// A row's label as drawn: from `x`, its first line's top at `y`, in
@@ -2606,7 +2660,7 @@ pub(crate) fn drawn(app: &App, css: f64) -> serde_json::Value {
         Some(p) => {
             let r = rows(app);
             let (s, top, height, capacity, start) = geometry(app);
-            let row_width = panel(app).width - 2.0 * panel(app).margin;
+            let row_width = row_width(app, p);
             (start..r.len().min(start + capacity))
                 .map(|j| {
                     let (left, y, cell) = row_bounds(app, j, start, top, height);
@@ -2922,6 +2976,11 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         if chart_shown && room {
             frame.rect(side_x, pn.y, side_w, 320.0 * u, PANEL);
             chart(frame, &p.draft, ts, u, [side_x + 64.0 * u, pn.y + 24.0 * u, side_w - 88.0 * u, 248.0 * u]);
+        }
+        if let Some(rect) = map_place(app, p) {
+            let [x, y, w, h] = rect;
+            frame.rect(x - 2.0 * u, y - 2.0 * u, w + 4.0 * u, h + 4.0 * u, PANEL);
+            crate::map::draw(app, frame, rect, ts);
         }
         if p.screen == Screen::Airport && !typing(p) && room {
             let (airport, chosen) = p.draft.airport.as_ref().map_or((&app.airport, &app.runway), |(_, a, r)| (a, r));

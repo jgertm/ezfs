@@ -105,6 +105,11 @@ impl Ground {
         self.finest(lat, lon).map(|tile| tile.water(lat, lon))
     }
 
+    /// `height` and `water` there, with the tile found once.
+    pub fn height_and_water(&self, lat: f64, lon: f64) -> Option<(f64, f64)> {
+        self.finest(lat, lon).map(|tile| (tile.height(lat, lon), tile.water(lat, lon)))
+    }
+
     /// Whether the set has a block at a point.
     pub fn covers(&self, lat: f64, lon: f64) -> bool {
         self.blocks.contains_key(&TileId::containing(self.block_levels[0], lat, lon))

@@ -88,6 +88,10 @@ streams! {
     /// How unevenly a scripted learner in a test presses a key: how long
     /// and how far apart, keyed by the press's number. Not in the world.
     LEARNER = 16, version 1;
+    /// The heights of mapped storage tanks and chimneys that the map
+    /// gives no height for, and where an industrial site's lamps stand
+    /// (`landmark/refinery`).
+    INDUSTRIAL_SITE = 17, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

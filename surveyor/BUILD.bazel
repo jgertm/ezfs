@@ -312,7 +312,7 @@ rust_test(
     data = ["@geoids//:nadcon5_2007_2011"],
     env = {"NADCON5": "$(rootpath @geoids//:nadcon5_2007_2011)"},
     edition = "2024",
-    deps = ["//tiler:source", "@crates//:tiff"],
+    deps = ["//geodesy", "//tiler:source", "@crates//:tiff"],
 )
 
 rust_binary(
@@ -413,7 +413,7 @@ rust_binary(
 )
 rust_binary(
     name = "surveyor_sites",
-    srcs = ["src/sites.rs", "src/museums.rs", "src/skylights.rs", "src/stations.rs", "src/platforms.rs", "src/rings.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
+    srcs = ["src/sites.rs", "src/sf_civic.rs", "src/museums.rs", "src/skylights.rs", "src/stations.rs", "src/platforms.rs", "src/rings.rs", "src/datum.rs", "src/nadcon.rs", "src/lidar.rs", "src/local_cloud.rs"],
     crate_root = "src/sites.rs",
     aliases = {LANDMARK["sites"]: "landmark"},
     edition = "2024",
@@ -455,7 +455,7 @@ rust_library(
     srcs = ["src/nadcon.rs"],
     edition = "2024",
     visibility = ["//landmark/turbines:__pkg__"],
-    deps = ["//tiler:source", "@crates//:tiff"],
+    deps = ["//geodesy", "//tiler:source", "@crates//:tiff"],
 )
 
 rust_test(
@@ -477,4 +477,31 @@ rust_test(
         "USGS": "$(rootpaths @usgs_ept//:altamont_2021)",
     },
     deps = ALL_DEPS + [LANDMARK["buildings"]],
+)
+
+# The FAA's obstacle file and its lighting rules, for a landmark's tool
+# that lights its own structures by the same rules (landmark/refinery).
+filegroup(
+    name = "dof_source",
+    srcs = ["src/dof.rs"],
+    visibility = ["//landmark/refinery:__pkg__"],
+)
+
+rust_binary(
+    name = "hospital_footprints",
+    srcs = ["src/hospitals.rs"],
+    edition = "2024",
+    aliases = {"//terrain:format": "terrain"},
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = ["//building", "//laps", "//mapfile", "//mapfile:areas", "//terrain:format", "@crates//:clap", "@crates//:csv", "@crates//:osmpbf", "@crates//:serde", "@crates//:serde_json"],
+)
+
+rust_binary(
+    name = "hospital_roofs",
+    srcs = ["src/hospital_roofs.rs", "src/datum.rs", "src/dof.rs", "src/lidar.rs", "src/nadcon.rs"],
+    crate_root = "src/hospital_roofs.rs",
+    edition = "2024",
+    aliases = {"//landmark/records": "landmark"},
+    visibility = ["//assets/landmarks:__pkg__"],
+    deps = LIDAR + ["//building", "//landmark/records", "//landmark:ground", "//lights", "@crates//:serde", "@crates//:tiff"],
 )

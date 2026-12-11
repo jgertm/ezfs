@@ -51,6 +51,11 @@ mod pause;
 #[cfg(stage)]
 #[path = "stage/pause.rs"]
 mod pause;
+#[cfg(not(stage))]
+mod map;
+#[cfg(stage)]
+#[path = "stage/map.rs"]
+mod map;
 mod readout;
 mod tune;
 mod bridges;
@@ -181,6 +186,8 @@ struct App {
     /// it had when `data-geoid-tiles` last said.
     sea: sea::Sea,
     sea_tiles: usize,
+    /// The pause menu's map's tiles (`map`).
+    map: map::Map,
     /// No cloud is drawn or read before the noise is there, and a flight
     /// with cloud in its weather waits for it (`cloud_noise`).
     noise: Noise,
@@ -397,6 +404,9 @@ struct App {
     hold_exposure: bool,
     /// `Start::detail`.
     detail: f64,
+    /// The factor the buildings are chosen by past `detail`: the
+    /// address's, else the fidelity's (`render::scale`, "Reach").
+    reach: f64,
     exposure_held: bool,
     /// `Start::freeze`, until done.
     freeze: Option<f64>,
@@ -719,10 +729,13 @@ struct InFlight {
 
 /// The page's fidelity for a flight started with `start` on `renderer`:
 /// none for a still picture, a page whose frames are asked for, a
-/// survey, or a scale the address holds.
-fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32) -> Option<fidelity::Fidelity> {
+/// survey, or a scale the address holds. Its detail reaches out past
+/// full only with no memory `budget` and the GPU's time measured
+/// (`render::scale`, "Reach").
+fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32, budget: Option<u64>) -> Option<fidelity::Fidelity> {
+    let far = budget.is_none() && renderer.times_passes() && start.reach.is_none();
     chooses_fidelity(start)
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most))
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most, far))
 }
 
 /// The scale a flight is first drawn at, its targets made at it: the
@@ -731,7 +744,7 @@ fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), rat
 /// first frame); else the most the plan allows, the full size where
 /// there is no budget.
 fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) -> f32 {
-    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { most })
+    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most, false).start } else { most })
 }
 
 /// The most canvas pixels to a CSS pixel on a device with a memory
@@ -812,6 +825,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         app.last_frame = Some(now);
         return false;
     }
+    map::want(app);
     // A test's lost device (`lose`): once three frames are drawn.
     if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
         app.renderer.lose_device();
@@ -864,7 +878,9 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
             app.detail = fidelity.detail(&level);
+            app.reach = app.start.reach.unwrap_or(1.0) * level.reach();
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
+            set_body(&app.window, "data-level", Some(&fidelity.line()));
             let (width, height) = app.renderer.picture_size();
             set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
         }
@@ -1122,6 +1138,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What can cast a shadow into each cascade of the shadow maps.
     let cascade_size = app.renderer.tuning().cascade_size;
     let casting = casters::views(&eye, view.sun.direction, cascade_size);
+    let texels = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size).map(|cascade| cascade.texel);
     // The landmarks in sight, each at the level its distance asks for,
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
@@ -1147,7 +1164,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let spanning = bridges.select(&eye, &casting, texels);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -1155,12 +1172,18 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
-        let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        // Chosen as for a picture `reach` times as tall, and faded so.
+        let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
+        app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
+        let built = buildings.select(&eye, &casting, texels);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
         if app.start.trace_buildings {
             set_body(&app.window, "data-buildings-trace", Some(&buildings.trace(&app.renderer, &eye, &built, app.frame)));
+        }
+        if let Some(fidelity) = app.fidelity.as_mut() {
+            fidelity.buildings(now, built.complete && buildings.is_idle());
         }
         built
     };
@@ -1658,7 +1681,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             cascaded: standing.cascaded.clone().map(|levels| levels.into_iter().map(landmarks::key).collect()),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
-            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
+            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).chain(built.far.iter().map(|&id| buildings::far_key(id))).collect(),
+            bridge_cascaded: std::array::from_fn(|k| spanning.cascaded[k].iter().map(|&id| bridges::key(id)).chain(built.cascaded[k].iter().map(|&id| buildings::cast_key(id, k))).collect()),
             pavement,
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
@@ -3008,7 +3032,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if let Some(scale) = start.scale {
         renderer.set_scale(scale);
     }
-    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window), plan.most);
+    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window), plan.most, budget);
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
@@ -3070,6 +3094,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         noise,
         sea: sea::Sea::of(geoid_digest),
         sea_tiles: 0,
+        map: map::Map::default(),
         window,
         canvas,
         aircraft,
@@ -3168,6 +3193,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
         detail: start.detail,
+        reach: start.reach.unwrap_or(1.0),
         exposure_held: false,
         freeze: start.freeze,
         hide_aircraft: start.hide_aircraft,
@@ -3346,7 +3372,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.pause = None;
     app.still = start.still;
     let size = start.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
-    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window), app.most);
+    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window), app.most, app.budget);
     app.renderer.set_scale(first_scale(&start, size, platform::pixel_ratio(&app.window), app.most));
     // What draws it now: a fidelity's level is said on its first frame.
     if app.fidelity.is_none() {
@@ -3365,6 +3391,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.shutter = start.shutter;
     app.hold_exposure = start.hold_exposure;
     app.detail = start.detail;
+    app.reach = start.reach.unwrap_or(1.0);
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;

@@ -487,7 +487,10 @@ fn vs(in: VsIn) -> VsOut {
         // it can replace children from 6.4 m/pixel. Ease low roofs into
         // the terrain before that switch, using the existing coverage
         // mask. Use screen pixel size, as the LOD traversal does, rather
-        // than the grazing-angle ground footprint used by road decks.
+        // than the grazing-angle ground footprint used by road decks:
+        // the traversal's pixels, `viewport.w` (the buildings' detail)
+        // times the picture's, so that the fade moves out with the
+        // switch.
         // All low blocks finish fading; taper the effect on taller ones
         // to avoid a new boundary between houses and larger buildings.
         // The vertical reach includes the 4 m buried wall skirt
@@ -495,7 +498,7 @@ fn vs(in: VsIn) -> VsOut {
         // keeps a narrow tall building out of the suburb fade.
         let height = 2.0 * in.place.z - 4.0;
         let low = 1.0 - smoothstep(9.6, 19.2, height);
-        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
+        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
     }
 #endif
     position += moved;
@@ -786,8 +789,9 @@ fn fs(in: VsOut) -> FsOut {
         if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
-            let occupied = select(0.0, 1.0, f32(hash >> 8u) < 0.35 * 16777216.0);
-            window_light = pane * mix(0.35, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
+            let fraction = select(0.35, 0.14, material == 99u || material == 101u);
+            let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
+            window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
         }
     }
 #endif

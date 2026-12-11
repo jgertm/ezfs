@@ -3,11 +3,21 @@
 # `licence_source` on `licence_checked`.
 
 [[source]]
-name = "USGS 3DEP LiDAR Point Clouds: CA_AlamedaCo_2_2021"
+name = "USGS 3DEP LiDAR Point Clouds in California"
 provider = "U.S. Geological Survey 3D Elevation Program; Entwine Point Tiles by Hobu, Inc., on the AWS Open Data registry"
 licence = "Public domain"
 licence_statement = "The registry's entry for the bucket: \"License: US Government Public Domain https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map\""
 licence_source = "https://github.com/awslabs/open-data-registry/blob/main/datasets/usgs-lidar.yaml"
 licence_checked = "2026-11-29"
 url = "https://registry.opendata.aws/usgs-lidar/"
-use = "The heights of the ordinary buildings of downtown Oakland and Berkeley where the map gives none."
+use = "The Alameda survey supplies regional building heights. The campus models use the Alameda, Santa Clara, San Francisco, Solano and Northern California wildfire surveys."
+
+[[source]]
+name = "2023 FEMA Lidar: California Levees"
+provider = "Federal Emergency Management Agency and U.S. Geological Survey 3D Elevation Program"
+licence = "Public domain"
+licence_statement = "The registry's entry for the bucket: \"License: US Government Public Domain https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map\""
+licence_source = "https://github.com/awslabs/open-data-registry/blob/main/datasets/usgs-lidar.yaml"
+licence_checked = "2026-12-10"
+url = "https://www.fisheries.noaa.gov/inport/item/74205"
+use = "The survey supplies roof elevations for the South Sacramento campus."

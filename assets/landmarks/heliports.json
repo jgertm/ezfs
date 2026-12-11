@@ -1,0 +1,70 @@
+{
+  "about": "Caltrans Division of Aeronautics heliport plates for the hospital heliports in the FAA NASR airport file. Each plate gives the TLOF in feet, the controlling dimension D, the deck elevation in feet MSL and above ground, the lighting and the approach courses in degrees magnetic. A star on a plate marks the primary course. Positions are NAD 83 degrees from the plate's DMS line, to the nearest second. The FAA heliport and pad records are in APT_BASE.csv and APT_RWY_END.csv. Read by surveyor/src/hospitals.rs.",
+  "heliports": [
+    {
+      "faa": "CA33",
+      "position": [37.314167, -121.934167],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/Santa_Clara_Valley_Medical_Center_HP.pdf",
+      "revised": "2025-08-08",
+      "pads": [
+        {"name": "H1", "faa_pad": "H1", "tlof_ft": [51, 49], "d_ft": 43, "msl_ft": 208, "agl_ft": 65, "rooftop": true, "perimeter_lights": true}
+      ]
+    },
+    {
+      "faa": "45CA",
+      "position": [37.335, -121.999722],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/Kaiser_Permanente_Medical_Center_Santa_Clara_HP.pdf",
+      "revised": "2019-11-20",
+      "pads": [
+        {"name": "H1", "faa_pad": "H1", "tlof_ft": [50, 50], "d_ft": 57, "msl_ft": 160, "agl_ft": 17, "rooftop": true, "perimeter_lights": true, "primary_course": 255}
+      ]
+    },
+    {
+      "faa": "6CN6",
+      "position": [38.469722, -121.420556],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/Kaiser_South_Sacramento_Hospital_HP.pdf",
+      "revised": "2016-09-28",
+      "pads": [
+        {"name": "H1", "faa_pad": "H1", "tlof_ft": [40, 40], "d_ft": 43, "msl_ft": 39, "agl_ft": 10, "rooftop": false, "perimeter_lights": true, "primary_course": 290}
+      ]
+    },
+    {
+      "faa": "3CL0",
+      "position": [38.554869, -121.455436],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/UC_Davis_Medical_Center_Tower_II_HP.pdf",
+      "revised": "2025-06-04",
+      "pads": [
+        {"name": "West", "faa_pad": "H1", "tlof_ft": [40, 40], "d_ft": 43, "msl_ft": 236, "agl_ft": 205, "rooftop": true, "perimeter_lights": true, "primary_course": 179},
+        {"name": "East", "faa_pad": "H2", "tlof_ft": [40, 40], "d_ft": 57, "msl_ft": 236, "agl_ft": 205, "rooftop": true, "perimeter_lights": true, "primary_course": 179}
+      ]
+    },
+    {
+      "faa": "18CN",
+      "position": [37.766389, -122.390278],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/UCSF_Medical_Center_Mission_Bay_HP.pdf",
+      "revised": "2019-10-14",
+      "pads": [
+        {"name": "H1", "faa_pad": "H1", "tlof_ft": [54, 54], "d_ft": 65, "msl_ft": 156, "agl_ft": 140, "rooftop": true, "perimeter_lights": true, "primary_course": 252}
+      ]
+    },
+    {
+      "faa": "15CA",
+      "position": [37.435556, -122.173889],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/Stanford_Hospital_HP.pdf",
+      "revised": "2018-06-12",
+      "pads": [
+        {"name": "East", "faa_pad": "H1", "tlof_diameter_ft": 48, "d_ft": 57, "msl_ft": 142, "agl_ft": 66, "rooftop": true, "perimeter_lights": true},
+        {"name": "West", "position": [37.434722, -122.1775], "tlof_ft": [48, 48], "d_ft": 57, "msl_ft": 244, "agl_ft": 153, "rooftop": true, "perimeter_lights": true}
+      ]
+    },
+    {
+      "faa": "CA63",
+      "position": [37.912778, -122.041667],
+      "plate": "https://heliplates.dot.ca.gov/pdfs/John_Muir_Medical_Center_Walnut_Creek_HP.pdf",
+      "revised": "2016-09-28",
+      "pads": [
+        {"name": "H1", "faa_pad": "H1", "tlof_ft": [48, 48], "d_ft": 58, "msl_ft": 284, "agl_ft": 93, "rooftop": true, "perimeter_lights": true, "primary_course": 47}
+      ]
+    }
+  ]
+}

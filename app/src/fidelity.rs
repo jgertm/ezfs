@@ -40,6 +40,12 @@ pub const KEY: &str = "ezfs.fidelity.v1";
 /// change's loading, ms.
 pub const LOADING: f64 = 5000.0;
 
+/// How long the buildings' tiles may go without all those wanted drawn
+/// before they are behind the flight (`scale::Input::Behind`), ms: a
+/// few times what a tile takes to come and be meshed one piece a frame
+/// (`turn`).
+pub const BEHIND: f64 = 4000.0;
+
 pub struct Fidelity {
     pub state: State,
     /// What the level was last applied as.
@@ -70,12 +76,19 @@ pub struct Fidelity {
     /// The most the picture may be, as a share of the canvas across: a
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
+    /// Whether the buildings may reach out (`render::scale`, "Reach"):
+    /// no memory budget, the GPU's time measured, and no reach held by
+    /// the address.
+    far: bool,
+    /// Since when the buildings have not had all their tiles drawn.
+    behind_since: Option<f64>,
 }
 
-/// The fidelity's bounds kept within `most` (`render::memory::Plan`).
-pub fn capped(bounds: scale::Bounds, most: f32) -> scale::Bounds {
+/// The fidelity's bounds kept within `most` (`render::memory::Plan`),
+/// with the reach only where it may go `far`.
+pub fn capped(bounds: scale::Bounds, most: f32, far: bool) -> scale::Bounds {
     let most = bounds.most.min(most);
-    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most) }
+    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most), reach: if far { bounds.reach } else { 0 } }
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
@@ -96,6 +109,9 @@ struct Saved {
     scale: f32,
     rung: usize,
     rate: f64,
+    /// Absent from levels saved before the reach: none.
+    #[serde(default)]
+    reach: usize,
 }
 
 /// What a level is kept under: the adapter as WebGPU describes it, and
@@ -106,13 +122,13 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 
 impl Fidelity {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32) -> Fidelity {
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32, far: bool) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
-        let bounds = capped(scale::bounds(size, ratio), most);
+        let bounds = capped(scale::bounds(size, ratio), most, far);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, far, behind_since: None }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -122,7 +138,7 @@ impl Fidelity {
             self.size = size;
             self.key = key(adapter, size);
             self.saved = load(&self.key);
-            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most)));
+            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most, self.far)));
             self.last_done = None;
         }
         if self.fed {
@@ -133,6 +149,22 @@ impl Fidelity {
         if !measuring || loading {
             self.step(Input::Interrupt(now));
             self.last_done = None;
+        }
+    }
+
+    /// Whether the buildings had every tile they want drawn at `now`:
+    /// where they have not for `BEHIND`, the controller is told, and
+    /// again each `BEHIND` after. Within `LOADING` of a level applied
+    /// the tiles it asks for are coming, and nothing is counted.
+    pub fn buildings(&mut self, now: f64, kept_up: bool) {
+        if self.fed || kept_up || now - self.applied_at < LOADING {
+            self.behind_since = None;
+            return;
+        }
+        let since = *self.behind_since.get_or_insert(now);
+        if now - since >= BEHIND {
+            self.step(Input::Behind(now));
+            self.behind_since = Some(now);
         }
     }
 
@@ -201,7 +233,7 @@ impl Fidelity {
         }
         let level = self.state.level;
         self.saved = Some(level);
-        store(&Saved { key: self.key.clone(), scale: level.scale, rung: level.rung, rate: level.rate });
+        store(&Saved { key: self.key.clone(), scale: level.scale, rung: level.rung, rate: level.rate, reach: level.reach });
     }
 
     /// What `data-fidelity` says.
@@ -212,6 +244,9 @@ impl Fidelity {
             "scale": s.level.scale,
             "rung": s.level.rung,
             "rung_name": s.level.rung().name,
+            "reach": s.level.reach,
+            "most_reach": s.bounds.reach,
+            "reach_factor": round(s.level.reach()),
             "rate": s.level.rate,
             "display": s.display,
             "least": s.bounds.least,
@@ -222,7 +257,7 @@ impl Fidelity {
             "short": s.short,
             "hold": s.hold,
             "load": load,
-            "saved": self.saved.map(|l| serde_json::json!({"scale": l.scale, "rung": l.rung, "rate": l.rate})),
+            "saved": self.saved.map(|l| serde_json::json!({"scale": l.scale, "rung": l.rung, "rate": l.rate, "reach": l.reach})),
             "slow": self.slow,
             "first": {"scale": self.first.0.scale, "rung": self.first.0.rung, "rate": self.first.0.rate, "saved": self.first.1},
         })
@@ -231,11 +266,31 @@ impl Fidelity {
 }
 
 impl Fidelity {
+    /// The level and what it was judged by, as a line for a log: the
+    /// native program writes it at each change (`data-level`).
+    pub fn line(&self) -> String {
+        let s = &self.state;
+        let load = s.load.map_or("not measured".to_string(), |l| format!("cpu {:.1} ms, gpu {:.1} ms, between frames {:.1} ms", l.cpu, l.gpu, l.interval));
+        format!(
+            "scale {:.4} of {:.4} to {:.4}, detail {}, {:.0} frames/s of {:.0} Hz, {load}, pixels' share {:.2}, {:?}{}",
+            s.level.scale,
+            s.bounds.least,
+            s.bounds.most,
+            s.level.rung().name,
+            s.level.rate,
+            s.display,
+            s.share,
+            s.why,
+            if s.short { ", short of the lowest rate" } else { "" }
+        )
+    }
+
     /// What telemetry sends of it.
     pub fn telemetry(&self) -> telemetry::Fidelity {
         let s = &self.state;
         telemetry::Fidelity {
             rung: s.level.rung().name.to_string(),
+            reach: s.level.reach(),
             rate: s.level.rate,
             display: s.display,
             cpu_ms: s.load.map(|l| round(l.cpu)),
@@ -263,7 +318,7 @@ fn storage() -> Option<web_sys::Storage> {
 fn load(key: &str) -> Option<Level> {
     let json = storage()?.get_item(KEY).ok()??;
     let saved: Saved = serde_json::from_str(&json).ok()?;
-    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate })
+    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate, reach: saved.reach })
 }
 
 #[cfg(target_arch = "wasm32")]

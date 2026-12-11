@@ -1,4 +1,7 @@
+load(":sf_civic.bzl", "sf_civic_center")
+load(":hospitals.bzl", "HOSPITALS", "HOSPITAL_LIGHTS", "HOSPITAL_POSITIONS", "hospitals")
 load(":turbines.bzl", "turbines")
+load(":refinery.bzl", "industrial_site")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
 load(":habitat.bzl", "habitat_clumps")
 load(":vegetation.bzl", "vegetation", "regional_vegetation")
@@ -30,6 +33,7 @@ regional_maps(
         "dish_map": "37.406,-122.183,37.411,-122.176",
         "pa_towers_map": "37.438,-122.168,37.457,-122.151",
         "marin_civic_map": "37.996,-122.536,38.004,-122.525",
+        "sf_civic_map": "37.7755,-122.4255,37.7825,-122.4125",
         "ferry_map": "37.793,-122.397,37.798,-122.390",
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
@@ -54,6 +58,7 @@ regional_maps(
         "berkeley_map": "37.869,-122.262,37.875,-122.253",
         "stanford_map": "37.412,-122.251,37.435,-122.162",
         "richmond_map": "37.928,-122.480,37.946,-122.402",
+        "richmond_refinery_map": "37.915,-122.425,37.970,-122.360",
         "coit_map": "37.8017,-122.4063,37.8028,-122.4050",
         "sutro_map": "37.7544,-122.4535,37.7564,-122.4515",
         "alcatraz_map": "37.824,-122.427,37.830,-122.419",
@@ -172,6 +177,32 @@ turbines(name = "wind_turbines", bounds = BAY_AREA_BOX)
 filegroup(name = "wind_turbines_survey", srcs = [":wind_turbines"], output_group = "survey", visibility = ["//surveyor:__pkg__"])
 filegroup(name = "wind_turbines_positions", srcs = [":wind_turbines"], output_group = "positions")
 
+# The Richmond refinery: its mapped tanks and chimneys, the stacks the
+# FAA lists, the Long Wharf's deck, and lights (landmark/refinery).
+osm_extract(name = "richmond_refinery_map")
+
+industrial_site(
+    name = "richmond_refinery",
+    title = "Richmond refinery",
+    map = ":richmond_refinery_map",
+    bounds = ["37.915", "-122.425", "37.970", "-122.360"],
+    pier = "35442255",
+)
+
+filegroup(name = "richmond_refinery_lights", srcs = [":richmond_refinery"], output_group = "lights")
+filegroup(name = "richmond_refinery_positions", srcs = [":richmond_refinery"], output_group = "positions")
+filegroup(name = "richmond_refinery_survey", srcs = [":richmond_refinery"], output_group = "survey")
+
+rust_test(
+    name = "richmond_refinery_test",
+    size = "small",
+    srcs = ["richmond_refinery_test.rs"],
+    data = [":landmarks", ":ownership", ":obstacles", ":richmond_refinery_map", ":richmond_refinery_survey", ":richmond_refinery_lights", "@faa_dof//:california"],
+    env = {"DOF": "$(rootpath @faa_dof//:california)"},
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "//lights", "@crates//:glam", "@crates//:serde_json"],
+)
+
 SF_TREE_BANDS = ["sf_street_trees_%d" % i for i in range(15)]
 
 [vegetation(name = name, band = i, title = "SF street trees %d" % i) for i, name in enumerate(SF_TREE_BANDS)]
@@ -241,6 +272,14 @@ landmark_index(
         ":dish",
         ":marin_civic",
         ":ferry",
+        ":sf_city_hall_paved",
+        ":sf_opera",
+        ":sf_veterans",
+        ":sf_davies",
+        ":sf_asian_art",
+        ":sf_main_library",
+        ":sf_civic_auditorium",
+        ":sf_earl_warren",
         ":umunhum",
         ":pillar_point",
         ":pacifica",
@@ -274,11 +313,12 @@ landmark_index(
         ":richmond_truss",
         ":dumbarton_rail",
         ":newark_slough",
+        ":richmond_refinery",
         # The airports, surveyed or from their records alone: what
         # stands on them, and their pavement (assets/airports/airports.bzl).
-    ] + ["//assets/airports:" + name for name in AIRPORTS],
+    ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
     # The lights of the region's obstacles.
-    lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json"],
+    lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json", ":richmond_refinery_lights"] + HOSPITAL_LIGHTS,
     visibility = ["//visibility:public"],
 )
 
@@ -289,7 +329,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions"],
+    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions"] + HOSPITAL_POSITIONS,
     bounds = BAY_AREA_BOX,
     title = "Obstacles of the Bay Area",
 )
@@ -1321,6 +1361,8 @@ rust_test(
     aliases = {"//landmark/format": "landmark"},
 )
 
+sf_civic_center()
+
 osm_extract(name = "music_concourse_map")
 osm_extract(name = "sf_tree_map")
 
@@ -1594,4 +1636,16 @@ rust_test(
     env = {"OBSTACLES": "$(rootpath :obstacles)"},
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "//lights", "@crates//:glam", "@crates//:serde_json"],
+)
+
+hospitals()
+
+rust_test(
+    name = "hospitals_test",
+    size = "small",
+    srcs = ["hospitals_test.rs"],
+    data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks", "@faa_nasr//:apt"] + [":" + site + "_survey" for site in HOSPITALS],
+    env = {"APT": "$(rootpaths @faa_nasr//:apt)"},
+    edition = "2024",
+    deps = ["//building", "//geodesy", "//landmark", "//lights", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )

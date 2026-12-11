@@ -83,7 +83,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, chase = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, chase = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -101,6 +101,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       sway: how fast the clip pitches up and banks right, degrees a
         second, as "6.67,20": for a clip of the view pitched and rolled.
         Steady without it. The still does not sway.
+      speed: how fast the clip flies, m/s: for a clip that must cover
+        more ground in its three seconds. The page's own without it.
       date: the date, UTC, as 2026-06-21.
       time: the time of day, UTC, as 05:42.
       aircraft: the aircraft's id in assets/aircraft.json. Without it,
@@ -153,6 +155,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         pitch = pitch,
         bank = bank,
         sway = sway,
+        speed = speed,
         date = date,
         time = time,
         aircraft = aircraft,
@@ -190,7 +193,7 @@ CLIP_RATE = 60
 # the air flies at the page's own speed for a start in the air.
 CLIP_ROLL = 20
 
-_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "chase"]
+_SCENE_KEYS = ["lat", "lon", "agl", "heading", "pitch", "bank", "speed", "date", "time", "aircraft", "wind", "visibility", "aerosol", "haze_height", "clouds", "marine", "rpm", "gear", "chase"]
 
 def _place(s):
     """The part of a scene's query that says where, when and in what."""
@@ -908,7 +911,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         ],
     )
 
-def switched(views, switches):
+def switched(views, switches, prefix = "switched"):
     """Timing switches against the scene without them (README, "Timing switches").
 
     For each switch, and for `off`, none set, `:switched_<switch>_drawn`
@@ -924,38 +927,40 @@ def switched(views, switches):
     Args:
       views: {name: the page's query}, as the user flies them.
       switches: {name: what the switch adds to the query}.
+      prefix: what the targets' names and the pictures' directories
+        begin with, for a second set of views and switches.
     """
     for way, setting in [("off", "")] + list(switches.items()):
         _picture(
-            name = "switched_%s_drawn" % way,
+            name = "%s_%s_drawn" % (prefix, way),
             queries = [query + "&still&overdraw" + setting for query in views.values()],
-            pngs = ["switched/%s/%s.png" % (way, view) for view in views],
-            counts = ["switched/%s/%s.counts.json" % (way, view) for view in views],
+            pngs = ["%s/%s/%s.png" % (prefix, way, view) for view in views],
+            counts = ["%s/%s/%s.counts.json" % (prefix, way, view) for view in views],
             tags = ["manual"],
         )
         for view, query in views.items():
             _picture(
-                name = "switched_%s_native_%s" % (way, view),
+                name = "%s_%s_native_%s" % (prefix, way, view),
                 queries = [query + "&still&overdraw" + setting],
-                pngs = ["switched_native/%s/%s.png" % (way, view)],
-                counts = ["switched_native/%s/%s.counts.json" % (way, view)],
+                pngs = ["%s_native/%s/%s.png" % (prefix, way, view)],
+                counts = ["%s_native/%s/%s.counts.json" % (prefix, way, view)],
                 width = NATIVE_WIDTH,
                 height = NATIVE_HEIGHT,
                 tags = ["manual"],
             )
         native.filegroup(
-            name = "switched_%s_native_drawn" % way,
-            srcs = ["switched_%s_native_%s" % (way, view) for view in views],
+            name = "%s_%s_native_drawn" % (prefix, way),
+            srcs = ["%s_%s_native_%s" % (prefix, way, view) for view in views],
             tags = ["manual"],
         )
     for way in switches:
         for suffix in ["", "_native"]:
             rust_binary(
-                name = "switched_%s%s" % (way, suffix),
+                name = "%s_%s%s" % (prefix, way, suffix),
                 srcs = ["src/switched.rs"],
                 crate_root = "src/switched.rs",
-                args = ["--switch", way, "$(rootpaths :switched_off%s_drawn)" % suffix, "$(rootpaths :switched_%s%s_drawn)" % (way, suffix)] + (["$(rootpaths :switched_control%s_drawn)" % suffix] if "control" in switches and way != "control" else []),
-                data = [":switched_off%s_drawn" % suffix, ":switched_%s%s_drawn" % (way, suffix)] + ([":switched_control%s_drawn" % suffix] if "control" in switches and way != "control" else []),
+                args = ["--switch", way, "$(rootpaths :%s_off%s_drawn)" % (prefix, suffix), "$(rootpaths :%s_%s%s_drawn)" % (prefix, way, suffix)] + (["$(rootpaths :%s_control%s_drawn)" % (prefix, suffix)] if "control" in switches and way != "control" else []),
+                data = [":%s_off%s_drawn" % (prefix, suffix), ":%s_%s%s_drawn" % (prefix, way, suffix)] + ([":%s_control%s_drawn" % (prefix, suffix)] if "control" in switches and way != "control" else []),
                 edition = "2024",
                 tags = ["manual"],
                 deps = [

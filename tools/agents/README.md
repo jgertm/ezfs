@@ -60,6 +60,6 @@ A flag that changes the configuration builds the full graph again and copies eac
 
 ## Tool profiles
 
-The survey and road tools report phase times when `EZFS_LAPS=1`.
+The survey, road, tree, habitat, and land tools report phase times when `EZFS_LAPS=1`.
 To inspect an action with a sampling profiler, build the tool with debug symbols.
 Compare the output files before and after a change to the tool.

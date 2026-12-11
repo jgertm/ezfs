@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:renderer.bzl", "HOST_VISIBLE_MIB", "browser_test")
 load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
@@ -50,6 +50,7 @@ _SHARED_DEPS = [
     "@crates//:png",
     "@crates//:futures-util",
     "//building",
+    "//chart",
     "//clouds",
     "//input",
     "//land",
@@ -236,6 +237,17 @@ rust_binary(
     ],
 )
 
+# The flights of :asked_addresses in the ordinary suite: a flight that
+# cannot finish stops a publish, so it fails here first.
+rust_test(
+    name = "asked_test",
+    size = "small",
+    srcs = ["tests/asked.rs"],
+    data = [":asked_addresses"],
+    edition = "2024",
+    env = {"ASKED": "$(rootpath :asked_addresses)"},
+)
+
 asked(
     name = "asked_addresses",
     testonly = True,
@@ -280,8 +292,11 @@ asked(
             ":app_native",
             ":headless",
             "//input",
+            "//render",
             "//session",
             "//sim",
+            "@crates//:glam",
+            "@crates//:png",
             "@crates//:serde_json",
         ],
     )
@@ -289,14 +304,17 @@ asked(
         "aircraft",
         "airport",
         "credits",
+        "draw_distance",
         "flies",
         "frame_work",
         "gamepad",
+        "map",
         "menu_fit",
         "menu_touch",
         "mouse",
         "pause",
         "settings",
+        "shadow_pop",
         "stall",
         "start",
         "touch_strip",
@@ -1093,8 +1111,9 @@ browser_test(
         "FIREFOX_LIBS_ROOT": "$(rlocationpath @firefox//:libs_root)",
         "SERVER": "$(rootpath //server:packed)",
     },
-    # Firefox's processes held 839 MiB of the GPU's memory.
-    gpu_mib = 1100,
+    # Firefox's processes held 839 MiB of the GPU's memory. The figure
+    # is for the host-visible memory that Firefox needs free.
+    gpu_mib = HOST_VISIBLE_MIB,
     deps = [
         "//browser",
         "//gallery",
@@ -1193,6 +1212,30 @@ browser_test(
     name = "fidelity_trace_test",
     srcs = ["tests/fidelity_trace.rs"],
     apart = 9,
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "bench",
+    size = "large",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# Frame times of a live flight near Byron and over San Francisco on the
+# bench worker at a Steam Deck's 1280 by 720, with the buildings' reach
+# held at today's and as the page chooses it (render::scale, "Reach"). A
+# timing, which nothing is built from: manual, with --config=bench. Its
+# outputs are reach-*.json.
+browser_test(
+    name = "reach_flight_test",
+    srcs = ["tests/reach_flight.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
