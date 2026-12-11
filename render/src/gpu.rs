@@ -7887,7 +7887,7 @@ impl Renderer {
         // A tile of decks is given its cells here (`bridges::deck_cells`),
         // with no bands. A tile with no cells is one cell, of the tile's
         // own sphere.
-        let (indices, cell_counts) = if buildings { (indices, cells.to_vec()) } else { crate::bridges::deck_cells(&vertices, &indices, starts[VERTICES], low, high) };
+        let cell_counts = if buildings { cells.to_vec() } else { crate::bridges::deck_cells(indices.len()) };
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;

@@ -59,28 +59,21 @@ pub struct Mesh {
 /// (`building::lod::far`), under a key of their own.
 pub const HOUSE_CASCADES: usize = 3;
 
-/// Cells along each of the two widest sides of a tile of decks' box
-/// (`deck_cells`): 8, so that a long bridge in a coarse tile casts into
-/// a fine cascade only by the part of it near the camera.
-pub const DECK_CELLS: usize = 8;
+/// How many cells a tile of decks is cut into (`deck_cells`): 64, so
+/// that a long bridge in a coarse tile casts into a fine cascade only
+/// by the part of it near the camera.
+pub const DECK_CELLS: usize = 64;
 
-/// A tile of decks' triangles, `indices` into `vertices`, grouped into
-/// cells by where their middles are: `DECK_CELLS` by `DECK_CELLS` of
-/// the two widest sides of `low` to `high`, the vertices' box. Returns
-/// the indices in order of their cells and each cell's count of them,
-/// empty cells omitted: the decks' `Mesh::cells`, made as they arrive.
-pub fn deck_cells(vertices: &[crate::landmark::Vertex], indices: &[u32], first_vertex: u32, low: glam::Vec3, high: glam::Vec3) -> (Vec<u32>, Vec<u32>) {
-    let size = (high - low).max(glam::Vec3::splat(1e-3));
-    let mut axes = [0usize, 1, 2];
-    axes.sort_by(|&a, &b| size[b].total_cmp(&size[a]));
-    let along = |p: glam::Vec3, axis: usize| (((p[axis] - low[axis]) / size[axis] * DECK_CELLS as f32) as usize).min(DECK_CELLS - 1);
-    let mut cells = vec![Vec::new(); DECK_CELLS * DECK_CELLS];
-    for triangle in indices.chunks(3) {
-        let middle = triangle.iter().map(|&i| glam::Vec3::from_array(vertices[(i - first_vertex) as usize].position)).sum::<glam::Vec3>() / triangle.len() as f32;
-        cells[along(middle, axes[0]) * DECK_CELLS + along(middle, axes[1])].extend_from_slice(triangle);
-    }
-    let counts = cells.iter().filter(|c| !c.is_empty()).map(|c| c.len() as u32).collect();
-    (cells.concat(), counts)
+/// A tile of decks' `count` indices as cells: `DECK_CELLS` runs of
+/// whole triangles, in their order. A deck is made along its path, so
+/// a run of its triangles is a short length of it. The order is kept:
+/// decks drawn in another order resolve ties of depth otherwise, and
+/// pixels change. Returns each cell's count of indices: the decks'
+/// `Mesh::cells`, made as they arrive.
+pub fn deck_cells(count: usize) -> Vec<u32> {
+    let triangles = count / 3;
+    let per = triangles.div_ceil(DECK_CELLS).max(1) * 3;
+    (0..count).step_by(per).map(|start| (count - start).min(per) as u32).collect()
 }
 
 /// The least half thickness, in texels of each cascade, of a building
