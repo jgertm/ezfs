@@ -176,7 +176,7 @@ const TUNNEL_LAMP = 32u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 96>(
+const FINISHES = array<Finish, 99>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -274,6 +274,14 @@ const FINISHES = array<Finish, 96>(
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[9]),
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[10]),
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[11]),
+    // Airfield marking paint, FAA AC 150/5370-10H item P-620 table 1:
+    // FED-STD-595 37925 white, 31136 red and 33538 yellow. Colours are the
+    // standard's CIE XYZ under illuminant C (Jaffer's FED-STD-595C table,
+    // https://people.csail.mit.edu/jaffer/Color/FED-STD-595C.txt), scaled
+    // to the D65 white and converted to linear sRGB. Yellow's blue is clipped to 0.
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.914,.906,.874)), // 115 Marking white
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.338,.038,.038)), // 116 Marking red
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.944,.420,0)), // 117 Marking yellow
 );
 
 fn finish_of(id: u32) -> Finish {

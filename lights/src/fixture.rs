@@ -226,7 +226,7 @@ pub trait Photometry {
 impl Photometry for Fixture {
     fn switch(&self) -> [f64; 2] {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::HeliportPerimeter | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
@@ -287,7 +287,7 @@ impl Photometry for Fixture {
 
     fn radius(&self) -> f32 {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge => 0.06,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::HeliportPerimeter => 0.06,
             Fixture::Reil => 0.1,
             Fixture::Papi { .. } => 0.2,
             Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => 0.3,
@@ -327,6 +327,14 @@ impl Photometry for Fixture {
                 // to 90"; the rest is a rule.
                 let i = interpolate(el, &[(-5.0, 0.0), (0.0, 2.0), (6.0, 2.0), (15.0, 0.5), (90.0, 0.2)]);
                 Modes::night_only(Colour::AviationBlue.rgb() * (MIRL_NIGHT * i) as f32)
+            }
+            Fixture::HeliportPerimeter => {
+                // AC 150/5390-2D table G-2: a minimum average of 15 cd
+                // from 0 to 15 degrees and 5 cd from 16 to 90, the same
+                // in every azimuth (G.1.1). Below the level is a rule.
+                // The perimeter lights have no intensity steps.
+                let i = interpolate(el, &[(-5.0, 0.0), (0.0, 15.0), (15.0, 15.0), (16.0, 5.0), (90.0, 5.0)]);
+                Modes::night_only(Colour::AviationGreen.rgb() * i as f32)
             }
             Fixture::Reil => {
                 // Style E at its low step by night: 300 cd effective
@@ -718,6 +726,7 @@ mod tests {
             Fixture::RunwayEdge { yellow_ahead: true },
             Fixture::Threshold,
             Fixture::TaxiwayEdge,
+            Fixture::HeliportPerimeter,
             Fixture::Reil,
             Fixture::Beacon,
             Fixture::MemorialAirway,

@@ -1,12 +1,14 @@
 //! Fit hospital building envelopes to the mapped polygons and roof returns.
 mod datum;
+#[allow(dead_code)]
+mod dof;
 mod lidar;
 mod nadcon;
 
 use building::shape;
 use clap::Parser;
 use geodesy::{Geodetic, to_ecef};
-use glam::DVec2;
+use glam::{DVec2, DVec3};
 use landmark::plan::Plan;
 use landmark_ground::Ground;
 use serde::Deserialize;
@@ -35,6 +37,15 @@ struct Args {
     terrain: Vec<PathBuf>,
     #[arg(long, num_args=1.., required=true)]
     lidar: Vec<PathBuf>,
+    /// The state's file of the FAA Digital Obstacle File.
+    #[arg(long)]
+    dof: PathBuf,
+    /// Out: the heliport lights of the campus, a `lights::Set`.
+    #[arg(long)]
+    lights: PathBuf,
+    /// Out: the surveyed tops of lit FAA obstacles on campus buildings, for `surveyor obstacles --positions`.
+    #[arg(long)]
+    positions: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +53,8 @@ struct Campus {
     name: String,
     bounds: [f64; 4],
     buildings: Vec<Outline>,
+    #[serde(default)]
+    heliports: Vec<Heliport>,
 }
 #[derive(Deserialize)]
 struct Outline {
@@ -57,6 +70,160 @@ struct Outline {
     roof_family: Option<usize>,
     roof_colour: Option<[u8; 3]>,
     rings: Vec<Vec<[f64; 2]>>,
+}
+
+const FOOT: f64 = 0.3048;
+
+#[derive(Deserialize)]
+struct Heliport {
+    faa: String,
+    plate: String,
+    revised: String,
+    pads: Vec<Pad>,
+}
+#[derive(Deserialize)]
+struct Pad {
+    name: String,
+    record: [f64; 2],
+    outline: Option<Vec<[f64; 2]>>,
+    point: Option<[f64; 2]>,
+    tlof: Tlof,
+    d: f64,
+    msl_ft: f64,
+    agl_ft: f64,
+    rooftop: bool,
+    perimeter_lights: bool,
+    course: Option<f64>,
+    surface: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Tlof {
+    Rectangle([f64; 2]),
+    Circle(f64),
+}
+
+/// A pad's frame in the plan: its centre, the approach axis and the axis to its right.
+struct Frame {
+    centre: DVec2,
+    along: DVec2,
+    across: DVec2,
+}
+impl Frame {
+    fn at(&self, along: f64, across: f64) -> DVec2 {
+        self.centre + self.along * along + self.across * across
+    }
+}
+
+/// A counter-clockwise ring.
+fn ccw(mut ring: Vec<DVec2>) -> Vec<DVec2> {
+    let xy: Vec<_> = ring.iter().map(|p| p.to_array()).collect();
+    if shape::signed_area2(&xy) < 0. {
+        ring.reverse();
+    }
+    ring
+}
+
+fn circle(centre: DVec2, radius: f64) -> Vec<DVec2> {
+    (0..48)
+        .map(|k| centre + DVec2::from_angle(k as f64 * std::f64::consts::TAU / 48.) * radius)
+        .collect()
+}
+
+/// The TLOF outline, and the same outline `inset` metres inside it.
+fn tlof_ring(frame: &Frame, tlof: &Tlof, inset: f64) -> Vec<DVec2> {
+    match *tlof {
+        Tlof::Rectangle([l, w]) => {
+            let (a, b) = (l / 2. - inset, w / 2. - inset);
+            ccw(vec![frame.at(-a, -b), frame.at(a, -b), frame.at(a, b), frame.at(-a, b)])
+        }
+        Tlof::Circle(d) => circle(frame.centre, d / 2. - inset),
+    }
+}
+
+/// A flat layer: vertical sides from `low` to `high`, a cap at `high`.
+/// `rings` is an outer ring, then holes.
+fn layer(rings: &[Vec<DVec2>], low: f64, high: f64, finish: u8, wall: u8, reach: f64) -> Value {
+    let at = |z: f64| {
+        rings
+            .iter()
+            .enumerate()
+            .map(|(i, r)| {
+                let mut r: Vec<_> = r.iter().map(|p| [p.x, p.y, z]).collect();
+                if i > 0 {
+                    r.reverse();
+                }
+                r
+            })
+            .collect::<Vec<_>>()
+    };
+    json!({"lower":at(low),"upper":at(high),"upright":true,"wall":wall,"facade":false,"cap":finish,
+        "max_tolerance":reach,"outline_tolerance_limit":0.,"preserve_small_faces":false})
+}
+
+/// The marking of a hospital TLOF, FAA AC 150/5390-2D: the 12 in white
+/// perimeter line (figure 4-5, note 2), the 30 ft white cross with 10 ft
+/// arms (figure 4-3), the yellow touchdown/positioning circle with an
+/// inner diameter of D/2 and an 18 in line (paragraph 4.4.2), and the
+/// red H of figure 4-2, detail A: 10 ft high, 6 ft 8 in wide, 1 ft
+/// uprights and a 2 ft bar, its uprights along the approach (4.3).
+/// Each layer stands a little above the last, so that no two surfaces
+/// share a plane. Only the near levels draw them.
+fn marking(frame: &Frame, tlof: &Tlof, d: f64, deck: f64) -> Vec<Value> {
+    use landmark::mesh::material::{MARKING_RED, MARKING_WHITE, MARKING_YELLOW};
+    const NEAR: f64 = 2.;
+    let mut out = vec![];
+    let line = 12. * FOOT / 12.;
+    out.push(layer(&[tlof_ring(frame, tlof, 0.), tlof_ring(frame, tlof, line)], deck, deck + 0.02, MARKING_WHITE, MARKING_WHITE, NEAR));
+    let (arm, half) = (5. * FOOT, 15. * FOOT);
+    let cross = [
+        (-half, -arm), (-arm, -arm), (-arm, -half), (arm, -half), (arm, -arm), (half, -arm),
+        (half, arm), (arm, arm), (arm, half), (-arm, half), (-arm, arm), (-half, arm),
+    ];
+    let cross = ccw(cross.iter().map(|&(u, v)| frame.at(u, v)).collect());
+    out.push(layer(&[cross], deck, deck + 0.02, MARKING_WHITE, MARKING_WHITE, NEAR));
+    let inner = d / 4.;
+    let ring = [circle(frame.centre, inner + 18. * FOOT / 12.), circle(frame.centre, inner)];
+    out.push(layer(&ring, deck, deck + 0.03, MARKING_YELLOW, MARKING_YELLOW, NEAR));
+    let (h, w, c, f) = (5. * FOOT, (6. * FOOT + 8. * FOOT / 12.) / 2., FOOT, FOOT);
+    let letter = [
+        (-h, -w), (-h, -w + c), (-f, -w + c), (-f, w - c), (-h, w - c), (-h, w),
+        (h, w), (h, w - c), (f, w - c), (f, -w + c), (h, -w + c), (h, -w),
+    ];
+    let letter = ccw(letter.iter().map(|&(u, v)| frame.at(u, v)).collect());
+    out.push(layer(&[letter], deck, deck + 0.04, MARKING_RED, MARKING_RED, NEAR));
+    out
+}
+
+/// The perimeter lights of a TLOF, AC 150/5390-2D paragraph 4.13.1: a
+/// light at each corner of a square or rectangle and an odd number of at
+/// least three on each side, no more than 25 ft apart; on a circle an
+/// even number of at least eight, evenly spaced. In-pavement lights stand
+/// on the perimeter.
+fn perimeter(frame: &Frame, tlof: &Tlof) -> Vec<DVec2> {
+    const SPACING: f64 = 25. * FOOT;
+    match *tlof {
+        Tlof::Rectangle([l, w]) => {
+            let corners = [frame.at(-l / 2., -w / 2.), frame.at(l / 2., -w / 2.), frame.at(l / 2., w / 2.), frame.at(-l / 2., w / 2.)];
+            let mut points = vec![];
+            for k in 0..4 {
+                let (a, b) = (corners[k], corners[(k + 1) % 4]);
+                let mut n = 3;
+                while a.distance(b) / (n - 1) as f64 > SPACING {
+                    n += 2;
+                }
+                points.extend((0..n - 1).map(|i| a.lerp(b, i as f64 / (n - 1) as f64)));
+            }
+            points
+        }
+        Tlof::Circle(d) => {
+            let mut n = 8;
+            while std::f64::consts::PI * d / n as f64 > SPACING {
+                n += 2;
+            }
+            (0..n).map(|k| frame.centre + DVec2::from_angle(k as f64 * std::f64::consts::TAU / n as f64) * d / 2.).collect()
+        }
+    }
 }
 
 const CELL: f64 = 4.;
@@ -963,6 +1130,162 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err("unexpected footprint source".into()),
         }
     }
+    // The drawn top of the campus at a point: the highest roof or terrace
+    // whose outline holds it.
+    let drawn_top = |p: DVec2| {
+        envelopes
+            .iter()
+            .filter(|e| shape::contains(&e.rings, p.to_array()))
+            .map(|e| {
+                e.steps
+                    .iter()
+                    .filter(|s| shape::contains(&s.rings, p.to_array()))
+                    .map(|s| s.z)
+                    .fold(e.height, f64::max)
+            })
+            .reduce(f64::max)
+    };
+    let to_plan = |[lat, lon]: [f64; 2]| plan.of(to_ecef(Geodetic::from_degrees(lat, lon, 0.))).truncate();
+    let ground_at = |p: DVec2| -> Result<f64, String> {
+        let g = geodesy::from_ecef(plan.position(p.extend(0.)));
+        let h = ground.height(g.lat.to_degrees(), g.lon.to_degrees()).ok_or("pad outside terrain")?;
+        Ok(plan.of(to_ecef(Geodetic { height: h, ..g })).z)
+    };
+    let navd88 = |p: DVec3| -> Result<f64, String> {
+        let g = geodesy::wgs84_to_nad83(geodesy::from_ecef(plan.position(p)));
+        Ok(g.height - geoid.at(g.lat.to_degrees(), g.lon.to_degrees()).ok_or("outside GEOID18")?)
+    };
+    let degrees = |p: DVec2| {
+        let g = geodesy::from_ecef(plan.position(p.extend(0.)));
+        [g.lat.to_degrees(), g.lon.to_degrees()]
+    };
+    let mut pads = vec![];
+    let mut perimeter_lights = vec![];
+    for heliport in &site.heliports {
+        for pad in &heliport.pads {
+            let outline = pad.outline.as_ref().map(|r| ccw(r.iter().map(|&p| to_plan(p)).collect()));
+            let centre = match (&outline, pad.point) {
+                (Some(ring), _) => DVec2::from(shape::centroid(&[ring.iter().map(|p| p.to_array()).collect()])),
+                (None, Some(point)) => to_plan(point),
+                _ => return Err(format!("{} {}: no mapped pad", heliport.faa, pad.name).into()),
+            };
+            // A true course, clockwise from north, in the plan's east and north.
+            let course = pad.course.map(|c| DVec2::new(c.to_radians().sin(), c.to_radians().cos()));
+            let along = match (&outline, course) {
+                (Some(ring), _) => {
+                    let edges: Vec<_> = ring.iter().zip(ring.iter().cycle().skip(1)).map(|(a, b)| *b - *a).filter(|e| e.length() >= 2.).collect();
+                    let candidates = edges.iter().flat_map(|e| [e.normalize(), e.perp().normalize()]);
+                    match course {
+                        // The mapped side nearest the primary approach.
+                        Some(c) => candidates.max_by(|a, b| a.dot(c).abs().total_cmp(&b.dot(c).abs())).map(|a| a * a.dot(c).signum()),
+                        // The longest mapped side.
+                        None => edges.iter().max_by(|a, b| a.length().total_cmp(&b.length())).map(|e| e.normalize()),
+                    }
+                    .ok_or("degenerate pad outline")?
+                }
+                (None, Some(c)) => c,
+                (None, None) => return Err(format!("{} {}: a mapped point needs an approach course", heliport.faa, pad.name).into()),
+            };
+            let frame = Frame { centre, along, across: -along.perp() };
+            let tlof = tlof_ring(&frame, &pad.tlof, 0.);
+            let flat = |r: &Vec<DVec2>| shape::area(&[r.iter().map(|p| p.to_array()).collect()]);
+            let deck_ring = match &outline {
+                Some(ring) if flat(ring) > flat(&tlof) => ring.clone(),
+                _ => tlof.clone(),
+            };
+            let deck_xy: Vec<[f64; 2]> = deck_ring.iter().map(|p| p.to_array()).collect();
+            let tlof_xy: Vec<[f64; 2]> = tlof.iter().map(|p| p.to_array()).collect();
+            // The lidar cells of the TLOF; else the plate's height above the ground.
+            let mut cells: Vec<f64> = grid
+                .iter()
+                .filter(|((x, y), _)| shape::contains(&[tlof_xy.clone()], [(*x as f64 + 0.5) * CELL, (*y as f64 + 0.5) * CELL]))
+                .map(|(_, (z, _))| *z)
+                .collect();
+            let terrain = ground_at(centre)?;
+            let (measured, basis) = if cells.len() >= 2 {
+                (median(&mut cells), "lidar")
+            } else {
+                (terrain + pad.agl_ft * FOOT, "plate")
+            };
+            // The deck stands on what is drawn below it: a roof, or the
+            // ground. A roof deck can overhang its building.
+            let mut floor = f64::INFINITY;
+            for p in deck_ring.iter().chain([&centre]) {
+                floor = floor.min(match drawn_top(*p) {
+                    Some(z) => z,
+                    None if pad.rooftop => continue,
+                    None => ground_at(*p)? - 0.5,
+                });
+            }
+            if !floor.is_finite() {
+                return Err(format!("{} {}: a roof pad off every roof", heliport.faa, pad.name).into());
+            }
+            let support = drawn_top(centre).unwrap_or(terrain);
+            let deck = measured.max(support + 0.1);
+            // The FAA surface code sets the deck: asphalt, metal mats or
+            // concrete. Its sides are formed concrete or painted steel.
+            use landmark::mesh::material::{CONCRETE, FORMED_CONCRETE, GALVANIZED_STEEL, PAINTED_STEEL, ROAD};
+            let (cap, wall) = match pad.surface.as_deref() {
+                Some("ASPH" | "ASPH-CONC") => (ROAD, FORMED_CONCRETE),
+                Some("MATS") => (GALVANIZED_STEEL, PAINTED_STEEL),
+                _ => (CONCRETE, FORMED_CONCRETE),
+            };
+            shells.push(layer(&[deck_ring.clone()], floor, deck, cap, wall, 8.));
+            shells.extend(marking(&frame, &pad.tlof, pad.d, deck));
+            let lit = if pad.perimeter_lights { perimeter(&frame, &pad.tlof) } else { vec![] };
+            for p in &lit {
+                let at = plan.position(p.extend(deck + 0.05));
+                perimeter_lights.push(lights::Light {
+                    what: format!("heliport perimeter, {} {}", heliport.faa, pad.name),
+                    at: at.to_array(),
+                    ground: false,
+                    mount: 0.,
+                    facing: 0.,
+                    fixture: lights::Fixture::HeliportPerimeter,
+                    phase: lights::phase(at),
+                });
+            }
+            pads.push(json!({
+                "faa": heliport.faa, "pad": pad.name, "plate": heliport.plate, "revised": heliport.revised,
+                "centre": degrees(centre), "record": pad.record,
+                "outline_centre": outline.as_ref().map(|r| degrees(DVec2::from(shape::centroid(&[r.iter().map(|p| p.to_array()).collect()])))),
+                "along": along.to_array(), "tlof": tlof_xy, "deck_outline": deck_xy,
+                "basis": basis, "cells": cells.len(), "measured": measured, "deck": deck, "floor": floor,
+                "deck_navd88": navd88(centre.extend(deck))?, "ground_navd88": navd88(centre.extend(terrain))?,
+                "msl_ft": pad.msl_ft, "agl_ft": pad.agl_ft, "lights": lit.len(),
+            }));
+        }
+    }
+    // Lit FAA obstacles on a campus building: the light goes on the drawn
+    // top where it agrees with the filed height within 6 m (20 ft).
+    let dof_text: String = fs::read(&args.dof)?.iter().map(|&b| b as char).collect();
+    let mut positions = BTreeMap::new();
+    let mut obstacles = vec![];
+    for o in dof::within(&dof_text, site.bounds)? {
+        if dof::lights(&o).is_empty() {
+            continue;
+        }
+        let p = to_plan([o.lat, o.lon]);
+        let terrain = ground_at(p)?;
+        let top = drawn_top(p);
+        let snapped = top.filter(|z| (z - terrain - o.agl).abs() < 6.);
+        if let Some(z) = snapped {
+            positions.insert(o.number.clone(), plan.position(p.extend(z)).to_array());
+        }
+        obstacles.push(json!({"number": o.number, "lighting": o.lighting.to_string(), "agl": o.agl,
+            "drawn_above_ground": top.map(|z| z - terrain), "snapped": snapped.is_some()}));
+    }
+    fs::write(&args.positions, serde_json::to_vec_pretty(&positions)?)?;
+    let set = lights::Set {
+        format: lights::FORMAT,
+        name: format!("{} heliports", site.name),
+        attribution: vec![],
+        sources: vec![
+            "Perimeter lights: FAA AC 150/5390-2D paragraph 4.13.1 on the TLOF of each Caltrans heliport plate, at the mapped pad".into(),
+        ],
+        lights: perimeter_lights,
+    };
+    fs::write(&args.lights, serde_json::to_vec(&set)?)?;
     let name_of = |file: usize| {
         let path = &args.lidar[file];
         let name = path.file_name().unwrap().to_string_lossy();
@@ -994,7 +1317,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }))
         })
         .collect::<Result<_, _>>()?;
-    let survey = json!({"name":site.name,"plan":plan,"roofs":roofs,"shells":shells,
+    let survey = json!({"name":site.name,"plan":plan,"roofs":roofs,"shells":shells,"pads":pads,"obstacles":obstacles,
         "osm_ways":ways,"osm_relations":relations,"measurements":measurements,
         "attribution":[landmark::osm::ATTRIBUTION,"NOAA Digital Coast and USGS 3DEP lidar"]});
     fs::write(args.out, serde_json::to_vec(&survey)?)?;

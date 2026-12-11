@@ -55,6 +55,7 @@ pub fn dark_by_day(fixture: &Fixture) -> bool {
         Fixture::RunwayEdge { .. }
         | Fixture::Threshold
         | Fixture::TaxiwayEdge
+        | Fixture::HeliportPerimeter
         | Fixture::Reil
         | Fixture::Beacon
         | Fixture::MemorialAirway
