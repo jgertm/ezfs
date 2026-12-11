@@ -28,6 +28,11 @@ use crate::{
     TileMesh, View,
 };
 
+/// The CPU lap of a frame on a surface that waits for its texture: in
+/// a native program with the display's FIFO, until the display frees
+/// one. The fidelity's CPU time omits it (`Stats::cpu_laps`).
+pub const ACQUIRE: &str = "render: acquire";
+
 /// How many boxes the aircraft's bounds are worked out from, and how
 /// many nodes and materials a model may have. The last two size the
 /// arrays of `Aircraft` in aircraft.wgsl.
@@ -7858,9 +7863,10 @@ impl Renderer {
         // part of it begins to fade at (`Held::thinnest`, `fade_start`).
         // Each cell's triangles (`Mesh::cells`), the thickest buildings'
         // first, with its bands, sphere and highest point.
-        // Only a tile of buildings has cells; anything else is one, of the
-        // tile's own sphere, with no bands.
-        let cell_counts: Vec<u32> = if buildings && !cells.is_empty() { cells.to_vec() } else { Vec::new() };
+        // A tile of decks is given its cells here (`bridges::deck_cells`),
+        // with no bands. A tile with no cells is one cell, of the tile's
+        // own sphere.
+        let (indices, cell_counts) = if buildings { (indices, cells.to_vec()) } else { crate::bridges::deck_cells(&vertices, &indices, starts[VERTICES], low, high) };
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;
@@ -7882,7 +7888,7 @@ impl Renderer {
                 sorted.extend_from_slice(slice);
                 Vec::new()
             };
-            let thickest = slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max);
+            let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
             held_cells.push(crate::bridges::Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
@@ -7978,7 +7984,7 @@ impl Renderer {
                 continue;
             }
             let offset = (held.origin - seen.camera).as_vec3();
-            let whole = !held.buildings || held.cells.len() < 2;
+            let whole = held.cells.len() < 2;
             let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
                 vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
             } else {
@@ -8681,6 +8687,8 @@ impl Renderer {
         let frame = match &self.output {
             Output::Surface(surface) => {
                 let current = surface.get_current_texture();
+                // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
+                laps.lap(ACQUIRE);
                 self.surface_said = match &current {
                     wgpu::CurrentSurfaceTexture::Success(_) => "success",
                     wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
@@ -9966,7 +9974,7 @@ impl Renderer {
                     if !needs(held.centre, radius) {
                         continue;
                     }
-                    if !held.buildings || held.cells.len() < 2 {
+                    if held.cells.len() < 2 {
                         add(tile..end);
                         continue;
                     }

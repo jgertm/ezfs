@@ -258,8 +258,13 @@ impl Fidelity {
     /// Whether a frame may be given at `now`, the last having been given
     /// at `given`: a frame of the rate after it, less half a tick.
     pub fn due(&self, now: f64, given: f64) -> bool {
+        now >= self.due_at(given)
+    }
+
+    /// When a frame is due after one given at `given`, ms (`due`).
+    pub fn due_at(&self, given: f64) -> f64 {
         let tick = 1000.0 / self.state.display;
-        now - given >= 1000.0 / self.state.level.rate - tick / 2.0
+        given + 1000.0 / self.state.level.rate - tick / 2.0
     }
 
     /// The level to draw at, if it is not what was last applied, at

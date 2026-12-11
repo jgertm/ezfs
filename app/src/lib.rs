@@ -1757,7 +1757,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
-        let cpu: f64 = drawn.iter().map(|(_, ms)| ms).sum();
+        // The frame's CPU time: the page's laps, whose "render: view"
+        // holds the renderer's own (`drawn` lists both, for the
+        // telemetry), less the wait for the surface's texture, which is
+        // the display's (`render::ACQUIRE`).
+        let acquire: f64 = stats.cpu_laps.iter().filter(|(lap, _)| *lap == render::ACQUIRE).map(|(_, ms)| ms).sum();
+        let cpu = laps.took.iter().map(|(_, ms)| ms).sum::<f64>() - acquire;
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
             if !sender.first_frame {
                 sender.first_frame = true;

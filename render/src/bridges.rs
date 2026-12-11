@@ -43,7 +43,8 @@ pub struct Mesh {
     /// How many of `indices` are in each cell of the tile, in order
     /// (`CELLS`): a tile of buildings is judged cell by cell for what of
     /// it is drawn opaque or large (`gpu::Renderer::opaque_buildings`).
-    /// Empty for decks: one cell of all.
+    /// Empty for decks: the renderer makes theirs as they arrive
+    /// (`deck_cells`), for the shadows' casters alone.
     pub cells: Vec<u32>,
 }
 
@@ -57,6 +58,30 @@ pub struct Mesh {
 /// buildings thicker than a house merged apart from the houses
 /// (`building::lod::far`), under a key of their own.
 pub const HOUSE_CASCADES: usize = 3;
+
+/// Cells along each of the two widest sides of a tile of decks' box
+/// (`deck_cells`): 8, so that a long bridge in a coarse tile casts into
+/// a fine cascade only by the part of it near the camera.
+pub const DECK_CELLS: usize = 8;
+
+/// A tile of decks' triangles, `indices` into `vertices`, grouped into
+/// cells by where their middles are: `DECK_CELLS` by `DECK_CELLS` of
+/// the two widest sides of `low` to `high`, the vertices' box. Returns
+/// the indices in order of their cells and each cell's count of them,
+/// empty cells omitted: the decks' `Mesh::cells`, made as they arrive.
+pub fn deck_cells(vertices: &[crate::landmark::Vertex], indices: &[u32], first_vertex: u32, low: glam::Vec3, high: glam::Vec3) -> (Vec<u32>, Vec<u32>) {
+    let size = (high - low).max(glam::Vec3::splat(1e-3));
+    let mut axes = [0usize, 1, 2];
+    axes.sort_by(|&a, &b| size[b].total_cmp(&size[a]));
+    let along = |p: glam::Vec3, axis: usize| (((p[axis] - low[axis]) / size[axis] * DECK_CELLS as f32) as usize).min(DECK_CELLS - 1);
+    let mut cells = vec![Vec::new(); DECK_CELLS * DECK_CELLS];
+    for triangle in indices.chunks(3) {
+        let middle = triangle.iter().map(|&i| glam::Vec3::from_array(vertices[(i - first_vertex) as usize].position)).sum::<glam::Vec3>() / triangle.len() as f32;
+        cells[along(middle, axes[0]) * DECK_CELLS + along(middle, axes[1])].extend_from_slice(triangle);
+    }
+    let counts = cells.iter().filter(|c| !c.is_empty()).map(|c| c.len() as u32).collect();
+    (cells.concat(), counts)
+}
 
 /// The least half thickness, in texels of each cascade, of a building
 /// drawn into the cascade (`Cell::bands`): half a texel in the three
