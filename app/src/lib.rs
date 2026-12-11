@@ -1138,6 +1138,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What can cast a shadow into each cascade of the shadow maps.
     let cascade_size = app.renderer.tuning().cascade_size;
     let casting = casters::views(&eye, view.sun.direction, cascade_size);
+    let texels = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size).map(|cascade| cascade.texel);
     // The landmarks in sight, each at the level its distance asks for,
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
@@ -1163,7 +1164,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let spanning = bridges.select(&eye, &casting, texels);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -1174,7 +1175,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // Chosen as for a picture `reach` times as tall, and faded so.
         let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
         app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
-        let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let built = buildings.select(&eye, &casting, texels);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
@@ -1680,7 +1681,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             cascaded: standing.cascaded.clone().map(|levels| levels.into_iter().map(landmarks::key).collect()),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
-            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
+            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).chain(built.far.iter().map(|&id| buildings::far_key(id))).collect(),
+            bridge_cascaded: std::array::from_fn(|k| spanning.cascaded[k].iter().map(|&id| bridges::key(id)).chain(built.cascaded[k].iter().map(|&id| buildings::cast_key(id, k))).collect()),
             pavement,
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
