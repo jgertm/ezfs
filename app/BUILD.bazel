@@ -313,6 +313,7 @@ asked(
         "menu_touch",
         "mouse",
         "pause",
+        "reach",
         "settings",
         "shadow_pop",
         "stall",
@@ -1160,6 +1161,17 @@ rust_test(
     edition = "2024",
     size = "small",
     deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
+)
+
+# The reach's budget, the air's bound on it, its easing and its gauge,
+# alone.
+rust_test(
+    name = "reach_test",
+    srcs = ["src/reach.rs"],
+    crate_root = "src/reach.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean"],
 )
 
 # Every step's words, for every family, in two lines on every screen.

@@ -4,18 +4,22 @@
 //! and again (the oldest build's objects go), rolled back, and checked
 //! when the bucket has lost an object; publishes that end early, and
 //! the sweep after them; a site that takes a moment to serve the
-//! release; and telemetry pulled down into the server's files.
+//! release; puts that R2 answers with a 5xx, sent again; and telemetry
+//! pulled down into the server's files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use deploy::host::{DirHost, Host};
 use deploy::publish::{self, Publishing, Served, Settle, StandIn};
 use deploy::release::{Release, object_key, sha256_hex};
-use deploy::store::{Bucket, DirBucket, Listed, Meta, Put};
+use deploy::store::{Bucket, DirBucket, Listed, Meta, Put, R2Bucket};
 use serde_json::json;
 
 fn tmp() -> PathBuf {
@@ -448,4 +452,180 @@ fn telemetry_is_pulled_into_the_servers_files() {
     assert_eq!(lines.iter().map(|r| r.n).collect::<Vec<_>>(), [0, 1, 2]);
     assert_eq!(lines[0], record(0));
     assert!(bucket.list("t/").unwrap().is_empty(), "pulled records leave the bucket");
+}
+
+/// A stand-in for R2's S3 API, for puts only: each `PUT /<bucket>/<key>`
+/// goes into a directory bucket, but a put of a key that ends with a
+/// fault's suffix first gets the fault's statuses, one to a request, 0
+/// for a connection closed with no answer. It counts each fault's
+/// requests.
+struct S3 {
+    port: u16,
+    asked: Arc<Mutex<Vec<(String, VecDeque<u16>, usize)>>>,
+}
+
+impl S3 {
+    fn start(bucket: DirBucket, faults: &[(&str, &[u16])]) -> S3 {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let asked = Arc::new(Mutex::new(faults.iter().map(|(suffix, statuses)| (suffix.to_string(), statuses.iter().copied().collect(), 0)).collect::<Vec<_>>()));
+        let (faults, bucket) = (asked.clone(), Arc::new(bucket));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let (stream, faults, bucket) = (stream.unwrap(), faults.clone(), bucket.clone());
+                std::thread::spawn(move || S3::answer(stream, &faults, &bucket));
+            }
+        });
+        S3 { port, asked }
+    }
+
+    fn answer(mut stream: std::net::TcpStream, faults: &Mutex<Vec<(String, VecDeque<u16>, usize)>>, bucket: &DirBucket) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let path = line.split_whitespace().nth(1).unwrap().to_string();
+        let mut headers = vec![];
+        loop {
+            let mut header = String::new();
+            reader.read_line(&mut header).unwrap();
+            if header.trim().is_empty() {
+                break;
+            }
+            let (name, value) = header.split_once(':').unwrap();
+            headers.push((name.trim().to_ascii_lowercase(), value.trim().to_string()));
+        }
+        let header = |name: &str| headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.clone());
+        if header("expect").is_some() {
+            stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+        }
+        let mut body = vec![0; header("content-length").map_or(0, |l| l.parse().unwrap())];
+        reader.read_exact(&mut body).unwrap();
+        let key = path.splitn(3, '/').nth(2).unwrap().to_string();
+        let fault = faults.lock().unwrap().iter_mut().find(|(suffix, _, _)| key.ends_with(suffix.as_str())).and_then(|(_, statuses, asked)| {
+            *asked += 1;
+            statuses.pop_front()
+        });
+        let (status, answer) = match fault {
+            // The connection closes with no answer.
+            Some(0) => return,
+            Some(status) => (status, format!("<Error><Code>Fault{status}</Code></Error>")),
+            None => {
+                let meta = Meta { content_type: header("content-type").unwrap(), cache_control: header("cache-control").unwrap() };
+                bucket.put(&[Put { key, bytes: body, meta }]).unwrap();
+                (200, String::new())
+            }
+        };
+        let _ = write!(stream, "HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}", answer.len());
+    }
+
+    /// How many puts of the fault's key it was asked for.
+    fn asked(&self, suffix: &str) -> usize {
+        self.asked.lock().unwrap().iter().find(|(s, _, _)| s == suffix).unwrap().2
+    }
+}
+
+/// A bucket that puts through R2's S3 API to `s3`, and does the rest
+/// in the directory bucket the stand-in puts into.
+struct Through<'a> {
+    r2: R2Bucket,
+    bucket: &'a DirBucket,
+}
+
+impl<'a> Through<'a> {
+    fn new(s3: &S3, bucket: &'a DirBucket, scratch: PathBuf) -> Through<'a> {
+        let r2 = R2Bucket {
+            endpoint: format!("http://127.0.0.1:{}", s3.port),
+            bucket: "data".into(),
+            access_key: "key".into(),
+            secret: "secret".into(),
+            scratch,
+            serial: false,
+            // As `store::PAUSES` grows, in a test's time.
+            pauses: vec![Duration::from_millis(10), Duration::from_millis(40), Duration::from_millis(160)],
+            retried: Default::default(),
+        };
+        Through { r2, bucket }
+    }
+}
+
+impl Bucket for Through<'_> {
+    fn describe(&self) -> String {
+        self.r2.describe()
+    }
+
+    fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
+        self.bucket.list(prefix)
+    }
+
+    fn list_all(&self) -> Result<Vec<Listed>, String> {
+        self.bucket.list_all()
+    }
+
+    fn put(&self, objects: &[Put]) -> Result<(), String> {
+        self.r2.put(objects)
+    }
+
+    fn retries(&self) -> Vec<String> {
+        self.r2.retries()
+    }
+
+    fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
+        self.bucket.get(keys)
+    }
+
+    fn delete(&self, keys: &[String]) -> Result<(), String> {
+        self.bucket.delete(keys)
+    }
+}
+
+/// A put that R2 answers with a 5xx, or does not answer, is sent again,
+/// alone, up to three times; one it refuses with a 4xx, or that fails a
+/// fourth time, fails the publish with its key and what R2 said.
+#[test]
+fn a_put_that_r2_answers_with_a_5xx_is_sent_again_three_times() {
+    const TILE: &str = "assets/terrain/0/0.ter";
+    let publish_with = |name: &str, faults: &[(&str, &[u16])]| {
+        let root = tmp().join(name);
+        let bucket = DirBucket { root: root.join("stand-in/r2/data") };
+        let host = DirHost { root: root.join("stand-in/worker") };
+        let (one, apex) = release(&root.join("site"), 1);
+        let s3 = S3::start(DirBucket { root: bucket.root.clone() }, faults);
+        let through = Through::new(&s3, &bucket, root.join("scratch"));
+        let state = root.join("stand-in/state");
+        let published = publish::publish(&publishing(&root.join("site"), &one, &apex, &state), &through, &host, &StandIn { host: &host, bucket: &bucket });
+        (published, through.retries(), s3, bucket)
+    };
+
+    // Twice HTTP 503, then 200: the publish succeeds, after two
+    // retries of that object alone.
+    let (published, retries, s3, bucket) = publish_with("retry-503", &[(TILE, &[503, 503])]);
+    published.unwrap();
+    assert_eq!(s3.asked(TILE), 3);
+    assert_eq!(retries.len(), 2, "{retries:?}");
+    let tile = object_key(TILE, &sha256_hex(b"tile 1"));
+    assert_eq!(retries[0], format!("putting {tile} into data: HTTP 503, retry 1 of 3"));
+    assert_eq!(retries[1], format!("putting {tile} into data: HTTP 503, retry 2 of 3"));
+    assert_eq!(bucket.get(&[tile.clone()]).unwrap()[0].as_deref(), Some(&b"tile 1"[..]));
+
+    // A connection closed with no answer is sent again too.
+    let (published, retries, s3, _) = publish_with("retry-dropped", &[(TILE, &[0])]);
+    published.unwrap();
+    assert_eq!((s3.asked(TILE), retries.len()), (2, 1), "{retries:?}");
+    assert!(retries[0].ends_with("no answer, retry 1 of 3"), "{retries:?}");
+
+    // HTTP 500 four times: three retries, then the publish fails with
+    // the key, the status and R2's answer, and puts no manifest.
+    let (published, retries, s3, bucket) = publish_with("retry-500", &[(TILE, &[500, 500, 500, 500])]);
+    let failed = published.unwrap_err();
+    assert_eq!(s3.asked(TILE), 4);
+    assert_eq!(retries.len(), 3, "{retries:?}");
+    assert!(failed.contains(&format!("{tile}: HTTP 500 after 3 retries")) && failed.contains("Fault500"), "{failed}");
+    assert!(bucket.list(publish::MANIFESTS).unwrap().is_empty());
+
+    // HTTP 403 fails at once.
+    let (published, retries, s3, _) = publish_with("retry-403", &[(TILE, &[403])]);
+    let failed = published.unwrap_err();
+    assert_eq!(s3.asked(TILE), 1);
+    assert!(retries.is_empty(), "{retries:?}");
+    assert!(failed.contains(&format!("{tile}: HTTP 403)")) && failed.contains("Fault403"), "{failed}");
 }

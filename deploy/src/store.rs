@@ -8,7 +8,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,10 @@ pub trait Bucket: Sync {
     /// goes through (`publish::sweep`). A publish does not.
     fn list_all(&self) -> Result<Vec<Listed>, String>;
     fn put(&self, objects: &[Put]) -> Result<(), String>;
+    /// A line for each put that was sent again, as it was said.
+    fn retries(&self) -> Vec<String> {
+        vec![]
+    }
     /// Each object's bytes, or none where there is no such object.
     fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String>;
     fn delete(&self, keys: &[String]) -> Result<(), String>;
@@ -135,7 +140,8 @@ impl Bucket for DirBucket {
 /// `https://<account>.r2.cloudflarestorage.com`, region `auto`
 /// (https://developers.cloudflare.com/r2/api/s3/api/).
 pub struct R2Bucket {
-    pub account: String,
+    /// Where the API is: R2's (`R2Bucket::new`), or the tests' stand-in.
+    pub endpoint: String,
     pub bucket: String,
     pub access_key: String,
     pub secret: String,
@@ -144,6 +150,46 @@ pub struct R2Bucket {
     /// `list_all` reads one page after another: to compare with the
     /// parts side by side (`sweep --serial`).
     pub serial: bool,
+    /// The pause before each retry of a put that got a 5xx or no answer
+    /// (`PAUSES`): as many retries as pauses.
+    pub pauses: Vec<Duration>,
+    /// What each retry said (`Bucket::retries`).
+    pub retried: Mutex<Vec<String>>,
+}
+
+/// The pauses before the three retries of a put.
+pub const PAUSES: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(4), Duration::from_secs(16)];
+
+impl R2Bucket {
+    /// The account's bucket at R2's own endpoint, its puts sent again
+    /// after `PAUSES`.
+    pub fn new(account: &str, bucket: &str, access_key: String, secret: String, scratch: PathBuf) -> R2Bucket {
+        R2Bucket {
+            endpoint: format!("https://{account}.r2.cloudflarestorage.com"),
+            bucket: bucket.into(),
+            access_key,
+            secret,
+            scratch,
+            serial: false,
+            pauses: PAUSES.to_vec(),
+            retried: Mutex::default(),
+        }
+    }
+}
+
+/// Whether a put that answered `status` is sent again: a 5xx, or no
+/// answer at all (0: the connection failed or dropped, or the transfer
+/// ended in a curl error). R2's error codes say of HTTP 500
+/// InternalError "Retry the request" and of HTTP 503 ServiceUnavailable
+/// "Retry with exponential backoff"
+/// (https://developers.cloudflare.com/r2/api/error-codes/). A 4xx is
+/// the request's own fault and is not sent again.
+pub fn retryable(status: u16) -> bool {
+    status == 0 || (500..600).contains(&status)
+}
+
+fn said(status: u16) -> String {
+    if status == 0 { "no answer".into() } else { format!("HTTP {status}") }
 }
 
 /// Where the keys are cut for `list_all`: 512 places, every eighth
@@ -233,8 +279,8 @@ impl R2Bucket {
         Ok((contents(&xml)?, tags(&xml, "NextContinuationToken").into_iter().next().filter(|_| more)))
     }
 
-    fn host(&self) -> String {
-        format!("{}.r2.cloudflarestorage.com", self.account)
+    fn host(&self) -> &str {
+        self.endpoint.split_once("://").map_or(&self.endpoint, |(_, host)| host)
     }
 
     fn transfer(&self, method: &str, key: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: Option<(PathBuf, String)>, output: PathBuf) -> Transfer {
@@ -245,12 +291,12 @@ impl R2Bucket {
         let host = self.host();
         let signed = sigv4::sign(
             &Credentials { access_key: &self.access_key, secret: &self.secret, region: "auto" },
-            &sigv4::Request { method, host: &host, path: &path, query, headers, payload_sha256: &payload, time: &time },
+            &sigv4::Request { method, host, path: &path, query, headers, payload_sha256: &payload, time: &time },
         );
         let query: String = query.iter().map(|(k, v)| format!("{}={}", sigv4::encode(k, false), sigv4::encode(v, false))).collect::<Vec<_>>().join("&");
         Transfer {
             method: method.into(),
-            url: format!("https://{host}{path}{}{query}", if query.is_empty() { "" } else { "?" }),
+            url: format!("{}{path}{}{query}", self.endpoint, if query.is_empty() { "" } else { "?" }),
             headers: signed.into_iter().filter(|(n, _)| n != "host").collect(),
             body: body.map(|(path, _)| path),
             form: vec![],
@@ -266,6 +312,52 @@ impl R2Bucket {
         let dir = self.scratch.join(format!("call-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let _ = fs::create_dir_all(&dir);
         dir
+    }
+}
+
+impl R2Bucket {
+    /// `put`, its bodies and answers in `dir`. Each try signs its
+    /// requests again, with the time it is sent.
+    fn put_from(&self, dir: &Path, objects: &[Put]) -> Result<(), String> {
+        let mut shas = vec![];
+        for (n, object) in objects.iter().enumerate() {
+            fs::write(dir.join(format!("put-{n}")), &object.bytes).map_err(|e| e.to_string())?;
+            shas.push(crate::release::sha256_hex(&object.bytes));
+        }
+        let mut pending: Vec<usize> = (0..objects.len()).collect();
+        for retry in 0..=self.pauses.len() {
+            if retry > 0 {
+                std::thread::sleep(self.pauses[retry - 1]);
+            }
+            let transfers: Vec<Transfer> = pending
+                .iter()
+                .map(|&n| {
+                    let object = &objects[n];
+                    let headers = [("Content-Type", object.meta.content_type.as_str()), ("Cache-Control", object.meta.cache_control.as_str())];
+                    self.transfer("PUT", &object.key, &[], &headers, Some((dir.join(format!("put-{n}")), shas[n].clone())), dir.join(format!("put-{n}.out")))
+                })
+                .collect();
+            let statuses = curl::run(&transfers)?;
+            let failed: Vec<(usize, u16)> = pending.iter().zip(statuses).filter(|(_, s)| *s != 200).map(|(&n, s)| (n, s)).collect();
+            // The first that is not sent again fails the put, with what
+            // R2 said of it.
+            let last = retry == self.pauses.len();
+            if let Some(&(n, status)) = failed.iter().find(|(_, s)| last || !retryable(*s)) {
+                let answer = fs::read_to_string(dir.join(format!("put-{n}.out"))).unwrap_or_default();
+                let tries = if retry > 0 { format!(" after {retry} retries") } else { String::new() };
+                return Err(format!("putting objects into {}: {} failed ({}: {}{tries}): {}", self.bucket, failed.len(), objects[n].key, said(status), answer.chars().take(300).collect::<String>()));
+            }
+            for &(n, status) in &failed {
+                let line = format!("putting {} into {}: {}, retry {} of {}", objects[n].key, self.bucket, said(status), retry + 1, self.pauses.len());
+                eprintln!("{line}");
+                self.retried.lock().expect("not poisoned").push(line);
+            }
+            pending = failed.into_iter().map(|(n, _)| n).collect();
+            if pending.is_empty() {
+                return Ok(());
+            }
+        }
+        unreachable!("the last try returns")
     }
 }
 
@@ -305,21 +397,23 @@ impl Bucket for R2Bucket {
         Ok(listed.into_iter().collect::<Result<Vec<_>, String>>()?.concat())
     }
 
+    /// Puts the objects, and sends again each one that got a 5xx or no
+    /// answer, alone, after each pause of `pauses`. Of some 200,000 puts
+    /// of a publish, R2 answers one now and then with HTTP 500
+    /// InternalError or 503 ServiceUnavailable, which R2 says to try
+    /// again (`retryable`). A put is safe to send again: an
+    /// object's key names its content (`release::object_key`), so a
+    /// second put writes the same bytes at the same key; a manifest is
+    /// sent again with the same bytes too.
     fn put(&self, objects: &[Put]) -> Result<(), String> {
-        let mut transfers = vec![];
         let dir = self.fresh();
-        for (n, object) in objects.iter().enumerate() {
-            let body = dir.join(format!("put-{n}"));
-            fs::write(&body, &object.bytes).map_err(|e| e.to_string())?;
-            let sha = crate::release::sha256_hex(&object.bytes);
-            let headers = [("Content-Type", object.meta.content_type.as_str()), ("Cache-Control", object.meta.cache_control.as_str())];
-            transfers.push(self.transfer("PUT", &object.key, &[], &headers, Some((body, sha)), dir.join(format!("put-{n}.out"))));
-        }
-        let statuses = curl::run(&transfers);
-        // What R2 said of the first it refused, before its answer goes.
-        let said = statuses.as_ref().ok().and_then(|s| s.iter().position(|s| *s != 200)).and_then(|n| fs::read_to_string(dir.join(format!("put-{n}.out"))).ok()).unwrap_or_default();
+        let put = self.put_from(&dir, objects);
         let _ = fs::remove_dir_all(&dir);
-        check(&statuses?, &format!("putting objects into {}", self.bucket), &[200]).map_err(|e| format!("{e}: {}", said.chars().take(300).collect::<String>()))
+        put
+    }
+
+    fn retries(&self) -> Vec<String> {
+        self.retried.lock().expect("not poisoned").clone()
     }
 
     fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {

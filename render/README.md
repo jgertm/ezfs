@@ -64,6 +64,18 @@ The simulator shows visibility without a separate ceiling readout.
 - The land reflects light as a matt surface. Its correction for slope can remove differences in vegetation on opposing slopes.
 - Tidal flats and salt marshes lack distinct materials. The sky model uses constant ground reflectance, which can make haze too bright over dark land.
 
+## Reach
+
+The reach is the factor that moves the house fade and the building tile choice farther out. The controller in `render::scale` sets it in five steps from 1 to 2.5.
+
+- The upper limit is 2.5 for all picture sizes. At 2.5, an 8 m house is one pixel wide where its fade starts and half a pixel wide where the fade ends.
+- Haze can set a lower limit. The page does not use a step if its houses fade out beyond the meteorological visibility. The page corrects that range for the aircraft height.
+- The tile pyramid sets no limit. Level 13 and finer tiles hold all houses, and the root level covers all building data.
+- The cost limit is the cost of a dense city at reach 1 on the same picture height. The cost is the number of tiles, the triangles, and the bytes of the tiles. The page estimates the cost from the tile metadata for each step. It uses the larger cost from the camera and from a point 10 s ahead on the track.
+- The frame limit is the measured frame time. The page increases the reach only at full detail, at full picture size, and at the display rate.
+- The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.
+- The drawn reach moves to a new step in approximately 1 s. The fade moves with it.
+
 ## Aircraft image
 
 The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.

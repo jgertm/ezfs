@@ -186,7 +186,7 @@ mod fed {
         assert!(line.starts_with(&format!("scale {scale:.4} of ")) && line.contains(", detail ") && line.contains(", 30 frames/s of 60 Hz, cpu ") && line.contains(" ms, gpu "), "{line}");
         drawn_at(&mut chrome, scale)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
-        let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v1')")?;
+        let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v2')")?;
         let stored: Value = serde_json::from_str(stored.as_str().unwrap_or("null")).map_err(io::Error::other)?;
         println!("stored: {stored}");
         assert_eq!(stored["scale"].as_f64(), Some(scale), "{stored}");

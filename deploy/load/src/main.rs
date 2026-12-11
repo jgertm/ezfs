@@ -480,7 +480,7 @@ fn scratch() -> PathBuf {
 fn bucket(c: &Credentials, name: &str) -> Result<deploy::store::R2Bucket, String> {
     let verified = api(c).call("GET", &format!("/accounts/{}/tokens/verify", c.account), None, vec![], None)?;
     let id = verified["result"]["id"].as_str().ok_or("the token has no id")?.to_string();
-    Ok(deploy::store::R2Bucket { account: c.account.clone(), bucket: name.into(), access_key: id, secret: deploy::release::sha256_hex(c.token.as_bytes()), scratch: scratch(), serial: false })
+    Ok(deploy::store::R2Bucket::new(&c.account, name, id, deploy::release::sha256_hex(c.token.as_bytes()), scratch()))
 }
 
 /// The telemetry bucket's sessions: those of load tests, and the rest.

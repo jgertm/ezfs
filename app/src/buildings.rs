@@ -133,6 +133,38 @@ impl<'a> scene::Tree for Tree<'a> {
     }
 }
 
+/// The tree as far as it is known, every tile in it taken as here: the
+/// tiles a picture would draw once all had come, as far as the tiles
+/// read say what is under them (`Buildings::cost`).
+struct Known<'a> {
+    buildings: &'a Buildings,
+}
+
+impl<'a> scene::Tree for Known<'a> {
+    type Id = &'a Node;
+    type Draw = &'a Node;
+
+    fn roots(&self, out: &mut Vec<&'a Node>) {
+        Tree { buildings: self.buildings }.roots(out)
+    }
+
+    fn node(&self, node: &'a Node) -> scene::Node {
+        Tree { buildings: self.buildings }.node(node)
+    }
+
+    fn children(&self, node: &'a Node, out: &mut Vec<&'a Node>) {
+        Tree { buildings: self.buildings }.children(node, out)
+    }
+
+    fn status(&self, node: &'a Node, _level: usize) -> scene::Status {
+        if self.buildings.failed.contains(&node.id()) { scene::Status::Failed } else { scene::Status::Ready }
+    }
+
+    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<&'a Node> {
+        Some(node)
+    }
+}
+
 const KEEP_FRAMES: u64 = 600;
 const KEEP_ON_GPU: u64 = 60;
 
@@ -191,6 +223,23 @@ impl Buildings {
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,
         }
+    }
+
+    /// What the tiles drawn from `eye` would cost once all had come
+    /// (`crate::reach`), from what the tree says of each: the tiles, as
+    /// far as the tiles read say what is under them. A tile whose
+    /// children are not known yet counts as itself, so the cost of a
+    /// picture far finer than the one drawn is under what it will be;
+    /// a step of the reach goes at most a level of tiles past what is
+    /// drawn.
+    pub fn cost(&self, eye: &Eye) -> crate::reach::Cost {
+        let camera = eye.view();
+        let chosen = scene::traverse(&Known { buildings: self }, &camera, SHARP, scene::Limits::default());
+        chosen.draws.iter().fold(crate::reach::Cost::default(), |cost, node| crate::reach::Cost {
+            tiles: cost.tiles + 1.0,
+            triangles: cost.triangles + node.triangles as f64,
+            bytes: cost.bytes + node.bytes as f64,
+        })
     }
 
     /// Whether the tile `id`, held, has far casters (`Tile::far`).
