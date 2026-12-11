@@ -54,6 +54,8 @@ struct Program {
     /// `--frame-log`'s file, the frames finished when it was last
     /// written, and the fidelity as last read.
     frame_log: Option<FrameLog>,
+    /// The display's rate as last told to the simulator, Hz (`tell_display`).
+    display: Option<f64>,
 }
 
 /// One line for each frame finished: when, the interval, and the
@@ -118,6 +120,9 @@ const CHANGES: u32 = 20;
 
 /// The changes of the fidelity's level written to the log between two reports.
 const LEVELS: u32 = 60;
+/// The display's rate where the monitor says none, Hz, and the slowest a monitor is believed to have.
+const ASSUMED: f64 = 60.0;
+const SLOWEST: f64 = 20.0;
 
 impl Tally {
     /// Counts a frame at `now`; returns a report when one is due.
@@ -226,7 +231,25 @@ impl Program {
         }
         self.sim = Some(sim);
         self.window = Some(window);
+        self.tell_display();
         Ok(())
+    }
+
+    /// Tells the simulator the display's rate: the rate of the monitor the window is on, or `ASSUMED` where the
+    /// monitor says none. The fidelity's ticks and the wait of a call with no frame are the display's (`Sim::wait`).
+    fn tell_display(&mut self) {
+        let (Some(sim), Some(window)) = (self.sim.as_mut(), &self.window) else { return };
+        let said = window.current_monitor().and_then(|monitor| monitor.refresh_rate_millihertz()).map(|mhz| f64::from(mhz) / 1000.0);
+        let hz = said.filter(|hz| *hz >= SLOWEST).unwrap_or(ASSUMED);
+        if self.display != Some(hz) {
+            crate::log::line(&match said {
+                Some(said) if said == hz => format!("display: {hz:.2} Hz"),
+                Some(said) => format!("display: {hz:.0} Hz assumed; the monitor says {said:.2} Hz"),
+                None => format!("display: {hz:.0} Hz assumed; the monitor says none"),
+            });
+            self.display = Some(hz);
+            sim.set_display(hz);
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, e: String) {
@@ -278,7 +301,10 @@ impl Program {
             log.frame(sim, now);
         }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
-            crate::log::line(&report);
+            crate::log::line(&match sim.level() {
+                Some(level) => format!("{report}; {level}"),
+                None => report,
+            });
         }
         if sim.surface_lost() {
             crate::log::line("surface: lost; made again");
@@ -286,7 +312,8 @@ impl Program {
                 crate::log::line(&format!("surface: not made again: {e}"));
             }
         }
-        if self.titled.elapsed() > Duration::from_secs(1) {
+        let titles = self.titled.elapsed() > Duration::from_secs(1);
+        if titles {
             self.titled = now;
             let fps = sim.text("fps").unwrap_or_default();
             let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
@@ -298,6 +325,10 @@ impl Program {
                 window.request_redraw();
             }
             wait => self.next = Some(now + wait),
+        }
+        // The window may be on another monitor now, or the monitor at another rate.
+        if titles {
+            self.tell_display();
         }
     }
 }
@@ -458,7 +489,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None }
 }
 
 /// Flies from the page's address's `query`.

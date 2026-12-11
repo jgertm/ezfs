@@ -31,6 +31,8 @@ Report a problem
 The program writes a log in ~/.local/share/ezfs/native.log.
 The log records the start, the GPU, the window, the surface, the gamepads, and a program that stops.
 A level line records each change of the render scale, the detail, and the frame rate, with the frame times.
+A display line records the refresh rate of the monitor. The program assumes 60 Hz if the monitor gives no rate.
+A frames line records the frame count and the current level at intervals of five minutes.
 A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
 
 Use --vulkan-memory with a duration in seconds to print the memory heaps of each GPU.

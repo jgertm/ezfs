@@ -66,6 +66,8 @@ pub struct Sim {
     called: Option<f64>,
     /// The frames in a row whose surface gave no texture to draw into.
     refused: u32,
+    /// Whether the last call of `fly` gave the GPU a frame.
+    gave: bool,
 }
 
 impl Drop for Sim {
@@ -96,7 +98,7 @@ impl Sim {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
         app.borrow_mut().unseen = unseen;
-        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0 })
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true })
     }
 
     /// Lets through what the GPU and the files have sent back.
@@ -171,6 +173,7 @@ impl Sim {
             }
         }
         self.refused = if app.renderer.surface_gave() { 0 } else { self.refused.saturating_add(1) };
+        self.gave = app.rendered;
         let drawn = std::mem::take(&mut app.finished);
         let (frames, rate) = hud::count_drawn(app.frames, drawn, self.called.map_or(0.0, |last| (now - last) / 1000.0));
         self.called = Some(now);
@@ -214,15 +217,45 @@ impl Sim {
         self.app.borrow_mut().unseen = false;
     }
 
+    /// Tells the display's rate, Hz: the monitor's, as the window has
+    /// it. The fidelity's ticks are then the display's, and a call that
+    /// gives no frame waits for the next (`wait`).
+    pub fn set_display(&mut self, hz: f64) {
+        self.app.borrow_mut().display = Some(hz);
+    }
+
+    /// The display's rate as the fidelity's controller has it, Hz; None
+    /// where the flight has no fidelity.
+    pub fn display(&self) -> Option<f64> {
+        self.app.borrow().fidelity.as_ref().map(|f| f.state.display)
+    }
+
+    /// The fidelity's level and what it was chosen from, as the log
+    /// says it (`fidelity::Fidelity::line`).
+    pub fn level(&self) -> Option<String> {
+        self.app.borrow().fidelity.as_ref().map(|f| f.line())
+    }
+
     /// How long the program waits before it asks for the next frame
-    /// (`fly`). A frame with a picture waits for nothing: the display's
-    /// presentation paces the loop. A surface that gives no texture
+    /// (`fly`). A frame given waits for nothing: the display's
+    /// presentation paces the loop. A call that gave none (a frame not
+    /// yet due at the rate held, or the GPU still at the last two)
+    /// waits for the display's next tick, where its rate is known
+    /// (`set_display`), as a page waits for the browser's next call: a
+    /// loop that calls again at once makes hundreds of calls a second,
+    /// each a whole frame's work but the picture. A surface that gives no texture
     /// (minimised, hidden, lost) returns at once, so the loop waits:
     /// `REFUSED_WAIT`, doubled at each refusal, to `REFUSED_WAIT_MAX`.
     /// The flight goes on meanwhile, at the clock's pace.
     pub fn wait(&self) -> Duration {
         match self.refused {
-            0 => Duration::ZERO,
+            0 => match (self.gave, self.app.borrow().display) {
+                (false, Some(hz)) => {
+                    let (period, now) = (1000.0 / hz, platform::now());
+                    Duration::from_secs_f64((((now / period).floor() + 1.0) * period - now).max(0.0) / 1000.0)
+                }
+                _ => Duration::ZERO,
+            },
             n => (REFUSED_WAIT * 2u32.saturating_pow(n.min(16) - 1)).min(REFUSED_WAIT_MAX),
         }
     }
