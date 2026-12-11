@@ -1064,7 +1064,9 @@ gallery(
             # Measured: 1,235 MiB, 4.65 M triangles, 465 draws, 20.0e9 fragment operations, 452,000 shadow triangles, 47 shadow draws.
             cost_limits = {
                 "triangles": 4800000, "draw_calls": 480, "memory_mib": 1260, "fragment_operations": 21000000000,
-                "shadow_triangles": 480000, "shadow_draw_calls": 50,
+                # 485,996 shadow triangles with the far casters and the
+                # hospital campuses in the far shadow maps.
+                "shadow_triangles": 490000, "shadow_draw_calls": 50,
             },
         ),
         scene(
@@ -1480,6 +1482,8 @@ name = "golden-gate-marine",
             wind = "300,10",
             clouds = "BKN040CU/090",
             turn = 20,
+            # 342 with the far casters of the valley's large buildings.
+            cost_limits = {"draw_calls": 350},
         ),
         scene(
             name = "kpao-overcast",
