@@ -38,6 +38,7 @@ _DEPS = [
     "//perf",
     "//render:render_lean",
     "//site",
+    "@crates//:ash",
     "@crates//:clap",
     "@crates//:gilrs",
     "@crates//:png",

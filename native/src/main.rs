@@ -7,6 +7,7 @@
 //! directory, as `bazel run` starts it.
 
 mod bench;
+mod heaps;
 mod log;
 mod pads;
 mod panel;
@@ -118,6 +119,12 @@ pub struct Cli {
     #[arg(long)]
     adapters: bool,
 
+    /// Print the memory heaps of each GPU as its Vulkan driver gives
+    /// them, with the budget it gives this process, as they change, for
+    /// this many seconds, and stop (`heaps.rs`)
+    #[arg(long, value_name = "SECONDS")]
+    vulkan_memory: Option<f64>,
+
     /// While flying, write a CSV line to this file for each frame drawn:
     /// seconds since the first, milliseconds since the frame before, and
     /// the fidelity's level and load as it last said them
@@ -218,6 +225,9 @@ fn adapters() -> Result<(), String> {
 fn run(cli: Cli) -> Result<(), String> {
     if cli.adapters {
         return adapters();
+    }
+    if let Some(seconds) = cli.vulkan_memory {
+        return heaps::watch(seconds);
     }
     if let Some(aircraft) = &cli.panel_sweep {
         return panel::sweep(aircraft, cli.size.unwrap_or((1280, 720)), cli.bank_step, cli.out.as_deref());

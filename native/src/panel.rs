@@ -22,7 +22,7 @@ pub fn sweep(aircraft: &str, size: (u32, u32), step: f64, out: Option<&Path>) ->
     let adapter = app::native::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
         .map_err(|e| e.to_string())?;
     let info = adapter.get_info();
-    let (device, queue) = app::native::block_on(adapter.request_device(&Default::default())).map_err(|e| e.to_string())?;
+    let (device, queue) = app::native::block_on(adapter.request_device(&wgpu::DeviceDescriptor { memory_hints: render::memory_hints(), ..Default::default() })).map_err(|e| e.to_string())?;
     let mut pictures = render::ui::Pictures::new(&device, size);
     let pixels = face.pixels(size, 0.05);
     let region = bounds(&pixels);
