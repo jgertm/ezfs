@@ -56,6 +56,37 @@ An eave is the edge where the roof meets a wall.
 
 A parking deck can have a raised concrete enclosure. Its roof must stand at least 3.1 m above the deck and meet the same width and sample requirements as a terrace.
 
+## Heliports
+
+The selection reads the FAA NASR airport records in `@faa_nasr//:apt`. An open record with site type H inside a campus bound is a heliport of that campus.
+The Caltrans heliport plates give the pad sizes, the elevations and the primary course. `heliports.json` holds these values with the URL and revision date of each plate.
+A heliport without a plate stops the build. A plate without an open FAA record also stops the build. A campus without a heliport record has no pad.
+Each pad uses its NASR pad position or its plate position. It takes the nearest OpenStreetMap `aeroway=helipad` outline within 50 m, else the nearest helipad point.
+The outline centroid is the pad centre. The outline edge nearest the true primary course sets the pad axis. NASR or the nearest FAA facility gives the magnetic variation.
+
+The deck height is the median of the 4 m lidar cells inside the touchdown and lift-off area (TLOF). It needs two cells. Without them, the deck uses the plate height above the ground.
+The deck stands at least on the drawn roof below it. A rooftop pad must have a drawn roof below it. The deck uses the OSM outline or the TLOF, whichever is larger.
+The marking follows FAA AC 150/5390-2D, figures 4-2, 4-3 and 4-5, and paragraph 4.4.2:
+
+1. A white 12 in line on the TLOF edge.
+2. A white cross 30 ft long with 10 ft arms.
+3. A yellow touchdown circle with an inner diameter of half the plate D value and an 18 in line.
+4. A red H 10 ft high and 6 ft 8 in wide. Its uprights point along the approach.
+
+The paints use the P-620 colours of AC 150/5370-10H. The marking is in the campus mesh at tolerances up to 2 m. The deck is in the mesh at tolerances up to 8 m.
+Green perimeter lights stand on the TLOF edge per AC 4.13.1. A square TLOF has an odd number of lights on each side, at least three, with 25 ft spacing or less. A circular TLOF has at least eight.
+The lights go into the shared light cells of the region. They use the heliport perimeter fixture.
+The survey reads the lit FAA DOF obstacles in the campus bound. It moves an obstacle light to the drawn roof when that roof is within 6 m of the filed top.
+
+The test `heliports_match_their_records` compares each campus with NASR. It checks these limits:
+
+* The pad centre is within 50 m of its record.
+* The deck is within 2 m of the plate elevation, NAVD 88. The basis is lidar.
+* The red H is on the pad centre within 0.5 m.
+* Each perimeter light is green and within 0.31 m of the TLOF edge. Each pad has at least eight lights.
+
+A TLOF is the paved area where a helicopter touches down. The D value is the overall size of the design helicopter.
+
 ## Roof height checks
 
 The survey reports the roof elevation in NAVD 88. It converts the roof point from WGS 84 to NAD 83(2011) and subtracts GEOID18. The model also reports height above the lowest, mean, and highest ground along the mapped rings. The mean weights each edge by length.
