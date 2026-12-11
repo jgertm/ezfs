@@ -76,6 +76,16 @@ struct Skin {
     plan: Plan,
 }
 impl Skin {
+    /// The number of a facade's first storey: whole, so the panes stay
+    /// where they are, and from `noise` of the face's corner, in
+    /// decimetres of ECEF, so that each face has its own lit windows
+    /// (`OCCUPIED`, landmark.wgsl, hashes the bay and the storey).
+    fn first_storey(&self, corner: DVec3) -> f32 {
+        let at = (self.plan.position(corner) * 10.).round().as_i64vec3();
+        let words = [at.x, at.y, at.z].map(|v| v as u32);
+        (noise::xxh32(noise::BUILDING_WINDOWS.key().0, &words) % 4096) as f32
+    }
+
     fn face(&mut self, points: [DVec3; 4], mat: u8, extent: f64) {
         self.face_with_tip(points, mat, extent, false);
     }
@@ -1072,7 +1082,8 @@ impl Shell {
                     } else if self.facade {
                         let bays=(length/3.).round().max(1.) as f32;
                         let floors=(c.distance(a)/3.5).round().max(1.) as f32;
-                        out.textured_face(points,self.wall,length*0.5,false,[0.,bays],[0.,floors]);
+                        let first=out.first_storey(a);
+                        out.textured_face(points,self.wall,length*0.5,false,[0.,bays],[first,first+floors]);
                     }else{out.face(points,self.wall,length*0.5);}
                 };
                 if let Some((t,cut))=self.ridge_cut(top[i],top[j]){

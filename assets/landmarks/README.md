@@ -38,6 +38,7 @@ Facade materials, occupied windows, weathering, and small fixtures usually use e
 | Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, then a 3 s pause, then one 2 s flash of all lights. The 2 s length is an estimate. Other farms flash in synchrony. |
 | Apple Park and KGO towers | The campus uses uniform floor heights and glazing. The antenna towers use regular bracing and estimated paint. |
 | Richmond refinery | Tank and unlisted chimney heights use [rules](../../landmark/refinery/README.md#rules). The model omits process units, pipes, flares, and ships. Lamp positions use a grid. |
+| Hospital campuses at night | One share of lit windows, from a prototype hospital schedule, applies to every wall. The models have no entrance or emergency canopy lights. |
 | Hospital heliports | Pad sizes come from FAA NASR records and Caltrans plates, so only California hospitals have pads. Pads omit beacons, wind cones, the weight and size box, and FATO markings. Perimeter lights are on all night. Magnetic variations come from old NASR epochs. The UC Davis tower obstacle lights stand at the filed heights. The Kaiser Santa Clara roof obstruction lights have no published position and are omitted. ([hospital heliports](hospitals.md#heliports)) |
 
 ## Bridges
