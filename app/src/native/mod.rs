@@ -20,6 +20,10 @@ pub use input::Pad;
 /// The first wait after a frame whose surface gave no texture (`Sim::wait`).
 pub const REFUSED_WAIT: Duration = Duration::from_millis(4);
 
+/// How often a call that waits for the GPU's oldest frame asks
+/// whether it is done (`Sim::wait`).
+pub const GPU_POLL: Duration = Duration::from_micros(500);
+
 /// The longest wait between frames while the surface gives no texture.
 /// The loop asks again four times a second: a picture returns within this time.
 pub const REFUSED_WAIT_MAX: Duration = Duration::from_millis(250);
@@ -235,6 +239,12 @@ impl Sim {
         self.app.borrow_mut().unseen = false;
     }
 
+    /// Keeps the frames given on the GPU, done or not, while `held`: a
+    /// GPU behind the display, for a test of the loop (`wait`).
+    pub fn hold_frames(&mut self, held: bool) {
+        self.app.borrow_mut().frames_held = held;
+    }
+
     /// Tells the display's rate, Hz: the monitor's, as the window has
     /// it. The fidelity's ticks are then the display's, and a call that
     /// gives no frame waits for the next (`wait`).
@@ -256,24 +266,55 @@ impl Sim {
 
     /// How long the program waits before it asks for the next frame
     /// (`fly`). A frame given waits for nothing: the display's
-    /// presentation paces the loop. A call that gave none (a frame not
-    /// yet due at the rate held, or the GPU still at the last two)
-    /// waits for the display's next tick, where its rate is known
-    /// (`set_display`), as a page waits for the browser's next call: a
-    /// loop that calls again at once makes hundreds of calls a second,
-    /// each a whole frame's work but the picture. A surface that gives no texture
-    /// (minimised, hidden, lost) returns at once, so the loop waits:
-    /// `REFUSED_WAIT`, doubled at each refusal, to `REFUSED_WAIT_MAX`.
-    /// The flight goes on meanwhile, at the clock's pace.
+    /// presentation paces the loop. A call that gave none waits for
+    /// what held its frame back, as a page waits for the browser's next
+    /// call: a loop that calls again at once makes hundreds of calls a
+    /// second, each a whole frame's work but the picture.
+    ///
+    /// 1. The GPU still at the last two frames: the call blocks until
+    ///    the oldest is done, for one tick of the display's at most, in
+    ///    real time, and asks for no wait. The next frame then starts
+    ///    at once, in time for the next refresh.
+    /// 2. Anything else, with the display's rate known (`set_display`):
+    ///    the wait ends on the display's first refresh at which the
+    ///    next frame is due (`fidelity::Fidelity::due_at`). The
+    ///    refreshes are a tick apart, in step with the last that the
+    ///    surface waited for (`render::Renderer::refreshed`); with no
+    ///    such wait, in step with the clock.
+    ///
+    /// A wait to a tick of the clock out of step with the display's
+    /// refreshes lost about one frame in two at 60 Hz on a Steam Deck.
+    ///
+    /// A surface that gives no texture (minimised, hidden, lost) returns
+    /// at once, so the loop waits: `REFUSED_WAIT`, doubled at each
+    /// refusal, to `REFUSED_WAIT_MAX`. The flight goes on meanwhile, at
+    /// the clock's pace.
     pub fn wait(&self) -> Duration {
+        let ms = |ms: f64| Duration::from_secs_f64(ms.max(0.0) / 1000.0);
         match self.refused {
-            0 => match (self.gave, self.app.borrow().display) {
-                (false, Some(hz)) => {
-                    let (period, now) = (1000.0 / hz, platform::now());
-                    Duration::from_secs_f64((((now / period).floor() + 1.0) * period - now).max(0.0) / 1000.0)
+            0 if self.gave => Duration::ZERO,
+            0 => {
+                let app = self.app.borrow();
+                let Some(hz) = app.display else { return Duration::ZERO };
+                let (tick, now) = (1000.0 / hz, platform::now());
+                if !hud::draw_now(app.drawing.len(), app.still, now - app.given) {
+                    let until = std::time::Instant::now() + ms(tick);
+                    while (app.frames_held || app.drawing.first().is_some_and(|frame| frame.done().is_none())) && std::time::Instant::now() < until {
+                        app.renderer.poll(false);
+                        std::thread::sleep(GPU_POLL);
+                    }
+                    return Duration::ZERO;
                 }
-                _ => Duration::ZERO,
-            },
+                let due = app.fidelity.as_ref().filter(|f| !f.due(now, app.given)).map_or(now, |f| f.due_at(app.given));
+                let phase = app.renderer.refreshed().unwrap_or(0.0);
+                // The first refresh at or after `due`; with nothing due
+                // later, the first after `now`.
+                let refresh = match due > now {
+                    true => phase + ((due - phase) / tick).ceil() * tick,
+                    false => phase + (((now - phase) / tick).floor() + 1.0) * tick,
+                };
+                ms(refresh - now)
+            }
             n => (REFUSED_WAIT * 2u32.saturating_pow(n.min(16) - 1)).min(REFUSED_WAIT_MAX),
         }
     }
@@ -282,6 +323,11 @@ impl Sim {
     /// `occluded`, `outdated`, `lost`, `offscreen`...
     pub fn surface_said(&self) -> &'static str {
         self.app.borrow().renderer.surface_said()
+    }
+
+    /// Whether the last call of `fly` gave the GPU a frame.
+    pub fn gave(&self) -> bool {
+        self.gave
     }
 
     /// Whether the surface has been lost for `LOST_FRAMES` frames in a

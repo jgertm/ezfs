@@ -28,6 +28,16 @@ use crate::{
     TileMesh, View,
 };
 
+/// The CPU lap of a frame on a surface that waits for its texture: in
+/// a native program with the display's FIFO, until the display frees
+/// one. The fidelity's CPU time omits it (`Stats::cpu_laps`).
+pub const ACQUIRE: &str = "render: acquire";
+
+/// The least wait for the surface's texture, ms, that a refresh of the
+/// display ended (`Renderer::refreshed`): a surface with a texture free
+/// gives it in well under a millisecond.
+const REFRESH_WAIT: f64 = 1.0;
+
 /// How many boxes the aircraft's bounds are worked out from, and how
 /// many nodes and materials a model may have. The last two size the
 /// arrays of `Aircraft` in aircraft.wgsl.
@@ -5828,6 +5838,10 @@ pub struct Renderer {
     /// What the surface says to every request, for a test: a surface
     /// that gives no texture (`refuse_surface`).
     refused: Option<&'static str>,
+    /// When the surface last gave a texture after a wait for one
+    /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
+    /// the display's refreshes, with a FIFO surface (`refreshed`).
+    refreshed: Option<f64>,
     /// What the sky-view table was made for, with the renderer's tuning
     /// then, and the radii and exposure it was made with: it is kept
     /// while `sky_view::holds`.
@@ -6667,6 +6681,7 @@ impl Renderer {
             clouds_still: false,
             surface_said: "",
             refused: None,
+            refreshed: None,
             sky_view_made: None,
             clouded: false,
             picture,
@@ -7061,6 +7076,14 @@ impl Renderer {
     /// What the canvas last said when asked for a texture to draw into.
     pub fn surface_said(&self) -> &'static str {
         self.surface_said
+    }
+
+    /// When the surface last gave a texture after waiting for one, ms
+    /// on the renderer's clock (`set_clock`): just after a refresh of
+    /// the display, which a FIFO surface waits for. None with no
+    /// surface, or one that never made a frame wait.
+    pub fn refreshed(&self) -> Option<f64> {
+        self.refreshed
     }
 
     /// Whether the last frame had a texture to draw into: the surface
@@ -7861,9 +7884,10 @@ impl Renderer {
         // part of it begins to fade at (`Held::thinnest`, `fade_start`).
         // Each cell's triangles (`Mesh::cells`), the thickest buildings'
         // first, with its bands, sphere and highest point.
-        // Only a tile of buildings has cells; anything else is one, of the
-        // tile's own sphere, with no bands.
-        let cell_counts: Vec<u32> = if buildings && !cells.is_empty() { cells.to_vec() } else { Vec::new() };
+        // A tile of decks is given its cells here (`bridges::deck_cells`),
+        // with no bands. A tile with no cells is one cell, of the tile's
+        // own sphere.
+        let cell_counts = if buildings { cells.to_vec() } else { crate::bridges::deck_cells(indices.len()) };
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;
@@ -7885,7 +7909,7 @@ impl Renderer {
                 sorted.extend_from_slice(slice);
                 Vec::new()
             };
-            let thickest = slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max);
+            let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
             held_cells.push(crate::bridges::Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
@@ -7981,7 +8005,7 @@ impl Renderer {
                 continue;
             }
             let offset = (held.origin - seen.camera).as_vec3();
-            let whole = !held.buildings || held.cells.len() < 2;
+            let whole = held.cells.len() < 2;
             let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
                 vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
             } else {
@@ -8684,6 +8708,11 @@ impl Renderer {
         let frame = match &self.output {
             Output::Surface(surface) => {
                 let current = surface.get_current_texture();
+                // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
+                laps.lap(ACQUIRE);
+                if laps.took.last().is_some_and(|(_, ms)| *ms >= REFRESH_WAIT) {
+                    self.refreshed = Some(laps.at());
+                }
                 self.surface_said = match &current {
                     wgpu::CurrentSurfaceTexture::Success(_) => "success",
                     wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
@@ -9970,7 +9999,7 @@ impl Renderer {
                     if !needs(held.centre, radius) {
                         continue;
                     }
-                    if !held.buildings || held.cells.len() < 2 {
+                    if held.cells.len() < 2 {
                         add(tile..end);
                         continue;
                     }

@@ -43,7 +43,8 @@ pub struct Mesh {
     /// How many of `indices` are in each cell of the tile, in order
     /// (`CELLS`): a tile of buildings is judged cell by cell for what of
     /// it is drawn opaque or large (`gpu::Renderer::opaque_buildings`).
-    /// Empty for decks: one cell of all.
+    /// Empty for decks: the renderer makes theirs as they arrive
+    /// (`deck_cells`), for the shadows' casters alone.
     pub cells: Vec<u32>,
 }
 
@@ -57,6 +58,23 @@ pub struct Mesh {
 /// buildings thicker than a house merged apart from the houses
 /// (`building::lod::far`), under a key of their own.
 pub const HOUSE_CASCADES: usize = 3;
+
+/// How many cells a tile of decks is cut into (`deck_cells`): 64, so
+/// that a long bridge in a coarse tile casts into a fine cascade only
+/// by the part of it near the camera.
+pub const DECK_CELLS: usize = 64;
+
+/// A tile of decks' `count` indices as cells: `DECK_CELLS` runs of
+/// whole triangles, in their order. A deck is made along its path, so
+/// a run of its triangles is a short length of it. The order is kept:
+/// decks drawn in another order resolve ties of depth otherwise, and
+/// pixels change. Returns each cell's count of indices: the decks'
+/// `Mesh::cells`, made as they arrive.
+pub fn deck_cells(count: usize) -> Vec<u32> {
+    let triangles = count / 3;
+    let per = triangles.div_ceil(DECK_CELLS).max(1) * 3;
+    (0..count).step_by(per).map(|start| (count - start).min(per) as u32).collect()
+}
 
 /// The least half thickness, in texels of each cascade, of a building
 /// drawn into the cascade (`Cell::bands`): half a texel in the three

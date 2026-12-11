@@ -368,6 +368,9 @@ struct App {
     /// once it is settled, only one frame in `UNSEEN_EVERY` is drawn,
     /// and the others fly, as a frame the display is behind with does.
     unseen: bool,
+    /// The frames given stay on the GPU, done or not, for a test of a
+    /// GPU behind the display (`native::Sim::hold_frames`).
+    frames_held: bool,
     /// The display's rate, Hz, where the program knows it
     /// (`fidelity::Fidelity::display`).
     display: Option<f64>,
@@ -1675,7 +1678,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
         }
     }
-    app.drawing.retain(|frame| frame.done().is_none());
+    let held = app.frames_held;
+    app.drawing.retain(|frame| held || frame.done().is_none());
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
@@ -1781,7 +1785,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
-        let cpu: f64 = drawn.iter().map(|(_, ms)| ms).sum();
+        // The frame's CPU time: the page's laps, whose "render: view"
+        // holds the renderer's own (`drawn` lists both, for the
+        // telemetry), less the wait for the surface's texture, which is
+        // the display's (`render::ACQUIRE`).
+        let acquire: f64 = stats.cpu_laps.iter().filter(|(lap, _)| *lap == render::ACQUIRE).map(|(_, ms)| ms).sum();
+        let cpu = laps.took.iter().map(|(_, ms)| ms).sum::<f64>() - acquire;
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
             if !sender.first_frame {
                 sender.first_frame = true;
@@ -3242,6 +3251,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         finished: 0,
         rendered: false,
         unseen: false,
+        frames_held: false,
         display: None,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,

@@ -35,7 +35,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
-pub use gpu::{WORKER_MARK, memory_hints};
+pub use gpu::{ACQUIRE, WORKER_MARK, memory_hints};
 pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::{Variant, prepare, prepare_variant, variants};
@@ -667,6 +667,11 @@ pub struct Laps<'c> {
 impl<'c> Laps<'c> {
     pub fn new(clock: Option<&'c dyn Fn() -> f64>) -> Laps<'c> {
         Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
+    }
+
+    /// When the last lap ended, ms on the clock; 0 with no clock.
+    pub fn at(&self) -> f64 {
+        self.last
     }
 
     /// The time since the last lap, as `name`'s. The lap is also the

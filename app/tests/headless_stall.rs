@@ -104,9 +104,19 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
 /// The display's ticks are the monitor's, not the loop's calls. Told the monitor's rate (`Sim::set_display`), the
 /// fidelity's controller has that rate as the display's whatever the time between calls: 0.5 ms (a loop that
 /// spins), 4 ms, a tick, 46 ms (a GPU slower than the display). Calls taken as ticks would make calls 4 ms
-/// apart a display of 240 Hz, and the rate held a seventh of it. A call that gives no frame waits for the next tick:
-/// a loop that waits as `Sim::wait` says makes two calls a tick at most, not one each half millisecond.
-/// The clock is held (`hold_clock`): each call takes the time the test sets, whatever the machine's load.
+/// apart a display of 240 Hz, and the rate held a seventh of it.
+///
+/// A call that gives no frame waits as `Sim::wait` says, and the loop neither spins nor loses a refresh:
+/// 1. A call held back by the GPU, still at its last two frames, asks for no wait on the clock: the next frame
+///    starts as soon as the GPU is done. A wait to the clock's next tick lost frames on a Steam Deck.
+/// 2. Any other wait ends on the first refresh at which the next frame is due, and the call after it gives a
+///    frame. That is a tick at most after a frame given on a refresh, and a tick and a half at most after one
+///    given between two, once as the pace changes. The refreshes here are in step with the clock: the test has
+///    no display (`render::Renderer::refreshed`).
+/// 3. No tick has more than two calls, and calls quicker than half a tick wait in every tick.
+///
+/// The clock is held (`hold_clock`): each call takes the time the test sets, whatever the machine's load. The
+/// GPU is done with each frame before the next call (`Renderer::poll`), except where the test holds its frames.
 #[test]
 fn the_display_is_the_monitors_whatever_the_loop_does() {
     const HZ: f64 = 60.0;
@@ -123,41 +133,69 @@ fn the_display_is_the_monitors_whatever_the_loop_does() {
         }
     }
     // The loop of the window, for two seconds of the clock at each time a call takes: a call, the call's
-    // own work, then the wait it asks for. A call quicker than half a tick is not due a frame after one given
-    // in its tick, so it waits: each tick has a wait. A slower call can be due, and gives a frame without a wait.
+    // own work, then the wait it asks for.
     for work in [0.5, 4.0, 8.0, 12.0, 20.0, 46.0] {
         let began = now();
-        let (mut calls, mut waited) = (0, 0);
+        let (mut calls, mut waited, mut after_wait, mut long) = (0, 0, false, 0);
         let mut ticks = std::collections::BTreeMap::<i64, (u32, u32)>::new();
         while now() - began < 2000.0 {
             // The tick a call starts in; a call that a wait ends on a tick starts in that tick.
             let at = ((now() / tick) + 1e-6).floor() as i64;
             sim.fly();
+            sim.renderer().poll(true);
+            assert!(!after_wait || sim.gave(), "work {work} ms: the call after a wait gives no frame");
             skip_clock(work);
             calls += 1;
             let wait = sim.wait();
-            assert!(wait.as_secs_f64() * 1000.0 <= tick + 1e-6, "work {work} ms: a wait of {wait:?}, longer than a tick");
-            // The wait ends on a tick: the call after it is the tick's.
+            assert!(wait.as_secs_f64() * 1000.0 <= 1.5 * tick + 1e-6, "work {work} ms: a wait of {wait:?}, longer than a tick and a half");
+            long += u32::from(wait.as_secs_f64() * 1000.0 > tick + 1e-6);
             if wait > Duration::ZERO {
                 waited += 1;
                 let ends = (now() + wait.as_secs_f64() * 1000.0) / tick;
                 assert!((ends - ends.round()).abs() < 1e-4, "work {work} ms: the wait ends {ends} ticks on the clock");
             }
+            after_wait = wait > Duration::ZERO;
             let of = ticks.entry(at).or_default();
             *of = (of.0 + 1, of.1 + u32::from(wait > Duration::ZERO));
             skip_clock(wait.as_secs_f64() * 1000.0);
             assert_eq!(sim.display(), Some(HZ), "work {work} ms");
         }
         eprintln!("headless: calls of {work} ms: {calls} in 2 s of a {HZ} Hz display, {waited} of them waited after");
+        assert!(long <= 1, "work {work} ms: {long} waits longer than a tick");
         let most = ticks.values().map(|(calls, _)| *calls).max().unwrap_or(0);
         assert!(most <= 2, "work {work} ms: {most} calls in a tick");
-        // The last tick can end with the two seconds, before its wait.
+        // A call quicker than half a tick is not due a frame after one given in its tick, so it waits: each
+        // tick has a wait. The last tick can end with the two seconds, before its wait.
         if work < tick / 2.0 {
             let last = ticks.keys().next_back().copied();
             let unwaited: Vec<_> = ticks.iter().filter(|(at, (_, waits))| *waits == 0 && Some(**at) != last).collect();
             assert!(unwaited.is_empty(), "work {work} ms: ticks with no wait: {unwaited:?}");
         }
     }
+    // A GPU behind the display: the frames given stay on it. Calls of 20 ms are each due a frame, so the call
+    // after two frames given is held back by the GPU alone.
+    sim.hold_frames(true);
+    let mut given = 0;
+    while given < 2 {
+        sim.fly();
+        given += usize::from(sim.gave());
+        skip_clock(20.0);
+        assert!(sim.wait() == Duration::ZERO || !sim.gave(), "a frame given asks for no wait");
+    }
+    sim.fly();
+    assert!(!sim.gave(), "a call with two frames on the GPU gives none");
+    let (clock, began) = (now(), Instant::now());
+    let wait = sim.wait();
+    let blocked = began.elapsed();
+    assert_eq!(wait, Duration::ZERO, "a call held back by the GPU asks for no wait on the clock");
+    assert_eq!(now(), clock, "the clock is held");
+    // It waited for the GPU instead, a tick at most.
+    assert!(blocked.as_secs_f64() * 1000.0 < 2.0 * tick, "the wait for the GPU took {blocked:?}");
+    // The GPU is done: the next call gives a frame at once.
+    sim.hold_frames(false);
+    sim.renderer().poll(true);
+    sim.fly();
+    assert!(sim.gave(), "the call after the GPU is done gives a frame");
 }
 
 /// The Actions button (X, 2) held with no release, as when Steam's overlay takes the release, engages the
