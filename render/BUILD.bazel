@@ -51,6 +51,7 @@ rust_library(
     edition = "2024",
     visibility = [
         "//app:__pkg__",
+        "//costmap:__pkg__",
         "//native:__pkg__",
     ],
     deps = [
@@ -262,7 +263,13 @@ browser_test(
 exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])
 
 # The Steam artwork writes the name in the HUD's font (//brand).
-exports_files(["font/glyphs.bin"], visibility = ["//brand:__pkg__"])
+exports_files(
+    ["font/glyphs.bin"],
+    visibility = [
+        "//brand:__pkg__",
+        "//costmap:__pkg__",
+    ],
+)
 
 # Every string literal of the crates whose text the page draws, each
 # character in the menus' font, or the build fails naming the string:

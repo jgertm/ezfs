@@ -1,0 +1,237 @@
+"""Fly the timed routes on a Steam Deck and keep the report (README.md).
+
+The command builds the Deck program, copies it to a directory of its own on
+the Deck, flies each route, collects the frame logs, writes a report in
+perf/deck-flights/, and adds a line for each route to the trend file. It
+measures nothing where the Deck is not fit: off, asleep, on battery, in use,
+or busy with another program of ours. It does not retry.
+"""
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).absolute().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent.parent))
+
+import frames  # noqa: E402
+from native import deploy  # noqa: E402
+
+# The Deck's files that go beside the program.
+SCRIPTS = ("check.sh", "fly.sh", "input_watch.py")
+# How long check.sh watches the controls before a run and before each route, s.
+WATCH = 10.0
+# The Steam client's own application id: Gaming Mode's menus, not a game.
+STEAM = "769"
+SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
+
+
+def ssh(host, command, *, input=None, timeout=60):
+    return subprocess.run([*SSH, host, command], input=input, capture_output=True, text=True, timeout=timeout)
+
+
+def fields(text):
+    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line)
+
+
+def unfit(state):
+    """Every reason the Deck must not be measured now, joined, or None."""
+    why = []
+    if state.get("ac") != "1":
+        why.append(f"on battery ({state.get('battery')}, {state.get('capacity')}%)")
+    if state.get("display", "").lower() != "on":
+        why.append(f"display asleep ({state.get('display') or 'no panel state'})")
+    if state.get("games", "0") != "0" or state.get("focused") not in (STEAM, ""):
+        why.append(f"a game is running (focused application {state.get('focused')})")
+    if state.get("ours"):
+        why.append(f"another program of ours is running: {state['ours']}")
+    if int(state.get("input_keys", "0")) or int(state.get("input_moves", "0")) > 20:
+        why.append(f"the controls are in use ({state.get('input_keys')} presses, {state.get('input_moves')} movements in {WATCH:g} s)")
+    return "; ".join(why) or None
+
+
+def check(host, directory):
+    """The Deck's state, or an error if it cannot be reached."""
+    try:
+        done = ssh(host, f"bash {shlex.quote(directory)}/check.sh {WATCH:g}", timeout=WATCH + 40)
+    except subprocess.TimeoutExpired:
+        return None, "unreachable: no answer (off, asleep, or not on the network)"
+    if done.returncode == 255:
+        return None, f"unreachable: {done.stderr.strip() or 'ssh failed'} (off, asleep, or not on the network)"
+    if done.returncode:
+        return None, f"check.sh failed: {done.stderr.strip()}"
+    return fields(done.stdout), None
+
+
+def build_id(checkout, program):
+    commit = subprocess.run(["git", "-C", checkout, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+    dirty = bool(subprocess.run(["git", "-C", checkout, "status", "--porcelain", "--untracked-files=no"], capture_output=True, text=True).stdout.strip())
+    digest = hashlib.sha256(program.read_bytes()).hexdigest()[:16]
+    return {"commit": commit, "dirty": dirty, "program": digest}
+
+
+def program_path():
+    layout = json.loads((HERE.parent.parent / "native/deck_layout.json").read_text())
+    entry = next(e for e in layout["files"] if e["path"] == "ezfs-native/ezfs-native")
+    return HERE.parent.parent / entry["short"]
+
+
+def device(log):
+    """The GPU and display lines of a native log."""
+    lines = [line.split("ezfs: ", 1)[-1] for line in log.splitlines()]
+    return {
+        "gpu": next((line[5:] for line in lines if line.startswith("gpu: ")), None),
+        "display": next((line[9:] for line in lines if line.startswith("display: ")), None),
+    }
+
+
+def fly(host, directory, route, size, seconds, local):
+    """Flies one route; returns its run record. The raw files go to `local`."""
+    command = " ".join(shlex.quote(part) for part in [f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
+    try:
+        done = ssh(host, command, timeout=seconds + 120)
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+    local.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["scp", "-q", "-o", "BatchMode=yes", f"{host}:{directory}/out/{route['name']}/*.*", str(local)], check=False)
+    status = fields((local / "focus.txt").read_text()) if (local / "focus.txt").exists() else {}
+    record = {
+        "status": "ok" if done.returncode == 0 else f"exit {done.returncode}",
+        "focused": status.get("focused"),
+        "temperature": status.get("temperature"),
+        "input": fields((local / "input.txt").read_text()) if (local / "input.txt").exists() else {},
+    }
+    if int(record["input"].get("input_keys", "0")) or int(record["input"].get("input_moves", "0")) > 20:
+        record["status"] = "disturbed: the controls were used during the flight"
+    if (local / "native.log").exists():
+        record["device"] = device((local / "native.log").read_text(errors="replace"))
+    if (local / "frames.csv").exists():
+        rows = frames.rows((local / "frames.csv").read_text())
+        kept = frames.measured(rows, route["warm"])
+        record["summary"] = frames.summary(kept)
+        record["segments"] = frames.segments(kept)
+    return record
+
+
+def value(summary, measure):
+    return summary.get("held", {}).get(measure) if measure in frames.LEVEL else summary.get(measure)
+
+
+def combine(runs):
+    """The median of the runs that measured, and the spread between them (the run-to-run noise)."""
+    good = [r["summary"] for r in runs if r.get("status") == "ok" and r.get("summary", {}).get("frames")]
+    out, spread = {}, {}
+    for measure in frames.MEASURES:
+        values = [value(s, measure) for s in good if value(s, measure) is not None]
+        if values:
+            out[measure] = frames.median(values)
+            spread[measure] = max(values) - min(values) if len(values) > 1 else None
+    return out, spread
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("host", nargs="?", default="deck@steamdeck.local", help="SSH destination of the Deck")
+    parser.add_argument("--directory", default="Games/ezfs-flights", help="the directory of these flights on the Deck, relative to its home")
+    parser.add_argument("--routes", default=str(HERE / "routes.json"), help="the routes file")
+    parser.add_argument("--only", default="", help="fly only these routes, by name, separated by commas")
+    parser.add_argument("--repeats", type=int, default=2, help="flights of each route; two or more measure the run-to-run noise")
+    parser.add_argument("--raw", default=os.path.expanduser("~/.local/state/ezfs/deck-flights"), help="where the frame logs and Deck logs are kept")
+    parser.add_argument("--dry-run", action="store_true", help="check the Deck and stop")
+    args = parser.parse_args()
+    if args.directory.strip("/") in ("Games/ezfs", "Games", "") or args.directory.startswith(("/", "..")):
+        parser.error("use a directory of its own under the Deck's home, not the installed game's")
+    checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    if not checkout:
+        parser.error("run with bazelisk run //deck/flights:run")
+    plan = json.loads(Path(args.routes).read_text())
+    only = set(filter(None, args.only.split(",")))
+    routes = [
+        {**r, "query": f"?{plan['common']}&{r['query']}", "warm": plan["warm"]}
+        for r in plan["routes"] if not only or r["name"] in only
+    ]
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    perf = Path(checkout) / "perf/deck-flights"
+    perf.mkdir(parents=True, exist_ok=True)
+    build = build_id(checkout, program_path())
+    began = time.monotonic()
+
+    def refuse(reason, state=None):
+        print(f"deck flights: not measured: {reason}", file=sys.stderr)
+        line = {"time": stamp, "build": build, "status": "refused", "reason": reason, "state": state}
+        with open(perf / "trend.jsonl", "a") as trend:
+            trend.write(json.dumps(line) + "\n")
+        sys.exit(3)
+
+    # The scripts first: check.sh is needed for the check.
+    try:
+        ssh(args.host, f"mkdir -p {shlex.quote(args.directory)}", timeout=20)
+    except subprocess.TimeoutExpired:
+        refuse("unreachable: no answer (off, asleep, or not on the network)")
+    for name in SCRIPTS:
+        done = ssh(args.host, f"cat > {shlex.quote(args.directory)}/{name}", input=(HERE / name).read_text(), timeout=30)
+        if done.returncode:
+            refuse(f"unreachable: {done.stderr.strip()}")
+    state, error = check(args.host, args.directory)
+    if error:
+        refuse(error)
+    reason = unfit(state)
+    if reason:
+        refuse(reason, state)
+    print(f"deck flights: the Deck is fit: {state}", file=sys.stderr)
+    if args.dry_run:
+        return
+    print(f"deck flights: copying the program and site to {args.host}:{args.directory}", file=sys.stderr)
+    deploy.sync(args.host, args.directory, jobs=4)
+    copied = time.monotonic()
+
+    raw = Path(args.raw) / stamp
+    results = {r["name"]: [] for r in routes}
+    for repeat in range(args.repeats):
+        for route in routes:
+            state, error = check(args.host, args.directory)
+            reason = error or unfit(state)
+            if reason:
+                print(f"deck flights: stopped before {route['name']}: {reason}", file=sys.stderr)
+                results[route["name"]].append({"status": f"not flown: {reason}", "repeat": repeat})
+                continue
+            print(f"deck flights: {route['name']}, flight {repeat + 1} of {args.repeats}", file=sys.stderr)
+            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}")
+            record["repeat"] = repeat
+            record["before"] = state
+            results[route["name"]].append(record)
+            summary = record.get("summary", {})
+            print(f"  {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
+
+    report = {
+        "kind": "deck-flights",
+        "time": stamp,
+        "build": build,
+        "host": args.host,
+        "seconds": {"copy": round(copied - began), "all": round(time.monotonic() - began)},
+        "routes": [],
+    }
+    for route in routes:
+        runs = results[route["name"]]
+        combined, spread = combine(runs)
+        report["routes"].append({**route, "runs": runs, "median": combined, "spread": spread})
+    report["device"] = next((r["device"] for rr in results.values() for r in rr if r.get("device")), None)
+    report["pass_times"] = any(r.get("summary", {}).get("passes") for rr in results.values() for r in rr)
+    path = perf / f"{stamp}-{build['commit'][:12]}.json"
+    path.write_text(json.dumps(report, indent=1) + "\n")
+    with open(perf / "trend.jsonl", "a") as trend:
+        for route in report["routes"]:
+            trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
+    print(f"deck flights: report {path}; {report['seconds']['all']} s in all", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

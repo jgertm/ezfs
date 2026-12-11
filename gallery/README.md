@@ -74,6 +74,8 @@ A benchmark measures time on a device. If perf/ has no benchmark of the Steam De
 | Measure an optimized build on the dedicated GPU worker | `bazelisk run //gallery:bench_worker -- --opt` |
 | Measure selected scenes on the Mac | `bazelisk run //gallery:mac -- bench --scenes kpao-runway` |
 | Compare two reports | `bazelisk run //perf:ratio -- perf/a.json perf/b.json` |
+| Fly the timed routes on the Steam Deck | `bazelisk run //deck/flights:run` |
+| Draw the trends by commit | `bazelisk run //perf:trends` |
 
 The benchmark writes its report to [perf](../perf/).
 See the [worker rules](../CLAUDE.md#running) before you use a worker.

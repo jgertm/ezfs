@@ -443,6 +443,9 @@ struct App {
     pixels: Option<(u32, u32)>,
     /// The GPU time shown on the HUD, ms.
     gpu_ms: Option<f64>,
+    /// The GPU time of each pass of the latest frame timed, ms, by the
+    /// pass's name: for a native frame log (`native::Sim::pass_gpu_ms`).
+    pass_gpu_ms: Vec<(&'static str, f64)>,
     /// What the page tells the tools that measure it: see `measure.rs`.
     measuring: Measuring,
 }
@@ -1907,6 +1910,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 if let Some(fidelity) = app.fidelity.as_mut() {
                     fidelity.gpu_timed = Some(ms);
                 }
+                app.pass_gpu_ms = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
                 let shown = hud::smooth(app.gpu_ms, ms);
                 app.gpu_ms = Some(shown);
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
@@ -3248,6 +3252,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
+        pass_gpu_ms: Vec::new(),
         measuring: Measuring {
             overdraw: start.overdraw,
             probe: start.probe.clone(),
