@@ -7,12 +7,12 @@
   },
   "width": 3024,
   "height": 1724,
-  "triangles": 2268375,
-  "draw_calls": 440,
-  "memory_mib": 1093,
+  "triangles": 2278213,
+  "draw_calls": 464,
+  "memory_mib": 1096,
   "bytes_written": 1043197288,
-  "overdraw": 1.293,
-  "fragment_operations": 21772779793,
+  "overdraw": 1.304,
+  "fragment_operations": 21793544670,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -98,16 +98,16 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 247,
-      "triangles": 385816,
+      "draw_calls": 248,
+      "triangles": 385966,
       "pixels": 5213376,
       "samples": 1,
       "bytes_written": 104267520
     },
     {
       "name": "scene thin",
-      "draw_calls": 115,
-      "triangles": 1831308,
+      "draw_calls": 138,
+      "triangles": 1839928,
       "pixels": 5213376,
       "samples": 4,
       "bytes_written": 500484096
@@ -131,7 +131,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 17308,
+      "triangles": 17842,
       "pixels": 5213376,
       "samples": 1,
       "bytes_written": 104267520
@@ -139,7 +139,7 @@
     {
       "name": "glare splat",
       "draw_calls": 1,
-      "triangles": 17308,
+      "triangles": 17842,
       "pixels": 2932524,
       "samples": 1,
       "bytes_written": 23460192
@@ -429,7 +429,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 4559.0,
-      "triangles": 33241
+      "triangles": 33391
     },
     {
       "name": "buildings solid",
@@ -472,8 +472,8 @@
       "operations": 3013,
       "texture_reads": 15,
       "coverage": 0.016,
-      "work": 3082.0,
-      "triangles": 5569
+      "work": 3077.0,
+      "triangles": 5541
     },
     {
       "name": "buildings",
@@ -481,8 +481,8 @@
       "operations": 3027,
       "texture_reads": 15,
       "coverage": 0.005,
-      "work": 3457.0,
-      "triangles": 82282
+      "work": 3456.0,
+      "triangles": 81735
     },
     {
       "name": "buildings cheap",
@@ -490,8 +490,8 @@
       "operations": 1338,
       "texture_reads": 14,
       "coverage": 0.033,
-      "work": 2224.0,
-      "triangles": 187508
+      "work": 2223.0,
+      "triangles": 186424
     },
     {
       "name": "aircraft",
@@ -504,20 +504,20 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2208,
+      "operations": 2213,
       "texture_reads": 16,
-      "coverage": 0.006,
-      "work": 2258.0,
-      "triangles": 111602
+      "coverage": 0.007,
+      "work": 2262.0,
+      "triangles": 121041
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3522,
+      "operations": 3527,
       "texture_reads": 15,
       "coverage": 0.017,
-      "work": 3229.0,
-      "triangles": 1148842
+      "work": 3234.0,
+      "triangles": 1149682
     },
     {
       "name": "bridges",
@@ -564,9 +564,9 @@
       "pass": "scene lights",
       "operations": 113,
       "texture_reads": 2,
-      "coverage": 0.152,
+      "coverage": 0.162,
       "work": 173.0,
-      "triangles": 17308
+      "triangles": 17842
     },
     {
       "name": "glare splat",
@@ -574,7 +574,7 @@
       "operations": 33,
       "texture_reads": 1,
       "coverage": null,
-      "triangles": 17308
+      "triangles": 17842
     },
     {
       "name": "glare 1",
@@ -661,8 +661,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 12.3,
-      "screen_gpu_ms": 21.26,
+      "gpu_ms": 12.33,
+      "screen_gpu_ms": 21.32,
       "screen": [
         1920,
         1080
@@ -672,8 +672,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 12.31,
-      "screen_gpu_ms": 21.24,
+      "gpu_ms": 12.34,
+      "screen_gpu_ms": 21.3,
       "screen": [
         1920,
         1080
@@ -682,10 +682,10 @@
     }
   ],
   "buildings": {
-    "10": 18469,
+    "10": 18106,
     "11": 43869,
-    "12": 11985,
-    "13": 116619,
+    "12": 11810,
+    "13": 115498,
     "14": 78806,
     "15": 5533,
     "16": 764
