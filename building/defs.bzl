@@ -28,8 +28,10 @@ _CORES = {1: _cores_1, 2: _cores_2, 4: _cores_4, 8: _cores_8}
 def _block_name(block):
     return block.replace(",", "_")
 
-def _buildings_impl(ctx):
-    name = ctx.label.name
+_Footprints = provider(fields = ["blocks", "runways", "places", "microsoft"])
+
+def _footprints_impl(ctx):
+    name = ctx.attr.region
     blocks = ctx.attr.blocks
 
     # The map's footprints of every block, and the runways near them.
@@ -77,6 +79,32 @@ def _buildings_impl(ctx):
         )
         for block, out in zip(blocks, outs):
             microsoft[block].append(out)
+
+    return [
+        DefaultInfo(files = depset(footprints)),
+        _Footprints(blocks = footprints, runways = runways, places = places, microsoft = microsoft),
+        OutputGroupInfo(microsoft = depset([f for b in blocks for f in microsoft[b]])),
+    ]
+
+_footprints = rule(
+    implementation = _footprints_impl,
+    attrs = {
+        "microsoft": attr.label_list(allow_files = [".gz"], doc = "Microsoft's files of footprints over the blocks."),
+        "region": attr.string(mandatory = True),
+        "blocks": attr.string_list(mandatory = True),
+        "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
+        "places": attr.string_list(),
+        "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
+    },
+)
+
+def _buildings_impl(ctx):
+    name = ctx.label.name
+    blocks = ctx.attr.blocks
+    source = ctx.attr.footprints[_Footprints]
+    footprints, runways, places = source.blocks, source.runways, source.places
+
+    microsoft = source.microsoft
 
     # What of the landmarks is each block's: a landmark added makes again
     # only the blocks it is in.
@@ -231,7 +259,7 @@ def _buildings_impl(ctx):
         OutputGroupInfo(root = depset([root]), tiles = depset(dirs), report = depset(reports), work = depset(work + settled_all)),
     ]
 
-buildings = rule(
+_buildings = rule(
     implementation = _buildings_impl,
     doc = """The buildings of a region's blocks, as the page draws them: `<name>/<block>/<level>/<x>/<y>.bld`
 and the root, `buildings.json` (building/src/tile.rs); each block's tiles in a tar, `<name>/<block>.tar`,
@@ -242,8 +270,8 @@ came from (`<block>.heights.json`) and what was made of it (`<block>.tiles.json`
 the steps hand each other (`building::record`), the runways and the places, for the tests.""",
     attrs = {
         "blocks": attr.string_list(mandatory = True, doc = "Tiles of one level, `level,x,y`, at level 10 or coarser."),
-        "osm": attr.label(mandatory = True, allow_single_file = [".pbf"]),
-        "microsoft": attr.label_list(allow_files = [".gz"], doc = "Microsoft's files of footprints over the blocks."),
+        "footprints": attr.label(mandatory = True, providers = [_Footprints]),
+
         "obstacles": attr.label(mandatory = True, allow_single_file = True, doc = "The FAA's Digital Obstacle File of the state."),
         "overrides": attr.label(allow_single_file = [".json"], doc = "Heights the map has wrong, each with its source (surveyor/src/buildings.rs, `Override`)."),
         "landmarks": attr.label_list(allow_files = [".json"], doc = "What the landmarks stand for: `osm_ways`, `osm_relations`."),
@@ -254,9 +282,23 @@ the steps hand each other (`building::record`), the runways and the places, for 
         "lidar": attr.label_list(allow_files = [".laz", ".las"], doc = "Surveys' files in NAD 83(2011): NOAA's, UTM, classifying buildings, and USGS's point clouds, Web Mercator, leaving them unassigned (surveyor/src/lidar.rs)."),
         "root": attr.string(default = "buildings.json"),
         "road_light": attr.label(mandatory = True, doc = "The local lighting rates of each block, from road_tiles."),
-        "places": attr.string_list(doc = "Cities, by their names in the map, whose bounds the tests count buildings in (`places.json`)."),
         "threads": attr.int(default = 0, values = [0, 1, 2, 4, 8], doc = "The threads of each block's actions, and the cores they declare; 0 for every core, undeclared."),
         "_surveyor": attr.label(default = "//surveyor:surveyor_buildings", executable = True, cfg = "exec"),
         "_modeller": attr.label(default = "//modeller:modeller_buildings", executable = True, cfg = "exec"),
     },
 )
+
+def buildings(name, blocks, osm, places = [], microsoft = [], **kwargs):
+    """Share the source footprints with landmark surveys before exclusions."""
+    source = name + "_footprints"
+    _footprints(
+        name = source,
+        region = name,
+        microsoft = microsoft,
+        blocks = blocks,
+        osm = osm,
+        places = places,
+        visibility = ["//assets/landmarks:__pkg__"],
+    )
+    native.filegroup(name = name + "_microsoft", srcs = [":" + source], output_group = "microsoft", visibility = ["//assets/landmarks:__pkg__"])
+    _buildings(name = name, blocks = blocks, footprints = ":" + source, **kwargs)

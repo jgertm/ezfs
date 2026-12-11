@@ -140,11 +140,13 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// Exclusive upper bound of a landmark material byte. The first 19 IDs
-    /// are the original surfaces; 19..103 index FINISHES in materials.wgsl.
+    /// are the original surfaces; IDs from 19 index FINISHES in materials.wgsl.
     /// A generator can assign a reserved row without changing this crate or
-    /// either wire layout. IDs at and above 103 are outside this format
+    /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = 103;
+    pub const COUNT: u8 = REGIONAL_ROOF + 12;
+    /// First of the twelve ordinary building roof finishes, in building::look::ROOFS order.
+    pub const REGIONAL_ROOF: u8 = 103;
     pub const CIVIC_COPPER: u8 = 102;
     pub const CIVIC_ARCH: u8 = 99;
     pub const CIVIC_GRANITE: u8 = 100;

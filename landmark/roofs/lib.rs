@@ -995,6 +995,12 @@ struct Shell {
     glazed_front: Option<DVec2>,
     #[serde(default)]
     window_spacing: Option<DVec2>,
+    #[serde(default)]
+    upright: bool,
+    /// Normal, station and change of slope at a measured roof ridge.
+    fold: Option<[f64;4]>,
+    #[serde(default)]
+    facade: bool,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
     wall: u8,
@@ -1007,6 +1013,17 @@ struct Shell {
     preserve_small_faces: bool,
 }
 impl Shell {
+    fn ridge_cut(&self,a:DVec3,b:DVec3)->Option<(f64,DVec3)> {
+        let [x,y,station,slope]=self.fold?;
+        let side=|p:DVec3|x*p.x+y*p.y-station;
+        let (da,db)=(side(a),side(b));
+        if da*db>=0. || da.abs().min(db.abs())<1e-7{return None;}
+        let t=da/(da-db);
+        let mut cut=a.lerp(b,t);
+        cut.z-=slope*((1.-t)*da.abs()+t*db.abs());
+        Some((t,cut))
+    }
+
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
         if self.max_tolerance.is_some_and(|limit| tol > limit) || self.min_tolerance.is_some_and(|limit| tol < limit) {
             return Ok(());
@@ -1019,6 +1036,12 @@ impl Shell {
         for (bottom, top) in self.lower.iter().zip(&self.upper) {
             if bottom.len() < 3 || bottom.len() != top.len() {
                 return Err("unmatched shell vertices".into());
+            }
+            if self.upright && (self.fold.is_some() || bottom.iter().zip(top).any(|(a, b)| {
+                !a.is_finite() || !b.is_finite() || a.truncate() != b.truncate()
+                    || a.z != self.lower[0][0].z || b.z != self.upper[0][0].z || b.z <= a.z
+            })) {
+                return Err("roof region needs vertical walls and horizontal decks".into());
             }
             let xy: Vec<_> = top.iter().map(|v| v.truncate().to_array()).collect();
             let outline_tol = self
@@ -1039,14 +1062,25 @@ impl Shell {
                     continue;
                 }
 
-                let points = [bottom[i], bottom[j], top[i], top[j]];
-                if let Some(spacing) = self.window_spacing {
-                    let edge = (bottom[j] - bottom[i]).truncate();
-                    let glass = self.glazed_front.is_some_and(|front| -edge.perp().normalize().dot(front) > 0.3);
-                    out.windows(points, if glass { material::CURTAIN_WALL } else { self.wall }, spacing);
-                } else {
-                    out.face(points, self.wall, bottom[i].distance(bottom[j]) * 0.5);
-                }
+                let mut wall = |a:DVec3,b:DVec3,c:DVec3,d:DVec3|{
+                    let points=[a,b,c,d];
+                    let length=a.distance(b);
+                    if let Some(spacing) = self.window_spacing {
+                        let edge = (b - a).truncate();
+                        let glass = self.glazed_front.is_some_and(|front| -edge.perp().normalize().dot(front) > 0.3);
+                        out.windows(points, if glass { material::CURTAIN_WALL } else { self.wall }, spacing);
+                    } else if self.facade {
+                        let bays=(length/3.).round().max(1.) as f32;
+                        let floors=(c.distance(a)/3.5).round().max(1.) as f32;
+                        out.textured_face(points,self.wall,length*0.5,false,[0.,bays],[0.,floors]);
+                    }else{out.face(points,self.wall,length*0.5);}
+                };
+                if let Some((t,cut))=self.ridge_cut(top[i],top[j]){
+                    let foot=bottom[i].lerp(bottom[j],t);
+                    wall(bottom[i],foot,top[i],cut);
+                    wall(foot,bottom[j],cut,top[j]);
+                }else{wall(bottom[i],bottom[j],top[i],top[j]);}
+
             }
             rings.push(indices.iter().map(|&i| xy[i]).collect());
             vertices.extend(indices.into_iter().map(|i| top[i]));
@@ -1054,12 +1088,20 @@ impl Shell {
         if let Some(mat) = self.cap {
             for t in shape::triangulate(&rings)?.chunks_exact(3) {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
-                out.face_with_tip(
-                    [a, b, c, c],
-                    mat,
-                    a.distance(b) * 0.5,
-                    self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some(),
-                );
+                let mut triangle=|p:DVec3,q:DVec3,r:DVec3|{
+                    out.face_with_tip([p,q,r,r],mat,p.distance(q)*0.5,self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some());
+                };
+                if let Some([x,y,station,_])=self.fold{
+                    let vertices=[a,b,c];
+                    for sign in [-1.,1.]{
+                        let mut side=vec![];
+                        for (&p,&q) in edges(&vertices){
+                            if sign*(p.x*x+p.y*y-station)>=-1e-8{side.push(p);}
+                            if let Some((_,cut))=self.ridge_cut(p,q){side.push(cut);}
+                        }
+                        for t in side.get(1..).unwrap_or_default().windows(2){triangle(side[0],t[0],t[1]);}
+                    }
+                }else{triangle(a,b,c);}
             }
         }
         Ok(())

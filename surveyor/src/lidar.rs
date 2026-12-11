@@ -365,6 +365,35 @@ fn selected_to(
     accept: &(dyn Fn(u8, f64, f64) -> bool + Sync),
     spacing: Option<f64>,
 ) -> Result<(Survey, Vec<Bounds>), String> {
+    let files = selected_tiles(paths, geoid18, region, wanted, accept, spacing)?;
+    let mut survey: Option<Survey> = None;
+    let mut covered = Vec::new();
+    for (file, path) in files.into_iter().zip(paths) {
+        let (crs, adjustment, mut returns, covers) = file;
+        covered.push(covers);
+        // Each file's returns are in WGS 84 already: surveys of other
+        // grids go together, of one adjustment of NAD 83.
+        match &mut survey {
+            None => survey = Some(Survey { crs, adjustment, returns }),
+            Some(survey) if survey.adjustment == adjustment => {
+                if !survey.crs.split(" and ").any(|c| c == crs) {
+                    survey.crs = format!("{} and {crs}", survey.crs);
+                }
+                survey.returns.append(&mut returns)
+            }
+            Some(survey) => return Err(format!("{}: in {crs}, the others in {}", path.display(), survey.crs)),
+        }
+    }
+    Ok((survey.ok_or("no lidar files".to_string())?, covered))
+}
+
+/// Keep each tile's returns separate when a survey must attribute individual measurements.
+pub fn selected_tiles(
+    paths: &[PathBuf], geoid18: &Path, region: Bounds,
+    wanted: &(dyn Fn(Bounds) -> bool + Sync),
+    accept: &(dyn Fn(u8, f64, f64) -> bool + Sync),
+    spacing: Option<f64>,
+) -> Result<Vec<(String, Nad83, Vec<Return>, Bounds)>, String> {
     let geoid18 = &source::load(geoid18, region.grown(0.1))?.ok_or(format!("{}: does not reach the region", geoid18.display()))?;
     let read = |path: &Path| -> Result<(String, Nad83, Vec<Return>, Bounds), String> {
         let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -420,26 +449,7 @@ fn selected_to(
         let returns = taken(path, &header, &near, &take, spacing)?;
         Ok((name, crs.adjustment, returns, covers))
     };
-    let files: Vec<Result<_, String>> = laps::parallel::map_singly(paths, |_, path| read(path));
-    let mut survey: Option<Survey> = None;
-    let mut covered = Vec::new();
-    for (file, path) in files.into_iter().zip(paths) {
-        let (crs, adjustment, mut returns, covers) = file?;
-        covered.push(covers);
-        // Each file's returns are in WGS 84 already: surveys of other
-        // grids go together, of one adjustment of NAD 83.
-        match &mut survey {
-            None => survey = Some(Survey { crs, adjustment, returns }),
-            Some(survey) if survey.adjustment == adjustment => {
-                if !survey.crs.split(" and ").any(|c| c == crs) {
-                    survey.crs = format!("{} and {crs}", survey.crs);
-                }
-                survey.returns.append(&mut returns)
-            }
-            Some(survey) => return Err(format!("{}: in {crs}, the others in {}", path.display(), survey.crs)),
-        }
-    }
-    Ok((survey.ok_or("no lidar files".to_string())?, covered))
+    laps::parallel::map_singly(paths, |_, path| read(path)).into_iter().collect()
 }
 
 #[cfg(test)]

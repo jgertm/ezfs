@@ -49,18 +49,7 @@ pub fn samples<T>(
                 height: r.height,
             };
             if survey.adjustment == datum::Nad83::Nsrs2007 {
-                // The common reader has provisionally treated these coordinates as
-                // 2011. Recover the survey latitude, longitude and NAVD88 height.
-                let raw = geodesy::wgs84_to_nad83(g);
-                let (lat, lon) = (raw.lat.to_degrees(), raw.lon.to_degrees());
-                let navd88 = raw.height - geoid.at(lat, lon).ok_or("outside GEOID18")?;
-                let (lat, lon) = adjustment.horizontal(lat, lon)?;
-                // GEOID18 gives a 2011 ellipsoid height directly from NAVD88.
-                g = geodesy::nad83_to_wgs84(Geodetic::from_degrees(
-                    lat,
-                    lon,
-                    navd88 + geoid.at(lat, lon).ok_or("outside GEOID18")?,
-                ));
+                g = adjustment.correct_lidar(g, &geoid)?;
             }
             Ok(sample(r.class, plan.of(geodesy::to_ecef(g)), r.intensity))
         })
