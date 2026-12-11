@@ -182,6 +182,13 @@ pub const WINDOW_LUMINANCE: [f32; 7] = {
     [100.0 * T, 100.0 * T, 500.0 * T, 300.0 * T, 500.0 * T, 0.0, 100.0 * T]
 };
 
+/// How bright a lit window of a hospital ward is from outside, cd/m², as
+/// `WINDOW_LUMINANCE` gives it: the ward's general light, 100 lx (EN
+/// 12464-1, health care premises, wards, general lighting; DIAL's table,
+/// https://dialux4.support-en.dial.de/support/solutions/articles/9000080311).
+/// It is a home's level, a fifth of an office's.
+pub const WARD_LUMINANCE: f32 = 100.0 * 0.65 * 0.5 / std::f32::consts::PI;
+
 /// The lit glass of a building, m²: its walls' area times the share of
 /// them that is window, its wall's (`look::Wall`, `across` and `along`:
 /// the panes by day and the lit windows by night), and the share of

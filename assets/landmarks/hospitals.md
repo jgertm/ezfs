@@ -44,12 +44,24 @@ The four mesh levels have tolerances of 0.5, 2, 8, and 32 m.
 The distant levels simplify the outlines and omit small wings. The last level keeps three large outlines. It also keeps the largest qualifying raised volume on those outlines.
 Each measured outline has an ownership record for the regional building layer.
 
+## Night
+
+The wall finishes of the hospital buildings have windows. Parking structures have no windows. At night, half of the windows are lit from dusk until dawn.
+This share is the overnight lighting fraction of the nurse floors and corridors in the DOE prototype hospital. The prototype large office has 0.05 overnight. [NREL schedules](https://github.com/NREL/openstudio-standards/blob/master/lib/openstudio-standards/standards/ashrae_90_1/data/ashrae_90_1.schedules.json)
+A lit window has the 3000 K white of the regional buildings. It shows a ward at its general light of 100 lx. [EN 12464-1 values for hospitals](https://dialux4.support-en.dial.de/support/solutions/articles/9000080311)
+The regional building rule calculates its luminance, `WARD_LUMINANCE` in `building/src/rules.rs`. This is the luminance of a lit home and one fifth of a lit office.
+The buildings root records the window scale of each block. The campus window uses the scale of the block that contains the campus centre. Thus a hospital window has the luminance of a lit home in the same block.
+Where the panes are unresolved, the wall shows the mean of its lit panes.
+The test `//gallery:hospital_windows` compares the lit panes of a hospital and of the regional buildings in one picture before the tone curve.
+The noise stream `BUILDING_WINDOWS` selects the lit windows by bay and storey. Each facade face starts its storey count at a whole number from the same stream and its corner position. Thus each face has its own lit windows.
+Mapped surface car parks add to the regional land light. A parking structure has no lit decks. The model has no entrance or emergency canopy lights, because the map gives no lamp positions.
+
 ## Inspection
 
 1. Build `//assets/landmarks:hospital_footprints` to inspect the campus names, bounds, and mapped outlines.
 2. Build a campus survey to inspect its source tiles and measurements.
 3. Run `//assets/landmarks:hospitals_test` to check the meshes against the map and the cost limits.
-4. Run `//gallery:hospital_views` to draw the daytime views at 300 m and 5 km.
+4. Run `//gallery:hospital_views` to draw the views at 300 m and 5 km, by day and at midnight.
 
 A footprint is the horizontal outline of a building, including its courtyards.
 An eave is the edge where the roof meets a wall.

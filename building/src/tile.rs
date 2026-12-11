@@ -211,9 +211,21 @@ pub struct Root {
     pub leaf_level: u8,
     /// The tiles of the root level.
     pub roots: Vec<Node>,
+    /// Each block's window scale, its report's (`Tile::window_scale`):
+    /// the block's level, x and y, and the scale. A landmark's lit
+    /// windows take the scale of the block under it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub window_scales: Vec<([u32; 3], f32)>,
 }
 
 impl Root {
+    /// The window scale of the block that holds a point, if the root
+    /// has that block.
+    pub fn window_scale_at(&self, lat: f64, lon: f64) -> Option<f32> {
+        let id = TileId::containing(self.block_level, lat, lon);
+        self.window_scales.iter().find(|(tile, _)| *tile == [id.level as u32, id.x, id.y]).map(|&(_, scale)| scale)
+    }
+
     pub fn from_json(json: &str) -> Result<Root, String> {
         let root: Root = serde_json::from_str(json).map_err(|e| e.to_string())?;
         if root.format != FORMAT {

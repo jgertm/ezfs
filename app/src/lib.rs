@@ -430,6 +430,9 @@ struct App {
     /// The triangles of the buildings the last frame selected, by level
     /// (`perf::Counts::buildings`).
     buildings_drawn: std::collections::BTreeMap<u8, u64>,
+    /// How many landmarks of the list have been given the window
+    /// luminance of the buildings about them (`set_landmark_window`).
+    windows_told: usize,
     /// Where the terrain's triangles the last frame drew are
     /// (`terrain_view::tally`).
     terrain_drawn: std::collections::BTreeMap<String, u64>,
@@ -1030,6 +1033,24 @@ fn frame(app: &mut App, now: f64) -> bool {
                     Some(n) => app.renderer.set_landmark_lamps(n as u64, lamps),
                     None => app.lights.borrow_mut().decks.push((path, lamps)),
                 }
+            }
+        }
+        // Each landmark's lit ward window luminance, the ward's light
+        // shared out as the block under it shares its own (`window_scale`),
+        // once its page of the list has come. Its hospital walls use it
+        // (landmark.wgsl).
+        {
+            let landmarks = app.landmarks.borrow();
+            let entries = &landmarks.index.landmarks;
+            if app.windows_told < entries.len() {
+                let buildings = app.buildings.borrow();
+                for (n, entry) in entries.iter().enumerate().skip(app.windows_told) {
+                    let at = sim::geodesy::from_ecef(glam::DVec3::from_array(entry.centre));
+                    if let Some(scale) = buildings.root.window_scale_at(at.lat.to_degrees(), at.lon.to_degrees()) {
+                        app.renderer.set_landmark_window(n as u64, scale * building::rules::WARD_LUMINANCE);
+                    }
+                }
+                app.windows_told = entries.len();
             }
         }
         // How high the airframe's datum is above the ground, for tests:
@@ -3247,6 +3268,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         cpu_laps: Vec::new(),
         telemetry,
         buildings_drawn: Default::default(),
+        windows_told: 0,
         terrain_drawn: Default::default(),
         pavement_drawn: Default::default(),
         driven: start.driven,

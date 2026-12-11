@@ -878,9 +878,9 @@ fn measure(
     );
     let finish = WALLS[wall_id as usize];
     let wall = match (finish.form, finish.family) {
-        (Form::Curtain, _) => 29,
-        (_, Family::Brick) if outline.wall_family.is_some() => 38,
-        _ => 39,
+        (Form::Curtain, _) => landmark::mesh::material::HOSPITAL_CURTAIN,
+        (_, Family::Brick) if outline.wall_family.is_some() => landmark::mesh::material::HOSPITAL_CASEMENT,
+        _ => landmark::mesh::material::HOSPITAL_FRAME,
     };
     Ok(Some(Envelope {
         sources,

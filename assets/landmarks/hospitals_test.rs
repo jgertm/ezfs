@@ -175,7 +175,7 @@ fn campus_footprints_and_level_costs() {
         }
         for shell in &survey.shells {
             if site.name == "Stanford Hospital" {
-                assert_ne!(shell.wall, 38, "brick on an untagged Stanford wall");
+                assert_ne!(shell.wall, material::HOSPITAL_CASEMENT, "brick on an untagged Stanford wall");
             }
             if shell.cap == material::CONCRETE {
                 assert!(!shell.facade);
@@ -353,8 +353,9 @@ fn campus_footprints_and_level_costs() {
                     .map(|&j| plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3()))
                     .collect();
                 let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
-                // A heliport deck is asphalt, concrete or metal mats.
-                if !matches!(finish, material::REGIONAL_ROOF..material::COUNT | material::CONCRETE | material::ROAD | material::GALVANIZED_STEEL) {
+                // Roofs, markings and heliport decks (asphalt, concrete or metal mats)
+                // are level. The hospital walls come after them.
+                if !matches!(finish, material::REGIONAL_ROOF..material::HOSPITAL_CURTAIN | material::CONCRETE | material::ROAD | material::GALVANIZED_STEEL) {
                     assert!(
                         (0..3).any(
                             |k| xyz[k].truncate().distance(xyz[(k + 1) % 3].truncate()) < 0.015

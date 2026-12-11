@@ -338,8 +338,8 @@ pub fn top(block: TileId, buildings: &[Building], items: &HashMap<TileId, Items>
 }
 
 /// The root of the tree from every block's roots.
-pub fn root(blocks: Vec<Vec<Node>>, dir: &str, block_level: u8, attribution: Vec<String>) -> Root {
+pub fn root(blocks: Vec<Vec<Node>>, dir: &str, block_level: u8, attribution: Vec<String>, window_scales: Vec<([u32; 3], f32)>) -> Root {
     let mut roots: Vec<Node> = blocks.into_iter().flatten().collect();
     roots.sort_by_key(|n| (n.tile[1], n.tile[2]));
-    Root { format: building::tile::FORMAT, attribution, dir: dir.to_string(), block_level, root_level: ROOT_LEVEL, leaf_level: LEAF_LEVEL, roots }
+    Root { format: building::tile::FORMAT, attribution, dir: dir.to_string(), block_level, root_level: ROOT_LEVEL, leaf_level: LEAF_LEVEL, roots, window_scales }
 }

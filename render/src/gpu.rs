@@ -5860,6 +5860,8 @@ pub struct Renderer {
     /// The roadway lights of each landmark, by its number in the list of
     /// landmarks (a landmark's key is that times 256 and its level).
     landmark_lamps: HashMap<u64, crate::landmark::Lamps>,
+    /// Each landmark's lit window luminance, cd/m² (`Uniform::window`).
+    landmark_windows: HashMap<u64, f32>,
     /// One instance for each light drawn as a point this frame, in a
     /// buffer that grows as needed, and how many.
     lamps: wgpu::Buffer,
@@ -6618,6 +6620,7 @@ impl Renderer {
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
             landmark_lamps: HashMap::new(),
+            landmark_windows: HashMap::new(),
             lamp_count: 0,
             device,
             queue,
@@ -7741,7 +7744,7 @@ impl Renderer {
         };
         let uniform = buffer(
             "landmark",
-            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
+            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, 0.0, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         self.drop_landmark(key);
@@ -8872,7 +8875,8 @@ impl Renderer {
         for key in view.landmarks.iter().chain(&view.casters) {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
             turn_turbines |= landmark.turbine;
-            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), landmark.origin);
+            let window = self.landmark_windows.get(&(key >> 8)).copied().unwrap_or(0.0);
+            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), window, landmark.origin);
             let offset = (landmark.origin - view.camera_pos).as_vec3();
             self.queue.write_buffer(&self.landmark_arena.tiles, self.landmark_arena.held[key].tile as u64 * 16, bytemuck::bytes_of(&offset.extend(0.).to_array()));
             uniform.offset[..3].copy_from_slice(&offset.to_array());
@@ -10130,6 +10134,13 @@ impl Renderer {
     /// of landmarks: they light its deck.
     pub fn set_landmark_lamps(&mut self, landmark: u64, lamps: crate::landmark::Lamps) {
         self.landmark_lamps.insert(landmark, lamps);
+    }
+
+    /// The luminance of a lit window, cd/m², in the regional buildings
+    /// about the landmark numbered `landmark` in the list of landmarks:
+    /// its hospital windows have it (`WARD`, landmark.wgsl).
+    pub fn set_landmark_window(&mut self, landmark: u64, luminance: f32) {
+        self.landmark_windows.insert(landmark, luminance);
     }
 
     /// Puts this frame's lights in their buffer, growing it if they do

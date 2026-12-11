@@ -172,11 +172,13 @@ const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 const TUNNEL_LIT = 16u;
 // A tunnel lamp's face, brighter than what it lights (`TUNNEL_LAMP_GAIN`, landmark.wgsl).
 const TUNNEL_LAMP = 32u;
+// With OCCUPIED: a hospital's windows, lit in the share `HOSPITAL_LIT` (landmark.wgsl).
+const WARD = 64u;
 // The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 99>(
+const FINISHES = array<Finish, 102>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -282,6 +284,10 @@ const FINISHES = array<Finish, 99>(
     Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.914,.906,.874)), // 115 Marking white
     Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.338,.038,.038)), // 116 Marking red
     Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.944,.420,0)), // 117 Marking yellow
+    // Hospital walls: finishes 29, 38 and 39 with the wards' lit windows.
+    Finish(0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,OFFICE_GLASS,RECT), OCCUPIED | WARD, LOOK_WALLS[25]), // 118 Hospital curtain wall
+    Finish(0, .85, .55, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED | WARD, LOOK_WALLS[16]), // 119 Hospital casements
+    Finish(0, .85, 0, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED | WARD, LOOK_WALLS[18]), // 120 Hospital concrete frame
 );
 
 fn finish_of(id: u32) -> Finish {

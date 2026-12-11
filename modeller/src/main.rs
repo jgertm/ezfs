@@ -192,6 +192,9 @@ enum Command {
         /// Each block's nodes (`buildings`).
         #[arg(long)]
         nodes: Vec<PathBuf>,
+        /// Each block's report (`buildings::Report`), for its window scale.
+        #[arg(long)]
+        reports: Vec<PathBuf>,
         /// Where the blocks' directories are served, from the site's root.
         #[arg(long)]
         dir: String,
@@ -661,13 +664,20 @@ fn run(command: Command) -> Result<(), String> {
             write(&report, &buildings::Report { block: [block.level as u32, block.x, block.y], buildings: list.len(), window_scale, land_light_lm: light.land, windows_lm: light.windows, levels })
         }
         #[cfg(tool_buildings)]
-        Command::BuildingsRoot { nodes, dir, block_level, out } => {
+        Command::BuildingsRoot { nodes, reports, dir, block_level, out } => {
             let blocks = nodes
                 .iter()
                 .map(|path| serde_json::from_str::<Vec<landmark::bridges::Node>>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
                 .collect::<Result<Vec<_>, String>>()?;
             let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
-            write(&out, &buildings::root(blocks, &dir, block_level, attribution))
+            let window_scales = reports
+                .iter()
+                .map(|path| {
+                    let report: buildings::Report = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok((report.block, report.window_scale))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write(&out, &buildings::root(blocks, &dir, block_level, attribution, window_scales))
         }
         #[cfg(tool_airports)]
         Command::PaveLevel { pavement, terrain, leaf_level, tolerances, level, out, same } => {

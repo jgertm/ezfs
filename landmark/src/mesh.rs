@@ -144,7 +144,12 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = MARKING_YELLOW + 1;
+    pub const COUNT: u8 = HOSPITAL_FRAME + 1;
+    /// Hospital walls: CURTAIN_WALL, WING_WINDOWS and OFFICE_STRIP with
+    /// the windows lit as a hospital's at night (`HOSPITAL_LIT`, landmark.wgsl).
+    pub const HOSPITAL_CURTAIN: u8 = MARKING_YELLOW + 1;
+    pub const HOSPITAL_CASEMENT: u8 = MARKING_YELLOW + 2;
+    pub const HOSPITAL_FRAME: u8 = MARKING_YELLOW + 3;
     /// Airfield marking paint after the regional roofs: P-620 white, red
     /// and yellow (a heliport's TLOF marking).
     pub const MARKING_WHITE: u8 = REGIONAL_ROOF + 12;
