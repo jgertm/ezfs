@@ -60,6 +60,7 @@ mod readout;
 mod tune;
 mod bridges;
 mod buildings;
+mod reach;
 mod casters;
 mod glowfield;
 mod landmarks;
@@ -408,8 +409,12 @@ struct App {
     /// `Start::detail`.
     detail: f64,
     /// The factor the buildings are chosen by past `detail`: the
-    /// address's, else the fidelity's (`render::scale`, "Reach").
+    /// address's, else the fidelity's (`render::scale`, "Reach"), as it
+    /// eases to `reach_to`.
     reach: f64,
+    reach_to: f64,
+    /// The cost of each step of the reach, as measured so far.
+    gauge: reach::Gauge,
     exposure_held: bool,
     /// `Start::freeze`, until done.
     freeze: Option<f64>,
@@ -732,11 +737,12 @@ struct InFlight {
 
 /// The page's fidelity for a flight started with `start` on `renderer`:
 /// none for a still picture, a page whose frames are asked for, a
-/// survey, or a scale the address holds. Its detail reaches out past
-/// full only with no memory `budget` and the GPU's time measured
-/// (`render::scale`, "Reach").
-fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32, budget: Option<u64>) -> Option<fidelity::Fidelity> {
-    let far = budget.is_none() && renderer.times_passes() && start.reach.is_none();
+/// survey, or a scale the address holds. Its buildings reach out past
+/// full detail only with the GPU's time measured (`render::scale`,
+/// "Reach"); on a device with a memory budget too, since their cost
+/// is held to what a city's is (`reach`).
+fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32) -> Option<fidelity::Fidelity> {
+    let far = renderer.times_passes() && start.reach.is_none();
     chooses_fidelity(start)
         .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most, far))
 }
@@ -882,7 +888,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
             app.detail = fidelity.detail(&level);
-            app.reach = app.start.reach.unwrap_or(1.0) * level.reach();
+            app.reach_to = app.start.reach.unwrap_or(1.0) * level.reach();
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
             set_body(&app.window, "data-level", Some(&fidelity.line()));
             let (width, height) = app.renderer.picture_size();
@@ -1176,6 +1182,36 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
+        // The reach eases to its level's, as a fade.
+        app.reach = if app.fidelity.is_some() { reach::ease(app.reach, app.reach_to, elapsed) } else { app.reach_to };
+        // What each step of it would cost, one step a frame
+        // (`reach`).
+        if let Some(fidelity) = app.fidelity.as_mut().filter(|f| f.reaches()) {
+            let (step, ahead) = app.gauge.due();
+            let position = if ahead { eye.position + app.flight.state.vel * reach::LOOK_AHEAD } else { eye.position };
+            let at = terrain_view::Eye { position, pixels: eye.pixels * render::scale::REACH[step], ..eye.clone() };
+            let aerosol = &app.flight.weather.aerosol;
+            let seen = reach::seen(eye.pixels, eye.fov_y, aerosol.visibility, aerosol.scale_height, telemetry.height);
+            let share = if render::scale::REACH[step] > seen { f64::INFINITY } else { reach::share(&buildings.cost(&at), &reach::budget(eye.pixels)) };
+            if let Some(shares) = app.gauge.record(share) {
+                fidelity.cost(now, shares);
+            }
+        }
+        laps.lap("buildings: reach");
+        // What each step would cost from here, for a test to read.
+        if app.start.trace_buildings {
+            let budget = reach::budget(eye.pixels);
+            let aerosol = &app.flight.weather.aerosol;
+            let seen = reach::seen(eye.pixels, eye.fov_y, aerosol.visibility, aerosol.scale_height, telemetry.height);
+            let steps: Vec<_> = render::scale::REACH
+                .iter()
+                .map(|&r| {
+                    let cost = buildings.cost(&terrain_view::Eye { pixels: eye.pixels * r, ..eye.clone() });
+                    serde_json::json!({"reach": r, "tiles": cost.tiles, "triangles": cost.triangles, "bytes": cost.bytes, "share": reach::share(&cost, &budget)})
+                })
+                .collect();
+            set_body(&app.window, "data-buildings-cost", Some(&serde_json::json!({"pixels": eye.pixels, "seen": seen, "steps": steps}).to_string()));
+        }
         // Chosen as for a picture `reach` times as tall, and faded so.
         let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
         app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
@@ -3036,7 +3072,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     if let Some(scale) = start.scale {
         renderer.set_scale(scale);
     }
-    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window), plan.most, budget);
+    let fidelity = fidelity_for(&start, &renderer, renderer.size(), platform::pixel_ratio(&window), clock(&window), plan.most);
     if start.paint_cover != render::PaintShown::Lit {
         renderer.show_paint_cover(start.paint_cover).map_err(error)?;
     }
@@ -3199,6 +3235,8 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         redrawn: 0,
         detail: start.detail,
         reach: start.reach.unwrap_or(1.0),
+        reach_to: start.reach.unwrap_or(1.0),
+        gauge: reach::Gauge::default(),
         exposure_held: false,
         freeze: start.freeze,
         hide_aircraft: start.hide_aircraft,
@@ -3377,7 +3415,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.pause = None;
     app.still = start.still;
     let size = start.pixels.unwrap_or_else(|| pixel_size(&app.window, &app.canvas));
-    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window), app.most, app.budget);
+    app.fidelity = fidelity_for(&start, &app.renderer, size, platform::pixel_ratio(&app.window), clock(&app.window), app.most);
     app.renderer.set_scale(first_scale(&start, size, platform::pixel_ratio(&app.window), app.most));
     // What draws it now: a fidelity's level is said on its first frame.
     if app.fidelity.is_none() {
@@ -3397,6 +3435,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.hold_exposure = start.hold_exposure;
     app.detail = start.detail;
     app.reach = start.reach.unwrap_or(1.0);
+    app.reach_to = app.reach;
+    app.gauge = reach::Gauge::default();
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;

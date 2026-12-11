@@ -1,7 +1,8 @@
 //! Frame times of a live flight with and without the buildings' reach
 //! (`render::scale`, "Reach"), on the bench worker's RTX 3060, alone
 //! (`--config=bench`), at a Steam Deck's 1280 by 720: north-west from
-//! Byron over Brentwood, and east over San Francisco to downtown, each
+//! Byron over Brentwood, east over San Francisco to downtown, and west
+//! at 300 knots from the Altamont hills into Livermore, each
 //! flown for `FLOWN` on the autopilot, one after another. For each: the display's frame
 //! intervals as `requestAnimationFrame` gives them (median, 99th
 //! percentile, worst, and how many over 50 ms), the fidelity's level
@@ -20,9 +21,10 @@ const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
 const FLOWN: Duration = Duration::from_secs(60);
 
-const FLIGHTS: [(&str, &str); 2] = [
+const FLIGHTS: [(&str, &str); 3] = [
     ("byron", "lat=37.8284&lon=-121.6258&agl=300&heading=330&speed=110&autopilot&aircraft=pc21&camera=cockpit&hide-aircraft&date=2026-11-29&time=20:00"),
     ("city", "lat=37.800&lon=-122.470&agl=300&heading=90&speed=110&autopilot&aircraft=pc21&camera=cockpit&hide-aircraft&date=2026-11-29&time=20:00"),
+    ("livermore", "lat=37.7000&lon=-121.6300&agl=300&heading=270&speed=300&autopilot&aircraft=pc21&camera=cockpit&hide-aircraft&date=2026-11-29&time=20:00"),
 ];
 
 /// Collects every frame's time from the display, ms.
@@ -72,7 +74,7 @@ fn fly(name: &str, reach: &str) -> io::Result<()> {
         std::thread::sleep(Duration::from_secs(1));
         let f = chrome.evaluate("document.body.dataset.fidelity ?? 'null'")?;
         let f: Value = serde_json::from_str(f.as_str().unwrap_or("null")).map_err(io::Error::other)?;
-        levels.push(json!({"at": began.elapsed().as_secs_f64(), "scale": f["scale"], "rung": f["rung"], "rate": f["rate"], "reach": f["reach"], "most_reach": f["most_reach"], "load": f["load"], "why": f["why"]}));
+        levels.push(json!({"at": began.elapsed().as_secs_f64(), "scale": f["scale"], "rung": f["rung"], "rate": f["rate"], "reach": f["reach"], "most_reach": f["most_reach"], "reach_cost": f["reach_cost"], "load": f["load"], "why": f["why"]}));
     }
     let intervals = chrome.evaluate("JSON.stringify(window.intervals)")?;
     let intervals: Vec<f64> = serde_json::from_str(intervals.as_str().unwrap_or("[]")).map_err(io::Error::other)?;

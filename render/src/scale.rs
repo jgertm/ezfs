@@ -55,19 +55,30 @@
 //! few pixels across, are drawn further out. Everything else is drawn
 //! within a pixel of what it is already, and more of it would not be
 //! seen: a reach of 2.8 drew 3.5 times the terrain's triangles near
-//! Byron for nothing in the picture (2026-12-10). A step out is taken last, only where
-//! the model says the frame would be under `REACH_AIM` of its budget,
-//! with what the step was measured to add the last time it was taken
-//! (`State::added`, `REACH_HOPE` until then); a frame over `REACH_HIGH`
-//! of it takes a step back in at once, before any frame is late, and
-//! comes back first of all levers when a frame misses its rate. Where
-//! the buildings' tiles fall behind the flight (`Input::Behind`: a fast
-//! aircraft low over a city, a slow network), a step comes back in too,
-//! and none is taken out for a hold after: the reach never takes the
-//! tiles near the aircraft longer to come. So a
-//! device never draws less far than at full detail without it. Only a
-//! page whose GPU's time is measured, and with no memory budget, reaches
-//! out (`Bounds::reach`): its cost is seen, and its tiles fit.
+//! Byron for nothing in the picture (2026-12-10).
+//!
+//! Two things limit it, and the nearer limit holds. The frame: a step
+//! out is taken last, only where the model says the frame would be
+//! under `REACH_AIM` of its budget, with what the step was measured to
+//! add the last time it was taken (`State::added`, `REACH_HOPE` until
+//! then); a frame over `REACH_HIGH` of it takes a step back in at once,
+//! before any frame is late, and comes back first of all levers when a
+//! frame misses its rate. The cost: the page tells the share of its
+//! budget the buildings at each step would take, here and ahead along
+//! the track (`Input::Cost`, the page's `reach`). A step out is taken
+//! only where that share is under `REACH_ROOM`; a step whose share is
+//! over 1 is left at once, to the farthest step under 1, and no step
+//! out is taken for a hold after: `HOLD`, and twice the last if that
+//! was within `LONGEST_HOLD`. So a sparse place reaches out as far
+//! as a city at full detail costs, and no more.
+//!
+//! Where the buildings' tiles fall behind the flight (`Input::Behind`:
+//! a fast aircraft low over a city, a slow network), a step comes back
+//! in too, and none is taken out for a hold after: the reach never
+//! takes the tiles near the aircraft longer to come. So a device never
+//! draws less far than at full detail without it. Only a page whose
+//! GPU's time is measured reaches out (`Bounds::reach`): its cost is
+//! seen. The limits are summed up in render/README.md, "Reach".
 
 /// The steps the scale moves in, a share of the canvas.
 pub const STEP: f32 = 1.0 / 16.0;
@@ -148,16 +159,31 @@ pub struct Rung {
 
 /// How far out the buildings reach, past the picture's own pixels: the
 /// factor the buildings' `Eye::pixels`, and with it their fade, take
-/// the picture's height by (`Renderer::set_buildings_detail`). Each
-/// step is the root of two: twice the area of houses, and 2.8 times
-/// their distance at the last, which brings a picture 720 rows high (a
-/// Steam Deck's) to the houses one 2,036 rows high draws without it.
-pub const REACH: [f64; 4] = [1.0, std::f64::consts::SQRT_2, 2.0, 2.0 * std::f64::consts::SQRT_2];
+/// the picture's height by (`Renderer::set_buildings_detail`). Five
+/// equal steps of 2.5^(1/5), 1.2: each adds 44% of the area of houses,
+/// a change of fade small enough not to be seen, and its cost can be
+/// measured step by step. Steps, and not a continuous factor, so that
+/// each has a cost to measure and remember (`State::added`); the page
+/// eases from one step to the next.
+///
+/// The last step, `farthest`, is the most any picture can show: a low
+/// building's fade (landmark.wgsl) starts at 3.2 m to a pixel times the
+/// reach and ends at 6.4. At 2.5 a house of
+/// `building::lod::HOUSE_THICKNESS`, 8 m, is one pixel across where it
+/// starts to fade and half a pixel where it has gone. Further out it is
+/// less than a pixel at full cover, and an image of it only flickers.
+pub const REACH: [f64; 6] = [1.0, 1.201_124_433_981_431_3, 1.442_699_905_907_213_6, 1.732_862_107_887_866, 2.081_383_018_504_683, 2.5];
 
-/// The most the detail may be: the last of `REACH`.
+/// The most the reach may be: the last of `REACH`.
 pub fn farthest() -> f64 {
     REACH[REACH.len() - 1]
 }
+
+/// The share of the cost budget under which a step of the reach out is
+/// taken (`Input::Cost`). Over 1 a step is left: between the two, the
+/// reach holds, and a flight along the edge of a town does not step in
+/// and out.
+pub const REACH_ROOM: f64 = 0.8;
 
 /// Shares of a frame's budget for the reach: a step out is taken where
 /// the frame would then be under `REACH_AIM` of it; a frame over
@@ -166,7 +192,7 @@ pub fn farthest() -> f64 {
 pub const REACH_AIM: f64 = 0.7;
 pub const REACH_HIGH: f64 = 0.85;
 /// What a step out is taken to add to the frame until it is measured.
-pub const REACH_HOPE: f64 = 0.3;
+pub const REACH_HOPE: f64 = 0.2;
 /// The least it is taken to add once measured: a step that seemed free
 /// at one place is not free at every place.
 pub const REACH_LEAST: f64 = 0.05;
@@ -262,6 +288,11 @@ pub enum Input {
     /// The buildings' tiles have not kept up with the flight for a
     /// while, ms (the page's `fidelity::BEHIND`).
     Behind(f64),
+    /// At a time, ms, the share of the cost budget the buildings would
+    /// take at each step of `REACH`, the most of here and ahead along
+    /// the track: infinite for a step that draws what the air hides
+    /// (the page's `reach`).
+    Cost(f64, [f64; REACH.len()]),
 }
 
 /// The medians of a window of frames.
@@ -337,6 +368,13 @@ pub struct State {
     stalled: bool,
     /// When the buildings last fell behind, ms.
     behind: f64,
+    /// The share of the cost budget at each step of the reach, as last
+    /// told (`Input::Cost`): none until it is.
+    pub cost: [f64; REACH.len()],
+    /// When a step was last left for its cost, ms, and how long no
+    /// step is taken out after it.
+    costly: f64,
+    pub cost_hold: f64,
 }
 
 impl State {
@@ -369,6 +407,9 @@ impl State {
             before: None,
             stalled: false,
             behind: f64::NEG_INFINITY,
+            cost: [0.0; REACH.len()],
+            costly: f64::NEG_INFINITY,
+            cost_hold: HOLD,
         }
     }
 }
@@ -486,6 +527,22 @@ pub fn step(mut s: State, input: Input) -> State {
                 return s;
             }
             let nearer = Level { reach: s.level.reach - 1, ..s.level };
+            let load = s.load.unwrap_or(Load { cpu: 0.0, gpu: 0.0, interval: 0.0 });
+            change(s, now, nearer, load, Why::Nearer)
+        }
+        Input::Cost(now, cost) => {
+            s.cost = cost;
+            // At full detail there is nothing nearer to go to.
+            if s.level.reach == 0 || cost[s.level.reach] <= 1.0 {
+                return s;
+            }
+            // To the farthest step within the budget, at once; and none
+            // out again for a while, twice as long as the last time if
+            // that was within the longest hold.
+            s.cost_hold = if now - s.costly < LONGEST_HOLD { (s.cost_hold * 2.0).min(LONGEST_HOLD) } else { HOLD };
+            s.costly = now;
+            let within = (0..s.level.reach).rev().find(|&n| cost[n] <= 1.0).unwrap_or(0);
+            let nearer = Level { reach: within, ..s.level };
             let load = s.load.unwrap_or(Load { cpu: 0.0, gpu: 0.0, interval: 0.0 });
             change(s, now, nearer, load, Why::Nearer)
         }
@@ -713,9 +770,12 @@ fn up(s: &State, load: &Load, rates: &[f64], now: f64) -> Option<(Level, Why)> {
     // Last, a step of the reach out: at the first rung, the most scale
     // and the display's own rate, where the frame would still be under
     // `REACH_AIM` of its budget with what the step adds, and the
-    // buildings kept up for a hold.
+    // buildings kept up for a hold; and where the step's cost is under
+    // `REACH_ROOM` of the budget, none having been left for its cost
+    // for a hold.
     let top = rates.first().is_none_or(|&r| level.rate >= r - 0.5);
-    if level.rung == 0 && level.scale >= b.most && top && level.reach < b.reach && now - s.behind >= s.hold {
+    let room = level.reach < b.reach && s.cost[level.reach + 1] <= REACH_ROOM && now - s.costly >= s.cost_hold;
+    if level.rung == 0 && level.scale >= b.most && top && room && now - s.behind >= s.hold {
         let added = s.added[level.reach + 1].map_or(REACH_HOPE, |a| a.max(REACH_LEAST));
         if load.frame() * (1.0 + added) <= REACH_AIM * budget {
             return Some((Level { reach: level.reach + 1, ..level }, Why::Farther));
@@ -813,7 +873,7 @@ mod tests {
     }
 
     fn device(hz: f64, cpu: f64, fixed: f64, pixels: f64) -> Device {
-        Device { hz, cpu, fixed, pixels, rung_saves: 0.2, timestamps: true, gpu_known: true, reach_adds: 0.3 }
+        Device { hz, cpu, fixed, pixels, rung_saves: 0.2, timestamps: true, gpu_known: true, reach_adds: 0.15 }
     }
 
     fn frame_ms(s: &State, d: &Device) -> f64 {
@@ -1096,9 +1156,9 @@ mod tests {
         let d = device(60.0, 3.0, 4.0, 3.0);
         let (s, levels) = fly(start(DECK), |_| d, 0.0, 90.0, &[]);
         println!("{levels:?}");
-        // 7 ms, then 8.2, 9.8, 11.8 by the model: the third step would
-        // be over 0.7 of 16.7 ms.
-        assert_eq!((s.level.scale, s.level.rung, s.level.rate, s.level.reach), (1.0, 0, 60.0, 2), "{levels:?}");
+        // 7 ms, then 7.6, 8.3, 9.1 and 10.0 by the model: the fifth
+        // step, hoped to add 20%, would be over 0.7 of 16.7 ms.
+        assert_eq!((s.level.scale, s.level.rung, s.level.rate, s.level.reach), (1.0, 0, 60.0, 4), "{levels:?}");
         assert!(frame_ms(&s, &d) <= REACH_AIM * 1000.0 / 60.0);
         holds(&levels, 90_000.0, 40.0);
         assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.reach() >= 1.0), "{levels:?}");
@@ -1123,12 +1183,12 @@ mod tests {
     #[test]
     fn the_reach_gives_way_before_a_frame_is_late() {
         let light = device(60.0, 3.0, 4.0, 3.0);
-        let heavy = device(60.0, 3.0, 8.0, 3.0);
+        let heavy = device(60.0, 3.0, 7.0, 3.0);
         let (s, _) = fly(start(DECK), |_| light, 0.0, 90.0, &[]);
-        assert_eq!(s.level.reach, 2);
+        assert_eq!(s.level.reach, 4);
         let (s, levels) = fly(s, |_| heavy, 90_000.0, 60.0, &[]);
         println!("{levels:?}");
-        assert!(s.level.reach < 2, "{levels:?}");
+        assert!(s.level.reach < 4, "{levels:?}");
         assert!(levels.iter().all(|(_, l)| l.rate == 60.0 && l.rung == 0 && l.scale == 1.0), "{levels:?}");
         // Each level it held was under the budget: no frame late.
         for (_, level) in &levels {
@@ -1165,7 +1225,7 @@ mod tests {
     fn buildings_behind_bring_the_reach_in() {
         let d = device(60.0, 3.0, 4.0, 3.0);
         let (s, _) = fly(start(DECK), |_| d, 0.0, 90.0, &[]);
-        assert_eq!(s.level.reach, 2);
+        assert_eq!(s.level.reach, 4);
         // Behind every 4 s for 40 s, as the page says it.
         let mut s = s;
         let mut levels = Vec::new();
@@ -1179,7 +1239,105 @@ mod tests {
         println!("{levels:?}");
         assert_eq!(s.level.reach, 0, "{levels:?}");
         // And out again once they keep up, after the longest hold.
-        let (s, levels) = fly(s, |_| d, 130_000.0, 150.0, &[]);
+        let (s, levels) = fly(s, |_| d, 130_000.0, 200.0, &[]);
+        assert_eq!(s.level.reach, 4, "{levels:?}");
+    }
+
+    /// Flies `device` as `fly` does, told each second the cost of each
+    /// step of the reach that `cost` says for the time, ms.
+    fn fly_costed(mut s: State, device: Device, from: f64, seconds: f64, cost: impl Fn(f64) -> [f64; REACH.len()]) -> (State, Vec<(f64, Level)>) {
+        let mut levels = vec![(from, s.level)];
+        for n in 0..seconds as usize {
+            let at = from + n as f64 * 1000.0;
+            s = step(s, Input::Cost(at, cost(at)));
+            if levels.last().map(|l| l.1) != Some(s.level) {
+                levels.push((at, s.level));
+            }
+            let (after, l) = fly(s, |_| device, at, 1.0, &[]);
+            s = after;
+            levels.extend(l.into_iter().skip(1));
+        }
+        (s, levels)
+    }
+
+    /// The shares of the budget at each step over sparse country, a
+    /// town, and a city: a place's cost goes as the square of the reach.
+    fn shares(at_one: f64) -> [f64; REACH.len()] {
+        REACH.map(|r| at_one * r * r)
+    }
+
+    /// A light device flies from sparse country (a tenth of a city's
+    /// cost at full detail) into a city (all of it) and out again: it
+    /// reaches as far as the frame allows in the country, comes in to
+    /// full detail before the city at once and in one change, takes no
+    /// step out over it, and goes out again after.
+    #[test]
+    fn the_reach_follows_the_cost_from_sparse_to_dense_and_back() {
+        let d = device(60.0, 2.0, 2.0, 2.0);
+        let track = |at: f64| if (60_000.0..120_000.0).contains(&at) { shares(1.0) } else { shares(0.1) };
+        let (s, levels) = fly_costed(start(DECK), d, 0.0, 180.0, track);
+        println!("{levels:?}");
+        let at = |t: f64| levels.iter().rev().find(|(when, _)| *when <= t).map(|(_, l)| l.reach).unwrap();
+        assert_eq!(at(59_000.0), REACH.len() - 1, "the country's reach");
+        assert_eq!(at(60_000.0), 0, "the city's");
+        let in_city: Vec<_> = levels.iter().filter(|(when, _)| (60_000.0..120_000.0).contains(when)).collect();
+        assert_eq!(in_city.len(), 1, "one change over the city: {in_city:?}");
+        assert_eq!(s.level.reach, REACH.len() - 1, "out again after");
+        assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.scale == 1.0 && l.rate == 60.0), "{levels:?}");
+    }
+
+    /// A city costlier than the budget at full detail changes nothing:
+    /// the level holds as without the reach.
+    #[test]
+    fn a_city_over_the_budget_leaves_full_detail_alone() {
+        let d = device(60.0, 2.0, 2.0, 2.0);
+        let (s, levels) = fly_costed(start(DECK), d, 0.0, 60.0, |_| shares(1.7));
+        assert!(levels.iter().all(|(_, l)| l.reach == 0), "{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.rung == 0 && l.scale == 1.0 && l.rate == 60.0), "{levels:?}");
+        assert!(s.settled, "{s:?}");
+    }
+
+    /// Along the edge of a town, the cost of the next step out going
+    /// over and under the budget: the reach does not step in and out
+    /// with it. Between `REACH_ROOM` and 1 it holds; each step in for
+    /// the cost doubles the wait before the next step out.
+    #[test]
+    fn the_reach_does_not_swing_along_the_edge_of_a_town() {
+        let d = device(60.0, 2.0, 2.0, 2.0);
+        // Step 2 costs 0.9 of the budget, a hold the reach keeps, then
+        // swings between 0.7 and 1.1 every 2 s.
+        let edge = |at: f64| {
+            let two = if at < 40_000.0 { 0.9 } else if (at / 2000.0) as u64 % 2 == 0 { 0.7 } else { 1.1 };
+            let mut c = shares(0.3);
+            c[2] = two;
+            for n in 3..REACH.len() {
+                c[n] = 2.0;
+            }
+            c
+        };
+        let (s, levels) = fly_costed(start(DECK), d, 0.0, 160.0, edge);
+        println!("{levels:?}");
+        let before: Vec<_> = levels.iter().filter(|(when, _)| *when < 40_000.0).map(|(_, l)| l.reach).collect();
+        assert_eq!(*before.iter().max().unwrap(), 1, "out no further than the step under the room: {before:?}");
+        let ins: Vec<f64> = levels.windows(2).filter(|w| w[1].0 >= 40_000.0 && w[1].1.reach < w[0].1.reach).map(|w| w[1].0).collect();
+        assert!(ins.len() <= 6, "{} steps in over 120 s of swinging cost: {levels:?}", ins.len());
+        let gaps: Vec<f64> = ins.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(gaps.windows(2).all(|g| g[1] >= g[0]), "the steps in come further apart: {ins:?}");
+        assert!(s.level.reach <= 2);
+    }
+
+    /// Steps past what the air lets be seen are told as infinite: the
+    /// reach stops short of them however light the frame.
+    #[test]
+    fn the_reach_stops_where_the_air_hides_the_houses() {
+        let d = device(60.0, 2.0, 2.0, 2.0);
+        let hazy = |_| {
+            let mut c = shares(0.05);
+            c[3..].fill(f64::INFINITY);
+            c
+        };
+        let (s, levels) = fly_costed(start(DECK), d, 0.0, 90.0, hazy);
         assert_eq!(s.level.reach, 2, "{levels:?}");
+        assert!(levels.iter().all(|(_, l)| l.reach <= 2), "{levels:?}");
     }
 }
