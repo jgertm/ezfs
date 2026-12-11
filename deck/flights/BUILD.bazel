@@ -1,0 +1,26 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+
+# The timed Deck flights (README.md). Manual: each needs the Deck.
+py_library(
+    name = "frames",
+    srcs = ["frames.py"],
+)
+
+#   bazelisk run //deck/flights:run -- deck@steamdeck.local
+py_binary(
+    name = "run",
+    srcs = ["run.py"],
+    data = [
+        "check.sh",
+        "fly.sh",
+        "input_watch.py",
+        "routes.json",
+        "//native:deck_layout",
+    ],
+    legacy_create_init = 0,
+    tags = ["manual"],
+    deps = [
+        ":frames",
+        "//native:deploy_lib",
+    ],
+)

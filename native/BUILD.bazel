@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
@@ -70,6 +70,7 @@ pick(
     # (//app:headless).
     visibility = [
         "//app:__pkg__",
+        "//costmap:__pkg__",
         "//deck:__pkg__",
     ],
 )
@@ -285,8 +286,11 @@ native_layout(
     site = _DATA,
     tags = ["manual"],
     top = "ezfs-native",
-    # And the Deck's download (//deck:download).
-    visibility = ["//deck:__pkg__"],
+    # And the Deck's download (//deck:download) and its timed flights.
+    visibility = [
+        "//deck:__pkg__",
+        "//deck/flights:__pkg__",
+    ],
 )
 
 deck_tar(
@@ -302,6 +306,13 @@ py_binary(
     data = [":deck_layout"],
     legacy_create_init = 0,
     tags = ["manual"],
+)
+
+# The same copy for the timed Deck flights (//deck/flights).
+py_library(
+    name = "deploy_lib",
+    srcs = ["deploy.py"],
+    visibility = ["//deck/flights:__pkg__"],
 )
 
 # The archive for the Mac: ezfs-native-mac/, the same site.

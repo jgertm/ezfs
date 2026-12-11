@@ -56,6 +56,8 @@ struct Program {
     frame_log: Option<FrameLog>,
     /// The display's rate as last told to the simulator, Hz (`tell_display`).
     display: Option<f64>,
+    /// When the program started, for `Cli::stop_after`.
+    titled_from: Instant,
 }
 
 /// One line for each frame finished: when, the interval, and the
@@ -67,6 +69,9 @@ struct FrameLog {
     drawn: u64,
     read: Option<Instant>,
     fidelity: String,
+    /// Where the aircraft was as last read: latitude and longitude,
+    /// degrees, height over the ground, ft, and heading, degrees.
+    place: String,
 }
 
 impl FrameLog {
@@ -74,8 +79,8 @@ impl FrameLog {
         use std::io::Write;
         let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut out = std::io::BufWriter::new(file);
-        writeln!(out, "seconds,interval_ms,frames,reach,rung,scale,rate,cpu_ms,gpu_ms,why").map_err(|e| e.to_string())?;
-        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into() })
+        writeln!(out, "seconds,interval_ms,frames,reach,rung,scale,rate,cpu_ms,gpu_ms,why,lat,lon,height_ft,heading,passes").map_err(|e| e.to_string())?;
+        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into(), place: ",,,".into() })
     }
 
     fn frame(&mut self, sim: &Sim, now: Instant) {
@@ -88,11 +93,15 @@ impl FrameLog {
             self.read = Some(now);
             let f: serde_json::Value = sim.body("data-fidelity").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
             let n = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x}"));
-            self.fidelity = format!("{},{},{},{},{},{},{}", n(&f["reach"]), n(&f["rung"]), n(&f["scale"]), n(&f["rate"]), n(&f["load"]["cpu"]), n(&f["load"]["gpu"]), f["why"].as_str().unwrap_or(""));
+            self.fidelity = format!("{},{},{},{},{},{},{}", n(&f["reach"]), n(&f["rung"]), n(&f["scale"]), n(&f["rate"]), n(&f["load"]["cpu"]), n(&f["load"]["gpu"]), f["why"].as_str().unwrap_or("").replace(',', ";"));
+            let p: serde_json::Value = sim.body("data-flight").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            self.place = format!("{},{},{},{}", n(&p["lat"]), n(&p["lon"]), n(&p["height"]), n(&p["heading"]));
         }
+        // Each pass's GPU time in the latest frame timed: name:ms, by semicolons.
+        let passes = sim.pass_gpu_ms().iter().map(|(name, ms)| format!("{name}:{ms:.3}")).collect::<Vec<_>>().join(";");
         let first = *self.first.get_or_insert(now);
         let interval = self.last.map_or(0.0, |last| (now - last).as_secs_f64() * 1000.0);
-        let _ = writeln!(self.out, "{:.4},{interval:.2},{},{}", (now - first).as_secs_f64(), drawn - self.drawn, self.fidelity);
+        let _ = writeln!(self.out, "{:.4},{interval:.2},{},{},{},{passes}", (now - first).as_secs_f64(), drawn - self.drawn, self.fidelity, self.place);
         self.last = Some(now);
         self.drawn = drawn;
     }
@@ -414,6 +423,12 @@ impl ApplicationHandler for Program {
                     render::stage("after the frame");
                     self.after_frame();
                     render::stage("events");
+                    if let Some(seconds) = self.cli.stop_after
+                        && self.titled_from.elapsed().as_secs_f64() >= seconds
+                    {
+                        crate::log::line(&format!("stop: after {seconds} s"));
+                        event_loop.exit();
+                    }
                 }
             }
             _ => {}
@@ -489,7 +504,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now() }
 }
 
 /// Flies from the page's address's `query`.

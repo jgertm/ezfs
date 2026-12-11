@@ -1,0 +1,93 @@
+# Timed Deck flights
+
+The timed flights measure the native program on a Steam Deck. Each route flies straight and level on the autopilot.
+The fidelity controller changes the level when a frame costs too much. A regression thus shows first as lower fidelity.
+The report gives frame times and the level held on each route.
+
+## Fly the routes
+
+1. Make sure that the Deck is on, awake, on external power, and in Gaming Mode.
+2. Run the command from a checkout.
+
+   ```sh
+   bazelisk run //deck/flights:run -- deck@steamdeck.local
+   ```
+
+3. Read the summary on standard error. The report is in `perf/deck-flights/`.
+4. Draw the trends with `bazelisk run //perf:trends`.
+
+The command copies the program and the site to `~/Games/ezfs-flights` on the Deck. It never changes `~/Games/ezfs`.
+Each flight keeps its log and data in its own directory there.
+The raw frame logs go to `~/.local/state/ezfs/deck-flights/<time>/` on this host.
+
+One run flies each route twice. The difference between the two flights is the run-to-run noise.
+Use `--repeats`, `--only`, and `--dry-run` to change the run. Use `--help` for all options.
+
+## When the command does not measure
+
+The command checks the Deck before the run and before each flight. It does not measure when:
+
+- the Deck does not answer,
+- the Deck is on battery power,
+- the display is off,
+- a game is in use,
+- another program of ours runs,
+- or the controls moved during a 10-second watch.
+
+A refused run adds a line with the reason to the trend file and exits with status 3. The command does not retry.
+A flight with control input is marked `disturbed`. The report keeps it, but no result uses it.
+
+## Routes
+
+`routes.json` holds the routes. Each route has a name, a title, and the address of its start.
+All routes use the Deck's 1280 by 800 picture. A route flies for `seconds`. The first `warm` seconds are not measured.
+
+| Route | What it tests |
+|---|---|
+| `dense-sf-084` | Dense city at 750 ft, heading 084 over east San Francisco, noon |
+| `sparse-byron` | Sparse towns near Byron and Brentwood, noon |
+| `night-kpao-final` | Night lights on a 5 km final to Palo Alto |
+| `dawn-palo-alto` | Low sun over Palo Alto |
+| `fast-bay-pc21` | The PC-21 at full power over the bay: tiles stream at high speed |
+
+## Report
+
+`run.py` writes `perf/deck-flights/<time>-<commit>.json`. `costmap fit` and `//perf:trends` read it.
+
+| Field | Content |
+|---|---|
+| `kind` | `deck-flights` |
+| `time`, `build` | When, and the build: `commit`, `dirty`, and `program`, the first 16 digits of the program's SHA-256 |
+| `device` | The GPU line and the display line of the program's log |
+| `pass_times` | Whether the Deck's driver gave GPU times for each pass |
+| `seconds` | The time to copy, and the time of the whole run |
+| `routes` | For each route: its fields, `runs`, `median`, and `spread` |
+
+A run has `status` (`ok`, `disturbed`, `not flown`, or an exit status), the Deck's state before it, `summary`, and `segments`.
+A summary gives frame-time quantiles (`p50_ms`, `p95_ms`, `p99_ms`), `missed` frames, and `held`, the level held most of the time.
+A missed frame takes longer than 1.5 frames of the rate held. `levels` gives the share of time at each level.
+A segment is 5 s of the flight. It gives the position, the level, and the median CPU, GPU, and pass times.
+`median` is the median of the `ok` runs. `spread` is the largest difference between them.
+
+## Trend file
+
+Each run adds lines to `perf/deck-flights/trend.jsonl`: one for each route, or one for a refused run.
+A route line has `time`, `build`, `status` (`measured`), `route`, `median`, `spread`, and `runs`.
+A refused line has `status` (`refused`), `reason`, and the Deck's `state`.
+
+## Frame log
+
+`ezfs-native --frame-log` writes one CSV line for each frame drawn. `frames.py` reads it.
+The columns are `seconds`, `interval_ms`, `frames`, `reach`, `rung`, `scale`, `rate`, `cpu_ms`, `gpu_ms`, and `why`.
+Then follow `lat`, `lon`, `height_ft`, `heading`, and `passes`, as `name:ms` pairs separated by semicolons.
+The program reads the level and the position once each second.
+
+## Cost model
+
+`costmap fit` fits the Deck's cost model to the segments of the reports ([cost map](../../costmap/README.md)).
+
+```sh
+bazelisk run //costmap -- fit --reports perf/deck-flights --out perf/deck-flights/model.json
+```
+
+The tool prints the prediction error of each route, for GPU time and for the level held.

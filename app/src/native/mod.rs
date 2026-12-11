@@ -210,6 +210,24 @@ impl Sim {
         crate::turn::tally()
     }
 
+    /// The GPU time of each pass of the latest frame whose timestamps
+    /// came back, ms, by the pass's name; empty where the GPU's time is
+    /// not measured.
+    pub fn pass_gpu_ms(&self) -> Vec<(&'static str, f64)> {
+        self.app.borrow().pass_gpu_ms.clone()
+    }
+
+    /// The ground at a place, degrees, as the loaded terrain tiles know
+    /// it: the height above mean sea level, m, and the share of water,
+    /// 0 to 1. None where no tile or geoid tile is loaded there.
+    pub fn ground(&self, lat: f64, lon: f64) -> Option<(f64, f64)> {
+        let app = self.app.borrow();
+        let cache = app.terrain.borrow();
+        let height = cache.tiles.height(lat, lon)?;
+        let sea = app.geoid.height_if_there(lat, lon)?;
+        Some((height - sea, cache.tiles.water(lat, lon).unwrap_or(0.0)))
+    }
+
     /// Draws every frame, as a window does, with a picture that goes to
     /// no screen (`render::NativeTarget::Null`): for a test of what a
     /// frame does with its surface.
