@@ -41,6 +41,8 @@ A start takes approximately 3 seconds. The first settled picture takes approxima
 After the picture settles, the simulator draws one frame in 20. Each frame still moves the flight, the input, and the menus.
 Call `sim.draw_every_frame()` after the start if the test reads what a frame does with its surface.
 Each test thread has its own clock for `skip_clock`. Test cases can run in parallel.
+The clock also follows the real time. Call `hold_clock()` to stop the real part. Then only `skip_clock` moves the clock.
+Hold the clock if a test counts calls or waits per display tick. Machine load then cannot change the result.
 
 ## Limits
 

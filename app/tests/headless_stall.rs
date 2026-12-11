@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use app::native::{Pad, skip_clock};
+use app::native::{Pad, hold_clock, now, skip_clock};
 
 /// In the air, above the height where the flight waits for terrain, by day.
 const QUERY: &str = "?agl=900&speed=60&heading=310&date=2026-04-20&time=17:30";
@@ -106,38 +106,58 @@ fn a_surface_that_gives_no_texture_makes_the_loop_wait() {
 /// spins), 4 ms, a tick, 46 ms (a GPU slower than the display). Calls taken as ticks would make calls 4 ms
 /// apart a display of 240 Hz, and the rate held a seventh of it. A call that gives no frame waits for the next tick:
 /// a loop that waits as `Sim::wait` says makes two calls a tick at most, not one each half millisecond.
+/// The clock is held (`hold_clock`): each call takes the time the test sets, whatever the machine's load.
 #[test]
 fn the_display_is_the_monitors_whatever_the_loop_does() {
     const HZ: f64 = 60.0;
+    let tick = 1000.0 / HZ;
     let mut sim = headless::start(&format!("{QUERY}&{}", headless::PLAIN), headless::SMALL);
     sim.draw_every_frame();
     sim.set_display(HZ);
     let mut sim = flown(sim);
+    hold_clock();
     for (step, calls) in [(0.0005, 600), (0.004, 300), (1.0 / HZ, 120), (0.046, 60), (0.002, 400)] {
         for call in 0..calls {
             frames_of(&mut sim, 1, step);
             assert_eq!(sim.display(), Some(HZ), "call {call} of those {} ms apart", step * 1000.0);
         }
     }
-    // The loop of the window, for two seconds of the clock: a call, then the wait it asks for, and half a
-    // millisecond of the call's own work.
-    let (began, mut calls, mut waited) = (app::native::now(), 0, 0);
-    while app::native::now() - began < 2000.0 {
-        sim.fly();
-        calls += 1;
-        let wait = sim.wait();
-        assert!(wait.as_secs_f64() <= 1.0 / HZ, "a wait of {wait:?}, longer than a tick");
-        waited += u32::from(wait > Duration::ZERO);
-        // The wait ends on a tick: the call after it is the tick's. The clock runs on between the two readings.
-        if wait > Duration::ZERO {
-            let ends = (app::native::now() + wait.as_secs_f64() * 1000.0) * HZ / 1000.0;
-            assert!((ends - ends.round()).abs() < 0.02, "the wait ends {ends} ticks on the clock");
+    // The loop of the window, for two seconds of the clock at each time a call takes: a call, the call's
+    // own work, then the wait it asks for. A call quicker than half a tick is not due a frame after one given
+    // in its tick, so it waits: each tick has a wait. A slower call can be due, and gives a frame without a wait.
+    for work in [0.5, 4.0, 8.0, 12.0, 20.0, 46.0] {
+        let began = now();
+        let (mut calls, mut waited) = (0, 0);
+        let mut ticks = std::collections::BTreeMap::<i64, (u32, u32)>::new();
+        while now() - began < 2000.0 {
+            // The tick a call starts in; a call that a wait ends on a tick starts in that tick.
+            let at = ((now() / tick) + 1e-6).floor() as i64;
+            sim.fly();
+            skip_clock(work);
+            calls += 1;
+            let wait = sim.wait();
+            assert!(wait.as_secs_f64() * 1000.0 <= tick + 1e-6, "work {work} ms: a wait of {wait:?}, longer than a tick");
+            // The wait ends on a tick: the call after it is the tick's.
+            if wait > Duration::ZERO {
+                waited += 1;
+                let ends = (now() + wait.as_secs_f64() * 1000.0) / tick;
+                assert!((ends - ends.round()).abs() < 1e-4, "work {work} ms: the wait ends {ends} ticks on the clock");
+            }
+            let of = ticks.entry(at).or_default();
+            *of = (of.0 + 1, of.1 + u32::from(wait > Duration::ZERO));
+            skip_clock(wait.as_secs_f64() * 1000.0);
+            assert_eq!(sim.display(), Some(HZ), "work {work} ms");
         }
-        skip_clock(wait.as_secs_f64() * 1000.0 + 0.5);
-        assert_eq!(sim.display(), Some(HZ));
+        eprintln!("headless: calls of {work} ms: {calls} in 2 s of a {HZ} Hz display, {waited} of them waited after");
+        let most = ticks.values().map(|(calls, _)| *calls).max().unwrap_or(0);
+        assert!(most <= 2, "work {work} ms: {most} calls in a tick");
+        // The last tick can end with the two seconds, before its wait.
+        if work < tick / 2.0 {
+            let last = ticks.keys().next_back().copied();
+            let unwaited: Vec<_> = ticks.iter().filter(|(at, (_, waits))| *waits == 0 && Some(**at) != last).collect();
+            assert!(unwaited.is_empty(), "work {work} ms: ticks with no wait: {unwaited:?}");
+        }
     }
-    eprintln!("headless: {calls} calls in 2 s of a {HZ} Hz display, {waited} of them waited after");
-    assert!(calls <= 250 && waited >= 60, "{calls} calls, {waited} waits");
 }
 
 /// The Actions button (X, 2) held with no release, as when Steam's overlay takes the release, engages the
