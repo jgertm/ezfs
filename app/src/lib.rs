@@ -368,6 +368,9 @@ struct App {
     /// once it is settled, only one frame in `UNSEEN_EVERY` is drawn,
     /// and the others fly, as a frame the display is behind with does.
     unseen: bool,
+    /// The frames given stay on the GPU, done or not, for a test of a
+    /// GPU behind the display (`native::Sim::hold_frames`).
+    frames_held: bool,
     /// The display's rate, Hz, where the program knows it
     /// (`fidelity::Fidelity::display`).
     display: Option<f64>,
@@ -430,6 +433,9 @@ struct App {
     /// The triangles of the buildings the last frame selected, by level
     /// (`perf::Counts::buildings`).
     buildings_drawn: std::collections::BTreeMap<u8, u64>,
+    /// How many landmarks of the list have been given the window
+    /// luminance of the buildings about them (`set_landmark_window`).
+    windows_told: usize,
     /// Where the terrain's triangles the last frame drew are
     /// (`terrain_view::tally`).
     terrain_drawn: std::collections::BTreeMap<String, u64>,
@@ -443,6 +449,9 @@ struct App {
     pixels: Option<(u32, u32)>,
     /// The GPU time shown on the HUD, ms.
     gpu_ms: Option<f64>,
+    /// The GPU time of each pass of the latest frame timed, ms, by the
+    /// pass's name: for a native frame log (`native::Sim::pass_gpu_ms`).
+    pass_gpu_ms: Vec<(&'static str, f64)>,
     /// What the page tells the tools that measure it: see `measure.rs`.
     measuring: Measuring,
 }
@@ -1027,6 +1036,24 @@ fn frame(app: &mut App, now: f64) -> bool {
                     Some(n) => app.renderer.set_landmark_lamps(n as u64, lamps),
                     None => app.lights.borrow_mut().decks.push((path, lamps)),
                 }
+            }
+        }
+        // Each landmark's lit ward window luminance, the ward's light
+        // shared out as the block under it shares its own (`window_scale`),
+        // once its page of the list has come. Its hospital walls use it
+        // (landmark.wgsl).
+        {
+            let landmarks = app.landmarks.borrow();
+            let entries = &landmarks.index.landmarks;
+            if app.windows_told < entries.len() {
+                let buildings = app.buildings.borrow();
+                for (n, entry) in entries.iter().enumerate().skip(app.windows_told) {
+                    let at = sim::geodesy::from_ecef(glam::DVec3::from_array(entry.centre));
+                    if let Some(scale) = buildings.root.window_scale_at(at.lat.to_degrees(), at.lon.to_degrees()) {
+                        app.renderer.set_landmark_window(n as u64, scale * building::rules::WARD_LUMINANCE);
+                    }
+                }
+                app.windows_told = entries.len();
             }
         }
         // How high the airframe's datum is above the ground, for tests:
@@ -1651,7 +1678,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
         }
     }
-    app.drawing.retain(|frame| frame.done().is_none());
+    let held = app.frames_held;
+    app.drawing.retain(|frame| held || frame.done().is_none());
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
@@ -1912,6 +1940,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                 if let Some(fidelity) = app.fidelity.as_mut() {
                     fidelity.gpu_timed = Some(ms);
                 }
+                app.pass_gpu_ms = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
                 let shown = hud::smooth(app.gpu_ms, ms);
                 app.gpu_ms = Some(shown);
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
@@ -3222,6 +3251,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         finished: 0,
         rendered: false,
         unseen: false,
+        frames_held: false,
         display: None,
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
@@ -3248,11 +3278,13 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         cpu_laps: Vec::new(),
         telemetry,
         buildings_drawn: Default::default(),
+        windows_told: 0,
         terrain_drawn: Default::default(),
         pavement_drawn: Default::default(),
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
+        pass_gpu_ms: Vec::new(),
         measuring: Measuring {
             overdraw: start.overdraw,
             probe: start.probe.clone(),

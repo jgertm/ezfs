@@ -126,10 +126,16 @@ pub struct Cli {
     vulkan_memory: Option<f64>,
 
     /// While flying, write a CSV line to this file for each frame drawn:
-    /// seconds since the first, milliseconds since the frame before, and
-    /// the fidelity's level and load as it last said them
+    /// seconds since the first, milliseconds since the frame before, the
+    /// fidelity's level and load as it last said them, and where the
+    /// aircraft was
     #[arg(long)]
     frame_log: Option<PathBuf>,
+
+    /// While flying, stop after this many seconds from the start: for a
+    /// timed flight that runs unattended (deck/flights)
+    #[arg(long, value_name = "SECONDS")]
+    stop_after: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

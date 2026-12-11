@@ -8,6 +8,7 @@
 //! - `occlusion`: how much of the sky each vertex of a shape sees past
 //!   the shape itself, baked into it.
 //! - `index`: the list of landmarks the page reads.
+//! - `budget`: what one landmark may cost the page.
 //! - `bridges`: every bridge of the map as the page draws them.
 //! - `paving`: the levels of an airport's pavement as meshes, as the
 //!   page reads them (`landmark_paving` makes them).
@@ -18,3 +19,7 @@ pub use landmark_geometry::{basis, bridges, mesh, occlusion, paving, plan};
 
 #[path = "../src/index.rs"]
 pub mod index;
+
+/// What one landmark may cost the page, checked as the list is built.
+#[path = "../src/budget.rs"]
+pub mod budget;

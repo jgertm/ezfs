@@ -669,6 +669,11 @@ impl<'c> Laps<'c> {
         Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
     }
 
+    /// When the last lap ended, ms on the clock; 0 with no clock.
+    pub fn at(&self) -> f64 {
+        self.last
+    }
+
     /// The time since the last lap, as `name`'s. The lap is also the
     /// frame's last stage (`stage`), with or without a clock.
     pub fn lap(&mut self, name: &'static str) {

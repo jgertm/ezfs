@@ -31,6 +31,8 @@ fn takes_only_the_scenes_named() {
         fs::write(reference.join(format!("{scene}.png")), read(other, "png")).unwrap();
         fs::write(reference.join(format!("{scene}.json")), "{}").unwrap();
     }
+    // Alcatraz's accepted record is bay-noon's, so its counts change.
+    fs::write(reference.join("alcatraz.json"), read("bay-noon", "json")).unwrap();
     let index = workspace.join("index.html");
     fs::write(&index, "<p>the page</p>").unwrap();
     let mut files = drawn.clone();
@@ -43,6 +45,10 @@ fn takes_only_the_scenes_named() {
 
     let taken = accept(&workspace, &["--scenes", "alcatraz"], &files);
     assert!(taken.status.success(), "{}", String::from_utf8_lossy(&taken.stderr));
+    // The table of changed counts names the scene and each count's change.
+    let said = String::from_utf8_lossy(&taken.stdout);
+    let line = said.lines().find(|line| line.starts_with("alcatraz ") && line.contains(" -> ")).unwrap_or_else(|| panic!("no change of alcatraz's counts in:\n{said}"));
+    assert!(line.contains("triangles") && line.contains('%'), "{line}");
     assert_eq!(fs::read(reference.join("alcatraz.png")).unwrap(), read("alcatraz", "png"));
     assert_eq!(fs::read(reference.join("alcatraz.json")).unwrap(), read("alcatraz", "json"));
     assert_eq!(fs::read(reference.join("bay-noon.png")).unwrap(), read("alcatraz", "png"), "unlisted picture untouched");

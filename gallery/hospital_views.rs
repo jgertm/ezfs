@@ -1,4 +1,5 @@
-//! Draw the same two daytime views for each campus selected by the build.
+//! Draw the same two views for each campus selected by the build, by day
+//! and at midnight after the new moon of 2026 June 15.
 use building::shape::{self, Plane};
 use serde::Deserialize;
 use std::{env, fs, path::Path};
@@ -64,22 +65,26 @@ fn draw_campuses() {
                 .unwrap()
         };
         let [lat, lon] = plane.from_plane(target);
-        for (range, pitch) in [(300., -54f64), (5000., -20f64)] {
+        let mut first = slot == shard;
+        for ((range, pitch), (when, name)) in [(300., -54f64), (5000., -20f64)]
+            .into_iter()
+            .flat_map(|view| [(view, ("date=2026-04-20&time=17:30", "")), (view, ("date=2026-06-15&time=07:00", "-night"))])
+        {
             let angle = pitch.to_radians();
             let agl = -angle.sin() * range;
             let eye_lat = lat
                 - (angle.cos() * range / geodesy::meridian_radius(lat.to_radians())).to_degrees();
             let query = format!(
-                "?paused&bare&hide-aircraft&date=2026-04-20&time=17:30&camera=cockpit&still&pixels=960x640&lat={eye_lat}&lon={lon}&heading=0&agl={agl}&pitch={pitch}"
+                "?paused&bare&hide-aircraft&{when}&camera=cockpit&still&pixels=960x640&lat={eye_lat}&lon={lon}&heading=0&agl={agl}&pitch={pitch}"
             );
-            let shot = if slot == shard && range == 300. {
+            let shot = if std::mem::take(&mut first) {
                 gallery::draw(&mut chrome, &server, &query)
             } else {
                 gallery::draw_next(&mut chrome, &server, &query)
             }
             .unwrap();
             fs::write(
-                Path::new(&out).join(format!("campus-{slot:02}-{range:.0}m.png")),
+                Path::new(&out).join(format!("campus-{slot:02}-{range:.0}m{name}.png")),
                 shot.png,
             )
             .unwrap();

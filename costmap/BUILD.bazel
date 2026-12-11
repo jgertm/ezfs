@@ -1,0 +1,58 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+
+_SRCS = glob(["src/**/*.rs"])
+
+_DEPS = [
+    "//app:app_native",
+    "//app:headless",
+    "//chart",
+    "//laps",
+    "//render:render_lean",
+    "//site",
+    "@crates//:clap",
+    "@crates//:png",
+    "@crates//:serde",
+    "@crates//:serde_json",
+]
+
+# The cost map: what a frame costs over the built region (README.md).
+#
+#   bazelisk run //costmap -- sample --out /tmp/costmap.jsonl
+#
+# Manual: nothing builds from its output.
+rust_binary(
+    name = "costmap",
+    testonly = True,
+    srcs = _SRCS,
+    # The menus' pixel font for the maps' text (src/map.rs), and the
+    # sound's library, as the headless tests link it (//app:headless).
+    compile_data = [
+        "//native:libasound",
+        "//render:font/glyphs.bin",
+    ],
+    data = ["//native:libasound"],
+    edition = "2024",
+    rustc_flags = [
+        "-Clink-arg=$(execpath //native:libasound)",
+        "-Clink-arg=-Wl,--allow-shlib-undefined",
+    ],
+    tags = ["manual"],
+    deps = _DEPS,
+)
+
+rust_test(
+    name = "costmap_test",
+    size = "small",
+    crate = ":costmap",
+    edition = "2024",
+    rustc_flags = [
+        "-Clink-arg=$(execpath //native:libasound)",
+        "-Clink-arg=-Wl,--allow-shlib-undefined",
+    ],
+    compile_data = [
+        "//native:libasound",
+        "//render:font/glyphs.bin",
+    ],
+    data = ["//native:libasound"],
+    env = {"LD_LIBRARY_PATH": "../chrome++debian_libs+chrome_libs/usr/lib/x86_64-linux-gnu"},
+)

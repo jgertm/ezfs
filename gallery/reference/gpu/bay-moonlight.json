@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 400732,
+  "triangles": 400220,
   "draw_calls": 216,
-  "memory_mib": 333,
+  "memory_mib": 374,
   "bytes_written": 238509768,
-  "overdraw": 1.417,
-  "fragment_operations": 3991708581,
+  "overdraw": 1.422,
+  "fragment_operations": 3992518667,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -107,7 +107,7 @@
     {
       "name": "scene thin",
       "draw_calls": 48,
-      "triangles": 267945,
+      "triangles": 267081,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -131,7 +131,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 17900,
+      "triangles": 18076,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -139,7 +139,7 @@
     {
       "name": "glare splat",
       "draw_calls": 1,
-      "triangles": 17900,
+      "triangles": 18076,
       "pixels": 518400,
       "samples": 1,
       "bytes_written": 4147200
@@ -503,19 +503,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2213,
+      "operations": 2220,
       "texture_reads": 16,
       "coverage": 0.001,
-      "work": 2248.0,
+      "work": 2255.0,
       "triangles": 20506
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3527,
+      "operations": 3534,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 3216.0,
+      "work": 3223.0,
       "triangles": 101316
     },
     {
@@ -525,7 +525,7 @@
       "texture_reads": 15,
       "coverage": 0.004,
       "work": 2692.0,
-      "triangles": 95924
+      "triangles": 95060
     },
     {
       "name": "blades",
@@ -563,9 +563,9 @@
       "pass": "scene lights",
       "operations": 113,
       "texture_reads": 2,
-      "coverage": 0.305,
+      "coverage": 0.31,
       "work": 173.0,
-      "triangles": 17900
+      "triangles": 18076
     },
     {
       "name": "glare splat",
@@ -573,7 +573,7 @@
       "operations": 33,
       "texture_reads": 1,
       "coverage": null,
-      "triangles": 17900
+      "triangles": 18076
     },
     {
       "name": "glare 1",

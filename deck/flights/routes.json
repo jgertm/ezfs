@@ -1,0 +1,14 @@
+{
+  "about": "The timed Deck flights (README.md). Each route flies straight and level on the autopilot from its query for `seconds`. The first `warm` seconds are not measured.",
+  "size": "1280x800",
+  "seconds": 90,
+  "warm": 20,
+  "common": "camera=cockpit&autopilot&sound=off&clouds=&marine=none&wind=0,0&pitch=0",
+  "routes": [
+    {"name": "dense-sf-084", "title": "East San Francisco at 750 ft, heading 084, noon", "query": "aircraft=pc21&lat=37.771&lon=-122.47&heading=84&agl=229&speed=80&date=2026-06-15&time=20:10"},
+    {"name": "sparse-byron", "title": "Byron to Brentwood at 1,000 ft, noon", "query": "aircraft=pc21&lat=37.8284&lon=-121.6258&heading=330&agl=300&speed=80&date=2026-06-15&time=20:06"},
+    {"name": "night-kpao-final", "title": "Palo Alto runway 31, 5 km final, midnight", "query": "aircraft=c172sp&lat=37.423163&lon=-122.077424&heading=322&agl=362&speed=50&date=2026-06-15&time=07:00"},
+    {"name": "dawn-palo-alto", "title": "West over Palo Alto at 2,000 ft, sunrise", "query": "aircraft=pc21&lat=37.4831&lon=-122.1581&heading=270&agl=610&speed=60&date=2026-06-15&time=13:00"},
+    {"name": "fast-bay-pc21", "title": "The PC-21 at full power over the bay, 1,000 ft, noon", "query": "aircraft=pc21&lat=37.62&lon=-122.3&heading=330&agl=300&speed=150&date=2026-06-15&time=20:10"}
+  ]
+}

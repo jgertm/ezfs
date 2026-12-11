@@ -84,7 +84,7 @@ filegroup(
 
 filegroup(
     name = "format_sources",
-    srcs = ["src/index.rs"],
+    srcs = ["src/budget.rs", "src/index.rs"],
     visibility = ["//landmark/format:__pkg__"],
 )
 

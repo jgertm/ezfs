@@ -186,7 +186,10 @@ rust_library(
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
-    visibility = ["//native:__pkg__"],
+    visibility = [
+        "//costmap:__pkg__",
+        "//native:__pkg__",
+    ],
     deps = _SHARED_DEPS + [
         "//render:render_lean",
         "//site",
@@ -200,6 +203,7 @@ rust_library(
     name = "headless",
     testonly = True,
     srcs = ["headless/lib.rs"],
+    visibility = ["//costmap:__pkg__"],
     data = [
         "//web:packed_site",
         "//web:terrain_tars_index",

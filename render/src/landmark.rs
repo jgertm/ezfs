@@ -198,6 +198,10 @@ pub(crate) struct Uniform {
     pub lamp_info: [f32; 4],
     /// The line the heads are sorted along (`lamp_order`).
     pub lamp_axis: [f32; 4],
+    /// x: a lit window's luminance, cd/m², in the regional buildings of
+    /// the block under the landmark (`building::rules::WINDOW_LUMINANCE`
+    /// of a civic building times the block's window scale); 0 if unknown.
+    pub window: [f32; 4],
 }
 
 /// A landmark's roadway lights as the renderer takes them: where each
@@ -209,8 +213,9 @@ pub struct Lamps {
     pub colour: glam::Vec3,
 }
 
-pub(crate) fn uniform(lines: &[Line], lamps: Option<&Lamps>, origin: glam::DVec3) -> Uniform {
+pub(crate) fn uniform(lines: &[Line], lamps: Option<&Lamps>, window: f32, origin: glam::DVec3) -> Uniform {
     let mut uniform = Uniform::zeroed();
+    uniform.window[0] = window;
     uniform.offset[3] = lines.len().min(MAX_LINES) as f32;
     for (slot, line) in uniform.lines.iter_mut().zip(lines) {
         *slot = [[line.offset, line.half_width, line.cycle, line.stripe], [line.phase, line.color[0], line.color[1], line.color[2]]];

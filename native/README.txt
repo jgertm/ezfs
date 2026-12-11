@@ -50,7 +50,9 @@ The default measurement uses 300 frames. It writes the report in ~/.local/share/
 Use --out to select a different location. Use --help for all options.
 
 Use --frame-log FILE to record each displayed frame of a flight.
-Each line gives the time, the interval, and the detail level at that time.
+Each line gives the time, the interval, the detail level, the position, and the GPU time of each pass.
+Use --stop-after SECONDS to end a flight without input.
+The timed Deck flights use both (deck/flights/README.md).
 
 The Deck scene list is gallery/deck.json. Select a route with this command.
 

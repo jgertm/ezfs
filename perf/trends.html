@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ezfs performance trends</title>
+<!-- The template of perf/trends.py: it puts the data in place of the DATA mark. -->
+<style>
+.viz-root { color-scheme: light; --page:#f9f9f9; --surface:#ffffff; --text:#191919; --dim:#666666; --grid:#e7e7e7; --axis:#c2c2c2;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#6a4ce2; --bad:#dc3c3d; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root { color-scheme: dark; --page:#0b0b0b; --surface:#191919; --text:#efefef; --dim:#9c9c9c; --grid:#303030; --axis:#474747;
+    --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#9887ef; --bad:#eb6263; }
+}
+html, body { margin:0; background:#f9f9f9; }
+@media (prefers-color-scheme: dark) { html, body { background:#0b0b0b; } }
+.viz-root { background:var(--page); color:var(--text); font:14px system-ui, -apple-system, "Segoe UI", sans-serif; padding:1.5em 2em; }
+h1 { margin:0 0 .3em; } h2 { margin:2em 0 .4em; } .dim { color:var(--dim); font-size:12px; }
+.controls { display:flex; gap:.8em; flex-wrap:wrap; margin:.5em 0 1em; } select { font:inherit; }
+.charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(460px, 1fr)); gap:1em; }
+.card { background:var(--surface); border-radius:6px; padding:.8em 1em; position:relative; }
+.card h3 { margin:0 0 .3em; font-size:13px; font-weight:600; }
+.legend { display:flex; gap:1em; font-size:12px; color:var(--dim); margin-top:.2em; } .legend i { display:inline-block; width:10px; height:3px; border-radius:2px; margin-right:4px; vertical-align:middle; }
+svg text { fill:var(--dim); font-size:11px; font-variant-numeric:tabular-nums; }
+.tip { position:absolute; pointer-events:none; background:var(--surface); color:var(--text); border:1px solid var(--axis); border-radius:4px; padding:4px 8px; font-size:12px; white-space:nowrap; display:none; z-index:2; }
+table { border-collapse:collapse; } td, th { padding:3px 10px; border-bottom:1px solid var(--grid); text-align:left; font-variant-numeric:tabular-nums; }
+.bad { color:var(--bad); font-weight:600; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<h1>Performance trends</h1>
+<p class="dim">Commits in commit-date order, oldest at the left. Hover a chart for the commit. A flag is a latest value worse than the median of the five before it by more than the noise: 2% for counts, two times the run-to-run spread for Deck timings.</p>
+<div id="flags"></div>
+
+<h2>Gallery scene costs</h2>
+<p class="dim">From the records in gallery/reference/gpu, in every commit that changed them. The Deck's GPU time comes from the Deck's cost model, where one is fitted.</p>
+<div class="controls"><label>Scene <select id="scene"></select></label></div>
+<div class="charts" id="gallery"></div>
+
+<h2>Cost map</h2>
+<p class="dim">One point for each cost map drawn with <code>--trend</code>: the mean, the 95th percentile and the worst cell of a map.</p>
+<div class="controls"><label>Map <select id="map"></select></label></div>
+<div class="charts" id="costmap"></div>
+
+<h2>Timed Deck flights</h2>
+<p class="dim">The median of the flights of a run. The fidelity held is what a regression lowers first.</p>
+<div class="controls"><label>Route <select id="route"></select></label></div>
+<div class="charts" id="deck"></div>
+
+<h2>Device benchmarks</h2>
+<p class="dim">The median GPU time over the scenes of each report in perf/, in every commit that changed it.</p>
+<div class="charts" id="devices"></div>
+
+<h2>Build and test health</h2>
+<p class="dim">Not recorded by commit yet. The build queue log (~/.local/state/ezfs/queue/log) records each build's wait and run times by checkout, not by commit, and the five-profile check writes no record. Neither is shown here.</p>
+</div>
+<script>
+const DATA = /*DATA*/null;
+const css = n => getComputedStyle(document.querySelector('.viz-root')).getPropertyValue(n).trim();
+const SERIES = ['--s1', '--s2', '--s3', '--s4'];
+const short = c => c ? c.slice(0, 8) : '';
+const fmt = v => v == null ? '-' : Math.abs(v) >= 1e9 ? (v / 1e9).toFixed(2) + 'G' : Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + 'M' : Math.abs(v) >= 1e4 ? (v / 1e3).toFixed(0) + 'k' : Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2);
+
+// A line chart: points are {commit, subject, values: {series: y}}, in order.
+function chart(parent, title, points, names) {
+  const card = document.createElement('div'); card.className = 'card'; parent.appendChild(card);
+  card.innerHTML = `<h3>${title}</h3>`;
+  const W = 460, H = 170, L = 52, R = 10, T = 8, B = 18;
+  const ys = points.flatMap(p => names.map(n => p.values[n])).filter(v => v != null && isFinite(v));
+  if (!ys.length) { card.innerHTML += '<p class="dim">No data.</p>'; return; }
+  let lo = Math.min(...ys), hi = Math.max(...ys); if (lo > 0 && lo < hi * 0.5) lo = 0; if (hi === lo) { hi += 1; lo = Math.max(0, lo - 1); }
+  const x = i => L + (W - L - R) * (points.length > 1 ? i / (points.length - 1) : 0.5);
+  const y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('width', '100%'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', title);
+  const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; svg.appendChild(e); return e; };
+  for (const v of [lo, (lo + hi) / 2, hi]) { add('line', {x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: css('--grid'), 'stroke-width': 1}); add('text', {x: L - 6, y: y(v) + 4, 'text-anchor': 'end'}, fmt(v)); }
+  add('line', {x1: L, x2: W - R, y1: H - B, y2: H - B, stroke: css('--axis'), 'stroke-width': 1});
+  add('text', {x: L, y: H - 4}, short(points[0].commit)); add('text', {x: W - R, y: H - 4, 'text-anchor': 'end'}, short(points[points.length - 1].commit));
+  names.forEach((n, k) => {
+    const pts = points.map((p, i) => [x(i), p.values[n]]).filter(([, v]) => v != null && isFinite(v)).map(([px, v]) => `${px.toFixed(1)},${y(v).toFixed(1)}`);
+    add('polyline', {points: pts.join(' '), fill: 'none', stroke: css(SERIES[k]), 'stroke-width': 2, 'stroke-linejoin': 'round'});
+  });
+  const cross = add('line', {y1: T, y2: H - B, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden'});
+  const dots = names.map((n, k) => add('circle', {r: 4, fill: css(SERIES[k]), stroke: css('--surface'), 'stroke-width': 2, visibility: 'hidden'}));
+  card.appendChild(svg);
+  if (names.length > 1) card.insertAdjacentHTML('beforeend', `<div class="legend">${names.map((n, k) => `<span><i style="background:${css(SERIES[k])}"></i>${n}</span>`).join('')}</div>`);
+  const tip = document.createElement('div'); tip.className = 'tip'; card.appendChild(tip);
+  svg.addEventListener('mousemove', ev => {
+    const r = svg.getBoundingClientRect(), mx = (ev.clientX - r.left) * W / r.width;
+    const i = Math.max(0, Math.min(points.length - 1, Math.round((mx - L) / ((W - L - R) / Math.max(points.length - 1, 1)))));
+    const p = points[i];
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    names.forEach((n, k) => { const v = p.values[n]; dots[k].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[k].setAttribute('cx', x(i)); dots[k].setAttribute('cy', y(v)); } });
+    tip.innerHTML = `<b>${short(p.commit)}</b> ${(p.subject || '').replace(/</g, '&lt;').slice(0, 70)}<br>` + names.map(n => `${n}: ${fmt(p.values[n])}`).join('<br>');
+    tip.style.display = 'block'; tip.style.left = Math.min(r.width - 220, (ev.clientX - r.left) + 12) + 'px'; tip.style.top = (ev.clientY - card.getBoundingClientRect().top + 10) + 'px';
+  });
+  svg.addEventListener('mouseleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); dots.forEach(d => d.setAttribute('visibility', 'hidden')); });
+}
+
+function options(select, items, chosen) {
+  select.innerHTML = items.map(v => `<option${v === chosen ? ' selected' : ''}>${v}</option>`).join('');
+}
+
+// Flags.
+const flags = document.getElementById('flags');
+const table = fs => `<table><tr><th>Where</th><th>Measure</th><th>Baseline</th><th>Latest</th></tr>${fs.map(f => `<tr><td class="bad">&#9888; ${f.where}</td><td>${f.measure}</td><td>${fmt(f.baseline)}</td><td>${fmt(f.latest)}</td></tr>`).join('')}</table>`;
+const main = DATA.flags.filter(f => !f.scene), each = DATA.flags.filter(f => f.scene);
+flags.innerHTML = (main.length ? table(main) : '<p>No total is worse than its baseline.</p>')
+  + (each.length ? `<details><summary>${each.length} measures of single gallery scenes are worse than their baselines</summary>${table(each)}</details>` : '');
+
+// Gallery.
+const scenes = [...new Set(DATA.gallery.flatMap(p => Object.keys(p.scenes)))].sort();
+const sceneSelect = document.getElementById('scene');
+options(sceneSelect, ['All scenes'].concat(scenes), 'All scenes');
+function drawGallery() {
+  const el = document.getElementById('gallery'); el.innerHTML = '';
+  const s = sceneSelect.value;
+  for (const m of DATA.measures) {
+    const points = DATA.gallery.map(p => {
+      const vs = Object.values(p.scenes).map(r => r[m]).filter(v => v != null).sort((a, b) => a - b);
+      const values = s === 'All scenes'
+        ? {median: vs.length ? vs[Math.floor(vs.length / 2)] : null, worst: vs.length ? vs[vs.length - 1] : null}
+        : {[s]: (p.scenes[s] || {})[m]};
+      return {commit: p.commit, subject: p.subject, values};
+    });
+    chart(el, m.replace(/_/g, ' '), points, s === 'All scenes' ? ['median', 'worst'] : [s]);
+  }
+}
+sceneSelect.onchange = drawGallery; drawGallery();
+
+// Cost map.
+const maps = [...new Set(DATA.costmap.flatMap(l => Object.keys(l.maps || {})))].sort();
+const mapSelect = document.getElementById('map');
+options(mapSelect, maps, maps.find(k => k.startsWith('deck/fps@229')) || maps.find(k => k.startsWith('triangles@229')) || maps[0]);
+function drawCostmap() {
+  const el = document.getElementById('costmap'); el.innerHTML = '';
+  if (!maps.length) { el.innerHTML = '<p class="dim">No cost map has been drawn with --trend yet.</p>'; return; }
+  const k = mapSelect.value;
+  const points = DATA.costmap.slice().sort((a, b) => a.ctime - b.ctime).map(l => ({commit: l.commit, subject: l.subject, values: Object.fromEntries(['mean', 'p95', 'worst'].map(s => [s, (l.maps[k] || {})[s]]))}));
+  chart(el, k.replace(/@/g, ', '), points, ['mean', 'p95', 'worst']);
+}
+mapSelect.onchange = drawCostmap; drawCostmap();
+
+// Deck flights.
+const measured = DATA.deck.filter(l => l.status === 'measured');
+const routes = [...new Set(measured.map(l => l.route))].sort();
+const routeSelect = document.getElementById('route');
+options(routeSelect, routes, routes[0]);
+function drawDeck() {
+  const el = document.getElementById('deck'); el.innerHTML = '';
+  if (!routes.length) { el.innerHTML = `<p class="dim">No timed Deck flight has been measured yet. ${DATA.deck.filter(l => l.status === 'refused').length} runs were refused.</p>`; return; }
+  const runs = measured.filter(l => l.route === routeSelect.value).sort((a, b) => a.ctime - b.ctime);
+  const pts = names => runs.map(l => ({commit: l.build.commit, subject: l.subject, values: Object.fromEntries(names.map(n => [n, l.median[n]]))}));
+  chart(el, 'Frame time, ms', pts(['p50_ms', 'p95_ms', 'p99_ms']), ['p50_ms', 'p95_ms', 'p99_ms']);
+  chart(el, 'Rate held, Hz', pts(['rate']), ['rate']);
+  chart(el, 'Scale held', pts(['scale']), ['scale']);
+  chart(el, 'Reach and rung held', pts(['reach', 'rung']), ['reach', 'rung']);
+  chart(el, 'GPU and CPU time, ms', pts(['gpu_ms', 'cpu_ms']), ['gpu_ms', 'cpu_ms']);
+}
+routeSelect.onchange = drawDeck; drawDeck();
+
+// Device benchmarks.
+const devices = document.getElementById('devices');
+const names = Object.keys(DATA.devices).sort();
+if (!names.length) devices.innerHTML = '<p class="dim">No device reports.</p>';
+for (const n of names) chart(devices, n, DATA.devices[n].map(p => ({commit: p.commit, subject: p.subject, values: {'median GPU ms': p.median_gpu_ms}})), ['median GPU ms']);
+</script>
+</body>
+</html>

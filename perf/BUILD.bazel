@@ -1,3 +1,4 @@
+load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # What drawing costs: the counts a frame is made of, the timings a real
@@ -46,4 +47,15 @@ rust_binary(
         ":perf",
         "@crates//:clap",
     ],
+)
+
+# The performance trends, commit by commit, as one static page (README.md,
+# "Trends"). Manual: it reads the checkout's history.
+#
+#   bazelisk run //perf:trends
+py_binary(
+    name = "trends",
+    srcs = ["trends.py"],
+    data = ["trends.html"],
+    tags = ["manual"],
 )

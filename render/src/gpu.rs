@@ -33,6 +33,11 @@ use crate::{
 /// one. The fidelity's CPU time omits it (`Stats::cpu_laps`).
 pub const ACQUIRE: &str = "render: acquire";
 
+/// The least wait for the surface's texture, ms, that a refresh of the
+/// display ended (`Renderer::refreshed`): a surface with a texture free
+/// gives it in well under a millisecond.
+const REFRESH_WAIT: f64 = 1.0;
+
 /// How many boxes the aircraft's bounds are worked out from, and how
 /// many nodes and materials a model may have. The last two size the
 /// arrays of `Aircraft` in aircraft.wgsl.
@@ -5833,6 +5838,10 @@ pub struct Renderer {
     /// What the surface says to every request, for a test: a surface
     /// that gives no texture (`refuse_surface`).
     refused: Option<&'static str>,
+    /// When the surface last gave a texture after a wait for one
+    /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
+    /// the display's refreshes, with a FIFO surface (`refreshed`).
+    refreshed: Option<f64>,
     /// What the sky-view table was made for, with the renderer's tuning
     /// then, and the radii and exposure it was made with: it is kept
     /// while `sky_view::holds`.
@@ -5865,6 +5874,8 @@ pub struct Renderer {
     /// The roadway lights of each landmark, by its number in the list of
     /// landmarks (a landmark's key is that times 256 and its level).
     landmark_lamps: HashMap<u64, crate::landmark::Lamps>,
+    /// Each landmark's lit window luminance, cd/m² (`Uniform::window`).
+    landmark_windows: HashMap<u64, f32>,
     /// One instance for each light drawn as a point this frame, in a
     /// buffer that grows as needed, and how many.
     lamps: wgpu::Buffer,
@@ -6623,6 +6634,7 @@ impl Renderer {
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
             landmark_lamps: HashMap::new(),
+            landmark_windows: HashMap::new(),
             lamp_count: 0,
             device,
             queue,
@@ -6669,6 +6681,7 @@ impl Renderer {
             clouds_still: false,
             surface_said: "",
             refused: None,
+            refreshed: None,
             sky_view_made: None,
             clouded: false,
             picture,
@@ -7063,6 +7076,14 @@ impl Renderer {
     /// What the canvas last said when asked for a texture to draw into.
     pub fn surface_said(&self) -> &'static str {
         self.surface_said
+    }
+
+    /// When the surface last gave a texture after waiting for one, ms
+    /// on the renderer's clock (`set_clock`): just after a refresh of
+    /// the display, which a FIFO surface waits for. None with no
+    /// surface, or one that never made a frame wait.
+    pub fn refreshed(&self) -> Option<f64> {
+        self.refreshed
     }
 
     /// Whether the last frame had a texture to draw into: the surface
@@ -7746,7 +7767,7 @@ impl Renderer {
         };
         let uniform = buffer(
             "landmark",
-            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
+            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, 0.0, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         self.drop_landmark(key);
@@ -8689,6 +8710,9 @@ impl Renderer {
                 let current = surface.get_current_texture();
                 // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
                 laps.lap(ACQUIRE);
+                if laps.took.last().is_some_and(|(_, ms)| *ms >= REFRESH_WAIT) {
+                    self.refreshed = Some(laps.at());
+                }
                 self.surface_said = match &current {
                     wgpu::CurrentSurfaceTexture::Success(_) => "success",
                     wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
@@ -8880,7 +8904,8 @@ impl Renderer {
         for key in view.landmarks.iter().chain(&view.casters) {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
             turn_turbines |= landmark.turbine;
-            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), landmark.origin);
+            let window = self.landmark_windows.get(&(key >> 8)).copied().unwrap_or(0.0);
+            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), window, landmark.origin);
             let offset = (landmark.origin - view.camera_pos).as_vec3();
             self.queue.write_buffer(&self.landmark_arena.tiles, self.landmark_arena.held[key].tile as u64 * 16, bytemuck::bytes_of(&offset.extend(0.).to_array()));
             uniform.offset[..3].copy_from_slice(&offset.to_array());
@@ -10138,6 +10163,13 @@ impl Renderer {
     /// of landmarks: they light its deck.
     pub fn set_landmark_lamps(&mut self, landmark: u64, lamps: crate::landmark::Lamps) {
         self.landmark_lamps.insert(landmark, lamps);
+    }
+
+    /// The luminance of a lit window, cd/m², in the regional buildings
+    /// about the landmark numbered `landmark` in the list of landmarks:
+    /// its hospital windows have it (`WARD`, landmark.wgsl).
+    pub fn set_landmark_window(&mut self, landmark: u64, luminance: f32) {
+        self.landmark_windows.insert(landmark, luminance);
     }
 
     /// Puts this frame's lights in their buffer, growing it if they do

@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
-pub use crate::platform::{asked, block_on, now, record_asked, skip_clock, utc_ms};
+pub use crate::platform::{asked, block_on, hold_clock, now, record_asked, skip_clock, utc_ms};
 /// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
 pub use input::Pad;
 
@@ -214,11 +214,35 @@ impl Sim {
         crate::turn::tally()
     }
 
+    /// The GPU time of each pass of the latest frame whose timestamps
+    /// came back, ms, by the pass's name; empty where the GPU's time is
+    /// not measured.
+    pub fn pass_gpu_ms(&self) -> Vec<(&'static str, f64)> {
+        self.app.borrow().pass_gpu_ms.clone()
+    }
+
+    /// The ground at a place, degrees, as the loaded terrain tiles know
+    /// it: the height above mean sea level, m, and the share of water,
+    /// 0 to 1. None where no tile or geoid tile is loaded there.
+    pub fn ground(&self, lat: f64, lon: f64) -> Option<(f64, f64)> {
+        let app = self.app.borrow();
+        let cache = app.terrain.borrow();
+        let height = cache.tiles.height(lat, lon)?;
+        let sea = app.geoid.height_if_there(lat, lon)?;
+        Some((height - sea, cache.tiles.water(lat, lon).unwrap_or(0.0)))
+    }
+
     /// Draws every frame, as a window does, with a picture that goes to
     /// no screen (`render::NativeTarget::Null`): for a test of what a
     /// frame does with its surface.
     pub fn draw_every_frame(&mut self) {
         self.app.borrow_mut().unseen = false;
+    }
+
+    /// Keeps the frames given on the GPU, done or not, while `held`: a
+    /// GPU behind the display, for a test of the loop (`wait`).
+    pub fn hold_frames(&mut self, held: bool) {
+        self.app.borrow_mut().frames_held = held;
     }
 
     /// Tells the display's rate, Hz: the monitor's, as the window has
@@ -248,13 +272,18 @@ impl Sim {
     /// second, each a whole frame's work but the picture.
     ///
     /// 1. The GPU still at the last two frames: the call blocks until
-    ///    the oldest is done, at most one tick of the display, then
-    ///    returns zero. The next frame then starts at once, in time for
-    ///    the next presentation.
-    /// 2. A frame not yet due at the rate held: the wait ends when it
-    ///    is due (`fidelity::Fidelity::due_at`).
-    /// 3. Anything else: the display's next tick, where its rate is
-    ///    known (`set_display`).
+    ///    the oldest is done, for one tick of the display's at most, in
+    ///    real time, and asks for no wait. The next frame then starts
+    ///    at once, in time for the next refresh.
+    /// 2. Anything else, with the display's rate known (`set_display`):
+    ///    the wait ends on the display's first refresh at which the
+    ///    next frame is due (`fidelity::Fidelity::due_at`). The
+    ///    refreshes are a tick apart, in step with the last that the
+    ///    surface waited for (`render::Renderer::refreshed`); with no
+    ///    such wait, in step with the clock.
+    ///
+    /// A wait to a tick of the clock out of step with the display's
+    /// refreshes lost about one frame in two at 60 Hz on a Steam Deck.
     ///
     /// A surface that gives no texture (minimised, hidden, lost) returns
     /// at once, so the loop waits: `REFUSED_WAIT`, doubled at each
@@ -269,16 +298,22 @@ impl Sim {
                 let Some(hz) = app.display else { return Duration::ZERO };
                 let (tick, now) = (1000.0 / hz, platform::now());
                 if !hud::draw_now(app.drawing.len(), app.still, now - app.given) {
-                    while app.drawing.first().is_some_and(|frame| frame.done().is_none()) && platform::now() < now + tick {
+                    let until = std::time::Instant::now() + ms(tick);
+                    while (app.frames_held || app.drawing.first().is_some_and(|frame| frame.done().is_none())) && std::time::Instant::now() < until {
                         app.renderer.poll(false);
                         std::thread::sleep(GPU_POLL);
                     }
                     return Duration::ZERO;
                 }
-                match app.fidelity.as_ref().filter(|f| !f.due(now, app.given)) {
-                    Some(fidelity) => ms(fidelity.due_at(app.given) - now),
-                    None => ms(((now / tick).floor() + 1.0) * tick - now),
-                }
+                let due = app.fidelity.as_ref().filter(|f| !f.due(now, app.given)).map_or(now, |f| f.due_at(app.given));
+                let phase = app.renderer.refreshed().unwrap_or(0.0);
+                // The first refresh at or after `due`; with nothing due
+                // later, the first after `now`.
+                let refresh = match due > now {
+                    true => phase + ((due - phase) / tick).ceil() * tick,
+                    false => phase + (((now - phase) / tick).floor() + 1.0) * tick,
+                };
+                ms(refresh - now)
             }
             n => (REFUSED_WAIT * 2u32.saturating_pow(n.min(16) - 1)).min(REFUSED_WAIT_MAX),
         }
