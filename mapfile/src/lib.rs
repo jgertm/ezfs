@@ -1,7 +1,8 @@
 //! Passes over an OpenStreetMap file (`.osm.pbf`).
 //!
 //! The file is blocks of some thousands of elements, each compressed by
-//! itself. A pass decodes the blocks on every core, gives each block's
+//! itself. A pass decodes the blocks that hold the kinds of element it
+//! asks for (`Map`), on every core, gives each block's
 //! elements to a function with something to gather them in, and puts
 //! what the blocks gathered together in the order the blocks are in the
 //! file: the same result on every run, whatever the threads did. (The
@@ -9,42 +10,187 @@
 //! come and combines what each element gave in whatever order that
 //! was, element by element.)
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use osmpbf::{Blob, BlobDecode, BlobReader, Element};
 
-/// What `take` gathered from each block of the file, a `start()` for
-/// each, joined in the file's order by `join`.
+/// The kinds of element a pass asks for: the sum of those it reads.
+pub const NODES: u8 = 1;
+pub const WAYS: u8 = 2;
+pub const RELATIONS: u8 = 4;
+pub const ALL: u8 = NODES | WAYS | RELATIONS;
+
+/// What a file's header says of one whose elements are all its nodes,
+/// then all its ways, then all its relations, each kind by number
+/// (<https://wiki.openstreetmap.org/wiki/PBF_Format>, "Definition of
+/// the OSMHeader fileblock").
+const SORTED: &str = "Sort.Type_then_ID";
+
+/// A file's blocks as they are in the file, still compressed, and the
+/// kinds of element each holds. A pass decodes only the blocks that
+/// hold a kind it asks for: a file is mostly nodes, and its ways and
+/// relations are in few blocks.
+pub struct Map {
+    path: PathBuf,
+    blobs: Vec<Blob>,
+    holds: Vec<u8>,
+}
+
+/// The kinds of element in a block.
+fn kinds(blob: &Blob) -> Result<u8, osmpbf::Error> {
+    let mut holds = 0;
+    if let BlobDecode::OsmData(block) = blob.decode()? {
+        for group in block.groups() {
+            if group.nodes().next().is_some() || group.dense_nodes().next().is_some() {
+                holds |= NODES;
+            }
+            if group.ways().next().is_some() {
+                holds |= WAYS;
+            }
+            if group.relations().next().is_some() {
+                holds |= RELATIONS;
+            }
+        }
+    }
+    Ok(holds)
+}
+
+/// The first of `from..to` that `is` holds for, where it holds for none
+/// before that one and all from it on; `to` if for none.
+fn first<E>(from: usize, to: usize, mut is: impl FnMut(usize) -> Result<bool, E>) -> Result<usize, E> {
+    let (mut low, mut high) = (from, to);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if is(middle)? {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    Ok(low)
+}
+
+impl Map {
+    /// Reads the file, the disk's work, and finds what each block holds.
+    /// In a sorted file that is a search for the first block with ways
+    /// and the first with relations, some tens of blocks decoded;
+    /// otherwise every block is decoded once, on every core.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        laps::lap("before the map");
+        let blobs: Vec<Blob> = BlobReader::from_path(path).map_err(|e| describe(&e))?.collect::<Result<_, _>>().map_err(|e| describe(&e))?;
+        let mut sorted = false;
+        for blob in blobs.iter().take(1) {
+            if let BlobDecode::OsmHeader(header) = blob.decode().map_err(|e| describe(&e))? {
+                sorted = header.optional_features().iter().any(|feature| feature == SORTED);
+            }
+        }
+        let holds: Vec<u8> = if sorted {
+            let mut seen: Vec<Option<u8>> = vec![None; blobs.len()];
+            let mut look = |n: usize, kind: u8| -> Result<bool, osmpbf::Error> {
+                if seen[n].is_none() {
+                    seen[n] = Some(kinds(&blobs[n])?);
+                }
+                Ok(seen[n].is_some_and(|holds| holds & kind != 0))
+            };
+            let ways = first(1.min(blobs.len()), blobs.len(), |n| look(n, WAYS | RELATIONS)).map_err(|e| describe(&e))?;
+            let relations = first(ways, blobs.len(), |n| look(n, RELATIONS)).map_err(|e| describe(&e))?;
+            seen.iter()
+                .enumerate()
+                .map(|(n, seen)| seen.unwrap_or(if n == 0 { 0 } else if n < ways { NODES } else if n < relations { WAYS } else { RELATIONS }))
+                .collect()
+        } else {
+            laps::parallel::map(&blobs, |_, blob| kinds(blob)).into_iter().collect::<Result<_, _>>().map_err(|e| describe(&e))?
+        };
+        let with = |kind: u8| holds.iter().filter(|&&holds| holds & kind != 0).count();
+        laps::lap(&format!(
+            "the map's {} blocks{}: {} with nodes, {} with ways, {} with relations",
+            blobs.len(),
+            if sorted { ", sorted" } else { "" },
+            with(NODES),
+            with(WAYS),
+            with(RELATIONS),
+        ));
+        Ok(Self { path: path.into(), blobs, holds })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// What `take` gathered from each block of the file, a `start()` for
+    /// each, joined in the file's order by `join`. `take` gets only the
+    /// elements of `kinds`.
+    pub fn fold<A: Send>(
+        &self,
+        kinds: u8,
+        start: impl Fn() -> A + Sync,
+        take: impl Fn(Element, &mut A) + Sync,
+        join: impl Fn(A, A) -> A,
+    ) -> Result<A, String> {
+        let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", self.path.display());
+        let gathered: Vec<Result<A, String>> = laps::parallel::map(&self.blobs, |n, blob| {
+            let mut held = start();
+            if self.holds[n] & kinds == 0 {
+                return Ok(held);
+            }
+            if let BlobDecode::OsmData(block) = blob.decode().map_err(|e| describe(&e))? {
+                // The order of `PrimitiveBlock::for_each_element`.
+                for group in block.groups() {
+                    if kinds & NODES != 0 {
+                        for node in group.nodes() {
+                            take(Element::Node(node), &mut held);
+                        }
+                        for node in group.dense_nodes() {
+                            take(Element::DenseNode(node), &mut held);
+                        }
+                    }
+                    if kinds & WAYS != 0 {
+                        for way in group.ways() {
+                            take(Element::Way(way), &mut held);
+                        }
+                    }
+                    if kinds & RELATIONS != 0 {
+                        for relation in group.relations() {
+                            take(Element::Relation(relation), &mut held);
+                        }
+                    }
+                }
+            }
+            Ok(held)
+        });
+        let mut all = start();
+        for block in gathered {
+            all = join(all, block?);
+        }
+        Ok(all)
+    }
+
+    /// What `take` pushed for the file's elements of `kinds`, in the
+    /// file's order.
+    pub fn gather<T: Send>(&self, kinds: u8, take: impl Fn(Element, &mut Vec<T>) + Sync) -> Result<Vec<T>, String> {
+        self.fold(kinds, Vec::new, take, |mut all, mut block| {
+            all.append(&mut block);
+            all
+        })
+    }
+}
+
+/// One pass over every element of a file: `Map::fold` for a tool that
+/// makes no second pass.
 pub fn fold<A: Send>(
     path: &Path,
     start: impl Fn() -> A + Sync,
     take: impl Fn(Element, &mut A) + Sync,
     join: impl Fn(A, A) -> A,
 ) -> Result<A, String> {
-    let describe = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
-    // The blocks as they are in the file, still compressed: reading
-    // them is the disk's work, decoding them the cores'.
-    let blobs: Vec<Blob> = BlobReader::from_path(path).map_err(|e| describe(&e))?.collect::<Result<_, _>>().map_err(|e| describe(&e))?;
-    let gathered: Vec<Result<A, String>> = laps::parallel::map(&blobs, |_, blob| {
-        let mut held = start();
-        if let BlobDecode::OsmData(block) = blob.decode().map_err(|e| describe(&e))? {
-            block.for_each_element(|element| take(element, &mut held));
-        }
-        Ok(held)
-    });
-    let mut all = start();
-    for block in gathered {
-        all = join(all, block?);
-    }
-    Ok(all)
+    Map::open(path)?.fold(ALL, start, take, join)
 }
 
-/// What `take` pushed for the file's elements, in the file's order.
+/// One pass over every element of a file: `Map::gather` for a tool that
+/// makes no second pass.
 pub fn gather<T: Send>(path: &Path, take: impl Fn(Element, &mut Vec<T>) + Sync) -> Result<Vec<T>, String> {
-    fold(path, Vec::new, take, |mut all, mut block| {
-        all.append(&mut block);
-        all
-    })
+    Map::open(path)?.gather(ALL, take)
 }
 
 /// When the file was cut, as its header says: seconds since 1970.
@@ -88,6 +234,16 @@ pub fn iso8601(seconds: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_first_of_a_run_is_found() {
+        let never = |_: usize| Ok::<_, ()>(false);
+        assert_eq!(first(1, 9, never), Ok(9));
+        for from in 0..9 {
+            assert_eq!(first(0, 9, |n| Ok::<_, ()>(n >= from)), Ok(from));
+        }
+        assert_eq!(first(4, 4, never), Ok(4));
+    }
 
     #[test]
     fn seconds_become_dates() {

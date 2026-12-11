@@ -160,8 +160,8 @@ fn mask_cell((lat, lon): Point) -> MaskCell {
 
 #[derive(Default)]
 struct Masks {
-    roads: HashMap<MaskCell, Vec<Segment>>,
-    paved: HashMap<MaskCell, Vec<usize>>,
+    roads: laps::ids::CellMap<Vec<Segment>>,
+    paved: laps::ids::CellMap<Vec<usize>>,
     outlines: Vec<Area>,
 }
 
@@ -213,24 +213,24 @@ enum Way {
 
 // Build from the same road rules the renderer uses. A median needs its own
 // mapped grass polygon or hedge, with clearance from both carriageways.
-fn ways(path: &Path, masks: &mut Masks) -> Result<Vec<Vec<Point>>, String> {
-    let nodes: HashMap<_, _> = mapfile::gather(path, |element, out| {
-        let (id, point) = match element {
-            Element::Node(n) => (n.id(), (n.lat(), n.lon())),
-            Element::DenseNode(n) => (n.id(), (n.lat(), n.lon())),
-            _ => return,
-        };
-        if in_window(point, 0.025) {
-            out.push((id, point));
-        }
-    })?
-    .into_iter()
-    .collect();
-    let ways = mapfile::gather(path, |element, out| {
+/// A node of the map with where it is, if `ways` needs it.
+fn near(id: i64, point: Point) -> Option<(i64, Point)> {
+    in_window(point, 0.025).then_some((id, point))
+}
+
+/// `nodes` are what `near` gave for every node of the map.
+fn ways(map: &mapfile::Map, mut nodes: Vec<(i64, Point)>, masks: &mut Masks) -> Result<Vec<Vec<Point>>, String> {
+    // A sorted list, searched: a hash map of these millions of nodes is
+    // filled on one core.
+    if !nodes.is_sorted_by_key(|node| node.0) {
+        laps::parallel::sort_by(&mut nodes, |a, b| a.0.cmp(&b.0));
+    }
+    let place = |id: i64| nodes.binary_search_by_key(&id, |node| node.0).ok().map(|n| nodes[n].1);
+    let ways = map.gather(mapfile::WAYS, |element, out| {
         let Element::Way(way) = element else { return };
         if !way
             .refs()
-            .any(|id| nodes.get(&id).is_some_and(|&p| in_window(p, 0.001)))
+            .any(|id| place(id).is_some_and(|p| in_window(p, 0.001)))
         {
             return;
         }
@@ -261,11 +261,10 @@ fn ways(path: &Path, masks: &mut Masks) -> Result<Vec<Vec<Point>>, String> {
         // Preserve missing-node breaks at the outside of the padded window.
         out.push((
             kind,
-            way.refs()
-                .map(|id| nodes.get(&id).copied())
-                .collect::<Vec<_>>(),
+            way.refs().map(place).collect::<Vec<_>>(),
         ));
     })?;
+    laps::lap("habitats: ways");
     let mut hedges = Vec::new();
     for (kind, points) in ways {
         match kind {
@@ -381,13 +380,39 @@ fn hedge_roots(lines: &[Vec<Point>], masks: &Masks) -> Vec<Root> {
 fn main() -> Result<(), String> {
     let args = Args::parse();
     let mut cover = Cover::default();
-    let osm = map_areas::read(&args.map, |tags| area_class(tags))?;
+    let map = mapfile::Map::open(&args.map)?;
+    let outlines = map_areas::outlines(&map, |tags| [area_class(tags)])?;
+    // One pass over the map's nodes, which are most of it: for the
+    // outlines' nodes and for those of the hedges, roads and paved ground.
+    let (corners, nodes) = map.fold(
+        mapfile::NODES,
+        || (Vec::new(), Vec::new()),
+        |element, (corners, nodes)| {
+            let (id, point) = match element {
+                Element::Node(n) => (n.id(), (n.lat(), n.lon())),
+                Element::DenseNode(n) => (n.id(), (n.lat(), n.lon())),
+                _ => return,
+            };
+            corners.extend(outlines.node(id, point.0, point.1));
+            nodes.extend(near(id, point));
+        },
+        |mut all, mut block| {
+            all.0.append(&mut block.0);
+            all.1.append(&mut block.1);
+            all
+        },
+    )?;
+    laps::lap("habitats: the map's nodes");
+    let [osm] = outlines.areas(corners);
     let survey = survey(&args.survey)?;
+    laps::lap("habitats: the survey");
     for area in osm.iter().chain(&survey) {
         scan(&mut cover, area);
     }
+    laps::lap("habitats: areas drawn into the cover");
     let mut masks = Masks::default();
-    let hedges = ways(&args.map, &mut masks)?;
+    let hedges = ways(&map, nodes, &mut masks)?;
+    laps::lap("habitats: hedges, roads and paved ground");
     let mut counts = [0; 7];
     let tiles = std::mem::take(cover.tiles_mut())
         .into_iter()
@@ -397,6 +422,7 @@ fn main() -> Result<(), String> {
         let (counts, roots) = scatter(*key, &mut tile, &masks);
         (*key, tile, counts, roots)
     });
+    laps::lap("habitats: plants scattered");
     let mut roots = hedge_roots(&hedges, &masks);
     for (key, tile, sums, mut candidates) in results {
         cover.tiles_mut().insert(key, tile);
@@ -421,7 +447,10 @@ fn main() -> Result<(), String> {
         "survey_polygons": survey.len(), "osm_areas_read": osm.len(),
         "osm_hedge_ways": hedges.len(), "candidates": candidates,
     });
+    laps::lap("habitats: roots in order");
     cover.write(&args.cover)?;
     fs::write(args.roots, serde_json::to_vec(&roots).unwrap()).map_err(|e| e.to_string())?;
-    fs::write(args.report, format!("{report:#}\n")).map_err(|e| e.to_string())
+    fs::write(args.report, format!("{report:#}\n")).map_err(|e| e.to_string())?;
+    laps::lap("habitats: written");
+    Ok(())
 }

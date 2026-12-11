@@ -100,12 +100,9 @@ fn scatter(area: &map_areas::Area, roots: &mut Vec<Root>) {
 
 pub fn run() -> Result<(), String> {
     let args = Region::parse_from(std::env::args().skip(1));
-    let mut roots = mapfile::gather(&args.map, |e, out| match e {
-        Element::DenseNode(n) => tree(n.lat(), n.lon(), n.tags(), out),
-        Element::Node(n) => tree(n.lat(), n.lon(), n.tags(), out),
-        _ => (),
-    })?;
-    let [woods, mut exclusions] = map_areas::read_groups(&args.map, |tags| {
+    laps::lap("regional trees: begin");
+    let map = mapfile::Map::open(&args.map)?;
+    let outlines = map_areas::outlines(&map, |tags| {
         let exclusion = args.street_density.is_some() && street::exclusion(tags.clone());
         let mut wood = false;
         let mut class = 0;
@@ -119,20 +116,53 @@ pub fn run() -> Result<(), String> {
         }
         [wood.then_some(class), exclusion.then_some(0)]
     })?;
+    // One pass over the map's nodes, which are most of it: for the mapped
+    // trees, for the nodes of the woods' and the exclusions' outlines,
+    // and for those the street trees' roads and buildings are made of.
+    let projection = args.street_density.as_ref().map(|_| street::Projection::new());
+    let (mut roots, corners, nodes) = map.fold(
+        mapfile::NODES,
+        || (Vec::new(), Vec::new(), Vec::new()),
+        |e, (roots, corners, nodes)| {
+            let (id, lat, lon) = match e {
+                Element::DenseNode(n) => {
+                    tree(n.lat(), n.lon(), n.tags(), roots);
+                    (n.id(), n.lat(), n.lon())
+                }
+                Element::Node(n) => {
+                    tree(n.lat(), n.lon(), n.tags(), roots);
+                    (n.id(), n.lat(), n.lon())
+                }
+                _ => return,
+            };
+            corners.extend(outlines.node(id, lat, lon));
+            nodes.extend(projection.as_ref().and_then(|p| p.node(lat, lon)).map(|at| (id, at)));
+        },
+        |mut all, mut block| {
+            all.0.append(&mut block.0);
+            all.1.append(&mut block.1);
+            all.2.append(&mut block.2);
+            all
+        },
+    )?;
+    laps::lap("regional trees: the map's nodes");
+    let [woods, mut exclusions] = outlines.areas(corners);
+    laps::lap("regional trees: woods and exclusions");
     for area in &woods {
         scatter(area, &mut roots);
     }
+    laps::lap("regional trees: woodland scatter");
     let order = |a: &Root, b: &Root| {
         a.0.total_cmp(&b.0)
             .then(a.1.total_cmp(&b.1))
             .then(a.2.cmp(&b.2))
     };
-    roots.sort_by(order);
+    laps::parallel::sort_by(&mut roots, order);
     roots.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     let original = roots.len();
     if let Some(density) = &args.street_density {
         exclusions.extend(woods);
-        let added = street::infer(&args.map, density, &exclusions, &mut roots)?;
+        let added = street::infer(&map, density, &exclusions, nodes, &mut roots)?;
         eprintln!("Street tree density: {added} roots before terrain clipping");
         if let Some(path) = &args.street_roots {
             let mut out = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
@@ -143,12 +173,15 @@ pub fn run() -> Result<(), String> {
             }
             out.flush().map_err(|e| e.to_string())?;
         }
-        roots.sort_by(order);
+        laps::lap("regional trees: street trees done");
+        laps::parallel::sort_by(&mut roots, order);
     }
     // Each latitude row has a bounded decoded terrain cache. Rows and the
     // mesh compression they feed can run concurrently, with results in row order.
     let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
+    laps::lap("regional trees: order");
     let built = laps::parallel::map(&rows, |_, roots| build_row(&args, roots));
+    laps::lap("regional trees: rows");
     let mut entries = Vec::new();
     let mut count = 0;
     for result in built {
@@ -180,10 +213,10 @@ fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, u
         if !ground.covers(lat, lon) {
             continue;
         }
-        let Some(z) = ground.height(lat, lon) else {
+        let Some((z, water)) = ground.height_and_water(lat, lon) else {
             continue;
         };
-        if ground.water(lat, lon).unwrap_or(1.) > 0.5 {
+        if water > 0.5 {
             continue;
         }
         let y = row(lat);
