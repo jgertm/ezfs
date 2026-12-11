@@ -47,3 +47,14 @@ It also finds two faults that the Metal compiler refuses (`packed_casts` and `pa
 A packed vector is a `vec3f` member of a struct with less than 16 bytes after it.
 The Metal compiler is not on Linux, so other faults of that compiler are not found.
 Safari has no test, because Safari runs only on macOS.
+
+Firefox needs free host-visible memory on the GPU.
+An NVIDIA driver gives this memory from the BAR1 window, which is 256 MiB for all processes on the GPU.
+Firefox refuses memory when the processes hold 120 MiB of the window.
+The page then reports `Not enough memory left`, reports an invalid buffer, or stops.
+`Firefox::launch` reads the window with `nvidia-smi -q`.
+It fails before Firefox starts if the window has less than 32 MiB for Firefox, and it names the processes.
+The scheduler of the worker does not count the window.
+The Firefox test and each native test thus declare `HOST_VISIBLE_MIB` (`gallery/renderer.bzl`).
+A worker with 8 GiB then runs one of them at a time. A worker with more memory can run more, and the check can fail there.
+Use `ezfs-native --vulkan-memory 30` on the worker to print the memory budgets of the driver.

@@ -493,7 +493,7 @@ rust_binary(
     edition = "2024",
     aliases = {"//terrain:format": "terrain"},
     visibility = ["//assets/landmarks:__pkg__"],
-    deps = ["//building", "//laps", "//mapfile:areas", "//terrain:format", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"],
+    deps = ["//building", "//laps", "//mapfile", "//mapfile:areas", "//terrain:format", "@crates//:clap", "@crates//:serde", "@crates//:serde_json"],
 )
 
 rust_binary(

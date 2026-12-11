@@ -100,7 +100,8 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
         kind: Kind,
         name: String,
     }
-    let raw: Vec<Raw> = mapfile::gather(path, |element, out| out.extend((|element| {
+    let map = mapfile::Map::open(path)?;
+    let raw: Vec<Raw> = map.gather(mapfile::WAYS, |element, out| out.extend((|element| {
                 let Element::Way(way) = element else { return Vec::new() };
                 let tags: Vec<(&str, &str)> = way.tags().collect();
                 let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
@@ -136,10 +137,10 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
             })(element)))?;
     laps::lap("  the map's ways");
     let mut wanted: Vec<i64> = raw.iter().flat_map(|w| w.nodes.iter().copied()).collect();
-    wanted.sort_unstable();
+    laps::parallel::sort_by(&mut wanted, i64::cmp);
     wanted.dedup();
     laps::lap("  their nodes' numbers sorted");
-    let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| out.extend((|element| {
+    let mut places: Vec<(i64, f64, f64)> = map.gather(mapfile::NODES, |element, out| out.extend((|element| {
                 let (id, lat, lon) = match element {
                     Element::Node(n) => (n.id(), n.lat(), n.lon()),
                     Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
@@ -148,7 +149,10 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
                 if wanted.binary_search(&id).is_ok() { vec![(id, lat, lon)] } else { Vec::new() }
             })(element)))?;
     laps::lap("  the map's nodes");
-    places.sort_unstable_by_key(|p| p.0);
+    // A sorted map gives them in order.
+    if !places.is_sorted_by_key(|p| p.0) {
+        places.sort_unstable_by_key(|p| p.0);
+    }
     drop(wanted);
     let place = |id: i64| places.binary_search_by_key(&id, |p| p.0).ok().map(|n| (places[n].1, places[n].2));
     let inside = |&(lat, lon): &(f64, f64)| lat >= region.south && lat <= region.north && lon >= region.west && lon <= region.east;

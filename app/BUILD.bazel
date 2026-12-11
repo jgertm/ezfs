@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:renderer.bzl", "HOST_VISIBLE_MIB", "browser_test")
 load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
@@ -1111,8 +1111,9 @@ browser_test(
         "FIREFOX_LIBS_ROOT": "$(rlocationpath @firefox//:libs_root)",
         "SERVER": "$(rootpath //server:packed)",
     },
-    # Firefox's processes held 839 MiB of the GPU's memory.
-    gpu_mib = 1100,
+    # Firefox's processes held 839 MiB of the GPU's memory. The figure
+    # is for the host-visible memory that Firefox needs free.
+    gpu_mib = HOST_VISIBLE_MIB,
     deps = [
         "//browser",
         "//gallery",

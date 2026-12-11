@@ -120,7 +120,7 @@ enum Taken {
 /// The ids of lists of them, sorted and each once.
 fn sorted(lists: impl Iterator<Item = i64>) -> Vec<i64> {
     let mut ids: Vec<i64> = lists.collect();
-    ids.sort_unstable();
+    laps::parallel::sort_by(&mut ids, i64::cmp);
     ids.dedup();
     ids
 }
@@ -176,7 +176,8 @@ fn middle(rings: &[Vec<[f64; 2]>]) -> [f64; 2] {
 /// kilometre of the blocks. Reads the file three times: the ways and
 /// relations, the ways relations are made of, then the nodes.
 pub fn footprints(path: &Path, blocks: &[TileId], places: &[String]) -> Result<(Vec<Vec<Footprint>>, Vec<Runway>, Vec<Place>), String> {
-    let taken: Vec<Taken> = mapfile::gather(path, |element, out| match element {
+    let map = mapfile::Map::open(path)?;
+    let taken: Vec<Taken> = map.gather(mapfile::WAYS | mapfile::RELATIONS, |element, out| match element {
         Element::Way(way) => {
             let tags: Vec<(&str, &str)> = way.tags().collect();
             let tag = |k: &str| tags.iter().find(|(key, _)| *key == k).map(|(_, v)| v.to_string());
@@ -227,7 +228,7 @@ pub fn footprints(path: &Path, blocks: &[TileId], places: &[String]) -> Result<(
         Taken::Place { members, .. } => members.clone(),
         _ => Vec::new(),
     }).collect();
-    let member_ways: HashMap<i64, Vec<i64>> = mapfile::gather(path, |element, out| {
+    let member_ways: HashMap<i64, Vec<i64>> = map.gather(mapfile::WAYS, |element, out| {
         if let Element::Way(way) = element
             && wanted_ways.contains(&way.id())
         {
@@ -241,7 +242,7 @@ pub fn footprints(path: &Path, blocks: &[TileId], places: &[String]) -> Result<(
         Taken::Way { nodes, .. } | Taken::Runway { nodes, .. } => nodes.clone(),
         Taken::Relation { .. } | Taken::Place { .. } => Vec::new(),
     }).chain(member_ways.values().flatten().copied()));
-    let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| {
+    let mut places: Vec<(i64, f64, f64)> = map.gather(mapfile::NODES, |element, out| {
         let (id, lat, lon) = match element {
             Element::Node(n) => (n.id(), n.lat(), n.lon()),
             Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),

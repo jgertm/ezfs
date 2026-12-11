@@ -46,6 +46,12 @@ pub fn map_singly<T: Sync, R: Send>(items: &[T], f: impl Fn(usize, &T) -> R + Sy
     pool().install(|| items.par_iter().with_max_len(1).enumerate().map(|(n, item)| f(n, item)).collect())
 }
 
+/// `items` in `order`, equal ones in the order they had, on the pool's
+/// threads: the result of the standard library's `sort_by`.
+pub fn sort_by<T: Send>(items: &mut [T], order: impl Fn(&T, &T) -> std::cmp::Ordering + Sync) {
+    pool().install(|| items.par_sort_by(&order))
+}
+
 /// `f` of 0 to `n`, in order, on the pool's threads.
 pub fn map_range<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     pool().install(|| (0..n).into_par_iter().map(&f).collect())

@@ -6040,6 +6040,27 @@ const MADE_KEPT: usize = 8;
 /// test's switch) is taken as lost, as one the browser takes away is.
 static LOSE_ON_DESTROY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The marker of the GPU worker in its actions' environment
+/// (tools/keeper/src/nativelink.json5, browser/src/lib.rs `WORKER_MARK`).
+pub const WORKER_MARK: &str = "EZFS_GPU_WORKER";
+
+/// How a device of the native program takes the GPU's memory: in wgpu's
+/// large blocks, but in its small ones on the GPU worker, where other
+/// processes draw on the same GPU.
+///
+/// wgpu takes host-visible memory 64 MiB at a time by default (wgpu-hal
+/// 30, `AllocationSizes::from_memory_hints`), and 4 MiB at a time with
+/// `MemoryUsage`. An NVIDIA driver gives host-visible memory of the GPU
+/// from a heap of 246 MiB (the BAR1 window, 256 MiB), which all
+/// processes on the GPU share. Firefox's WebGPU refuses a resource when
+/// what is held of a heap is 95 % of what the driver says is left
+/// (`VK_EXT_memory_budget`): with 120 MiB of that heap held it says
+/// "Not enough memory left". One program with a large block beside a
+/// Firefox and four Chromes held 115 MiB (browser/README.md, "Limits").
+pub fn memory_hints() -> wgpu::MemoryHints {
+    if cfg!(not(target_arch = "wasm32")) && std::env::var_os(WORKER_MARK).is_some() { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance }
+}
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -6164,6 +6185,7 @@ impl Renderer {
             .request_device(&wgpu::DeviceDescriptor {
                 required_features,
                 required_limits,
+                memory_hints: memory_hints(),
                 ..Default::default()
             })
             .await

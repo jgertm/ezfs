@@ -25,5 +25,5 @@ rust_library(
     srcs = ["src/areas.rs"],
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = [":mapfile", "@crates//:osmpbf"],
+    deps = [":mapfile", "//laps", "@crates//:osmpbf"],
 )

@@ -49,7 +49,7 @@ struct Campus {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let named = map_areas::read_named(&args.osm, |tags| {
+    let named = map_areas::read_named(&mapfile::Map::open(&args.osm)?, |tags| {
         let mut site = false;
         let mut hospital = false;
         let mut parking = false;

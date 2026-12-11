@@ -213,6 +213,22 @@ _native_test = rule(
 # more than it counts to a process.
 GPU_MIB = 1024
 
+# What an action says it holds when it takes much of the GPU's
+# host-visible memory, MiB: more than half of what the smallest worker
+# shares out (7808 MiB of a GPU of 8 GiB, tools/keeper/src/setup.sh), so
+# that the scheduler runs one such action at a time there, and two on a
+# GPU of 12 GiB. It is not what the action holds of the GPU's memory.
+#
+# An NVIDIA driver gives host-visible memory of the GPU from the BAR1
+# window, 256 MiB for all processes, and the scheduler does not count
+# it. Firefox's WebGPU refuses memory when 120 MiB of the window is
+# held (browser/src/firefox.rs, `BAR1_MOST`). Measured on the worker,
+# 2026-12-11, over the 16 to 27 MiB that four Chrome actions hold: a
+# Firefox with the page 24 MiB, //native:drawn_test 45 MiB,
+# //native:panel_test 16 MiB. A Firefox beside two programs, or two
+# beside one, has no room; a Firefox beside one program has.
+HOST_VISIBLE_MIB = 4000
+
 def gpu_properties(gpu_mib):
     """The execution properties of an action that holds `gpu_mib` MiB of
     the GPU's memory at most. The worker's scheduler takes that from the
@@ -223,7 +239,7 @@ def gpu_properties(gpu_mib):
     (`EZFS_GPU_MIB`)."""
     return {"gpu_mib": str(gpu_mib)}
 
-def native_test(name, env, size = "medium", tags = [], gpu_mib = GPU_MIB, **kwargs):
+def native_test(name, env, size = "medium", tags = [], gpu_mib = HOST_VISIBLE_MIB, **kwargs):
     """A Rust test that runs the native program (//native), drawing with
     the renderer of --//gallery:renderer: under `gpu` on the GPU worker's
     own Vulkan driver, the third kind of action that goes there, which
@@ -239,7 +255,8 @@ def native_test(name, env, size = "medium", tags = [], gpu_mib = GPU_MIB, **kwar
       env: the test's environment.
       size: the test's size.
       tags: the test's tags.
-      gpu_mib: the GPU memory the test holds at most, MiB (`gpu_properties`).
+      gpu_mib: the GPU memory the test holds at most, MiB (`gpu_properties`);
+        `HOST_VISIBLE_MIB` by default, for the program's host-visible memory.
       **kwargs: passed to rust_test.
     """
     rust_test(

@@ -85,5 +85,8 @@ web-sys = "0.3"
 zune-jpeg = "0.5"
 xxhash-rust = { version = "0.8", features = ["xxh32"] }
 wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"] }
+# Vulkan itself, for the native program's report of the driver's memory
+# budgets (native/src/heaps.rs): the version wgpu 30 draws with.
+ash = "0.38"
 # The native program's window and events (native/). 0.31 is in beta.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }

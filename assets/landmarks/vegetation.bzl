@@ -46,6 +46,9 @@ vegetation = rule(
     },
 )
 
+def _sixteen(_os, _inputs):
+    return {"cpu": 16}
+
 def _regional_impl(ctx):
     meshes = ctx.actions.declare_directory(ctx.label.name)
     entries = ctx.actions.declare_file(ctx.label.name + ".entries.json")
@@ -59,7 +62,7 @@ def _regional_impl(ctx):
     args.add("--path", meshes.short_path)
     args.add("--entry", entries)
     args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
-    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density] + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees", execution_requirements = {"cpu:8": ""})
+    ctx.actions.run(executable = ctx.executable._tool, arguments = [args], inputs = [ctx.file.map, ctx.file.density] + ctx.files.terrain, outputs = [entries, meshes], mnemonic = "RegionalTrees", env = {"EZFS_THREADS": "16"}, resource_set = _sixteen)
     return [DefaultInfo(files = depset([entries, meshes])), LandmarkInfo(entry = entries, meshes = [meshes], ownership = ownership)]
 
 regional_vegetation = rule(implementation = _regional_impl, attrs = {

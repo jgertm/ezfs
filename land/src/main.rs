@@ -542,11 +542,12 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     // terrain's land found again under it; then measured again in
     // January, which should find nothing more to move.
     let mut window = window;
-    let (share, _) = land_of_pixels(&window, &mask_levels, terrain_dirs)?;
+    let (share, slope) = land_of_pixels(&window, &mask_levels, terrain_dirs)?;
     let ((dx, dy), found) = alignment(&window, &share, 6);
     window.west -= dx as f64 * window.step;
     window.north += dy as f64 * window.step;
-    let (share, slope) = land_of_pixels(&window, &mask_levels, terrain_dirs)?;
+    // A window that did not move has the same land under it.
+    let (share, slope) = if (dx, dy) == (0, 0) { (share, slope) } else { land_of_pixels(&window, &mask_levels, terrain_dirs)? };
     let (_, after) = alignment(&window, &share, 0);
     laps::lap("registration");
     let land: Vec<bool> = share.into_iter().map(|v| v as f64 >= LAND).collect();
@@ -614,14 +615,19 @@ fn tiles(window: &Path, cmf: &Path, d65: &Path, root_level: u8, leaf_level: u8, 
     }
     laps::lap("points");
 
-    let mut sizes = 0usize;
-    for (id, bytes) in ids.iter().zip(bytes) {
+    // Each tile compressed and written by itself: on every core.
+    let tiles: Vec<(TileId, Vec<u8>)> = ids.iter().copied().zip(bytes).collect();
+    let written = laps::parallel::map(&tiles, |_, (id, bytes)| -> Result<usize, String> {
         let (_, dir) = roots.iter().find(|(root, _)| id.ancestor(root_level) == *root).expect("under a root");
         let path = dir.join(id.file("land"));
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file = LandTile { id: *id, bytes }.encode();
-        sizes += file.len();
-        fs::write(&path, file).map_err(|e| format!("{}: {e}", path.display()))?;
+        let file = LandTile { id: *id, bytes: bytes.clone() }.encode();
+        fs::write(&path, &file).map_err(|e| format!("{}: {e}", path.display()))?;
+        Ok(file.len())
+    });
+    let mut sizes = 0usize;
+    for size in written {
+        sizes += size?;
     }
     let paging = Paging { page_levels, leaf_level, extension: "land" };
     for (root, dir) in &roots {

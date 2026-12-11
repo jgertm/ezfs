@@ -2196,6 +2196,7 @@ name = "native"
 version = "0.1.0"
 dependencies = [
  "app",
+ "ash",
  "clap",
  "deck",
  "gilrs",

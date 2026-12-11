@@ -27,6 +27,10 @@ impl Hasher for IdHasher {
         self.0 = mixed ^ (mixed >> 32);
     }
 
+    fn write_i32(&mut self, n: i32) {
+        self.write_u64(n as u32 as u64);
+    }
+
     fn write_i64(&mut self, n: i64) {
         self.write_u64(n as u64);
     }
@@ -39,6 +43,10 @@ impl Hasher for IdHasher {
 /// A map from ids. What is read out of one in its own order must be
 /// sorted before it is used, as with any hash map.
 pub type IdMap<V> = HashMap<i64, V, BuildHasherDefault<IdHasher>>;
+
+/// A map from the cells of a grid, each a pair of integers. What is
+/// read out of one in its own order must be sorted, as with `IdMap`.
+pub type CellMap<V> = HashMap<(i32, i32), V, BuildHasherDefault<IdHasher>>;
 
 /// A set of ids.
 pub type IdSet = HashSet<i64, BuildHasherDefault<IdHasher>>;
