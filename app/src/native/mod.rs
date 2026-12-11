@@ -13,7 +13,7 @@ use std::time::Duration;
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
-pub use crate::platform::{asked, block_on, now, record_asked, skip_clock, utc_ms};
+pub use crate::platform::{asked, block_on, hold_clock, now, record_asked, skip_clock, utc_ms};
 /// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
 pub use input::Pad;
 

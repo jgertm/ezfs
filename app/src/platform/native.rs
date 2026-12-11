@@ -223,12 +223,25 @@ pub fn set_text(window: &Window, id: &str, text: &str) {
 thread_local! {
     /// How far a test has moved this thread's clock on (`skip_clock`), ms.
     static SKIPPED: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+    /// Where a test has held this thread's clock (`hold_clock`): the real time then, ms.
+    static HELD: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
+}
+
+/// The real time, ms since the program first looked.
+fn real() -> f64 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0
 }
 
 /// The program's clock, ms since it first looked.
 pub fn now() -> f64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0 + SKIPPED.get()
+    HELD.get().unwrap_or_else(real) + SKIPPED.get()
+}
+
+/// Holds the clock of this thread, and of the simulator on it: from now on only `skip_clock` moves it.
+/// The time a call takes is then the test's to set, independent of the machine's load: for tests.
+pub fn hold_clock() {
+    HELD.set(Some(HELD.get().unwrap_or_else(real)));
 }
 
 /// Moves the clock of this thread, and of the simulator on it, on by `ms`, as a process that was stopped or a
