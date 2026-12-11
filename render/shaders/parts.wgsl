@@ -34,6 +34,12 @@ fn landmark_fade(tag: u32, pixel: f32) -> f32 {
     return 1.0 - smoothstep(fade.x, fade.y, pixel);
 }
 
+// A batched landmark has no regional window luminance of its own: its
+// part's is that of no building, 0 (`render::gpu::upload_landmark`).
+fn landmark_window(tag: u32) -> f32 {
+    return bridge_parts[tag].fade.w;
+}
+
 fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {
     let part = bridge_parts[tag];
     let count = min(part.lines.y, MAX_LINES);
@@ -54,6 +60,9 @@ struct Landmark {
     lamp_info: vec4f,
     // The line the heads are sorted along (`render::landmark::lamp_order`).
     lamp_axis: vec4f,
+    // x: a lit window's luminance in the regional buildings about it,
+    // cd/m² (`render::landmark::Uniform::window`).
+    window: vec4f,
 }
 
 const MAX_LAMPS = 96u;
@@ -66,6 +75,11 @@ fn landmark_offset(tag: u32) -> vec3f {
 
 fn landmark_fade(tag: u32, pixel: f32) -> f32 {
     return 1.0;
+}
+
+// A lit window's luminance in the regional buildings about the landmark, cd/m².
+fn landmark_window(tag: u32) -> f32 {
+    return landmark.window.x;
 }
 
 fn landmark_lines(tag: u32, lines: ptr<function, array<PaintedLine, MAX_LINES>>) -> u32 {

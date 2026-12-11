@@ -58,20 +58,17 @@ const TUNNEL_LAMP_GAIN = 8.0;
 // hospital, 0.5 from 16:00 to 08:00 every day (NREL openstudio-standards,
 // ashrae_90_1.schedules.json, "Hospital BLDG_LIGHT_NURSEFLR234_SCH" and
 // "Hospital BLDG_LIGHT_CORRIDOR_SCH"). The prototype large office has
-// 0.05 overnight.
+// 0.05 overnight. The fraction is of the lighting's full power, so it is
+// the share of windows lit at full light. Each lit window shows a ward at
+// its general light, 100 lx, as bright as a lit home's of the regional
+// layer about it and a fifth of a lit office's, in their 3,000 K white
+// (`landmark_window`, building::rules::WARD_LUMINANCE, `BUILDING_WARM`).
 const HOSPITAL_LIT = 0.5;
 // A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
 // street lights' is), linear sRGB of luminance 1.
 const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
 // A lit window of a placed landmark, cd/m² in linear sRGB: representative.
 const LANDMARK_WINDOW = vec3f(12.0, 9.5, 7.0);
-// A hospital's lit window: the ordinary buildings' white at the
-// luminance of a corridor lit for the night, 50 lx (EN 12464-1 health care
-// table, "Corridors: during the night", as Trilux reproduces it:
-// https://www.trilux.com/en/lighting-practice/indoor-lighting/specific-lighting-requirements/lighting-of-health-care-facilities/photometric-requirements-according-to-en-12464-1),
-// seen through the glass as `building::rules::WINDOW_LUMINANCE` has it:
-// 0.65 × 0.5 × 50 / π = 5.17 cd/m².
-const HOSPITAL_WINDOW = BUILDING_WARM * 5.17;
 
 #if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
@@ -912,7 +909,8 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    luminance += select(LANDMARK_WINDOW, HOSPITAL_WINDOW, (finish.light & WARD) != 0u) * dusk * window_light;
+    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & WARD) != 0u);
+    luminance += window_white * dusk * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }
     if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {

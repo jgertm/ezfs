@@ -134,7 +134,7 @@ def _buildings_impl(ctx):
     threads = ctx.attr.threads
     env = {"EZFS_THREADS": str(threads)} if threads else {}
     cores = _CORES[threads] if threads else None
-    dirs, nodes, reports, settled_all = [], [], [], []
+    dirs, nodes, reports, settled_all, made_reports = [], [], [], [], []
     light = {f.basename: f for f in ctx.files.road_light}
     for block, mine, landmarks_of in zip(blocks, footprints, theirs):
         b = _block_name(block)
@@ -236,19 +236,21 @@ def _buildings_impl(ctx):
         dirs.append(out)
         settled_all.append(settled)
         nodes.append(node)
+        made_reports.append(made)
         reports += [report, made]
 
     root = ctx.actions.declare_file(ctx.attr.root)
     args = ctx.actions.args()
     args.add("buildings-root")
     args.add_all(nodes, before_each = "--nodes")
+    args.add_all(made_reports, before_each = "--reports")
     args.add("--dir", ctx.label.package + "/" + name)
     args.add("--block-level", blocks[0].split(",")[0])
     args.add("--out", root)
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = nodes,
+        inputs = nodes + made_reports,
         outputs = [root],
         mnemonic = "BuildingRoot",
         progress_message = "Rooting the buildings of %{label}",

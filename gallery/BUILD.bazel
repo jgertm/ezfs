@@ -2813,3 +2813,16 @@ browser_test(
     tags = ["cpu:4", "manual"],
     deps = [":gallery", "//browser", "//building", "//geodesy", "@crates//:serde", "@crates//:serde_json"],
 )
+
+# A hospital's lit windows against the regional buildings' in one picture,
+# read before the tone curve (hospital_windows.rs). A browser test: the
+# luminance is what the GPU draws.
+browser_test(
+    name = "hospital_windows",
+    srcs = ["hospital_windows.rs"],
+    data = ["//server:stage"],
+    env = {"SERVER": "$(rootpath //server:stage)"},
+    edition = "2024",
+    tags = ["manual"],
+    deps = [":gallery", "//browser", "@crates//:serde_json"],
+)

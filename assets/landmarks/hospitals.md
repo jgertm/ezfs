@@ -48,9 +48,13 @@ Each measured outline has an ownership record for the regional building layer.
 
 The wall finishes of the hospital buildings have windows. Parking structures have no windows. At night, half of the windows are lit from dusk until dawn.
 This share is the overnight lighting fraction of the nurse floors and corridors in the DOE prototype hospital. The prototype large office has 0.05 overnight. [NREL schedules](https://github.com/NREL/openstudio-standards/blob/master/lib/openstudio-standards/standards/ashrae_90_1/data/ashrae_90_1.schedules.json)
-A lit window has the 3000 K white of the regional buildings. Its luminance is 5.17 cd/m²: a corridor lit to 50 lx at night, seen through the glass as the regional building rule calculates. [EN 12464-1 values for health care](https://www.trilux.com/en/lighting-practice/indoor-lighting/specific-lighting-requirements/lighting-of-health-care-facilities/photometric-requirements-according-to-en-12464-1) Where the panes are unresolved, the wall shows the mean of its lit panes.
+A lit window has the 3000 K white of the regional buildings. It shows a ward at its general light of 100 lx. [EN 12464-1 values for hospitals](https://dialux4.support-en.dial.de/support/solutions/articles/9000080311)
+The regional building rule calculates its luminance, `WARD_LUMINANCE` in `building/src/rules.rs`. This is the luminance of a lit home and one fifth of a lit office.
+The buildings root records the window scale of each block. The campus window uses the scale of the block that contains the campus centre. Thus a hospital window has the luminance of a lit home in the same block.
+Where the panes are unresolved, the wall shows the mean of its lit panes.
+The test `//gallery:hospital_windows` compares the lit panes of a hospital and of the regional buildings in one picture before the tone curve.
 The noise stream `BUILDING_WINDOWS` selects the lit windows by bay and storey. Each facade face starts its storey count at a whole number from the same stream and its corner position. Thus each face has its own lit windows.
-Mapped car parks add to the regional land light. The model has no entrance or emergency canopy lights, because the map gives no lamp positions.
+Mapped surface car parks add to the regional land light. A parking structure has no lit decks. The model has no entrance or emergency canopy lights, because the map gives no lamp positions.
 
 ## Inspection
 
