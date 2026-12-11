@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2376639,
-  "draw_calls": 304,
-  "memory_mib": 434,
+  "triangles": 2328209,
+  "draw_calls": 301,
+  "memory_mib": 415,
   "bytes_written": 229591560,
   "overdraw": 1.513,
   "fragment_operations": 4619233408,
-  "shadow_triangles": 209777,
-  "shadow_draw_calls": 21,
+  "shadow_triangles": 161347,
+  "shadow_draw_calls": 18,
   "passes": [
     {
       "name": "aerial perspective",
@@ -42,40 +42,40 @@
     },
     {
       "name": "shadow cascade 0",
-      "draw_calls": 4,
-      "triangles": 3048,
+      "draw_calls": 3,
+      "triangles": 2488,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 5,
-      "triangles": 16785,
+      "draw_calls": 3,
+      "triangles": 2680,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 2",
-      "draw_calls": 8,
-      "triangles": 118466,
+      "draw_calls": 6,
+      "triangles": 57885,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 2,
-      "triangles": 7292,
+      "draw_calls": 3,
+      "triangles": 33542,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 2,
-      "triangles": 64186,
+      "draw_calls": 3,
+      "triangles": 64752,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -183,7 +183,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3048
+      "triangles": 2488
     },
     {
       "name": "bridges shadow",
@@ -205,15 +205,14 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3240
+      "triangles": 2680
     },
     {
       "name": "bridges shadow",
       "pass": "shadow cascade 1",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 13545
+      "coverage": null
     },
     {
       "name": "landmark shadow, faint parts",
@@ -228,7 +227,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23624
+      "triangles": 23064
     },
     {
       "name": "bridges shadow",
@@ -236,7 +235,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 82538
+      "triangles": 23077
     },
     {
       "name": "landmark shadow, faint parts",
@@ -244,7 +243,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12304
+      "triangles": 11744
     },
     {
       "name": "landmark shadow",
@@ -259,7 +258,8 @@
       "pass": "shadow cascade 3",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 26250
     },
     {
       "name": "landmark shadow, faint parts",
@@ -275,14 +275,15 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 31879
+      "triangles": 31875
     },
     {
       "name": "bridges shadow",
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 570
     },
     {
       "name": "landmark shadow, faint parts",
@@ -527,8 +528,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 8.26,
-      "screen_gpu_ms": 14.28,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.03,
       "screen": [
         1920,
         1080
@@ -538,8 +539,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 8.26,
-      "screen_gpu_ms": 14.26,
+      "gpu_ms": 8.12,
+      "screen_gpu_ms": 14.02,
       "screen": [
         1920,
         1080

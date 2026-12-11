@@ -7,14 +7,14 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 2114676,
-  "draw_calls": 226,
-  "memory_mib": 380,
+  "triangles": 2228069,
+  "draw_calls": 228,
+  "memory_mib": 371,
   "bytes_written": 229591560,
   "overdraw": 1.626,
   "fragment_operations": 6055914726,
-  "shadow_triangles": 375218,
-  "shadow_draw_calls": 18,
+  "shadow_triangles": 488611,
+  "shadow_draw_calls": 20,
   "passes": [
     {
       "name": "aerial perspective",
@@ -43,7 +43,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 2,
-      "triangles": 49564,
+      "triangles": 87292,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 4,
-      "triangles": 70290,
+      "triangles": 107045,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -59,23 +59,23 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 4,
-      "triangles": 152174,
+      "triangles": 142222,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 4,
-      "triangles": 23508,
+      "draw_calls": 5,
+      "triangles": 72118,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 4,
-      "triangles": 79682,
+      "draw_calls": 5,
+      "triangles": 79934,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -191,7 +191,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 49180
+      "triangles": 86908
     },
     {
       "name": "landmark shadow, faint parts",
@@ -214,7 +214,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 50342
+      "triangles": 87097
     },
     {
       "name": "landmark shadow, faint parts",
@@ -238,7 +238,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 116399
+      "triangles": 106447
     },
     {
       "name": "landmark shadow, faint parts",
@@ -254,14 +254,15 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 11756
+      "triangles": 11720
     },
     {
       "name": "bridges shadow",
       "pass": "shadow cascade 3",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 48682
     },
     {
       "name": "landmark shadow, faint parts",
@@ -269,7 +270,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 11752
+      "triangles": 11716
     },
     {
       "name": "landmark shadow",
@@ -277,14 +278,15 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 38216
+      "triangles": 37289
     },
     {
       "name": "bridges shadow",
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 2106
     },
     {
       "name": "landmark shadow, faint parts",
@@ -292,7 +294,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 41466
+      "triangles": 40539
     },
     {
       "name": "sea state",
@@ -530,8 +532,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 7.86,
-      "screen_gpu_ms": 13.57,
+      "gpu_ms": 8.19,
+      "screen_gpu_ms": 14.15,
       "screen": [
         1920,
         1080
@@ -541,8 +543,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 7.86,
-      "screen_gpu_ms": 13.56,
+      "gpu_ms": 8.19,
+      "screen_gpu_ms": 14.14,
       "screen": [
         1920,
         1080
