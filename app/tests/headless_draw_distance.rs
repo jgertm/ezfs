@@ -106,7 +106,7 @@ fn views() {
     ];
     let mut sim = headless::start(&format!("{}&reach=1", views[0].1), DECK);
     for (name, query) in &views {
-        for reach in ["1", "1.4142", "2", "2.8284"] {
+        for reach in ["1", "1.4427", "2.0814", "2.5"] {
             settle(&mut sim, &format!("{query}&reach={reach}"));
             table(&format!("{name}, reach {reach}"), &drawn(&sim));
         }

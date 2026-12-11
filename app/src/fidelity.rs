@@ -27,14 +27,14 @@
 //! (`render::scale`); this holds the page's wiring to it.
 //!
 //! **Saved.** The level the page settles at is kept in local storage,
-//! `ezfs.fidelity.v1`, with the adapter and the canvas's size it
+//! `ezfs.fidelity.v2`, with the adapter and the canvas's size it
 //! was found for; a page on the same adapter at the same size starts
 //! there. Storage that cannot be read or written is as if empty.
 
 use render::scale::{self, Input, Level, Sample, State};
 
 /// Versioned: a level saved under another meaning is not read.
-pub const KEY: &str = "ezfs.fidelity.v1";
+pub const KEY: &str = "ezfs.fidelity.v2";
 
 /// After a level is applied, how long an incomplete picture is the
 /// change's loading, ms.
@@ -77,8 +77,7 @@ pub struct Fidelity {
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
     /// Whether the buildings may reach out (`render::scale`, "Reach"):
-    /// no memory budget, the GPU's time measured, and no reach held by
-    /// the address.
+    /// the GPU's time measured, and no reach held by the address.
     far: bool,
     /// Since when the buildings have not had all their tiles drawn.
     behind_since: Option<f64>,
@@ -100,14 +99,15 @@ pub fn capped(bounds: scale::Bounds, most: f32, far: bool) -> scale::Bounds {
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
-/// `{"interrupt": ms}`, or `{"frame": [done ms, interval ms, cpu ms,
-/// gpu ms]}`.
+/// `{"interrupt": ms}`, `{"frame": [done ms, interval ms, cpu ms,
+/// gpu ms]}`, or `{"cost": [ms, share at each step of the reach]}`.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fed {
     Tick(f64),
     Interrupt(f64),
     Frame([f64; 4]),
+    Cost(Vec<f64>),
 }
 
 /// The level saved, as stored.
@@ -179,6 +179,20 @@ impl Fidelity {
         }
     }
 
+    /// Whether the buildings may reach out: the page then measures what
+    /// each step would cost (`crate::reach`).
+    pub fn reaches(&self) -> bool {
+        self.state.bounds.reach > 0
+    }
+
+    /// The share of the budget each step of the reach would take at
+    /// `now` (`scale::Input::Cost`).
+    pub fn cost(&mut self, now: f64, shares: [f64; scale::REACH.len()]) {
+        if !self.fed {
+            self.step(Input::Cost(now, shares));
+        }
+    }
+
     /// Tells the controller the ticks of a display of `hz` that have
     /// come by `now` since the last call: every one, so that the gaps
     /// it sees are the display's, however far apart the calls are. A
@@ -207,6 +221,13 @@ impl Fidelity {
                 Fed::Tick(t) => Input::Tick(t),
                 Fed::Interrupt(t) => Input::Interrupt(t),
                 Fed::Frame([now, interval, cpu, gpu]) => Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }),
+                Fed::Cost(ref fed) => {
+                    let mut shares = [f64::INFINITY; scale::REACH.len()];
+                    for (share, fed) in shares.iter_mut().zip(fed.iter().skip(1)) {
+                        *share = *fed;
+                    }
+                    Input::Cost(fed.first().copied().unwrap_or(0.0), shares)
+                }
             });
         }
         self.save();
@@ -278,6 +299,7 @@ impl Fidelity {
             "reach": s.level.reach,
             "most_reach": s.bounds.reach,
             "reach_factor": round(s.level.reach()),
+            "reach_cost": s.cost.iter().map(|&c| if c.is_finite() { serde_json::json!(round(c)) } else { serde_json::Value::Null }).collect::<Vec<_>>(),
             "rate": s.level.rate,
             "display": s.display,
             "least": s.bounds.least,
