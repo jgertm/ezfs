@@ -38,7 +38,22 @@ struct Measurement {
     tiles: Vec<String>,
 }
 #[derive(Deserialize)]
+struct Pad {
+    faa: String,
+    pad: String,
+    centre: [f64; 2],
+    record: [f64; 2],
+    outline_centre: Option<[f64; 2]>,
+    tlof: Vec<[f64; 2]>,
+    deck: f64,
+    deck_navd88: f64,
+    msl_ft: f64,
+    basis: String,
+    lights: usize,
+}
+#[derive(Deserialize)]
 struct Survey {
+    pads: Vec<Pad>,
     shells: Vec<Shell>,
     measurements: Vec<Measurement>,
     osm_ways: Vec<i64>,
@@ -338,7 +353,8 @@ fn campus_footprints_and_level_costs() {
                     .map(|&j| plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3()))
                     .collect();
                 let normal = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]);
-                if !matches!(finish, material::REGIONAL_ROOF..material::COUNT | material::CONCRETE) {
+                // A heliport deck is asphalt, concrete or metal mats.
+                if !matches!(finish, material::REGIONAL_ROOF..material::COUNT | material::CONCRETE | material::ROAD | material::GALVANIZED_STEEL) {
                     assert!(
                         (0..3).any(
                             |k| xyz[k].truncate().distance(xyz[(k + 1) % 3].truncate()) < 0.015
@@ -494,4 +510,109 @@ fn campus_footprints_and_level_costs() {
         4,
         "missing surveyed control building"
     );
+}
+
+/// The open heliports of the FAA airport file within 100 m of a campus,
+/// read here from the pinned table.
+fn faa_heliports(bounds: [f64; 4]) -> Vec<String> {
+    let paths = std::env::var("APT").unwrap();
+    let path = paths.split(' ').find(|p| p.ends_with("APT_BASE.csv")).unwrap();
+    let bytes = fs::read(path).unwrap();
+    let text: String = bytes.iter().map(|&b| b as char).collect();
+    let mut reader = csv::Reader::from_reader(text.as_bytes());
+    let headers = reader.headers().unwrap().clone();
+    let column = |name: &str| headers.iter().position(|h| h == name).unwrap();
+    let (kind, status, id, lat, lon) = (column("SITE_TYPE_CODE"), column("ARPT_STATUS"), column("ARPT_ID"), column("LAT_DECIMAL"), column("LONG_DECIMAL"));
+    let [s, w, n, e] = bounds;
+    reader
+        .records()
+        .map(|r| r.unwrap())
+        .filter(|r| &r[kind] == "H" && &r[status] == "O")
+        .filter(|r| {
+            let (la, lo): (f64, f64) = (r[lat].parse().unwrap(), r[lon].parse().unwrap());
+            (s - 0.001..=n + 0.001).contains(&la) && (w - 0.001..=e + 0.001).contains(&lo)
+        })
+        .map(|r| r[id].to_string())
+        .collect()
+}
+
+fn metres(a: [f64; 2], b: [f64; 2]) -> f64 {
+    let at = |p: [f64; 2]| to_ecef(Geodetic::from_degrees(p[0], p[1], 0.));
+    at(a).distance(at(b))
+}
+
+/// Each FAA heliport on a campus has its plate's pads, drawn where the map
+/// and the records put them, at the plate's height, with the hospital
+/// marking in the nearest level and the perimeter lights in the region's
+/// lights. A campus without an FAA heliport has no pad.
+#[test]
+fn heliports_match_their_records() {
+    let root = "assets/landmarks";
+    let index = landmark::index::Index::from_json(&fs::read_to_string(format!("{root}/landmarks.json")).unwrap()).unwrap();
+    let sites: Vec<Campus> = serde_json::from_slice(&fs::read(format!("{root}/hospital_footprints.json")).unwrap()).unwrap();
+    let mut pads = 0;
+    for (i, site) in sites.iter().enumerate() {
+        let survey: Survey = serde_json::from_slice(&fs::read(format!("{root}/hospital_{i}.survey.json")).unwrap()).unwrap();
+        let set = lights::Set::from_json(&fs::read_to_string(format!("{root}/hospital_{i}.lights.json")).unwrap()).unwrap();
+        let mut drawn: Vec<_> = survey.pads.iter().map(|p| p.faa.clone()).collect();
+        drawn.dedup();
+        let mut listed = faa_heliports(site.bounds);
+        listed.sort();
+        drawn.sort();
+        assert_eq!(drawn, listed, "{}: drawn heliports against the FAA file", site.name);
+        if survey.pads.is_empty() {
+            assert!(set.lights.is_empty());
+            continue;
+        }
+        let entry = index.landmarks.iter().find(|e| e.name == site.name).unwrap();
+        let mesh = Model::decode(&fs::read(&entry.levels[0].path).unwrap()).unwrap().mesh();
+        let [s, w, n, e] = site.bounds;
+        let plan = Plan::at(Geodetic::from_degrees((s + n) / 2., (w + e) / 2., 0.));
+        let red: Vec<glam::DVec3> = mesh
+            .indices
+            .iter()
+            .filter(|&&j| mesh.vertices[j as usize].material == material::MARKING_RED)
+            .map(|&j| plan.of(mesh.origin + mesh.vertices[j as usize].position.as_dvec3()))
+            .collect();
+        for pad in &survey.pads {
+            pads += 1;
+            // Sources and tolerances are in hospitals.md, "Heliports".
+            if let Some(mapped) = pad.outline_centre {
+                assert!(metres(pad.centre, mapped) < 0.01, "{} {}: off its mapped outline", pad.faa, pad.pad);
+            }
+            let off = metres(pad.centre, pad.record);
+            assert!(off < 50., "{} {}: {off:.1} m from its record", pad.faa, pad.pad);
+            let dz = pad.deck_navd88 - pad.msl_ft * 0.3048;
+            assert!(dz.abs() < 2., "{} {}: deck {dz:+.2} m from the plate", pad.faa, pad.pad);
+            assert_eq!(pad.basis, "lidar", "{} {}", pad.faa, pad.pad);
+            println!("{} {}: {off:.1} m from the record, deck {dz:+.2} m from the plate's elevation", pad.faa, pad.pad);
+            // The red H in the shipped mesh, centred on the pad.
+            let centre = plan.of(to_ecef(Geodetic::from_degrees(pad.centre[0], pad.centre[1], 0.))).truncate();
+            let letter: Vec<_> = red.iter().filter(|p| p.truncate().distance(centre) < 2.).collect();
+            assert!(!letter.is_empty(), "{} {}: no H", pad.faa, pad.pad);
+            let middle = letter.iter().map(|p| p.truncate()).sum::<glam::DVec2>() / letter.len() as f64;
+            assert!(middle.distance(centre) < 0.5, "{} {}: H off centre", pad.faa, pad.pad);
+            assert!(letter.iter().all(|p| (p.z - pad.deck - 0.04).abs() < 0.01), "{} {}: H off the deck", pad.faa, pad.pad);
+            // Each perimeter light on the TLOF edge, green, at the deck.
+            let edge: Vec<_> = pad.tlof.iter().map(|p| glam::DVec2::from(*p)).collect();
+            let own: Vec<_> = set.lights.iter().filter(|l| l.what == format!("heliport perimeter, {} {}", pad.faa, pad.pad)).collect();
+            assert_eq!(own.len(), pad.lights);
+            assert!(pad.lights >= 8, "{} {}: {} lights", pad.faa, pad.pad, pad.lights);
+            for light in own {
+                assert_eq!(light.fixture, lights::Fixture::HeliportPerimeter);
+                let p = plan.of(glam::DVec3::from_array(light.at));
+                let gap = edge
+                    .iter()
+                    .zip(edge.iter().cycle().skip(1))
+                    .map(|(a, b)| {
+                        let t = ((p.truncate() - *a).dot(*b - *a) / (*b - *a).length_squared()).clamp(0., 1.);
+                        p.truncate().distance(*a + (*b - *a) * t)
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                assert!(gap < 0.31, "{} {}: a light {gap:.2} m off the TLOF edge", pad.faa, pad.pad);
+                assert!((p.z - pad.deck - 0.05).abs() < 0.01);
+            }
+        }
+    }
+    assert_eq!(pads, 9, "the plates list nine pads");
 }

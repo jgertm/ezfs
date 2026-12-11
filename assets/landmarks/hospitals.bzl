@@ -6,6 +6,11 @@ load("//landmark:defs.bzl", "roof_surfaces")
 # so a map update cannot silently lose a campus.
 HOSPITALS = ["hospital_" + str(i) for i in range(17)]
 
+# The heliport lights of each campus, for the region's shared light cells,
+# and the surveyed tops of lit FAA obstacles on its buildings.
+HOSPITAL_LIGHTS = [":%s.lights.json" % name for name in HOSPITALS]
+HOSPITAL_POSITIONS = [":%s.positions.json" % name for name in HOSPITALS]
+
 def hospitals():
     native.genrule(
         name = "hospital_selection",
@@ -23,13 +28,14 @@ def hospitals():
             inputs.append("@noaa_lidar//:golden_2010_0915")
         native.genrule(
             name = name + "_survey",
-            srcs = [":hospital_footprints", "//assets/terrain:bay_area", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011"] + inputs,
-            outs = [name + ".survey.json"],
+            srcs = [":hospital_footprints", "//assets/terrain:bay_area", "@geoids//:geoid18", "@geoids//:nadcon5_2007_2011", "@faa_dof//:california"] + inputs,
+            outs = [name + ".survey.json", name + ".lights.json", name + ".positions.json"],
             tools = ["//surveyor:hospital_roofs"],
             cmd = " ".join([
                 "$(location //surveyor:hospital_roofs)",
                 "--sites $(location :hospital_footprints) --slot %d --count %d" % (i, len(HOSPITALS)),
-                "--out $@ --nadcon $(location @geoids//:nadcon5_2007_2011) --geoid18 $(location @geoids//:geoid18)",
+                "--out $(location %s.survey.json) --lights $(location %s.lights.json) --positions $(location %s.positions.json)" % (name, name, name),
+                "--dof $(location @faa_dof//:california) --nadcon $(location @geoids//:nadcon5_2007_2011) --geoid18 $(location @geoids//:geoid18)",
                 "--terrain $(locations //assets/terrain:bay_area)",
                 "--lidar",
             ] + ["$(locations %s)" % s for s in inputs]),
@@ -37,6 +43,6 @@ def hospitals():
         )
         roof_surfaces(
             name = name,
-            survey = ":" + name + "_survey",
+            survey = ":" + name + ".survey.json",
             tolerances = ["0.5", "2", "8", "32"],
         )

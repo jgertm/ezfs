@@ -1,5 +1,5 @@
 load(":sf_civic.bzl", "sf_civic_center")
-load(":hospitals.bzl", "HOSPITALS", "hospitals")
+load(":hospitals.bzl", "HOSPITALS", "HOSPITAL_LIGHTS", "HOSPITAL_POSITIONS", "hospitals")
 load(":turbines.bzl", "turbines")
 load(":refinery.bzl", "industrial_site")
 load(":billboards.bzl", "BILLBOARDS", "highway_billboards")
@@ -318,7 +318,7 @@ landmark_index(
         # stands on them, and their pavement (assets/airports/airports.bzl).
     ] + ["//assets/airports:" + name for name in AIRPORTS] + [":" + site for site in HOSPITALS],
     # The lights of the region's obstacles.
-    lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json", ":richmond_refinery_lights"],
+    lights = [":dumbarton_rail.nav.json", ":obstacles", ":diablo.lights.json", ":alcatraz.lights.json", "//assets/bridges:san_mateo.lights.json", "//assets/bridges:richmond.lights.json", ":richmond_refinery_lights"] + HOSPITAL_LIGHTS,
     visibility = ["//visibility:public"],
 )
 
@@ -329,7 +329,7 @@ obstacle_lights(
     name = "obstacles",
     src = "@faa_dof//:california",
     masts = [":kgo_survey"],
-    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions"],
+    positions = [":wind_turbines_positions", ":hoover.positions.json", ":sutro.positions.json", ":transamerica.positions.json", ":golden_gate_positions", ":bay_west_positions", ":bay_east_positions", ":richmond_refinery_positions"] + HOSPITAL_POSITIONS,
     bounds = BAY_AREA_BOX,
     title = "Obstacles of the Bay Area",
 )
@@ -1644,7 +1644,8 @@ rust_test(
     name = "hospitals_test",
     size = "small",
     srcs = ["hospitals_test.rs"],
-    data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks"] + [":" + site + "_survey" for site in HOSPITALS],
+    data = [":hospital_candidates.json", ":hospital_footprints", ":landmarks", "@faa_nasr//:apt"] + [":" + site + "_survey" for site in HOSPITALS],
+    env = {"APT": "$(rootpaths @faa_nasr//:apt)"},
     edition = "2024",
-    deps = ["//building", "//geodesy", "//landmark", "@crates//:serde", "@crates//:serde_json"],
+    deps = ["//building", "//geodesy", "//landmark", "//lights", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )
