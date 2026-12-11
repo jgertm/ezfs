@@ -4,6 +4,21 @@ Lidar measures visible surfaces. A gap in a survey needs a separate source or a 
 The site tests in this directory identify the source and the allowed error for each measured feature.
 Facade materials, occupied windows, weathering, and small fixtures usually use estimates.
 
+## Cost budget
+
+The build of the landmark list checks the cost of each landmark. A landmark above its budget stops the build.
+The error gives the landmark name, the measure, and the budget.
+
+The budget limits these measures:
+
+- Triangles in each level of detail
+- Draws in view: one for the mesh, one for each pavement chunk, and one for the far field
+- Bytes in the largest level, mesh and pavement together
+- Lights
+
+The [budget source](../../landmark/src/budget.rs) gives the limits, each exception, and its reason.
+Three airports and the region tree tiles have exceptions. Make a new landmark cheaper before you add an exception.
+
 ## Structures and terrain
 
 | Site | Limit visible in the simulator |
