@@ -7945,14 +7945,14 @@ impl Renderer {
             }
             let offset = (held.origin - seen.camera).as_vec3();
             let whole = !held.buildings || held.cells.len() < 2;
-            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band])> = if whole {
-                vec![(held.centre, held.radius, tile..end, &[])]
+            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
+                vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
             } else {
-                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..])).collect()
+                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..], c.thickest)).collect()
             };
-            for (centre, radius, range, bands) in cells {
+            for (centre, radius, range, bands, thickest) in cells {
                 let cascades = std::array::from_fn(|layer| {
-                    let half_texel = (cascades[layer].texel / 2.0) as f32;
+                    let half_texel = (cascades[layer].texel * crate::bridges::CUT_TEXELS[layer]) as f32;
                     let count = bands.iter().find(|band| band.thinnest <= half_texel).map_or(range.len() as u32, |band| band.indices);
                     covered(layer, range.start..range.start + count)
                 });
@@ -7962,6 +7962,7 @@ impl Renderer {
                     radius,
                     tallest: held.tallest,
                     widest: f32::INFINITY,
+                    thickest,
                     buildings: held.buildings,
                     drawn: b.drawn.keys.contains(key),
                     cascades,
@@ -7991,6 +7992,7 @@ impl Renderer {
                     // As tall as its sphere: how far its shadow is followed.
                     tallest: 2.0 * group.radius,
                     widest: group.widest,
+                    thickest: f32::INFINITY,
                     buildings: false,
                     drawn: true,
                     cascades,
@@ -9896,13 +9898,13 @@ impl Renderer {
                 // whose shadows reach the view are drawn, and not those
                 // all where a finer cascade serves alone
                 // (`shadow::needs`). A tile of buildings is judged cell by
-                // cell, and of each cell only the buildings at least half
-                // a texel across in every way are drawn (`Cell::bands`,
-                // thickest first): a part thinner than a texel across the
-                // sunlight is left out of the map's depth anyway
-                // (`widened` in parts.wgsl, `WHOLE` in
+                // cell, and of each cell only the buildings at least
+                // `CUT_TEXELS` across in every way are drawn
+                // (`Cell::bands`, thickest first): a part thinner than a
+                // texel across the sunlight is left out of the map's
+                // depth anyway (`widened` in parts.wgsl, `WHOLE` in
                 // landmark_shadow.wgsl).
-                let half_texel = (cascade.texel / 2.0) as f32;
+                let half_texel = (cascade.texel * crate::bridges::CUT_TEXELS[layer]) as f32;
                 let mut start = 0;
                 let mut add = |range: std::ops::Range<u32>| {
                     if range.is_empty() {
@@ -9933,7 +9935,9 @@ impl Renderer {
                         continue;
                     }
                     for cell in &held.cells {
-                        if cell.count == 0 || !needs(cell.centre, cell.radius) {
+                        // Houses cast only into the finer cascades
+                        // (`HOUSE_CASCADES`).
+                        if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
                             continue;
                         }
                         let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);

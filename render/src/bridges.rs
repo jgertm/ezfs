@@ -47,6 +47,23 @@ pub struct Mesh {
     pub cells: Vec<u32>,
 }
 
+/// The cascades of the shadow maps a cell's houses cast into, its
+/// buildings no thicker than `crate::HOUSE_THICKNESS`: the three finest, to
+/// 900 m. In a coarser map a house is less than two texels across, and
+/// only a coarse level's blocks would stand in for it there: a row of
+/// houses, their gardens and the street between them as one, its shadow
+/// a dark patch where the houses' own are a few dark texels apart. A
+/// tile of blocks casts into the coarser maps by its far casters, its
+/// buildings thicker than a house merged apart from the houses
+/// (`building::lod::far`), under a key of their own.
+pub const HOUSE_CASCADES: usize = 3;
+
+/// The least half thickness, in texels of each cascade, of a building
+/// drawn into the cascade (`Cell::bands`): half a texel in the three
+/// finest; twice that in the coarser, whose casters are within two
+/// texels of the buildings' shapes (`app::bridges::CAST_TEXELS`).
+pub const CUT_TEXELS: [f64; crate::shadow::CASCADES] = [0.5, 0.5, 0.5, 1.0, 1.0];
+
 /// Cells along a side of a tile of buildings: 4, so that a cell's
 /// farthest point from a camera a few kilometres off is within a third
 /// or so of its nearest (a level-14 tile's cells are 600 m across), and

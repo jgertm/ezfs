@@ -81,14 +81,24 @@ pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (
     (cascaded, casters)
 }
 
-/// Whether the tile of renderer key `coarse` is an ancestor of the tile
-/// of key `fine`, both of bridges or both of buildings (`key`,
-/// `buildings::key`).
+/// The tile of a renderer key (`key`, `buildings::key`,
+/// `buildings::far_key`).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn tile_of(key: u64) -> TileId {
+    TileId { level: (key >> 56 & 0x3f) as u8, x: (key >> 28 & 0xfff_ffff) as u32, y: (key & 0xfff_ffff) as u32 }
+}
+
+/// Whether the tile of renderer key `coarse` stands in for the tile of
+/// key `fine` in a shadow map, both of bridges or both of buildings
+/// (`key`, `buildings::key`): it is an ancestor of it, or the same tile's
+/// far casters (`buildings::far_key`).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn ancestor(coarse: u64, fine: u64) -> bool {
-    let id = |key: u64| TileId { level: (key >> 56 & 0x7f) as u8, x: (key >> 28 & 0xfff_ffff) as u32, y: (key & 0xfff_ffff) as u32 };
-    let (kind, coarse, fine) = (coarse >> 63 == fine >> 63, id(coarse), id(fine));
-    kind && coarse.level < fine.level && fine.ancestor(coarse.level) == coarse
+    let id = tile_of;
+    let far = |key: u64| key >> 62 & 1 == 1;
+    let (kind, coarse_id, fine_id) = (coarse >> 63 == fine >> 63, id(coarse), id(fine));
+    let below = coarse_id.level < fine_id.level && fine_id.ancestor(coarse_id.level) == coarse_id;
+    kind && !far(fine) && (below || (far(coarse) && coarse_id == fine_id))
 }
 
 pub struct Bridges {
@@ -124,6 +134,9 @@ pub struct Selection {
     /// it, of those drawn and `casters`: for buildings, each at the
     /// level the cascade's texel asks for (`Buildings::select`).
     pub cascaded: [Vec<TileId>; render::shadow::CASCADES],
+    /// Tiles of buildings whose far casters cast into the coarse
+    /// cascades (`buildings::far_key`). None for bridges.
+    pub far: Vec<TileId>,
     /// Tiles looked into, which are kept with those drawn.
     pub used: Vec<TileId>,
     /// Tiles to fetch, most wanted first, with their nodes.
@@ -226,6 +239,7 @@ impl Bridges {
             draws,
             casters,
             cascaded,
+            far: Vec::new(),
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,

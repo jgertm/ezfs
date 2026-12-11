@@ -431,10 +431,16 @@ impl Sim {
         landmarks.casts_in(n, k, texel)
     }
 
-    /// Whether the tile of renderer key `coarse` is an ancestor of the
-    /// tile of key `fine` (`bridges::ancestor`).
+    /// Whether the tile of renderer key `coarse` stands in for the tile
+    /// of key `fine` in a shadow map (`bridges::ancestor`).
     pub fn tile_ancestor(coarse: u64, fine: u64) -> bool {
         crate::bridges::ancestor(coarse, fine)
+    }
+
+    /// Whether renderer key `key` is the far casters of a held tile of
+    /// buildings that has some (`buildings::far_key`).
+    pub fn far_casters(&self, key: u64) -> bool {
+        key >> 62 == 0b11 && self.app.borrow().buildings.borrow().has_far(crate::bridges::tile_of(key))
     }
 
     /// The cascades the decks cast into (`bridges::DECK_CASCADES`).

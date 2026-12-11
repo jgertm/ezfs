@@ -148,6 +148,9 @@ pub struct Caster {
     /// cascade whose texel is wider, it casts as a faint part or not at
     /// all (`landmark_shadow.wgsl`). Without end for a tile.
     pub widest: f32,
+    /// A cell of a tile of buildings: its thickest building
+    /// (`bridges::Cell::thickest`); without end for anything else.
+    pub thickest: f32,
     /// A tile of buildings, not of decks.
     pub buildings: bool,
     /// Whether it was drawn in sight.
