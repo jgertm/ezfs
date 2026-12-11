@@ -153,6 +153,26 @@ in_queue() {
   }
   place :
 
+  # Bazel counts on every core of the machine, and two builds at once
+  # on twice as many as there are. A build that starts while another
+  # has a place counts on `$EZFS_QUEUE_CORES`, half of them: Bazel takes
+  # the number once, at its start, so a build that started alone keeps
+  # every core when a second comes, and one that started beside another
+  # keeps its half when the other ends. Two full suites a minute apart
+  # took 1138 s and 1130 s with 18 and 25 actions over budget; with the
+  # second on half the cores, 958 s and 1475 s with 10 and 9. The cap is
+  # put before the caller's own options, so a `--local_resources=cpu=`
+  # of theirs stands.
+  local line=("$@") other shared=0
+  for other in "$queue"/holder*; do
+    [[ $other == "$queue/holder$suffix" || ! -s $other ]] || shared=1
+  done
+  if (( shared )); then
+    local cap=${EZFS_QUEUE_CORES:-HOST_CPUS*.5}
+    line=("${@:1:${#startup[@]}+1}" "--local_resources=cpu=$cap" "${@:${#startup[@]}+2}")
+    echo "tools/bazel: another build has a place: this one counts on $cap cores" >&2
+  fi
+
   # A place is for work on this machine. A build that only waits for
   # the GPU worker does none, and others wait for the place it holds.
   # So the build is watched: the CPU time of Bazel's server, of this
@@ -260,7 +280,7 @@ in_queue() {
   # What a build of this checkout that was killed left stopped goes on.
   proceed
 
-  "$real" "$@" 9>&- 8>&- &
+  "$real" "${line[@]}" 9>&- 8>&- &
   local pid=$!
   trap 'kill -TERM "$pid" 2>/dev/null' TERM
   trap 'kill -INT "$pid" 2>/dev/null' INT
@@ -364,10 +384,11 @@ in_queue() {
   # checkout's other build and for a place (the first time and again),
   # the seconds it held a place, how often it gave its place up, the
   # seconds it worked here while waiting for one again, those of them
-  # with its actions stopped, and how it ended.
+  # with its actions stopped, whether it started beside another build
+  # (on half the cores), and how it ended.
   # (`tools/agents/build_time.py` says where the builds' time went
   # from their profiles; this is the queue's own account.)
-  echo "$(date -u +%s) $(basename "$workspace") $command own=$own waited=$waited held=$held gave=$gave beside=$beside stopped=$halted status=$status" >>"$queue/log" || true
+  echo "$(date -u +%s) $(basename "$workspace") $command own=$own waited=$waited held=$held gave=$gave beside=$beside stopped=$halted shared=$shared status=$status" >>"$queue/log" || true
   exec 9>&- 8>&-
   return "$status"
 }

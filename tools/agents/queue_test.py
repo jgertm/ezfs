@@ -20,9 +20,13 @@ WRAPPER = pathlib.Path(os.environ.get("WRAPPER", pathlib.Path(__file__).resolve(
 FAKE = r"""#!/usr/bin/env bash
 # Steps: `work:<cores>:<seconds>` or `wait:<seconds>`. As Bazel's
 # client does, it says its server's pid in its output base (here its
-# own), unless told to be `FAKE_UNSEEN`.
+# own), unless told to be `FAKE_UNSEEN`. It notes how many
+# `--local_resources=cpu=` options it got and the last of them, which
+# is the one Bazel goes by.
 [[ -n ${FAKE_UNSEEN:-} ]] || { mkdir -p "${1#--output_base=}/server"; echo $$ >"${1#--output_base=}/server/server.pid.txt"; }
 echo "began $(date +%s.%N)" >>"$FAKE_NOTES"
+echo "cores $(printf '%s\n' "$@" | grep -c '^--local_resources=cpu=')" >>"$FAKE_NOTES"
+echo "last $(printf '%s\n' "$@" | grep '^--local_resources=cpu=' | tail -1 | cut -d= -f3)" >>"$FAKE_NOTES"
 for step in $FAKE_PLAN; do
   IFS=: read -r what a b <<<"$step"
   if [[ $what == wait ]]; then
@@ -46,24 +50,30 @@ class Queue(unittest.TestCase):
         self.fake.chmod(0o755)
         self.addCleanup(shutil.rmtree, self.dir, ignore_errors=True)
 
-    def build(self, checkout, plan, **more):
+    def build(self, checkout, plan, options=(), **more):
         """Starts a build of a checkout: its process and where its notes go."""
         tools = self.dir / checkout / "tools"
         tools.mkdir(parents=True)
         shutil.copy(WRAPPER, tools / "bazel")
         notes = self.dir / f"{checkout}.notes"
         env = dict(os.environ, BAZEL_REAL=str(self.fake), FAKE_PLAN=plan, FAKE_NOTES=str(notes), HOME=str(self.dir), XDG_STATE_HOME=str(self.dir / "state"),
-                   EZFS_BUILD_SLOTS="1", EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2", **more)
+                   EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2")
+        env.update({"EZFS_BUILD_SLOTS": "1", **more})
         env.pop("EZFS_NO_QUEUE", None)
-        process = subprocess.Popen(["bash", str(tools / "bazel"), f"--output_base={self.dir / checkout / 'base'}", "build", "--renderer=software", "//..."], env=env, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(["bash", str(tools / "bazel"), f"--output_base={self.dir / checkout / 'base'}", "build", "--renderer=software", *options, "//..."], env=env, stderr=subprocess.PIPE, text=True)
         return process, notes
 
     def ended(self, build):
         """A build's exit status, what the queue said of it, and when its Bazel began and ended."""
         process, notes = build
         _, said = process.communicate(timeout=120)
-        times = dict(line.split() for line in notes.read_text().splitlines())
+        times = self.noted(notes)
         return process.returncode, said, float(times["began"]), float(times["ended"])
+
+    @staticmethod
+    def noted(notes):
+        """What a build's Bazel noted, by its first word."""
+        return dict((line.split() + [""])[:2] for line in notes.read_text().splitlines())
 
     def account(self, checkout):
         """The queue's own line of a checkout's build, as a dict."""
@@ -114,6 +124,27 @@ class Queue(unittest.TestCase):
         self.assertEqual(account["gave"], 1)
         self.assertGreater(account["stopped"], 0)
         self.assertFalse(list((self.dir / "state/ezfs/queue").glob("stopped.*")), "nothing is left stopped")
+
+    def test_a_build_that_starts_beside_another_counts_on_half_the_cores(self):
+        # Two places. One starts alone and keeps every core when two
+        # comes; two has its half still when one has ended. Three starts
+        # beside two with a number of its own, which stands.
+        first = self.build("one", "work:1:4", EZFS_BUILD_SLOTS="2")
+        time.sleep(1.5)
+        second = self.build("two", "work:1:8", EZFS_BUILD_SLOTS="2")
+        status, said, _, first_ended = self.ended(first)
+        third = self.build("three", "work:1:1", options=["--local_resources=cpu=7"], EZFS_BUILD_SLOTS="2")
+        status_three, _, third_began, _ = self.ended(third)
+        status_two, said_two, second_began, second_ended = self.ended(second)
+        self.assertEqual((status, status_two, status_three), (0, 0, 0))
+        self.assertLess(second_began, first_ended, "the second build began beside the first")
+        self.assertLess(third_began, second_ended, "the third build began beside the second")
+        self.assertEqual(self.noted(first[1])["cores"], "0")
+        self.assertNotIn("counts on", said)
+        self.assertEqual((self.noted(second[1])["cores"], self.noted(second[1])["last"]), ("1", "HOST_CPUS*.5"))
+        self.assertIn("another build has a place: this one counts on HOST_CPUS*.5 cores", said_two)
+        self.assertEqual(self.noted(third[1])["last"], "7")
+        self.assertEqual([self.account(checkout)["shared"] for checkout in ("one", "two", "three")], [0, 1, 1])
 
 
 if __name__ == "__main__":
