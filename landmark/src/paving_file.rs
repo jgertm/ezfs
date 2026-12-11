@@ -226,6 +226,22 @@ impl Paving {
         out
     }
 
+    /// How many chunks a file holds, from the start of its body alone:
+    /// the page draws each chunk in view with a draw of its own.
+    pub fn chunks(bytes: &[u8]) -> Result<u32, String> {
+        if bytes.len() < 8 || bytes[..4] != MAGIC {
+            return Err("not a PAV2 file".into());
+        }
+        // The tolerance, the error and the count: 12 bytes.
+        let head = match miniz_oxide::inflate::decompress_to_vec_with_limit(&bytes[8..], 12) {
+            Ok(head) => head,
+            Err(e) if e.status == miniz_oxide::inflate::TINFLStatus::HasMoreOutput => e.output,
+            Err(e) => return Err(format!("inflating: {e}")),
+        };
+        let count = head.get(8..12).ok_or("the file ends early")?;
+        Ok(u32::from_le_bytes(count.try_into().unwrap()))
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Paving, String> {
         if bytes.len() < 8 || bytes[..4] != MAGIC {
             return Err("not a PAV2 file".into());
@@ -313,5 +329,9 @@ mod tests {
         assert_eq!(back, paving);
         assert_eq!(back.chunks[0].vertices[0].kind, 3);
         assert!(Paving::decode(b"LMK1....").is_err());
+        assert_eq!(Paving::chunks(&paving.encode()), Ok(1));
+        let two = Paving { chunks: vec![paving.chunks[0].clone(); 2], ..paving };
+        assert_eq!(Paving::chunks(&two.encode()), Ok(2));
+        assert!(Paving::chunks(b"LMK1....").is_err());
     }
 }

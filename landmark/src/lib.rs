@@ -19,7 +19,8 @@
 //! - formats (`//landmark/format`): `plan`, the frame; `basis`, what a
 //!   number rests on; `mesh`, a shape at one level of detail as the page
 //!   downloads it; `occlusion`, the sky each vertex sees, baked in;
-//!   `index`, the list of landmarks the page reads; `bridges`, the
+//!   `index`, the list of landmarks the page reads; `budget`, what one
+//!   landmark may cost the page; `bridges`, the
 //!   bridges of the map as the page draws them; `paving`, an airport's
 //!   pavement as meshes, as the page reads it.
 //!
@@ -31,5 +32,5 @@
 
 pub use landmark_airports::{aerodrome, airport, pavement};
 pub use landmark_bridges::{bridge, girder, profile, span, viaduct};
-pub use landmark_format::{basis, bridges, index, mesh, occlusion, paving, plan};
+pub use landmark_format::{basis, bridges, budget, index, mesh, occlusion, paving, plan};
 pub use landmark_records::{faa, nbi, osm};

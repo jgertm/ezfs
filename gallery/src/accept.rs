@@ -5,6 +5,10 @@
 //! is: a redraw differs in a few pixels on the edges of triangles, and
 //! a reference rewritten for that is a change to no purpose, and a
 //! conflict with every other branch that accepted the same day.
+//!
+//! A record is always taken: its counts become the ones the scene's test
+//! holds the next drawing to (`gallery::GROWTH`). The program prints a
+//! table of each scene whose counts changed, and by how much.
 
 use std::path::PathBuf;
 use std::{env, fs, io};
@@ -55,6 +59,8 @@ fn main() -> io::Result<()> {
         cli.scenes.as_ref().is_none_or(|scenes| file.extension().is_some_and(|e| e == "html") || scenes.contains(&scene(file)))
     };
     let mut kept = 0;
+    // Each record taken: the scene, the record it replaces and the new.
+    let mut costs = Vec::new();
     for file in cli.files.iter().filter(|f| wanted(f)) {
         let name = file.file_name().ok_or_else(|| io::Error::other("a file has a name"))?;
         // Remove first: a copied build output is read-only.
@@ -67,10 +73,18 @@ fn main() -> io::Result<()> {
                 }
             }
         }
+        // The record it replaces: none for a new scene, or for a file
+        // that is no record.
+        let replaced: Option<gallery::Record> = file
+            .extension()
+            .is_some_and(|e| e == "json")
+            .then(|| fs::read(&to).ok().and_then(|old| serde_json::from_slice(&old).ok()))
+            .flatten();
         let _ = fs::remove_file(&to);
         fs::copy(file, &to)?;
         if file.extension().is_some_and(|e| e == "json") {
             let record: gallery::Record = serde_json::from_slice(&fs::read(file)?).map_err(io::Error::other)?;
+            costs.push((scene(file), replaced, record.clone()));
             let predicted: Vec<String> = record
                 .predicted
                 .iter()
@@ -91,6 +105,12 @@ fn main() -> io::Result<()> {
                 predicted.concat(),
             );
         }
+    }
+    let changes = gallery::cost_changes(&costs);
+    if changes.is_empty() {
+        println!("no scene's counts changed");
+    } else {
+        println!("counts changed from the accepted records (the tests allow {} % growth over them):\n{changes}", 100.0 * gallery::GROWTH);
     }
     if kept > 0 {
         println!("{kept} pictures are the same as their references, which are kept (--all takes them too)");

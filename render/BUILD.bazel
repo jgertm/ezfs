@@ -91,6 +91,28 @@ genrule(
     ],
 )
 
+# The device classes and their GPU memory (`memory::TARGETS`): what the
+# gallery's scene tests hold each scene's memory to.
+rust_binary(
+    name = "devices_tool",
+    srcs = ["devices.rs"],
+    crate_name = "devices",
+    edition = "2024",
+    deps = [
+        ":render",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+genrule(
+    name = "devices",
+    outs = ["devices.json"],
+    cmd = "$(execpath :devices_tool) --out $@",
+    tools = [":devices_tool"],
+    visibility = ["//gallery:__pkg__"],
+)
+
 filegroup(
     name = "shaders",
     srcs = glob(["shaders/*.wgsl"]),

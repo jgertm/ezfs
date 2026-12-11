@@ -8,7 +8,8 @@ loaded page (`gallery`, below): Bazel draws batches side by side, and
 draws again only those with a scene whose inputs changed.
 
 Beside each picture goes a record of what drawing it took, which a test
-holds to the gallery's budget: see `gallery/src/lib.rs`.
+holds to the gallery's budget and to the record accepted with the
+reference: see `gallery/src/lib.rs`.
 """
 
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
@@ -19,35 +20,24 @@ WIDTH = 1280
 HEIGHT = 720
 
 def budget(
-        triangles,
-        draw_calls,
-        shadow_triangles,
-        shadow_draw_calls,
-        memory_mib,
         bytes_written,
         overdraw,
-        fragment_operations,
         shader_operations,
         march_steps,
         light_steps,
         fragment_work,
         gpu_ms):
-    """The most a scene may take, for `gallery`.
+    """What every scene is held to, whatever it draws, for `gallery`.
 
     Each limit is on the field of the same name in a scene's record,
-    `<scene>.json`, except the last two.
+    `<scene>.json`, except the last two. A scene's counts (triangles,
+    draws, memory, fragment operations, shadow triangles and draws) are
+    held to its accepted record instead (`gallery::GROWTH`), and its
+    memory to its device class (`scene(device = ...)`).
 
     Args:
-      triangles: triangles a frame draws.
-      draw_calls: draw calls a frame issues.
-      shadow_triangles: of those triangles, the ones drawn into the
-        landmarks' shadow maps.
-      shadow_draw_calls: of those draw calls, the same.
-      memory_mib: the render targets, and the meshes and tables a frame
-        is drawn from, MiB.
       bytes_written: bytes of render target a frame's passes write.
       overdraw: how many times over the picture is shaded.
-      fragment_operations: shader operations a frame runs.
       shader_operations: the size of the largest fragment shader, a
         loop's body once.
       march_steps: the most samples a pixel of the clouds' march may
@@ -59,14 +49,8 @@ def budget(
         benchmark in perf/, ms. 16.6 is a frame at 60 a second.
     """
     return struct(
-        triangles = triangles,
-        draw_calls = draw_calls,
-        shadow_triangles = shadow_triangles,
-        shadow_draw_calls = shadow_draw_calls,
-        memory_mib = memory_mib,
         bytes_written = bytes_written,
         overdraw = overdraw,
-        fragment_operations = fragment_operations,
         shader_operations = shader_operations,
         march_steps = march_steps,
         light_steps = light_steps,
@@ -83,7 +67,7 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, shadow_draw_calls = None, cost_limits = None, gear = None, chase = None):
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -131,8 +115,10 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       turn: how fast the clip turns, degrees a second to the right,
         about the vertical, the view with it: for a clip of the camera
         turning. Straight on without it. The still does not turn.
-      shadow_draw_calls: a scene-specific shadow-draw limit.
-      cost_limits: measured cost limits for this scene, keyed as in budget().
+      device: the smallest device class the scene is made for, by its
+        name in `render::memory::TARGETS`: its GPU memory is the most the
+        scene may hold. "steam-deck" without it, "mac" for a `native`
+        scene.
       rpm: the propeller's speed, rev/min, and in the clip how fast it
         grows, as the page's `rpm` takes them ("1995", "1,2.5"): for a
         scene of the propeller at a speed, or spooling up. The flight's
@@ -169,8 +155,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         turn = turn,
         native = native,
         rpm = rpm,
-        cost_limits = cost_limits,
-        shadow_draw_calls = shadow_draw_calls,
+        device = device or ("mac" if native else "steam-deck"),
         gear = gear,
         chase = chase,
     )
@@ -551,7 +536,8 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     `--//gallery:renderer` and records what that took (`s.json`), and
     `:s_test` fails when the picture no longer matches that renderer's
     reference, `reference/<renderer>/s.png`, or the record is over
-    `budget`. `:accept` copies what was drawn into the
+    `budget`, over its device's memory, or a count grew by more than
+    `gallery::GROWTH` over the accepted record, `reference/<renderer>/s.json`. `:accept` copies what was drawn into the
     renderer's references, with a page to look at it all, and `:compare`
     puts what has changed beside its reference. `:<name>_scenes` lists
     the scenes for the benchmark page.
@@ -620,7 +606,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             size = "small",
             srcs = ["compare_test.rs"],
             crate_name = "compare_test",
-            data = [picture + ".png", picture + ".json"] + by_renderer(reference),
+            data = [picture + ".png", picture + ".json", "//render:devices"] + by_renderer(reference),
             edition = "2024",
             env = by_renderer(lambda renderer: {
                 "PICTURE": "$(rootpath %s.png)" % picture,
@@ -629,6 +615,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
                 "REFERENCE": "$(rootpath %s)" % reference(renderer)[0] if reference(renderer) else "",
                 "REFERENCE_RECORD": "$(rootpath %s)" % reference(renderer)[1] if len(reference(renderer)) > 1 else "",
                 "BUDGET": json.encode(budget),
+                "DEVICES": "$(rootpath //render:devices)",
             }),
             # Only the gpu renderer's references are kept up (CLAUDE.md),
             # so under `software` the comparison is left out of `//...`,
@@ -689,12 +676,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     for s in scenes:
         draw(s.name)
         limits = native_budget if s.native else budget
-        if s.shadow_draw_calls != None or s.cost_limits:
-            values = {k: getattr(limits, k) for k in dir(limits) if k not in ("to_json", "to_proto")}
-            if s.shadow_draw_calls != None:
-                values["shadow_draw_calls"] = s.shadow_draw_calls
-            values.update(s.cost_limits or {})
-            limits = struct(**values)
+        limits = struct(device = s.device, **{k: getattr(limits, k) for k in dir(limits) if k not in ("to_json", "to_proto")})
         check(s.name, references(s.name), limits)
 
         # The scene in motion, to look at. Built only when asked for:

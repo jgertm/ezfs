@@ -768,11 +768,17 @@ def _landmark_index_impl(ctx):
     args.add("--root", root)
     args.add("--pages", pages.path)
     args.add("--pages-path", pages.short_path)
+    # The pavements' files: the landmarks' budgets count their chunks as
+    # draws (landmark/src/budget.rs). The other meshes are not read.
+    pavements = [mesh for landmark in landmarks for mesh in landmark.meshes if mesh.extension == "pav"]
+    for pavement in pavements:
+        args.add("--pavement", pavement)
+        args.add("--pavement-path", pavement.short_path)
     args.add_all([landmark.entry for landmark in landmarks])
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [landmark.entry for landmark in landmarks] + ctx.files.lights,
+        inputs = [landmark.entry for landmark in landmarks] + ctx.files.lights + pavements,
         outputs = [out, cells, root, pages],
         mnemonic = "LandmarkIndex",
         progress_message = "Listing the landmarks of %{label}",

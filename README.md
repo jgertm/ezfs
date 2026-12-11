@@ -62,6 +62,7 @@ See the [Steam Deck guide](deck/README.txt) for installation.
 ## Development
 
 - For image tests, clips, or GPU benchmarks, see the [gallery guide](gallery/README.md).
+- For scene costs, device memory, and landmark budgets, see the [cost checks](gallery/README.md#costs).
 - For the build queue and worker rules, see the [project rules](CLAUDE.md).
 - For build profiles, see the [profile tools](tools/agents/README.md).
 - For releases and telemetry, see the [deployment guide](deploy/README.md).
