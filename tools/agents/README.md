@@ -35,6 +35,11 @@ It adds the time that their threads were ready to run without a CPU. A build on 
 - A build keeps its place if the wrapper cannot find the server process identifier or the child process lists in `/proc`.
 - The next Bazel command in a checkout continues the processes that an interrupted wrapper left stopped.
 
+A build that starts while another build has a place gets `--local_resources=cpu=HOST_CPUS*.5`.
+Bazel reads this limit only at the start. A build that starts alone thus keeps all cores when a second build arrives.
+A build that starts beside another build keeps half of the cores when the other build ends.
+Set a different limit with `EZFS_QUEUE_CORES`. A `--local_resources=cpu=` option on the command line overrides the limit.
+
 The queue log has one line for each build:
 
 | Field | Meaning |
@@ -45,6 +50,7 @@ The queue log has one line for each build:
 | `gave` | Number of times the build released its place |
 | `beside` | Seconds of work without a place |
 | `stopped` | Seconds with stopped actions |
+| `shared` | 1 if the build started beside another build, with half of the cores |
 | `status` | Bazel exit status |
 
 Set the limits with `EZFS_QUEUE_QUIET`, `EZFS_QUEUE_BUSY`, and `EZFS_QUEUE_HEAVY` (hundredths of a core) and `EZFS_QUEUE_IDLE` and `EZFS_QUEUE_PATIENCE` (seconds).

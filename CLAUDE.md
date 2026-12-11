@@ -50,6 +50,7 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 
 Bazelisk uses `tools/bazel`. The queue permits two concurrent local builds across all checkouts.
 It queues build, test, coverage, and the build phase of run in request order.
+A build that starts beside another build uses half of the cores.
 A build can release its place while it waits for the remote worker. It requests a new place when local work resumes.
 
 - Submit one Bazel command at a time per checkout. Allow time for the queue when you set a timeout.
