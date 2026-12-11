@@ -178,7 +178,9 @@ mod fed {
         assert_eq!(down["settled"], true, "{down}");
         assert_eq!(down["saved"]["scale"].as_f64(), Some(scale), "the level held is saved: {down}");
         // The line the native program writes to its log at each change
-        // says the same level, and the times it was chosen from.
+        // says the same level, and the times it was chosen from. The page
+        // writes it with its next frame, after the feed's answer.
+        chrome.wait_for(&format!("document.body.dataset.level?.startsWith('scale {scale:.4} of ')"), patience)?;
         let line = chrome.evaluate("document.body.dataset.level")?;
         let line = line.as_str().unwrap_or_default();
         assert!(line.starts_with(&format!("scale {scale:.4} of ")) && line.contains(", detail ") && line.contains(", 30 frames/s of 60 Hz, cpu ") && line.contains(" ms, gpu "), "{line}");
