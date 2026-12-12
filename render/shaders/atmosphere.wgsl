@@ -550,13 +550,15 @@ fn sky_view_dir(uv: vec2f) -> vec3f {
     return around_dir(uv, sky_view_radii(), SKY_VIEW_SIZE.y);
 }
 
-// The haze volume's directions: around the camera where it is now.
+// The haze volume's directions: around the camera where it was when the
+// volume was made. It is made and kept with the sky-view table
+// (render/src/sky_view.rs), for the same radii.
 fn haze_uv(dir: vec3f) -> vec2f {
-    return around_uv(dir, vec2f(camera_radius(), ground_radius()), AERIAL_SIZE);
+    return around_uv(dir, sky_view_radii(), AERIAL_SIZE);
 }
 
 fn haze_dir(uv: vec2f) -> vec3f {
-    return around_dir(uv, vec2f(camera_radius(), ground_radius()), AERIAL_SIZE);
+    return around_dir(uv, sky_view_radii(), AERIAL_SIZE);
 }
 
 // The sky's luminance in a direction from the camera, sun and moon not
@@ -645,7 +647,9 @@ fn haze(dir: vec3f, distance: f32) -> Haze {
     }
     // Beyond the last slice, the last.
     let g = select(f, 1.0, w >= AERIAL_SIZE - 1.0);
-    return Haze(mix(s0, s1, g) / frame.exposure.x, mix(t0, t1, g));
+    // The volume holds the light times the exposure it was made with, as
+    // the sky-view table does.
+    return Haze(mix(s0, s1, g) / frame.exposure.y, mix(t0, t1, g));
 }
 
 // The light of the night sky itself, airglow and stars too faint to be

@@ -1019,6 +1019,12 @@ const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
+/// The rotors' shadow, texels square: the aircraft shadow map's, in a
+/// corner of a layer of the landmarks' cover (`rotor_through`,
+/// common.wgsl, which reads the share by the two maps' sizes).
+/// The smallest maps (`memory::cascades_within`) are as large.
+const ROTOR_SHADOW_SIZE: u32 = AIRCRAFT_SHADOW_SIZE;
+
 /// The landmarks' shadow maps' depth: 16 bits across a cube 50 m deep
 /// in the finest cascade and 48 km in the coarsest, 0.8 mm and 0.7 m,
 /// a thirtieth of a texel of each.
@@ -1841,6 +1847,7 @@ impl Draw {
             Draw::Compose => &["COMPOSE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
+            Draw::Glare1 => &["GLARE_FIRST"],
             Draw::MultipleScatteringSlices | Draw::IrradianceSlices => &["SLICES"],
             Draw::MeterCells => &["CELLS"],
             // The same source as the pavement's depth in the solid pass:
@@ -2870,6 +2877,9 @@ struct Layouts {
     /// clouds' frame group and the levels, for their sum.
     glare: wgpu::PipelineLayout,
     glare_group: wgpu::BindGroupLayout,
+    /// The first level, filtered, for the first halving (`Draw::Glare1`).
+    glare_first: wgpu::PipelineLayout,
+    glare_first_group: wgpu::BindGroupLayout,
     glare_sum: wgpu::PipelineLayout,
     glare_sum_group: wgpu::BindGroupLayout,
     /// An empty group, for the tone curve's first.
@@ -2901,6 +2911,7 @@ impl Layouts {
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
             [Group::Empty, Group::Glare] => &self.glare,
+            [Group::Empty, Group::GlareFirst] => &self.glare_first,
             [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
             [Group::Frame, Group::Slices] => &self.slices,
             [Group::Frame] => &self.frame,
@@ -2941,6 +2952,9 @@ enum Group {
     /// A level of the glare's pyramid, for the halving after it; the
     /// levels, for their sum.
     Glare,
+    /// The first level of the glare's pyramid, filtered, with its
+    /// sampler: its 16-bit floats filter (`Draw::Glare1`).
+    GlareFirst,
     GlareSum,
     /// The frame's uniforms and the tables the clouds read, which leaves
     /// room for their own textures within the 16 a stage may have.
@@ -2991,6 +3005,7 @@ impl Group {
             Group::CloudShadow => "cloud shadow",
             Group::CloudFrame => "cloud frame",
             Group::Glare => "glare",
+            Group::GlareFirst => "glare first",
             Group::GlareSum => "glare sum",
             Group::Prime => "prime",
             Group::Compose => "compose",
@@ -3036,7 +3051,8 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::GlareSplat => &[Group::Frame, Group::Meter],
         // The clouds' frame group, which leaves room for the levels.
         Draw::GlareSum => &[Group::CloudFrame, Group::GlareSum],
-        Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
+        Draw::Glare1 => &[Group::Empty, Group::GlareFirst],
+        Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
         // The tables summed from their slices read the slices.
         Draw::MultipleScattering | Draw::Irradiance => &[Group::Frame, Group::Slices],
         _ => &[Group::Frame],
@@ -3169,6 +3185,10 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
+        Group::GlareFirst => vec![
+            filtered_entry(0, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ],
         Group::Slices => vec![unfiltered_entry(0, float), unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
@@ -4005,7 +4025,28 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
         }),
         glare_groups: GLARE_LEVELS[..GLARE_LEVELS.len() - 1]
             .iter()
-            .map(|&level| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }))
+            .map(|&level| match level {
+                // The first, filtered: its halving reads two texels a
+                // fetch (glare.wgsl, `GLARE_FIRST`). Clamped to its edges,
+                // as the other halvings' loads are.
+                Target::Glare0 => device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("glare first"),
+                    layout: &layouts.glare_first_group,
+                    entries: &[
+                        texture(0, level),
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&device.create_sampler(&wgpu::SamplerDescriptor {
+                                label: Some("glare first"),
+                                mag_filter: wgpu::FilterMode::Linear,
+                                min_filter: wgpu::FilterMode::Linear,
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                }),
+                _ => device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }),
+            })
             .collect(),
         sea_frame_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sea frame"),
@@ -5743,6 +5784,10 @@ pub struct Renderer {
     /// every instance of a landmark's shadow draw (landmark_shadow.wgsl).
     cascade_numbers: wgpu::Buffer,
     caster_batches: [[CasterBatch; 2]; shadow::CASCADES],
+    /// Each cascade's layers as its last pass left them: cleared, with
+    /// nothing drawn into them. A cascade with nothing to draw again is
+    /// not cleared again (`cascade_empty`).
+    cleared_cascades: [bool; shadow::CASCADES],
     placed: PlacedBatch,
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
@@ -5842,10 +5887,11 @@ pub struct Renderer {
     /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
     /// the display's refreshes, with a FIFO surface (`refreshed`).
     refreshed: Option<f64>,
-    /// What the sky-view table was made for, with the renderer's tuning
-    /// then, and the radii and exposure it was made with: it is kept
-    /// while `sky_view::holds`.
-    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32)>,
+    /// What the sky-view table and the haze volume were made for, with
+    /// the renderer's tuning then, and the radii, exposure and haze reach
+    /// (`aerial_reach`) they were made with: they are kept while
+    /// `sky_view::holds`.
+    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32, [f32; 2])>,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -6377,6 +6423,7 @@ impl Renderer {
         let cloud_resolve_group = group(Group::CloudResolve);
         let cloud_shadow_group = group(Group::CloudShadow);
         let glare_group = group(Group::Glare);
+        let glare_first_group = group(Group::GlareFirst);
         let glare_sum_group = group(Group::GlareSum);
         let slices_group = group(Group::Slices);
         let empty_group = group(Group::Empty);
@@ -6421,6 +6468,8 @@ impl Renderer {
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
             glare: layout("glare", &[Some(&empty_group), Some(&glare_group)]),
+            glare_first: layout("glare first", &[Some(&empty_group), Some(&glare_first_group)]),
+            glare_first_group,
             glare_sum: layout("glare sum", &[Some(&cloud_frame_group), Some(&glare_sum_group)]),
             glare_group,
             glare_sum_group,
@@ -6623,6 +6672,7 @@ impl Renderer {
             }),
             landmark_arena,
             caster_batches: Default::default(),
+            cleared_cascades: [false; shadow::CASCADES],
             placed: Default::default(),
             failure,
             scopes: Vec::new(),
@@ -7121,6 +7171,8 @@ impl Renderer {
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
+        // What a cascade leaves out can change with the tuning.
+        self.cleared_cascades.fill(false);
         self.tuning = tuning;
         if refilter {
             // Every tile's bind group made again with the new sampler.
@@ -8771,12 +8823,15 @@ impl Renderer {
         };
         let sky_kept = self.sky_view_made.filter(|(made, tuning, ..)| *tuning == uniform.tuning && crate::sky_view::holds(made, &sky_now));
         match sky_kept {
-            Some((_, _, radii, exposure)) => {
+            Some((_, _, radii, exposure, aerial)) => {
                 uniform.sky_x[3] = radii[0];
                 uniform.sky_y[3] = radii[1];
                 uniform.exposure[1] = exposure;
+                uniform.aerial[..2].copy_from_slice(&aerial);
             }
-            None => self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1])),
+            None => {
+                self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1], [uniform.aerial[0], uniform.aerial[1]]))
+            }
         }
         stats.sky_view_made = sky_kept.is_none();
         // After the sky-view table's tuning is compared: the discs are not
@@ -8954,14 +9009,32 @@ impl Renderer {
         let scene_surface = self.ui.as_mut().map(|ui| ui.scene(&self.device, (self.config.width, self.config.height), self.config.format));
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
+        // The meter's pixel is copied out only when the last copy is back
+        // (`meter_buffer` below); in the other frames nothing reads it.
+        let metered_now = self.metering.is_none() && !self.tuning.no_meter;
         for (i, desc) in frame_passes().enumerate() {
+            // The meter's passes are not drawn in a frame whose reading
+            // is not read.
+            if !metered_now && desc.draws.iter().any(|d| matches!(d, Draw::Meter | Draw::MeterCells)) {
+                continue;
+            }
+            // A cascade with nothing to draw is not cleared again: its
+            // last pass left its layers as a clear makes them.
+            if let (Some(Target::Cascades), Some(layer)) = (desc.depth, desc.layer) {
+                let empty = self.cascade_empty(layer);
+                if empty && self.cleared_cascades[layer as usize] {
+                    continue;
+                }
+                self.cleared_cascades[layer as usize] = empty;
+            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
                 continue;
             }
-            // Nor the sky-view table, where it is kept.
-            if !stats.sky_view_made && desc.draws.contains(&Draw::SkyView) {
+            // Nor the sky-view table and the haze volume, where they are
+            // kept: they are made and kept together (`sky_view`).
+            if !stats.sky_view_made && desc.draws.iter().any(|d| matches!(d, Draw::SkyView | Draw::Aerial)) {
                 continue;
             }
             // Nor the discs' pass, where there is no disc.
@@ -8997,6 +9070,13 @@ impl Renderer {
                 }
             });
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
+            // The rotors' shadow is softened by a texel of the aircraft's
+            // shadow map, and drawn at its texels, in a corner of its layer
+            // (`rotor_through`, common.wgsl).
+            if desc.name == "rotor shadow" {
+                let size = ROTOR_SHADOW_SIZE.min(self.tuning.cascade_size) as f32;
+                pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
+            }
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
@@ -9043,7 +9123,7 @@ impl Renderer {
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
         // Skip readback when the exposure meter is off. Its empty target would drive exposure to the maximum.
-        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
+        let meter_buffer = metered_now.then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
@@ -9911,6 +9991,15 @@ impl Renderer {
         if let Some(encoder) = encoder {
             self.queue.submit([encoder.finish()]);
         }
+    }
+
+    /// Whether a cascade's pass draws nothing (`draw_casters`,
+    /// `draw_bridge_casters`, `Tuning::leaves_out`).
+    fn cascade_empty(&self, layer: u32) -> bool {
+        let landmarks = self.caster_batches[layer as usize].iter().all(|batch| batch.count == 0 && batch.placed.is_empty());
+        let bridges = self.bridges.casters.get(layer as usize).is_none_or(|casters| casters.ranges.is_empty());
+        let left_out = [Draw::LandmarkShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
+        left_out || (landmarks && bridges)
     }
 
     fn draw_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, faint: bool) -> Drawn {

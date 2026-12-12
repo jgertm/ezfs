@@ -413,7 +413,10 @@ fn aircraft_shadow(p: vec3f) -> f32 {
 // over the exposure: drawn from the sun over the aircraft's shadow map's
 // square, in the landmarks' cover past their cascades' layers
 // (aircraft_shadow.wgsl, `ROTOR`); 1 for a point not beyond the rotors'
-// plane from the sun, since the map holds no depth.
+// plane from the sun, since the map holds no depth. The pass draws only
+// the corner of that layer with the aircraft shadow map's texels
+// (render/src/gpu.rs, `ROTOR_SHADOW_SIZE`): it softens the blades by one
+// of them.
 fn rotor_through(p: vec3f) -> f32 {
     if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) || dot(p, frame.rotor_plane.xyz) <= frame.rotor_plane.w {
         return 1.0;
@@ -423,15 +426,20 @@ fn rotor_through(p: vec3f) -> f32 {
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return 1.0;
     }
-    return textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
+    let corner = vec2f(textureDimensions(aircraft_shadow_map)) / vec2f(textureDimensions(cascade_cover).xy);
+    return textureSampleLevel(cascade_cover, lut_sampler, uv * corner, CASCADES, 0.0).r;
 }
 
 // The blades of rotor `n` at a radius, between the bands either side.
+// The bands are read from the uniform buffer where they are: indexed in
+// a copy of the rotor, they went through scratch memory, and the discs'
+// pass took 1 ms on the Steam Deck in place of a few hundredths.
 fn rotor_band(n: u32, r: f32) -> vec4f {
-    let rotor = rotors.rotors[n];
-    let u = clamp((r - rotor.axis.w) / (rotor.first.w - rotor.axis.w) * f32(ROTOR_BANDS) - 0.5, 0.0, f32(ROTOR_BANDS - 1u));
+    let root = rotors.rotors[n].axis.w;
+    let tip = rotors.rotors[n].first.w;
+    let u = clamp((r - root) / (tip - root) * f32(ROTOR_BANDS) - 0.5, 0.0, f32(ROTOR_BANDS - 1u));
     let i = u32(u);
-    return mix(rotor.bands[i], rotor.bands[min(i + 1u, ROTOR_BANDS - 1u)], u - f32(i));
+    return mix(rotors.rotors[n].bands[i], rotors.rotors[n].bands[min(i + 1u, ROTOR_BANDS - 1u)], u - f32(i));
 }
 
 // Of a comb of blades, each `width` wide every `spacing`, the first from

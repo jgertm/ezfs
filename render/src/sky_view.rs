@@ -1,4 +1,7 @@
-//! When the sky-view table is kept from one frame to the next.
+//! When the sky-view table is kept from one frame to the next, and the
+//! haze volume with it (aerial_perspective.wgsl): the two are made in
+//! the same frame, for the same camera radius, planet radius and
+//! exposure, and kept together.
 //!
 //! The table (atmosphere.wgsl, `sky_view_dir`; Hillaire 2020, section
 //! 5.3) is the sky seen from the camera in every direction, its
@@ -30,8 +33,10 @@
 //! (`sky::scattering`, the renderer's model) at each texel's direction
 //! for the table as made and at the edge of every rule at once, from the
 //! ground to 40 km, the sun from `DAY_ELEVATION` to the zenith, in clear
-//! air and in haze. The exposure is not among them: the table keeps the
-//! exposure it was made with, which its readers divide by.
+//! air and in haze. The same test holds the haze volume's light and
+//! transmittance to the tolerance at its slices' distances. The exposure
+//! is not among them: the tables keep the exposure they were made with,
+//! which their readers divide by.
 
 /// What a texel's luminance may change by while the table is kept.
 pub const TOLERANCE: f64 = 0.005;

@@ -236,15 +236,15 @@ impl Sky {
 
     /// The path from radius `r` at cosine `mu` from the zenith, in
     /// `steps` growing as the square of their number, at the
-    /// wavelengths `ls`.
-    fn path(&self, r: f64, mu: f64, steps: usize, ls: &[usize]) -> Path {
+    /// wavelengths `ls`, at most `most` m long.
+    fn path(&self, r: f64, mu: f64, steps: usize, ls: &[usize], most: f64) -> Path {
         let m = &self.medium;
         let nk = ls.len();
         let ground = to_ground(r, mu);
-        let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0);
+        let length = ground.or_else(|| to_sphere(r, mu, self.top())).unwrap_or(0.0).min(most);
         let mut path = Path {
             length,
-            ground: ground.is_some(),
+            ground: ground.is_some_and(|g| g <= most),
             at: Vec::with_capacity(steps),
             rayleigh: Vec::with_capacity(steps * nk),
             mie: Vec::with_capacity(steps * nk),
@@ -297,7 +297,7 @@ impl Sky {
         let n = 8;
         let paths = parallel(MS_HEIGHTS * n, |i| {
             let mu = 1.0 - 2.0 * ((i % n) as f64 + 0.5) / n as f64;
-            self.path(RADIUS + self.ms_heights[i / n].max(1.0), mu, 64, &ls)
+            self.path(RADIUS + self.ms_heights[i / n].max(1.0), mu, 64, &ls, f64::INFINITY)
         });
         let row = |row: usize| -> Vec<f64> {
             let height = self.ms_heights[row / MS_MUS];
@@ -396,7 +396,14 @@ impl Sky {
     /// at every wavelength: `along` gives its light for one sun.
     pub fn sight(&self, height: f64, mu: f64, steps: usize) -> Path {
         let all: Vec<usize> = (0..self.lambdas()).collect();
-        self.path(RADIUS + height, mu, steps, &all)
+        self.path(RADIUS + height, mu, steps, &all, f64::INFINITY)
+    }
+
+    /// The first `length` metres of that line of sight, or all of it
+    /// where it is shorter: the haze between the eye and a point.
+    pub fn segment(&self, height: f64, mu: f64, length: f64, steps: usize) -> Path {
+        let all: Vec<usize> = (0..self.lambdas()).collect();
+        self.path(RADIUS + height, mu, steps, &all, length)
     }
 
     /// What the air along a path from radius `r` sends to its start.
@@ -436,7 +443,7 @@ impl Sky {
         for i in 0..rings {
             let theta = (i as f64 + 0.5) * d_theta;
             let mu = theta.cos();
-            let path = self.path(r, mu, STEPS, &all);
+            let path = self.path(r, mu, STEPS, &all, f64::INFINITY);
             // The sky is symmetric about the sun's vertical: half a turn,
             // twice.
             for j in 0..segments / 2 {
