@@ -5704,6 +5704,24 @@ fn bridge_buffer(device: &wgpu::Device, which: usize, capacity: u32) -> wgpu::Bu
     })
 }
 
+/// Writes `slots`, each a 16-byte slot of `buffer` by its number and
+/// what to put there, in one write for each run of consecutive slots:
+/// a write has a cost of its own, which hundreds of them a frame add up.
+fn write_runs(queue: &wgpu::Queue, buffer: &wgpu::Buffer, mut slots: Vec<(u32, [f32; 4])>) {
+    slots.sort_unstable_by_key(|&(slot, _)| slot);
+    slots.dedup_by_key(|&mut (slot, _)| slot);
+    let mut start = 0;
+    while start < slots.len() {
+        let mut end = start + 1;
+        while end < slots.len() && slots[end].0 == slots[end - 1].0 + 1 {
+            end += 1;
+        }
+        let run: Vec<[f32; 4]> = slots[start..end].iter().map(|&(_, value)| value).collect();
+        queue.write_buffer(buffer, u64::from(slots[start].0) * 16, bytemuck::cast_slice(&run));
+        start = end;
+    }
+}
+
 fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, parts: &wgpu::Buffer, lines: &wgpu::Buffer, tiles: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bridges"),
@@ -8956,16 +8974,27 @@ impl Renderer {
         self.cascades = Some(cascades);
         let mut turn_turbines = false;
         let mut placed = std::collections::HashSet::new();
-        for key in view.landmarks.iter().chain(&view.casters) {
+        let mut offsets = Vec::with_capacity(view.landmarks.len() + view.casters.len());
+        for (n, key) in view.landmarks.iter().chain(&view.casters).enumerate() {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
             turn_turbines |= landmark.turbine;
+            let drawn = n < view.landmarks.len();
+            let offset = (landmark.origin - view.camera_pos).as_vec3();
+            offsets.push((self.landmark_arena.held[key].tile, offset.extend(0.).to_array()));
+            // Only a landmark drawn by itself reads its uniform
+            // (`draw_landmarks`). The placed landmarks drawn together
+            // (`prepare_placed`) and the shadows' casters read the arena's
+            // tiles alone: a city's tiles of trees are hundreds of them.
+            let together = landmark.batched && !self.landmark_lamps.contains_key(&(key >> 8));
+            if together || !drawn {
+                continue;
+            }
             let window = self.landmark_windows.get(&(key >> 8)).copied().unwrap_or(0.0);
             let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), window, landmark.origin);
-            let offset = (landmark.origin - view.camera_pos).as_vec3();
-            self.queue.write_buffer(&self.landmark_arena.tiles, self.landmark_arena.held[key].tile as u64 * 16, bytemuck::bytes_of(&offset.extend(0.).to_array()));
             uniform.offset[..3].copy_from_slice(&offset.to_array());
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
         }
+        write_runs(&self.queue, &self.landmark_arena.tiles, offsets);
 
         if turn_turbines { uniform.turbine = turbine_angles(view.wind, view.utc); }
         self.queue
