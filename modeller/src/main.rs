@@ -872,7 +872,8 @@ fn run(command: Command) -> Result<(), String> {
             fs::create_dir_all(&pages).map_err(|e| format!("{}: {e}", pages.display()))?;
             fs::write(&root, serde_json::to_string(&paged_root).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", root.display()))?;
             eprintln!("modeller index: {} landmarks; a root of {} cells and {} pages", index.landmarks.len(), paged_root.cells.len(), paged.len());
-            write(&out, &index)
+            // Compact: the tests read the whole list, and spaces would add half again.
+            fs::write(&out, serde_json::to_string(&index).map_err(|e| e.to_string())? + "\n").map_err(|e| format!("{}: {e}", out.display()))
         }
     }
 }

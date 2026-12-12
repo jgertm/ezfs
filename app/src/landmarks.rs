@@ -528,7 +528,7 @@ impl Landmarks {
                 budget = budget.saturating_sub(bytes);
                 self.in_flight.remove(&level);
             }
-            renderer.upload_landmark(key(level), &mesh);
+            renderer.upload_landmark(key(level), &mesh, self.index.landmarks[level.0].levels[level.1].tolerance as f32);
             match pavement {
                 Some((pavement, chunks)) => {
                     renderer.upload_pavement(key(level), &pavement);

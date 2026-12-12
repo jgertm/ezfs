@@ -27,10 +27,27 @@ struct Args {
     entry: PathBuf,
     #[arg(long)]
     report: PathBuf,
-    #[arg(long, value_delimiter = ',')]
-    out: Vec<PathBuf>,
-    #[arg(long, value_delimiter = ',')]
-    path: Vec<String>,
+    /// The directory of the tiles' meshes
+    #[arg(long)]
+    out: PathBuf,
+    /// The served path of that directory
+    #[arg(long)]
+    path: String,
+}
+
+/// Tiles per degree of latitude and of longitude: 128, so that a tile
+/// is about 870 m north to south and less than that east to west.
+/// A tile's level is chosen at the nearest point of its box
+/// (`landmark::index`, "Which level is drawn"). In a larger tile, the
+/// trees far from the camera are drawn at the level of the nearest
+/// ones: at 1/32 degree, most of the triangles of a view over a city.
+/// A finer grid gives more entries and files for each tile it saves.
+/// The grid is in degrees, so a tile is narrower towards a pole, never wider.
+const TILES: f64 = 128.;
+
+/// The tile of the grid (`TILES`) that holds a latitude or a longitude.
+fn tile(degrees: f64) -> i32 {
+    (degrees * TILES).floor() as i32
 }
 /// Estimated mature height, crown radius/height and crown base/height.
 fn form(species: &str, band: usize) -> (usize, f64, f64, f64) {
@@ -133,6 +150,8 @@ fn corridor(args: Args) -> Result<(), String> {
     let origin = plan.on_ellipsoid(DVec2::ZERO, 0.);
     let mut occupied = std::collections::BTreeSet::new();
     let mut trees = Vec::new();
+    // The tile of each tree, in the same order.
+    let mut tiles_of = Vec::new();
     let mut reader = csv::Reader::from_path(args.inventory).map_err(|e| e.to_string())?;
     let map = landmark_records::osm::Extract::from_json(
         &fs::read_to_string(args.map).map_err(|e| e.to_string())?,
@@ -314,6 +333,7 @@ fn corridor(args: Args) -> Result<(), String> {
             continue;
         }
         inferred += usize::from(inferred_crown);
+        let at = (tile(lat), tile(lon));
         let elevation = ground
             .height(lat, lon)
             .ok_or_else(|| format!("missing ground at {lat},{lon}"))?;
@@ -339,6 +359,7 @@ fn corridor(args: Args) -> Result<(), String> {
             inferred: inferred_crown,
             street: false,
         });
+        tiles_of.push(at);
     }
     if trees.is_empty() {
         return Err(format!("empty inventory band {}", args.band));
@@ -348,9 +369,24 @@ fn corridor(args: Args) -> Result<(), String> {
         "San Francisco Planning, Urban Tree Canopy; GOGA Fine Scale Vegetation (2018), NPS and partners".into(),
         map.attribution,
     ];
-    let entry = write_levels(&trees, plan, origin, args.band, args.name, attribution, &args.out, &args.path)?;
-    let far = entry.levels[2].triangles / 6;
-    fs::write(args.entry, serde_json::to_vec_pretty(&entry).unwrap()).map_err(|e| e.to_string())?;
+    // One landmark for each tile of the grid, all about the same origin.
+    let mut tiles = std::collections::BTreeMap::<(i32, i32), Vec<Crown>>::new();
+    for (at, tree) in tiles_of.into_iter().zip(&trees) {
+        tiles.entry(at).or_default().push(*tree);
+    }
+    fs::create_dir_all(&args.out).map_err(|e| e.to_string())?;
+    let mut entries = Vec::new();
+    let mut far = 0;
+    for ((y, x), trees) in &tiles {
+        let key = format!("{y}_{x}");
+        let files: Vec<_> = (0..3).map(|i| format!("{key}.{i}.lmk")).collect();
+        let out: Vec<_> = files.iter().map(|f| args.out.join(f)).collect();
+        let paths: Vec<_> = files.iter().map(|f| format!("{}/{f}", args.path)).collect();
+        let entry = write_levels(trees, plan, origin, args.band, format!("{} {key}", args.name), attribution.clone(), &out, &paths)?;
+        far += entry.levels[2].triangles / 6;
+        entries.push(entry);
+    }
+    fs::write(args.entry, serde_json::to_vec_pretty(&entries).unwrap()).map_err(|e| e.to_string())?;
     fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far}).to_string()).map_err(|e| e.to_string())
 }
 

@@ -2,6 +2,7 @@
 
 The hybrid renderer uses one sample per pixel for terrain, water, pavement, and sky.
 It smooths their edges before it draws buildings, landmarks, bridges, and aircraft with four samples.
+It draws far buildings with one sample: a cell where a pixel is 3.2 m or more at the buildings' detail. Their edges against each other can crawl.
 It draws lights with one sample. The `samples` setting also accepts `1` or `4` for the whole scene.
 
 ## Light and exposure

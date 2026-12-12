@@ -430,8 +430,10 @@ pub(crate) struct Split {
     pub large: u32,
     pub opaque: u32,
     /// Where the rest ends and the houses drawn cheaply begin
-    /// (`gpu::Draw::BuildingsCheap`), to `count`.
+    /// (`gpu::Draw::BuildingsCheap`), to `far`; then the far cells drawn
+    /// with one sample (`gpu::Draw::BuildingsSolid`), to `count`.
     pub cheap: u32,
+    pub far: u32,
     pub count: u32,
     /// Each tile in it, and how many of its indices are large and how
     /// many opaque.
@@ -445,6 +447,7 @@ impl Split {
             large: 0,
             opaque: 0,
             cheap: 0,
+            far: 0,
             count: 0,
             tiles: Vec::new(),
         }

@@ -51,6 +51,8 @@
 //!   ECEF, m, and `radius`, a sphere holding everything under it;
 //!   `thickness`, m; `cells` and `landmarks`, what is under it, by number
 //!   in their lists. Empty when there are no landmarks.
+//! - Optional `grids`: landmarks made alike, written as rows (`Grid`).
+//!   Each row has the landmark's number in `landmarks` as read whole.
 //! - `lights`: sets of lights that belong to no landmark, a region's,
 //!   each cut into the tiles of `LIGHT_LEVEL` and served as a set of its
 //!   own, `<index>_lights/<set>/<level>/<x>/<y>.lights.json`.
@@ -60,8 +62,8 @@
 //! `radius`, holding its lights wherever on the ground the page puts
 //! them: the page fetches a set once it comes within reach.
 //!
-//! Format 1 had no `cells`, served a region's lights as one set, and
-//! gave no set a sphere.
+//! The build keeps each box and sphere to the millimetre (`Entry::rounded`),
+//! so that a number takes few digits. A page has the same `grids`.
 //!
 //! # The pages
 //!
@@ -286,6 +288,7 @@ pub struct Entry {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "Listed", try_from = "Listed")]
 pub struct Index {
     pub format: u32,
     pub landmarks: Vec<Entry>,
@@ -308,7 +311,10 @@ pub struct Index {
 
 impl Index {
     /// The index of these landmarks and sets of lights, with its tree.
+    /// Each landmark's box and each cell's sphere are kept to the
+    /// millimetre (`Entry::rounded`).
     pub fn new(landmarks: Vec<Entry>, lights: Vec<Lights>) -> Index {
+        let landmarks: Vec<Entry> = landmarks.into_iter().map(Entry::rounded).collect();
         Index { format: FORMAT, cells: cells(&landmarks), landmarks, lights, shadow_levels: Default::default(), shadow_max_texel: Default::default() }
     }
 
@@ -317,13 +323,16 @@ impl Index {
         if index.format != FORMAT {
             return Err(format!("landmark index format {}, not {FORMAT}", index.format));
         }
+        // Each landmark's level count by the path of its finest level.
+        let levels: std::collections::HashMap<&str, usize> = index.landmarks.iter()
+            .filter_map(|e| e.levels.first().map(|l| (l.path.as_str(), e.levels.len())))
+            .collect();
         for (path, &level) in &index.shadow_levels {
-            let entry = index.landmarks.iter().find(|e| e.levels.first().is_some_and(|l| &l.path == path))
-                .ok_or_else(|| format!("unknown shadow caster {path}"))?;
-            if level >= entry.levels.len() { return Err(format!("invalid shadow level {level} for {path}")); }
+            let count = *levels.get(path.as_str()).ok_or_else(|| format!("unknown shadow caster {path}"))?;
+            if level >= count { return Err(format!("invalid shadow level {level} for {path}")); }
         }
         for (path, &texel) in &index.shadow_max_texel {
-            if !texel.is_finite() || texel <= 0. || !index.landmarks.iter().any(|e| e.levels.first().is_some_and(|l| &l.path == path)) {
+            if !texel.is_finite() || texel <= 0. || !levels.contains_key(path.as_str()) {
                 return Err(format!("invalid shadow texel limit for {path}"));
             }
         }
@@ -471,6 +480,17 @@ pub fn owner(centre: DVec3, radius: f64) -> TileId {
 }
 
 impl Entry {
+    /// The entry with its box to the millimetre: the middle and the
+    /// three vectors rounded, and the radius and the thickness grown to
+    /// hold what they held. The list's numbers then take few digits.
+    pub fn rounded(self) -> Entry {
+        let centre = self.centre.map(mm);
+        let half = self.half.map(|h| h.map(mm));
+        let moved = (DVec3::from_array(centre) - DVec3::from_array(self.centre)).length()
+            + self.half.iter().zip(&half).map(|(a, b)| (DVec3::from_array(*a) - DVec3::from_array(*b)).length()).sum::<f64>();
+        Entry { centre, half, radius: up(self.radius + moved), thickness: up(self.thickness), ..self }
+    }
+
     pub fn is_vegetation(&self) -> bool {
         self.is_ground_vegetation() || self.levels.first().is_some_and(|level|
             level.path.starts_with("assets/landmarks/sf_street_trees_")
@@ -564,6 +584,7 @@ pub struct PageRef {
 
 /// A page of the list: see "The pages".
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(into = "Listed", try_from = "Listed")]
 pub struct Page {
     pub format: u32,
     pub landmarks: Vec<Entry>,
@@ -669,11 +690,12 @@ pub fn cells_of(filed: &[Filed]) -> Vec<Cell> {
             }))
             .collect();
         let (centre, radius) = scene::Volume::union_sphere(members.iter().map(|m| (m.0, m.1)));
+        let (centre, radius) = rounded_sphere(centre, radius);
         out[at] = Cell {
             tile: built.tile.map(|t| [t.level as u32, t.x, t.y]),
-            centre: centre.to_array(),
+            centre,
             radius,
-            thickness: members.iter().map(|m| m.2).fold(0.0, f64::max),
+            thickness: up(members.iter().map(|m| m.2).fold(0.0, f64::max)),
             cells,
             landmarks: built.landmarks.clone(),
             page: None,
@@ -835,6 +857,169 @@ impl scene::Tree for Filing<'_> {
     }
 }
 
+/// `x` m to the nearest millimetre.
+fn mm(x: f64) -> f64 {
+    (x * 1000.0).round() / 1000.0
+}
+
+/// `x` m up to the next millimetre.
+fn up(x: f64) -> f64 {
+    (x * 1000.0).ceil() / 1000.0
+}
+
+/// A sphere with its middle to the millimetre, grown to hold the sphere.
+fn rounded_sphere(centre: DVec3, radius: f64) -> ([f64; 3], f64) {
+    let rounded = centre.to_array().map(mm);
+    (rounded, up(radius + (DVec3::from_array(rounded) - centre).length()))
+}
+
+/// A list of landmarks as its file has it, the whole list's or a page's:
+/// as `Index` or `Page`, but the landmarks of each grid (`Grid`) are
+/// written as its rows, and the others in `landmarks`.
+#[derive(Serialize, Deserialize)]
+struct Listed {
+    format: u32,
+    landmarks: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    grids: Vec<Grid>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    shadow_levels: std::collections::BTreeMap<String, usize>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    shadow_max_texel: std::collections::BTreeMap<String, f64>,
+    #[serde(default)]
+    cells: Vec<Cell>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    lights: Vec<Lights>,
+}
+
+/// Landmarks made alike, such as the tiles of a generator's trees: each
+/// named `<name> <key>`, each level `i` served at `<path>/<key>.<i>.lmk`,
+/// with the same notices, tolerances and shadow level. A row has what
+/// differs: the landmark's number in the list, its key, its box, radius,
+/// thickness and tile, and each level's size, size inflated, digest and
+/// triangles. Without a grid, each such landmark repeats the rest.
+#[derive(Serialize, Deserialize)]
+struct Grid {
+    name: String,
+    path: String,
+    attribution: Vec<String>,
+    tolerances: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shadow_level: Option<usize>,
+    rows: Vec<Row>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Row(u32, String, [f64; 3], [[f64; 3]; 3], f64, f64, [u32; 3], Vec<(u64, u64, String, u64)>);
+
+/// What a grid's landmarks share, if `entry` can be one of its rows:
+/// its name, path, notices, tolerances and shadow level, and its key.
+type Alike = (String, String, Vec<String>, Vec<u64>, Option<usize>);
+
+fn alike(entry: &Entry, shadow_levels: &std::collections::BTreeMap<String, usize>, shadow_max_texel: &std::collections::BTreeMap<String, f64>) -> Option<(Alike, String)> {
+    let finest = &entry.levels.first()?.path;
+    let (path, file) = finest.rsplit_once('/')?;
+    let key = file.strip_suffix(".0.lmk")?;
+    let name = entry.name.strip_suffix(key)?.strip_suffix(' ')?;
+    let made = entry.levels.iter().enumerate().all(|(i, level)| level.pavement.is_none() && level.path == format!("{path}/{key}.{i}.lmk"));
+    (made && entry.lights.is_none() && !shadow_max_texel.contains_key(finest)).then(|| {
+        let tolerances = entry.levels.iter().map(|l| l.tolerance.to_bits()).collect();
+        ((name.to_string(), path.to_string(), entry.attribution.clone(), tolerances, shadow_levels.get(finest).copied()), key.to_string())
+    })
+}
+
+/// The fewest landmarks alike that are written as a grid.
+const GRID: usize = 2;
+
+impl Listed {
+    fn of(format: u32, landmarks: Vec<Entry>, mut shadow_levels: std::collections::BTreeMap<String, usize>, shadow_max_texel: std::collections::BTreeMap<String, f64>, cells: Vec<Cell>, lights: Vec<Lights>) -> Listed {
+        let mut grids: std::collections::BTreeMap<Alike, Vec<(u32, String)>> = Default::default();
+        for (n, entry) in landmarks.iter().enumerate() {
+            if let Some((alike, key)) = alike(entry, &shadow_levels, &shadow_max_texel) {
+                grids.entry(alike).or_default().push((n as u32, key));
+            }
+        }
+        grids.retain(|_, rows| rows.len() >= GRID);
+        let mut gridded = vec![false; landmarks.len()];
+        let grids: Vec<Grid> = grids.into_iter().map(|((name, path, attribution, tolerances, shadow_level), rows)| Grid {
+            name,
+            path,
+            attribution,
+            tolerances: tolerances.into_iter().map(f64::from_bits).collect(),
+            shadow_level,
+            rows: rows.into_iter().map(|(n, key)| {
+                gridded[n as usize] = true;
+                let e = &landmarks[n as usize];
+                shadow_levels.remove(&e.levels[0].path);
+                Row(n, key, e.centre, e.half, e.radius, e.thickness, e.tile, e.levels.iter().map(|l| (l.bytes, l.inflated, l.digest.clone(), l.triangles)).collect())
+            }).collect(),
+        }).collect();
+        let landmarks = landmarks.into_iter().zip(gridded).filter(|(_, g)| !g).map(|(e, _)| e).collect();
+        Listed { format, landmarks, grids, shadow_levels, shadow_max_texel, cells, lights }
+    }
+
+    /// The landmarks in the order of the list, and the shadow levels with
+    /// the grids' own.
+    fn landmarks(self) -> Result<(Vec<Entry>, std::collections::BTreeMap<String, usize>, Listed), String> {
+        let mut listed = self;
+        let count = listed.landmarks.len() + listed.grids.iter().map(|g| g.rows.len()).sum::<usize>();
+        let mut placed: Vec<Option<Entry>> = vec![None; count];
+        let mut shadow_levels = std::mem::take(&mut listed.shadow_levels);
+        for grid in std::mem::take(&mut listed.grids) {
+            for Row(n, key, centre, half, radius, thickness, tile, levels) in grid.rows {
+                if levels.len() != grid.tolerances.len() {
+                    return Err(format!("{} {key}: {} levels, not {}", grid.name, levels.len(), grid.tolerances.len()));
+                }
+                let levels: Vec<Level> = levels.into_iter().zip(&grid.tolerances).enumerate().map(|(i, ((bytes, inflated, digest, triangles), &tolerance))| Level {
+                    tolerance, path: format!("{}/{key}.{i}.lmk", grid.path), bytes, inflated, digest, triangles, pavement: None,
+                }).collect();
+                if let Some(level) = grid.shadow_level {
+                    shadow_levels.insert(levels[0].path.clone(), level);
+                }
+                let at = placed.get_mut(n as usize).ok_or_else(|| format!("{} {key}: number {n} of {count}", grid.name))?;
+                if at.is_some() {
+                    return Err(format!("two landmarks numbered {n}"));
+                }
+                *at = Some(Entry { name: format!("{} {key}", grid.name), attribution: grid.attribution.clone(), centre, half, radius, thickness, tile, levels, lights: None });
+            }
+        }
+        let mut rest = std::mem::take(&mut listed.landmarks).into_iter();
+        let landmarks = placed.into_iter().map(|e| e.or_else(|| rest.next())).collect::<Option<Vec<Entry>>>().ok_or("fewer landmarks than numbered")?;
+        Ok((landmarks, shadow_levels, listed))
+    }
+}
+
+impl From<Index> for Listed {
+    fn from(i: Index) -> Listed {
+        Listed::of(i.format, i.landmarks, i.shadow_levels, i.shadow_max_texel, i.cells, i.lights)
+    }
+}
+
+impl TryFrom<Listed> for Index {
+    type Error = String;
+    fn try_from(listed: Listed) -> Result<Index, String> {
+        let (landmarks, shadow_levels, l) = listed.landmarks()?;
+        Ok(Index { format: l.format, landmarks, shadow_levels, shadow_max_texel: l.shadow_max_texel, cells: l.cells, lights: l.lights })
+    }
+}
+
+impl From<Page> for Listed {
+    fn from(p: Page) -> Listed {
+        Listed::of(p.format, p.landmarks, p.shadow_levels, p.shadow_max_texel, p.cells, Vec::new())
+    }
+}
+
+impl TryFrom<Listed> for Page {
+    type Error = String;
+    fn try_from(listed: Listed) -> Result<Page, String> {
+        if !listed.lights.is_empty() {
+            return Err("a landmark page with lights".into());
+        }
+        let (landmarks, shadow_levels, l) = listed.landmarks()?;
+        Ok(Page { format: l.format, landmarks, cells: l.cells, shadow_levels, shadow_max_texel: l.shadow_max_texel })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -857,6 +1042,40 @@ mod tests {
                 .map(|&tolerance| Level { tolerance, path: String::new(), bytes: 0, inflated: 0, digest: String::new(), triangles: 0, pavement: None })
                 .collect(),
         }
+    }
+
+    /// Tiles of trees made alike are written as the rows of one grid, and
+    /// read back as they were, in their places among the other
+    /// landmarks, with their shadow level; the box is kept to the
+    /// millimetre, and the sphere still holds it.
+    #[test]
+    fn landmarks_alike_are_written_as_a_grid_and_read_back_whole() {
+        let tile = |key: &str, i: f64| {
+            let mut e = entry();
+            e.name = format!("Bay Area trees {key}");
+            e.attribution = vec!["OpenStreetMap".into()];
+            e.centre[0] += i * 870.123_456_789;
+            e.radius = 600.0 + i / 7.0;
+            for (n, level) in e.levels.iter_mut().enumerate() {
+                level.path = format!("assets/landmarks/regional_trees/{key}.{n}.lmk");
+                level.digest = format!("{n}{key}");
+                level.bytes = 100 + n as u64;
+            }
+            e.rounded()
+        };
+        let original = entry();
+        let mut index = Index::new(vec![tile("1_2_0_0", 0.0), entry(), tile("1_3_0_0", 1.0), tile("1_4_0_0", 2.0)], Vec::new());
+        index.shadow_levels.insert("assets/landmarks/regional_trees/1_3_0_0.0.lmk".into(), 2);
+        index.shadow_levels.insert("assets/landmarks/regional_trees/1_4_0_0.0.lmk".into(), 2);
+        let json = serde_json::to_string(&index).unwrap();
+        let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["landmarks"].as_array().unwrap().len(), 2, "the bridge and the tree alone at its shadow level: {json}");
+        assert_eq!(value["grids"][0]["rows"].as_array().unwrap().len(), 2);
+        assert!(value.get("shadow_levels").is_none());
+        assert_eq!(Index::from_json(&json).unwrap(), index);
+        let bridge = &index.landmarks[1];
+        let moved = (bridge.centre() - original.centre()).length();
+        assert!(moved <= 0.001 && bridge.radius >= original.radius + moved);
     }
 
     /// Landmarks spread over the Bay Area, filed at levels either side of

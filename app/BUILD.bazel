@@ -309,6 +309,7 @@ asked(
         "airport",
         "credits",
         "draw_distance",
+        "fetches",
         "fidelity",
         "flies",
         "frame_work",
