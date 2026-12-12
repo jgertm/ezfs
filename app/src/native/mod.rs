@@ -208,6 +208,13 @@ impl Sim {
         self.window.marks.borrow().iter().any(|(mark, _)| mark == name)
     }
 
+    /// The bytes each kind of file has fetched since the start, by the
+    /// kind's name (`gate::Kind`). The native program sends no telemetry,
+    /// so nothing else takes the counts.
+    pub fn fetched(&self) -> std::collections::BTreeMap<String, u64> {
+        crate::gate::take().into_iter().map(|(kind, counts)| (kind, counts.bytes)).collect()
+    }
+
     /// What the frames of the flight flown have done of the work that is
     /// given out a little at a time (`turn::Tally`).
     pub fn work(&self) -> crate::turn::Tally {
