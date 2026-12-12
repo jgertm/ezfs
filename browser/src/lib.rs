@@ -29,6 +29,8 @@ use tungstenite::{Message, WebSocket};
 #[cfg(target_os = "linux")]
 pub mod firefox;
 pub mod mac;
+#[cfg(target_os = "linux")]
+mod strain;
 
 #[cfg(target_os = "linux")]
 pub use firefox::Firefox;
@@ -352,6 +354,10 @@ pub struct Chrome {
     /// With `PEAK_MARK` set on the worker, the most GPU memory this
     /// Chrome's GPU process has held, MiB: see `watch_gpu`.
     peak: Option<Arc<AtomicU64>>,
+    /// On the worker, what its container is short of while this Chrome
+    /// runs (`strain`).
+    #[cfg(target_os = "linux")]
+    strain: Option<strain::Watch>,
     /// On the worker, this Chrome's GPU process.
     gpu: Option<u64>,
     /// On the Mac, the machine held awake while this Chrome runs.
@@ -650,6 +656,8 @@ impl Chrome {
             given,
             console: Vec::new(),
             peak: None,
+            #[cfg(target_os = "linux")]
+            strain: if on_worker { strain::Watch::start() } else { None },
             gpu: None,
             _awake: awake,
         };
@@ -1130,6 +1138,12 @@ impl Drop for Chrome {
             if let Some(peak) = self.peak.take() {
                 eprintln!("This Chrome's GPU process held at most {} MiB", peak.load(Ordering::Relaxed));
             }
+        }
+        // And what the worker was short of while it ran: a page that
+        // was slow there says nothing of why.
+        #[cfg(target_os = "linux")]
+        if let Some(strain) = self.strain.take() {
+            eprintln!("The worker while this Chrome ran {}", strain.said());
         }
         // What this action's Chromes hold together as this one ends,
         // against what the action said: more fails the test, which
