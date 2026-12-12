@@ -374,6 +374,9 @@ struct App {
     /// The display's rate, Hz, where the program knows it
     /// (`fidelity::Fidelity::display`).
     display: Option<f64>,
+    /// The display rates the program can set, Hz (`render::scale::Input::Modes`):
+    /// none where it cannot.
+    modes: Vec<f64>,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -893,6 +896,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let (ratio, adapter, measuring) = (platform::pixel_ratio(&app.window), adapter_name(&app.renderer), app.completed);
         let fidelity = app.fidelity.as_mut().expect("checked above");
         fidelity.display = app.display;
+        fidelity.modes(&app.modes);
         fidelity.tick(now, size, ratio, &adapter, measuring);
         if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
@@ -3253,6 +3257,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         unseen: false,
         frames_held: false,
         display: None,
+        modes: Vec::new(),
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,

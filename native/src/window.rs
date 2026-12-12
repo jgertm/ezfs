@@ -56,6 +56,9 @@ struct Program {
     frame_log: Option<FrameLog>,
     /// The display's rate as last told to the simulator, Hz (`tell_display`).
     display: Option<f64>,
+    /// Gamescope's X server, which says the panel's rate (`gamescope`).
+    #[cfg(target_os = "linux")]
+    gamescope: Option<crate::gamescope::Gamescope>,
     /// When the program started, for `Cli::stop_after`.
     titled_from: Instant,
 }
@@ -240,21 +243,36 @@ impl Program {
         }
         self.sim = Some(sim);
         self.window = Some(window);
+        #[cfg(target_os = "linux")]
+        {
+            self.gamescope = crate::gamescope::Gamescope::open();
+        }
         self.tell_display();
         Ok(())
     }
 
-    /// Tells the simulator the display's rate: the rate of the monitor the window is on, or `ASSUMED` where the
-    /// monitor says none. The fidelity's ticks and the wait of a call with no frame are the display's (`Sim::wait`).
+    /// The panel's rate where gamescope says it (`gamescope`), Hz.
+    fn panel(&self) -> Option<f64> {
+        #[cfg(target_os = "linux")]
+        return self.gamescope.as_ref().and_then(|g| g.hz());
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// Tells the simulator the display's rate: the panel's under gamescope, else the rate of the monitor the window
+    /// is on, or `ASSUMED` where the monitor says none. The fidelity's ticks and the wait of a call with no frame are
+    /// the display's (`Sim::wait`). The program sets no display rate: it tells the simulator no modes.
     fn tell_display(&mut self) {
+        let panel = self.panel();
         let (Some(sim), Some(window)) = (self.sim.as_mut(), &self.window) else { return };
         let said = window.current_monitor().and_then(|monitor| monitor.refresh_rate_millihertz()).map(|mhz| f64::from(mhz) / 1000.0);
-        let hz = said.filter(|hz| *hz >= SLOWEST).unwrap_or(ASSUMED);
+        let hz = panel.filter(|hz| *hz >= SLOWEST).or(said.filter(|hz| *hz >= SLOWEST)).unwrap_or(ASSUMED);
         if self.display != Some(hz) {
-            crate::log::line(&match said {
-                Some(said) if said == hz => format!("display: {hz:.2} Hz"),
-                Some(said) => format!("display: {hz:.0} Hz assumed; the monitor says {said:.2} Hz"),
-                None => format!("display: {hz:.0} Hz assumed; the monitor says none"),
+            crate::log::line(&match (panel, said) {
+                (Some(panel), said) if panel == hz => format!("display: {hz:.2} Hz, the panel's as gamescope says; the monitor says {}", said.map_or("none".to_string(), |s| format!("{s:.2} Hz"))),
+                (_, Some(said)) if said == hz => format!("display: {hz:.2} Hz"),
+                (_, Some(said)) => format!("display: {hz:.0} Hz assumed; the monitor says {said:.2} Hz"),
+                (_, None) => format!("display: {hz:.0} Hz assumed; the monitor says none"),
             });
             self.display = Some(hz);
             sim.set_display(hz);
@@ -504,7 +522,7 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now() }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now(), #[cfg(target_os = "linux")] gamescope: None }
 }
 
 /// Flies from the page's address's `query`.

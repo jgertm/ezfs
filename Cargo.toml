@@ -90,3 +90,5 @@ wgpu = { version = "30", default-features = false, features = ["webgpu", "wgsl"]
 ash = "0.38"
 # The native program's window and events (native/). 0.31 is in beta.
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+# The panel's rate under gamescope, from its root window (native/src/gamescope.rs).
+x11rb = { version = "0.14.0", default-features = false }

@@ -84,15 +84,6 @@ def program_path():
     return HERE.parent.parent / entry["short"]
 
 
-def device(log):
-    """The GPU and display lines of a native log."""
-    lines = [line.split("ezfs: ", 1)[-1] for line in log.splitlines()]
-    return {
-        "gpu": next((line[5:] for line in lines if line.startswith("gpu: ")), None),
-        "display": next((line[9:] for line in lines if line.startswith("display: ")), None),
-    }
-
-
 def fly(host, directory, route, size, seconds, local):
     """Flies one route; returns its run record. The raw files go to `local`."""
     command = " ".join(shlex.quote(part) for part in ["bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
@@ -112,7 +103,7 @@ def fly(host, directory, route, size, seconds, local):
     if int(record["input"].get("input_keys", "0")) or int(record["input"].get("input_moves", "0")) > 20:
         record["status"] = "disturbed: the controls were used during the flight"
     if (local / "native.log").exists():
-        record["device"] = device((local / "native.log").read_text(errors="replace"))
+        record["device"] = frames.device((local / "native.log").read_text(errors="replace"))
     if (local / "frames.csv").exists():
         rows = frames.rows((local / "frames.csv").read_text())
         kept = frames.measured(rows, route["warm"])

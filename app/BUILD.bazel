@@ -309,6 +309,7 @@ asked(
         "airport",
         "credits",
         "draw_distance",
+        "fidelity",
         "flies",
         "frame_work",
         "gamepad",
