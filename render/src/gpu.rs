@@ -5749,6 +5749,10 @@ pub struct Renderer {
     /// every instance of a landmark's shadow draw (landmark_shadow.wgsl).
     cascade_numbers: wgpu::Buffer,
     caster_batches: [[CasterBatch; 2]; shadow::CASCADES],
+    /// Each cascade's layers as its last pass left them: cleared, with
+    /// nothing drawn into them. A cascade with nothing to draw again is
+    /// not cleared again (`cascade_empty`).
+    cleared_cascades: [bool; shadow::CASCADES],
     placed: PlacedBatch,
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
@@ -6629,6 +6633,7 @@ impl Renderer {
             }),
             landmark_arena,
             caster_batches: Default::default(),
+            cleared_cascades: [false; shadow::CASCADES],
             placed: Default::default(),
             failure,
             scopes: Vec::new(),
@@ -7127,6 +7132,8 @@ impl Renderer {
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
+        // What a cascade leaves out can change with the tuning.
+        self.cleared_cascades.fill(false);
         self.tuning = tuning;
         if refilter {
             // Every tile's bind group made again with the new sampler.
@@ -8969,6 +8976,15 @@ impl Renderer {
             if !metered_now && desc.draws.iter().any(|d| matches!(d, Draw::Meter | Draw::MeterCells)) {
                 continue;
             }
+            // A cascade with nothing to draw is not cleared again: its
+            // last pass left its layers as a clear makes them.
+            if let (Some(Target::Cascades), Some(layer)) = (desc.depth, desc.layer) {
+                let empty = self.cascade_empty(layer);
+                if empty && self.cleared_cascades[layer as usize] {
+                    continue;
+                }
+                self.cleared_cascades[layer as usize] = empty;
+            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
@@ -9932,6 +9948,15 @@ impl Renderer {
         if let Some(encoder) = encoder {
             self.queue.submit([encoder.finish()]);
         }
+    }
+
+    /// Whether a cascade's pass draws nothing (`draw_casters`,
+    /// `draw_bridge_casters`, `Tuning::leaves_out`).
+    fn cascade_empty(&self, layer: u32) -> bool {
+        let landmarks = self.caster_batches[layer as usize].iter().all(|batch| batch.count == 0 && batch.placed.is_empty());
+        let bridges = self.bridges.casters.get(layer as usize).is_none_or(|casters| casters.ranges.is_empty());
+        let left_out = [Draw::LandmarkShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
+        left_out || (landmarks && bridges)
     }
 
     fn draw_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, faint: bool) -> Drawn {
