@@ -975,8 +975,20 @@ fn fs(in: VsOut) -> FsOut {
 // The large buildings' depth alone, in the depth-first hybrid scene's
 // "scene under" pass (`render::gpu::Draw::LargeUnder`): drawn with `vs`,
 // nothing written but the depth.
+#if SOLID
+// The far buildings' depth alone (`render::gpu::Draw::SolidUnder`), where
+// they cover enough of a pixel for `fs` to draw them.
+@fragment
+fn fs_under(in: VsOut) -> @location(0) vec4f {
+    if clamp(in.cover_light.x, 0.0, 1.0) < 1.0 / 16.0 {
+        discard;
+    }
+    return vec4f(0.0);
+}
+#else
 @fragment
 fn fs_under() -> @location(0) vec4f {
     return vec4f(0.0);
 }
+#endif
 #endif

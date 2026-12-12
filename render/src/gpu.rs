@@ -773,7 +773,7 @@ impl Tuning {
             Draw::BuildingsLarge | Draw::LargeUnder => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
-            Draw::BuildingsSolid => self.no_buildings || !self.hybrid,
+            Draw::BuildingsSolid | Draw::SolidUnder => self.no_buildings || !self.hybrid,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
             Draw::Rotor => self.no_rotor_discs,
@@ -1529,13 +1529,16 @@ enum Draw {
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
     /// The depth-first hybrid scene's "scene under" pass (`depth_first`):
-    /// the solid pass's depth, from the large buildings', the pavement's
-    /// where it covers whole pixels, the land's, the open water's and
+    /// the solid pass's depth, from the large and the far buildings', the
+    /// pavement's where it covers whole pixels, the land's, the open water's and
     /// the shore's triangles, as that pass draws them; with, where the
     /// solid surface is the terrain's, what the solid pass writes there
     /// that its edges' pass reads (`Target::SolidUnder`); and that taken
     /// back where the pavement is drawn over it, blended.
     LargeUnder,
+    /// The far buildings' depth in the "scene under" pass, where they
+    /// cover enough of a pixel to be drawn (`Draw::BuildingsSolid`).
+    SolidUnder,
     PavementUnder,
     LandUnder,
     OpenUnder,
@@ -1577,7 +1580,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 62] = [
+const DRAWS: [Draw; 63] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1633,6 +1636,7 @@ const DRAWS: [Draw; 62] = [
     Draw::Glare6,
     Draw::GlareSum,
     Draw::LargeUnder,
+    Draw::SolidUnder,
     Draw::PavementUnder,
     Draw::LandUnder,
     Draw::OpenUnder,
@@ -1705,6 +1709,7 @@ impl Draw {
             Draw::Glare6 => "glare 6",
             Draw::GlareSum => "glare sum",
             Draw::LargeUnder => "buildings large under",
+            Draw::SolidUnder => "buildings solid under",
             Draw::PavementUnder => "pavement depth under",
             Draw::LandUnder => "terrain under",
             Draw::OpenUnder => "open water under",
@@ -1744,7 +1749,7 @@ impl Draw {
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1793,6 +1798,7 @@ impl Draw {
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
                 | Draw::LargeUnder
+                | Draw::SolidUnder
                 | Draw::PavementUnder
                 | Draw::LandUnder
                 | Draw::OpenUnder
@@ -1809,7 +1815,7 @@ impl Draw {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
             Draw::SeaState => "fs_sea",
-            Draw::LargeUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
+            Draw::LargeUnder | Draw::SolidUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
             _ => "fs",
         }
     }
@@ -1857,6 +1863,7 @@ impl Draw {
             Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
             Draw::PavementUnflag => &["UNDER"],
             Draw::LargeUnder => &["BATCH", "DRY", "UNDER"],
+            Draw::SolidUnder => &["BATCH", "SOLID", "UNDER"],
             Draw::LandUnder => &["UNDER"],
             Draw::OpenUnder => &["UNDER", "UNDER_OPEN"],
             Draw::ShoreUnder => &["UNDER", "UNDER_SHORE"],
@@ -2090,7 +2097,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SolidUnder],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::LargeUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
+        draws: &[Draw::LargeUnder, Draw::SolidUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
         when: When::Always,
         layer: None,
     },
@@ -3027,7 +3034,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnder | Draw::PavementUnflag => &[Group::Frame, Group::Tile],
-        Draw::LargeUnder => &[Group::Frame, Group::Bridges],
+        Draw::LargeUnder | Draw::SolidUnder => &[Group::Frame, Group::Bridges],
         Draw::ThinMask => &[Group::Empty, Group::Mask],
         Draw::EdgeJumps => &[Group::Empty, Group::Jumps],
         Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
@@ -3609,7 +3616,7 @@ fn pipelines(
             Draw::PavementDepth => Some(DepthUse::Surface),
             // The solid pass's depth as it draws it, and where the
             // pavement is drawn over the terrain, blended.
-            Draw::LargeUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
+            Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
             Draw::PavementUnflag => Some(DepthUse::Tested),
             // Nearest of all, over whatever is there, where it is not
             // discarded.
@@ -3681,7 +3688,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -3776,7 +3783,7 @@ fn pipelines(
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::Placed => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
-            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -3785,7 +3792,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -9580,6 +9587,7 @@ impl Renderer {
             Draw::OpenUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::ShoreUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
             Draw::LargeUnder => self.draw_buildings_large(pass),
+            Draw::SolidUnder => self.draw_buildings_solid(pass),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
             Draw::Aircraft | Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow | Draw::RotorDecal if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
