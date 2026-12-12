@@ -455,6 +455,11 @@ pub struct Tuning {
     /// 0 for `LARGE_PIXELS` (`buildings=onesample:N`): a timing switch,
     /// the picture not the same.
     pub large_pixels: u32,
+    /// In the hybrid scene, the far buildings drawn in its thin pass with
+    /// four samples, as the scene with four samples draws them, not in its
+    /// solid pass with one (`FAR_PIXEL`, `buildings=farthin`): to test
+    /// the rest of the hybrid scene against four samples.
+    pub far_thin: bool,
     /// One of the tables made every frame left out, to time it: the sky
     /// view, the aerial perspective, the hills' shadows.
     pub no_sky_view: bool,
@@ -629,6 +634,7 @@ impl Default for Tuning {
             houses_full: false,
             depth_first: false,
             large_pixels: 0,
+            far_thin: false,
             no_sky_view: false,
             no_aerial_table: false,
             no_sun_shadow: false,
@@ -8209,7 +8215,7 @@ impl Renderer {
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
         let large = if self.tuning.large_pixels == 0 { LARGE_PIXELS } else { self.tuning.large_pixels as f32 };
         let hybrid = self.tuning.hybrid && !self.tuning.solid_buildings;
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, hybrid.then_some(large), !self.tuning.houses_full, hybrid);
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, hybrid.then_some(large), !self.tuning.houses_full, hybrid && !self.tuning.far_thin);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -10845,6 +10851,7 @@ mod tests {
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
             ("large_pixels", Tuning { large_pixels: 8, ..base }),
+            ("far_thin", Tuning { far_thin: !base.far_thin, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),

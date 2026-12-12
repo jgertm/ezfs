@@ -439,6 +439,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
             "buildings" if value == "full" => start.tuning.houses_full = true,
             "buildings" if value == "depthfirst" => start.tuning.depth_first = true,
+            "buildings" if value == "farthin" => start.tuning.far_thin = true,
             "buildings" if value.starts_with("onesample:") => {
                 let pixels = value.strip_prefix("onesample:").and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=64).contains(n));
                 start.tuning.large_pixels = pixels.ok_or_else(|| format!("buildings={value}: onesample:N, the pixels across a building is drawn with one sample from, 1 to 64 (16 the default's)"))?;
@@ -612,7 +613,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded) or onesample:N (buildings N pixels across or more with one sample)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), farthin (far buildings with four samples) or onesample:N (buildings N pixels across or more with one sample)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);
