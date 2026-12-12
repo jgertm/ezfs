@@ -413,7 +413,10 @@ fn aircraft_shadow(p: vec3f) -> f32 {
 // over the exposure: drawn from the sun over the aircraft's shadow map's
 // square, in the landmarks' cover past their cascades' layers
 // (aircraft_shadow.wgsl, `ROTOR`); 1 for a point not beyond the rotors'
-// plane from the sun, since the map holds no depth.
+// plane from the sun, since the map holds no depth. The pass draws only
+// the corner of that layer with the aircraft shadow map's texels
+// (render/src/gpu.rs, `ROTOR_SHADOW_SIZE`): it softens the blades by one
+// of them.
 fn rotor_through(p: vec3f) -> f32 {
     if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) || dot(p, frame.rotor_plane.xyz) <= frame.rotor_plane.w {
         return 1.0;
@@ -423,7 +426,8 @@ fn rotor_through(p: vec3f) -> f32 {
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
         return 1.0;
     }
-    return textureSampleLevel(cascade_cover, lut_sampler, uv, CASCADES, 0.0).r;
+    let corner = vec2f(textureDimensions(aircraft_shadow_map)) / vec2f(textureDimensions(cascade_cover).xy);
+    return textureSampleLevel(cascade_cover, lut_sampler, uv * corner, CASCADES, 0.0).r;
 }
 
 // The blades of rotor `n` at a radius, between the bands either side.

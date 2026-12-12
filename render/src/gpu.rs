@@ -1019,6 +1019,12 @@ const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
 
+/// The rotors' shadow, texels square: the aircraft shadow map's, in a
+/// corner of a layer of the landmarks' cover (`rotor_through`,
+/// common.wgsl, which reads the share by the two maps' sizes).
+/// The smallest maps (`memory::cascades_within`) are as large.
+const ROTOR_SHADOW_SIZE: u32 = AIRCRAFT_SHADOW_SIZE;
+
 /// The landmarks' shadow maps' depth: 16 bits across a cube 50 m deep
 /// in the finest cascade and 48 km in the coarsest, 0.8 mm and 0.7 m,
 /// a thirtieth of a texel of each.
@@ -9005,6 +9011,13 @@ impl Renderer {
                 }
             });
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
+            // The rotors' shadow is softened by a texel of the aircraft's
+            // shadow map, and drawn at its texels, in a corner of its layer
+            // (`rotor_through`, common.wgsl).
+            if desc.name == "rotor shadow" {
+                let size = ROTOR_SHADOW_SIZE.min(self.tuning.cascade_size) as f32;
+                pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
+            }
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
