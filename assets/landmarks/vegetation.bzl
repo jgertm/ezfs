@@ -1,10 +1,10 @@
-"""Stream independently culled latitude bands of surveyed street trees."""
+"""Stream surveyed street trees: a band of species, cut into tiles of the grid (`TILES`, landmark/vegetation/main.rs)."""
 load("//landmark:defs.bzl", "LandmarkInfo")
 
 def _vegetation_impl(ctx):
     entry = ctx.actions.declare_file(ctx.label.name + ".landmark.json")
     report = ctx.actions.declare_file(ctx.label.name + ".coverage.json")
-    meshes = [ctx.actions.declare_file(ctx.label.name + ".%d.lmk" % i) for i in range(3)]
+    meshes = ctx.actions.declare_directory(ctx.label.name)
     ownership = ctx.actions.declare_file(ctx.label.name + ".ownership.json")
     # Grounds and roads do not replace the ordinary mapped buildings.
     ctx.actions.write(ownership, '{"osm_ways": [], "osm_relations": []}\n')
@@ -17,19 +17,19 @@ def _vegetation_impl(ctx):
     args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
     args.add("--entry", entry)
     args.add("--report", report)
-    args.add_joined("--out", meshes, join_with = ",")
-    args.add_joined("--path", [m.short_path for m in meshes], join_with = ",")
+    args.add("--out", meshes.path)
+    args.add("--path", meshes.short_path)
     ctx.actions.run(
         executable = ctx.executable._tool,
         arguments = [args],
         inputs = [ctx.file.inventory, ctx.file.map, ctx.file.canopy] + ctx.files.terrain,
-        outputs = [entry, report] + meshes,
+        outputs = [entry, report, meshes],
         mnemonic = "StreetTreeScenery",
         progress_message = "Laying vegetation scenery %{label}",
     )
     return [
-        DefaultInfo(files = depset(meshes)),
-        LandmarkInfo(entry = entry, meshes = meshes, ownership = ownership),
+        DefaultInfo(files = depset([meshes])),
+        LandmarkInfo(entry = entry, meshes = [meshes], ownership = ownership),
         OutputGroupInfo(entry = depset([entry]), coverage = depset([report])),
     ]
 

@@ -199,8 +199,12 @@ pub fn run() -> Result<(), String> {
     fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
 }
 
+/// Rows of work per degree of latitude: each row keeps one decoded
+/// terrain cache, and the rows run in parallel.
+const ROWS: f64 = 32.;
+
 fn row(lat: f64) -> i32 {
-    (lat * 32.).floor() as i32
+    (lat * ROWS).floor() as i32
 }
 
 fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
@@ -219,13 +223,13 @@ fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, u
         if water > 0.5 {
             continue;
         }
-        let y = row(lat);
+        let y = tile(lat);
         let (group, h, r, base) = form(species, 0);
-        let x = (lon * 32.).floor() as i32;
+        let x = tile(lon);
         let (_, origin, trees) = cells.entry((y, x, group)).or_insert_with(|| {
             let plan = Plan::at(geodesy::Geodetic::from_degrees(
-                (y as f64 + 0.5) / 32.,
-                (x as f64 + 0.5) / 32.,
+                (y as f64 + 0.5) / TILES,
+                (x as f64 + 0.5) / TILES,
                 0.,
             ));
             (plan, plan.on_ellipsoid(DVec2::ZERO, 0.), Vec::new())
