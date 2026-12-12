@@ -7825,7 +7825,9 @@ impl Renderer {
     }
 
     /// Puts a landmark's mesh on the GPU under `key`.
-    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+    /// Takes a landmark's mesh at one level, whose geometric error is
+    /// at most `tolerance` m.
+    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh, tolerance: f32) {
         self.note(format!("landmark {key:x}"));
         let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
         let buffer = |label, contents: &[u8], usage| {
@@ -7853,7 +7855,7 @@ impl Renderer {
             })
         };
         let prototype = caster_groups(mesh);
-        let (placed, caster_groups) = if mesh.placements.is_empty() {
+        let (placed, mut caster_groups) = if mesh.placements.is_empty() {
             (None, prototype)
         } else {
             let mut table = vec![crate::landmark::Placement::zeroed(); INSTANCE_PREFIX];
@@ -7882,6 +7884,13 @@ impl Renderer {
             let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
         };
+        // A cascade can draw a coarser level in place of the level in
+        // sight. Each level is within its tolerance of the true shape, so
+        // bounds grown by it hold the true shape, and a coarser level is
+        // culled only where no finer level's shadow can reach the view.
+        for group in &mut caster_groups {
+            group.radius += tolerance;
+        }
         let landmark = Landmark {
             turbine,
             placed,
