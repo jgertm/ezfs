@@ -33,7 +33,7 @@ The build rasterizes the canopy outlines and holes. It uses the community polygo
 Inventory trunks take priority, followed by mapped trees and inferred canopy positions.
 Crown dimensions, colour, orientation, and species shape use estimates.
 The shared seed makes placement repeatable. Near models include trunks. Far models combine crowns where their detail is too small to see.
-The build writes the trees of each tile in the order of a Hilbert curve on the ground. Each run of 32 consecutive trees then stands close together, so the renderer culls shadow casters in small groups.
+The build writes the trees of each tile in the order of a Hilbert curve on the ground. Each run of 32 consecutive trees then stands close together, so the renderer culls shadow casters in small groups. Each group's bounds include the level's tolerance, because a shadow map can draw a coarser level than the view.
 
 Regional ground vegetation uses land cover and habitat classes. Its appearance depends on source coverage and classification.
 The regional street-tree model uses rates per kilometre of usable curb. See [street_density.json](street_density.json) for sample windows and rates.
