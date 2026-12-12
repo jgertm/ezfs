@@ -41,6 +41,14 @@ Mapped exclusions protect roads, buildings, runways, and water. Unmapped medians
 Residential validation streets agree more closely with inventory density than the selected arterial streets.
 The corridor uses measured locations where available. Outside it, a plausible location does not establish the position of a real tree.
 
+## Tiles
+
+The build cuts all trees into tiles of 1/128 degree of latitude and longitude. A tile is approximately 870 m north to south.
+Each tile is one landmark with three levels of detail. The page selects a level at the nearest point of the tile's box.
+Small tiles thus let far trees use a coarse level. The renderer draws all tiles with the same tree mesh in one draw, so more tiles add no draws.
+The grid uses degrees, so tiles become narrower near the poles. `TILES` in [main.rs](../../landmark/vegetation/main.rs) sets the grid.
+The corridor trees use one tile set for each band of species. The regional trees use one tile set for each crown form.
+
 ## Check the flight
 
 1. Use this address for the repeatable southbound pass.

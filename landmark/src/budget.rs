@@ -87,15 +87,16 @@ pub const EXCEPTIONS: &[Exception] = &[
         name: "PALO ALTO airport",
         budget: Budget { triangles: &[68_000, 57_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
-    // The region's trees, cut into tiles of the terrain (2,717 of them):
-    // a tile, not a landmark. Its generator caps a tile at 163,840
-    // triangles in the finest level and 81,920 in the second.
+    // The region's trees, cut into tiles of 1/128 degree (22,426 of
+    // them, `TILES` in landmark/vegetation/main.rs): a tile, not a
+    // landmark. Its generator caps a tile at 163,840 triangles in the
+    // finest level and 81,920 in the second.
     Exception {
         name: "Bay Area trees *",
         budget: Budget { triangles: &[180_000, 90_000, 30_000, 6_000, 3_000], ..BUDGET },
     },
-    // San Francisco's street trees, cut into 15 tiles: 74,720 triangles
-    // in the densest.
+    // San Francisco's street trees: 15 bands of species, cut into 94
+    // tiles of 1/128 degree. 39,000 triangles in the densest.
     Exception {
         name: "SF street trees *",
         budget: Budget { triangles: &[82_000, 45_000, 30_000, 6_000, 3_000], ..BUDGET },
