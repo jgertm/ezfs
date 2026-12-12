@@ -431,11 +431,15 @@ fn rotor_through(p: vec3f) -> f32 {
 }
 
 // The blades of rotor `n` at a radius, between the bands either side.
+// The bands are read from the uniform buffer where they are: indexed in
+// a copy of the rotor, they went through scratch memory, and the discs'
+// pass took 1 ms on the Steam Deck in place of a few hundredths.
 fn rotor_band(n: u32, r: f32) -> vec4f {
-    let rotor = rotors.rotors[n];
-    let u = clamp((r - rotor.axis.w) / (rotor.first.w - rotor.axis.w) * f32(ROTOR_BANDS) - 0.5, 0.0, f32(ROTOR_BANDS - 1u));
+    let root = rotors.rotors[n].axis.w;
+    let tip = rotors.rotors[n].first.w;
+    let u = clamp((r - root) / (tip - root) * f32(ROTOR_BANDS) - 0.5, 0.0, f32(ROTOR_BANDS - 1u));
     let i = u32(u);
-    return mix(rotor.bands[i], rotor.bands[min(i + 1u, ROTOR_BANDS - 1u)], u - f32(i));
+    return mix(rotors.rotors[n].bands[i], rotors.rotors[n].bands[min(i + 1u, ROTOR_BANDS - 1u)], u - f32(i));
 }
 
 // Of a comb of blades, each `width` wide every `spacing`, the first from
