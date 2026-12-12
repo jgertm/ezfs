@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 
 # The timed Deck flights (README.md). Manual: each needs the Deck.
 py_library(
@@ -23,4 +23,12 @@ py_binary(
         ":frames",
         "//native:deploy_lib",
     ],
+)
+
+# The device lines of a real Deck log (run.py reads them into the report).
+py_test(
+    name = "frames_test",
+    size = "small",
+    srcs = ["frames_test.py"],
+    deps = [":frames"],
 )

@@ -58,7 +58,7 @@ All routes use the Deck's 1280 by 800 picture. A route flies for `seconds`. The 
 |---|---|
 | `kind` | `deck-flights` |
 | `time`, `build` | When, and the build: `commit`, `dirty`, and `program`, the first 16 digits of the program's SHA-256 |
-| `device` | The GPU line and the display line of the program's log |
+| `device` | The GPU line and the last display line of the program's log (`frames.device`) |
 | `pass_times` | Whether the Deck's driver gave GPU times for each pass |
 | `seconds` | The time to copy, and the time of the whole run |
 | `routes` | For each route: its fields, `runs`, `median`, and `spread` |

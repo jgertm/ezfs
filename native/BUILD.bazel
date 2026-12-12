@@ -46,6 +46,7 @@ _DEPS = [
     "@crates//:serde_json",
     "@crates//:wgpu",
     "@crates//:winit",
+    "@crates//:x11rb",
 ]
 
 # libudev, which the gamepads read on Linux (gilrs): linked by its

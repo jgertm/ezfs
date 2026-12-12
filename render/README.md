@@ -76,6 +76,17 @@ The reach is the factor that moves the house fade and the building tile choice f
 - The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.
 - The drawn reach moves to a new step in approximately 1 s. The fade moves with it.
 
+## Frame rate
+
+The controller in `render::scale` holds the display rate or a whole fraction of it, down to 30 frames per second.
+A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
+
+- The program can tell the controller the display rates that it can set (`Input::Modes`). The controller then also uses the fractions of each of these rates.
+- The controller uses one rule for all rates. It keeps the highest rate that a picture of at least 0.75 of full size holds.
+- `State::wanted` gives the display rate for the level. The program sets that rate.
+- No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
+- `//app:headless_fidelity_test` flies panels of 60, 90, 120, and 144 Hz with and without display modes.
+
 ## Aircraft image
 
 The drawn propeller blades stay at their low pitch stop. The flight model can change blade pitch.

@@ -252,6 +252,32 @@ impl Sim {
         self.app.borrow_mut().display = Some(hz);
     }
 
+    /// Tells the display rates the program can set, Hz: none where it
+    /// cannot (`render::scale::Input::Modes`). The fidelity may then ask
+    /// for one of them (`wanted_display`).
+    pub fn set_modes(&mut self, modes: &[f64]) {
+        self.app.borrow_mut().modes = modes.to_vec();
+    }
+
+    /// The display rate the fidelity's level asks for, Hz; None where the
+    /// flight has no fidelity. The program sets the display to it where
+    /// it can and it is not the display's rate.
+    pub fn wanted_display(&self) -> Option<f64> {
+        self.app.borrow().fidelity.as_ref().map(|f| f.wanted())
+    }
+
+    /// Steps the fidelity with inputs a test chose, as JSON
+    /// (`fidelity=fed`, `fidelity::Fed`): what `data-fidelity` then says,
+    /// or None where the flight has no fidelity or the inputs are not
+    /// inputs. The browser's is `window.ezfsFidelityFeed`.
+    pub fn feed_fidelity(&mut self, json: &str) -> Option<String> {
+        let inputs: Vec<crate::fidelity::Fed> = serde_json::from_str(json).ok()?;
+        let mut app = self.app.borrow_mut();
+        let fidelity = app.fidelity.as_mut()?;
+        fidelity.feed(&inputs);
+        Some(fidelity.describe())
+    }
+
     /// The display's rate as the fidelity's controller has it, Hz; None
     /// where the flight has no fidelity.
     pub fn display(&self) -> Option<f64> {

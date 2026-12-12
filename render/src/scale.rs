@@ -18,6 +18,15 @@
 //! picture's size. 30 is the floor, not the aim: a device that holds 60
 //! at full size today still does.
 //!
+//! **Display modes.** Where the program can set the display's rate
+//! (`Input::Modes`), the rates are also those of each mode and their
+//! whole fractions, and the same rule chooses among all of them: a
+//! 90 Hz panel that can be set to 60 holds 60, not 45, where the frame
+//! fits 60 and not 90. The program reads the display the level asks
+//! for (`State::wanted`) and sets it. Where it cannot set the display,
+//! as in a browser or under gamescope on the Steam Deck, the rates are
+//! the whole fractions of the display's own.
+//!
 //! **The cost.** A frame's time is taken as the most of the page's own
 //! time (`Sample::cpu`) and the GPU's (`Sample::gpu`, from its
 //! timestamps where the browser has them, else the time from the frame's
@@ -141,7 +150,7 @@ pub const RUNG_RETRY: f64 = 30_000.0;
 pub const GAP: f64 = 500.0;
 
 /// The display rates a tick is taken as, Hz.
-const DISPLAY_RATES: [f64; 12] = [30.0, 48.0, 50.0, 60.0, 72.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
+pub const DISPLAY_RATES: [f64; 12] = [30.0, 48.0, 50.0, 60.0, 72.0, 75.0, 90.0, 100.0, 120.0, 144.0, 165.0, 240.0];
 
 /// A rung of the detail ladder: an approximation of the same world,
 /// drawn more cheaply. Nothing of the flight depends on it.
@@ -293,7 +302,13 @@ pub enum Input {
     /// the track: infinite for a step that draws what the air hides
     /// (the page's `reach`).
     Cost(f64, [f64; REACH.len()]),
+    /// The display rates the program can set, Hz, 0 for none
+    /// (`State::modes`). All 0 where it can set none.
+    Modes([f64; MODES]),
 }
+
+/// The most display modes the page is told of.
+pub const MODES: usize = 8;
 
 /// The medians of a window of frames.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -332,6 +347,9 @@ pub struct State {
     pub bounds: Bounds,
     /// The display's rate, Hz, as its ticks say; 60 until they do.
     pub display: f64,
+    /// The other display rates the program can set, Hz (`Input::Modes`):
+    /// none where it cannot set the display.
+    pub modes: Vec<f64>,
     /// The share of the GPU's time that goes with the pixels.
     pub share: f64,
     /// What each rung saved of the frame, from the one below, when it
@@ -390,6 +408,7 @@ impl State {
             level,
             bounds,
             display: 60.0,
+            modes: Vec::new(),
             share: FIRST_SHARE,
             bought: [None; LADDER.len()],
             added: [None; REACH.len()],
@@ -430,6 +449,39 @@ pub fn rates(hz: f64) -> Vec<f64> {
         }
     }
     rates
+}
+
+/// The rates the page may hold on a display of `hz` that the program
+/// can also set to each of `modes`: the `rates` of each, highest first,
+/// the same rate once.
+pub fn choices(hz: f64, modes: &[f64]) -> Vec<f64> {
+    let mut all: Vec<f64> = Vec::new();
+    for r in std::iter::once(hz).chain(modes.iter().copied()).flat_map(rates) {
+        if !all.iter().any(|&a| (a - r).abs() < 0.5) {
+            all.push(r);
+        }
+    }
+    all.sort_by(|a, b| b.total_cmp(a));
+    all
+}
+
+/// Whether `rate` is a whole fraction of a display of `hz`, which it
+/// can pace evenly.
+fn paces(hz: f64, rate: f64) -> bool {
+    rates(hz).iter().any(|&r| (r - rate).abs() < 0.5)
+}
+
+impl State {
+    /// The display rate the level asks for, Hz: the display's own where
+    /// it paces the level's rate; else the highest mode that does
+    /// (`Input::Modes`). The program sets it where it is not the
+    /// display's.
+    pub fn wanted(&self) -> f64 {
+        if paces(self.display, self.level.rate) {
+            return self.display;
+        }
+        self.modes.iter().copied().filter(|&m| paces(m, self.level.rate)).max_by(f64::total_cmp).unwrap_or(self.display)
+    }
 }
 
 /// The display's rate from the gaps between its ticks: the fourth
@@ -495,9 +547,10 @@ pub fn step(mut s: State, input: Input) -> State {
                 if let Some(hz) = display_rate(&s.ticks) {
                     if hz != s.display {
                         s.display = hz;
-                        // A rate the display cannot keep evenly is
-                        // replaced by its nearest that it can.
-                        let rates = rates(hz);
+                        // A rate neither the display nor a mode the
+                        // program can set keeps evenly is replaced by
+                        // the nearest that one does.
+                        let rates = choices(hz, &s.modes);
                         if !rates.iter().any(|&r| (r - s.level.rate).abs() < 0.5) {
                             let rate = rates.iter().copied().min_by(|a, b| (a - s.level.rate).abs().total_cmp(&(b - s.level.rate).abs())).unwrap_or(hz);
                             s.level.rate = rate;
@@ -519,6 +572,10 @@ pub fn step(mut s: State, input: Input) -> State {
             interrupt(s, now)
         }
         Input::Frame(sample) => frame(s, sample),
+        Input::Modes(modes) => {
+            s.modes = modes.iter().copied().filter(|m| m.is_finite() && *m >= 29.5).collect();
+            s
+        }
         Input::Behind(now) => {
             // As a step that did not hold: not tried again so soon.
             s.behind = now;
@@ -655,7 +712,7 @@ fn judge(mut s: State, load: Load, now: f64) -> State {
         let nearer = Level { reach: s.level.reach - 1, ..s.level };
         return change(s, now, nearer, load, Why::Nearer);
     }
-    let rates = rates(s.display);
+    let rates = choices(s.display, &s.modes);
     let lowest = *rates.last().unwrap_or(&30.0);
     if missed(&load, budget, frame) {
         return down(s, load, now, &rates, lowest);
@@ -832,9 +889,17 @@ mod tests {
         let mut last_done: f64 = from;
         let mut levels = vec![(now, s.level)];
         let mut events: Vec<(f64, &str)> = events.to_vec();
+        // The panel's rate where the program set it (`State::wanted`),
+        // and a setting on its way: a display takes some time to change.
+        let mut panel: Option<f64> = None;
+        let mut setting: Option<(f64, f64)> = None;
         while now < from + seconds * 1000.0 {
             let d = device(now);
-            let tick = 1000.0 / d.hz;
+            if let Some((_, hz)) = setting.filter(|(at, _)| *at <= now) {
+                panel = Some(hz);
+                setting = None;
+            }
+            let tick = 1000.0 / panel.unwrap_or(d.hz);
             if let Some(i) = events.iter().position(|e| e.0 <= now) {
                 let (_, what) = events.remove(i);
                 match what {
@@ -866,6 +931,10 @@ mod tests {
             }
             if levels.last().map(|l| l.1) != Some(s.level) {
                 levels.push((now, s.level));
+            }
+            let wanted = s.wanted();
+            if !s.modes.is_empty() && (wanted - panel.unwrap_or(d.hz)).abs() > 0.5 && setting.is_none_or(|(_, hz)| hz != wanted) {
+                setting = Some((now + 600.0, wanted));
             }
             now += tick;
         }
@@ -918,6 +987,45 @@ mod tests {
         assert_eq!(rates(90.0), [90.0, 45.0, 30.0]);
         assert_eq!(rates(30.0), [30.0]);
         assert_eq!(rates(144.0), [144.0, 72.0, 48.0, 36.0]);
+    }
+
+    #[test]
+    fn the_rates_with_display_modes() {
+        assert_eq!(choices(90.0, &[]), [90.0, 45.0, 30.0]);
+        assert_eq!(choices(90.0, &[90.0, 60.0]), [90.0, 60.0, 45.0, 30.0]);
+        assert_eq!(choices(60.0, &[90.0]), [90.0, 60.0, 45.0, 30.0]);
+        assert_eq!(choices(144.0, &[120.0, 60.0]), [144.0, 120.0, 72.0, 60.0, 48.0, 40.0, 36.0, 30.0]);
+        let mut s = start(DECK);
+        s.display = 90.0;
+        s.level.rate = 60.0;
+        // No mode: the display's own, which cannot pace 60 evenly.
+        assert_eq!(s.wanted(), 90.0);
+        s = step(s, Input::Modes([90.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+        assert_eq!(s.modes, [90.0, 60.0]);
+        assert_eq!(s.wanted(), 60.0);
+        s.level.rate = 45.0;
+        assert_eq!(s.wanted(), 90.0);
+        s.level.rate = 30.0;
+        assert_eq!(s.wanted(), 90.0, "30 is paced by the display as it is");
+    }
+
+    /// A Steam Deck OLED's 90 Hz panel, a frame of 16.5 ms at full
+    /// size: 45 where the panel is fixed; 60 where the program can set
+    /// it to 60, and the panel is then set.
+    #[test]
+    fn ninety_hz_takes_sixty_where_the_display_can_be_set() {
+        let d = device(90.0, 9.0, 2.5, 14.0);
+        let (s, levels) = fly(start(DECK), |_| d, 0.0, 60.0, &[]);
+        println!("fixed: {levels:?}");
+        assert_eq!(s.level.rate, 45.0, "{levels:?}");
+        let mut s = start(DECK);
+        s = step(s, Input::Modes([90.0, 60.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]));
+        let (s, levels) = fly(s, |_| d, 0.0, 60.0, &[]);
+        println!("modes: {levels:?}");
+        assert_eq!((s.level.rate, s.display, s.wanted()), (60.0, 60.0, 60.0), "{levels:?}");
+        // The rate held: its frames within its budget.
+        assert!(frame_ms(&s, &d) <= 1000.0 / 60.0, "{:?}", s.level);
+        holds(&levels, 60_000.0, 20.0);
     }
 
     /// A light frame on a 60 Hz display: full size, 60, at once.

@@ -242,6 +242,10 @@ pub struct FitArgs {
     /// The levels sampled for the settled level's prediction, scale:detail:reach
     #[arg(long, value_delimiter = ',', value_parser = Level::parse, default_value = "1:1:1,1:0.7:1,1:0.5:1")]
     levels: Vec<Level>,
+    /// The display's rate for the settled levels, Hz: to predict them on another display. The default is the
+    /// reports' display. The fit is the same.
+    #[arg(long)]
+    display: Option<f64>,
 }
 
 /// A piece of a flight: where it was, the level, and what its frames took.
@@ -281,13 +285,38 @@ fn reports(paths: &[PathBuf]) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
+/// A display line's rate (deck/flights/frames.py `device`): "89.89 Hz",
+/// or "60 Hz assumed; ...".
+fn display_line(line: &str) -> Option<f64> {
+    line.split_whitespace().next()?.parse::<f64>().ok().filter(|hz| *hz > 0.0)
+}
+
+/// The display's rate in a Deck report: its device's display line, or a
+/// run's. A report without one (flown before run.py read the line) gives
+/// the slowest display of 60 Hz or more that each rate held is a whole
+/// fraction of (`render::scale::rates`): 45 and 30 held say 90 Hz.
+fn display_of(report: &Value) -> Option<f64> {
+    let runs = || report["routes"].as_array().into_iter().flatten().flat_map(|route| route["runs"].as_array().into_iter().flatten());
+    if let Some(hz) = report["device"]["display"].as_str().and_then(display_line) {
+        return Some(hz);
+    }
+    if let Some(hz) = runs().find_map(|run| run["device"]["display"].as_str().and_then(display_line)) {
+        return Some(hz);
+    }
+    let held: Vec<f64> = runs().flat_map(|run| run["segments"].as_array().into_iter().flatten()).filter_map(|s| s["rate"].as_f64()).collect();
+    if held.is_empty() {
+        return None;
+    }
+    render::scale::DISPLAY_RATES.iter().copied().filter(|&hz| hz >= 59.5).find(|&hz| held.iter().all(|&r| render::scale::rates(hz).iter().any(|&x| (x - r).abs() < 0.5)))
+}
+
 pub fn fit(args: FitArgs) -> Result<(), String> {
     let reports = reports(&args.reports)?;
     let mut segments = Vec::new();
     let mut display_hz: Vec<f64> = Vec::new();
     let mut reached = false;
     for r in &reports {
-        if let Some(hz) = r["device"]["display"].as_str().and_then(|d| d.split_whitespace().next()?.parse::<f64>().ok()) {
+        if let Some(hz) = display_of(r) {
             display_hz.push(hz);
         }
         for route in r["routes"].as_array().into_iter().flatten() {
@@ -311,7 +340,8 @@ pub fn fit(args: FitArgs) -> Result<(), String> {
         return Err("no measured segments in the reports: fly the routes first (deck/flights)".into());
     }
     display_hz.sort_by(f64::total_cmp);
-    let hz = display_hz.get(display_hz.len() / 2).copied().unwrap_or(60.0);
+    let hz = display_hz.get(display_hz.len() / 2).copied().ok_or("no report says the display's rate, and no level held says it")?;
+    let hz = args.display.unwrap_or(hz);
     eprintln!("costmap: fitting {} segments of {} reports; display {hz} Hz", segments.len(), reports.len());
     let size = (1280, 800);
     // Each segment at its own level, and at the levels the settled level is predicted from.
@@ -417,6 +447,19 @@ mod tests {
         let (x, rms) = nnls(&rows, &y);
         assert!((x[0] - 2.0).abs() < 1e-6 && (x[1] - 0.5).abs() < 1e-6 && x[2].abs() < 1e-6, "{x:?}");
         assert!(rms < 1e-6);
+    }
+
+    #[test]
+    fn the_display_rate_comes_from_the_report() {
+        let said = serde_json::json!({"device": {"display": "89.89 Hz"}, "routes": []});
+        assert_eq!(display_of(&said), Some(89.89));
+        let assumed = serde_json::json!({"device": {"display": "60 Hz assumed; the monitor says none"}, "routes": []});
+        assert_eq!(display_of(&assumed), Some(60.0));
+        // A report of 2026-12-12 has no display line: the rates held say 90 Hz.
+        let held = serde_json::json!({"device": {"display": null}, "routes": [{"runs": [{"device": {"display": null}, "segments": [{"rate": 45.0}, {"rate": 30.0}]}]}]});
+        assert_eq!(display_of(&held), Some(90.0));
+        let thirty = serde_json::json!({"routes": [{"runs": [{"segments": [{"rate": 30.0}]}]}]});
+        assert_eq!(display_of(&thirty), Some(60.0));
     }
 
     #[test]

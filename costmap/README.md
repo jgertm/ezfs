@@ -36,6 +36,13 @@ The tool runs one simulator on each thread. The free memory limits the number of
 Each simulator uses approximately 1.2 GB. Use `-c opt` for a full pass. One view takes approximately 1.5 s on one thread.
 On 14 threads, the coarse pass of the Bay Area takes 93 minutes: 320 cells at 12 km, three detail rungs.
 
+## Deck model
+
+`costmap fit` takes the display rate from the display line of the Deck reports.
+A report without that line gives the slowest display of 60 Hz or more for which each held rate is a whole fraction.
+The fit predicts the settled level with the controller itself (`render::scale`) at that display rate.
+Use `--display` to predict the settled levels for a different display rate.
+
 ## Measures
 
 Each cell shows the worst of its headings.

@@ -26,6 +26,10 @@
 //! level they lead to. The controller's dynamics are the unit tests'
 //! (`render::scale`); this holds the page's wiring to it.
 //!
+//! **Display modes.** Where the program can set the display's rate it
+//! tells the rates (`modes`); the controller may then choose a rate that
+//! only one of them paces, and `wanted` says the display to set.
+//!
 //! **Saved.** The level the page settles at is kept in local storage,
 //! `ezfs.fidelity.v2`, with the adapter and the canvas's size it
 //! was found for; a page on the same adapter at the same size starts
@@ -100,7 +104,8 @@ pub fn capped(bounds: scale::Bounds, most: f32, far: bool) -> scale::Bounds {
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
 /// `{"interrupt": ms}`, `{"frame": [done ms, interval ms, cpu ms,
-/// gpu ms]}`, or `{"cost": [ms, share at each step of the reach]}`.
+/// gpu ms]}`, `{"cost": [ms, share at each step of the reach]}`, or
+/// `{"modes": [Hz...]}`, the display rates the program can set.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fed {
@@ -108,6 +113,17 @@ pub enum Fed {
     Interrupt(f64),
     Frame([f64; 4]),
     Cost(Vec<f64>),
+    Modes(Vec<f64>),
+}
+
+/// Display rates as the controller is told them: up to `scale::MODES`,
+/// 0 for none.
+fn modes_input(modes: &[f64]) -> Input {
+    let mut told = [0.0; scale::MODES];
+    for (t, m) in told.iter_mut().zip(modes) {
+        *t = *m;
+    }
+    Input::Modes(told)
 }
 
 /// The level saved, as stored.
@@ -179,6 +195,20 @@ impl Fidelity {
         }
     }
 
+    /// Tells the controller the display rates the program can set, where
+    /// they are not what it was told last. A fed flight's are the test's.
+    pub fn modes(&mut self, modes: &[f64]) {
+        let known: Vec<f64> = modes.iter().copied().filter(|m| m.is_finite() && *m >= 29.5).take(scale::MODES).collect();
+        if !self.fed && self.state.modes != known {
+            self.step(modes_input(&known));
+        }
+    }
+
+    /// The display rate the level asks for, Hz (`scale::State::wanted`).
+    pub fn wanted(&self) -> f64 {
+        self.state.wanted()
+    }
+
     /// Whether the buildings may reach out: the page then measures what
     /// each step would cost (`crate::reach`).
     pub fn reaches(&self) -> bool {
@@ -228,6 +258,7 @@ impl Fidelity {
                     }
                     Input::Cost(fed.first().copied().unwrap_or(0.0), shares)
                 }
+                Fed::Modes(ref modes) => modes_input(modes),
             });
         }
         self.save();
@@ -307,6 +338,8 @@ impl Fidelity {
             "reach_cost": s.cost.iter().map(|&c| if c.is_finite() { serde_json::json!(round(c)) } else { serde_json::Value::Null }).collect::<Vec<_>>(),
             "rate": s.level.rate,
             "display": s.display,
+            "modes": s.modes,
+            "wanted": s.wanted(),
             "least": s.bounds.least,
             "most": s.bounds.most,
             "share": round(s.share),

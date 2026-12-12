@@ -132,3 +132,22 @@ def segments(frames, length=SEGMENT):
             "passes": {name: median(f["passes"].get(name) for f in piece) for name in names},
         })
     return out
+
+
+def device(log):
+    """The GPU line and the last display line of a native log (native/src/log.rs).
+
+    A line of the log file is `<UTC time> <seconds since the start> <event>`. Standard error has `ezfs: <event>`.
+    The program writes a new display line when the monitor's rate changes. The last line is the rate at the end.
+    """
+    events = []
+    for line in log.splitlines():
+        if line.startswith("ezfs: "):
+            events.append(line[len("ezfs: "):])
+        else:
+            parts = line.split(" ", 2)
+            if len(parts) == 3:
+                events.append(parts[2])
+    gpu = [e[len("gpu: "):] for e in events if e.startswith("gpu: ")]
+    display = [e[len("display: "):] for e in events if e.startswith("display: ")]
+    return {"gpu": gpu[0] if gpu else None, "display": display[-1] if display else None}

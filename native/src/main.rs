@@ -7,6 +7,8 @@
 //! directory, as `bazel run` starts it.
 
 mod bench;
+#[cfg(target_os = "linux")]
+mod gamescope;
 mod heaps;
 mod log;
 mod pads;
