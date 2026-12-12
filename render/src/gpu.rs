@@ -1847,6 +1847,7 @@ impl Draw {
             Draw::Compose => &["COMPOSE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
+            Draw::Glare1 => &["GLARE_FIRST"],
             Draw::MultipleScatteringSlices | Draw::IrradianceSlices => &["SLICES"],
             Draw::MeterCells => &["CELLS"],
             // The same source as the pavement's depth in the solid pass:
@@ -2876,6 +2877,9 @@ struct Layouts {
     /// clouds' frame group and the levels, for their sum.
     glare: wgpu::PipelineLayout,
     glare_group: wgpu::BindGroupLayout,
+    /// The first level, filtered, for the first halving (`Draw::Glare1`).
+    glare_first: wgpu::PipelineLayout,
+    glare_first_group: wgpu::BindGroupLayout,
     glare_sum: wgpu::PipelineLayout,
     glare_sum_group: wgpu::BindGroupLayout,
     /// An empty group, for the tone curve's first.
@@ -2907,6 +2911,7 @@ impl Layouts {
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
             [Group::Empty, Group::Glare] => &self.glare,
+            [Group::Empty, Group::GlareFirst] => &self.glare_first,
             [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
             [Group::Frame, Group::Slices] => &self.slices,
             [Group::Frame] => &self.frame,
@@ -2947,6 +2952,9 @@ enum Group {
     /// A level of the glare's pyramid, for the halving after it; the
     /// levels, for their sum.
     Glare,
+    /// The first level of the glare's pyramid, filtered, with its
+    /// sampler: its 16-bit floats filter (`Draw::Glare1`).
+    GlareFirst,
     GlareSum,
     /// The frame's uniforms and the tables the clouds read, which leaves
     /// room for their own textures within the 16 a stage may have.
@@ -2997,6 +3005,7 @@ impl Group {
             Group::CloudShadow => "cloud shadow",
             Group::CloudFrame => "cloud frame",
             Group::Glare => "glare",
+            Group::GlareFirst => "glare first",
             Group::GlareSum => "glare sum",
             Group::Prime => "prime",
             Group::Compose => "compose",
@@ -3042,7 +3051,8 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::GlareSplat => &[Group::Frame, Group::Meter],
         // The clouds' frame group, which leaves room for the levels.
         Draw::GlareSum => &[Group::CloudFrame, Group::GlareSum],
-        Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
+        Draw::Glare1 => &[Group::Empty, Group::GlareFirst],
+        Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
         // The tables summed from their slices read the slices.
         Draw::MultipleScattering | Draw::Irradiance => &[Group::Frame, Group::Slices],
         _ => &[Group::Frame],
@@ -3175,6 +3185,10 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
+        Group::GlareFirst => vec![
+            filtered_entry(0, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ],
         Group::Slices => vec![unfiltered_entry(0, float), unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
@@ -4011,7 +4025,28 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
         }),
         glare_groups: GLARE_LEVELS[..GLARE_LEVELS.len() - 1]
             .iter()
-            .map(|&level| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }))
+            .map(|&level| match level {
+                // The first, filtered: its halving reads two texels a
+                // fetch (glare.wgsl, `GLARE_FIRST`). Clamped to its edges,
+                // as the other halvings' loads are.
+                Target::Glare0 => device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("glare first"),
+                    layout: &layouts.glare_first_group,
+                    entries: &[
+                        texture(0, level),
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&device.create_sampler(&wgpu::SamplerDescriptor {
+                                label: Some("glare first"),
+                                mag_filter: wgpu::FilterMode::Linear,
+                                min_filter: wgpu::FilterMode::Linear,
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                }),
+                _ => device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }),
+            })
             .collect(),
         sea_frame_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sea frame"),
@@ -6387,6 +6422,7 @@ impl Renderer {
         let cloud_resolve_group = group(Group::CloudResolve);
         let cloud_shadow_group = group(Group::CloudShadow);
         let glare_group = group(Group::Glare);
+        let glare_first_group = group(Group::GlareFirst);
         let glare_sum_group = group(Group::GlareSum);
         let slices_group = group(Group::Slices);
         let empty_group = group(Group::Empty);
@@ -6431,6 +6467,8 @@ impl Renderer {
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
             glare: layout("glare", &[Some(&empty_group), Some(&glare_group)]),
+            glare_first: layout("glare first", &[Some(&empty_group), Some(&glare_first_group)]),
+            glare_first_group,
             glare_sum: layout("glare sum", &[Some(&cloud_frame_group), Some(&glare_sum_group)]),
             glare_group,
             glare_sum_group,
