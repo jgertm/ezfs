@@ -1838,7 +1838,8 @@ impl Draw {
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::BuildingsCheap => &["BATCH", "COVERAGE", "CHEAP"],
-            Draw::BuildingsSolid | Draw::BuildingsOpaque => &["BATCH"],
+            Draw::BuildingsOpaque => &["BATCH"],
+            Draw::BuildingsSolid => &["BATCH", "SOLID"],
             // In the solid pass, whose colour's alpha is the water's share
             // for the edges' pass (hybrid.wgsl): none.
             Draw::BuildingsLarge => &["BATCH", "DRY"],
@@ -3410,6 +3411,15 @@ const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// The hybrid scene's solid pass keeps the share of water in its colour's
+/// alpha (`DRY`, landmark.wgsl). What covers part of a pixel takes that
+/// share of the water away.
+const COVERS_WATER: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// Light let through multiplied by what is there: the faint parts of the
 /// landmarks over each other in their shadow maps.
 const MULTIPLY: wgpu::BlendComponent = wgpu::BlendComponent {
@@ -3661,7 +3671,9 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::BuildingsSolid | Draw::Rotor | Draw::Blades) {
+        } else if draw == Draw::BuildingsSolid {
+            Some(wgpu::BlendState { color: OVER, alpha: COVERS_WATER })
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })

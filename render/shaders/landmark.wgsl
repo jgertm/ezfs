@@ -954,6 +954,15 @@ fn fs(in: VsOut) -> FsOut {
     // The hybrid scene's solid pass: whole, and no water (`Draw::BuildingsLarge`).
     return FsOut(vec4f(compressed(seen), 0.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
+#if SOLID
+    // The far buildings in the hybrid scene's solid pass, one sample a
+    // pixel (`Draw::BuildingsSolid`): what covers too little of a pixel to
+    // be drawn with four samples is not drawn, so that it hides nothing
+    // behind it and sets no distance.
+    if cover < 1.0 / 16.0 {
+        discard;
+    }
+#endif
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #endif
 #endif
