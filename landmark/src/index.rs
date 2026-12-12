@@ -317,13 +317,16 @@ impl Index {
         if index.format != FORMAT {
             return Err(format!("landmark index format {}, not {FORMAT}", index.format));
         }
+        // Each landmark's level count by the path of its finest level.
+        let levels: std::collections::HashMap<&str, usize> = index.landmarks.iter()
+            .filter_map(|e| e.levels.first().map(|l| (l.path.as_str(), e.levels.len())))
+            .collect();
         for (path, &level) in &index.shadow_levels {
-            let entry = index.landmarks.iter().find(|e| e.levels.first().is_some_and(|l| &l.path == path))
-                .ok_or_else(|| format!("unknown shadow caster {path}"))?;
-            if level >= entry.levels.len() { return Err(format!("invalid shadow level {level} for {path}")); }
+            let count = *levels.get(path.as_str()).ok_or_else(|| format!("unknown shadow caster {path}"))?;
+            if level >= count { return Err(format!("invalid shadow level {level} for {path}")); }
         }
         for (path, &texel) in &index.shadow_max_texel {
-            if !texel.is_finite() || texel <= 0. || !index.landmarks.iter().any(|e| e.levels.first().is_some_and(|l| &l.path == path)) {
+            if !texel.is_finite() || texel <= 0. || !levels.contains_key(path.as_str()) {
                 return Err(format!("invalid shadow texel limit for {path}"));
             }
         }
