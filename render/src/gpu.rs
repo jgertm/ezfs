@@ -5887,10 +5887,11 @@ pub struct Renderer {
     /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
     /// the display's refreshes, with a FIFO surface (`refreshed`).
     refreshed: Option<f64>,
-    /// What the sky-view table was made for, with the renderer's tuning
-    /// then, and the radii and exposure it was made with: it is kept
-    /// while `sky_view::holds`.
-    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32)>,
+    /// What the sky-view table and the haze volume were made for, with
+    /// the renderer's tuning then, and the radii, exposure and haze reach
+    /// (`aerial_reach`) they were made with: they are kept while
+    /// `sky_view::holds`.
+    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32, [f32; 2])>,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -8822,12 +8823,15 @@ impl Renderer {
         };
         let sky_kept = self.sky_view_made.filter(|(made, tuning, ..)| *tuning == uniform.tuning && crate::sky_view::holds(made, &sky_now));
         match sky_kept {
-            Some((_, _, radii, exposure)) => {
+            Some((_, _, radii, exposure, aerial)) => {
                 uniform.sky_x[3] = radii[0];
                 uniform.sky_y[3] = radii[1];
                 uniform.exposure[1] = exposure;
+                uniform.aerial[..2].copy_from_slice(&aerial);
             }
-            None => self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1])),
+            None => {
+                self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1], [uniform.aerial[0], uniform.aerial[1]]))
+            }
         }
         stats.sky_view_made = sky_kept.is_none();
         // After the sky-view table's tuning is compared: the discs are not
@@ -9028,8 +9032,9 @@ impl Renderer {
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
                 continue;
             }
-            // Nor the sky-view table, where it is kept.
-            if !stats.sky_view_made && desc.draws.contains(&Draw::SkyView) {
+            // Nor the sky-view table and the haze volume, where they are
+            // kept: they are made and kept together (`sky_view`).
+            if !stats.sky_view_made && desc.draws.iter().any(|d| matches!(d, Draw::SkyView | Draw::Aerial)) {
                 continue;
             }
             // Nor the discs' pass, where there is no disc.

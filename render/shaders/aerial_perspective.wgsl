@@ -1,4 +1,5 @@
-// The haze around the camera, every frame: Hillaire's
+// The haze around the camera, made and kept with the sky-view table
+// (render/src/sky_view.rs): Hillaire's
 // aerial-perspective volume (2020, section 5.4), AERIAL_SIZE slices of
 // AERIAL_SIZE by AERIAL_SIZE rays in the directions of the sky-view
 // table's mapping (`haze_dir`), fixed to the world and not to the
@@ -22,5 +23,5 @@ fn fs(@builtin(position) at: vec4f) -> AerialOut {
     let dir = haze_dir(vec2f(x, at.y) / AERIAL_SIZE);
     let distance = slice_distance(haze_start(dir), slice);
     let h = along(dir, distance, 16u, false);
-    return AerialOut(vec4f(h.added * frame.exposure.x, 1.0), vec4f(h.transmittance, 1.0));
+    return AerialOut(vec4f(h.added * frame.exposure.y, 1.0), vec4f(h.transmittance, 1.0));
 }

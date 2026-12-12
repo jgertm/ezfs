@@ -13,6 +13,12 @@
 //! passes over aside (`change`). Over heights from the ground to 40 km,
 //! the sun from `DAY_ELEVATION` to the zenith, and clear air and hazes
 //! of several kinds.
+//!
+//! The haze volume is made and kept with the table, for the same radii
+//! and exposure (atmosphere.wgsl, `haze_uv`). The second test holds it
+//! to the same rule: the light the haze adds between the eye and each
+//! slice's distance may change by no more than `TOLERANCE`, and the
+//! share it lets through by no more than `TOLERANCE` of the whole.
 
 use std::f64::consts::PI;
 
@@ -32,6 +38,17 @@ const ROWS: usize = 108;
 
 /// Steps along each line of sight: as many as the renderer's table takes.
 const STEPS: usize = 32;
+
+/// The haze volume's directions and slices a side, render::gpu's
+/// AERIAL_SIZE; its reach at height h, `aerial_reach` there.
+const AERIAL: usize = 32;
+/// Steps along each line of the volume, as the renderer's (`along`).
+const AERIAL_STEPS: usize = 16;
+
+fn aerial_reach(h: f64) -> f64 {
+    let horizon = |h: f64| (h.max(0.0) * (2.0 * RADIUS + h.max(0.0))).sqrt();
+    horizon(h) + horizon(9000.0)
+}
 
 fn read(name: &str) -> Vec<u8> {
     let path = std::env::var(name).expect("the path in the environment");
@@ -210,5 +227,96 @@ fn a_kept_sky_view_is_within_its_tolerance() {
         }
     }
     eprintln!("the most: {:.4}%, {}", 100.0 * worst.0, worst.1);
+    assert!(worst.0 <= TOLERANCE, "{:.4}% {}", 100.0 * worst.0, worst.1);
+}
+
+/// The direction of the haze volume's texel (column, row) at height h,
+/// as `texel` for the table: Hillaire's mapping on AERIAL rows.
+fn aerial_texel(column: usize, row: usize, h: f64) -> (f64, f64) {
+    let s = RADIUS / (RADIUS + h);
+    let beta = (1.0 - s * s).max(0.0).sqrt().acos();
+    let horizon = PI - beta;
+    let v = row as f64 / (AERIAL - 1) as f64;
+    let zenith = if v < 0.5 {
+        let c = 1.0 - 2.0 * v;
+        (1.0 - c * c) * horizon
+    } else {
+        let c = 2.0 * v - 1.0;
+        horizon + c * c * beta
+    };
+    let a = 2.0 * (column as f64 + 0.5) / AERIAL as f64 - 1.0;
+    (zenith.cos(), a.signum() * a * a * PI)
+}
+
+/// What the haze adds, as luminance per unit of the sun's light, and
+/// the share it lets through, along `segment` from h at (mu, azimuth).
+fn haze(air: &Air, segment: &Path, h: f64, mu: f64, azimuth: f64, elevation: f64) -> (f64, f64) {
+    let (sin_s, mu_s) = (elevation.to_radians().cos(), elevation.to_radians().sin());
+    let sin = (1.0 - mu * mu).max(0.0).sqrt();
+    let nu = sin * sin_s * azimuth.cos() + mu * mu_s;
+    let added: f64 = air.sky.along(segment, RADIUS + h, mu_s, nu).iter().zip(&air.luminance).map(|(l, w)| l * w).sum();
+    let through = segment.transmittance().iter().zip(&air.luminance).map(|(t, w)| t * w).sum::<f64>() / air.luminance.iter().sum::<f64>();
+    (added, through)
+}
+
+#[test]
+fn a_kept_haze_volume_is_within_its_tolerance() {
+    let atmosphere: Atmosphere = serde_json::from_slice(&read("ATMOSPHERE")).unwrap();
+    let hazes = [
+        Aerosol::CLEAR,
+        Aerosol { visibility: 8_000.0, scale_height: 2000.0, kind: AerosolKind::Urban },
+        Aerosol { visibility: 15_000.0, scale_height: 1000.0, kind: AerosolKind::MaritimePolluted },
+    ];
+    let heights = [0.1, 10.0, 100.0, 500.0, 1500.0, 3000.0, 8000.0, 15000.0];
+    let elevations = [3.0, 4.0, 6.0, 10.0, 17.0, 30.0, 55.0, 89.0];
+    // Every row; of the columns on one side of the sun, the four nearest
+    // and every fourth beyond; every fourth slice and the last.
+    let columns: Vec<usize> = (AERIAL / 2..AERIAL).filter(|c| c - AERIAL / 2 < 4 || c % 4 == 0 || *c == AERIAL - 1).collect();
+    let slices: Vec<usize> = (0..AERIAL).filter(|s| s % 4 == 0 || *s == AERIAL - 1).collect();
+    let mut worst = (0.0, String::new());
+    for aerosol in hazes {
+        let weather = Weather { aerosol, ..Weather::STANDARD };
+        let air = Air::new(&atmosphere, &weather);
+        let cases: Vec<(f64, f64)> = heights.iter().flat_map(|&h| elevations.iter().map(move |&e| (h, e))).collect();
+        // The segments of each row and slice, from the height the volume
+        // was made at and from those the rule keeps it to.
+        let segments = |h: f64, eye: f64| -> Vec<Path> {
+            let reach = aerial_reach(h);
+            (0..AERIAL)
+                .flat_map(|r| slices.iter().map(move |&k| (r, k)))
+                .map(|(r, k)| air.sky.segment(eye, aerial_texel(0, r, h).0, reach * ((k as f64 + 0.5) / AERIAL as f64).powi(2), AERIAL_STEPS))
+                .collect()
+        };
+        let lines: Vec<(Vec<Path>, Vec<(f64, Vec<Path>)>)> = laps::parallel::map(&heights, |_, &h| (segments(h, h), kept_heights(h, RADIUS).into_iter().map(|h2| (h2, segments(h, h2))).collect()));
+        let changes = laps::parallel::map(&cases, |n, &(h, e)| {
+            let (own, kept) = &lines[n / elevations.len()];
+            let mut most = 0.0f64;
+            for (h2, theirs) in kept {
+                for turn in [sun_turn(e), -sun_turn(e - sun_turn(e))] {
+                    let e2 = (e + turn).min(90.0);
+                    if e2 < DAY_ELEVATION {
+                        continue;
+                    }
+                    for (i, (made, now)) in own.iter().zip(theirs).enumerate() {
+                        let row = i / slices.len();
+                        for &c in &columns {
+                            let (mu, azimuth) = aerial_texel(c, row, h);
+                            let (a0, t0) = haze(&air, made, h, mu, azimuth, e);
+                            let (a1, t1) = haze(&air, now, *h2, mu, azimuth, e2);
+                            let added = if a1 > 0.0 { (a0 / a1 - 1.0).abs() } else { 0.0 };
+                            most = most.max(added).max((t0 - t1).abs());
+                        }
+                    }
+                }
+            }
+            most
+        });
+        for (&(h, e), c) in cases.iter().zip(&changes) {
+            if *c > worst.0 {
+                worst = (*c, format!("{:?} at {h} m, the sun {e}° up", aerosol.kind));
+            }
+        }
+    }
+    eprintln!("haze volume, the most: {:.4}%, {}", 100.0 * worst.0, worst.1);
     assert!(worst.0 <= TOLERANCE, "{:.4}% {}", 100.0 * worst.0, worst.1);
 }
