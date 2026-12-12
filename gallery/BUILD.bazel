@@ -501,8 +501,9 @@ rust_binary(
 # drawn at the user's canvas each way (gallery/hybrid_test.rs): at night,
 # a skyline (downtown's towers against the sky and each other), a shore
 # (the Marin headlands' coast at the Golden Gate) and wires (Sutro
-# Tower's lattice), where the hybrid was hardest won. Held under the gpu
-# renderer, whose pictures these are.
+# Tower's lattice), where the hybrid was hardest won; and with its far
+# buildings drawn with four samples (`farthin`), to hold apart what they
+# change. Held under the gpu renderer, whose pictures these are.
 HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisco", "golden-gate", "sutro-tower"]
 
 gallery(
@@ -513,6 +514,9 @@ gallery(
     hybrid_steps = {
         "onesample8": "buildings=onesample:8",
         "onesample4": "buildings=onesample:4",
+        # The far buildings with four samples, as `samples=4` draws them
+        # (`buildings=farthin`, gallery/hybrid_test.rs).
+        "farthin": "buildings=farthin",
     },
     # The cumulus in motion against the truth: marched by brute force,
     # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
@@ -2690,14 +2694,17 @@ rust_test(
     name = "hybrid_test",
     size = "small",
     srcs = ["hybrid_test.rs"],
-    data = [":tested%s/%s.png" % (samples, s) for s in HYBRID_TESTED for samples in ["4", "hybrid"]],
+    data = [":tested%s/%s.%s" % (samples, s, kind) for s in HYBRID_TESTED for samples in ["4", "farthin", "hybrid"] for kind in ["png", "counts.json"]],
     edition = "2024",
-    env = {"PAIRS": ";".join(["$(rootpath :tested4/%s.png),$(rootpath :testedhybrid/%s.png)" % (s, s) for s in HYBRID_TESTED])},
+    env = {"SCENES": ",".join(HYBRID_TESTED)},
     target_compatible_with = select({
         ":renderer_gpu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = [":gallery"],
+    deps = [
+        ":gallery",
+        "@crates//:serde_json",
+    ],
 )
 
 # `:accept` takes only the scenes it is given (`-- --scenes a,b`) and
