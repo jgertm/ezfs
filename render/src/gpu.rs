@@ -8954,7 +8954,15 @@ impl Renderer {
         let scene_surface = self.ui.as_mut().map(|ui| ui.scene(&self.device, (self.config.width, self.config.height), self.config.format));
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
+        // The meter's pixel is copied out only when the last copy is back
+        // (`meter_buffer` below); in the other frames nothing reads it.
+        let metered_now = self.metering.is_none() && !self.tuning.no_meter;
         for (i, desc) in frame_passes().enumerate() {
+            // The meter's passes are not drawn in a frame whose reading
+            // is not read.
+            if !metered_now && desc.draws.iter().any(|d| matches!(d, Draw::Meter | Draw::MeterCells)) {
+                continue;
+            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
@@ -9043,7 +9051,7 @@ impl Renderer {
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
         // Skip readback when the exposure meter is off. Its empty target would drive exposure to the maximum.
-        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
+        let meter_buffer = metered_now.then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
