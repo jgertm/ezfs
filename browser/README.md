@@ -34,6 +34,24 @@ Both tests are in `bazelisk test //...`.
 2. Add `--test_output=all --test_arg=--nocapture` to show the adapter and the GPU memory.
 3. Set `--test_env=FIREFOX_LOG=1` to show the standard error of Firefox.
 
+## Worker load
+
+Each Chrome on the GPU worker prints one line when it ends: `The worker while this Chrome ran`.
+The line shows the load of the worker container during that Chrome, in total and in the worst second.
+
+| Part | Meaning |
+|---|---|
+| `CPUs busy` | CPU time that the container used, divided by the elapsed time |
+| `tasks waited for a CPU` | Share of the time in which a task was ready and had no CPU |
+| `for the disk` | Share of the time in which a task waited for the disk |
+| `for memory` | Share of the time in which a task waited for memory |
+| `stopped by the CPU quota` | Share of the time in which the kernel stopped the container |
+| `threads blocked in the kernel` | Largest number of threads in state `D`, with the three most frequent thread names |
+
+Use `--test_output=all --test_arg=--nocapture` to show the line for a test that passes.
+Read the line first when a test is slow on the worker. A page that is slow with idle CPUs waits for a different resource.
+`//app:ready_test` also prints the frames and the fetched files for each second before the flight is ready.
+
 ## Limits
 
 The GPU worker runs Linux. Firefox on Linux draws on Vulkan, and Firefox on a Mac draws on Metal.
