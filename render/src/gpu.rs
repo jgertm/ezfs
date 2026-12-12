@@ -773,7 +773,7 @@ impl Tuning {
             Draw::BuildingsLarge | Draw::LargeUnder => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
-            Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
+            Draw::BuildingsSolid => self.no_buildings || !self.hybrid,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
             Draw::Rotor => self.no_rotor_discs,
@@ -1522,8 +1522,9 @@ enum Draw {
     /// small on screen, which would flicker at one sample, stay in the
     /// thin pass with four.
     BuildingsLarge,
-    /// The same, in the hybrid scene's solid pass, with one sample a
-    /// pixel, laid over the ground by their cover (`Tuning::solid_buildings`).
+    /// Buildings in the hybrid scene's solid pass, with one sample a
+    /// pixel, laid over the ground by their cover: the cells beyond
+    /// `FAR_PIXEL`, or every building (`Tuning::solid_buildings`).
     BuildingsSolid,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
@@ -5350,6 +5351,17 @@ impl Tile {
 /// houses drawn cheaply, whole (`Draw::BuildingsCheap`).
 const CHEAP_CELL: u32 = u32::MAX;
 
+/// What a cell's place in `opaque_buildings` says where it is a cell drawn
+/// whole in the hybrid scene's solid pass (`Draw::BuildingsSolid`).
+const FAR_CELL: u32 = u32::MAX - 1;
+
+/// From how many metres a pixel at the buildings' detail, at a cell's
+/// nearest to the camera, its buildings are drawn with one sample, laid
+/// over the ground by their cover (`Draw::BuildingsSolid`): where low
+/// buildings begin to fade (landmark.wgsl). Beyond it, four samples a
+/// pixel cost the Deck most of its frame over a city.
+const FAR_PIXEL: f32 = 3.2;
+
 const LARGE_PIXELS: f32 = 16.0;
 
 /// What a tile's surface is read with: where a pixel of it spans
@@ -8177,7 +8189,8 @@ impl Renderer {
     /// changed, their indices copied together.
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
         let large = if self.tuning.large_pixels == 0 { LARGE_PIXELS } else { self.tuning.large_pixels as f32 };
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, (self.tuning.hybrid && !self.tuning.solid_buildings).then_some(large), !self.tuning.houses_full);
+        let hybrid = self.tuning.hybrid && !self.tuning.solid_buildings;
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, hybrid.then_some(large), !self.tuning.houses_full, hybrid);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -8246,21 +8259,21 @@ impl Renderer {
         // each, however many cells.
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (large, _)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (large, _)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset, *large, &mut at);
             }
         }
         b.split.large = (at / SLOT_BYTES[INDICES]) as u32;
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (large, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (large, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset + large, prefix - large, &mut at);
             }
         }
         b.split.opaque = (at / SLOT_BYTES[INDICES]) as u32;
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (_, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (_, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset + prefix, cell.count - prefix, &mut at);
             }
         }
@@ -8269,6 +8282,14 @@ impl Renderer {
         for (key, cells) in &tiles {
             let h = &b.held[key];
             for (cell, _) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 == CHEAP_CELL) {
+                copy(h.indices.0 + cell.offset, cell.count, &mut at);
+            }
+        }
+        // Then the far cells, drawn with one sample (`Draw::BuildingsSolid`).
+        b.split.far = (at / SLOT_BYTES[INDICES]) as u32;
+        for (key, cells) in &tiles {
+            let h = &b.held[key];
+            for (cell, _) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 == FAR_CELL) {
                 copy(h.indices.0 + cell.offset, cell.count, &mut at);
             }
         }
@@ -8285,7 +8306,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, one_sample_far: bool) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -8314,6 +8335,9 @@ impl Renderer {
                         // house (`crate::HOUSE`) is `crate::HOUSE_CHEAP`
                         // pixels or fewer: drawn cheaply, whole.
                         let near = ((middle - camera).length() - cell.radius as f64).max(1.0);
+                        if one_sample_far && (near * pixel as f64) as f32 >= FAR_PIXEL * detail {
+                            return (FAR_CELL, FAR_CELL);
+                        }
                         if cheap && cell.thickest <= crate::HOUSE_THICKNESS && crate::HOUSE <= crate::HOUSE_CHEAP * (near * pixel as f64) as f32 {
                             return (CHEAP_CELL, CHEAP_CELL);
                         }
@@ -8335,7 +8359,7 @@ impl Renderer {
                         (wide, prefix)
                     })
                     .collect();
-                cells.iter().any(|c| c.1 > 0).then_some((key, cells))
+                cells.iter().any(|c| c.1 > 0 || c.0 == FAR_CELL).then_some((key, cells))
             })
             .collect()
     }
@@ -9569,7 +9593,7 @@ impl Renderer {
             Draw::BuildingsCheap => self.draw_buildings_cheap(pass),
             Draw::BuildingsOpaque => self.draw_buildings(pass, true),
             Draw::BuildingsLarge => self.draw_buildings_large(pass),
-            Draw::BuildingsSolid => self.draw_bridges(pass, true),
+            Draw::BuildingsSolid => self.draw_buildings_solid(pass),
             Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
@@ -10234,14 +10258,35 @@ impl Renderer {
         let b = &self.bridges;
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
-        if b.split.cheap == b.split.count {
+        if b.split.cheap == b.split.far {
             pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..3, 0, 0..1);
             return Drawn { draw_calls: 1, triangles: 0 };
         }
         pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(b.split.cheap..b.split.count, 0, 0..1);
-        Drawn { draw_calls: 1, triangles: (b.split.count - b.split.cheap) as u64 / 3 }
+        pass.draw_indexed(b.split.cheap..b.split.far, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: (b.split.far - b.split.cheap) as u64 / 3 }
+    }
+
+    /// The buildings in the hybrid scene's solid pass with one sample
+    /// (`Draw::BuildingsSolid`): every one with `Tuning::solid_buildings`,
+    /// else the far cells (`FAR_CELL`); with none, a triangle that covers
+    /// nothing, as `draw_buildings_large`.
+    fn draw_buildings_solid(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        if self.tuning.solid_buildings {
+            return self.draw_bridges(pass, true);
+        }
+        let b = &self.bridges;
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        if b.split.far == b.split.count {
+            pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..3, 0, 0..1);
+            return Drawn { draw_calls: 1, triangles: 0 };
+        }
+        pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(b.split.far..b.split.count, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: (b.split.count - b.split.far) as u64 / 3 }
     }
 
     /// The buildings large on screen, in the hybrid scene's solid pass
