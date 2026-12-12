@@ -95,7 +95,7 @@ def device(log):
 
 def fly(host, directory, route, size, seconds, local):
     """Flies one route; returns its run record. The raw files go to `local`."""
-    command = " ".join(shlex.quote(part) for part in [f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
+    command = " ".join(shlex.quote(part) for part in ["bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
     try:
         done = ssh(host, command, timeout=seconds + 120)
     except subprocess.TimeoutExpired:
@@ -210,6 +210,12 @@ def main():
             results[route["name"]].append(record)
             summary = record.get("summary", {})
             print(f"  {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
+
+    # A run in which no flight gave frames measured nothing: it says so, saves no report, and adds no trend line.
+    flown = [r for rr in results.values() for r in rr if r.get("status") == "ok" and r.get("summary", {}).get("frames")]
+    if not flown:
+        said = sorted({r.get("status", "no status") for rr in results.values() for r in rr})
+        sys.exit(f"deck flights: no flight gave frames ({'; '.join(said)}); see {raw}")
 
     report = {
         "kind": "deck-flights",
