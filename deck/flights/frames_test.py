@@ -1,8 +1,12 @@
 """The device lines of a real Deck log (2026-12-12), in the file's form and in standard error's form."""
 
+import sys
 import unittest
+from pathlib import Path
 
-import frames
+sys.path.insert(0, str(Path(__file__).absolute().parent))
+
+import frames  # noqa: E402
 
 LOG = """2026-12-12T03:06:40Z 0.000 start: release ezfs-flights, opt opt-level 3, wayland false, XDG_SESSION_TYPE=tty
 2026-12-12T03:06:43Z 2.664 gpu: AMD Custom GPU 0932 (RADV VANGOGH) on vulkan, radv Mesa 26.2.0-devel (git-5c65d4fc31), 1280x800, Fifo
