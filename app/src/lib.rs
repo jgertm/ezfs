@@ -1279,7 +1279,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     serde_json::json!({"reach": r, "tiles": cost.tiles, "triangles": cost.triangles, "bytes": cost.bytes, "share": reach::share(&cost, &budget)})
                 })
                 .collect();
-            set_body(&app.window, "data-buildings-cost", Some(&serde_json::json!({"pixels": eye.pixels, "seen": seen, "steps": steps}).to_string()));
+            set_body(&app.window, "data-buildings-cost", Some(&serde_json::json!({"pixels": eye.pixels, "fov_y": eye.fov_y, "seen": seen, "steps": steps}).to_string()));
         }
         // Chosen as for a picture `reach` times as tall, and faded so.
         let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
