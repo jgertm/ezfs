@@ -13,6 +13,8 @@ mod heaps;
 mod log;
 mod pads;
 mod panel;
+mod record;
+mod replay;
 mod scenes;
 mod watchdog;
 mod window;
@@ -138,6 +140,51 @@ pub struct Cli {
     /// timed flight that runs unattended (deck/flights)
     #[arg(long, value_name = "SECONDS")]
     stop_after: Option<f64>,
+
+    /// Fly without the session record (record/README.md), which a
+    /// flight otherwise always keeps
+    #[arg(long)]
+    no_record: bool,
+
+    /// Where the session records go; by default
+    /// ~/.local/share/ezfs/records/ (or $XDG_DATA_HOME's)
+    #[arg(long)]
+    record_dir: Option<PathBuf>,
+
+    /// Replay a session record: a session's directory, or a directory
+    /// of sessions with --from to pick one. Writes frames.csv and
+    /// replay.json to --out, and with --headless the --stills and the
+    /// clip (native/src/replay.rs)
+    #[arg(long)]
+    replay: Option<PathBuf>,
+
+    /// With --replay, the window's start and end: ISO 8601 times, as
+    /// 2026-12-13T10:15:00Z, or POSIX ms; the whole session by default
+    #[arg(long)]
+    from: Option<String>,
+    #[arg(long)]
+    to: Option<String>,
+
+    /// With --replay --headless, the times to write a still at,
+    /// separated by commas
+    #[arg(long, value_delimiter = ',')]
+    stills: Vec<String>,
+
+    /// With --replay --headless, write each Nth frame of the window to
+    /// clip/ in --out as a PNG
+    #[arg(long, value_name = "N")]
+    clip_every: Option<u32>,
+
+    /// With --headless and --query or --scene: fly this many frames at
+    /// 60 Hz on a held clock, recording, and stop (the replay's picture
+    /// test)
+    #[arg(long)]
+    fly_frames: Option<u32>,
+
+    /// With --fly-frames, the frames to write a picture of to --out, by
+    /// number from 0, separated by commas
+    #[arg(long, value_delimiter = ',')]
+    pictures_at: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -248,6 +295,15 @@ fn run(cli: Cli) -> Result<(), String> {
         println!("{}", serde_json::json!({"elapsed_ms": elapsed_ms, "longest_turn_ms": longest_turn_ms, "counts": counts}));
         return Ok(());
     }
+    if let Some(path) = cli.replay.clone() {
+        if cli.bench || cli.picture.is_some() {
+            return Err("--replay draws the record's frames: no --bench or --picture".into());
+        }
+        return match cli.headless {
+            true => replay::headless(&cli, &root, &path),
+            false => window::replay(cli, root, path),
+        };
+    }
     let set = scenes::read(&root, &cli.set)?;
     if let Some(dir) = &cli.pictures {
         if !cli.headless || cli.bench {
@@ -272,6 +328,12 @@ fn run(cli: Cli) -> Result<(), String> {
         (None, Some(query)) => query.clone(),
         (None, None) => "?".into(),
     };
+    if let Some(frames) = cli.fly_frames {
+        if !cli.headless {
+            return Err("--fly-frames needs --headless".into());
+        }
+        return replay::fly(&cli, &root, &query, frames);
+    }
     if let Some(frames) = cli.trace_frames {
         if !cli.headless || cli.picture.is_some() || frames == 0 {
             return Err("--trace-frames needs --headless, a positive count, and no --picture".into());

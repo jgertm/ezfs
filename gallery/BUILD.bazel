@@ -56,6 +56,8 @@ rust_library(
         # The public site's tests: what a flight fetches, and the site
         # laid out for Cloudflare flown from a plain file server.
         "//deploy:__pkg__",
+        # The native program's replay test holds its stills to the same limit.
+        "//native:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
     ],

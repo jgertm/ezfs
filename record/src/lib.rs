@@ -180,6 +180,7 @@ mod tag {
     pub const MOUSE_BUTTON: u8 = 9;
     pub const MOUSE_WHEEL: u8 = 10;
     pub const PADS: u8 = 11;
+    pub const PADS_CHANGED: u8 = 17;
     pub const RESIZE: u8 = 12;
     pub const DISPLAY: u8 = 13;
     pub const MODES: u8 = 14;
@@ -388,6 +389,8 @@ impl Encoder<'_> {
 struct Decoder<'a> {
     bytes: &'a [u8],
     at: usize,
+    /// The pads as last read: a `PADS_CHANGED` item changes them.
+    pads: Vec<Pad>,
 }
 
 impl Decoder<'_> {
@@ -450,11 +453,27 @@ impl Decoder<'_> {
             tag::MOUSE_WHEEL => Item::MouseWheel { delta: self.f64()?, mode: self.u32()? },
             tag::PADS => {
                 let n = self.u8()?;
-                Item::Pads(
-                    (0..n)
-                        .map(|_| Some(Pad { index: self.u32()?, id: self.str()?, mapping: self.str()?, timestamp: self.f64()?, axes: self.values()?, buttons: self.values()? }))
-                        .collect::<Option<_>>()?,
-                )
+                let pads: Vec<Pad> = (0..n)
+                    .map(|_| Some(Pad { index: self.u32()?, id: self.str()?, mapping: self.str()?, timestamp: self.f64()?, axes: self.values()?, buttons: self.values()? }))
+                    .collect::<Option<_>>()?;
+                self.pads = pads.clone();
+                Item::Pads(pads)
+            }
+            tag::PADS_CHANGED => {
+                let mut pads = self.pads.clone();
+                for pad in &mut pads {
+                    pad.timestamp = self.f64()?;
+                }
+                let wide = self.u8()? != 0;
+                let n = self.u8()?;
+                for _ in 0..n {
+                    let at = self.u8()? as usize;
+                    let value = if wide { self.f64()? } else { f64::from(self.f32()?) };
+                    let slot = pads.iter_mut().flat_map(|p| p.axes.iter_mut().chain(p.buttons.iter_mut())).nth(at)?;
+                    *slot = value;
+                }
+                self.pads = pads.clone();
+                Item::Pads(pads)
             }
             tag::RESIZE => Item::Resize { width: self.u32()?, height: self.u32()? },
             tag::DISPLAY => Item::Display { hz: self.f64()? },
@@ -482,7 +501,7 @@ impl Decoder<'_> {
 /// record cut short (a program that stopped while it wrote) gives the
 /// items before the cut.
 pub fn decode(bytes: &[u8]) -> (Vec<Item>, bool) {
-    let mut decoder = Decoder { bytes, at: 0 };
+    let mut decoder = Decoder { bytes, at: 0, pads: Vec::new() };
     let mut items = Vec::new();
     while decoder.at < bytes.len() {
         let at = decoder.at;
@@ -499,7 +518,7 @@ pub fn decode(bytes: &[u8]) -> (Vec<Item>, bool) {
 
 /// The first item of `bytes`, if it is whole.
 pub fn first(bytes: &[u8]) -> Option<Item> {
-    Decoder { bytes, at: 0 }.item()
+    Decoder { bytes, at: 0, pads: Vec::new() }.item()
 }
 
 /// What the simulator writes into, frame by frame: the items since the
@@ -511,6 +530,13 @@ pub struct Tape {
     /// not written again.
     pads: Vec<u8>,
     scratch: Vec<u8>,
+    /// The pads' names and sizes as last written, and their values in
+    /// order (each pad's axes, then its buttons): a pad whose values
+    /// alone changed is written as the values that changed.
+    shape: Vec<u8>,
+    values: Vec<f64>,
+    shape_now: Vec<u8>,
+    values_now: Vec<f64>,
     /// When a key item and a second item were last written, and the
     /// chunk started, page clock ms.
     pub keyed: Option<f64>,
@@ -536,21 +562,55 @@ impl Default for Tape {
 
 impl Tape {
     pub fn new() -> Tape {
-        Tape { buffer: Vec::with_capacity(TAPE_BYTES), pads: Vec::with_capacity(4096), scratch: Vec::with_capacity(4096), keyed: None, seconds: None, chunked: None, chunk_at: None }
+        Tape { buffer: Vec::with_capacity(TAPE_BYTES), pads: Vec::with_capacity(4096), scratch: Vec::with_capacity(4096), shape: Vec::with_capacity(1024), values: Vec::with_capacity(256), shape_now: Vec::with_capacity(1024), values_now: Vec::with_capacity(256), keyed: None, seconds: None, chunked: None, chunk_at: None }
     }
 
     pub fn encoder(&mut self) -> Encoder<'_> {
         Encoder(&mut self.buffer)
     }
 
-    /// Writes the pads where they differ from those last written.
-    pub fn pads<'p>(&mut self, pads: impl ExactSizeIterator<Item = (u32, &'p str, &'p str, f64, &'p [f64], &'p [f64])>) {
+    /// Writes the pads where they differ from those last written: as
+    /// the values that changed where only values did, at most 255 of
+    /// them; else whole.
+    pub fn pads<'p>(&mut self, pads: impl ExactSizeIterator<Item = (u32, &'p str, &'p str, f64, &'p [f64], &'p [f64])> + Clone) {
         self.scratch.clear();
-        Encoder(&mut self.scratch).pads(pads);
-        if self.scratch != self.pads {
-            self.buffer.extend_from_slice(&self.scratch);
-            std::mem::swap(&mut self.scratch, &mut self.pads);
+        Encoder(&mut self.scratch).pads(pads.clone());
+        if self.scratch == self.pads {
+            return;
         }
+        self.shape_now.clear();
+        self.values_now.clear();
+        for (index, id, mapping, _, axes, buttons) in pads.clone() {
+            let mut shape = Encoder(&mut self.shape_now);
+            shape.u32(index);
+            shape.str(id);
+            shape.str(mapping);
+            shape.u8(axes.len().min(255) as u8);
+            shape.u8(buttons.len().min(255) as u8);
+            self.values_now.extend(axes.iter().take(255).chain(buttons.iter().take(255)));
+        }
+        let changed = self.values_now.iter().zip(&self.values).filter(|(a, b)| a.to_bits() != b.to_bits()).count();
+        let narrow = self.values_now.iter().all(|&v| f64::from(v as f32) == v || v.is_nan());
+        if self.shape_now == self.shape && !self.pads.is_empty() && changed <= 255 && self.values_now.len() <= 256 {
+            let mut e = Encoder(&mut self.buffer);
+            e.u8(tag::PADS_CHANGED);
+            for (_, _, _, timestamp, _, _) in pads {
+                e.f64(timestamp);
+            }
+            e.u8(u8::from(!narrow));
+            e.u8(changed as u8);
+            for (at, (&now, &was)) in self.values_now.iter().zip(&self.values).enumerate() {
+                if now.to_bits() != was.to_bits() {
+                    e.u8(at as u8);
+                    if narrow { e.f32(now as f32) } else { e.f64(now) }
+                }
+            }
+        } else {
+            self.buffer.extend_from_slice(&self.scratch);
+        }
+        std::mem::swap(&mut self.scratch, &mut self.pads);
+        std::mem::swap(&mut self.shape_now, &mut self.shape);
+        std::mem::swap(&mut self.values_now, &mut self.values);
     }
 
     /// Writes the pads last written again: after a key item.
@@ -618,11 +678,15 @@ fn civil(ms: f64) -> (String, i64) {
     (format!("{year:04}-{month:02}-{day:02}"), rest)
 }
 
-/// ISO 8601 date and time as POSIX ms, UTC: `2026-12-13T10:15:00Z`,
+/// ISO 8601 date and time as POSIX ms, UTC, or POSIX ms as a number: `2026-12-13T10:15:00Z`,
 /// with seconds' fractions, or with an offset (`+01:00`); without a
 /// zone, the time is `local`'s offset from UTC, minutes, applied.
 pub fn parse_time(text: &str, local: i64) -> Option<f64> {
     let text = text.trim();
+    // POSIX ms, as a replay's stills are named.
+    if let Ok(ms) = text.parse::<f64>() {
+        return Some(ms);
+    }
     let (date, time) = text.split_once(['T', ' '])?;
     let mut d = date.split('-');
     let (year, month, day): (i64, i64, i64) = (d.next()?.parse().ok()?, d.next()?.parse().ok()?, d.next()?.parse().ok()?);
@@ -727,10 +791,23 @@ mod tests {
             tape.pads([(0u32, "pad", "standard", 5.0, &axes[..], &buttons[..])].into_iter());
         }
         let once = tape.buffer.len();
+        // Only the time changed: the time, and no value.
         tape.pads([(0u32, "pad", "standard", 6.0, &axes[..], &buttons[..])].into_iter());
-        assert_eq!(tape.buffer.len(), 2 * once);
-        let (items, _) = decode(&tape.buffer);
-        assert_eq!(items.len(), 2);
+        assert_eq!(tape.buffer.len(), once + 1 + 8 + 2);
+        // One axis changed: that axis.
+        let moved = [0.25, 0.0];
+        tape.pads([(0u32, "pad", "standard", 7.0, &moved[..], &buttons[..])].into_iter());
+        assert_eq!(tape.buffer.len(), once + 11 + 11 + 5);
+        // Another pad: whole.
+        tape.pads([(1u32, "other", "standard", 8.0, &moved[..], &buttons[..])].into_iter());
+        let (items, clean) = decode(&tape.buffer);
+        assert!(clean);
+        let pad = |index: u32, id: &str, timestamp: f64, axes: [f64; 2]| Item::Pads(vec![Pad { index, id: id.into(), mapping: "standard".into(), timestamp, axes: axes.to_vec(), buttons: vec![1.0] }]);
+        assert_eq!(items, [pad(0, "pad", 5.0, axes), pad(0, "pad", 6.0, axes), pad(0, "pad", 7.0, moved), pad(1, "other", 8.0, moved)]);
+        // The pads again after a key item are whole: a chunk starts with them.
+        let before = tape.buffer.len();
+        tape.pads_again();
+        assert_eq!(decode(&tape.buffer[before..]).0, [pad(1, "other", 8.0, moved)]);
         // The buffer swapped keeps its size, and no allocation follows.
         let capacity = tape.buffer.capacity();
         let (full, _) = tape.swap(Vec::with_capacity(TAPE_BYTES));
@@ -755,5 +832,6 @@ mod tests {
         assert_eq!(parse_time("2026-12-02 02:11:12.345", -480), Some(1_796_206_272_345.0));
         assert_eq!(parse_time("2000-02-29T00:00Z", 0), Some(951_782_400_000.0));
         assert_eq!(parse_time("tomorrow", 0), None);
+        assert_eq!(parse_time("1796206272345", 0), Some(1_796_206_272_345.0));
     }
 }

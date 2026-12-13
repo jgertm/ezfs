@@ -251,14 +251,6 @@ pub fn set_clock(ms: f64) {
     SKIPPED.set(0.0);
 }
 
-/// Lets the clock of this thread follow the real time again, from where it is.
-pub fn release_clock() {
-    if let Some(held) = HELD.get() {
-        SKIPPED.set(SKIPPED.get() + held - real());
-        HELD.set(None);
-    }
-}
-
 /// Moves the clock of this thread, and of the simulator on it, on by `ms`, as a process that was stopped or a
 /// machine that slept sees it: for tests.
 pub fn skip_clock(ms: f64) {

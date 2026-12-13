@@ -238,6 +238,13 @@ impl Sim {
         self.app.borrow().pass_gpu_ms.clone()
     }
 
+    /// The page's own time for the last frame drawn, and the GPU's time
+    /// of the latest frame timed (None where it is not measured), ms:
+    /// what a frame log writes where no fidelity measures the frames.
+    pub fn frame_ms(&self) -> (f64, Option<f64>) {
+        self.app.borrow().frame_ms
+    }
+
     /// The ground at a place, degrees, as the loaded terrain tiles know
     /// it: the height above mean sea level, m, and the share of water,
     /// 0 to 1. None where no tile or geoid tile is loaded there.

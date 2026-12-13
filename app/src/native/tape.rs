@@ -32,12 +32,15 @@ pub struct Recording {
     text: String,
     /// The level last written, as bits.
     level: Option<(u32, usize, u64, usize)>,
+    /// What the recording has cost the frame thread: calls, and their
+    /// whole and longest time, ns (`record_cost`).
+    cost: (u64, u64, u64),
 }
 
 impl Sim {
     /// Starts to record this simulator's inputs and frames.
     pub fn record(&mut self) {
-        self.recording = Some(Box::new(Recording { tape: Tape::new(), json: Vec::with_capacity(16 * 1024), text: String::with_capacity(1024), level: None }));
+        self.recording = Some(Box::new(Recording { tape: Tape::new(), json: Vec::with_capacity(16 * 1024), text: String::with_capacity(1024), level: None, cost: (0, 0, 0) }));
     }
 
     /// Whether the program should take the tape's buffer now.
@@ -65,9 +68,24 @@ impl Sim {
     /// After a call for a frame at `now`: the level where it changed,
     /// the frame, and a second's and a key item when they are due.
     pub(super) fn record_frame(&mut self, now: f64) {
+        let began = std::time::Instant::now();
+        self.write_frame(now);
+        if let Some(r) = self.recording.as_mut() {
+            let ns = began.elapsed().as_nanos() as u64;
+            r.cost = (r.cost.0 + 1, r.cost.1 + ns, r.cost.2.max(ns));
+        }
+    }
+
+    /// What recording has cost the frame thread since it began: frames,
+    /// and the whole and the longest time a frame spent on it, ns.
+    pub fn record_cost(&self) -> Option<(u64, u64, u64)> {
+        self.recording.as_ref().map(|r| r.cost)
+    }
+
+    fn write_frame(&mut self, now: f64) {
         let Some(recording) = self.recording.as_mut() else { return };
         let app = self.app.borrow();
-        let Recording { tape, json, text, level } = &mut **recording;
+        let Recording { tape, json, text, level, .. } = &mut **recording;
         if let Some(fidelity) = &app.fidelity {
             let l = fidelity.state.level;
             let bits = (l.scale.to_bits(), l.rung, l.rate.to_bits(), l.reach);
