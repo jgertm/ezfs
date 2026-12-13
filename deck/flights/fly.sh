@@ -2,6 +2,8 @@
 # Flies one route on the Deck and keeps what it measured in out/<name>/ (run.py).
 # Arguments: name, seconds, size, query, then the program's other arguments (run.py, `recorder`).
 # The program is ./ezfs-native beside this script.
+# EZFS_FIND_WINDOW=child finds the window by the program's process, not timeout's (run.py --find-window).
+# EZFS_PANEL_SHOT=S writes gamescope's focus state and a screenshot of the panel S seconds in.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 name=$1 seconds=$2 size=$3 query=$4
@@ -20,8 +22,12 @@ timeout --foreground --signal=TERM --kill-after=5 "$((seconds + 60))" \
   --frame-log "$out/frames.csv" --stop-after "$seconds" "$@" > "$out/stdout.log" 2> "$out/stderr.log" &
 runner=$!
 # Gamescope shows the window as a game's only with a game's property: these die with the window.
+if [[ -n ${EZFS_PANEL_SHOT:-} ]]; then
+  (sleep "$EZFS_PANEL_SHOT"; gamescopectl focus_info > "$out/focus_info.txt" 2>&1; gamescopectl screenshot "$out/panel.png" > /dev/null 2>&1) &
+fi
 for _ in $(seq 1 200); do
-  window=$(xdotool search --pid "$runner" 2>/dev/null | head -1)
+  if [[ ${EZFS_FIND_WINDOW:-runner} == child ]]; then pid=$(pgrep -P "$runner" | head -1); else pid=$runner; fi
+  window=$([[ -n $pid ]] && xdotool search --pid "$pid" 2>/dev/null | head -1)
   if [[ -n $window ]]; then
     xprop -id "$window" -f STEAM_GAME 32c -set STEAM_GAME 413091
     xdotool windowactivate "$window" 2>/dev/null

@@ -24,6 +24,12 @@ class TimedFlights(unittest.TestCase):
         self.assertEqual(command[command.index("--record-dir") + 1], "Games/ezfs-flights/records")
         self.assertNotIn("--no-record", command)
 
+    def test_the_window_is_found_as_before_unless_asked(self):
+        route = {"name": "r", "query": "?a"}
+        self.assertEqual(replay.run.fly_command("D", route, "1280x800", 60, False)[0], "bash")
+        command = replay.run.fly_command("D", route, "1280x800", 60, False, find_window="child", panel_shot=45)
+        self.assertEqual(command[:4], ["env", "EZFS_FIND_WINDOW=child", "EZFS_PANEL_SHOT=45", "bash"])
+
     def test_upload_only_when_asked(self):
         command = replay.run.fly_command("Games/ezfs-flights", {"name": "r", "query": "?a"}, "1280x800", 60, True, upload=True)
         self.assertNotIn("--no-upload", command)
