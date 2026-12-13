@@ -188,7 +188,7 @@ mod tests {
     use super::*;
 
     fn frame(now: f64, gave: bool) -> Item {
-        Item::Frame(Frame { now, utc: 1e12 + now, flags: if gave { flags::GAVE } else { 0 }, cpu_ms: 4.0, gpu_ms: 10.0, pos: [6_378_137.0, 0.0, 0.0], att: [0.0, 0.0, 0.0, 1.0] })
+        Item::Frame(Frame { now, utc: 1e12 + now, flags: if gave { flags::GAVE } else { 0 }, cpu_ms: 4.0, gpu_ms: 10.0, pos: [6_378_137.0, 0.0, 0.0], att: [0.0, 0.0, 0.0, 1.0], ev100: 12.0 })
     }
 
     fn level(rate: f64) -> Item {

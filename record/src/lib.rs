@@ -87,6 +87,10 @@ pub struct Frame {
     /// quaternion (x, y, z, w) from body to ECEF.
     pub pos: [f64; 3],
     pub att: [f32; 4],
+    /// The exposure the next frame is drawn at, EV at ISO 100: the meter
+    /// reads the GPU's frames as they come back, at times no replay
+    /// repeats, so a replay holds the recorded exposure.
+    pub ev100: f32,
 }
 
 /// A gamepad as the program gave it (`input::Pad`, without its tuning).
@@ -130,6 +134,8 @@ pub struct Key {
     /// The page clock of the frame before, ms: the next frame's time
     /// step is from it.
     pub last_frame: f64,
+    /// The exposure the next frame is drawn at (`Frame::ev100`).
+    pub ev100: f32,
 }
 
 /// Once a second: what is loaded, and the GPU's time of each pass.
@@ -248,6 +254,7 @@ impl Encoder<'_> {
         for v in f.att {
             self.f32(v);
         }
+        self.f32(f.ev100);
     }
     pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {
         self.u8(tag::KEY_DOWN);
@@ -333,7 +340,8 @@ impl Encoder<'_> {
         self.f64(level.display);
         self.str(&level.why);
     }
-    pub fn key<'k>(&mut self, utc: f64, address: &str, flight: &str, keys: impl ExactSizeIterator<Item = &'k str>, mouse: bool, last_frame: f64) {
+    #[allow(clippy::too_many_arguments)]
+    pub fn key<'k>(&mut self, utc: f64, address: &str, flight: &str, keys: impl ExactSizeIterator<Item = &'k str>, mouse: bool, last_frame: f64, ev100: f32) {
         self.u8(tag::KEY);
         self.f64(utc);
         self.str(address);
@@ -346,6 +354,7 @@ impl Encoder<'_> {
         }
         self.u8(u8::from(mouse));
         self.f64(last_frame);
+        self.f32(ev100);
     }
     pub fn second(&mut self, second: &Second) {
         self.u8(tag::SECOND);
@@ -378,7 +387,7 @@ impl Encoder<'_> {
             Item::Scene { query } => self.scene(query),
             Item::Layout { id, layout } => self.layout(id, layout),
             Item::Level(level) => self.level(level),
-            Item::Key(k) => self.key(k.utc, &k.address, &k.flight, k.keys.iter().map(String::as_str), k.mouse, k.last_frame),
+            Item::Key(k) => self.key(k.utc, &k.address, &k.flight, k.keys.iter().map(String::as_str), k.mouse, k.last_frame, k.ev100),
             Item::Second(s) => self.second(s),
             Item::Note { text } => self.note(text),
         }
@@ -441,6 +450,7 @@ impl Decoder<'_> {
                 gpu_ms: self.f32()?,
                 pos: [self.f64()?, self.f64()?, self.f64()?],
                 att: [self.f32()?, self.f32()?, self.f32()?, self.f32()?],
+                ev100: self.f32()?,
             }),
             tag::KEY_DOWN => Item::KeyDown { code: self.str()?, key: self.str()?, repeat: self.u8()? != 0 },
             tag::KEY_UP => Item::KeyUp { code: self.str()? },
@@ -488,7 +498,7 @@ impl Decoder<'_> {
                 let flight = self.string(n)?;
                 let count = self.u8()?;
                 let keys = (0..count).map(|_| self.str()).collect::<Option<_>>()?;
-                Item::Key(Key { utc, address, flight, keys, mouse: self.u8()? != 0, last_frame: self.f64()? })
+                Item::Key(Key { utc, address, flight, keys, mouse: self.u8()? != 0, last_frame: self.f64()?, ev100: self.f32()? })
             }
             tag::SECOND => Item::Second(Second { tiles: self.u32()?, tiles_hash: self.u64()?, passes: self.str()? }),
             tag::NOTE => Item::Note { text: self.str()? },
@@ -722,7 +732,7 @@ mod tests {
 
     fn all_items() -> Vec<Item> {
         vec![
-            Item::Frame(Frame { now: 1234.5, utc: 1_796_206_272_345.0, flags: flags::GAVE | flags::MENU, cpu_ms: 3.25, gpu_ms: f32::NAN, pos: [-2.7e6, -4.3e6, 3.8e6], att: [0.1, 0.2, 0.3, 0.9] }),
+            Item::Frame(Frame { now: 1234.5, utc: 1_796_206_272_345.0, flags: flags::GAVE | flags::MENU, cpu_ms: 3.25, gpu_ms: f32::NAN, pos: [-2.7e6, -4.3e6, 3.8e6], att: [0.1, 0.2, 0.3, 0.9], ev100: 12.5 }),
             Item::KeyDown { code: "KeyW".into(), key: "w".into(), repeat: false },
             Item::KeyUp { code: "KeyW".into() },
             Item::KeysLost,
@@ -740,7 +750,7 @@ mod tests {
             Item::Scene { query: "?lat=1&lon=2".into() },
             Item::Layout { id: "pad".into(), layout: "{}".into() },
             Item::Level(Level { scale: 0.75, rung: 2, rate: 45.0, reach: 1, display: 90.0, why: "Slow".into() }),
-            Item::Key(Key { utc: 5.0, address: "?aircraft=pc21".into(), flight: "{\"paused\":false}".into(), keys: vec!["KeyW".into()], mouse: true, last_frame: 1200.0 }),
+            Item::Key(Key { utc: 5.0, address: "?aircraft=pc21".into(), flight: "{\"paused\":false}".into(), keys: vec!["KeyW".into()], mouse: true, last_frame: 1200.0, ev100: 11.0 }),
             Item::Second(Second { tiles: 412, tiles_hash: 0xdead_beef, passes: "scene:3.100;sky:0.200".into() }),
             Item::Note { text: "surface: lost".into() },
         ]

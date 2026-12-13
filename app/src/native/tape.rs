@@ -113,6 +113,7 @@ impl Sim {
             gpu_ms: gpu.map_or(f32::NAN, |g| g as f32),
             pos: flight.state.pos.to_array(),
             att: [att.x as f32, att.y as f32, att.z as f32, att.w as f32],
+            ev100: app.exposure.ev100,
         });
         if tape.seconds.is_none_or(|at| now - at >= record::SECOND_EVERY) {
             tape.seconds = Some(now);
@@ -138,7 +139,7 @@ impl Sim {
                 let address = self.window.address.borrow();
                 let flight = std::str::from_utf8(json).unwrap_or("");
                 let mouse = app.mouse.state.captured;
-                tape.encoder().key(utc, &address, flight, app.keys.iter().map(String::as_str), mouse, app.last_frame.unwrap_or(now));
+                tape.encoder().key(utc, &address, flight, app.keys.iter().map(String::as_str), mouse, app.last_frame.unwrap_or(now), app.exposure.ev100);
                 // What the program holds that is not in the flight, so
                 // that a replay can start here.
                 tape.pads_again();
@@ -208,6 +209,10 @@ impl Sim {
         app.last_frame = Some(key.last_frame);
         // Everything the flight's place asks for is loaded again.
         app.completed = false;
+        // The recorded exposure, and not the meter's (`record::Frame::ev100`).
+        app.exposure.ev100 = key.ev100;
+        app.exposure.metered = true;
+        app.exposure_held = true;
         drop(app);
         self.replay_last = Some(key.last_frame);
         platform::set_clock(key.last_frame);
@@ -232,6 +237,12 @@ impl Sim {
         }
         self.replay_last = Some(frame.now);
         self.fly();
+        // The next frame's exposure, as recorded.
+        {
+            let mut app = self.app.borrow_mut();
+            app.exposure.ev100 = frame.ev100;
+            app.exposure_held = true;
+        }
         let app = self.app.borrow();
         let state = &app.flight.state;
         let distance = (state.pos - glam::DVec3::from_array(frame.pos)).length();

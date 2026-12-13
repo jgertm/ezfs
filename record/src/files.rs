@@ -242,7 +242,7 @@ mod tests {
     }
 
     fn frame(now: f64) -> Frame {
-        Frame { now, utc: 1000.0 + now, flags: 0, cpu_ms: 1.0, gpu_ms: 2.0, pos: [1.0, 2.0, 3.0], att: [0.0, 0.0, 0.0, 1.0] }
+        Frame { now, utc: 1000.0 + now, flags: 0, cpu_ms: 1.0, gpu_ms: 2.0, pos: [1.0, 2.0, 3.0], att: [0.0, 0.0, 0.0, 1.0], ev100: 12.0 }
     }
 
     fn scratch(name: &str) -> PathBuf {

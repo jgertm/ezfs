@@ -267,6 +267,7 @@ native_test(
     deps = [
         "//gallery",
         "@crates//:goblin",
+        "@crates//:png",
         "@crates//:serde_json",
     ],
 )

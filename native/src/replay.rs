@@ -26,6 +26,12 @@ use crate::Cli;
 /// replay says so.
 const WAIT_MOST: f64 = 120.0;
 
+/// How long a replay flies before its window, at least, s: the caches
+/// the picture is drawn from (shadow cascades, the terrain's heights for
+/// its shadows, kept clouds) fill over the first seconds after a start,
+/// and a still before then is not the recorded picture.
+pub const WARM: f64 = 5.0;
+
 /// One replayed frame: the recorded frame, and what the replay took.
 struct Row {
     recorded: Frame,
@@ -97,25 +103,27 @@ impl Replayer {
         let (from, to) = (from.unwrap_or(f64::NEG_INFINITY), to.unwrap_or(f64::INFINITY));
         let mut items = Vec::new();
         let mut header = None;
-        for chunk in files::covering(&session, from, to) {
+        for chunk in files::covering(&session, from - WARM * 1000.0 - record::KEY_EVERY, to) {
             let read = files::read_chunk_file(&chunk.path)?;
             header.get_or_insert(read.header);
             items.extend(read.items);
         }
         let header = header.ok_or("no chunk covers the window")?;
-        // The last key item at or before the window's start.
+        // The last key item `WARM` or more before the window's start, or
+        // the first.
         let at = items
             .iter()
             .enumerate()
             .filter_map(|(n, item)| match item {
-                Item::Key(key) if key.utc <= from.max(f64::MIN) || n == 0 => Some(n),
+                Item::Key(key) if key.utc <= from - WARM * 1000.0 => Some(n),
                 _ => None,
             })
             .next_back()
             .or_else(|| items.iter().position(|i| matches!(i, Item::Key(_))))
             .ok_or("no key item to start from")?;
         let Item::Key(key) = items[at].clone() else { unreachable!() };
-        let stills = cli.stills.iter().map(|t| record::parse_time(t, local).ok_or(format!("{t}: not a time"))).collect::<Result<Vec<_>, _>>()?;
+        let mut stills = cli.stills.iter().map(|t| record::parse_time(t, local).ok_or(format!("{t}: not a time"))).collect::<Result<Vec<_>, _>>()?;
+        stills.sort_by(f64::total_cmp);
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
         let pictures = !stills.is_empty() || cli.clip_every.is_some();
         Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, notes: Vec::new() })
