@@ -73,6 +73,17 @@ struct Cli {
     /// ~/.config/ezfs/record_keys. Without the file, no device may
     #[arg(long)]
     record_keys: Option<PathBuf>,
+
+    /// Answer only the session records that devices post: no site, no
+    /// telemetry, nothing else. For a receiver that devices on the
+    /// network reach
+    #[arg(long)]
+    records_only: bool,
+
+    /// The most the session records may take, GiB: the oldest chunks
+    /// go first
+    #[arg(long, default_value_t = 20)]
+    records_cap_gib: u64,
 }
 
 /// The most a chunk of a session record may be, bytes: five minutes of
@@ -84,6 +95,8 @@ const RECORD_MAX: usize = 64 << 20;
 struct Records {
     dir: PathBuf,
     keys: PathBuf,
+    /// The most the records take, bytes (`record::files::prune`).
+    cap: u64,
 }
 
 /// The device whose token `authorization` holds (`Bearer <token>`), as
@@ -120,6 +133,7 @@ fn keep_record(records: &Records, device: &str, session: &str, chunk: &str, body
     let part = dir.join(format!("{chunk}.receiving"));
     fs::write(&part, body).map_err(internal)?;
     fs::rename(&part, &path).map_err(internal)?;
+    record::files::prune(&records.dir, records.cap);
     Ok(path)
 }
 
@@ -484,7 +498,7 @@ async fn serve() -> io::Result<()> {
     let cli = Cli::parse();
     let root = std::env::current_dir()?;
     let site = Site {
-        tarred: Arc::new(tars(&root)?),
+        tarred: Arc::new(if cli.records_only { tarred(&root, "")? } else { tars(&root)? }),
         root: Arc::new(root),
         log_requests: cli.log_requests,
         latency: std::time::Duration::from_millis(cli.latency_ms),
@@ -497,6 +511,7 @@ async fn serve() -> io::Result<()> {
         records: Arc::new(Records {
             dir: cli.records_dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/records")),
             keys: cli.record_keys.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/ezfs/record_keys")),
+            cap: cli.records_cap_gib << 30,
         }),
     };
     let (address, port) = (cli.address, cli.port);
@@ -506,6 +521,10 @@ async fn serve() -> io::Result<()> {
     // Port 0 asks for any free one: say which it is. The tests start
     // the server so (`gallery::serve`) and read it from this line.
     let port = listener.local_addr()?.port();
+    if cli.records_only {
+        println!("ezfs records at http://localhost:{port}/records/ (listening on {address}): nothing else");
+        return axum::serve(listener, records_router(site)).await;
+    }
     if address.is_unspecified() {
         println!("ezfs at http://localhost:{port}/ (listening on all interfaces)");
     } else {
@@ -513,6 +532,14 @@ async fn serve() -> io::Result<()> {
     }
 
     axum::serve(listener, router(site)).await
+}
+
+/// What a receiver of session records answers (`--records-only`): the
+/// chunks devices post, and nothing else.
+fn records_router(site: Site) -> Router {
+    Router::new()
+        .route("/records/{session}/{chunk}", axum::routing::post(receive_record).layer(DefaultBodyLimit::max(RECORD_MAX)))
+        .with_state(site)
 }
 
 /// What the server answers: telemetry posted, and the site's files.
@@ -573,6 +600,12 @@ mod tests {
     /// Answers a request for `target`, sent as it is written, with
     /// nothing normalised on the way, by a server of `root`: the status.
     fn status(root: &Path, target: &str) -> u16 {
+        ask(root, &format!("GET {target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), router)
+    }
+
+    /// Sends `request`, as it is written, to a server of `root` that
+    /// `routes` makes: the status.
+    fn ask(root: &Path, request: &str, routes: fn(Site) -> Router) -> u16 {
         use std::io::{Read, Write};
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let site = Site {
@@ -581,15 +614,15 @@ mod tests {
             log_requests: false,
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
-            records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys") }),
+            records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys"), cap: 1 << 30 }),
         };
         let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0))).unwrap();
         let port = listener.local_addr().unwrap().port();
-        runtime.spawn(async move { axum::serve(listener, router(site)).await });
-        let target = target.to_string();
+        runtime.spawn(async move { axum::serve(listener, routes(site)).await });
+        let request = request.to_string();
         let asked = std::thread::spawn(move || {
             let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
-            write!(stream, "GET {target} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
             let mut answer = String::new();
             stream.read_to_string(&mut answer).unwrap();
             answer
@@ -617,7 +650,7 @@ mod tests {
         assert_eq!(device(&keys, "Bearer other"), None);
         assert_eq!(device(&keys, &format!("Bearer {hash}")), None, "the hash is not the token");
         assert_eq!(device("", "Bearer deck-token"), None);
-        let records = Records { dir: dir.clone(), keys: dir.join("keys") };
+        let records = Records { dir: dir.clone(), keys: dir.join("keys"), cap: 1 << 30 };
         let session = "20261213T101500Z-1a2b";
         let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 3, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
         let mut body = record::MAGIC.to_vec();
@@ -630,6 +663,35 @@ mod tests {
             assert!(keep_record(&records, "steamdeck", name, chunk, &body).is_err(), "{name} {chunk}");
         }
         assert!(keep_record(&records, "steamdeck", session, "00003.rec", b"not a record").is_err());
+    }
+
+    /// A receiver of records (`--records-only`) answers nothing but a
+    /// chunk's post: no page, no file, no telemetry. A chunk with a known
+    /// token is kept; one with another token is refused.
+    #[test]
+    fn a_receiver_answers_records_only() {
+        use sha2::Digest;
+        let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("receiver");
+        fs::create_dir_all(root.join("web")).unwrap();
+        fs::write(root.join("web/index.html"), "page").unwrap();
+        let hash: String = sha2::Sha256::digest(b"deck-token").iter().map(|b| format!("{b:02x}")).collect();
+        fs::write(root.join("record_keys"), format!("steamdeck {hash}\n")).unwrap();
+        let get = |target: &str| ask(&root, &format!("GET {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), records_router);
+        assert_eq!(status(&root, "/web/index.html"), 200, "the site's server serves the page");
+        for target in ["/", "/web/index.html", "/telemetry", "/records/20261213T101500Z-1a2b/00000.rec"] {
+            assert!(get(target) >= 400, "{target}");
+        }
+        let session = "20261213T101500Z-1a2b";
+        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+        let body = [record::MAGIC, &serde_json::to_vec(&header).unwrap(), b"\n"].concat();
+        let post = |token: &str| {
+            let head = format!("POST /records/{session}/00000.rec HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            ask(&root, &(head + std::str::from_utf8(&body).unwrap()), records_router)
+        };
+        assert_eq!(post("wrong"), 403);
+        assert!(!root.join("records/steamdeck").exists());
+        assert_eq!(post("deck-token"), 201);
+        assert_eq!(fs::read(root.join("records/steamdeck").join(session).join("00000.rec")).unwrap(), body);
     }
 
     /// The server serves its site and nothing beside it: whichever way

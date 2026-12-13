@@ -37,6 +37,7 @@ The world seed and the date and time of day are in the address. The weather and 
 The flight state is approximately 1.1 kB. The state of each frame at 60 frames per second is approximately 240 MB an hour.
 The inputs and a frame line take 111 bytes for each frame before compression and 59 bytes after.
 The record thus takes 12.7 MB for each hour at 60 frames per second (`app/tests/headless_replay.rs` measures it).
+On a Deck with a 90 Hz panel, the program runs approximately 85 frames each second. A 90 s flight took 443 kB, approximately 18 MB for each hour.
 The replay of inputs is exact: the replayed aircraft is at the same position, to 0 m.
 The key items let a replay start near its window. They also hold the flight where an input cannot be replayed.
 
@@ -64,7 +65,7 @@ Use `--no-record` to fly without a record. Use `--no-upload` to keep the record 
 
 A program that stops without an end leaves a `.part` file. The next start renames it to `.rec`.
 The records take at most 1 GiB (`CAP` in `native/src/record.rs`). The program deletes the oldest complete chunks first.
-1 GiB holds at least 75 hours of flight at 60 frames per second.
+1 GiB holds approximately 60 hours of flight on a 90 Hz Deck, and 75 hours at 60 frames per second.
 
 ### Chunk format
 
@@ -101,7 +102,8 @@ server = "http://192.168.1.10:8765"
 token = "<the device token>"
 ```
 
-The program tries each 60 s. A flight without a network continues. The program sends the chunks later.
+The program tries each 60 s, and once more at its end, when its last chunk is complete. A flight without a network continues.
+The program sends the chunks that it could not send at a later start.
 The program posts a chunk to `/records/<session>/<chunk>.rec` with `Authorization: Bearer <token>`.
 `//server` keeps a chunk only when the SHA-256 of the token is in its keys file (`--record-keys`, `~/.config/ezfs/record_keys`).
 Each line of the keys file is a device name and the SHA-256 of its token in hex. The server keeps the chunk in `~/.local/state/ezfs/records/<device>/<session>/`.
@@ -109,12 +111,27 @@ Without a keys file, the server refuses each chunk. The public site has no recor
 
 The repository and the shipped build hold no token. Each device has its own token in its own `record.toml`.
 
+### Receiver
+
+The receiver is `//server` with `--records-only`. It answers a chunk's post and nothing else: no page, no file, and no telemetry.
+It keeps at most `--records-cap-gib` (20 GiB by default) and deletes the oldest chunks first.
+
+1. Build it: `bazelisk build -c opt //server`.
+2. Copy `bazel-bin/server/server` to `~/.local/share/ezfs/receiver/ezfs-records`.
+3. Run it as a user service, as `ezfs-records --records-only --address :: 8766`.
+
+The Deck finds this host by its mDNS name, as `http://server.local:8766` in `record.toml`.
+
 ### Pair a device
 
-1. Make a token on this host: `python3 -c 'import secrets; print(secrets.token_hex(32))'`.
+1. Make a token on this host. Keep it in `~/.config/ezfs/record_token`, mode 600. Do not show it.
 2. Add a line `<device> <sha256 of the token>` to `~/.config/ezfs/record_keys` on this host.
-3. Write `record.toml` with the server address and the token in `~/.config/ezfs/` on the device.
-4. Start `//server` on this host with an address that the device can reach.
+3. Write `record.toml` with the receiver address and the token in `~/.config/ezfs/` on the device, mode 600.
+
+### Revoke a device
+
+1. Remove the device's line from `~/.config/ezfs/record_keys`. The receiver reads the file for each post, so it refuses the next post.
+2. Remove `~/.config/ezfs/record.toml` on the device.
 
 ## Builds
 
@@ -197,3 +214,4 @@ The tiles come in a different order in a replay. Coplanar surfaces of two tiles 
 - The key item does not hold the held trim, the throttle gesture, or the open menu page. A replay that starts in a menu can draw a different menu.
 - A device sends its token over HTTP without encryption. Use upload only on a trusted local network.
 - `--fetch` and the upload copy complete chunks only. The chunk that the program writes now becomes complete within 5 minutes, or at the stop.
+- A chunk that the program could not send at its stop goes to the server at the next start of the program.

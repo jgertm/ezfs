@@ -24,7 +24,8 @@ One run flies each route twice. The difference between the two flights is the ru
 Use `--repeats`, `--only`, and `--dry-run` to change the run. Use `--help` for all options.
 
 A timed flight keeps no session record, so that timings stay comparable. Use `--record` to keep one.
-With `--record`, each flight writes its record to `~/Games/ezfs-flights/records` on the Deck. The program never sends it to a server.
+With `--record`, each flight writes its record to `~/Games/ezfs-flights/records` on the Deck. The program sends it to no server.
+Add `--upload` to also send it to the server that the Deck's `record.toml` names.
 The report and its trend lines give `recorded`.
 
 ## When the command does not measure

@@ -24,6 +24,13 @@ class TimedFlights(unittest.TestCase):
         self.assertEqual(command[command.index("--record-dir") + 1], "Games/ezfs-flights/records")
         self.assertNotIn("--no-record", command)
 
+    def test_upload_only_when_asked(self):
+        command = replay.run.fly_command("Games/ezfs-flights", {"name": "r", "query": "?a"}, "1280x800", 60, True, upload=True)
+        self.assertNotIn("--no-upload", command)
+        self.assertIn("--record-dir", command)
+        with self.assertRaises(ValueError):
+            replay.run.recorder("Games/ezfs-flights", False, upload=True)
+
 
 class Times(unittest.TestCase):
     def test_zones(self):

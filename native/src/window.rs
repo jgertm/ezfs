@@ -570,6 +570,9 @@ fn run(program: Program) -> Result<(), String> {
     let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
     if let (Some(recorder), Some(sim)) = (program.recorder.take(), program.sim.as_mut()) {
         recorder.finish(sim);
+        if !program.cli.no_upload {
+            crate::record::send_at_end(&program.cli.record_dir.clone().unwrap_or_else(crate::record::root));
+        }
     }
     let ran = match (std::mem::replace(&mut program.mode, Mode::Fly { query: String::new(), pads: Pads::none() }), &program.sim) {
         (Mode::Replay { replayer, .. }, Some(sim)) => ran.and_then(|()| replayer.finish(sim).map(|said| println!("{said}"))),

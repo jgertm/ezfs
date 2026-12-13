@@ -24,7 +24,8 @@ use record::{Header, Item};
 /// The most the records take on disk, bytes: the oldest chunks go
 /// first. A frame takes at most 64 bytes on disk
 /// (app/tests/headless_replay.rs), 14 MB an hour at 60 frames a second:
-/// 1 GiB holds at least 75 hours of flight.
+/// 1 GiB holds at least 75 hours of flight; on a 90 Hz Deck, which
+/// runs some 85 frames a second, some 60 (record/README.md).
 pub const CAP: u64 = 1 << 30;
 
 /// The buffers that go round between the frame thread and the writer.
@@ -208,21 +209,48 @@ struct Config {
 const SEND_EVERY: Duration = Duration::from_secs(60);
 
 /// Starts the sender, where `record.toml` names a server.
-pub fn upload(root: PathBuf) {
-    let Ok(text) = std::fs::read_to_string(config_path()) else { return };
+/// The server, as `host:port`, and the token that `record.toml` names,
+/// if it names one.
+fn config() -> Option<(String, String)> {
+    let text = std::fs::read_to_string(config_path()).ok()?;
     let config: Config = match toml::from_str(&text) {
         Ok(config) => config,
-        Err(e) => return crate::log::line(&format!("record: record.toml: {e}")),
+        Err(e) => {
+            crate::log::line(&format!("record: record.toml: {e}"));
+            return None;
+        }
     };
     let Some(server) = config.server.strip_prefix("http://").map(|s| s.trim_end_matches('/').to_string()) else {
-        return crate::log::line("record: record.toml: the server must be http://host:port");
+        crate::log::line("record: record.toml: the server must be http://host:port");
+        return None;
     };
+    Some((server, config.token))
+}
+
+/// How long a send at the program's end waits for the server to answer
+/// the connection: a server that is not there delays the end by no more.
+const END_CONNECT: Duration = Duration::from_secs(2);
+
+/// Sends the chunks not yet sent once, at the program's end: its last
+/// chunk is complete only now. Where the server cannot be reached, the
+/// chunks go at a later start.
+pub fn send_at_end(root: &Path) {
+    let Some((server, token)) = config() else { return };
+    match send_all(root, &server, &token, END_CONNECT) {
+        Ok(0) => {}
+        Ok(n) => crate::log::line(&format!("record: {n} chunks sent at the end")),
+        Err(e) => crate::log::line(&format!("record: not sent at the end: {e}")),
+    }
+}
+
+pub fn upload(root: PathBuf) {
+    let Some((server, token)) = config() else { return };
     crate::log::line("record: chunks go to the server record.toml names");
     let _ = std::thread::Builder::new().name("record upload".into()).spawn(move || {
         let mut said = None;
         loop {
             std::thread::sleep(Duration::from_secs(10));
-            let outcome = send_all(&root, &server, &config.token);
+            let outcome = send_all(&root, &server, &token, Duration::from_secs(5));
             // Each change of outcome to the log, not each try.
             let line = match &outcome {
                 Ok(0) => None,
@@ -239,13 +267,13 @@ pub fn upload(root: PathBuf) {
 }
 
 /// Sends each complete chunk not yet sent; how many were sent.
-fn send_all(root: &Path, server: &str, token: &str) -> Result<usize, String> {
+fn send_all(root: &Path, server: &str, token: &str, connect: Duration) -> Result<usize, String> {
     let mut sent = 0;
     for session in files::sessions(root) {
         for chunk in session.chunks.iter().filter(|c| c.done && !c.sent) {
             let body = std::fs::read(&chunk.path).map_err(|e| e.to_string())?;
             let path = format!("/records/{}/{}", session.name, files::chunk_name(chunk.header.chunk, files::DONE));
-            let status = post(server, &path, token, &body)?;
+            let status = post(server, &path, token, &body, connect)?;
             if !(200..300).contains(&status) {
                 return Err(format!("the server answered {status}"));
             }
@@ -257,11 +285,11 @@ fn send_all(root: &Path, server: &str, token: &str) -> Result<usize, String> {
 }
 
 /// One HTTP/1.1 POST over plain TCP: the status code.
-fn post(server: &str, path: &str, token: &str, body: &[u8]) -> Result<u16, String> {
+fn post(server: &str, path: &str, token: &str, body: &[u8], connect: Duration) -> Result<u16, String> {
     use std::io::{Read, Write};
     use std::net::ToSocketAddrs;
     let address = server.to_socket_addrs().map_err(|e| format!("{server}: {e}"))?.next().ok_or(format!("{server}: no address"))?;
-    let mut stream = std::net::TcpStream::connect_timeout(&address, Duration::from_secs(5)).map_err(|e| format!("{server}: {e}"))?;
+    let mut stream = std::net::TcpStream::connect_timeout(&address, connect).map_err(|e| format!("{server}: {e}"))?;
     stream.set_write_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
     stream.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| e.to_string())?;
     let head = format!(
@@ -353,7 +381,7 @@ mod tests {
             stream.write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n").unwrap();
             String::from_utf8(request).unwrap()
         });
-        assert_eq!(post(&server, "/records/s/00000.rec", "secret", b"body"), Ok(201));
+        assert_eq!(post(&server, "/records/s/00000.rec", "secret", b"body", Duration::from_secs(5)), Ok(201));
         let request = got.join().unwrap();
         assert!(request.starts_with("POST /records/s/00000.rec HTTP/1.1\r\n"));
         assert!(request.contains("Authorization: Bearer secret\r\n"));
