@@ -95,6 +95,10 @@ fn show(loading: &mut Loading) {
     }
     if let Some(element) = document.get_element_by_id("loading") {
         let _ = element.set_attribute("data-progress", &format!("{shown:.4}"));
+        // The bytes' part of the bar, of their share. The shaders and
+        // the picture add to the bar while the files come.
+        let bytes = if s.bytes_wanted > 0 { (s.bytes as f64 / s.bytes_wanted as f64).min(1.0) } else { 0.0 };
+        let _ = element.set_attribute("data-bytes-come", &format!("{bytes:.4}"));
     }
 }
 

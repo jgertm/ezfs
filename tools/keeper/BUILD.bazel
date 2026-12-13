@@ -27,7 +27,9 @@ rust_test(
     name = "keeper_test",
     size = "small",
     crate = ":keeper",
+    data = ["//gallery:reference_records"],
     edition = "2024",
+    env = {"REFERENCE_RECORDS": "$(rootpaths //gallery:reference_records)"},
 )
 
 exports_files(["kit/probe.sh"])

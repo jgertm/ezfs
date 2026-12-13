@@ -43,6 +43,8 @@ Each `action shared finished` line ends with the last such values.
 The service can outlive the build that starts it. The keeper detects a stalled worker and replaces it.
 Keep the keeper active while other checkouts use it.
 
-The [configuration](src/main.rs) defines the driver preference, price limits, timeouts, and idle periods.
+The shared pool rents only hosts with the driver of the gallery references. See [the reference driver](../../gallery/README.md#the-reference-driver).
+Use `bazelisk run //tools/keeper -- offers` to count the offers for each driver.
+The [configuration](src/main.rs) defines the driver, price limits, timeouts, and idle periods.
 Pass keeper options through `EZFS_KEEPER_FLAGS`.
 Follow the [generation and remote execution rules](../../CLAUDE.md#running) for a keeper change.

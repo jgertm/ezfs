@@ -61,6 +61,22 @@ fn matches_its_reference() {
     )
     .expect("comparable pictures");
     println!("{difference}");
+    // A driver changes the settled exposure of a still by up to 0.02 EV
+    // in some scenes, and other pictures not at all. A picture of
+    // another driver is not compared, whether it agrees or not.
+    let reference_record = input("REFERENCE_RECORD");
+    if let (Some(now), Some(then)) = (record().drawn_on, (!reference_record.is_empty()).then(|| read_record(&reference_record).drawn_on).flatten()) {
+        assert!(
+            now.same_driver(&then),
+            "DRIVER MISMATCH, not a picture failure: this was drawn with driver {}, the references with driver {}.\n\
+             Do not accept this picture. The keeper rents only the references' driver (DRIVER in tools/keeper/src/main.rs). \
+             Find the worker's driver with `bazelisk run //tools/keeper -- status`.\n\
+             To move the references to a new driver: accept all scenes on it, then set DRIVER and raise GENERATION.\n\
+             For information only: {difference}.",
+            now.driver,
+            then.driver
+        );
+    }
     assert!(
         difference.same(),
         "{difference}, against {reference}.{} If the change is intended: bazelisk run //gallery:accept",
