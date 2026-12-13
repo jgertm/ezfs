@@ -10,6 +10,12 @@
 //! `TELEMETRY_KEPT` sessions' files are kept. The body must be a record
 //! and nothing else, and the file's name is made here from its time and
 //! its session's name, which is hex digits only.
+//!
+//! A native program posts the complete chunks of its session records to
+//! `/records/<session>/<chunk>.rec` (record/README.md) with its device's
+//! token. The server keeps a chunk only if the SHA-256 of the token is
+//! in the keys file. It keeps the chunk in the directory of that key's
+//! device. Without a keys file it keeps no chunk.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -56,6 +62,85 @@ struct Cli {
     /// in: by default ~/.local/state/ezfs/telemetry
     #[arg(long)]
     telemetry_dir: Option<PathBuf>,
+
+    /// Directory to keep the session records that devices send, as
+    /// <device>/<session>/<chunk>.rec: by default ~/.local/state/ezfs/records
+    #[arg(long)]
+    records_dir: Option<PathBuf>,
+
+    /// The devices that may send session records, a line each: the
+    /// device's name and the SHA-256 of its token in hex. By default
+    /// ~/.config/ezfs/record_keys. Without the file, no device may
+    #[arg(long)]
+    record_keys: Option<PathBuf>,
+}
+
+/// The most a chunk of a session record may be, bytes: five minutes of
+/// frames are well below 1 MB.
+const RECORD_MAX: usize = 64 << 20;
+
+/// Where session records are kept, and the file of the devices that
+/// may send them.
+struct Records {
+    dir: PathBuf,
+    keys: PathBuf,
+}
+
+/// The device whose token `authorization` holds (`Bearer <token>`), as
+/// the keys file names it: a name of letters, digits and dashes.
+fn device(keys: &str, authorization: &str) -> Option<String> {
+    use sha2::Digest;
+    let token = authorization.strip_prefix("Bearer ")?.trim();
+    if token.is_empty() {
+        return None;
+    }
+    let hash: String = sha2::Sha256::digest(token.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+    keys.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).find_map(|line| {
+        let (name, key) = line.split_once(char::is_whitespace)?;
+        let ok = name.len() <= 32 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        (ok && key.trim().eq_ignore_ascii_case(&hash)).then(|| name.to_string())
+    })
+}
+
+/// Keeps a chunk of a session record that a device sent. Its name and
+/// its header must agree. The file is whole before it has its name.
+fn keep_record(records: &Records, device: &str, session: &str, chunk: &str, body: &[u8]) -> Result<PathBuf, (StatusCode, String)> {
+    let number = record::files::chunk_name_ok(chunk).ok_or((StatusCode::BAD_REQUEST, "not a chunk's name".to_string()))?;
+    if !record::files::session_name_ok(session) {
+        return Err((StatusCode::BAD_REQUEST, "not a session's name".into()));
+    }
+    let (header, _) = record::files::header(body).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    if header.session != session || header.chunk != number {
+        return Err((StatusCode::BAD_REQUEST, "the chunk's header names another chunk".into()));
+    }
+    let dir = records.dir.join(device).join(session);
+    let internal = |e: io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    fs::create_dir_all(&dir).map_err(internal)?;
+    let path = dir.join(chunk);
+    let part = dir.join(format!("{chunk}.receiving"));
+    fs::write(&part, body).map_err(internal)?;
+    fs::rename(&part, &path).map_err(internal)?;
+    Ok(path)
+}
+
+/// Takes in a chunk of a session record from a device with a token.
+async fn receive_record(State(site): State<Site>, axum::extract::Path((session, chunk)): axum::extract::Path<(String, String)>, headers: HeaderMap, body: Bytes) -> Response {
+    let records = site.records.clone();
+    let authorization = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let kept = tokio::task::spawn_blocking(move || {
+        let keys = fs::read_to_string(&records.keys).unwrap_or_default();
+        let device = device(&keys, &authorization).ok_or((StatusCode::FORBIDDEN, "no device has that token".to_string()))?;
+        keep_record(&records, &device, &session, &chunk, &body).map(|_| format!("record: {device} {session} {chunk}"))
+    })
+    .await;
+    match kept {
+        Ok(Ok(line)) => {
+            println!("{line}");
+            (StatusCode::CREATED, "kept").into_response()
+        }
+        Ok(Err((status, e))) => (status, e).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 /// The most a session's telemetry file grows to, bytes: about four
@@ -131,6 +216,7 @@ struct Site {
     /// How late each file is answered (`--latency-ms`).
     latency: std::time::Duration,
     telemetry: Arc<Telemetry>,
+    records: Arc<Records>,
 }
 
 fn hash(bytes: &[u8]) -> u64 {
@@ -408,6 +494,10 @@ async fn serve() -> io::Result<()> {
             }),
             written: Mutex::default(),
         }),
+        records: Arc::new(Records {
+            dir: cli.records_dir.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state/ezfs/records")),
+            keys: cli.record_keys.unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config/ezfs/record_keys")),
+        }),
     };
     let (address, port) = (cli.address, cli.port);
     let listener = tokio::net::TcpListener::bind((address, port))
@@ -430,6 +520,7 @@ fn router(site: Site) -> Router {
     Router::new()
         // A larger body is refused before it is read.
         .route("/telemetry", axum::routing::post(receive_telemetry).layer(DefaultBodyLimit::max(telemetry::MAX_BYTES)))
+        .route("/records/{session}/{chunk}", axum::routing::post(receive_record).layer(DefaultBodyLimit::max(RECORD_MAX)))
         .fallback(file)
         // Compresses text and wasm, at the fastest level, which already
         // shrinks the wasm severalfold. Data that is compressed in the file
@@ -490,6 +581,7 @@ mod tests {
             log_requests: false,
             latency: std::time::Duration::ZERO,
             telemetry: Arc::new(Telemetry { dir: root.join("telemetry"), written: Mutex::default() }),
+            records: Arc::new(Records { dir: root.join("records"), keys: root.join("record_keys") }),
         };
         let listener = runtime.block_on(tokio::net::TcpListener::bind(("127.0.0.1", 0))).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -510,6 +602,34 @@ mod tests {
             asked.join().unwrap()
         });
         answer.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or_else(|| panic!("no status in {answer:?}"))
+    }
+
+    /// A chunk is kept for the device whose token's hash is in the keys
+    /// file, under that device's name. Another token, a name that climbs
+    /// out, or a header that names another chunk is refused.
+    #[test]
+    fn records_are_kept_only_from_known_devices() {
+        use sha2::Digest;
+        let dir = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("records");
+        let hash: String = sha2::Sha256::digest(b"deck-token").iter().map(|b| format!("{b:02x}")).collect();
+        let keys = format!("# device sha256(token)\nsteamdeck {hash}\n");
+        assert_eq!(device(&keys, "Bearer deck-token").as_deref(), Some("steamdeck"));
+        assert_eq!(device(&keys, "Bearer other"), None);
+        assert_eq!(device(&keys, &format!("Bearer {hash}")), None, "the hash is not the token");
+        assert_eq!(device("", "Bearer deck-token"), None);
+        let records = Records { dir: dir.clone(), keys: dir.join("keys") };
+        let session = "20261213T101500Z-1a2b";
+        let header = record::Header { format: record::FORMAT, session: session.into(), chunk: 3, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+        let mut body = record::MAGIC.to_vec();
+        body.extend(serde_json::to_vec(&header).unwrap());
+        body.push(b'\n');
+        let path = keep_record(&records, "steamdeck", session, "00003.rec", &body).unwrap();
+        assert_eq!(path, dir.join("steamdeck").join(session).join("00003.rec"));
+        assert_eq!(fs::read(&path).unwrap(), body);
+        for (name, chunk) in [(session, "00004.rec"), ("../x", "00003.rec"), (session, "../00003.rec"), (session, "00003.part")] {
+            assert!(keep_record(&records, "steamdeck", name, chunk, &body).is_err(), "{name} {chunk}");
+        }
+        assert!(keep_record(&records, "steamdeck", session, "00003.rec", b"not a record").is_err());
     }
 
     /// The server serves its site and nothing beside it: whichever way

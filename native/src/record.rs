@@ -22,8 +22,9 @@ use record::files::{self, ChunkWriter};
 use record::{Header, Item};
 
 /// The most the records take on disk, bytes: the oldest chunks go
-/// first. At approximately 6 MB an hour (README.md), 1 GiB holds some
-/// 170 hours of flight.
+/// first. A frame takes at most 64 bytes on disk
+/// (app/tests/headless_replay.rs), 14 MB an hour at 60 frames a second:
+/// 1 GiB holds at least 75 hours of flight.
 pub const CAP: u64 = 1 << 30;
 
 /// The buffers that go round between the frame thread and the writer.

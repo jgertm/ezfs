@@ -97,6 +97,21 @@ fn a_recorded_flight_replays_exactly() {
     assert_eq!(frames, 360);
     assert!(keys >= 2, "a key item each {} ms: {keys}", record::KEY_EVERY);
     eprintln!("replay: {} bytes for {frames} frames, {:.0} bytes a frame before compression", bytes.len(), bytes.len() as f64 / frames as f64);
+    // The size on disk, as the native program writes it: in a chunk
+    // file, compressed with a flush each buffer of 192 KiB.
+    let dir = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel"));
+    let header = record::Header { format: record::FORMAT, session: "20261213T101500Z-1".into(), chunk: 0, started: 0.0, from: 0.0, build: String::new(), release: String::new(), seed: 0, query: query(), size: [640, 360], present: "fifo".into(), gpu: String::new() };
+    let mut writer = record::files::ChunkWriter::create(&dir, &header).unwrap();
+    for buffer in bytes.chunks(record::TAPE_FULL) {
+        writer.write(buffer).unwrap();
+    }
+    let size = std::fs::metadata(writer.finish().unwrap()).unwrap().len();
+    let per_frame = size as f64 / frames as f64;
+    let hour = per_frame * 60.0 * 3600.0 / 1e6;
+    eprintln!("replay: {size} bytes on disk, {per_frame:.0} bytes a frame: {hour:.1} MB an hour at 60 frames a second");
+    // native/src/record.rs CAP and record/README.md give the hours that
+    // fit for 64 bytes a frame.
+    assert!(per_frame < 64.0, "{per_frame} bytes a frame");
     let (replayed, distance, angle, flown) = replay(&items);
     eprintln!("replay: {flown} frames; largest distance {distance:e} m, angle {angle:e} rad");
     assert_eq!(flown, 359, "every frame after the first key item");
