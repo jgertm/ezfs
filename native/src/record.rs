@@ -303,35 +303,106 @@ fn post(server: &str, path: &str, token: &str, body: &[u8], connect: Duration) -
     line.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or(format!("{server}: no HTTP answer"))
 }
 
+/// The most the kept builds may take on disk that no installed version
+/// shares with them, bytes: about two releases. Past it the build used
+/// longest ago goes (`over_cap`).
+pub const BUILDS_CAP: u64 = 6 << 30;
+
 /// Keeps the release a session runs from beside the records, so that a
 /// replay can run it after the installer has removed it: each file
 /// hard-linked under `ezfs/builds/<release>/` in the data directory,
-/// which takes no space while the installer keeps its own. A release
-/// that no session on disk names goes. On a thread of its own, a
-/// minute after the start.
+/// which takes no space while the installer keeps its own. At once, on
+/// a thread of its own: links are cheap, and a short session needs its
+/// build as a long one does.
 pub fn keep_build(records: PathBuf) {
     let Some((release, from)) = release() else { return };
     let builds = crate::data_dir().join("builds");
     let _ = std::thread::Builder::new().name("record builds".into()).spawn(move || {
-        std::thread::sleep(Duration::from_secs(60));
-        let kept = builds.join(&release);
-        if !kept.join(".complete").exists() {
-            let _ = std::fs::remove_dir_all(&kept);
-            match link_tree(&from, &kept).and_then(|()| std::fs::write(kept.join(".complete"), b"")) {
-                Ok(()) => crate::log::line(&format!("record: release {release} kept")),
-                Err(e) => crate::log::line(&format!("record: release {release} not kept: {e}")),
-            }
-        }
-        let named: std::collections::BTreeSet<String> = files::sessions(&records).iter().flat_map(|s| s.chunks.iter().map(|c| c.header.release.clone())).collect();
-        if let Ok(entries) = std::fs::read_dir(&builds) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name != release && !named.contains(&name) {
-                    let _ = std::fs::remove_dir_all(entry.path());
-                }
-            }
+        for line in keep(&records, &builds, &release, &from, BUILDS_CAP) {
+            crate::log::line(&line);
         }
     });
+}
+
+/// Keeps `release` (from `from`) in `builds`, and bounds the builds: a
+/// build no session in `records` names goes; past `cap` bytes that no
+/// installed version shares, the builds used longest ago go, the
+/// running one never. Their sessions stay: a replay says their build is
+/// gone. What it did, as log lines.
+fn keep(records: &Path, builds: &Path, release: &str, from: &Path, cap: u64) -> Vec<String> {
+    let mut said = Vec::new();
+    let kept = builds.join(release);
+    if !kept.join(".complete").exists() {
+        let _ = std::fs::remove_dir_all(&kept);
+        match link_tree(from, &kept).and_then(|()| std::fs::write(kept.join(".complete"), b"")) {
+            Ok(()) => said.push(format!("record: release {release} kept")),
+            Err(e) => {
+                // No copy: a release is some 3 GB.
+                let _ = std::fs::remove_dir_all(&kept);
+                let why = if e.raw_os_error() == Some(18) { "the builds' directory is on another filesystem than the release, and a copy is not made".to_string() } else { e.to_string() };
+                said.push(format!("record: release {release} not kept: {why}"));
+            }
+        }
+    }
+    // Each build's last use: the start of the newest session that names it.
+    let mut used: std::collections::BTreeMap<String, f64> = std::collections::BTreeMap::new();
+    for session in files::sessions(records) {
+        for chunk in &session.chunks {
+            let at = used.entry(chunk.header.release.clone()).or_insert(f64::NEG_INFINITY);
+            *at = at.max(chunk.header.started);
+        }
+    }
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(builds) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name != release && !used.contains_key(&name) {
+                let _ = std::fs::remove_dir_all(entry.path());
+                said.push(format!("record: build {name} deleted: no session names it"));
+                continue;
+            }
+            found.push((name.clone(), if name == release { f64::INFINITY } else { used[&name] }, unshared(&entry.path())));
+        }
+    }
+    for name in over_cap(found, cap) {
+        let _ = std::fs::remove_dir_all(builds.join(&name));
+        said.push(format!("record: build {name} deleted: the builds passed {:.1} GB not shared with an installed version; its sessions stay, without their build", cap as f64 / 1e9));
+    }
+    said
+}
+
+/// The bytes of the files under `dir` that no other directory links:
+/// what the directory alone takes on disk.
+fn unshared(dir: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(m) if m.is_dir() => unshared(&entry.path()),
+            Ok(m) if m.is_file() && m.nlink() == 1 => m.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+/// The builds to delete, of (name, last use, unshared bytes), so that
+/// the rest take at most `cap`: those used longest ago first. A build
+/// in use now (last use infinite) stays.
+fn over_cap(mut builds: Vec<(String, f64, u64)>, cap: u64) -> Vec<String> {
+    builds.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut total: u64 = builds.iter().map(|b| b.2).sum();
+    let mut gone = Vec::new();
+    for (name, last, bytes) in builds {
+        if total <= cap {
+            break;
+        }
+        if last.is_finite() && bytes > 0 {
+            total -= bytes;
+            gone.push(name);
+        }
+    }
+    gone
 }
 
 fn link_tree(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -355,6 +426,62 @@ fn link_tree(from: &Path, to: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The builds used longest ago go first, until the rest fit; the
+    /// running one and those that take nothing stay.
+    #[test]
+    fn builds_past_the_cap_go_oldest_first() {
+        let builds = vec![("new".to_string(), 3.0, 3 << 30), ("running".to_string(), f64::INFINITY, 4 << 30), ("old".to_string(), 1.0, 3 << 30), ("shared".to_string(), 0.5, 0)];
+        assert_eq!(over_cap(builds.clone(), 6 << 30), vec!["old".to_string(), "new".to_string()]);
+        assert_eq!(over_cap(builds.clone(), 7 << 30), vec!["old".to_string()]);
+        assert!(over_cap(builds, 10 << 30).is_empty());
+    }
+
+    /// A kept build shares its files with the installed version, and takes
+    /// nothing; once the installer has removed the version, it takes its
+    /// bytes, and past the cap it goes. A build no session names goes.
+    #[test]
+    fn a_kept_build_outlives_its_version_within_the_cap() {
+        let root = PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("builds");
+        let _ = std::fs::remove_dir_all(&root);
+        let (records, builds) = (root.join("records"), root.join("builds"));
+        let version = |name: &str| {
+            let dir = root.join("versions").join(name);
+            std::fs::create_dir_all(dir.join("site")).unwrap();
+            std::fs::write(dir.join("ezfs-native"), vec![1u8; 1000]).unwrap();
+            std::fs::write(dir.join("site/a.tar"), vec![2u8; 3000]).unwrap();
+            dir
+        };
+        let session = |release: &str, started: f64| {
+            let header = Header { format: ::record::FORMAT, session: session_name(started), chunk: 0, started, from: started, build: String::new(), release: release.into(), seed: 0, query: "?".into(), size: [1, 1], present: "fifo".into(), gpu: String::new() };
+            let dir = records.join(format!("{}{}", header.session, release));
+            std::fs::create_dir_all(&dir).unwrap();
+            ChunkWriter::create(&dir, &header).unwrap().finish().unwrap();
+        };
+        let v1 = version("v1");
+        session("v1", 1.0e12);
+        assert_eq!(keep(&records, &builds, "v1", &v1, 3500), vec!["record: release v1 kept"]);
+        assert_eq!(unshared(&builds.join("v1")), 0, "linked to the installed version");
+        // The installer goes on to v2 and removes v1.
+        let v2 = version("v2");
+        std::fs::remove_dir_all(&v1).unwrap();
+        session("v2", 2.0e12);
+        assert_eq!(keep(&records, &builds, "v2", &v2, 4500), vec!["record: release v2 kept"]);
+        assert_eq!(unshared(&builds.join("v1")), 4000);
+        assert!(builds.join("v1/ezfs-native").exists(), "v1 kept, within the cap");
+        // v3: v2's files are its own too now; past the cap v1 goes, v2 stays.
+        let v3 = version("v3");
+        std::fs::remove_dir_all(&v2).unwrap();
+        session("v3", 3.0e12);
+        let said = keep(&records, &builds, "v3", &v3, 4500);
+        assert!(said.iter().any(|l| l.starts_with("record: build v1 deleted: the builds passed")), "{said:?}");
+        assert!(!builds.join("v1").exists() && builds.join("v2/.complete").exists() && builds.join("v3/.complete").exists());
+        // No session names v2 any more: it goes.
+        std::fs::remove_dir_all(&records).unwrap();
+        session("v3", 4.0e12);
+        let said = keep(&root.join("records"), &builds, "v3", &v3, 4500);
+        assert_eq!(said, vec!["record: build v2 deleted: no session names it"]);
+    }
 
     #[test]
     fn sessions_are_named_by_their_start() {

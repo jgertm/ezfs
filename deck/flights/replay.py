@@ -97,7 +97,10 @@ def on_deck(args, out, window):
         program = f"{DECK_BUILDS}/{release}/ezfs-native"
         kept = run.ssh(host, f"test -e {shlex.quote(DECK_BUILDS)}/{shlex.quote(release)}/.complete", timeout=20)
         if kept.returncode:
-            sys.exit(f"replay: the Deck does not keep release {release}: use --build checkout")
+            sys.exit(f"replay: build gone: the Deck no longer keeps release {release}, the session's build. "
+                     "The program deletes a kept build that passes the builds' cap, oldest first (native/src/record.rs, BUILDS_CAP); "
+                     "its native.log says when. The record is still here. Replay it with this checkout's build, "
+                     "which is not the session's: --on worker, or --build checkout on the Deck")
     else:
         print(f"replay: copying this checkout's program and site to {host}:{directory}/build", file=sys.stderr)
         deploy.sync(host, f"{directory}/build", jobs=4)

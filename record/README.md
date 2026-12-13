@@ -135,8 +135,12 @@ The Deck finds this host by its mDNS name, as `http://server.local:8766` in `rec
 
 ## Builds
 
-A replay on the Deck uses the build of its session. The program links each file of its release into `ezfs/builds/<release>/` in its data directory.
-The hard links take no space while the installer keeps the release. The program deletes a kept build when no session names it.
+A replay on the Deck uses the build of its session. At its start, the program links each file of its release into `ezfs/builds/<release>/` in its data directory.
+The hard links take no space while the installer keeps the release. The installer keeps two versions. After that, a kept build takes approximately 3 GB.
+The program deletes a kept build when no session names it.
+The kept builds take at most 6 GiB that no installed version shares (`BUILDS_CAP`). Over the cap, the program deletes the build used longest ago.
+The program keeps the sessions of a deleted build. Their summary and a replay with another build still work. `replay` says that the build is gone.
+Where a hard link is not possible, as on another filesystem, the program keeps no build. It does not copy 3 GB.
 A program that does not run from the installer (`versions/<release>/`) keeps no build.
 
 ## Replay a window
@@ -213,5 +217,6 @@ The tiles come in a different order in a replay. Coplanar surfaces of two tiles 
 - A key item does not hold the press of a gamepad button that started before it. The flight state holds its effect.
 - The key item does not hold the held trim, the throttle gesture, or the open menu page. A replay that starts in a menu can draw a different menu.
 - A device sends its token over HTTP without encryption. Use upload only on a trusted local network.
+- A Deck release is a hash of its files. No record maps it to a commit, so a deleted build cannot be built again for a replay.
 - `--fetch` and the upload copy complete chunks only. The chunk that the program writes now becomes complete within 5 minutes, or at the stop.
 - A chunk that the program could not send at its stop goes to the server at the next start of the program.
