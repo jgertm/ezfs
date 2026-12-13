@@ -272,6 +272,44 @@ native_test(
     ],
 )
 
+# Replays a window of a session record on the GPU worker, or with
+# --renderer=software here (tests/replay_window.rs): deck/flights/replay.py
+# cuts the record to replays/window/, which Git ignores. Manual: a tool.
+native_test(
+    name = "replay_window",
+    srcs = [
+        "tests/launch.rs",
+        "tests/replay_window.rs",
+    ],
+    crate_root = "tests/replay_window.rs",
+    data = [
+        ":libudev",
+        ":libasound",
+        ":libvulkan.so.1",
+        ":native",
+    ] + [":" + library for library in _X_LIBRARIES] + glob(["replays/window/**"], allow_empty = True) + select({
+        "//gallery:renderer_software": [
+            ":libvk_swiftshader.so",
+            ":vk_swiftshader_icd.json",
+        ],
+        "//conditions:default": [],
+    }),
+    edition = "2024",
+    env = {
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "NATIVE": "$(rootpath :native)",
+        "RUST_TEST_THREADS": "1",
+        "SITE": ".",
+        "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
+    },
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "@crates//:goblin",
+        "@crates//:serde_json",
+    ],
+)
+
 # The attitude faces' fills cover them at every bank on the GPU
 # worker's own rasteriser, at the Deck's size and a television's
 # (tests/panel.rs). Carries the program without the site, and the

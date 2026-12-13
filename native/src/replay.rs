@@ -74,6 +74,12 @@ pub struct Replayer {
     last: Option<Instant>,
     /// The replay draws its frames for pictures: every one is drawn.
     pictures: bool,
+    /// A level held in place of the recorded ones (`--replay-level`),
+    /// and words added to the address (`--replay-query`).
+    level: Option<record::Level>,
+    extra: String,
+    /// The size is `--size`'s, not the record's.
+    sized: bool,
     notes: Vec<String>,
 }
 
@@ -126,7 +132,9 @@ impl Replayer {
         stills.sort_by(f64::total_cmp);
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
         let pictures = !stills.is_empty() || cli.clip_every.is_some();
-        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, notes: Vec::new() })
+        let level = cli.replay_level.as_deref().map(parse_level).transpose()?;
+        let extra = cli.replay_query.clone().unwrap_or_default();
+        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), notes: Vec::new() })
     }
 
     /// The recorded clock time of the next frame to fly, and of the
@@ -147,7 +155,9 @@ impl Replayer {
     /// The address the simulator starts with: the key item's, with the
     /// level held by the record and no sound.
     pub fn query(&self) -> String {
-        format!("{}&fidelity=fed&sound=off", self.key.address)
+        let extra = self.extra.trim_start_matches(['?', '&']);
+        let extra = if extra.is_empty() { String::new() } else { format!("&{extra}") };
+        format!("{}&fidelity=fed&sound=off{extra}", self.key.address)
     }
 
     /// Puts the simulator at the key item.
@@ -155,7 +165,11 @@ impl Replayer {
         if self.pictures {
             sim.draw_every_frame();
         }
-        sim.replay_key(&self.key)
+        sim.replay_key(&self.key)?;
+        if let Some(level) = &self.level {
+            sim.hold_level(level);
+        }
+        Ok(())
     }
 
     /// One step: a wait for what the next frame needs, or the inputs up
@@ -180,7 +194,11 @@ impl Replayer {
         }
         self.waiting_since = None;
         for item in &self.items[self.at..next] {
-            sim.replay_item(item);
+            match (item, &self.level) {
+                (Item::Level(_), Some(_)) => {}
+                (Item::Resize { .. }, _) if self.sized => {}
+                _ => sim.replay_item(item),
+            }
         }
         self.at = next + 1;
         let began = Instant::now();
@@ -229,17 +247,17 @@ impl Replayer {
     pub fn finish(self, sim: &Sim) -> Result<String, String> {
         let path = self.out.join("frames.csv");
         let mut csv = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?);
-        let _ = writeln!(csv, "utc,recorded_flags,recorded_cpu_ms,recorded_gpu_ms,replay_interval_ms,replay_cpu_ms,replay_gpu_ms,distance_m,angle_rad,waits");
+        let _ = writeln!(csv, "utc,recorded_flags,recorded_interval_ms,recorded_cpu_ms,recorded_gpu_ms,replay_interval_ms,replay_cpu_ms,replay_gpu_ms,distance_m,angle_rad,waits");
         let mut last_now = None;
         for r in &self.rows {
             let recorded_interval = last_now.map_or(0.0, |n| r.recorded.now - n);
             last_now = Some(r.recorded.now);
-            let _ = recorded_interval;
             let _ = writeln!(
                 csv,
-                "{},{},{:.3},{},{:.3},{:.3},{},{:e},{:e},{}",
+                "{},{},{:.3},{:.3},{},{:.3},{:.3},{},{:e},{:e},{}",
                 record::iso(r.recorded.utc),
                 r.recorded.flags,
+                recorded_interval,
                 r.recorded.cpu_ms,
                 if r.recorded.gpu_ms.is_finite() { format!("{:.3}", r.recorded.gpu_ms) } else { String::new() },
                 r.interval_ms,
@@ -271,6 +289,16 @@ impl Replayer {
         std::fs::write(&path, serde_json::to_vec_pretty(&report).unwrap_or_default()).map_err(|e| format!("{}: {e}", path.display()))?;
         Ok(format!("replay: {} frames from the key item at {}; the aircraft at most {distance:e} m and {angle:e} rad from the record; {}", self.rows.len(), record::iso(self.key.utc), self.out.display()))
     }
+}
+
+/// A level as `--replay-level` gives it: scale, rung, rate and reach,
+/// separated by commas, as `0.75,2,60,3`.
+fn parse_level(text: &str) -> Result<record::Level, String> {
+    let parts: Vec<&str> = text.split(',').map(str::trim).collect();
+    let bad = || format!("{text}: not a level as SCALE,RUNG,RATE,REACH (0.75,2,60,3)");
+    let [scale, rung, rate, reach] = parts[..] else { return Err(bad()) };
+    let rate: f64 = rate.parse().map_err(|_| bad())?;
+    Ok(record::Level { scale: scale.parse().map_err(|_| bad())?, rung: rung.parse().map_err(|_| bad())?, rate, reach: reach.parse().map_err(|_| bad())?, display: rate, why: "pinned".into() })
 }
 
 fn write_png(path: &Path, width: u32, height: u32, bgra: &[u8]) -> Result<(), String> {

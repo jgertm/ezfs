@@ -181,6 +181,16 @@ pub struct Cli {
     #[arg(long)]
     fly_frames: Option<u32>,
 
+    /// With --replay, hold this level in place of the recorded ones:
+    /// render scale, detail rung, frame rate and reach, as 0.75,2,60,3
+    #[arg(long, value_name = "SCALE,RUNG,RATE,REACH")]
+    replay_level: Option<String>,
+
+    /// With --replay, add these words to the recorded address, as
+    /// `&clouds=off` for a debug view
+    #[arg(long, value_name = "QUERY")]
+    replay_query: Option<String>,
+
     /// With --fly-frames, the frames to write a picture of to --out, by
     /// number from 0, separated by commas
     #[arg(long, value_delimiter = ',')]

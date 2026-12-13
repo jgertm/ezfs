@@ -32,3 +32,43 @@ py_test(
     srcs = ["frames_test.py"],
     deps = [":frames"],
 )
+
+# Replays a window of a session record (replay.py): finds it, summarises it, and replays it on the
+# Deck, the GPU worker or SwiftShader.
+#   bazelisk run //deck/flights:replay -- 2026-12-13T14:05:30 --window 10s
+py_binary(
+    name = "replay",
+    srcs = [
+        "replay.py",
+        "run.py",
+    ],
+    data = [
+        "check.sh",
+        "input_watch.py",
+        "replay.sh",
+        "//native:deck_layout",
+        "//record:window",
+    ],
+    legacy_create_init = 0,
+    tags = ["manual"],
+    deps = [
+        ":frames",
+        "//native:deploy_lib",
+    ],
+)
+
+# The replay command reads a time as the pilot says it.
+py_test(
+    name = "replay_test",
+    size = "small",
+    srcs = [
+        "replay.py",
+        "replay_test.py",
+        "run.py",
+    ],
+    legacy_create_init = 0,
+    deps = [
+        ":frames",
+        "//native:deploy_lib",
+    ],
+)
