@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod tape;
+
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
@@ -72,6 +74,11 @@ pub struct Sim {
     refused: u32,
     /// Whether the last call of `fly` gave the GPU a frame.
     gave: bool,
+    /// The session record's tape, while recording (`record`).
+    recording: Option<Box<tape::Recording>>,
+    /// A replay's last recorded frame's time on the clock: the next
+    /// frame's time step is from it (`replay_frame`).
+    replay_last: Option<f64>,
 }
 
 impl Drop for Sim {
@@ -102,7 +109,7 @@ impl Sim {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
         app.borrow_mut().unseen = unseen;
-        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true })
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true, recording: None, replay_last: None })
     }
 
     /// Lets through what the GPU and the files have sent back.
@@ -166,7 +173,8 @@ impl Sim {
             self.tend();
         }
         let now = platform::now();
-        let app = &mut *self.app.borrow_mut();
+        let mut borrowed = self.app.borrow_mut();
+        let app = &mut *borrowed;
         app.counts_drawn = true;
         crate::frame(app, now);
         if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
@@ -188,6 +196,8 @@ impl Sim {
             app.hud.set("fps", &format!("{rate:.0}"));
             app.hud.set("frame-ms", &format!("{:.1}", 1000.0 / rate));
         }
+        drop(borrowed);
+        self.record_frame(now);
         rate
     }
 
@@ -256,6 +266,9 @@ impl Sim {
     /// it. The fidelity's ticks are then the display's, and a call that
     /// gives no frame waits for the next (`wait`).
     pub fn set_display(&mut self, hz: f64) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().display(hz);
+        }
         self.app.borrow_mut().display = Some(hz);
     }
 
@@ -263,6 +276,9 @@ impl Sim {
     /// cannot (`render::scale::Input::Modes`). The fidelity may then ask
     /// for one of them (`wanted_display`).
     pub fn set_modes(&mut self, modes: &[f64]) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().modes(modes);
+        }
         self.app.borrow_mut().modes = modes.to_vec();
     }
 
@@ -372,6 +388,9 @@ impl Sim {
     /// Sets another scene in the simulator that is running, as
     /// `ezfsScene` does: the query as an address's.
     pub fn set_scene(&mut self, query: &str) -> Result<(), String> {
+        if let Some(tape) = self.tape() {
+            tape.encoder().scene(query);
+        }
         platform::block_on(crate::rescene(&self.app, query))
     }
 
@@ -417,6 +436,9 @@ impl Sim {
     /// A key pressed, by its `KeyboardEvent.code` and `.key`: as the
     /// page takes it, including the shared pause UI.
     pub fn key_down(&mut self, code: &str, key: &str, repeat: bool) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().key_down(code, key, repeat);
+        }
         let app = &mut *self.app.borrow_mut();
         // The first Escape lets go of the mouse (`mouse_flies`).
         if crate::mouse::key(app, code, platform::now()).is_some() { return; }
@@ -432,7 +454,12 @@ impl Sim {
         app.keys.insert(code.to_string());
     }
 
-    pub fn pointer(&mut self, x: f32, y: f32) -> bool { crate::pause::pointer(&mut self.app.borrow_mut(), x, y) }
+    pub fn pointer(&mut self, x: f32, y: f32) -> bool {
+        if let Some(tape) = self.tape() {
+            tape.encoder().pointer(x, y);
+        }
+        crate::pause::pointer(&mut self.app.borrow_mut(), x, y)
+    }
 
     /// The mouse as a yoke (`app/src/mouse.rs`), as in the page: a click
     /// on the picture with no menu open should grab the pointer, and the
@@ -443,6 +470,9 @@ impl Sim {
     }
 
     pub fn mouse_captured(&mut self) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().mouse_captured();
+        }
         crate::mouse::captured(&mut self.app.borrow_mut(), platform::now());
     }
 
@@ -452,11 +482,17 @@ impl Sim {
 
     /// The grab is gone: the window lost focus, or let go.
     pub fn mouse_lost(&mut self) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().mouse_lost();
+        }
         crate::mouse::lost(&mut self.app.borrow_mut(), platform::now());
     }
 
     /// Raw movement, the device's counts, right and down positive.
     pub fn mouse_moved(&mut self, dx: f64, dy: f64) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().mouse_moved(dx, dy);
+        }
         let app = &mut *self.app.borrow_mut();
         let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
         crate::mouse::moved(app, dx, dy, shift, platform::now());
@@ -464,28 +500,41 @@ impl Sim {
 
     /// A button by `MouseEvent.button`'s numbers: 0 left, 2 right.
     pub fn mouse_button(&mut self, button: i16, down: bool) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().mouse_button(button, down);
+        }
         crate::mouse::button(&mut self.app.borrow_mut(), button, down, platform::now());
     }
 
     /// The wheel, as `WheelEvent.deltaY` (down the page positive) and its
     /// `deltaMode`: 0 pixels, 1 lines.
     pub fn mouse_wheel(&mut self, delta: f64, mode: u32) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().mouse_wheel(delta, mode);
+        }
         let app = &mut *self.app.borrow_mut();
         let shift = app.keys.contains("ShiftLeft") || app.keys.contains("ShiftRight");
         crate::mouse::wheel(app, delta, mode, shift, platform::now());
     }
 
     pub fn key_up(&mut self, code: &str) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().key_up(code);
+        }
         self.app.borrow_mut().keys.remove(code);
     }
 
     /// The window lost the keyboard: no key is held.
     pub fn keys_lost(&mut self) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().keys_lost();
+        }
         self.app.borrow_mut().keys.clear();
     }
 
     /// The gamepads as they are now, in the browser's standard layout.
     pub fn set_pads(&mut self, pads: Vec<input::Pad>) {
+        self.record_pads(&pads);
         *self.window.pads.borrow_mut() = pads;
     }
 
@@ -498,6 +547,9 @@ impl Sim {
     /// A layout the pilot set up for the pad `id` in a run before, as it
     /// is kept: `input::Layout` as JSON.
     pub fn set_layout(&mut self, id: &str, layout: &str) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().layout(id, layout);
+        }
         self.window.layouts.borrow_mut().insert(id.to_string(), layout.to_string());
     }
 
@@ -508,6 +560,9 @@ impl Sim {
 
     /// The window's size, pixels.
     pub fn resize(&mut self, width: u32, height: u32) {
+        if let Some(tape) = self.tape() {
+            tape.encoder().resize(width, height);
+        }
         self.window.size.set((width, height));
     }
 

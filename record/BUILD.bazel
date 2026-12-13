@@ -1,0 +1,25 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# The session record (README.md): its format, chunk files, and summary,
+# for the native program (//native), the simulator (//app:app_native),
+# the server (//server) and the replay tool.
+rust_library(
+    name = "record",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:flate2",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "record_test",
+    size = "small",
+    crate = ":record",
+    edition = "2024",
+)

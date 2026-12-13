@@ -191,6 +191,7 @@ rust_library(
         "//native:__pkg__",
     ],
     deps = _SHARED_DEPS + [
+        "//record",
         "//render:render_lean",
         "//site",
         "@crates//:futures-executor",
@@ -296,6 +297,7 @@ asked(
             ":app_native",
             ":headless",
             "//input",
+            "//record",
             "//render",
             "//session",
             "//sim",
@@ -320,6 +322,7 @@ asked(
         "mouse",
         "pause",
         "reach",
+        "replay",
         "settings",
         "shadow_pop",
         "stall",
