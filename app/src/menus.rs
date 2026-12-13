@@ -45,7 +45,20 @@ pub fn read_time(date: &str, time: &str) -> Option<f64> {
 }
 
 pub fn preset(name: &str, utc: f64, observer: DVec3) -> Option<f64> {
-    let day = sky::day::solar_day(utc, observer);
+    // The Time screen's rows give each preset, and a frame lays the rows
+    // out several times: the last day found is kept.
+    thread_local! {
+        static LAST: std::cell::Cell<Option<((u64, [u64; 3]), sky::day::SolarDay)>> = const { std::cell::Cell::new(None) };
+    }
+    let key = (utc.to_bits(), observer.to_array().map(f64::to_bits));
+    let day = LAST.with(|last| match last.get() {
+        Some((k, day)) if k == key => day,
+        _ => {
+            let day = sky::day::solar_day(utc, observer);
+            last.set(Some((key, day)));
+            day
+        }
+    });
     match name {
         "dawn" => day.sunrise,
         "noon" => Some(day.noon),
