@@ -95,10 +95,10 @@ def recorder(directory, record, upload=False):
     return ["--record-dir", f"{directory}/records", *([] if upload else ["--no-upload"])]
 
 
-def fly_command(directory, route, size, seconds, record, upload=False, find_window="runner", panel_shot=None, sample=False):
-    """The command that flies one route on the Deck. By default fly.sh looks for the window by
-    timeout's process, which finds none (deck/flights/README.md); `find_window="child"` finds it."""
-    env = [f"EZFS_FIND_WINDOW={find_window}"] if find_window != "runner" else []
+def fly_command(directory, route, size, seconds, record, upload=False, find_window="child", panel_shot=None, sample=False):
+    """The command that flies one route on the Deck. `find_window="child"` has fly.sh look for the
+    window by the program's process; "runner" looks by timeout's, which finds none (deck/flights/README.md)."""
+    env = [f"EZFS_FIND_WINDOW={find_window}"]
     env += [f"EZFS_PANEL_SHOT={panel_shot:g}"] if panel_shot else []
     env += ["EZFS_SAMPLE=1"] if sample else []
     return [*(["env", *env] if env else []), "bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"], *recorder(directory, record, upload)]
@@ -134,7 +134,7 @@ def samples(text, warm):
     }
 
 
-def fly(host, directory, route, size, seconds, local, record=False, upload=False, find_window="runner", panel_shot=None, sample=False):
+def fly(host, directory, route, size, seconds, local, record=False, upload=False, find_window="child", panel_shot=None, sample=False):
     """Flies one route; returns its run record. The raw files go to `local`."""
     command = " ".join(shlex.quote(part) for part in fly_command(directory, route, size, seconds, record, upload, find_window, panel_shot, sample))
     try:
@@ -192,9 +192,9 @@ def main():
     parser.add_argument("--raw", default=os.path.expanduser("~/.local/state/ezfs/deck-flights"), help="where the frame logs and Deck logs are kept")
     parser.add_argument("--dry-run", action="store_true", help="check the Deck and stop")
     parser.add_argument("--record", action="store_true", help="keep a session record of each flight in records/ beside the program")
-    parser.add_argument("--find-window", choices=["runner", "child", "alternate"], default="runner",
-                        help="how fly.sh finds the window to mark as a game: by timeout's process, which finds none (the default), "
-                             "by the program's, or each in turn (runner first); an alternate run's report goes to perf/deck-flights/side/ and not to the trend")
+    parser.add_argument("--find-window", choices=["runner", "child", "alternate"], default="child",
+                        help="how fly.sh finds the window to mark as a game: by the program's process (the default), "
+                             "by timeout's, which finds none, or each in turn (runner first); an alternate run's report goes to perf/deck-flights/side/ and not to the trend")
     parser.add_argument("--samples", action="store_true", help="write the GPU, power, fan and temperature once each second (sample.sh) and give their means")
     parser.add_argument("--panel-shot", type=float, help="write gamescope's focus state and a screenshot of the panel this many seconds into each flight")
     parser.add_argument("--upload", action="store_true", help="with --record, also send the records to the server that the Deck's record.toml names")

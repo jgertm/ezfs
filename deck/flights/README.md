@@ -28,11 +28,12 @@ With `--record`, each flight writes its record to `~/Games/ezfs-flights/records`
 Add `--upload` to also send it to the server that the Deck's `record.toml` names.
 The report and its trend lines give `recorded`.
 
-`fly.sh` marks the program's window as a game window for gamescope. By default it searches for the window by the PID of `timeout`, and finds none.
-Gamescope then does not show the program on the panel. Use `--find-window child` to search by the program's PID.
+`fly.sh` marks the program's window as a game window for gamescope. By default it searches for the window by the program's PID.
+Gamescope then shows the program on the panel, as it does for a player.
+With `--find-window runner` it searches by the PID of `timeout`, and finds none. Gamescope then shows the Steam interface.
 Use `--panel-shot SECONDS` to keep a gamescope screenshot (`panel.png`) and the focus state (`focus_info.txt`) of each flight.
 The focus state has the root window's properties and the `focus:` lines that `gamescopectl focus_info` writes to the journal.
-Use `--find-window alternate` to fly the two searches in turn, the default first.
+Use `--find-window alternate` to fly the two searches in turn, `runner` first.
 An alternate run writes its report to `perf/deck-flights/side/`, with `by_window` for each route. It adds no line to the trend file.
 The report and its trend lines give `find_window`.
 
