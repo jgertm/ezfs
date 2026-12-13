@@ -84,9 +84,21 @@ def program_path():
     return HERE.parent.parent / entry["short"]
 
 
-def fly(host, directory, route, size, seconds, local):
+def recorder(directory, record):
+    """The program's arguments for the session record of a timed flight: none unless asked, so that
+    timings stay comparable, and never sent to a server. A record goes to `records/` in the flights'
+    directory, where `replay.py --deck-records` reads it."""
+    return ["--no-upload", "--record-dir", f"{directory}/records"] if record else ["--no-record"]
+
+
+def fly_command(directory, route, size, seconds, record):
+    """The command that flies one route on the Deck."""
+    return ["bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"], *recorder(directory, record)]
+
+
+def fly(host, directory, route, size, seconds, local, record=False):
     """Flies one route; returns its run record. The raw files go to `local`."""
-    command = " ".join(shlex.quote(part) for part in ["bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
+    command = " ".join(shlex.quote(part) for part in fly_command(directory, route, size, seconds, record))
     try:
         done = ssh(host, command, timeout=seconds + 120)
     except subprocess.TimeoutExpired:
@@ -137,6 +149,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=2, help="flights of each route; two or more measure the run-to-run noise")
     parser.add_argument("--raw", default=os.path.expanduser("~/.local/state/ezfs/deck-flights"), help="where the frame logs and Deck logs are kept")
     parser.add_argument("--dry-run", action="store_true", help="check the Deck and stop")
+    parser.add_argument("--record", action="store_true", help="keep a session record of each flight in records/ beside the program; never sent to a server")
     args = parser.parse_args()
     if args.directory.strip("/") in ("Games/ezfs", "Games", "") or args.directory.startswith(("/", "..")):
         parser.error("use a directory of its own under the Deck's home, not the installed game's")
@@ -195,7 +208,7 @@ def main():
                 results[route["name"]].append({"status": f"not flown: {reason}", "repeat": repeat})
                 continue
             print(f"deck flights: {route['name']}, flight {repeat + 1} of {args.repeats}", file=sys.stderr)
-            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}")
+            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}", args.record)
             record["repeat"] = repeat
             record["before"] = state
             results[route["name"]].append(record)
@@ -213,6 +226,7 @@ def main():
         "time": stamp,
         "build": build,
         "host": args.host,
+        "recorded": args.record,
         "seconds": {"copy": round(copied - began), "all": round(time.monotonic() - began)},
         "routes": [],
     }
@@ -226,7 +240,7 @@ def main():
     path.write_text(json.dumps(report, indent=1) + "\n")
     with open(perf / "trend.jsonl", "a") as trend:
         for route in report["routes"]:
-            trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
+            trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "recorded": args.record, "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
     print(f"deck flights: report {path}; {report['seconds']['all']} s in all", file=sys.stderr)
 
 

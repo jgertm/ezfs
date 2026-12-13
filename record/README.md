@@ -53,7 +53,7 @@ A buffer is late when the writer did not give one back in time. The program then
 
 The program writes the records in `ezfs/records/<session>/` in its data directory.
 On the Deck and on Linux, this is `~/.local/share/ezfs/records/`. Use `--record-dir` to change it.
-Use `--no-record` to fly without a record.
+Use `--no-record` to fly without a record. Use `--no-upload` to keep the record on the device.
 
 | File | Content |
 |---|---|

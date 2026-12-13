@@ -10,6 +10,21 @@ sys.path.insert(0, str(Path(__file__).absolute().parent))
 import replay  # noqa: E402
 
 
+class TimedFlights(unittest.TestCase):
+    """A timed flight keeps no session record unless asked, and never sends one: timings stay comparable."""
+
+    def test_no_record_by_default(self):
+        command = replay.run.fly_command("Games/ezfs-flights", {"name": "r", "query": "?a"}, "1280x800", 60, False)
+        self.assertEqual(command[-1], "--no-record")
+        self.assertNotIn("--record-dir", command)
+
+    def test_a_record_stays_on_the_deck(self):
+        command = replay.run.fly_command("Games/ezfs-flights", {"name": "r", "query": "?a"}, "1280x800", 60, True)
+        self.assertIn("--no-upload", command)
+        self.assertEqual(command[command.index("--record-dir") + 1], "Games/ezfs-flights/records")
+        self.assertNotIn("--no-record", command)
+
+
 class Times(unittest.TestCase):
     def test_zones(self):
         self.assertEqual(replay.parse_time("2026-12-13T10:15:00Z"), 1_797_156_900_000.0)

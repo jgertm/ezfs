@@ -67,10 +67,10 @@ def replay_args(args):
     return out
 
 
-def fetch(host, into):
-    """Copies the Deck's session records to `into`; reads only on the Deck."""
+def fetch(host, source, into):
+    """Copies the Deck's session records in `source` to `into`; reads only on the Deck."""
     into.mkdir(parents=True, exist_ok=True)
-    done = subprocess.run(["rsync", "-rt", "--exclude=*.part", "--exclude=*.sent", "-e", " ".join(run.SSH), f"{host}:{DECK_RECORDS}", f"{into}/"])
+    done = subprocess.run(["rsync", "-rt", "--exclude=*.part", "--exclude=*.sent", "-e", " ".join(run.SSH), f"{host}:{source.rstrip('/')}/", f"{into}/"])
     if done.returncode:
         sys.exit(f"replay: the Deck's records were not copied (rsync exit {done.returncode})")
 
@@ -88,7 +88,9 @@ def on_deck(args, out, window):
     reason = error or run.unfit(state)
     if reason:
         sys.exit(f"replay: not on the Deck now: {reason}")
-    if args.build == "session":
+    if args.program:
+        program = args.program
+    elif args.build == "session":
         release = window.get("release")
         if not release:
             sys.exit("replay: the session names no release (not the installed game): use --build checkout")
@@ -139,6 +141,8 @@ def main():
     parser.add_argument("--level", help="hold this level, not the recorded ones: SCALE,RUNG,RATE,REACH")
     parser.add_argument("--query", help="add these words to the recorded address, for a debug view")
     parser.add_argument("--build", choices=["session", "checkout"], default="session", help="on the Deck: the session's own build, or this checkout's")
+    parser.add_argument("--program", help="on the Deck: this program, relative to its home, as Games/ezfs-flights/ezfs-native for a timed flight's record")
+    parser.add_argument("--deck-records", default=DECK_RECORDS, help="with --fetch: the Deck's records directory, relative to its home; Games/ezfs-flights/records for the timed flights'")
     parser.add_argument("--host", default="deck@steamdeck.local", help="SSH destination of the Deck")
     parser.add_argument("--directory", default="Games/ezfs-replays", help="the replays' directory on the Deck, relative to its home")
     parser.add_argument("--out", help="where the cut record and the results go; by default ~/.local/state/ezfs/replays/<time>")
@@ -155,7 +159,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     records = [Path(r) for r in args.records] if args.records else RECORDS
     if args.fetch:
-        fetch(args.host, STATE / "deck-records" / args.host.split("@")[-1].split(".")[0])
+        fetch(args.host, args.deck_records, STATE / "deck-records" / args.host.split("@")[-1].split(".")[0])
     tool = HERE.parent.parent / "record/window"
     found = subprocess.run([str(tool), "--from", str(int(window[0])), "--to", str(int(window[1])), "--cut", str(out / "record"),
                             *[a for r in records for a in ("--records", str(r))]])

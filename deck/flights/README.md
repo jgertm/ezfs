@@ -23,6 +23,10 @@ The raw frame logs go to `~/.local/state/ezfs/deck-flights/<time>/` on this host
 One run flies each route twice. The difference between the two flights is the run-to-run noise.
 Use `--repeats`, `--only`, and `--dry-run` to change the run. Use `--help` for all options.
 
+A timed flight keeps no session record, so that timings stay comparable. Use `--record` to keep one.
+With `--record`, each flight writes its record to `~/Games/ezfs-flights/records` on the Deck. The program never sends it to a server.
+The report and its trend lines give `recorded`.
+
 ## When the command does not measure
 
 The command checks the Deck before the run and before each flight. It does not measure when:
@@ -53,7 +57,8 @@ All routes use the Deck's 1280 by 800 picture. A route flies for `seconds`. The 
 ## Replay a flight
 
 `bazelisk run //deck/flights:replay -- <time>` replays a window of a flight from its session record.
-On the Deck, it uses `~/Games/ezfs-replays` and the same checks as the timed flights. See [session records](../../record/README.md#replay-a-window).
+On the Deck, it uses `~/Games/ezfs-replays` and the same checks as the timed flights.
+For a timed flight's record, use `--fetch --deck-records Games/ezfs-flights/records --program Games/ezfs-flights/ezfs-native`. See [session records](../../record/README.md#replay-a-window).
 
 ## Report
 

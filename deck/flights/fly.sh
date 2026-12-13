@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Flies one route on the Deck and keeps what it measured in out/<name>/ (run.py).
-# Arguments: name, seconds, size, query. The program is ./ezfs-native beside this script.
+# Arguments: name, seconds, size, query, then the program's other arguments (run.py, `recorder`).
+# The program is ./ezfs-native beside this script.
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
 name=$1 seconds=$2 size=$3 query=$4
+shift 4
 case "$name" in *[!a-zA-Z0-9_-]*|'') echo "bad route name" >&2; exit 2;; esac
 out=$here/out/$name
 rm -rf "$out"
@@ -15,7 +17,7 @@ python3 "$here/input_watch.py" "$((seconds + 15))" > "$out/input.txt" &
 watcher=$!
 timeout --foreground --signal=TERM --kill-after=5 "$((seconds + 60))" \
   "$here/ezfs-native" --size "$size" --present-mode fifo --query "$query" \
-  --frame-log "$out/frames.csv" --stop-after "$seconds" > "$out/stdout.log" 2> "$out/stderr.log" &
+  --frame-log "$out/frames.csv" --stop-after "$seconds" "$@" > "$out/stdout.log" 2> "$out/stderr.log" &
 runner=$!
 # Gamescope shows the window as a game's only with a game's property: these die with the window.
 for _ in $(seq 1 200); do

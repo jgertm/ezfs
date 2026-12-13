@@ -146,6 +146,11 @@ pub struct Cli {
     #[arg(long)]
     no_record: bool,
 
+    /// Keep the session record on this machine: send it to no server,
+    /// whatever record.toml says (a timed flight that records)
+    #[arg(long)]
+    no_upload: bool,
+
     /// Where the session records go; by default
     /// ~/.local/share/ezfs/records/ (or $XDG_DATA_HOME's)
     #[arg(long)]
@@ -388,5 +393,7 @@ mod tests {
         assert_eq!(cli.size, Some((3024, 1724)));
         assert_eq!(cli.present_mode, Some(Present::Immediate));
         assert!(Cli::try_parse_from(["ezfs", "--present-mode", "vsync"]).is_err());
+        let timed = Cli::try_parse_from(["ezfs", "--no-upload", "--record-dir", "records"]).unwrap();
+        assert!(timed.no_upload && !timed.no_record);
     }
 }

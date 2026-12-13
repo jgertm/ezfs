@@ -259,7 +259,9 @@ impl Program {
                     Ok(recorder) => {
                         crate::log::line(&format!("record: session {}", crate::record::session_name(app::native::utc_ms())));
                         self.recorder = Some(recorder);
-                        crate::record::upload(records.clone());
+                        if !self.cli.no_upload {
+                            crate::record::upload(records.clone());
+                        }
                         crate::record::keep_build(records);
                     }
                     Err(e) => crate::log::line(&format!("record: none: {e}")),
