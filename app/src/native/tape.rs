@@ -225,8 +225,13 @@ impl Sim {
     /// attitudes, rad.
     pub fn replay_frame(&mut self, frame: &Frame) -> (f64, f64) {
         platform::set_clock(frame.now);
+        if self.replay_draws {
+            // The frames before are done: none is still on the GPU.
+            self.renderer().poll(true);
+        }
         {
             let mut app = self.app.borrow_mut();
+            app.replay_gave = self.replay_draws.then_some(frame.flags & flags::GAVE != 0);
             app.replay_waiting = Some(frame.flags & flags::WAITING != 0);
             app.replay_hold = false;
             // Frames that waited for the ground in the replay alone do
@@ -253,17 +258,34 @@ impl Sim {
 
     /// Lets the page load while the clock is held and the flight too:
     /// a frame that flies nothing, at the clock's time.
+    /// Draws the recorded frames, each after the GPU has done the frames
+    /// before, and no other: for a replay's pictures. Without it, which
+    /// frames are drawn follows the GPU's pace, as in a flight.
+    pub fn replay_draws(&mut self) {
+        self.replay_draws = true;
+    }
+
     pub fn replay_wait(&mut self) {
         {
             let mut app = self.app.borrow_mut();
             app.replay_waiting = None;
             app.replay_hold = true;
+            app.replay_gave = None;
         }
         self.fly();
     }
 
     /// Whether the ground under the aircraft is loaded as a frame that
     /// flies it needs (`crate::ground_ready`).
+    /// The terrain tiles loaded: how many, and the hash of their set,
+    /// as a `record::Second` item gives them.
+    pub fn terrain_tiles(&self) -> (u32, u64) {
+        let app = self.app.borrow();
+        let cache = app.terrain.borrow();
+        let keys = || cache.tiles.loaded().map(|id| (u64::from(id.level) << 56) | (u64::from(id.x) << 28) | u64::from(id.y));
+        (keys().count() as u32, record::set_hash(keys()))
+    }
+
     pub fn ground_ready(&mut self) -> bool {
         crate::ground_ready(&mut self.app.borrow_mut())
     }

@@ -27,12 +27,16 @@ timeout --foreground --signal=TERM --kill-after=5 600 \
   "$program" --replay "$record" --from "$from" --to "$to" --out "$out/timing" "${timing[@]}" \
   > "$out/timing/stdout.log" 2> "$out/timing/stderr.log" &
 runner=$!
-# Gamescope shows the window as a game's only with a game's property: as fly.sh does.
+# Gamescope shows the window as a game's only with a game's property. The window is the program's,
+# the child of timeout: its process id, not timeout's, finds it.
 for _ in $(seq 1 200); do
-  window=$(xdotool search --pid "$runner" 2>/dev/null | head -1)
+  child=$(pgrep -P "$runner" | head -1)
+  window=$([[ -n $child ]] && xdotool search --pid "$child" 2>/dev/null | head -1)
   if [[ -n $window ]]; then
     xprop -id "$window" -f STEAM_GAME 32c -set STEAM_GAME 413091
     xdotool windowactivate "$window" 2>/dev/null
+    sleep 0.5
+    echo "focused=$(xprop -root GAMESCOPE_FOCUSED_APP 2>/dev/null | sed -n 's/.*= //p')" > "$out/focus.txt"
     break
   fi
   sleep 0.1
@@ -41,6 +45,7 @@ wait "$runner"
 status=$?
 kill "$watcher" 2>/dev/null
 echo "timing=$status" > "$out/status.txt"
+cat "$out/focus.txt" >> "$out/status.txt" 2>/dev/null || echo "focused=none: no window found" >> "$out/status.txt"
 if ((${#pictures[@]})); then
   timeout --signal=TERM --kill-after=5 900 \
     "$program" --headless --replay "$record" --from "$from" --to "$to" --out "$out/pictures" "${timing[@]}" "${pictures[@]}" \

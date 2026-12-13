@@ -463,6 +463,20 @@ rust_binary(
     ],
 )
 
+# Compares pairs of pictures as the gallery does: for pictures made
+# outside it, as a replay's stills on the Deck (record/README.md).
+#   bazelisk run //gallery:difference -- a.png b.png
+rust_binary(
+    name = "difference",
+    srcs = ["src/difference.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":gallery",
+        "@crates//:clap",
+    ],
+)
+
 # The frames of a clip also written as pictures, and the sheet they are
 # put on: none unless asked for. `bazelisk run //gallery:clips --
 # --frames 6 <scene>` sets it.

@@ -434,6 +434,10 @@ struct App {
     /// A replay holds the flight while the page loads, between recorded
     /// frames: as a pause does, and without the ground's wait.
     replay_hold: bool,
+    /// A replay for pictures draws a frame where the recorded frame gave
+    /// one, and no other: whether this one did (`native::Sim::replay_frame`).
+    /// Which frames a flight draws follows the GPU's pace, not the record.
+    replay_gave: Option<bool>,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
@@ -1721,7 +1725,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
-    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app));
+    let behind = match app.replay_gave {
+        Some(gave) => !gave,
+        None => !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app)),
+    };
     app.rendered = false;
     laps.lap("the rest");
     // A still picture that waits for pipelines made aside is drawn on:
@@ -3309,6 +3316,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         waited: false,
         replay_waiting: None,
         replay_hold: false,
+        replay_gave: None,
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,

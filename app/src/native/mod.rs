@@ -79,6 +79,8 @@ pub struct Sim {
     /// A replay's last recorded frame's time on the clock: the next
     /// frame's time step is from it (`replay_frame`).
     replay_last: Option<f64>,
+    /// A replay draws the recorded frames, and only those (`replay_draws`).
+    replay_draws: bool,
 }
 
 impl Drop for Sim {
@@ -109,7 +111,7 @@ impl Sim {
             app.borrow_mut().renderer.keep_gpu_frame_times();
         }
         app.borrow_mut().unseen = unseen;
-        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true, recording: None, replay_last: None })
+        Ok(Sim { app, window, waiting: BTreeMap::new(), kept: 0, watched: None, called: None, refused: 0, gave: true, recording: None, replay_last: None, replay_draws: false })
     }
 
     /// Lets through what the GPU and the files have sent back.

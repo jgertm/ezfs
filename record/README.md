@@ -158,6 +158,7 @@ The results are then in `bazel-testlogs/native/replay_window/test.outputs/`.
 
 The native program replays with `--replay <dir> --from <time> --to <time>`. With `--headless`, it writes the stills and the clip.
 Each replay writes `frames.csv` and `replay.json`. `frames.csv` gives each frame's recorded and replayed interval, CPU time, and GPU time.
+The replay measures its CPU time with the machine clock, because the page clock is held at the recorded time.
 It also gives the distance and the angle between the replayed and the recorded aircraft.
 `replay.json` gives the largest distance and angle, both GPUs, the final flight, and notes.
 
@@ -168,6 +169,10 @@ It also gives the distance and the angle between the replayed and the recorded a
 3. It gives each input and level item to the simulator in the recorded order.
 4. It sets the clock to the recorded time of each frame and calculates the frame. It holds the recorded level and exposure.
 5. Before a frame, it waits until the ground under the aircraft is loaded. It also waits for a complete picture where the recorded frame had one.
+6. A replay for pictures waits for the GPU before each frame. It draws a frame only where the recorded frame gave one to the GPU.
+
+A flight draws a frame only when the GPU is not behind, so its drawn frames follow the GPU. Step 6 draws the same frames again.
+`replay.json` gives the terrain tiles of each still beside the recorded tiles at the last second item.
 
 The replay draws frames from the first 5 s but does not report them. The shadow and terrain caches fill in that time.
 

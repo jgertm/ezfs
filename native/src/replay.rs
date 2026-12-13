@@ -80,6 +80,13 @@ pub struct Replayer {
     extra: String,
     /// The size is `--size`'s, not the record's.
     sized: bool,
+    /// The terrain tiles of the last second item passed, and when.
+    second: Option<(u32, u64, f64)>,
+    /// Each still: its name, and the terrain tiles drawn with it against
+    /// the recorded ones.
+    stills_tiles: Vec<serde_json::Value>,
+    /// The UTC time of the last frame flown.
+    last_utc: f64,
     notes: Vec<String>,
 }
 
@@ -134,7 +141,7 @@ impl Replayer {
         let pictures = !stills.is_empty() || cli.clip_every.is_some();
         let level = cli.replay_level.as_deref().map(parse_level).transpose()?;
         let extra = cli.replay_query.clone().unwrap_or_default();
-        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), notes: Vec::new() })
+        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), second: None, stills_tiles: Vec::new(), last_utc: f64::NAN, notes: Vec::new() })
     }
 
     /// The recorded clock time of the next frame to fly, and of the
@@ -164,6 +171,7 @@ impl Replayer {
     pub fn begin(&mut self, sim: &mut Sim) -> Result<(), String> {
         if self.pictures {
             sim.draw_every_frame();
+            sim.replay_draws();
         }
         sim.replay_key(&self.key)?;
         if let Some(level) = &self.level {
@@ -194,6 +202,9 @@ impl Replayer {
         }
         self.waiting_since = None;
         for item in &self.items[self.at..next] {
+            if let Item::Second(s) = item {
+                self.second = Some((s.tiles, s.tiles_hash, self.last_utc));
+            }
             match (item, &self.level) {
                 (Item::Level(_), Some(_)) => {}
                 (Item::Resize { .. }, _) if self.sized => {}
@@ -201,12 +212,16 @@ impl Replayer {
             }
         }
         self.at = next + 1;
+        self.last_utc = frame.utc;
         let began = Instant::now();
         let (distance, angle) = sim.replay_frame(&frame);
+        // The page's time by the machine's clock: the page's own clock
+        // is held at the recorded time, and measures nothing.
+        let cpu_ms = began.elapsed().as_secs_f64() * 1000.0;
         let interval_ms = self.last.map_or(0.0, |last| (began - last).as_secs_f64() * 1000.0);
         self.last = Some(began);
         if frame.utc >= self.from {
-            let (cpu_ms, gpu_ms) = sim.frame_ms();
+            let (_, gpu_ms) = sim.frame_ms();
             self.rows.push(Row { recorded: frame, interval_ms, cpu_ms, gpu_ms, distance, angle, waited: std::mem::take(&mut self.waits) });
             self.capture(sim, &frame);
             self.flown += 1;
@@ -220,7 +235,21 @@ impl Replayer {
         let mut names = Vec::new();
         while let Some(&t) = self.stills.first().filter(|&&t| frame.utc >= t) {
             self.stills.remove(0);
-            names.push(format!("still-{}.png", t as i64));
+            let name = format!("still-{}.png", t as i64);
+            // The tiles the still is drawn with, against those the
+            // record had at its last second item: where they differ, the
+            // picture can (record/README.md, "Limits").
+            let (tiles, hash) = sim.terrain_tiles();
+            self.stills_tiles.push(serde_json::json!({
+                "still": name,
+                "tiles": tiles,
+                "tiles_hash": format!("{hash:016x}"),
+                "recorded_tiles": self.second.map(|s| s.0),
+                "recorded_tiles_hash": self.second.map(|s| format!("{:016x}", s.1)),
+                "recorded_at": self.second.map(|s| record::iso(s.2)),
+                "same_tiles": self.second.is_some_and(|s| s.1 == hash),
+            }));
+            names.push(name);
         }
         if let Some(every) = self.clip_every
             && self.flown.is_multiple_of(every.max(1))
@@ -283,6 +312,7 @@ impl Replayer {
             "gpu": format!("{} {}", info.name, info.driver),
             "recorded_gpu": self.header.gpu,
             "flight": serde_json::from_str::<serde_json::Value>(&sim.flight_json()).unwrap_or_default(),
+            "stills": self.stills_tiles,
             "notes": self.notes,
         });
         let path = self.out.join("replay.json");
@@ -352,7 +382,15 @@ pub fn fly(cli: &Cli, root: &Path, query: &str, frames: u32) -> Result<(), Strin
     let header = crate::window::header(&sim, cli, query, size);
     let mut recorder = crate::record::Recorder::start(&mut sim, &records, header)?;
     let mut taken = Vec::new();
+    // At the pace of a flight: the files the picture needs come in the
+    // flight's time, as they come to a pilot, and not all at once after
+    // frames drawn faster than they can come.
+    let paced = Instant::now();
     for n in 0..frames {
+        let due = Duration::from_secs_f64(f64::from(n) / 60.0);
+        if let Some(wait) = due.checked_sub(paced.elapsed()) {
+            std::thread::sleep(wait);
+        }
         app::native::skip_clock(1000.0 / 60.0);
         let now = app::native::now();
         sim.fly();

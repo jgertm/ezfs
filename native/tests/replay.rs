@@ -8,8 +8,9 @@
 //! 2. The program replays the record with no window and writes the
 //!    stills of the same frames, by their recorded times.
 //! 3. The program replays the record a second time. The two replays'
-//!    stills are the same, pixel for pixel; the replayed aircraft is
-//!    where the recorded one was in every frame.
+//!    stills are the same, pixel for pixel: a replay for pictures draws
+//!    the frames the flight drew, and only those. The replayed aircraft
+//!    is where the recorded one was in every frame.
 //! 4. Each still is the picture flown within `FLOWN`, and its mean
 //!    moved less than `gallery::SHIFT`.
 //!
@@ -54,18 +55,27 @@ fn a_recorded_flight_replays_to_the_same_pictures() {
     assert!(report["notes"].as_array().unwrap().is_empty(), "{report}");
     let again = out.join("again");
     launch::run(&["--headless", "--replay", &s(&records), "--stills", &stills.join(","), "--out", &s(&again), "--timeout", "240"]);
+    // The terrain tiles each still was drawn with, by each replay, for
+    // the message.
+    let tiles = |dir: &std::path::Path| -> serde_json::Map<String, serde_json::Value> {
+        let report: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("replay.json")).unwrap()).unwrap();
+        report["stills"].as_array().unwrap().iter().map(|s| (s["still"].as_str().unwrap().to_string(), s.clone())).collect()
+    };
+    let (tiles_replayed, tiles_again) = (tiles(&replayed), tiles(&again));
     let mut failures = Vec::new();
     for utc in pictures.values() {
         let name = format!("still-{}.png", utc.as_i64().unwrap());
+        let (r, a) = (&tiles_replayed[&name], &tiles_again[&name]);
         let d = gallery::difference(&fs::read(replayed.join(&name)).unwrap(), &fs::read(again.join(&name)).unwrap()).unwrap();
-        eprintln!("{name}, replayed twice: {:.4}% of pixels differ", d.share * 100.0);
+        eprintln!("{name}, replayed twice: {:.4}% of pixels differ; tiles {} and {}, recorded {}", d.share * 100.0, r["tiles"], a["tiles"], r["recorded_tiles"]);
         if d.share > 0.0 {
             failures.push(format!("{name}: two replays differ in {:.4}% of pixels", d.share * 100.0));
         }
     }
     for (name, utc) in &pictures {
+        let still = format!("still-{}.png", utc.as_i64().unwrap());
         let a = fs::read(flown.join(name)).unwrap();
-        let b = fs::read(replayed.join(format!("still-{}.png", utc.as_i64().unwrap()))).unwrap();
+        let b = fs::read(replayed.join(still)).unwrap();
         let d = gallery::difference(&a, &b).unwrap();
         let line = format!("{name}: {:.4}% of pixels differ, the mean moved {:+.3} {:+.3} {:+.3}", d.share * 100.0, d.shift[0], d.shift[1], d.shift[2]);
         eprintln!("{line}");
