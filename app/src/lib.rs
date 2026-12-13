@@ -150,22 +150,6 @@ const SEA_ABOVE: f64 = 1000.0;
 /// level: about the flight to its horizon, and at the points a start
 /// waits to be placed on. The tiles it has not are asked for; the rest
 /// of the model is asked for once the picture is first complete.
-/// Whether a frame now would fly the flight on the ground a frame then
-/// had: sea level there, and the finest terrain under an aircraft below
-/// `TERRAIN_NEEDED_BELOW` (`frame`'s `waiting`), with a margin. A
-/// replay waits for it before a recorded frame that flew
-/// (`native::Sim::replay`).
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn ground_ready(app: &mut App) -> bool {
-    if !sea_level_there(app) {
-        return false;
-    }
-    let at = sim::geodesy::from_ecef(app.flight.state.pos);
-    let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
-    let cache = app.terrain.borrow();
-    cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
-}
-
 fn sea_level_there(app: &mut App) -> bool {
     let at = sim::geodesy::from_ecef(app.flight.state.pos);
     let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
@@ -196,6 +180,22 @@ fn sea_level_there(app: &mut App) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         Err(e) => panic!("{e}"),
     }
+}
+
+/// Whether a frame now would fly the flight on the ground a frame then
+/// had: sea level there, and the finest terrain under an aircraft below
+/// `TERRAIN_NEEDED_BELOW` (`frame`'s `waiting`), with a margin. A
+/// replay waits for it before a recorded frame that flew
+/// (`native::Sim::replay`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn ground_ready(app: &mut App) -> bool {
+    if !sea_level_there(app) {
+        return false;
+    }
+    let at = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
+    let cache = app.terrain.borrow();
+    cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
 }
 
 struct App {
