@@ -57,6 +57,7 @@ const SCREENS: [&[(&str, &str)]; 11] = [
 
 /// Every screen at a size: what is wrong with it.
 fn screens(sim: &mut Sim, size: &Size) -> Vec<String> {
+    let began = std::time::Instant::now();
     let mut out = Vec::new();
     for path in SCREENS {
         while menu(sim) != "Paused" {
@@ -69,6 +70,7 @@ fn screens(sim: &mut Sim, size: &Size) -> Vec<String> {
         frames(sim, 1);
         out.extend(faults(sim, size));
     }
+    eprintln!("menu fit: {} in {:.2} s", size.name, began.elapsed().as_secs_f64());
     out
 }
 
@@ -106,7 +108,11 @@ fn faults(sim: &Sim, size: &Size) -> Vec<String> {
 
 #[test]
 fn rows_fit_and_every_character_is_drawn() {
-    let mut sim = headless::loaded(&format!("still&{}", headless::PLAIN), headless::SMALL);
+    // The ground at the least detail: the windows here are up to 1668
+    // pixels tall, and the ground of a picture that tall is what most of
+    // the time would go to. The rows do not depend on it. The last
+    // `detail` in a query is the one used.
+    let mut sim = headless::loaded(&format!("still&{}&detail=0.01", headless::PLAIN), headless::SMALL);
     // A pad, as the touch controls are one of their own: the Keys
     // screen has its pad column, the longest.
     let mut pad = headless::pad("Xbox 360 Controller (STANDARD GAMEPAD Vendor: 045e Product: 028e)", "standard");

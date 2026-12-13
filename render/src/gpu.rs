@@ -8720,7 +8720,7 @@ impl Renderer {
     pub fn set_ui(&mut self, frame: Option<crate::ui::Frame>) {
         if let Some(frame) = frame {
             let ui = self.ui.get_or_insert_with(|| crate::ui::Overlay::new(&self.device, self.config.format));
-            ui.frame = frame;
+            ui.set_frame(frame);
         } else { self.ui = None; }
     }
 

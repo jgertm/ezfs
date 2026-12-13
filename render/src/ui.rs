@@ -13,9 +13,21 @@ struct Vertex {
     stroke: [f32; 4],
 }
 
+/// Triangles that a frame drew (`Frame::part`), kept to draw again. The
+/// overlay keeps a part's triangles on the GPU while each frame puts it:
+/// the pause menu's map is sent once, not each frame.
+#[derive(Clone)]
+pub struct Part {
+    id: u64,
+    size: (u32, u32),
+    vertices: std::sync::Arc<[Vertex]>,
+}
+
 #[derive(Default)]
 pub struct Frame {
     vertices: Vec<Vertex>,
+    /// Parts put (`put`), each drawn before the corner at its index.
+    parts: Vec<(usize, Part)>,
     images: Vec<(u64, [f32; 4])>,
     pub paused: bool,
     pub size: (u32, u32),
@@ -65,6 +77,8 @@ impl Frame {
         let aspect = self.size.0 as f32 / self.size.1 as f32;
         let half_extent = glam::vec3(panel.size.0 as f32, panel.size.1 as f32, 0.0)
             * (0.5 * metres_per_pixel);
+        let mut panel = panel;
+        panel.inline();
         self.vertices.extend(panel.vertices.into_iter().map(|vertex| {
             let local = glam::Vec3::from_array(vertex.position) * half_extent;
             let p = rotation * (origin + local);
@@ -74,8 +88,10 @@ impl Frame {
     /// Rotate the flat artwork produced by `draw` around a pixel-space pivot.
     /// Transform in place so nested printed cards need no temporary frames.
     pub fn rotated(&mut self, pivot: [f32; 2], angle: f32, draw: impl FnOnce(&mut Self)) {
+        self.inline();
         let first = self.vertices.len();
         draw(self);
+        self.inline();
         let (sin, cos) = angle.sin_cos();
         for vertex in &mut self.vertices[first..] {
             let x = (vertex.position[0] + 1.) * self.size.0 as f32 * 0.5 - pivot[0];
@@ -88,18 +104,44 @@ impl Frame {
     /// The triangles in drawing order: for each corner, its clip x, y
     /// and w, and the colour. A test rasterises them in software.
     pub fn triangles(&self) -> Vec<([[f32; 3]; 3], [f32; 4])> {
-        self.vertices.chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
+        self.flat().chunks_exact(3).map(|t| ([t[0].position, t[1].position, t[2].position], t[0].color)).collect()
     }
 
     /// Each corner of each triangle in drawing order: its clip x, y and
     /// w, its colour, and its stroke (`smooth_line`: along, across, half
     /// length, half width; a w below 0 for none). A test rasterises them.
     pub fn corners(&self) -> Vec<([f32; 3], [f32; 4], [f32; 4])> {
-        self.vertices.iter().map(|v| (v.position, v.color, v.stroke)).collect()
+        self.flat().iter().map(|v| (v.position, v.color, v.stroke)).collect()
+    }
+
+    /// Every corner in drawing order, the parts' among them.
+    fn flat(&self) -> std::borrow::Cow<'_, [Vertex]> {
+        if self.parts.is_empty() {
+            return std::borrow::Cow::Borrowed(&self.vertices);
+        }
+        let mut out = Vec::with_capacity(self.vertices.len() + self.parts.iter().map(|(_, p)| p.vertices.len()).sum::<usize>());
+        let mut from = 0;
+        for (at, part) in &self.parts {
+            out.extend_from_slice(&self.vertices[from..*at]);
+            out.extend_from_slice(&part.vertices);
+            from = *at;
+        }
+        out.extend_from_slice(&self.vertices[from..]);
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// Puts the parts' corners among the frame's own, for a change to
+    /// all of them.
+    fn inline(&mut self) {
+        if !self.parts.is_empty() {
+            self.vertices = self.flat().into_owned();
+            self.parts.clear();
+        }
     }
 
     /// Keeps only the triangles whose colour `keep` accepts.
     pub fn retain(&mut self, keep: impl Fn([f32; 4]) -> bool) {
+        self.inline();
         let kept: Vec<Vertex> = self.vertices.chunks_exact(3).filter(|t| keep(t[0].color)).flatten().copied().collect();
         self.vertices = kept;
     }
@@ -143,9 +185,27 @@ impl Frame {
         let triangles = ears(corners);
         self.vertices.extend(triangles.iter().flat_map(|t| t.map(|i| point(corners[i]))));
     }
-    /// How many corners the frame has: a mark for `clip`.
-    pub fn mark(&self) -> usize {
+    /// How many corners the frame has: a mark for `clip` and `part`.
+    pub fn mark(&mut self) -> usize {
+        self.inline();
         self.vertices.len()
+    }
+    /// A copy of what was drawn since `mark`, to draw again with `put`
+    /// into a frame of the same size.
+    pub fn part(&mut self, mark: usize) -> Part {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        self.inline();
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Part { id, size: self.size, vertices: self.vertices[mark..].into() }
+    }
+    /// Draws a `part` again. A part from a frame of another size is
+    /// refused: its corners are in that frame's clip space.
+    pub fn put(&mut self, part: &Part) -> bool {
+        if part.size != self.size {
+            return false;
+        }
+        self.parts.push((self.vertices.len(), part.clone()));
+        true
     }
 
     /// Cuts the triangles drawn since `mark` to the rectangle `rect`
@@ -153,6 +213,7 @@ impl Frame {
     /// are interpolated linearly, as the rasteriser does, so a cut
     /// shape looks as before inside the rectangle.
     pub fn clip(&mut self, mark: usize, rect: [f32; 4]) {
+        self.inline();
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let [x, y, rw, rh] = rect;
         // The rectangle's edges in clip space: (axis, bound, keep above).
@@ -166,7 +227,13 @@ impl Frame {
             }
         };
         let tail = self.vertices.split_off(mark);
+        let within = |v: &Vertex| planes.iter().all(|&(axis, bound, above)| if above { v.position[axis] >= bound } else { v.position[axis] <= bound });
         for t in tail.chunks_exact(3) {
+            // A triangle wholly inside is kept as it is.
+            if t.iter().all(within) {
+                self.vertices.extend_from_slice(t);
+                continue;
+            }
             let mut poly: Vec<Vertex> = t.to_vec();
             for &(axis, bound, above) in &planes {
                 let inside = |v: &Vertex| if above { v.position[axis] >= bound } else { v.position[axis] <= bound };
@@ -391,7 +458,7 @@ impl Pictures {
     /// `frame` drawn, and the pixels of `region` (x, y, width, height)
     /// as rows of RGBA bytes. It waits for the GPU.
     pub fn read(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, frame: Frame, region: [u32; 4]) -> Vec<u8> {
-        self.overlay.frame = frame;
+        self.overlay.set_frame(frame);
         let [x, y, width, height] = region;
         let row = (width * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -433,7 +500,14 @@ pub(crate) struct Overlay {
         (u32, u32),
     )>,
     pub(crate) frozen: bool,
-    pub frame: Frame,
+    frame: Frame,
+    /// The triangles of `frame` on the GPU, if they are the same as
+    /// those of a frame already drawn: a menu at rest, with its map,
+    /// is not sent again each frame.
+    buffer: Option<wgpu::Buffer>,
+    /// The parts' triangles on the GPU, by the part: those the last
+    /// frame put.
+    parts: std::collections::HashMap<u64, wgpu::Buffer>,
 }
 impl Overlay {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
@@ -532,6 +606,8 @@ impl Overlay {
             scene: None,
             frozen: false,
             frame: Frame::default(),
+            buffer: None,
+            parts: std::collections::HashMap::new(),
         }
     }
     pub fn image(
@@ -625,6 +701,15 @@ impl Overlay {
         }
         self.scene.as_ref().unwrap().0.clone()
     }
+    /// Takes the next frame to draw. Its triangles go to the GPU again
+    /// only if they differ from the last frame's.
+    pub fn set_frame(&mut self, frame: Frame) {
+        let last = std::mem::replace(&mut self.frame, frame);
+        if bytemuck::cast_slice::<Vertex, u8>(&last.vertices) != bytemuck::cast_slice::<Vertex, u8>(&self.frame.vertices) {
+            self.buffer = None;
+        }
+    }
+
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
@@ -665,11 +750,25 @@ impl Overlay {
             if self.frame.paused { frozen } else { scene },
         );
         self.frozen = self.frame.paused;
-        if !self.frame.vertices.is_empty() {
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("UI text"),
-                contents: bytemuck::cast_slice(&self.frame.vertices),
-                usage: wgpu::BufferUsages::VERTEX,
+        self.parts.retain(|id, _| self.frame.parts.iter().any(|(_, p)| p.id == *id));
+        for (_, part) in &self.frame.parts {
+            self.parts.entry(part.id).or_insert_with(|| {
+                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("UI part"),
+                    contents: bytemuck::cast_slice(&part.vertices),
+                    usage: wgpu::BufferUsages::VERTEX,
+                })
+            });
+        }
+        if !self.frame.vertices.is_empty() || !self.frame.parts.is_empty() {
+            let own = (!self.frame.vertices.is_empty()).then(|| {
+                &*self.buffer.get_or_insert_with(|| {
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("UI text"),
+                        contents: bytemuck::cast_slice(&self.frame.vertices),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    })
+                })
             });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("UI"),
@@ -685,8 +784,21 @@ impl Overlay {
                 ..Default::default()
             });
             pass.set_pipeline(&self.pipeline);
-            pass.set_vertex_buffer(0, buffer.slice(..));
-            pass.draw(0..self.frame.vertices.len() as u32, 0..1);
+            // The frame's own corners, with each part drawn in its place.
+            let mut from = 0;
+            for (at, part) in self.frame.parts.iter().map(|(at, p)| (*at, Some(p))).chain([(self.frame.vertices.len(), None)]) {
+                if let Some(own) = own
+                    && at > from
+                {
+                    pass.set_vertex_buffer(0, own.slice(..));
+                    pass.draw(from as u32..at as u32, 0..1);
+                }
+                from = at;
+                if let Some(part) = part {
+                    pass.set_vertex_buffer(0, self.parts[&part.id].slice(..));
+                    pass.draw(0..part.vertices.len() as u32, 0..1);
+                }
+            }
         }
         for (key, [x, y, w, h]) in &self.frame.images {
             let Some(group) = self.images.get(key) else {

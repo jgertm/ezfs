@@ -41,6 +41,9 @@ pub(crate) struct Map {
     pub(crate) failed: Vec<String>,
     /// The last map drawn, and what it was drawn for.
     drawn: RefCell<Option<(Key, Rc<chart::Display>)>>,
+    /// The last map put in a frame, cut to its rectangle, and its key
+    /// and corner there: a menu at rest draws it again without a cut.
+    framed: RefCell<Option<((Key, [u32; 2]), render::ui::Part)>>,
 }
 
 /// What a map depends on: a change of any part draws it again.
@@ -164,18 +167,24 @@ fn heading(app: &App) -> f64 {
     yaw.rem_euclid(std::f64::consts::TAU)
 }
 
+/// What the map of the paused flight at `size` pixels depends on.
+fn key(app: &App, size: [f32; 2], text: f32) -> Key {
+    let g = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
+    Key {
+        view: [(lat * 1e6) as i64, (lon * 1e6) as i64, (heading(app) * 1e4) as i64, size[0] as i64, size[1] as i64, (text * 8.0) as i64],
+        tiles: app.map.tiles.len(),
+        terrain: app.terrain.borrow().changes(),
+    }
+}
+
 /// The map of the paused flight, `size` pixels, with the menus' text
 /// size: made again only when what it shows has changed.
 fn display(app: &App, size: [f32; 2], text: f32) -> Rc<chart::Display> {
     let g = sim::geodesy::from_ecef(app.flight.state.pos);
     let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
     let heading = heading(app);
-    let terrain = app.terrain.borrow().changes();
-    let key = Key {
-        view: [(lat * 1e6) as i64, (lon * 1e6) as i64, (heading * 1e4) as i64, size[0] as i64, size[1] as i64, (text * 8.0) as i64],
-        tiles: app.map.tiles.len(),
-        terrain,
-    };
+    let key = key(app, size, text);
     if let Some((k, d)) = app.map.drawn.borrow().as_ref()
         && *k == key
     {
@@ -198,6 +207,14 @@ fn display(app: &App, size: [f32; 2], text: f32) -> Rc<chart::Display> {
 /// Draws the map into `frame` at `rect` (x, y, width, height), pixels.
 pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     let [x, y, w, h] = rect;
+    // The same map at the same place: its triangles as last cut.
+    let framed = (key(app, [w, h], text), [x.to_bits(), y.to_bits()]);
+    if let Some((k, part)) = app.map.framed.borrow().as_ref()
+        && *k == framed
+        && frame.put(part)
+    {
+        return;
+    }
     let d = display(app, [w, h], text);
     let at = |p: [f32; 2]| [x + p[0], y + p[1]];
     let mark = frame.mark();
@@ -223,6 +240,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame, rect: [f32; 4], text: f32) {
     // Nothing of the map goes past its frame: a symbol, a line or a
     // label at the edge is cut there.
     frame.clip(mark, rect);
+    *app.map.framed.borrow_mut() = Some((framed, frame.part(mark)));
 }
 
 #[cfg(not(target_arch = "wasm32"))]
