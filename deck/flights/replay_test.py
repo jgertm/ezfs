@@ -29,6 +29,19 @@ class TimedFlights(unittest.TestCase):
         self.assertEqual(replay.run.fly_command("D", route, "1280x800", 60, False)[0], "bash")
         command = replay.run.fly_command("D", route, "1280x800", 60, False, find_window="child", panel_shot=45)
         self.assertEqual(command[:4], ["env", "EZFS_FIND_WINDOW=child", "EZFS_PANEL_SHOT=45", "bash"])
+        self.assertIn("EZFS_SAMPLE=1", replay.run.fly_command("D", route, "1280x800", 60, False, sample=True))
+
+    def test_samples_give_means_after_the_warm_up(self):
+        text = "seconds,busy_percent,power_mw,fan_rpm,temperature_mc,steam_gpu_ms,ours_gpu_ms\n" \
+               "0.5,0,4000,1000,50000,100.0,\n" \
+               "20.5,90,9000,3000,60000,200.0,0.0\n" \
+               "30.5,80,11000,3200,62000,300.0,500.0\n"
+        got = replay.run.samples(text, 20)
+        self.assertEqual(got["busy_percent"], 85.0)
+        self.assertEqual(got["power_w"], 10.0)
+        self.assertEqual(got["fan_rpm_start"], 1000.0)
+        self.assertEqual(got["steam_gpu_ms_per_s"], 10.0)
+        self.assertEqual(got["ours_gpu_ms_per_s"], 50.0)
 
     def test_upload_only_when_asked(self):
         command = replay.run.fly_command("Games/ezfs-flights", {"name": "r", "query": "?a"}, "1280x800", 60, True, upload=True)

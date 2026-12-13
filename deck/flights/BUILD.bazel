@@ -15,6 +15,7 @@ py_binary(
         "fly.sh",
         "input_watch.py",
         "routes.json",
+        "sample.sh",
         "//native:deck_layout",
     ],
     legacy_create_init = 0,

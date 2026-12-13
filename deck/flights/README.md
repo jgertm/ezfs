@@ -30,8 +30,15 @@ The report and its trend lines give `recorded`.
 
 `fly.sh` marks the program's window as a game window for gamescope. By default it searches for the window by the PID of `timeout`, and finds none.
 Gamescope then does not show the program on the panel. Use `--find-window child` to search by the program's PID.
-Use `--panel-shot SECONDS` to keep a gamescope screenshot (`panel.png`) and the focus properties (`focus_info.txt`) of each flight.
+Use `--panel-shot SECONDS` to keep a gamescope screenshot (`panel.png`) and the focus state (`focus_info.txt`) of each flight.
+The focus state has the root window's properties and the `focus:` lines that `gamescopectl focus_info` writes to the journal.
+Use `--find-window alternate` to fly the two searches in turn, the default first.
+An alternate run writes its report to `perf/deck-flights/side/`, with `by_window` for each route. It adds no line to the trend file.
 The report and its trend lines give `find_window`.
+
+Use `--samples` to write `samples.csv` once each second with `sample.sh`. A sample has the GPU load, the GPU power, the fan, and the GPU temperature.
+It also has the GPU time of the Steam interface and of the program, from the kernel's DRM counters. Gamescope's counters are closed to the `deck` user.
+The run record gives the means after the warm-up in `samples`.
 
 ## When the command does not measure
 
