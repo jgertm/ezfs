@@ -28,6 +28,11 @@ With `--record`, each flight writes its record to `~/Games/ezfs-flights/records`
 Add `--upload` to also send it to the server that the Deck's `record.toml` names.
 The report and its trend lines give `recorded`.
 
+`fly.sh` marks the program's window as a game window for gamescope. By default it searches for the window by the PID of `timeout`, and finds none.
+Gamescope then does not show the program on the panel. Use `--find-window child` to search by the program's PID.
+Use `--panel-shot SECONDS` to keep a gamescope screenshot (`panel.png`) and the focus properties (`focus_info.txt`) of each flight.
+The report and its trend lines give `find_window`.
+
 ## When the command does not measure
 
 The command checks the Deck before the run and before each flight. It does not measure when:

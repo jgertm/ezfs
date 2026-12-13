@@ -23,7 +23,7 @@ timeout --foreground --signal=TERM --kill-after=5 "$((seconds + 60))" \
 runner=$!
 # Gamescope shows the window as a game's only with a game's property: these die with the window.
 if [[ -n ${EZFS_PANEL_SHOT:-} ]]; then
-  (sleep "$EZFS_PANEL_SHOT"; gamescopectl focus_info > "$out/focus_info.txt" 2>&1; gamescopectl screenshot "$out/panel.png" > /dev/null 2>&1) &
+  (sleep "$EZFS_PANEL_SHOT"; xprop -root GAMESCOPE_FOCUSED_WINDOW GAMESCOPE_FOCUSED_APP GAMESCOPE_FOCUSABLE_WINDOWS GAMESCOPE_FOCUSABLE_APPS > "$out/focus_info.txt" 2>&1; gamescopectl screenshot "$out/panel.png" > /dev/null 2>&1) &
 fi
 for _ in $(seq 1 200); do
   if [[ ${EZFS_FIND_WINDOW:-runner} == child ]]; then pid=$(pgrep -P "$runner" | head -1); else pid=$runner; fi
@@ -32,7 +32,8 @@ for _ in $(seq 1 200); do
     xprop -id "$window" -f STEAM_GAME 32c -set STEAM_GAME 413091
     xdotool windowactivate "$window" 2>/dev/null
     sleep 0.5
-    echo "focused=$(xprop -root GAMESCOPE_FOCUSED_APP 2>/dev/null | sed -n 's/.*= //p')" > "$out/focus.txt"
+    printf "window=%s\n" "$window" > "$out/focus.txt"
+    echo "focused=$(xprop -root GAMESCOPE_FOCUSED_APP 2>/dev/null | sed -n 's/.*= //p')" >> "$out/focus.txt"
     break
   fi
   sleep 0.1
