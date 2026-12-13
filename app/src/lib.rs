@@ -182,6 +182,22 @@ fn sea_level_there(app: &mut App) -> bool {
     }
 }
 
+/// Whether a frame now would fly the flight on the ground a frame then
+/// had: sea level there, and the finest terrain under an aircraft below
+/// `TERRAIN_NEEDED_BELOW` (`frame`'s `waiting`), with a margin. A
+/// replay waits for it before a recorded frame that flew
+/// (`native::Sim::replay`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn ground_ready(app: &mut App) -> bool {
+    if !sea_level_there(app) {
+        return false;
+    }
+    let at = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
+    let cache = app.terrain.borrow();
+    cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
+}
+
 struct App {
     /// The geoid's tiles on their way (`sea_level_there`), and how many
     /// it had when `data-geoid-tiles` last said.
@@ -408,6 +424,20 @@ struct App {
     /// The flight moves only when asked, by this many seconds a step:
     /// see `steps_left`.
     stepped: Option<f64>,
+    /// Whether the last frame held the flight: ground not yet there, a
+    /// place being found, or clouds without their noise. A session
+    /// record keeps it (`native::Sim::record_frame`).
+    waited: bool,
+    /// A replay's frame holds the flight as the recorded frame did,
+    /// whatever is loaded (`native::Sim::replay`).
+    replay_waiting: Option<bool>,
+    /// A replay holds the flight while the page loads, between recorded
+    /// frames: as a pause does, and without the ground's wait.
+    replay_hold: bool,
+    /// A replay for pictures draws a frame where the recorded frame gave
+    /// one, and no other: whether this one did (`native::Sim::replay_frame`).
+    /// Which frames a flight draws follows the GPU's pace, not the record.
+    replay_gave: Option<bool>,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
@@ -455,6 +485,10 @@ struct App {
     /// The GPU time of each pass of the latest frame timed, ms, by the
     /// pass's name: for a native frame log (`native::Sim::pass_gpu_ms`).
     pass_gpu_ms: Vec<(&'static str, f64)>,
+    /// The page's own time for the last frame drawn and the GPU's time
+    /// of the latest frame timed, ms: for a native frame log where no
+    /// fidelity measures them (`native::Sim::frame_ms`).
+    frame_ms: (f64, Option<f64>),
     /// What the page tells the tools that measure it: see `measure.rs`.
     measuring: Measuring,
 }
@@ -840,6 +874,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         recover::stopped(app, failure);
         return false;
     }
+    // Held until the flight is flown below.
+    app.waited = true;
     // Sea level is not there where this frame would ask for it: its
     // tiles are asked for, and nothing is flown or drawn without them.
     if !sea_level_there(app) {
@@ -998,16 +1034,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
         let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some() || (noiseless && app.flight.weather.clouds.any());
+        let waiting = app.replay_waiting.unwrap_or(waiting);
         // An open menu holds the flight, as a pause does. A tutorial
         // flies the frame itself (`session::tutorial::frame`).
         let (flight, run) = match app.tutorial {
-            Some(run) if !waiting => {
+            Some(run) if !waiting && !app.replay_hold => {
                 let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
                 let run = session::tutorial::Run { family, ..run };
                 let (run, flight) = session::tutorial::frame(&world, session::tutorial::field(&world), &run, &app.flight, &inputs, &asked, dt);
                 (flight, Some(run))
             }
-            run if waiting || app.pause.is_some() => (app.flight, run),
+            run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         laps.lap("flight: tick");
@@ -1070,6 +1107,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run)
     });
+    app.waited = waiting;
     app.audio.frame(&heard, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
@@ -1687,7 +1725,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
-    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app));
+    let behind = match app.replay_gave {
+        Some(gave) => !gave,
+        None => !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app)),
+    };
     app.rendered = false;
     laps.lap("the rest");
     // A still picture that waits for pipelines made aside is drawn on:
@@ -1836,6 +1877,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         if !stats.passes.is_empty() {
             app.cpu_laps = drawn;
+            app.frame_ms.0 = cpu;
         }
         // Nothing was drawn if the surface was not ready.
         if !stats.passes.is_empty() && !app.driven {
@@ -1945,6 +1987,7 @@ fn frame(app: &mut App, now: f64) -> bool {
                     fidelity.gpu_timed = Some(ms);
                 }
                 app.pass_gpu_ms = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
+                app.frame_ms.1 = Some(ms);
                 let shown = hud::smooth(app.gpu_ms, ms);
                 app.gpu_ms = Some(shown);
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
@@ -3270,6 +3313,10 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         field_whole: false,
         still: start.still,
         stepped: start.stepped,
+        waited: false,
+        replay_waiting: None,
+        replay_hold: false,
+        replay_gave: None,
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
@@ -3290,6 +3337,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         pixels: start.pixels,
         gpu_ms: None,
         pass_gpu_ms: Vec::new(),
+        frame_ms: (0.0, None),
         measuring: Measuring {
             overdraw: start.overdraw,
             probe: start.probe.clone(),

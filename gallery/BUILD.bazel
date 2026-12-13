@@ -56,6 +56,8 @@ rust_library(
         # The public site's tests: what a flight fetches, and the site
         # laid out for Cloudflare flown from a plain file server.
         "//deploy:__pkg__",
+        # The native program's replay test holds its stills to the same limit.
+        "//native:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
     ],
@@ -466,6 +468,20 @@ rust_binary(
         "//perf",
         "@crates//:clap",
         "@crates//:serde_json",
+    ],
+)
+
+# Compares pairs of pictures as the gallery does: for pictures made
+# outside it, as a replay's stills on the Deck (record/README.md).
+#   bazelisk run //gallery:difference -- a.png b.png
+rust_binary(
+    name = "difference",
+    srcs = ["src/difference.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":gallery",
+        "@crates//:clap",
     ],
 )
 

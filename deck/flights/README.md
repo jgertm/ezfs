@@ -23,6 +23,23 @@ The raw frame logs go to `~/.local/state/ezfs/deck-flights/<time>/` on this host
 One run flies each route twice. The difference between the two flights is the run-to-run noise.
 Use `--repeats`, `--only`, and `--dry-run` to change the run. Use `--help` for all options.
 
+A timed flight keeps no session record, so that timings stay comparable. Use `--record` to keep one.
+With `--record`, each flight writes its record to `~/Games/ezfs-flights/records` on the Deck. The program sends it to no server.
+Add `--upload` to also send it to the server that the Deck's `record.toml` names.
+The report and its trend lines give `recorded`.
+
+`fly.sh` marks the program's window as a game window for gamescope. By default it searches for the window by the PID of `timeout`, and finds none.
+Gamescope then does not show the program on the panel. Use `--find-window child` to search by the program's PID.
+Use `--panel-shot SECONDS` to keep a gamescope screenshot (`panel.png`) and the focus state (`focus_info.txt`) of each flight.
+The focus state has the root window's properties and the `focus:` lines that `gamescopectl focus_info` writes to the journal.
+Use `--find-window alternate` to fly the two searches in turn, the default first.
+An alternate run writes its report to `perf/deck-flights/side/`, with `by_window` for each route. It adds no line to the trend file.
+The report and its trend lines give `find_window`.
+
+Use `--samples` to write `samples.csv` once each second with `sample.sh`. A sample has the GPU load, the GPU power, the fan, and the GPU temperature.
+It also has the GPU time of the Steam interface and of the program, from the kernel's DRM counters. Gamescope's counters are closed to the `deck` user.
+The run record gives the means after the warm-up in `samples`.
+
 ## When the command does not measure
 
 The command checks the Deck before the run and before each flight. It does not measure when:
@@ -49,6 +66,12 @@ All routes use the Deck's 1280 by 800 picture. A route flies for `seconds`. The 
 | `night-kpao-final` | Night lights on a 5 km final to Palo Alto |
 | `dawn-palo-alto` | Low sun over Palo Alto |
 | `fast-bay-pc21` | The PC-21 at full power over the bay: tiles stream at high speed |
+
+## Replay a flight
+
+`bazelisk run //deck/flights:replay -- <time>` replays a window of a flight from its session record.
+On the Deck, it uses `~/Games/ezfs-replays` and the same checks as the timed flights.
+For a timed flight's record, use `--fetch --deck-records Games/ezfs-flights/records --program Games/ezfs-flights/ezfs-native`. See [session records](../../record/README.md#replay-a-window).
 
 ## Report
 

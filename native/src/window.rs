@@ -22,6 +22,7 @@ use winit::keyboard::NamedKey;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::bench::{self, Bench, Step};
+use crate::replay::Replayer;
 use crate::pads::Pads;
 use crate::scenes::Scene;
 use crate::Cli;
@@ -29,6 +30,9 @@ use crate::Cli;
 enum Mode {
     Fly { query: String, pads: Pads },
     Bench { scenes: Vec<Scene>, out: PathBuf, bench: Option<Bench> },
+    /// A session record replayed at its own pace (`replay`): the
+    /// recorded frame times, from the real time of its first frame.
+    Replay { replayer: Box<Replayer>, paced: Option<(Instant, f64)> },
 }
 
 struct Program {
@@ -61,6 +65,8 @@ struct Program {
     gamescope: Option<crate::gamescope::Gamescope>,
     /// When the program started, for `Cli::stop_after`.
     titled_from: Instant,
+    /// The session record, while flying (`record`).
+    recorder: Option<crate::record::Recorder>,
 }
 
 /// One line for each frame finished: when, the interval, and the
@@ -197,7 +203,7 @@ impl Program {
             // As fast as frames come: Immediate, or Mailbox, or Fifo
             // where neither is had.
             (None, Mode::Bench { .. }) => wgpu::PresentMode::AutoNoVsync,
-            (None, Mode::Fly { .. }) => wgpu::PresentMode::AutoVsync,
+            (None, Mode::Fly { .. } | Mode::Replay { .. }) => wgpu::PresentMode::AutoVsync,
         }
     }
 
@@ -227,6 +233,7 @@ impl Program {
         let query = match &self.mode {
             Mode::Fly { query, .. } => query.clone(),
             Mode::Bench { scenes, .. } => Bench::first_query(scenes, size),
+            Mode::Replay { replayer, .. } => replayer.query(),
         };
         let options = Options {
             target: render::NativeTarget::Window(wgpu::SurfaceTarget::from(window.clone())),
@@ -238,8 +245,29 @@ impl Program {
         let backend = sim.renderer().backend();
         let info = sim.renderer().adapter_info().clone();
         crate::log::line(&format!("gpu: {} on {backend}, {} {}, {}x{}, {:?}", info.name, info.driver, info.driver_info, size.0, size.1, sim.renderer().output().0));
-        if let Mode::Bench { scenes, bench, .. } = &mut self.mode {
-            *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout)));
+        let mut sim = sim;
+        match &mut self.mode {
+            Mode::Bench { scenes, bench, .. } => *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout))),
+            Mode::Replay { replayer, .. } => {
+                app::native::hold_clock();
+                replayer.begin(&mut sim)?;
+            }
+            Mode::Fly { .. } if !self.cli.no_record => {
+                let records = self.cli.record_dir.clone().unwrap_or_else(crate::record::root);
+                let header = header(&sim, &self.cli, &query, size);
+                match crate::record::Recorder::start(&mut sim, &records, header) {
+                    Ok(recorder) => {
+                        crate::log::line(&format!("record: session {}", crate::record::session_name(app::native::utc_ms())));
+                        self.recorder = Some(recorder);
+                        if !self.cli.no_upload {
+                            crate::record::upload(records.clone());
+                        }
+                        crate::record::keep_build(records);
+                    }
+                    Err(e) => crate::log::line(&format!("record: none: {e}")),
+                }
+            }
+            Mode::Fly { .. } => {}
         }
         self.sim = Some(sim);
         self.window = Some(window);
@@ -326,6 +354,9 @@ impl Program {
         }
         if let Some(log) = self.frame_log.as_mut() {
             log.frame(sim, now);
+        }
+        if let Some(recorder) = self.recorder.as_mut() {
+            recorder.after_frame(sim);
         }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
             crate::log::line(&match sim.level() {
@@ -426,6 +457,30 @@ impl ApplicationHandler for Program {
                 }
             }
             WindowEvent::RedrawRequested => {
+                if let Mode::Replay { replayer, paced } = &mut self.mode {
+                    // The next recorded frame at its time after the first.
+                    if let (Some((began, first)), Some(next)) = (*paced, replayer.next_now()) {
+                        let due = began + Duration::from_secs_f64(((next - first) / 1000.0).max(0.0));
+                        if Instant::now() < due {
+                            self.next = Some(due);
+                            return;
+                        }
+                    }
+                    match replayer.step(sim) {
+                        crate::replay::Step::Done => event_loop.exit(),
+                        crate::replay::Step::Waited => {}
+                        crate::replay::Step::Flew => {
+                            if paced.is_none() {
+                                *paced = replayer.last_now().map(|now| (Instant::now(), now));
+                            }
+                        }
+                    }
+                    self.next = None;
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                    return;
+                }
                 if let Mode::Fly { pads, .. } = &mut self.mode {
                     render::stage("pads");
                     sim.set_pads(pads.read(app::native::now()));
@@ -465,7 +520,7 @@ impl ApplicationHandler for Program {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Mode::Fly { .. } = self.mode {
+        if let Mode::Fly { .. } | Mode::Replay { .. } = self.mode {
             // A frame that waits (`after_frame`): asked for when its time comes, and the loop sleeps until then.
             match self.next {
                 Some(next) if Instant::now() >= next => {
@@ -513,6 +568,16 @@ fn run(program: Program) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut program = program;
     let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
+    if let (Some(recorder), Some(sim)) = (program.recorder.take(), program.sim.as_mut()) {
+        recorder.finish(sim);
+        if !program.cli.no_upload {
+            crate::record::send_at_end(&program.cli.record_dir.clone().unwrap_or_else(crate::record::root));
+        }
+    }
+    let ran = match (std::mem::replace(&mut program.mode, Mode::Fly { query: String::new(), pads: Pads::none() }), &program.sim) {
+        (Mode::Replay { replayer, .. }, Some(sim)) => ran.and_then(|()| replayer.finish(sim).map(|said| println!("{said}"))),
+        _ => ran,
+    };
     let result = ran.and(program.failed.map_or(Ok(()), Err));
     crate::log::line(&match &result {
         Ok(()) => "end".to_string(),
@@ -522,13 +587,47 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now(), #[cfg(target_os = "linux")] gamescope: None }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, #[cfg(target_os = "linux")] gamescope: None }
 }
 
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
     let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
     run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new() }) })
+}
+
+/// Replays a session record in a window at its recorded pace
+/// (`replay::Replayer`): for the frame times of this machine.
+pub fn replay(cli: Cli, root: PathBuf, path: PathBuf) -> Result<(), String> {
+    let out = cli.out.clone().unwrap_or_else(|| PathBuf::from("replay"));
+    let replayer = Box::new(Replayer::load(&cli, &path, &out)?);
+    if replayer.pictures() {
+        return Err("stills and clips need --headless: a window's picture is not read back".into());
+    }
+    run(program(cli, root, Mode::Replay { replayer, paced: None }))
+}
+
+/// What a session record's chunks say of the session (`record::Header`).
+pub fn header(sim: &Sim, cli: &Cli, query: &str, size: (u32, u32)) -> record::Header {
+    let utc = app::native::utc_ms();
+    let info = sim.renderer().adapter_info().clone();
+    record::Header {
+        format: record::FORMAT,
+        session: crate::record::session_name(utc),
+        chunk: 0,
+        started: utc,
+        from: utc,
+        build: sim.body("data-build").unwrap_or_default(),
+        release: crate::record::release().map(|(name, _)| name).unwrap_or_default(),
+        seed: noise::WORLD_SEED,
+        query: query.to_string(),
+        size: [size.0, size.1],
+        present: match cli.present_mode {
+            Some(present) => format!("{present:?}").to_lowercase(),
+            None => "fifo".into(),
+        },
+        gpu: format!("{} {} {}", info.name, info.driver, info.driver_info),
+    }
 }
 
 /// Times `scenes` in a window, and writes the report to `out`.

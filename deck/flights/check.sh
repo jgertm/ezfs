@@ -22,5 +22,11 @@ echo "ours=${ours# }"
 echo "load=$(cut -d' ' -f1-3 /proc/loadavg)"
 echo "performance=$(cat /sys/class/drm/card*/device/power_dpm_force_performance_level 2>/dev/null | head -1)"
 echo "temperature=$(cat /sys/class/drm/card*/device/hwmon/hwmon*/temp1_input 2>/dev/null | head -1)"
+for h in /sys/class/hwmon/hwmon*; do
+  case $(cat "$h/name") in
+    steamdeck_hwmon) echo "fan_rpm=$(cat "$h/fan1_input" 2>/dev/null)";;
+    amdgpu) echo "power_mw=$(( $(cat "$h/power1_average" 2>/dev/null || echo 0) / 1000 ))";;
+  esac
+done
 echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
 python3 "$here/input_watch.py" "${1:-10}"

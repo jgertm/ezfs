@@ -244,6 +244,13 @@ pub fn hold_clock() {
     HELD.set(Some(HELD.get().unwrap_or_else(real)));
 }
 
+/// Sets the clock of this thread, and of the simulator on it, to `ms`, and holds it there: a replay's frames are
+/// flown at the times recorded (`native::Sim::replay`).
+pub fn set_clock(ms: f64) {
+    HELD.set(Some(ms));
+    SKIPPED.set(0.0);
+}
+
 /// Moves the clock of this thread, and of the simulator on it, on by `ms`, as a process that was stopped or a
 /// machine that slept sees it: for tests.
 pub fn skip_clock(ms: f64) {

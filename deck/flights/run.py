@@ -26,7 +26,7 @@ import frames  # noqa: E402
 from native import deploy  # noqa: E402
 
 # The Deck's files that go beside the program.
-SCRIPTS = ("check.sh", "fly.sh", "input_watch.py")
+SCRIPTS = ("check.sh", "fly.sh", "input_watch.py", "sample.sh")
 # How long check.sh watches the controls before a run and before each route, s.
 WATCH = 10.0
 # The Steam client's own application id: Gaming Mode's menus, not a game.
@@ -84,9 +84,59 @@ def program_path():
     return HERE.parent.parent / entry["short"]
 
 
-def fly(host, directory, route, size, seconds, local):
+def recorder(directory, record, upload=False):
+    """The program's arguments for the session record of a timed flight: none unless asked, so that
+    timings stay comparable, and sent to the server that record.toml names only when asked. A record
+    goes to `records/` in the flights' directory, where `replay.py --deck-records` reads it."""
+    if upload and not record:
+        raise ValueError("a flight uploads only a record it keeps")
+    if not record:
+        return ["--no-record"]
+    return ["--record-dir", f"{directory}/records", *([] if upload else ["--no-upload"])]
+
+
+def fly_command(directory, route, size, seconds, record, upload=False, find_window="runner", panel_shot=None, sample=False):
+    """The command that flies one route on the Deck. By default fly.sh looks for the window by
+    timeout's process, which finds none (deck/flights/README.md); `find_window="child"` finds it."""
+    env = [f"EZFS_FIND_WINDOW={find_window}"] if find_window != "runner" else []
+    env += [f"EZFS_PANEL_SHOT={panel_shot:g}"] if panel_shot else []
+    env += ["EZFS_SAMPLE=1"] if sample else []
+    return [*(["env", *env] if env else []), "bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"], *recorder(directory, record, upload)]
+
+
+def samples(text, warm):
+    """The means of sample.sh's lines after `warm` seconds, and the GPU time of Steam's interface and of
+    the program in ms for each second."""
+    rows = [line.split(",") for line in text.splitlines()[1:]]
+    rows = [r for r in rows if len(r) == 7]
+    if not rows:
+        return {}
+
+    def column(i, after=warm):
+        return [float(r[i]) for r in rows if r[i] and float(r[0]) >= after]
+
+    def mean(values):
+        return round(sum(values) / len(values), 1) if values else None
+
+    def rate(i):
+        points = [(float(r[0]), float(r[i])) for r in rows if r[i] and float(r[0]) >= warm]
+        return round((points[-1][1] - points[0][1]) / (points[-1][0] - points[0][0]), 1) if len(points) > 1 and points[-1][0] > points[0][0] else None
+
+    start = column(3, 0)[:1] + column(4, 0)[:1]
+    return {
+        "busy_percent": mean(column(1)),
+        "power_w": mean([v / 1000 for v in column(2)]),
+        "fan_rpm": mean(column(3)),
+        "fan_rpm_start": start[0] if start else None,
+        "temperature_c": mean([v / 1000 for v in column(4)]),
+        "steam_gpu_ms_per_s": rate(5),
+        "ours_gpu_ms_per_s": rate(6),
+    }
+
+
+def fly(host, directory, route, size, seconds, local, record=False, upload=False, find_window="runner", panel_shot=None, sample=False):
     """Flies one route; returns its run record. The raw files go to `local`."""
-    command = " ".join(shlex.quote(part) for part in ["bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"]])
+    command = " ".join(shlex.quote(part) for part in fly_command(directory, route, size, seconds, record, upload, find_window, panel_shot, sample))
     try:
         done = ssh(host, command, timeout=seconds + 120)
     except subprocess.TimeoutExpired:
@@ -96,6 +146,8 @@ def fly(host, directory, route, size, seconds, local):
     status = fields((local / "focus.txt").read_text()) if (local / "focus.txt").exists() else {}
     record = {
         "status": "ok" if done.returncode == 0 else f"exit {done.returncode}",
+        "find_window": find_window,
+        "window": status.get("window"),
         "focused": status.get("focused"),
         "temperature": status.get("temperature"),
         "input": fields((local / "input.txt").read_text()) if (local / "input.txt").exists() else {},
@@ -109,6 +161,8 @@ def fly(host, directory, route, size, seconds, local):
         kept = frames.measured(rows, route["warm"])
         record["summary"] = frames.summary(kept)
         record["segments"] = frames.segments(kept)
+    if (local / "samples.csv").exists():
+        record["samples"] = samples((local / "samples.csv").read_text(), route["warm"])
     return record
 
 
@@ -137,7 +191,16 @@ def main():
     parser.add_argument("--repeats", type=int, default=2, help="flights of each route; two or more measure the run-to-run noise")
     parser.add_argument("--raw", default=os.path.expanduser("~/.local/state/ezfs/deck-flights"), help="where the frame logs and Deck logs are kept")
     parser.add_argument("--dry-run", action="store_true", help="check the Deck and stop")
+    parser.add_argument("--record", action="store_true", help="keep a session record of each flight in records/ beside the program")
+    parser.add_argument("--find-window", choices=["runner", "child", "alternate"], default="runner",
+                        help="how fly.sh finds the window to mark as a game: by timeout's process, which finds none (the default), "
+                             "by the program's, or each in turn (runner first); an alternate run's report goes to perf/deck-flights/side/ and not to the trend")
+    parser.add_argument("--samples", action="store_true", help="write the GPU, power, fan and temperature once each second (sample.sh) and give their means")
+    parser.add_argument("--panel-shot", type=float, help="write gamescope's focus state and a screenshot of the panel this many seconds into each flight")
+    parser.add_argument("--upload", action="store_true", help="with --record, also send the records to the server that the Deck's record.toml names")
     args = parser.parse_args()
+    if args.upload and not args.record:
+        parser.error("--upload needs --record")
     if args.directory.strip("/") in ("Games/ezfs", "Games", "") or args.directory.startswith(("/", "..")):
         parser.error("use a directory of its own under the Deck's home, not the installed game's")
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
@@ -152,6 +215,9 @@ def main():
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     perf = Path(checkout) / "perf/deck-flights"
     perf.mkdir(parents=True, exist_ok=True)
+    # A comparison of conditions is not the default's measure: its report is kept apart, and the trend and the fit do not read it.
+    side = args.find_window == "alternate"
+    reports = perf / "side" if side else perf
     build = build_id(checkout, program_path())
     began = time.monotonic()
 
@@ -195,12 +261,13 @@ def main():
                 results[route["name"]].append({"status": f"not flown: {reason}", "repeat": repeat})
                 continue
             print(f"deck flights: {route['name']}, flight {repeat + 1} of {args.repeats}", file=sys.stderr)
-            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}")
+            case = ("runner", "child")[repeat % 2] if side else args.find_window
+            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}", args.record, args.upload, case, args.panel_shot, args.samples)
             record["repeat"] = repeat
             record["before"] = state
             results[route["name"]].append(record)
             summary = record.get("summary", {})
-            print(f"  {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
+            print(f"  {case} {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
 
     # A run in which no flight gave frames measured nothing: it says so, saves no report, and adds no trend line.
     flown = [r for rr in results.values() for r in rr if r.get("status") == "ok" and r.get("summary", {}).get("frames")]
@@ -213,20 +280,25 @@ def main():
         "time": stamp,
         "build": build,
         "host": args.host,
+        "recorded": args.record,
+        "uploaded": args.upload,
+        "find_window": args.find_window,
         "seconds": {"copy": round(copied - began), "all": round(time.monotonic() - began)},
         "routes": [],
     }
     for route in routes:
         runs = results[route["name"]]
         combined, spread = combine(runs)
-        report["routes"].append({**route, "runs": runs, "median": combined, "spread": spread})
+        cases = {case: dict(zip(("median", "spread"), combine([r for r in runs if r.get("find_window") == case]))) for case in ("runner", "child")} if side else None
+        report["routes"].append({**route, "runs": runs, "median": combined, "spread": spread, **({"by_window": cases} if side else {})})
     report["device"] = next((r["device"] for rr in results.values() for r in rr if r.get("device")), None)
     report["pass_times"] = any(r.get("summary", {}).get("passes") for rr in results.values() for r in rr)
-    path = perf / f"{stamp}-{build['commit'][:12]}.json"
+    reports.mkdir(parents=True, exist_ok=True)
+    path = reports / f"{stamp}-{build['commit'][:12]}.json"
     path.write_text(json.dumps(report, indent=1) + "\n")
     with open(perf / "trend.jsonl", "a") as trend:
-        for route in report["routes"]:
-            trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
+        for route in report["routes"] if not side else []:
+            trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "recorded": args.record, "find_window": args.find_window, "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
     print(f"deck flights: report {path}; {report['seconds']['all']} s in all", file=sys.stderr)
 
 
