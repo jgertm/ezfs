@@ -36,6 +36,11 @@ Under gamescope on the Steam Deck, the display line records the panel rate that 
 A frames line records the frame count and the current level at intervals of five minutes.
 A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
 
+The program also keeps a session record of each flight in ~/.local/share/ezfs/records/.
+The record holds the inputs and the clock, not video. It takes approximately 13 MB for each hour and at most 1 GiB.
+A replay of the record shows the same flight again. Use --no-record to fly without a record.
+See record/README.md for the format, the upload, and the replay.
+
 Use --vulkan-memory with a duration in seconds to print the memory heaps of each GPU.
 Each line gives the size of a heap, the budget from the Vulkan driver, and the memory held.
 Send both files with a report of a hang or a failure.

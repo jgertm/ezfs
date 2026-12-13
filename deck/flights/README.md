@@ -50,6 +50,11 @@ All routes use the Deck's 1280 by 800 picture. A route flies for `seconds`. The 
 | `dawn-palo-alto` | Low sun over Palo Alto |
 | `fast-bay-pc21` | The PC-21 at full power over the bay: tiles stream at high speed |
 
+## Replay a flight
+
+`bazelisk run //deck/flights:replay -- <time>` replays a window of a flight from its session record.
+On the Deck, it uses `~/Games/ezfs-replays` and the same checks as the timed flights. See [session records](../../record/README.md#replay-a-window).
+
 ## Report
 
 `run.py` writes `perf/deck-flights/<time>-<commit>.json`. `costmap fit` and `//perf:trends` read it.

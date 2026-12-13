@@ -68,6 +68,7 @@ See the [Steam Deck guide](deck/README.txt) for installation.
 - For the build queue and worker rules, see the [project rules](CLAUDE.md).
 - For build profiles, see the [profile tools](tools/agents/README.md).
 - For releases and telemetry, see the [deployment guide](deploy/README.md).
+- To replay a flight of the native program, see the [session records](record/README.md).
 - For the world seed and noise streams, see the [randomness guide](noise/README.md).
 
 ## World
@@ -95,6 +96,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
 | Moving map | The chart tiles cover only the San Francisco Bay Area. Airspace, airports, and VFR waypoints come from FAA data, which covers the United States only. Towns and roads come from the northern California OpenStreetMap extract. Only checkpoints on the San Francisco TAC have names. Water narrower than approximately 300 m, such as the Oakland estuary, is not shown. | [Moving map](chart/README.md) |
 | Frame rate | The native program sets no display rate. On a 90 Hz Steam Deck, it holds 90, 45, or 30 frames per second. Set 60 Hz in Steam for 60. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
+| Replay | A replay of a session record cannot repeat the arrival order of tiles, the device temperature, or the load of other programs. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
 | Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
 
 ## Glossary
@@ -106,6 +108,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Geoid | A surface of equal gravity potential that approximates mean sea level. |
 | Lidar | A survey method that measures distance with laser pulses. |
 | Scene | A specified view of a flight at a given place and time. |
+| Session record | The record of the inputs and the clock of one flight of the native program. A replay shows the flight again. |
 | Tile | A unit of geographic data for part of the world. |
 
 ## Credits
