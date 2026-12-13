@@ -26,6 +26,21 @@ The test compares its image with the reference for the selected renderer. It als
 
 Use `bazelisk run //gallery:accept -- --scenes kpao-runway` to accept references for one scene. Separate multiple scene names with commas.
 
+## The reference driver
+
+Each reference record gives the GPU and the driver that drew the picture in `drawn_on`.
+A different driver can change the settled exposure of a still by up to 0.02 EV. The other pixels stay the same.
+The test does not compare a picture from a different driver. It fails with `DRIVER MISMATCH`.
+The keeper rents only hosts with the reference driver (`DRIVER` in [the keeper](../tools/keeper/src/main.rs)).
+`//tools/keeper:keeper_test` makes sure that `DRIVER` agrees with the records.
+
+To move the references to a different driver:
+
+1. Get the user's approval.
+2. Accept all scenes on a worker with that driver.
+3. Set `DRIVER` to that driver.
+4. Increase `GENERATION` in the same file.
+
 ## Clips
 
 Use a clip to check for flicker or a sudden change in detail as the aircraft moves.

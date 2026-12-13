@@ -46,15 +46,18 @@ use crate::worker::{Clean, blocking};
 /// differ do not replace each other's, and one that is behind never
 /// replaces one that is ahead. Raise it with a change to the keeper that
 /// should replace the one running; `tools/bazel` reads it from here.
-pub const GENERATION: u32 = 22;
+pub const GENERATION: u32 = 23;
 
 /// The models the shared pool rents: the RTX 30 series.
 pub const GPUS: &str = "RTX 3060,RTX 3060 Ti,RTX 3070,RTX 3070 Ti,RTX 3080,RTX 3080 Ti,RTX 3090,RTX 3090 Ti";
 
-/// The driver branch to try first: none. The gallery drawn on a host
-/// of branch 615 is the picture of its references, which were drawn on
-/// branch 595, within the tests' tolerance in all 159 scenes.
-pub const DRIVER: &str = "any";
+/// The NVIDIA driver of the shared pool: the driver that drew the
+/// references in gallery/reference/gpu/ (`drawn_on`). Another driver
+/// changes the settled exposure of a still by up to 0.02 EV in some
+/// scenes, which the gallery's tests see. The gallery's test refuses a
+/// picture of another driver (gallery/compare_test.rs). `keeper_test`
+/// checks this against the references.
+pub const DRIVER: &str = "615.71.09";
 
 #[derive(Parser)]
 #[command(about = "Rents GPU workers for Bazel's remote execution, and gives them back")]
@@ -154,14 +157,15 @@ pub struct Config {
 
     /// The NVIDIA driver branch to rent, or with --driver-policy prefer
     /// to try first: "580" takes 580.82.09 and 580.65.06; "any" takes
-    /// every driver. Pictures differ in their last bits between drivers,
-    /// less than the gallery's tests allow. `keeper offers` counts the
-    /// offers of each branch.
+    /// every driver. The default is the references' driver, `DRIVER`.
+    /// `keeper offers` counts the offers of each branch.
     #[arg(long, global = true, default_value = DRIVER)]
     driver: String,
 
     /// Allow other driver branches when a preferred offer is unavailable.
-    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Prefer)]
+    /// The default rents only `--driver`: the gallery's tests refuse a
+    /// picture of another driver.
+    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Require)]
     driver_policy: DriverPolicy,
 
     /// The most actions the shared worker runs at once; 0 for one for
@@ -179,13 +183,14 @@ pub struct Config {
     #[arg(long, global = true, default_value = "RTX 3060")]
     bench_gpu: Option<String>,
 
-    /// The driver branch of the bench pool, or "any". Default: --driver.
-    #[arg(long, global = true)]
-    bench_driver: Option<String>,
+    /// The driver branch of the bench pool, or "any". The bench pool
+    /// times scenes and compares no pictures.
+    #[arg(long, global = true, default_value = "any")]
+    bench_driver: String,
 
-    /// Default: --driver-policy.
-    #[arg(long, global = true, value_enum)]
-    bench_driver_policy: Option<DriverPolicy>,
+    /// What to do with --bench-driver.
+    #[arg(long, global = true, value_enum, default_value_t = DriverPolicy::Prefer)]
+    bench_driver_policy: DriverPolicy,
 
     /// Minutes a timing run on the bench worker may run.
     #[arg(long, global = true, default_value_t = 180)]
@@ -367,11 +372,8 @@ impl Config {
             Kind::Shared => common,
             Kind::Bench => Settings {
                 gpu: self.bench_gpu.clone().unwrap_or(common.gpu.clone()),
-                driver: match &self.bench_driver {
-                    Some(branch) => Some(branch.clone()).filter(|branch| branch != "any"),
-                    None => common.driver.clone(),
-                },
-                require_driver: self.bench_driver_policy.map_or(common.require_driver, |p| p == DriverPolicy::Require),
+                driver: Some(self.bench_driver.clone()).filter(|branch| branch != "any"),
+                require_driver: self.bench_driver_policy == DriverPolicy::Require,
                 // One at a time: what it times is the GPU alone.
                 max_inflight: 1,
                 min_inflight: 1,

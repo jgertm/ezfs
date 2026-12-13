@@ -96,10 +96,20 @@ pub struct Settings {
     pub load_every: Duration,
 }
 
-/// A driver version is of a branch if it is the branch or begins with it
-/// and a dot: "580" holds "580.82.09", "580.82" holds "580.82.09".
+/// A driver version is of a branch if the branch's numbers begin its
+/// numbers: "580" holds "580.82.09", "580.82" holds "580.82.09", and
+/// "615.71.09" holds Chrome's "NVIDIA 615.71.9.0".
 pub fn of_branch(driver: &str, branch: &str) -> bool {
-    driver == branch || driver.strip_prefix(branch).is_some_and(|rest| rest.starts_with('.'))
+    match (version(driver), version(branch)) {
+        (Some(driver), Some(branch)) => driver.starts_with(&branch),
+        _ => false,
+    }
+}
+
+/// The numbers of a driver version, from its last word: vast.ai's
+/// "580.82.09", or Chrome's "NVIDIA 580.82.9.0".
+pub fn version(driver: &str) -> Option<Vec<u32>> {
+    driver.split_whitespace().last()?.split('.').map(|n| n.parse().ok()).collect()
 }
 
 /// A worker's disk, where NativeLink keeps its store and work, bytes.

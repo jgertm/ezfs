@@ -340,6 +340,14 @@ exports_files(
     ],
 )
 
+# The records of the gpu references: the keeper rents the driver that
+# drew them (//tools/keeper:keeper_test).
+filegroup(
+    name = "reference_records",
+    srcs = glob(["reference/gpu/*.json"]),
+    visibility = ["//tools/keeper:__pkg__"],
+)
+
 browser_test(
     name = "scoreboard_mac_test",
     srcs = ["scoreboard_mac_test.rs"],

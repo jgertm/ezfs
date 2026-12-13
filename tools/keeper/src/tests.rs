@@ -383,10 +383,13 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
     let offers = || vec![offer(1, "595.84"), offer(2, "580.82.09"), offer(3, "5800.1"), offer(4, "580")];
     let ids = |offers: Vec<Offer>| offers.iter().map(|o| o.id).collect::<Vec<_>>();
     let cli = Cli::parse_from(["keeper", "status"]);
-    // The default: no branch first.
+    // The default: the references' driver alone in the shared pool, any
+    // driver in the bench pool.
     let settings = cli.config.settings(Kind::Shared);
-    assert_eq!(settings.driver, None);
-    assert!(!settings.require_driver);
+    assert_eq!(settings.driver.as_deref(), Some(crate::DRIVER));
+    assert!(settings.require_driver);
+    assert_eq!(cli.config.settings(Kind::Bench).driver, None);
+    assert!(!cli.config.settings(Kind::Bench).require_driver);
     let mut settings = Settings { driver: Some("580".into()), require_driver: true, ..settings };
     assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [2, 4]);
     settings.require_driver = false;
@@ -394,7 +397,10 @@ fn a_pool_rents_only_its_driver_branch_unless_told_to_prefer_it() {
     settings.driver = None;
     assert_eq!(ids(crate::worker::by_driver(offers(), &settings)), [1, 2, 3, 4]);
     let any = Cli::parse_from(["keeper", "--driver", "any", "status"]).config;
-    assert_eq!(any.settings(Kind::Bench).driver, None);
+    assert_eq!(any.settings(Kind::Shared).driver, None);
+    // Numbers, not text: Chrome's form of a version is of vast.ai's.
+    assert!(crate::pool::of_branch("NVIDIA 615.71.9.0", "615.71.09"));
+    assert!(!crate::pool::of_branch("NVIDIA 615.7.9.0", "615.71"));
     let bench = Cli::parse_from(["keeper", "--bench-driver", "595", "status"]).config;
     assert_eq!(bench.settings(Kind::Bench).driver.as_deref(), Some("595"));
     assert_eq!(bench.settings(Kind::Bench).max_inflight, 1);
@@ -514,4 +520,24 @@ fn a_machine_rented_before_counts_the_slots_it_gave() {
     let hosts = "1 1000 4 7400 9900 Xeon® E5-2673 v3\n2 1000 4 7500 9900 Xeon® E5-2673 v3\n3 1000 4 4500 6500 AMD Ryzen 5 3600 6-Core Processor\n4 1000 4 6000 6500 AMD Ryzen 5 3600 6-Core Processor\n5 1000 4 7000 9000\n";
     assert_eq!(crate::worker::slow_cpus_of(hosts, 5500.0, 2000).into_iter().collect::<Vec<_>>(), ["Xeon® E5-2673 v3"]);
     assert!(crate::worker::slow_cpus_of(hosts, 5500.0, 1000 + 8 * 86400).is_empty());
+}
+
+/// The shared pool rents the driver that drew the gallery's references:
+/// a picture of another driver fails gallery/compare_test.rs. After the
+/// references are accepted on another driver, set `DRIVER` to it and
+/// raise `GENERATION`.
+#[test]
+fn the_shared_pool_rents_the_references_driver() {
+    let records = std::env::var("REFERENCE_RECORDS").expect("set by the build");
+    let records: Vec<&str> = records.split_whitespace().collect();
+    assert!(records.len() > 100, "{} records", records.len());
+    for path in records {
+        let record: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).expect("a record")).expect("JSON");
+        let driver = record["drawn_on"]["driver"].as_str().unwrap_or_else(|| panic!("{path} says no driver"));
+        assert!(
+            crate::pool::of_branch(driver, crate::DRIVER),
+            "{path} was drawn with driver {driver}, and the keeper rents {}: set DRIVER in tools/keeper/src/main.rs to the references' driver and raise GENERATION",
+            crate::DRIVER
+        );
+    }
 }

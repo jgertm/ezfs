@@ -590,6 +590,18 @@ impl DrawnOn {
     }
 }
 
+impl DrawnOn {
+    /// Whether `other` was drawn with the same driver: the numbers of the
+    /// version, so that "NVIDIA 615.71.9.0" is "NVIDIA 615.71.09.0".
+    pub fn same_driver(&self, other: &DrawnOn) -> bool {
+        let numbers = |driver: &str| -> Option<Vec<u32>> { driver.split_whitespace().last()?.split('.').map(|n| n.parse().ok()).collect() };
+        match (numbers(&self.driver), numbers(&other.driver)) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.driver == other.driver,
+        }
+    }
+}
+
 impl std::fmt::Display for DrawnOn {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "the {} renderer, {}, driver {}", self.renderer, self.device, self.driver)
@@ -1428,6 +1440,16 @@ mod tests {
         // A clip of one frame has nothing to compare.
         let one = Counted { frames: 1, change: vec![0; 256], flicker: vec![0; 511], means: vec![], flickering: 0, ..counted };
         assert_eq!((temporal(&one, 60).change, temporal(&one, 60).flickering, temporal(&one, 60).worst_frame), (Spread::default(), 0.0, 0));
+    }
+
+    /// Drivers are the same by the numbers of their versions.
+    #[test]
+    fn a_driver_is_its_version() {
+        let on = |driver: &str| DrawnOn { renderer: "gpu".into(), device: "a GPU".into(), driver: driver.into() };
+        assert!(on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.09.0")));
+        assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 580.178.4.0")));
+        assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.9")));
+        assert!(on("SwiftShader").same_driver(&on("SwiftShader")));
     }
 
     #[test]
