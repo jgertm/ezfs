@@ -5955,6 +5955,8 @@ pub struct Renderer {
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
     surface_said: &'static str,
+    /// The traffic's rows the last frame sent (`traffic_rows`).
+    traffic_sent: [u32; 36],
     /// What the surface says to every request, for a test: a surface
     /// that gives no texture (`refuse_surface`).
     refused: Option<&'static str>,
@@ -6805,6 +6807,7 @@ impl Renderer {
             clouds_kept_for: 0,
             clouds_still: false,
             surface_said: "",
+            traffic_sent: [0; 36],
             refused: None,
             refreshed: None,
             sky_view_made: None,
@@ -7196,6 +7199,12 @@ impl Renderer {
     /// Whether a reading of the meter is on its way back.
     pub fn metering(&self) -> bool {
         self.metering.is_some()
+    }
+
+    /// The traffic's rows the last frame sent to the shaders: every
+    /// class of speed's odometer, then the hour's share (`traffic_rows`).
+    pub fn traffic_sent(&self) -> [u32; 36] {
+        self.traffic_sent
     }
 
     /// What the canvas last said when asked for a texture to draw into.
@@ -8754,7 +8763,8 @@ impl Renderer {
         if self.failure().is_some() {
             return Stats::default();
         }
-        self.queue.write_buffer(&self.road_styles, TRAFFIC_OFFSET, bytemuck::cast_slice(&traffic_rows(view.utc, view.camera_pos)));
+        self.traffic_sent = traffic_rows(view.utc, view.camera_pos);
+        self.queue.write_buffer(&self.road_styles, TRAFFIC_OFFSET, bytemuck::cast_slice(&self.traffic_sent));
         let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
         let scopes = scoped.then(|| crate::scopes::push(&self.device));
         self.note(format!("frame {} begun at {}x{}", self.frame + 1, self.picture.0, self.picture.1));

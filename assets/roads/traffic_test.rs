@@ -217,3 +217,68 @@ fn the_volume_on_us_101_is_near_its_count() {
     assert!((0.5..2.0).contains(&ratio), "modelled {modelled} against counted {US_101_AT_EMBARCADERO}");
 }
 
+
+/// A place between the portals of the Caldecott Tunnel, State Route 24
+/// under the Berkeley Hills.
+const CALDECOTT: (f64, f64) = (37.8570, -122.2040);
+
+#[test]
+fn a_vehicle_is_hidden_in_a_tunnel_and_comes_out_in_its_slot() {
+    // The tiles round the tunnel.
+    let middle = TileId::containing(LEVEL, CALDECOTT.0, CALDECOTT.1);
+    let size = middle.size();
+    let tiles: Vec<RoadTile> = (-1..=1)
+        .flat_map(|i| (-1..=1).map(move |j| (i, j)))
+        .filter_map(|(i, j)| built::at(LEVEL, middle.south() + (j as f64 + 0.5) * size, middle.west() + (i as f64 + 0.5) * size))
+        .collect();
+    // Each end of each drawn piece of a motorway route: its key, its
+    // distance along the route, m, and its place.
+    let mut ends: Vec<(u32, f64, (f64, f64))> = Vec::new();
+    for tile in &tiles {
+        for line in tile.lines.iter().filter(|line| line.class == Class::Motorway) {
+            let Some(route) = &line.route else { continue };
+            for i in [0, line.points.len() - 1] {
+                ends.push((route.key, route.along[i] as f64 / road::tile::ROUTE_UNIT, degrees(tile.id, line.points[i])));
+            }
+        }
+    }
+    // A tunnel: two ends of one route far apart, with no drawn piece of
+    // the route between them.
+    let covered = |key: u32, low: f64, high: f64| {
+        tiles.iter().flat_map(|tile| &tile.lines).filter_map(|line| line.route.as_ref()).filter(|route| route.key == key).any(|route| {
+            let (a, b) = (route.along[0] as f64 / road::tile::ROUTE_UNIT, *route.along.last().unwrap() as f64 / road::tile::ROUTE_UNIT);
+            a.min(b) < high - 1.0 && a.max(b) > low + 1.0
+        })
+    };
+    let mut tunnels: Vec<(u32, f64, f64, f64)> = Vec::new();
+    for a in &ends {
+        for b in &ends {
+            let gap = b.1 - a.1;
+            if a.0 == b.0 && gap > 500.0 && apart(a.2, CALDECOTT) < 1500.0 && !covered(a.0, a.1, b.1) {
+                tunnels.push((a.0, a.1, b.1, apart(a.2, b.2)));
+            }
+        }
+    }
+    tunnels.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    tunnels.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() < 1.0);
+    eprintln!("Caldecott: route, distance at the portals, m, and the portals apart, m: {tunnels:?}");
+    assert!(tunnels.len() >= 2, "the tunnel's bores, each a route with a gap in its drawn pieces: {tunnels:?}");
+    for &(key, entry, exit, straight) in &tunnels {
+        let length = exit - entry;
+        // The route counts the bore's length: the vehicles keep their
+        // places through it. The bores bend a little at their portals.
+        assert!((900.0..1300.0).contains(&length), "route {key}: a bore of {length} m");
+        assert!(straight <= length + 1.0 && straight > 0.95 * length, "route {key}: portals {straight} m apart for {length} m along");
+        // A vehicle in a slot at the entry portal at some time is at the
+        // exit portal, in the same slot, after the bore's length at its
+        // speed. In between it is on no drawn road.
+        let class = traffic::lane_class(20, 0);
+        let speed = traffic::speed(class);
+        let at = |metres: f64| (metres * traffic::UNIT) as i64 as u32;
+        for n in 0..50 {
+            let t = 1_765_000_000.0 + n as f64 * 3.1;
+            let slot = |s: f64, t: f64| traffic::place(at(s), traffic::odometer(class, t), 1) >> traffic::SLOT_SHIFT;
+            assert_eq!(slot(entry, t), slot(exit, t + length / speed), "route {key} at {t} s: one slot at both portals");
+        }
+    }
+}
