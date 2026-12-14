@@ -23,6 +23,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent.parent))
 
 import frames  # noqa: E402
+import registers  # noqa: E402
 from native import deploy  # noqa: E402
 
 # The Deck's files that go beside the program.
@@ -200,10 +201,15 @@ def main():
     parser.add_argument("--samples", action="store_true", help="write the GPU, power, fan and temperature once each second (sample.sh) and give their means")
     parser.add_argument("--panel-shot", type=float, help="write gamescope's focus state and a screenshot of the panel this many seconds into each flight")
     parser.add_argument("--shader-stats", action="store_true", help="have the Deck's driver write the registers and code size of each shader it compiles to stderr.log (fly.sh); the compile then takes longer, so a flight with it times nothing")
+    parser.add_argument("--registers", choices=["check", "record"],
+                        help="fly once with --shader-stats and check each pixel shader's registers against registers.json, "
+                             "or record them there; the run then saves no report and adds no trend line")
     parser.add_argument("--upload", action="store_true", help="with --record, also send the records to the server that the Deck's record.toml names")
     args = parser.parse_args()
     if args.upload and not args.record:
         parser.error("--upload needs --record")
+    if args.registers:
+        args.shader_stats, args.repeats = True, 1
     if args.directory.strip("/") in ("Games/ezfs", "Games", "") or args.directory.startswith(("/", "..")):
         parser.error("use a directory of its own under the Deck's home, not the installed game's")
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
@@ -272,6 +278,12 @@ def main():
             results[route["name"]].append(record)
             summary = record.get("summary", {})
             print(f"  {case} {record['status']}: p50 {summary.get('p50_ms')} ms, p95 {summary.get('p95_ms')} ms, held {summary.get('held')}", file=sys.stderr)
+
+    if args.registers:
+        # Each flight compiles every draw of the program; a flight that did not compile them fails the check.
+        logs = [raw / f"{route['name']}-1" / "stderr.log" for route in routes]
+        text = "".join(log.read_text(errors="replace") for log in logs if log.exists())
+        sys.exit(0 if registers.check(text, args.registers == "record", Path(checkout) / "deck/flights/registers.json") else 1)
 
     # A run in which no flight gave frames measured nothing: it says so, saves no report, and adds no trend line.
     flown = [r for rr in results.values() for r in rr if r.get("status") == "ok" and r.get("summary", {}).get("frames")]

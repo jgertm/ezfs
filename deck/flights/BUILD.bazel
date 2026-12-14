@@ -22,6 +22,7 @@ py_binary(
     tags = ["manual"],
     deps = [
         ":frames",
+        ":registers",
         "//native:deploy_lib",
     ],
 )
@@ -32,6 +33,20 @@ py_test(
     size = "small",
     srcs = ["frames_test.py"],
     deps = [":frames"],
+)
+
+# The registers of the program's pixel shaders on the Deck, and their check (README.md).
+py_library(
+    name = "registers",
+    srcs = ["registers.py"],
+)
+
+# The register table of a stderr.log in RADV's form, and its check against recorded values.
+py_test(
+    name = "registers_test",
+    size = "small",
+    srcs = ["registers_test.py"],
+    deps = [":registers"],
 )
 
 # Replays a window of a session record (replay.py): finds it, summarises it, and replays it on the
@@ -54,6 +69,7 @@ py_binary(
     tags = ["manual"],
     deps = [
         ":frames",
+        ":registers",
         "//native:deploy_lib",
     ],
 )
@@ -70,6 +86,7 @@ py_test(
     legacy_create_init = 0,
     deps = [
         ":frames",
+        ":registers",
         "//native:deploy_lib",
     ],
 )
