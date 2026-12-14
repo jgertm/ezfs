@@ -274,8 +274,7 @@ fn the_tree_is_sound_and_held_to_its_budget() {
         assert_eq!(file.len() as u64, node.bytes);
         let tile = Tile::decode(&file).unwrap();
         assert_eq!(tile.id, node.id());
-        // The file holds the tolerance as an f32.
-        assert!((tile.model.tolerance as f64 / tolerance(tile.id.level) - 1.0).abs() < 1e-6);
+        assert!((tile.model.tolerance as f64 - tolerance(tile.id.level)).abs() < 1e-6);
         for child in &tile.children {
             assert_eq!(child.id().ancestor(tile.id.level), tile.id);
             assert!(child.fade <= node.fade + 1e-3);
