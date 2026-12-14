@@ -3831,6 +3831,12 @@ fn pipelines(
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
+        // The draw and its defines before the driver's statistics of its
+        // shaders, which Mesa's RADV writes as it makes the pipeline
+        // (deck/flights README, "Read the shader registers").
+        if std::env::var("RADV_DEBUG").is_ok_and(|flags| flags.contains("shaderstats")) {
+            eprintln!("ezfs pipeline: {} | {}", draw.name(), defines.join(","));
+        }
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
             layout: Some(layouts.of(draw)),
