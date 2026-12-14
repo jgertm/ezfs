@@ -46,6 +46,12 @@ impl Axis {
         Axis { feet, stations }
     }
 
+    /// The station a share `t` of the way along segment `n`, from point
+    /// `n` to point `n + 1`.
+    pub fn along(&self, n: usize, t: f64) -> f64 {
+        self.stations[n] + t * (self.stations[n + 1] - self.stations[n])
+    }
+
     pub fn first(&self) -> f64 {
         self.stations[0]
     }

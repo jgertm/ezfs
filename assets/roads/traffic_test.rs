@@ -222,10 +222,14 @@ fn the_volume_on_us_101_is_near_its_count() {
 /// under the Berkeley Hills.
 const CALDECOTT: (f64, f64) = (37.8570, -122.2040);
 
-#[test]
-fn a_vehicle_is_hidden_in_a_tunnel_and_comes_out_in_its_slot() {
-    // The tiles round the tunnel.
-    let middle = TileId::containing(LEVEL, CALDECOTT.0, CALDECOTT.1);
+/// The gaps in the drawn pieces of the motorway routes round a place:
+/// two ends of one route, `shortest` to `longest` m apart along it, with
+/// no drawn piece of the route between them, and ends within `reach` m
+/// of the place. Each is the route's key, its distance at both ends, m,
+/// and the ends apart, m.
+fn gaps(place: (f64, f64), reach: f64, shortest: f64, longest: f64) -> Vec<(u32, f64, f64, f64)> {
+    // The tiles round the place.
+    let middle = TileId::containing(LEVEL, place.0, place.1);
     let size = middle.size();
     let tiles: Vec<RoadTile> = (-1..=1)
         .flat_map(|i| (-1..=1).map(move |j| (i, j)))
@@ -242,25 +246,48 @@ fn a_vehicle_is_hidden_in_a_tunnel_and_comes_out_in_its_slot() {
             }
         }
     }
-    // A tunnel: two ends of one route far apart, with no drawn piece of
-    // the route between them.
     let covered = |key: u32, low: f64, high: f64| {
         tiles.iter().flat_map(|tile| &tile.lines).filter_map(|line| line.route.as_ref()).filter(|route| route.key == key).any(|route| {
             let (a, b) = (route.along[0] as f64 / road::tile::ROUTE_UNIT, *route.along.last().unwrap() as f64 / road::tile::ROUTE_UNIT);
             a.min(b) < high - 1.0 && a.max(b) > low + 1.0
         })
     };
-    let mut tunnels: Vec<(u32, f64, f64, f64)> = Vec::new();
+    let mut gaps: Vec<(u32, f64, f64, f64)> = Vec::new();
     for a in &ends {
         for b in &ends {
             let gap = b.1 - a.1;
-            if a.0 == b.0 && gap > 500.0 && apart(a.2, CALDECOTT) < 1500.0 && !covered(a.0, a.1, b.1) {
-                tunnels.push((a.0, a.1, b.1, apart(a.2, b.2)));
+            if a.0 == b.0 && (shortest..longest).contains(&gap) && apart(a.2, place) < reach && !covered(a.0, a.1, b.1) {
+                gaps.push((a.0, a.1, b.1, apart(a.2, b.2)));
             }
         }
     }
-    tunnels.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    tunnels.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() < 1.0);
+    gaps.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    gaps.dedup_by(|a, b| a.0 == b.0 && (a.1 - b.1).abs() < 1.0);
+    gaps
+}
+
+/// US 101's deck over San Francisquito Creek: both carriageways on one
+/// deck, its ends at the abutment lines of the structure (NBI 35 0348).
+const SAN_FRANCISQUITO: (f64, f64) = (37.4528, -122.1277);
+
+/// A deck takes a road off the ground; its route carries on across it.
+/// Each carriageway's drawn pieces either side of the deck are one
+/// route, and the route's distance grows by the deck's length, so that
+/// a vehicle keeps its slot from one end to the other.
+#[test]
+fn a_route_carries_on_across_a_deck() {
+    let decks = gaps(SAN_FRANCISQUITO, 80.0, 5.0, 200.0);
+    eprintln!("San Francisquito Creek: route, distance at the deck's ends, m, and the ends apart, m: {decks:?}");
+    assert!(decks.len() >= 2, "a gap of one route for each carriageway: {decks:?}");
+    for &(key, entry, exit, straight) in &decks {
+        let length = exit - entry;
+        assert!((length - straight).abs() < 1.0 + 0.02 * length, "route {key}: ends {straight} m apart for {length} m along");
+    }
+}
+
+#[test]
+fn a_vehicle_is_hidden_in_a_tunnel_and_comes_out_in_its_slot() {
+    let tunnels = gaps(CALDECOTT, 1500.0, 500.0, f64::INFINITY);
     eprintln!("Caldecott: route, distance at the portals, m, and the portals apart, m: {tunnels:?}");
     assert!(tunnels.len() >= 2, "the tunnel's bores, each a route with a gap in its drawn pieces: {tunnels:?}");
     for &(key, entry, exit, straight) in &tunnels {

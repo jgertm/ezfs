@@ -33,6 +33,9 @@ struct Args {
     /// The served path of that directory
     #[arg(long)]
     path: String,
+    /// Where no tree stands: `clear.rs`.
+    #[arg(long)]
+    clear: Option<PathBuf>,
 }
 
 /// Tiles per degree of latitude and of longitude: 128, so that a tile
@@ -146,6 +149,8 @@ fn distant_canopy(trees: &[Crown], plan: Plan, origin: DVec3) -> Vec<Crown> {
 
 fn corridor(args: Args) -> Result<(), String> {
     let ground = Ground::new(&args.terrain, 13)?;
+    let clear = args.clear.as_deref().map_or(Ok(clear::Clear::none()), clear::Clear::read)?;
+    let mut cleared = 0;
     let plan = Plan::at(geodesy::Geodetic::from_degrees(37.78, -122.4715, 0.));
     let origin = plan.on_ellipsoid(DVec2::ZERO, 0.);
     let mut occupied = std::collections::BTreeSet::new();
@@ -350,6 +355,10 @@ fn corridor(args: Args) -> Result<(), String> {
         );
         // Vary spread independently of height, retaining the surveyed trunk.
         let spread = 0.82 + 0.36 * f64::from(seed & 255) / 255.;
+        if clear.blocks(lat, lon, elevation, height, height * width * spread) {
+            cleared += 1;
+            continue;
+        }
         trees.push(Crown {
             root,
             height,
@@ -387,7 +396,7 @@ fn corridor(args: Args) -> Result<(), String> {
         entries.push(entry);
     }
     fs::write(args.entry, serde_json::to_vec_pretty(&entries).unwrap()).map_err(|e| e.to_string())?;
-    fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far}).to_string()).map_err(|e| e.to_string())
+    fs::write(args.report, serde_json::json!({"trees":trees.len(),"mask_rejections_scanned":masked,"inferred":inferred,"far_patches":far,"cleared_from_roads":cleared}).to_string()).map_err(|e| e.to_string())
 }
 
 /// The side of a cell of `compact`'s order, m.
@@ -592,6 +601,7 @@ fn write_levels(trees: &[Crown], plan: Plan, origin: DVec3, band: usize, name: S
     Ok(entry)
 }
 
+mod clear;
 mod regional;
 mod street;
 fn main() -> Result<(), String> {

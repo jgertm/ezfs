@@ -19,6 +19,9 @@ struct Region {
     street_density: Option<PathBuf>,
     #[arg(long)]
     street_roots: Option<PathBuf>,
+    /// Where no tree stands: `clear.rs`.
+    #[arg(long)]
+    clear: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -180,7 +183,8 @@ pub fn run() -> Result<(), String> {
     // mesh compression they feed can run concurrently, with results in row order.
     let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
     laps::lap("regional trees: order");
-    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, roots));
+    let clear = args.clear.as_deref().map_or(Ok(crate::clear::Clear::none()), crate::clear::Clear::read)?;
+    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, &clear, roots));
     laps::lap("regional trees: rows");
     let mut entries = Vec::new();
     let mut count = 0;
@@ -207,7 +211,7 @@ fn row(lat: f64) -> i32 {
     (lat * ROWS).floor() as i32
 }
 
-fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
+fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
     let ground = Ground::new(&args.terrain, 13)?;
     let mut cells = BTreeMap::new();
     for &(lat, lon, ref species, source) in roots {
@@ -242,10 +246,14 @@ fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, u
             ],
         );
         let height = h * (0.65 + 0.55 * f64::from(seed & 255) / 255.);
+        let radius = height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.);
+        if clear.blocks(lat, lon, z, height, radius) {
+            continue;
+        }
         trees.push(Crown {
             root: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, z)) - *origin,
             height,
-            radius: height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.),
+            radius,
             base,
             seed,
             inferred: source == Source::Woodland,

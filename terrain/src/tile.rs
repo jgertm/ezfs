@@ -34,6 +34,12 @@ pub const FINE_GRADE: f64 = 1.0 / 1000.0;
 /// of a metre, what every tile was held to before (format 2).
 pub const COARSEST_STEP: u8 = 7;
 
+/// The coarsest step, as a power of two of `UNIT`s, that is at most
+/// `grade` of the sample spacing of tile `id`.
+fn graded_step(id: TileId, grade: f64) -> u8 {
+    (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= grade * id.spacing()).unwrap_or(0)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tile {
     pub id: TileId,
@@ -107,9 +113,7 @@ impl Tile {
         // Fewer than SPAN - 1, so that the rounding, which may lift the
         // highest by half a step, leaves the same step chosen again.
         let spanned = (0..31u8).find(|&e| range >> e < SPAN - 1).unwrap_or(31);
-        let spacing = self.id.spacing();
-        let graded = (0..=COARSEST_STEP).rev().find(|&e| UNIT * (1u64 << e) as f64 <= grade * spacing).unwrap_or(0);
-        let step = spanned.max(graded);
+        let step = spanned.max(graded_step(self.id, grade));
         if step > 0 {
             let half = 1i64 << (step - 1);
             for (_, h) in self.heights.iter_mut().enumerate().filter(|(n, _)| !on_edge(*n)) {
@@ -123,6 +127,13 @@ impl Tile {
     /// The step of its heights inside it, m.
     pub fn step_metres(&self) -> f64 {
         UNIT * (1u64 << self.step) as f64
+    }
+
+    /// The step its heights had as cut, at `GRADE`, m: its step, or the
+    /// coarser one of the cut if a carve made it finer (`FINE_GRADE`).
+    /// A carve leaves its water as cut, rounded to this.
+    pub fn cut_step_metres(&self) -> f64 {
+        UNIT * (1u64 << self.step.max(graded_step(self.id, GRADE))) as f64
     }
 
     /// Fraction of water at grid sample (column `i`, row `j`), 0 to 1.

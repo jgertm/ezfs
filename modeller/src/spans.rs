@@ -85,23 +85,94 @@ fn corners(mesh: &landmark::mesh::Mesh) -> Vec<DVec3> {
     out
 }
 
-pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: &Path, dir: &str) -> Result<Report, String> {
+/// The side of a cell of `raised_cells`, m: chosen, half the terrain's
+/// finest lattice.
+const RAISED_CELL: f64 = 5.0;
+
+/// The cell of `raised_cells` a place is in.
+fn cell_of(lat: f64, lon: f64) -> (i64, i64) {
+    let [east, north] = road::dimensions::metres_per_degree(lat);
+    ((lat * north / RAISED_CELL).floor() as i64, (lon * east / RAISED_CELL).floor() as i64)
+}
+
+/// The cells under each deck's raised roads beyond its ends, with the
+/// deck's id and whether the road is its own approach, not one that
+/// joins it.
+fn raised_cells(planned: &HashMap<i64, Planned>) -> HashMap<(i64, i64), Vec<(i64, bool)>> {
+    let mut out: HashMap<(i64, i64), Vec<(i64, bool)>> = HashMap::new();
+    for (&id, p) in planned {
+        for c in p.grading.iter().filter(|c| !c.ground) {
+            let reach = (c.edges[0].abs().max(c.edges[1].abs()) / RAISED_CELL).ceil() as i64;
+            for q in &c.points {
+                let (y, x) = cell_of(q[0], q[1]);
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let ids = out.entry((y + dy, x + dx)).or_default();
+                        if !ids.contains(&(id, c.at_deck)) {
+                            ids.push((id, c.at_deck));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: &Path, dir: &str, ground: &landmark_ground::Ground, leaf_level: u8, carve_path: &Path, clear_path: &Path) -> Result<Report, String> {
+    let terrain = |lat: f64, lon: f64| ground.height(lat, lon);
     let spans = Spans::from_json(&fs::read_to_string(spans_path).map_err(|e| format!("{}: {e}", spans_path.display()))?)?;
     let jurisdiction = Jurisdiction::named(&spans.jurisdiction)?;
-    // Planned in an order that has what a deck meets or passes over first.
+    // Planned in waves that have what a deck meets or passes over
+    // first, each wave on every core.
     let mut planned: HashMap<i64, Planned> = HashMap::new();
     let mut refused = Vec::new();
-    for n in viaduct::order(&spans) {
-        let span = &spans.spans[n];
-        match viaduct::plan(&spans, span, &planned) {
-            Ok(p) => {
-                planned.insert(span.id, p);
+    for wave in viaduct::waves(&spans) {
+        let made = laps::parallel::map(&wave, |_, &n| viaduct::plan(&spans, &spans.spans[n], &planned, &terrain));
+        for (&n, made) in wave.iter().zip(made) {
+            match made {
+                Ok(p) => {
+                    planned.insert(spans.spans[n].id, p);
+                }
+                Err(e) => refused.push((spans.spans[n].id, e)),
             }
-            Err(e) => refused.push((span.id, e)),
+        }
+    }
+    laps::lap("the decks planned");
+    // A walled ramp where the terrain cannot hold a raised approach
+    // (`viaduct::ramps`): the deck planned again with it, from the
+    // decks as first planned.
+    let raised = raised_cells(&planned);
+    let ids: Vec<i64> = planned.keys().copied().collect();
+    let ramped = laps::parallel::map(&ids, |_, &id| {
+        let span = spans.get(id).expect("planned from the file");
+        let p = &planned[&id];
+        let kept = |lat: f64, lon: f64| raised.get(&cell_of(lat, lon)).is_none_or(|o| o.iter().all(|&(d, approach)| d == id && approach));
+        let ramps = viaduct::ramps(span, p, &terrain, &kept);
+        (ramps != [0.0, 0.0]).then(|| viaduct::ramped(&spans, span, &planned, &terrain, ramps))
+    });
+    for (id, again) in ids.iter().zip(ramped) {
+        match again {
+            Some(Ok(p)) => {
+                planned.insert(*id, p);
+            }
+            Some(Err(e)) => return Err(format!("deck {id}: with walled ramps: {e}")),
+            None => {}
         }
     }
     let mut decks: Vec<(i64, Planned)> = planned.into_iter().collect();
     decks.sort_by_key(|d| d.0);
+    laps::lap("the walled ramps");
+    // The terrain shaped to the decks, and each deck's ends set on it.
+    let with_water = |lat: f64, lon: f64| ground.height_and_water(lat, lon);
+    let nodes = write_carve(&decks, &with_water, leaf_level, carve_path, &spans.attribution)?;
+    let carved: HashMap<(i64, i64), f64> = nodes.iter().map(|&(x, y, h)| ((x, y), (h * 1000.0).round() / 1000.0)).collect();
+    let drawn = |lat: f64, lon: f64| landmark::embankment::drawn(&carved, &terrain, leaf_level, lat, lon);
+    for (_, p) in &mut decks {
+        landmark::embankment::settle(p, &drawn);
+    }
+    laps::lap("the approaches carved");
 
     // Pieces, and what fades each with the road it carries.
     let mut pieces: Vec<Piece> = Vec::new();
@@ -219,5 +290,49 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
     crate::write(root_path, &root)?;
     let summaries: Vec<&Summary> = decks.iter().map(|(_, p)| &p.summary).collect();
     crate::write(summaries_path, &summaries)?;
+    laps::lap("the decks made and filed");
+    write_clear(&decks, clear_path)?;
     Ok(Report { decks: spans.spans.len(), planned: decks.len(), refused, pieces: pieces.len(), levels })
+}
+
+/// The terrain shaped to every deck's approaches and kept under its
+/// soffit, as one carve that every block of the set reads.
+fn write_carve(decks: &[(i64, Planned)], terrain: &(dyn Fn(f64, f64) -> Option<(f64, f64)> + Sync), level: u8, path: &Path, attribution: &[String]) -> Result<Vec<(i64, i64, f64)>, String> {
+    let all: Vec<&Planned> = decks.iter().map(|(_, p)| p).collect();
+    let nodes = landmark::embankment::carve(&all, terrain, level);
+    let carve = terrain::Carve {
+        format: terrain::CARVE_FORMAT,
+        name: "bridge approaches".to_string(),
+        source: attribution.join("; "),
+        level,
+        areas: vec![terrain::CarveArea { outlines: Vec::new(), shoulder: 0.0, surface: landmark::embankment::surface(&nodes, level) }],
+    };
+    crate::write(path, &carve)?;
+    Ok(nodes)
+}
+
+/// Where no tree stands, as landmark/vegetation/clear.rs reads it: each
+/// deck under its soffit, and each road on an embankment beside it on
+/// its roadway.
+fn write_clear(decks: &[(i64, Planned)], path: &Path) -> Result<(), String> {
+    let mut lines = Vec::new();
+    for (_, p) in decks {
+        let bridge = girder::eased(&p.bridge, &p.plan);
+        let depth = p.plan.units.iter().map(|u| u.depth.value).fold(0.0, f64::max);
+        let points: Vec<[f64; 3]> = bridge
+            .deck()
+            .map(|s| {
+                let g = geodesy::from_ecef(s.position());
+                [g.lat.to_degrees(), g.lon.to_degrees(), g.height - depth]
+            })
+            .collect();
+        let half = p.summary.edges[0].abs().max(p.summary.edges[1].abs());
+        if points.len() >= 2 {
+            lines.push(serde_json::json!({"points": points, "half": half}));
+        }
+        for c in p.grading.iter().filter(|c| c.points.len() >= 2 && !c.ground) {
+            lines.push(serde_json::json!({"points": c.points, "half": c.edges[0].abs().max(c.edges[1].abs())}));
+        }
+    }
+    crate::write(path, &serde_json::json!({"format": 1, "lines": lines}))
 }

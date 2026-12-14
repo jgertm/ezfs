@@ -328,6 +328,21 @@ enum Command {
         /// Where to write what was made, JSON.
         #[arg(long)]
         report: PathBuf,
+        /// The block directories of the terrain as cut, before any carve,
+        /// and its finest level: the decks' profiles and the ground
+        /// shaped to their approaches are made from it.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        /// Where to write the carve that shapes the terrain to the
+        /// approaches and keeps it under the decks.
+        #[arg(long)]
+        carve: PathBuf,
+        /// Where to write where no tree stands: the decks and the roads
+        /// on embankments (landmark/vegetation/clear.rs).
+        #[arg(long)]
+        clear: PathBuf,
     },
     #[cfg(tool_index)]
     /// The list of landmarks, from their entries.
@@ -806,8 +821,9 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &entry)
         }
         #[cfg(tool_spans)]
-        Command::Spans { spans: path, out, dir, root, summaries, report } => {
-            let made = spans::run(&path, &out, &root, &summaries, &dir)?;
+        Command::Spans { spans: path, out, dir, root, summaries, report, terrain, leaf_level, carve, clear } => {
+            let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf_level)?;
+            let made = spans::run(&path, &out, &root, &summaries, &dir, &ground, leaf_level, &carve, &clear)?;
             eprintln!("modeller spans: {} decks, {} planned, {} refused, {} pieces", made.decks, made.planned, made.refused.len(), made.pieces);
             write(&report, &made)
         }
