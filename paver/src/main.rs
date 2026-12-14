@@ -212,10 +212,10 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             let mut flags = classify(&ways);
             flags.extend(classify(&bridges));
-            // Built-up land under the ways with traffic: their volume
+            // Whether the ways with traffic are urban: their volume
             // (`routes`).
             let built = |list: &[osm::Way]| {
-                laps::parallel::map(list, |_, way| road::traffic::carries(way.described.class) && land.built(way))
+                laps::parallel::map(list, |_, way| road::traffic::carries(way.described.class) && land.urban(way))
             };
             let mut urban = built(&ways);
             urban.extend(built(&bridges));

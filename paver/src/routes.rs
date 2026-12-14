@@ -288,7 +288,11 @@ pub fn assign(ways: &mut Vec<Way>, routes: &Routes, mapped: &[&Way]) {
             }
             let known: Vec<Option<f64>> = indices.iter().map(|&i| candidates[i].iter().find(|c| c.1 == key).map(|c| c.2)).collect();
             let route = (key != 0).then(|| fill(&points, &known)).flatten().map(|along| {
-                let (speed, volume) = by_key[&key];
+                // One speed along the whole route, so that its vehicles
+                // keep their places; the volume of the way's own class
+                // and land, where vehicles may come and go.
+                let (speed, mean) = by_key[&key];
+                let volume = traffic::volume(way.described.class, way.tags.urban).map_or(mean, traffic::volume_byte);
                 OnRoute { key, speed, volume, along }
             });
             out.push(Way { nodes, points, route, ..way.clone() });

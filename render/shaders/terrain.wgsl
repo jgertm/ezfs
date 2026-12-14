@@ -321,8 +321,8 @@ fn fs(in: VsOut) -> FsOut {
             let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
             let land = land_points(land_at, up, position_dx, position_dy, on.land);
             ground += (reflectance / PI * on.street + land / PI) * city;
-            // The vehicles' lamps, and their low beams on the road.
-            ground += on.traffic + reflectance / PI * on.traffic_pool * TRAFFIC_WHITE;
+            // The vehicles' lamps.
+            ground += on.traffic;
             // The meter reads the land's light at its mean, as a meter's
             // cell does, not where its sparse points happen to fall on its
             // grid: a turn of the view by a pixel would otherwise change

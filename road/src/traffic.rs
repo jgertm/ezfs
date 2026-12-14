@@ -36,7 +36,7 @@
 //! and the third lane and those beyond one class slower.
 //!
 //! The density of a lane is its flow over its speed:
-//! `p = volume × hour share ÷ speed × SLOT`. The volume is vehicles a
+//! `p = min(volume × hour share, CAPACITY) ÷ speed × SLOT`. The volume is vehicles a
 //! lane a day (`volume`). The hour share is the share of a day's traffic
 //! in the local hour at the camera (`HOURS`, `hour_share`).
 
@@ -178,23 +178,28 @@ pub fn vehicle(route: u32, lane_word: u32, k: u32, p: f32, outer: bool) -> Optio
     Some(Vehicle { kind, paint: (hash >> 4) & 15, length, width, middle, weight })
 }
 
-/// The share of a day's traffic in each local hour, from midnight:
-/// a weekday's two peaks. Chosen: no published table was read (see
-/// `road/README.md`, "Traffic"). The shares sum to 1.
+/// The share of a day's traffic in each local hour, from midnight: a
+/// weekday on Interstates and other freeways and expressways. Delaware
+/// DOT, "Annual Average Hourly Distribution By Factor Group for
+/// Weekdays 2023", factor group 1, %, in "Diurnal Distribution and
+/// Monthly Average Daily Traffic tables" (2023), p. 4,
+/// https://deldot.gov/Publications/manuals/traffic_counts/pdfs/2023/Diurnal%20Distribution%20and%20Monthly%20Average%20Daily%20Traffic%20tables.pdf.
+/// One state's counts stand for every road and every day.
 pub const HOURS: [f32; 24] = {
-    const RAW: [f32; 24] = [
-        0.9, 0.6, 0.5, 0.4, 0.6, 1.5, 4.0, 6.5, 7.0, 5.5, 5.0, 5.3, 5.6, 5.6, 6.0, 7.0, 7.8, 7.8, 6.2, 4.6, 3.7, 3.2, 2.5, 1.6,
+    const PERCENT: [f32; 24] = [
+        0.65, 0.54, 0.65, 1.14, 2.53, 4.89, 7.04, 7.01, 5.69, 5.15, 5.21, 5.40, 5.50, 6.17, 6.88, 7.36, 7.17, 5.75, 4.36, 3.52, 2.79, 2.10, 1.52,
+        0.98,
     ];
     let mut sum = 0.0;
     let mut i = 0;
     while i < 24 {
-        sum += RAW[i];
+        sum += PERCENT[i];
         i += 1;
     }
     let mut out = [0.0; 24];
     let mut i = 0;
     while i < 24 {
-        out[i] = RAW[i] / sum;
+        out[i] = PERCENT[i] / sum;
         i += 1;
     }
     out
@@ -212,20 +217,41 @@ pub fn hour_share(utc: f64, longitude: f64) -> f32 {
     HOURS[low] * (1.0 - f) + HOURS[(low + 1) % 24] * f
 }
 
-/// Vehicles a lane a day on a road of a class, built-up or not.
-/// The urban motorway is FHWA's weighted average for urban Interstates,
-/// 13,072 a lane a day in 2013 (Highway Statistics, chart TC-201). The
-/// rest are chosen in proportion (see `road/README.md`, "Traffic").
+/// The United States' travel and lanes in 2023 by functional system,
+/// rural then urban: Interstate, other freeways and expressways, other
+/// principal arterial. Millions of vehicle-miles a year, FHWA Highway
+/// Statistics 2023, Table VM-2, "U.S. Total"; lane-miles, Table HM-60,
+/// "U.S. Total". Read from the copies at
+/// https://web.archive.org/web/20260816070751/https://www.fhwa.dot.gov/policyinformation/statistics/2023/vm2.cfm
+/// and
+/// https://web.archive.org/web/20260904172046/https://www.fhwa.dot.gov/policyinformation/statistics/2023/hm60.cfm.
+const VEHICLE_MILES: [[f64; 3]; 2] = [[268_717.0, 40_801.0, 205_120.0], [573_802.0, 258_287.0, 470_200.0]];
+const LANE_MILES: [[f64; 3]; 2] = [[119_900.0, 25_874.0, 238_634.0], [109_601.0, 58_729.0, 239_143.0]];
+
+/// Vehicles a lane a day on a road of a class, built-up or not: the
+/// national mean of its functional system, travel over lanes over the
+/// year's days. A motorway is an Interstate, a trunk another freeway or
+/// expressway, and a primary road another principal arterial. Ramps and
+/// links have no system of their own: they take a principal arterial's
+/// (chosen).
 pub fn volume(class: Class, urban: bool) -> Option<f64> {
-    let [urban_volume, rural] = match class {
-        Class::Motorway => [13_072.0, 6_000.0],
-        Class::Trunk => [9_000.0, 4_000.0],
-        Class::Primary => [6_000.0, 2_500.0],
-        Class::Ramp | Class::Link => [6_000.0, 2_000.0],
+    let system = match class {
+        Class::Motorway => 0,
+        Class::Trunk => 1,
+        Class::Primary | Class::Ramp | Class::Link => 2,
         _ => return None,
     };
-    Some(if urban { urban_volume } else { rural })
+    let area = urban as usize;
+    Some(VEHICLE_MILES[area][system] * 1e6 / LANE_MILES[area][system] / 365.0)
 }
+
+/// The most vehicles a lane carries in an hour: the capacity of a basic
+/// freeway segment at a free-flow speed of 70 mph or more, passenger
+/// cars an hour a lane. Highway Capacity Manual, 7th edition, as TxDOT
+/// "Traffic and Safety Analysis Procedures Manual", section 3.2.8,
+/// Table 3-1, reproduces it,
+/// https://www.txdot.gov/manuals/des/tsp/chapter-3-traffic-volume-and-forecasting-/3-2-existing-traffic-volumes/3-2-8-validation.html.
+pub const CAPACITY: f64 = 2_400.0;
 
 /// Whether a class has traffic: motorways, trunks, primary roads and
 /// the ramps and links.
@@ -243,9 +269,10 @@ pub fn volume_of(byte: u8) -> f64 {
 }
 
 /// The chance that a slot holds a vehicle: a lane's flow over its speed.
+/// No more than a lane's `CAPACITY`, nor than a vehicle a slot.
 pub fn density(volume_byte: u8, class: u32, hour_share: f32) -> f32 {
-    let flow = volume_of(volume_byte) as f32 * hour_share / 3600.0;
-    (flow / speed(class) as f32 * SLOT as f32).clamp(0.0, 0.9)
+    let flow = (volume_of(volume_byte) as f32 * hour_share).min(CAPACITY as f32) / 3600.0;
+    (flow / speed(class) as f32 * SLOT as f32).min(1.0)
 }
 
 /// The speed limit a class has where none is tagged, m/s, by

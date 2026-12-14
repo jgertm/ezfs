@@ -173,3 +173,47 @@ fn a_vehicle_moves_at_its_speed_and_keeps_its_place_across_a_tile_edge() {
     // Stopped in time, it is where it was.
     assert!((seen(t1) - x1).abs() < 1e-9);
 }
+
+
+/// Vehicles a day both ways on US 101 at Embarcadero Road and Oregon
+/// Expressway (postmile SCL 52.17), the mean of the back and ahead legs'
+/// annual average daily traffic, 212,000 and 206,000: Caltrans, "2024
+/// AADT DATA",
+/// https://dot.ca.gov/-/media/dot-media/programs/traffic-operations/documents/census/2024/2024-traffic-volumes-ca-a11y.xlsx.
+const US_101_AT_EMBARCADERO: f64 = 209_000.0;
+
+/// A place on US 101's carriageways just south-east of the interchange
+/// at Embarcadero Road, and the freeway's bearing there, degrees true.
+const AT_EMBARCADERO: (f64, f64) = (37.4430, -122.1160);
+const BEARING_101: f64 = 306.0;
+
+#[test]
+fn the_volume_on_us_101_is_near_its_count() {
+    let tile = built::at(LEVEL, AT_EMBARCADERO.0, AT_EMBARCADERO.1).expect("a tile of roads at Embarcadero Road");
+    // Across the freeway, 100 m either side: each carriageway once.
+    let across = (BEARING_101 + 90.0).to_radians();
+    let per_degree = road::tile::metres_per_degree(AT_EMBARCADERO.0);
+    let mut carriageways: Vec<(u32, u8, u8)> = Vec::new();
+    for step in -400..=400 {
+        let x = step as f64 * 0.25;
+        let (lat, lon) = (AT_EMBARCADERO.0 + x * across.cos() / per_degree[1], AT_EMBARCADERO.1 + x * across.sin() / per_degree[0]);
+        for (line, _) in tile.at(lat, lon) {
+            let Some(route) = &line.route else { continue };
+            if line.class != Class::Motorway {
+                continue;
+            }
+            let key = (line.chain, line.lanes, route.volume);
+            if !carriageways.contains(&key) {
+                carriageways.push(key);
+            }
+        }
+    }
+    assert_eq!(carriageways.len(), 2, "US 101's two carriageways: {carriageways:?}");
+    let modelled: f64 = carriageways.iter().map(|&(_, lanes, volume)| lanes as f64 * traffic::volume_of(volume)).sum();
+    let ratio = modelled / US_101_AT_EMBARCADERO;
+    eprintln!("US 101 at Embarcadero Road: lanes {:?}, modelled {modelled:.0} vehicles a day, counted {US_101_AT_EMBARCADERO}, ratio {ratio:.2}", carriageways.iter().map(|c| c.1).collect::<Vec<_>>());
+    // The model is the national mean of urban Interstates, not this
+    // freeway's count: held to within a factor of two of it.
+    assert!((0.5..2.0).contains(&ratio), "modelled {modelled} against counted {US_101_AT_EMBARCADERO}");
+}
+

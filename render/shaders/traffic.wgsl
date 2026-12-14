@@ -11,6 +11,9 @@
 const TRAFFIC_SLOT = 8.0;
 const TRAFFIC_SLOT_SHIFT = 19u;
 const TRAFFIC_MOST_OCTAVE = 6u;
+// `road::traffic::CAPACITY`: the most vehicles a lane carries in an
+// hour.
+const TRAFFIC_CAPACITY = 2400.0;
 
 // `road::traffic::SIZES`: length and width of a car, a van, a truck and
 // a bus, m.
