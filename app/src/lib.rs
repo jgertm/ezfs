@@ -1222,11 +1222,12 @@ fn frame(app: &mut App, now: f64) -> bool {
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
     // the terrain under it is drawn with.
+    // Over the horizon the ground drawn makes: hidden by it, for the
+    // landmarks, the bridges and the buildings.
+    let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
-        // Over the horizon the ground drawn makes: hidden by it.
-        let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -1243,7 +1244,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye, &casting, texels);
+        let spanning = bridges.select(&eye, &ground, &casting, texels);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -1284,7 +1285,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // Chosen as for a picture `reach` times as tall, and faded so.
         let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
         app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
-        let built = buildings.select(&eye, &casting, texels);
+        let built = buildings.select(&eye, &ground, &casting, texels);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
