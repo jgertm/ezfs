@@ -198,30 +198,18 @@ fn land(grid: vec2f, g: vec2f, grain: f32) -> vec3f {
 
 @fragment
 fn fs(in: VsOut) -> FsOut {
-    // Where this is on the ground, east and north of the pattern origin.
-    // Derivatives are taken here, before any branching.
-    let offset = vec2f(dot(in.position, frame.ground_east.xyz), dot(in.position, frame.ground_north.xyz));
-    let g = frame.ground_camera.zw + offset;
-    let grain = sqrt(fwidth(g.x) * fwidth(g.y));
-    // The pixel's size on the ground, the mean of its two sides, which
-    // the waves are drawn as fine as.
-    let footprint = sqrt(length(dpdx(in.position)) * length(dpdy(in.position)));
+    // Derivatives are taken where every fragment of a quad runs: here,
+    // and after the vehicles (`road_vehicles`).
     // Where this is in the tile of roads, and how that changes across
     // the pixel.
     let road_at = in.grid * tile.road_place.xy + tile.road_place.zw;
     let road_dx = dpdx(road_at);
     let road_dy = dpdy(road_at);
-    let position_dx = dpdx(in.position);
-    let position_dy = dpdy(in.position);
-    // The normal and the water at the tile's own samples, between
-    // whichever vertices it is drawn with.
-    let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
-#if LIVE_PROBE
-    // One more value held to the end (`Tuning::live_probe`): from a
-    // texture, so not worked out again where it is used.
-    let probe = surface_at.w;
+#if SHORE
+    // The water at the tile's own samples, between whichever vertices it
+    // is drawn with, which decides where the land is worked out.
+    let water = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID)).w;
 #endif
-    let water = surface_at.w;
 
     let up = up_at(in.position);
     let sun = frame.sun_dir.xyz;
@@ -261,6 +249,25 @@ fn fs(in: VsOut) -> FsOut {
         vehicles = road_vehicles(road_cell_at, road_at, road_dx, road_dy, road_metres, night, road_eye, road_sun);
     }
 
+    // The rest of what depends on the pixel's neighbours, here and not
+    // before the vehicles, whose loops would hold it.
+    // Where this is on the ground, east and north of the pattern origin.
+    let offset = vec2f(dot(in.position, frame.ground_east.xyz), dot(in.position, frame.ground_north.xyz));
+    let g = frame.ground_camera.zw + offset;
+    let grain = sqrt(fwidth(g.x) * fwidth(g.y));
+    let position_dx = dpdx(in.position);
+    let position_dy = dpdy(in.position);
+    // The pixel's size on the ground, the mean of its two sides, which
+    // the waves are drawn as fine as.
+    let footprint = sqrt(length(position_dx) * length(position_dy));
+    // The normal and the water at the tile's own samples, between
+    // whichever vertices it is drawn with.
+    let surface_at = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID));
+#if LIVE_PROBE
+    // One more value held to the end (`Tuning::live_probe`): from a
+    // texture, so not worked out again where it is used.
+    let probe = surface_at.w;
+#endif
     let normal = normalize(surface_at.xyz);
     // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
     var sunlit = 1.0;
