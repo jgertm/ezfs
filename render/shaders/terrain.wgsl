@@ -68,6 +68,12 @@ struct VsOut {
     @location(9) through: vec3f,
     // Where this is in the tile: east and north, 0 to 256.
     @location(10) grid: vec2f,
+    // The illuminance on a vertical surface facing the northern sky, lx:
+    // half the sky's on level ground, what street lights switch at
+    // (`ROADWAY_SWITCH`). A value of its own, so that the fragment does
+    // not read the sky's light before the vehicles, whose loops would
+    // then hold it.
+    @location(11) switch_light: f32,
 }
 
 // Where a vertex is in its tile, from its number: the grid in rows from
@@ -132,6 +138,7 @@ fn vs(in: VsIn) -> VsOut {
         haze.added,
         haze.transmittance,
         grid_of(in.index),
+        0.5 * dot(light.sky, vec3f(0.2126, 0.7152, 0.0722)),
     );
 }
 
@@ -216,16 +223,16 @@ fn fs(in: VsOut) -> FsOut {
     let to_eye = normalize(-in.position);
     // Shaded down to a flat colour (`Tuning::terrain_flat`), its haze
     // still on it: what the terrain's own shading costs.
-    if tuned(TUNED_TERRAIN_FLAT) {
-        let flat = vec3f(0.08, 0.12, 0.05) * dot(in.sun, vec3f(0.2126, 0.7152, 0.0722)) / PI;
-        return fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
-    }
+#if TERRAIN_FLAT
+    let flat = vec3f(0.08, 0.12, 0.05) * dot(in.sun, vec3f(0.2126, 0.7152, 0.0722)) / PI;
+    return fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
+#else
 
     // Street lights and the land's other light come on as the light
     // fails, at the illuminance their photocells switch at on a surface
     // facing the northern sky: half the sky's on level ground
     // (`lights::fixture::ROADWAY_SWITCH`).
-    let night = !DAY_ONLY && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
+    let night = !DAY_ONLY && in.switch_light < ROADWAY_SWITCH;
 #if SHORE
     // How much of the pixel is water. The land is worked out only where
     // some of it is land, and the water only where some is water: on a
@@ -391,6 +398,7 @@ fn fs(in: VsOut) -> FsOut {
     out.color.r += select(0.0, probe, tuned(30u));
 #endif
     return out;
+#endif
 }
 
 #if UNDER

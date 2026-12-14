@@ -377,7 +377,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH", "TERRAIN_FLAT"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -496,8 +496,11 @@ pub struct Tuning {
     /// (`ROADS_SKIP`, `road_paved_near` in roads.wgsl; `roads=skipempty`):
     /// a timing switch.
     pub roads_skip: bool,
-    /// The terrain shaded a flat colour, its haze still on it; or only
-    /// its water, without its waves and what they mirror.
+    /// The terrain shaded a flat colour, its haze still on it
+    /// (`TERRAIN_FLAT`, left out of the shader, not skipped as it runs:
+    /// as a test it held five of the light's values through the
+    /// vehicles' loops); or only its water, without its waves and what
+    /// they mirror.
     pub terrain_flat: bool,
     pub water_flat: bool,
     /// No shadow looked up anywhere in the scene: the hills', the
@@ -769,7 +772,8 @@ impl Tuning {
 
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
+        // Bit 2 is free: `terrain_flat` is a define (`TERRAIN_FLAT`).
+        [self.roads_off, self.far_roads, false, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -3383,6 +3387,9 @@ pub fn variants() -> Vec<Variant> {
         // The land's haze marched (`Tuning::haze_truth`), drawn in
         // either way.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "HAZE_TRUTH"])), (draw, false, Some(vec!["HAZE_TRUTH"]))]))
+        // The land a flat colour (`Tuning::terrain_flat`), drawn in
+        // either way.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "TERRAIN_FLAT"])), (draw, false, Some(vec!["TERRAIN_FLAT"]))]))
         // The open water shaded from the sea's state, and the sea's pass
         // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
@@ -3536,6 +3543,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // The land's haze marched at each fragment (`Tuning::haze_truth`).
     if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.haze_truth && !counting {
         defines.push("HAZE_TRUTH");
+    }
+    // The land a flat colour (`Tuning::terrain_flat`).
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.terrain_flat && !counting {
+        defines.push("TERRAIN_FLAT");
     }
     // One more value held through the fragment (`Tuning::live_probe`).
     if PROBED.iter().enumerate().any(|(bit, &probed)| probed == draw && tuning.live_probe & (1 << bit) != 0) && !counting {
