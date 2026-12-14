@@ -19,3 +19,12 @@ A road on a hillside has the slope of the hillside. The flight model has no road
 | Bridges | Regional spans use design rules where surveys give no dimensions. Individual landmark models supply detail for selected bridges. |
 
 See the [tile format](src/tile.rs), the [road rules](src/rules.rs), and the [traffic rule](src/traffic.rs).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| Odometer | The distance that vehicles of one speed class move in simulation time, from a fixed epoch. |
+| Route | A road that the build follows through its junctions. Each point of a route has a distance along it. |
+| Slot | An 8 m part of a lane that moves with the traffic. It holds one vehicle or none. |
+| Super-slot | A group of slots that one pixel shows as one light. |
