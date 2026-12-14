@@ -12,7 +12,7 @@
   "memory_mib": 339,
   "bytes_written": 229067272,
   "overdraw": 1.093,
-  "fragment_operations": 4006046914,
+  "fragment_operations": 4006048757,
   "shadow_triangles": 52653,
   "shadow_draw_calls": 13,
   "passes": [
@@ -414,19 +414,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.001,
-      "work": 2100.0,
+      "work": 2102.0,
       "triangles": 88159
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 3164.0,
+      "work": 3166.0,
       "triangles": 62712
     },
     {

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1862584,
-  "draw_calls": 293,
+  "triangles": 1862721,
+  "draw_calls": 297,
   "memory_mib": 412,
   "bytes_written": 229067272,
   "overdraw": 1.512,
-  "fragment_operations": 4582184232,
+  "fragment_operations": 4582272706,
   "shadow_triangles": 154291,
   "shadow_draw_calls": 12,
   "passes": [
@@ -90,8 +90,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 87,
-      "triangles": 875358,
+      "draw_calls": 91,
+      "triangles": 875495,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -420,19 +420,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.007,
-      "work": 2289.0,
-      "triangles": 53133
+      "work": 2291.0,
+      "triangles": 53270
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.041,
-      "work": 3245.0,
+      "work": 3247.0,
       "triangles": 455244
     },
     {

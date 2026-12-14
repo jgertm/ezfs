@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 367577,
-  "draw_calls": 171,
+  "triangles": 368008,
+  "draw_calls": 175,
   "memory_mib": 304,
   "bytes_written": 203901448,
   "overdraw": 1.168,
-  "fragment_operations": 4785735260,
-  "shadow_triangles": 95331,
+  "fragment_operations": 4785749084,
+  "shadow_triangles": 95635,
   "shadow_draw_calls": 8,
   "passes": [
     {
@@ -43,7 +43,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 3,
-      "triangles": 42570,
+      "triangles": 42683,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 25501,
+      "triangles": 25692,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,15 +67,15 @@
     {
       "name": "scene solid",
       "draw_calls": 91,
-      "triangles": 97830,
+      "triangles": 97820,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
     },
     {
       "name": "scene thin",
-      "draw_calls": 49,
-      "triangles": 142700,
+      "draw_calls": 53,
+      "triangles": 142837,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -174,7 +174,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 21281
+      "triangles": 21394
     },
     {
       "name": "bridges shadow",
@@ -198,7 +198,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 11685
+      "triangles": 11822
     },
     {
       "name": "bridges shadow",
@@ -206,7 +206,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 326
+      "triangles": 318
     },
     {
       "name": "landmark shadow, faint parts",
@@ -214,7 +214,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 13490
+      "triangles": 13552
     },
     {
       "name": "sea state",
@@ -291,7 +291,7 @@
       "texture_reads": 15,
       "coverage": 0.001,
       "work": 2695.0,
-      "triangles": 13413
+      "triangles": 13403
     },
     {
       "name": "sky",
@@ -355,19 +355,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.013,
-      "work": 2331.0,
-      "triangles": 25965
+      "work": 2332.0,
+      "triangles": 26102
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 3218.0,
+      "work": 3220.0,
       "triangles": 26418
     },
     {
@@ -470,7 +470,7 @@
   ],
   "buildings": {
     "10": 2311,
-    "11": 6195,
+    "11": 6185,
     "12": 4850,
     "13": 57
   },
