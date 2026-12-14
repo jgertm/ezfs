@@ -91,7 +91,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Data resolution varies by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
 | Landmarks | Survey gaps require estimates. Aircraft can pass through buildings and bridges. | [Landmark accuracy](assets/landmarks/README.md) |
-| Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
+| Roads | Roads follow the terrain slope. Most widths and markings use design rules. Road traffic is flat and uses estimated volumes. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
 | Moving map | The chart tiles cover only the San Francisco Bay Area. Airspace, airports, and VFR waypoints come from FAA data, which covers the United States only. Towns and roads come from the northern California OpenStreetMap extract. Only checkpoints on the San Francisco TAC have names. Water narrower than approximately 300 m, such as the Oakland estuary, is not shown. | [Moving map](chart/README.md) |
@@ -107,8 +107,12 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Datum | A reference for positions or heights. |
 | Geoid | A surface of equal gravity potential that approximates mean sea level. |
 | Lidar | A survey method that measures distance with laser pulses. |
+| Odometer | The distance that vehicles of one speed class move in simulation time, from a fixed epoch. |
+| Route | A road that the build follows through its junctions. Each point of a route has a distance along it. |
 | Scene | A specified view of a flight at a given place and time. |
 | Session record | The record of the inputs and the clock of one flight of the native program. A replay shows the flight again. |
+| Slot | An 8 m part of a lane that moves with the traffic. It holds one vehicle or none. |
+| Super-slot | A group of slots that one pixel shows as one light. |
 | Tile | A unit of geographic data for part of the world. |
 
 ## Credits

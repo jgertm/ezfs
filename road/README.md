@@ -11,7 +11,11 @@ A road on a hillside has the slope of the hillside. The flight model has no road
 | Position | Source errors can put a road in water. The renderer clips it at the shore. |
 | Distance | Minor roads disappear at coarse detail levels. Near the horizon, an area fraction represents each road. |
 | Railways | One mapped way gives one ballasted track. The model omits sleepers, points, street trams, and cable cars. |
-| Lighting | The build uses one jurisdiction per extract. Paint has no retroreflection. Vehicles have no headlights. |
+| Lighting | The build uses one jurisdiction per extract. Paint has no retroreflection. |
+| Traffic | Vehicles are flat shapes on the road surface. They have no height, except for their shadows. Bridge decks and tunnels show no vehicles. |
+| Traffic flow | A vehicle keeps its lane and its speed. Vehicles do not stop at junctions or signals. The model has no queues or groups of vehicles. |
+| Traffic data | The volumes by road class and the hour profile are estimates, not counts. Only motorways, trunk roads, primary roads, and their ramps have vehicles. |
+| Traffic distance | A pixel that is longer than a slot shows lamps, not bodies. Roads in the far field show no vehicles. |
 | Bridges | Regional spans use design rules where surveys give no dimensions. Individual landmark models supply detail for selected bridges. |
 
-See the [tile format](src/tile.rs) and the [road rules](src/rules.rs).
+See the [tile format](src/tile.rs), the [road rules](src/rules.rs), and the [traffic rule](src/traffic.rs).
