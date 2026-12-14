@@ -86,25 +86,38 @@ pub fn profile(step: f64, lower: &[f64], upper: &[f64], design: &Design) -> Vec<
 }
 
 /// The highest of the caps of every sample of `lower`: a parabola of
-/// curvature `crest` over the top, carried on down at `grade`.
+/// curvature `crest` over the top, carried on down at `grade`, as far
+/// as the profile goes.
 pub fn caps(step: f64, lower: &[f64], grade: f64, crest: f64) -> Vec<f64> {
     let knee = grade / crest;
     let drop = |d: f64| if d <= knee { 0.5 * crest * d * d } else { 0.5 * crest * knee * knee + grade * (d - knee) };
-    // Samples further apart than the greatest rise there is fall below
-    // every other: no cap reaches beyond `reach` samples above them.
-    let finite: Vec<f64> = lower.iter().copied().filter(|h| h.is_finite()).collect();
-    if finite.is_empty() {
-        return vec![f64::NEG_INFINITY; lower.len()];
-    }
-    let range = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max) - finite.iter().copied().fold(f64::INFINITY, f64::min);
-    let reach = ((knee + range / grade) / step).ceil() as usize + 1;
-    (0..lower.len())
+    // Within `near` samples a cap is on its parabola; further out it
+    // falls `grade` a metre, so the highest one there is carried along
+    // each way and lowered a step at a time.
+    let near = (knee / step).floor() as usize + 1;
+    let n = lower.len();
+    let mut out: Vec<f64> = (0..n)
         .map(|j| {
-            let from = j.saturating_sub(reach);
-            let to = (j + reach).min(lower.len() - 1);
+            let (from, to) = (j.saturating_sub(near - 1), (j + near - 1).min(n.saturating_sub(1)));
             (from..=to).filter(|&i| lower[i].is_finite()).map(|i| lower[i] - drop((i as f64 - j as f64).abs() * step)).fold(f64::NEG_INFINITY, f64::max)
         })
-        .collect()
+        .collect();
+    let far = drop(near as f64 * step);
+    let fall = grade * step;
+    for order in [false, true] {
+        let mut carried = f64::NEG_INFINITY;
+        for k in 0..n {
+            let j = if order { n - 1 - k } else { k };
+            // The sample `near` behind j joins what is carried.
+            let behind = if order { j.checked_add(near).filter(|&i| i < n) } else { j.checked_sub(near) };
+            carried -= fall;
+            if let Some(i) = behind.filter(|&i| lower[i].is_finite()) {
+                carried = carried.max(lower[i] - far);
+            }
+            out[j] = out[j].max(carried);
+        }
+    }
+    out
 }
 
 /// `heights` with every sag filled to a curvature of `sag` at most: the
@@ -235,6 +248,26 @@ mod tests {
         let p = profile(step, &lower, &upper, &d);
         assert!(p[n - 1].abs() < 1e-9);
         assert!(steepest(step, &p, 5.0) <= d.fallback + 1e-9);
+    }
+
+    #[test]
+    fn a_cap_runs_on_down_as_far_as_the_profile_goes() {
+        // Asked for only at the deck's end: the road comes down at the
+        // grade over the whole kilometre, not to nothing past a reach.
+        let (step, d) = (2.5, design(Class::Secondary));
+        let lower: Vec<f64> = (0..401).map(|i| if i < 4 { 20.0 } else { f64::NEG_INFINITY }).collect();
+        let near = (d.grade / d.crest / step).floor() as usize + 1;
+        let lowered: Vec<f64> = (0..401).map(|i| if i % 37 == 5 { 30.0 - 0.1 * i as f64 } else { lower[i] }).collect();
+        for lower in [lower, lowered] {
+            let caps = caps(step, &lower, d.grade, d.crest);
+            // Each the highest of every sample's own cap.
+            let knee = d.grade / d.crest;
+            let drop = |x: f64| if x <= knee { 0.5 * d.crest * x * x } else { 0.5 * d.crest * knee * knee + d.grade * (x - knee) };
+            for (j, c) in caps.iter().enumerate() {
+                let want = (0..lower.len()).filter(|&i| lower[i].is_finite()).map(|i| lower[i] - drop((i as f64 - j as f64).abs() * step)).fold(f64::NEG_INFINITY, f64::max);
+                assert!((c - want).abs() < 1e-9, "{j}, {near} samples near: {c} for {want}");
+            }
+        }
     }
 
     #[test]
