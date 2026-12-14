@@ -38,15 +38,17 @@ mod limits {
     /// A bump, m.
     pub const BUMP: f64 = 0.5;
     /// The samples the carve makes kinked or bumped that were not, of
-    /// about 950 000: where a raised road or the side of its embankment
-    /// and a road on the ground share a cell of the lattice, which
-    /// cannot hold both (README.md, what is still simplified). The
-    /// carve made 6 390 and 8 763 before roads on the ground kept their
-    /// ground.
-    pub const MADE_KINKS: usize = 2_900;
-    pub const MADE_BUMPS: usize = 3_400;
-    /// The largest bump the carve may make, m.
-    pub const WORST_BUMP: f64 = 9.0;
+    /// about 950 000, held just above the 1 257 and 1 292 it makes:
+    /// where a raised road or the side of its embankment and a road on
+    /// the ground share a cell of the lattice, which cannot hold both
+    /// (README.md, what is still simplified).
+    pub const MADE_KINKS: usize = 1_300;
+    pub const MADE_BUMPS: usize = 1_350;
+    /// The largest bump the carve may make, m: just above the 5.71 m at
+    /// the Officer George Butler Bridge, whose end meets a river bank
+    /// that falls 12 m in 40 m. Next, 5.67 m where a ramp's deck ends a
+    /// cell from Interstate 80 at Richards Boulevard, Davis.
+    pub const WORST_BUMP: f64 = 5.8;
 }
 
 fn block_dir(set: &str, id: TileId) -> PathBuf {

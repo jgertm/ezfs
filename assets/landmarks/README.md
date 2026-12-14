@@ -76,12 +76,16 @@ A regional bridge uses design rules for missing pier locations, girder depth, an
 One road profile with Caltrans grades and vertical curves runs over the deck and its approaches.
 The build shapes the terrain to the approaches. A road on the ground within 60 m of a deck keeps its ground.
 The grades use the Caltrans rules in every region until a region has its own rules.
-Beyond a deck end, the road follows the ground. Where the ground is steeper than the rule, the road is steeper too.
+Beyond a deck end, the road comes down to the ground. Where the ground falls away faster than the rule allows, the road comes down with the ground.
 A ground road that the map tags as concrete stays pale. The deck takes the surface tag of the roads at its ends. If neither road has a tag, the deck keeps its own tag.
 The terrain lattice cannot hold a raised road and a road on the ground within one cell of each other.
-There the road on the ground keeps its ground. A raised road or a deck end beside it can stand up to 6 m above the terrain.
-This occurs at approximately 2.5 % of deck ends, most of them footbridges.
-The carve also bends approximately 0.3 % of the ground under main roads by more than the test limit, by up to 8 m.
+There the road on the ground keeps its ground, and a walled ramp carries the raised road on its own profile down to the ground.
+A walled ramp has upright retaining walls to the ground and no parapet. A footbridge that ends in the air comes down on a walled ramp at 1:12.
+Approximately 1.5 % of deck ends are more than 3 cm off the terrain, by up to 7.5 m.
+At these ends, the end is under another deck, or the map ends the way in the air at a structure that the build does not join.
+A footbridge whose walled ramp cannot come down within 120 m past its mapped end also stays in the air.
+The carve bends approximately 0.14 % of the ground under main roads by more than the test limit, by up to 5.8 m.
+The worst bends are at a deck end on a steep river bank and at a deck end within one cell of a motorway.
 The terrain lattice has 10 m between samples. Within 12 m of a deck end, the ground can be less than 1 m below the roadway.
 The side of an embankment stays under water. Only the roadway comes up out of the water.
 The piers move clear of what passes under. A pier that would crowd the next is removed. Some short decks still have spans shorter than 10 m.
