@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 745651,
+  "triangles": 723979,
   "draw_calls": 236,
-  "memory_mib": 350,
+  "memory_mib": 347,
   "bytes_written": 175595208,
-  "overdraw": 1.671,
-  "fragment_operations": 4152873562,
+  "overdraw": 1.672,
+  "fragment_operations": 4155333312,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -59,7 +59,7 @@
     {
       "name": "scene solid",
       "draw_calls": 154,
-      "triangles": 339786,
+      "triangles": 339764,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -67,7 +67,7 @@
     {
       "name": "scene thin",
       "draw_calls": 38,
-      "triangles": 235230,
+      "triangles": 213580,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -301,7 +301,7 @@
       "texture_reads": 15,
       "coverage": 0.008,
       "work": 3173.0,
-      "triangles": 73289
+      "triangles": 73267
     },
     {
       "name": "stars",
@@ -376,9 +376,9 @@
       "pass": "scene thin",
       "operations": 3017,
       "texture_reads": 15,
-      "coverage": 0.005,
-      "work": 2609.0,
-      "triangles": 216502
+      "coverage": 0.006,
+      "work": 2619.0,
+      "triangles": 194852
     },
     {
       "name": "blades",
@@ -513,8 +513,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.34,
-      "screen_gpu_ms": 5.77,
+      "gpu_ms": 3.27,
+      "screen_gpu_ms": 5.66,
       "screen": [
         1920,
         1080
@@ -524,8 +524,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.34,
-      "screen_gpu_ms": 5.77,
+      "gpu_ms": 3.28,
+      "screen_gpu_ms": 5.66,
       "screen": [
         1920,
         1080
@@ -535,7 +535,7 @@
   ],
   "buildings": {
     "10": 4050,
-    "11": 42203,
+    "11": 42181,
     "12": 2428,
     "13": 24608
   },

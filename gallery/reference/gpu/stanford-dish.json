@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 498984,
+  "triangles": 498660,
   "draw_calls": 144,
   "memory_mib": 283,
   "bytes_written": 229067272,
   "overdraw": 1.472,
-  "fragment_operations": 5044209039,
-  "shadow_triangles": 14764,
+  "fragment_operations": 5044218255,
+  "shadow_triangles": 14920,
   "shadow_draw_calls": 15,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 4,
-      "triangles": 6151,
+      "triangles": 6307,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 11,
-      "triangles": 124429,
+      "triangles": 123949,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -213,7 +213,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3644
+      "triangles": 3806
     },
     {
       "name": "bridges shadow",
@@ -221,7 +221,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 375
+      "triangles": 369
     },
     {
       "name": "landmark shadow, faint parts",
@@ -433,7 +433,7 @@
       "texture_reads": 15,
       "coverage": 0.007,
       "work": 3233.0,
-      "triangles": 108340
+      "triangles": 108234
     },
     {
       "name": "bridges",
@@ -441,8 +441,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2795.0,
-      "triangles": 5720
+      "work": 2805.0,
+      "triangles": 5346
     },
     {
       "name": "blades",

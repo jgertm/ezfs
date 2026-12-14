@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 647545,
+  "triangles": 612608,
   "draw_calls": 226,
-  "memory_mib": 366,
+  "memory_mib": 361,
   "bytes_written": 229067272,
   "overdraw": 1.212,
   "fragment_operations": 4679378012,
-  "shadow_triangles": 74070,
+  "shadow_triangles": 71223,
   "shadow_draw_calls": 16,
   "passes": [
     {
@@ -35,7 +35,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 2,
-      "triangles": 1243,
+      "triangles": 634,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -43,7 +43,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 4,
-      "triangles": 15369,
+      "triangles": 14557,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 4,
-      "triangles": 29173,
+      "triangles": 27747,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 122,
-      "triangles": 205260,
+      "triangles": 205126,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 58,
-      "triangles": 365319,
+      "triangles": 333363,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -175,7 +175,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 667
+      "triangles": 58
     },
     {
       "name": "landmark shadow, faint parts",
@@ -198,7 +198,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 937
+      "triangles": 125
     },
     {
       "name": "landmark shadow, faint parts",
@@ -222,7 +222,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3061
+      "triangles": 1635
     },
     {
       "name": "landmark shadow, faint parts",
@@ -365,7 +365,7 @@
       "texture_reads": 15,
       "coverage": 0.001,
       "work": 2519.0,
-      "triangles": 28187
+      "triangles": 28053
     },
     {
       "name": "stars",
@@ -445,7 +445,7 @@
       "texture_reads": 15,
       "coverage": 0.003,
       "work": 2635.0,
-      "triangles": 229556
+      "triangles": 197600
     },
     {
       "name": "blades",
@@ -516,8 +516,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.18,
-      "screen_gpu_ms": 5.5,
+      "gpu_ms": 3.08,
+      "screen_gpu_ms": 5.32,
       "screen": [
         1920,
         1080
@@ -527,8 +527,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.19,
-      "screen_gpu_ms": 5.5,
+      "gpu_ms": 3.08,
+      "screen_gpu_ms": 5.32,
       "screen": [
         1920,
         1080
@@ -537,7 +537,7 @@
     }
   ],
   "buildings": {
-    "10": 20651,
+    "10": 20517,
     "11": 2379,
     "12": 2365,
     "13": 2579,

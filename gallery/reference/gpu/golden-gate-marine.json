@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 788020,
+  "triangles": 734600,
   "draw_calls": 407,
-  "memory_mib": 438,
+  "memory_mib": 431,
   "bytes_written": 196498952,
   "overdraw": 1.128,
-  "fragment_operations": 4800867906,
+  "fragment_operations": 4801003381,
   "shadow_triangles": 49978,
   "shadow_draw_calls": 9,
   "passes": [
@@ -75,7 +75,7 @@
     {
       "name": "scene solid",
       "draw_calls": 205,
-      "triangles": 192190,
+      "triangles": 191952,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -83,7 +83,7 @@
     {
       "name": "scene thin",
       "draw_calls": 125,
-      "triangles": 521763,
+      "triangles": 468581,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -273,7 +273,7 @@
       "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.051,
-      "work": 5013.0,
+      "work": 5014.0,
       "triangles": 19416
     },
     {
@@ -301,7 +301,7 @@
       "texture_reads": 15,
       "coverage": 0.009,
       "work": 2701.0,
-      "triangles": 70363
+      "triangles": 70125
     },
     {
       "name": "stars",
@@ -369,7 +369,7 @@
       "texture_reads": 15,
       "coverage": 0.001,
       "work": 3220.0,
-      "triangles": 64034
+      "triangles": 63818
     },
     {
       "name": "bridges",
@@ -377,8 +377,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.008,
-      "work": 2563.0,
-      "triangles": 361230
+      "work": 2575.0,
+      "triangles": 308264
     },
     {
       "name": "blades",
@@ -467,8 +467,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.63,
-      "screen_gpu_ms": 6.27,
+      "gpu_ms": 3.47,
+      "screen_gpu_ms": 5.99,
       "screen": [
         1920,
         1080
@@ -478,8 +478,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.63,
-      "screen_gpu_ms": 6.27,
+      "gpu_ms": 3.47,
+      "screen_gpu_ms": 5.99,
       "screen": [
         1920,
         1080
@@ -488,8 +488,8 @@
     }
   ],
   "buildings": {
-    "10": 17582,
-    "11": 51344,
+    "10": 17596,
+    "11": 51092,
     "12": 1437
   },
   "terrain": {

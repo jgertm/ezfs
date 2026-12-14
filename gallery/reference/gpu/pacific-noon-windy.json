@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 415547,
+  "triangles": 400757,
   "draw_calls": 327,
-  "memory_mib": 332,
+  "memory_mib": 330,
   "bytes_written": 178735624,
   "overdraw": 1.069,
-  "fragment_operations": 3423550556,
+  "fragment_operations": 3423549634,
   "shadow_triangles": 7410,
   "shadow_draw_calls": 3,
   "passes": [
@@ -51,7 +51,7 @@
     {
       "name": "scene solid",
       "draw_calls": 151,
-      "triangles": 98886,
+      "triangles": 99980,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -59,7 +59,7 @@
     {
       "name": "scene thin",
       "draw_calls": 94,
-      "triangles": 299615,
+      "triangles": 283731,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -219,7 +219,7 @@
       "texture_reads": 14,
       "coverage": 0.0,
       "work": 3682.0,
-      "triangles": 21033
+      "triangles": 22261
     },
     {
       "name": "sky",
@@ -236,8 +236,8 @@
       "operations": 3014,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2423.0,
-      "triangles": 30284
+      "work": 2422.0,
+      "triangles": 30150
     },
     {
       "name": "stars",
@@ -305,7 +305,7 @@
       "texture_reads": 15,
       "coverage": 0.0,
       "work": 2808.0,
-      "triangles": 61842
+      "triangles": 61626
     },
     {
       "name": "bridges",
@@ -313,8 +313,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 2335.0,
-      "triangles": 147196
+      "work": 2337.0,
+      "triangles": 131528
     },
     {
       "name": "blades",
@@ -385,8 +385,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 2.18,
-      "screen_gpu_ms": 3.76,
+      "gpu_ms": 2.14,
+      "screen_gpu_ms": 3.69,
       "screen": [
         1920,
         1080
@@ -396,8 +396,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.18,
-      "screen_gpu_ms": 3.77,
+      "gpu_ms": 2.14,
+      "screen_gpu_ms": 3.69,
       "screen": [
         1920,
         1080
@@ -406,7 +406,7 @@
     }
   ],
   "buildings": {
-    "10": 20556,
+    "10": 20422,
     "11": 9728
   },
   "terrain": {

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 795052,
+  "triangles": 779539,
   "draw_calls": 154,
-  "memory_mib": 352,
+  "memory_mib": 349,
   "bytes_written": 229067272,
   "overdraw": 1.234,
   "fragment_operations": 4862828943,
-  "shadow_triangles": 53168,
+  "shadow_triangles": 52809,
   "shadow_draw_calls": 14,
   "passes": [
     {
@@ -35,7 +35,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 2,
-      "triangles": 3100,
+      "triangles": 2988,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -43,7 +43,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 2,
-      "triangles": 4067,
+      "triangles": 3955,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 4,
-      "triangles": 37493,
+      "triangles": 37358,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 26,
-      "triangles": 414954,
+      "triangles": 399800,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -175,7 +175,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2140
+      "triangles": 2028
     },
     {
       "name": "landmark shadow, faint parts",
@@ -198,7 +198,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2531
+      "triangles": 2419
     },
     {
       "name": "landmark shadow, faint parts",
@@ -221,7 +221,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23839
+      "triangles": 23704
     },
     {
       "name": "landmark shadow, faint parts",
@@ -435,7 +435,7 @@
       "texture_reads": 15,
       "coverage": 0.037,
       "work": 3252.0,
-      "triangles": 193186
+      "triangles": 193126
     },
     {
       "name": "bridges",
@@ -443,8 +443,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 2194.0,
-      "triangles": 160510
+      "work": 2750.0,
+      "triangles": 145416
     },
     {
       "name": "blades",
@@ -515,8 +515,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.66,
-      "screen_gpu_ms": 6.33,
+      "gpu_ms": 3.62,
+      "screen_gpu_ms": 6.25,
       "screen": [
         1920,
         1080
@@ -526,8 +526,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.67,
-      "screen_gpu_ms": 6.33,
+      "gpu_ms": 3.62,
+      "screen_gpu_ms": 6.25,
       "screen": [
         1920,
         1080

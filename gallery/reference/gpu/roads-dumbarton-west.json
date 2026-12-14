@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 491881,
+  "triangles": 477319,
   "draw_calls": 153,
-  "memory_mib": 329,
+  "memory_mib": 326,
   "bytes_written": 203901448,
   "overdraw": 1.057,
-  "fragment_operations": 4119588034,
+  "fragment_operations": 4119576053,
   "shadow_triangles": 97188,
   "shadow_draw_calls": 8,
   "passes": [
@@ -67,7 +67,7 @@
     {
       "name": "scene solid",
       "draw_calls": 96,
-      "triangles": 160968,
+      "triangles": 160982,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -75,7 +75,7 @@
     {
       "name": "scene thin",
       "draw_calls": 29,
-      "triangles": 202753,
+      "triangles": 188177,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -299,8 +299,8 @@
       "operations": 3014,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2578.0,
-      "triangles": 14132
+      "work": 2577.0,
+      "triangles": 14146
     },
     {
       "name": "stars",
@@ -377,8 +377,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.002,
-      "work": 2667.0,
-      "triangles": 168214
+      "work": 2661.0,
+      "triangles": 153638
     },
     {
       "name": "blades",
@@ -449,8 +449,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 2.58,
-      "screen_gpu_ms": 4.46,
+      "gpu_ms": 2.54,
+      "screen_gpu_ms": 4.39,
       "screen": [
         1920,
         1080
@@ -460,8 +460,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.58,
-      "screen_gpu_ms": 4.46,
+      "gpu_ms": 2.54,
+      "screen_gpu_ms": 4.39,
       "screen": [
         1920,
         1080
@@ -470,7 +470,7 @@
     }
   ],
   "buildings": {
-    "10": 11001,
+    "10": 11015,
     "11": 1375,
     "12": 1694,
     "13": 62,

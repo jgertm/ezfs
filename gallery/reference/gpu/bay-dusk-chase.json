@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 844663,
+  "triangles": 814412,
   "draw_calls": 323,
-  "memory_mib": 375,
+  "memory_mib": 370,
   "bytes_written": 237638152,
   "overdraw": 1.48,
-  "fragment_operations": 5513994178,
-  "shadow_triangles": 176354,
+  "fragment_operations": 5513949941,
+  "shadow_triangles": 176635,
   "shadow_draw_calls": 17,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 2,
-      "triangles": 13143,
+      "triangles": 13371,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 1",
       "draw_calls": 2,
-      "triangles": 17319,
+      "triangles": 17547,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -75,7 +75,7 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 3,
-      "triangles": 46605,
+      "triangles": 46430,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -107,7 +107,7 @@
     {
       "name": "scene solid",
       "draw_calls": 136,
-      "triangles": 132559,
+      "triangles": 133549,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -115,7 +115,7 @@
     {
       "name": "scene thin",
       "draw_calls": 89,
-      "triangles": 479351,
+      "triangles": 447829,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -232,7 +232,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4125
+      "triangles": 4353
     },
     {
       "name": "landmark shadow, faint parts",
@@ -255,7 +255,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4125
+      "triangles": 4353
     },
     {
       "name": "landmark shadow, faint parts",
@@ -270,7 +270,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 38908
+      "triangles": 38860
     },
     {
       "name": "bridges shadow",
@@ -278,7 +278,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7697
+      "triangles": 7570
     },
     {
       "name": "landmark shadow, faint parts",
@@ -373,7 +373,7 @@
       "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.036,
-      "work": 3450.0,
+      "work": 3448.0,
       "triangles": 9216
     },
     {
@@ -391,7 +391,7 @@
       "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.006,
-      "work": 4614.0,
+      "work": 4620.0,
       "triangles": 8274
     },
     {
@@ -401,7 +401,7 @@
       "texture_reads": 14,
       "coverage": 0.001,
       "work": 3740.0,
-      "triangles": 19344
+      "triangles": 20572
     },
     {
       "name": "sky",
@@ -419,7 +419,7 @@
       "texture_reads": 15,
       "coverage": 0.003,
       "work": 2689.0,
-      "triangles": 69294
+      "triangles": 69056
     },
     {
       "name": "stars",
@@ -488,7 +488,7 @@
       "texture_reads": 15,
       "coverage": 0.0,
       "work": 3205.0,
-      "triangles": 63992
+      "triangles": 63776
     },
     {
       "name": "bridges",
@@ -496,8 +496,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.003,
-      "work": 2732.0,
-      "triangles": 272216
+      "work": 2728.0,
+      "triangles": 240910
     },
     {
       "name": "blades",
@@ -577,8 +577,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.97,
-      "screen_gpu_ms": 6.87,
+      "gpu_ms": 3.89,
+      "screen_gpu_ms": 6.71,
       "screen": [
         1920,
         1080
@@ -588,8 +588,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.98,
-      "screen_gpu_ms": 6.87,
+      "gpu_ms": 3.89,
+      "screen_gpu_ms": 6.71,
       "screen": [
         1920,
         1080
@@ -598,8 +598,8 @@
     }
   ],
   "buildings": {
-    "10": 10185,
-    "11": 43719,
+    "10": 10199,
+    "11": 43467,
     "12": 15390
   },
   "terrain": {

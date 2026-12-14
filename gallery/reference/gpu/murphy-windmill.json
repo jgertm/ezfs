@@ -7,9 +7,9 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1488864,
+  "triangles": 1456929,
   "draw_calls": 259,
-  "memory_mib": 405,
+  "memory_mib": 400,
   "bytes_written": 229067272,
   "overdraw": 1.211,
   "fragment_operations": 4473906370,
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 117,
-      "triangles": 514246,
+      "triangles": 513889,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 94,
-      "triangles": 775546,
+      "triangles": 743968,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -364,7 +364,7 @@
       "texture_reads": 15,
       "coverage": 0.013,
       "work": 2705.0,
-      "triangles": 317757
+      "triangles": 317400
     },
     {
       "name": "stars",
@@ -435,7 +435,7 @@
       "texture_reads": 15,
       "coverage": 0.036,
       "work": 3257.0,
-      "triangles": 350326
+      "triangles": 350050
     },
     {
       "name": "bridges",
@@ -443,8 +443,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 2727.0,
-      "triangles": 235562
+      "work": 2730.0,
+      "triangles": 204260
     },
     {
       "name": "blades",
@@ -515,8 +515,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.61,
-      "screen_gpu_ms": 9.69,
+      "gpu_ms": 5.51,
+      "screen_gpu_ms": 9.53,
       "screen": [
         1920,
         1080
@@ -526,8 +526,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.61,
-      "screen_gpu_ms": 9.69,
+      "gpu_ms": 5.52,
+      "screen_gpu_ms": 9.52,
       "screen": [
         1920,
         1080
@@ -536,10 +536,10 @@
     }
   ],
   "buildings": {
-    "10": 13884,
-    "11": 18430,
-    "12": 44476,
-    "13": 114798,
+    "10": 13898,
+    "11": 18081,
+    "12": 44458,
+    "13": 114794,
     "14": 173597,
     "15": 27976,
     "16": 18901

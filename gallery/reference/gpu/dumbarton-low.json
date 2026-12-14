@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 533974,
+  "triangles": 518028,
   "draw_calls": 171,
-  "memory_mib": 338,
+  "memory_mib": 336,
   "bytes_written": 216484360,
   "overdraw": 1.103,
-  "fragment_operations": 3559404533,
+  "fragment_operations": 3559428495,
   "shadow_triangles": 140978,
   "shadow_draw_calls": 10,
   "passes": [
@@ -75,7 +75,7 @@
     {
       "name": "scene solid",
       "draw_calls": 104,
-      "triangles": 109748,
+      "triangles": 109762,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -83,7 +83,7 @@
     {
       "name": "scene thin",
       "draw_calls": 34,
-      "triangles": 255276,
+      "triangles": 239316,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -285,7 +285,7 @@
       "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.028,
-      "work": 3366.0,
+      "work": 3368.0,
       "triangles": 21710
     },
     {
@@ -303,7 +303,7 @@
       "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.014,
-      "work": 6046.0,
+      "work": 6045.0,
       "triangles": 14176
     },
     {
@@ -330,8 +330,8 @@
       "operations": 3014,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2550.0,
-      "triangles": 26866
+      "work": 2549.0,
+      "triangles": 26880
     },
     {
       "name": "stars",
@@ -408,8 +408,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.003,
-      "work": 2674.0,
-      "triangles": 191794
+      "work": 2669.0,
+      "triangles": 175834
     },
     {
       "name": "blades",
@@ -480,8 +480,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 2.56,
-      "screen_gpu_ms": 4.43,
+      "gpu_ms": 2.52,
+      "screen_gpu_ms": 4.35,
       "screen": [
         1920,
         1080
@@ -491,8 +491,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.57,
-      "screen_gpu_ms": 4.43,
+      "gpu_ms": 2.52,
+      "screen_gpu_ms": 4.35,
       "screen": [
         1920,
         1080
@@ -501,7 +501,7 @@
     }
   ],
   "buildings": {
-    "10": 9737,
+    "10": 9751,
     "11": 15419,
     "12": 1694,
     "13": 16,

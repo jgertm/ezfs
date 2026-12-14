@@ -7,7 +7,7 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 23579,
+  "triangles": 23503,
   "draw_calls": 32,
   "memory_mib": 228,
   "bytes_written": 166152712,
@@ -51,7 +51,7 @@
     {
       "name": "scene thin",
       "draw_calls": 3,
-      "triangles": 3259,
+      "triangles": 3183,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -277,7 +277,7 @@
       "texture_reads": 15,
       "coverage": 0.0,
       "work": 2194.0,
-      "triangles": 3258
+      "triangles": 3182
     },
     {
       "name": "blades",

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 179257,
+  "triangles": 176147,
   "draw_calls": 76,
   "memory_mib": 245,
   "bytes_written": 166152712,
   "overdraw": 1.166,
-  "fragment_operations": 2443890677,
+  "fragment_operations": 2443896207,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -43,7 +43,7 @@
     {
       "name": "scene solid",
       "draw_calls": 55,
-      "triangles": 168518,
+      "triangles": 168384,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -51,7 +51,7 @@
     {
       "name": "scene thin",
       "draw_calls": 11,
-      "triangles": 9835,
+      "triangles": 6859,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -177,7 +177,7 @@
       "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.003,
-      "work": 3514.0,
+      "work": 3516.0,
       "triangles": 816
     },
     {
@@ -205,7 +205,7 @@
       "texture_reads": 15,
       "coverage": 0.0,
       "work": 2286.0,
-      "triangles": 24386
+      "triangles": 24252
     },
     {
       "name": "stars",
@@ -280,8 +280,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 2300.0,
-      "triangles": 9318
+      "work": 2299.0,
+      "triangles": 6342
     },
     {
       "name": "blades",
@@ -352,8 +352,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 1.23,
-      "screen_gpu_ms": 2.13,
+      "gpu_ms": 1.22,
+      "screen_gpu_ms": 2.12,
       "screen": [
         1920,
         1080
@@ -363,8 +363,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 1.24,
-      "screen_gpu_ms": 2.14,
+      "gpu_ms": 1.23,
+      "screen_gpu_ms": 2.12,
       "screen": [
         1920,
         1080
@@ -373,7 +373,7 @@
     }
   ],
   "buildings": {
-    "10": 24386
+    "10": 24252
   },
   "terrain": {
     "L06 s08": 3200,

@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 591240,
+  "triangles": 573040,
   "draw_calls": 216,
-  "memory_mib": 359,
+  "memory_mib": 355,
   "bytes_written": 203901448,
   "overdraw": 1.034,
-  "fragment_operations": 5327034255,
+  "fragment_operations": 5327260968,
   "shadow_triangles": 39954,
   "shadow_draw_calls": 15,
   "passes": [
@@ -67,7 +67,7 @@
     {
       "name": "scene solid",
       "draw_calls": 120,
-      "triangles": 225658,
+      "triangles": 225672,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -75,7 +75,7 @@
     {
       "name": "scene thin",
       "draw_calls": 55,
-      "triangles": 259926,
+      "triangles": 241712,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -254,7 +254,7 @@
       "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.135,
-      "work": 3609.0,
+      "work": 3611.0,
       "triangles": 59742
     },
     {
@@ -300,7 +300,7 @@
       "texture_reads": 15,
       "coverage": 0.003,
       "work": 2570.0,
-      "triangles": 63784
+      "triangles": 63798
     },
     {
       "name": "stars",
@@ -378,8 +378,8 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.003,
-      "work": 2806.0,
-      "triangles": 150882
+      "work": 2798.0,
+      "triangles": 132668
     },
     {
       "name": "blades",
@@ -450,8 +450,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.18,
-      "screen_gpu_ms": 5.5,
+      "gpu_ms": 3.13,
+      "screen_gpu_ms": 5.4,
       "screen": [
         1920,
         1080
@@ -461,8 +461,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.18,
-      "screen_gpu_ms": 5.5,
+      "gpu_ms": 3.13,
+      "screen_gpu_ms": 5.4,
       "screen": [
         1920,
         1080
@@ -471,7 +471,7 @@
     }
   ],
   "buildings": {
-    "10": 11721,
+    "10": 11735,
     "11": 9188,
     "12": 6840,
     "13": 34814,
