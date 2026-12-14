@@ -22,7 +22,10 @@
 //! Where two roads ask for a sample, the road nearer to it sets it: on
 //! a roadway, that road; beside two, the nearer edge, then the higher.
 //! A road on its ground nearer than any raised roadway keeps its
-//! ground. No embankment's side buries a roadway. Under a deck the
+//! ground, but where a raised approach of its own way, or the end of
+//! the deck it runs onto, reaches: there that deck carries it up. The
+//! two decks of a pair of one-way roads each have the other's approach
+//! beside them. No embankment's side buries a roadway. Under a deck the
 //! ground stays below the deck's soffit, embankment or not, but for a
 //! roadway inside the deck, where two decks meet. A deck's end asks
 //! only across the road that runs on from it (`Planned::approach`).
@@ -157,8 +160,22 @@ fn nearest(plane: &Plane, line: &[DVec2], reach: f64, step: f64) -> HashMap<(i64
     best
 }
 
+/// What one deck asks of the samples, and what of it depends on the
+/// other decks: each road on its ground keeps its ground only where no
+/// raised corridor of one of its ways reaches.
+struct Asks<'a> {
+    asked: HashMap<(i64, i64), Asked>,
+    /// A sample a road on its ground holds, how far outside its edges,
+    /// m, and the road's ways.
+    kept: Vec<((i64, i64), f64, &'a [i64])>,
+    /// A sample a raised corridor's roadway or the cell either side of
+    /// it reaches, and the corridor's ways.
+    raised: Vec<((i64, i64), &'a [i64])>,
+}
+
 /// A corridor's samples: its embankment over each.
-fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
+fn corridor<'a>(c: &'a Corridor, step: f64, out: &mut Asks<'a>) {
+    let asked = &mut out.asked;
     let first = c.points[0];
     let plane = Plane::new(first[0], first[1]);
     let line: Vec<DVec2> = c.points.iter().map(|p| plane.to(p[0], p[1])).collect();
@@ -170,8 +187,7 @@ fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
         // A road on its ground: its roadway and a cell either side.
         for ((x, y), (_, offset, _, _)) in nearest(&plane, &line, left.abs().max(right.abs()), step) {
             if (left..=right).contains(&offset) {
-                let entry = asked.entry((x, y)).or_insert_with(Asked::new);
-                entry.kept = entry.kept.min((c.edges[0] - offset).max(offset - c.edges[1]).max(0.0));
+                out.kept.push(((x, y), (c.edges[0] - offset).max(offset - c.edges[1]).max(0.0), &c.ways));
             }
         }
         return;
@@ -186,6 +202,7 @@ fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
         if (left..=right).contains(&offset) {
             let outside = (c.edges[0] - offset).max(offset - c.edges[1]).max(0.0);
             entry.road(outside, road(offset));
+            out.raised.push(((x, y), &c.ways));
         } else {
             let edge = if offset < left { left } else { right };
             let h = road(edge) - (offset - edge).abs() / FILL_SLOPE;
@@ -195,7 +212,10 @@ fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
 }
 
 /// A deck's samples: the ground under it.
-fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
+fn deck<'a>(p: &'a Planned, ends: [bool; 2], step: f64, out: &mut Asks<'a>) {
+    let asked = &mut out.asked;
+    // The raised approaches from its ends: their ways run onto the deck.
+    let raised: Vec<&'a [i64]> = p.grading.iter().filter(|c| c.at_deck && !c.ground).map(|c| c.ways.as_slice()).collect();
     let bridge = crate::girder::eased(&p.bridge, &p.plan);
     let length = bridge.length;
     let g = geodesy::from_ecef(bridge.frame(length / 2.0).position);
@@ -250,6 +270,9 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
             // The end, every cell its line crosses, and a cell beside
             // it, as an approach's roadway.
             entry.road((left - offset).max(offset - right).max(0.0), roadway - END_BELOW);
+            // A road on its ground that runs on from the end is raised
+            // to it here.
+            out.raised.extend(raised.iter().map(|&ways| ((x, y), ways)));
         } else if beside {
             // Beside the deck: no higher than its roadway's edge.
             entry.beside = entry.beside.min(roadway - END_BELOW);
@@ -266,14 +289,14 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
 }
 
 /// What one deck and its approaches ask of the samples they reach.
-fn asks(p: &Planned, step: f64) -> HashMap<(i64, i64), Asked> {
-    let mut asked = HashMap::new();
+fn asks(p: &Planned, step: f64) -> Asks<'_> {
+    let mut out = Asks { asked: HashMap::new(), kept: Vec::new(), raised: Vec::new() };
     for c in p.grading.iter().filter(|c| c.points.len() >= 2) {
-        corridor(c, step, &mut asked);
+        corridor(c, step, &mut out);
     }
     let ends = p.ground_ends;
-    deck(p, ends, step, &mut asked);
-    asked
+    deck(p, ends, step, &mut out);
+    out
 }
 
 /// The samples of the finest level `level` that the decks change, and
@@ -284,8 +307,22 @@ fn asks(p: &Planned, step: f64) -> HashMap<(i64, i64), Asked> {
 pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<(f64, f64)> + Sync), level: u8) -> Vec<(i64, i64, f64)> {
     let step = spacing(level);
     let mut asked: HashMap<(i64, i64), Asked> = HashMap::new();
-    for each in laps::parallel::map(decks, |_, p| asks(p, step)) {
-        for (at, a) in each {
+    let all = laps::parallel::map(decks, |_, p| asks(p, step));
+    // The ways a raised corridor carries over each sample: a road on its
+    // ground keeps none of these, as its own deck raises it there.
+    let mut raised: HashMap<(i64, i64), Vec<i64>> = HashMap::new();
+    for (at, ways) in all.iter().flat_map(|a| &a.raised) {
+        raised.entry(*at).or_default().extend_from_slice(ways);
+    }
+    for each in all {
+        for (at, outside, ways) in each.kept {
+            if raised.get(&at).is_some_and(|r| ways.iter().any(|w| r.contains(w))) {
+                continue;
+            }
+            let entry = asked.entry(at).or_insert_with(Asked::new);
+            entry.kept = entry.kept.min(outside);
+        }
+        for (at, a) in each.asked {
             let entry = asked.entry(at).or_insert_with(Asked::new);
             if let Some((outside, h)) = a.top {
                 entry.road(outside, h);

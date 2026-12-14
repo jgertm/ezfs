@@ -45,12 +45,12 @@ mod limits {
     /// A bump, m.
     pub const BUMP: f64 = 0.5;
     /// The samples the carve makes kinked or bumped that were not, of
-    /// about 930 000, held just above the 1 227 and 1 265 it makes:
+    /// about 930 000, held just above the 536 and 878 it makes:
     /// where a raised road or the side of its embankment and a road on
     /// the ground share a cell of the lattice, which cannot hold both
     /// (README.md, what is still simplified).
-    pub const MADE_KINKS: usize = 1_260;
-    pub const MADE_BUMPS: usize = 1_300;
+    pub const MADE_KINKS: usize = 560;
+    pub const MADE_BUMPS: usize = 900;
     /// The largest bump the carve may make, m: just above the 5.71 m at
     /// the Officer George Butler Bridge, whose end meets a river bank
     /// that falls 12 m in 40 m. Next, 5.67 m where a ramp's deck ends a

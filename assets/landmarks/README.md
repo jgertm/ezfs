@@ -81,10 +81,10 @@ A ground road that the map tags as concrete stays pale. The deck takes the surfa
 The terrain lattice cannot hold a raised road and a road on the ground within one cell of each other.
 There the road on the ground keeps its ground, and a walled ramp carries the raised road on its own profile down to the ground.
 A walled ramp has upright retaining walls to the ground and no parapet. A footbridge that ends in the air comes down on a walled ramp at 1:12.
-Approximately 1.5 % of deck ends are more than 3 cm off the terrain, by up to 7.5 m.
+Approximately 1.5 % of deck ends are more than 3 cm off the terrain, by up to 6.5 m.
 At these ends, the end is under another deck, or the map ends the way in the air at a structure that the build does not join.
 A footbridge whose walled ramp cannot come down within 120 m past its mapped end also stays in the air.
-The carve bends approximately 0.14 % of the ground under main roads by more than the test limit, by up to 5.8 m.
+The carve bends approximately 0.1 % of the ground under main roads by more than the test limit, by up to 5.8 m.
 The worst bends are at a deck end on a steep river bank and at a deck end within one cell of a motorway.
 The terrain lattice has 10 m between samples. Within 12 m of a deck end, the ground can be less than 1 m below the roadway.
 The side of an embankment stays under water. Only the roadway comes up out of the water.

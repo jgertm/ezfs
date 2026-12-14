@@ -690,6 +690,10 @@ pub struct Corridor {
     /// Whether it is on its ground, not raised: the terrain under it
     /// stays as it is, and no other road's embankment buries it.
     pub ground: bool,
+    /// The map's ways it follows. A road on its ground does not keep
+    /// its ground where a raised corridor of one of its ways is: there
+    /// another deck carries it up to its own end.
+    pub ways: Vec<i64>,
 }
 
 /// How far beyond a deck's ends the ground holds its profile up at the
@@ -746,8 +750,10 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
             raised[n] = s;
             d += fine;
         }
+        // The deck's own ways and those the axis follows beyond this end.
+        let ways: Vec<i64> = span.ways.iter().map(|w| w.id).chain(span.approaches[n].iter().copied()).collect();
         if points.len() >= 2 {
-            out.push(Corridor { points, edges, at_deck: true, fall: falls[n], ground: false });
+            out.push(Corridor { points, edges, at_deck: true, fall: falls[n], ground: false, ways: ways.clone() });
         }
         // The rest of the approach is on its ground.
         let mut rest = Vec::new();
@@ -758,13 +764,13 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
             s += sign * fine;
         }
         if rest.len() >= 2 {
-            out.push(Corridor { points: rest, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true });
+            out.push(Corridor { points: rest, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true, ways });
         }
     }
     // The other roads on the ground beside it keep their ground.
     for piece in span.beside.iter().filter(|b| b.axis.len() >= 2) {
         let points: Vec<[f64; 3]> = piece.axis.iter().map(|p| [p[0], p[1], terrain(p[0], p[1]).unwrap_or(0.0)]).collect();
-        out.push(Corridor { points, edges: [-piece.width / 2.0, piece.width / 2.0], at_deck: false, fall: [-CROWN, -CROWN], ground: true });
+        out.push(Corridor { points, edges: [-piece.width / 2.0, piece.width / 2.0], at_deck: false, fall: [-CROWN, -CROWN], ground: true, ways: vec![piece.way] });
     }
     // The roads that join a raised approach come down to the ground too.
     for branch in &span.branches {
@@ -782,7 +788,7 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
         let edges = [-branch.width / 2.0, branch.width / 2.0];
         let on_ground = |from: usize| -> Option<Corridor> {
             let points: Vec<[f64; 3]> = (from..=count).map(|k| [places[k][0], places[k][1], heights[k]]).collect();
-            (points.len() >= 2).then_some(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true })
+            (points.len() >= 2).then_some(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true, ways: vec![branch.way] })
         };
         if !(on && start - ground(branch.station) >= RAISED) {
             out.extend(on_ground(0));
@@ -808,7 +814,7 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
         let _ = jurisdiction;
         let last = points.len().saturating_sub(1);
         if points.len() >= 2 {
-            out.push(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: false });
+            out.push(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: false, ways: vec![branch.way] });
         }
         out.extend(on_ground(last));
     }

@@ -224,7 +224,7 @@ fn every_deck_meets_the_ground_at_its_ends() {
     println!("{} of {checked} ends more than 3 cm off the terrain: {:?}", off.len(), off);
     assert!(checked > 1500, "{checked} ends");
     // Just above the 24 of 1 640 off: an end under another deck, the
-    // worst at 7.5 m; a way the map ends in the air at a structure the
+    // worst at 6.4 m; a way the map ends in the air at a structure the
     // surveyor does not join (the airport's roads at San Francisco, the
     // MacArthur Maze); a footbridge whose walled ramp cannot come down
     // within 120 m past its axis (README.md, what is still simplified).
