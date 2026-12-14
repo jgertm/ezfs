@@ -95,12 +95,13 @@ def recorder(directory, record, upload=False):
     return ["--record-dir", f"{directory}/records", *([] if upload else ["--no-upload"])]
 
 
-def fly_command(directory, route, size, seconds, record, upload=False, find_window="child", panel_shot=None, sample=False):
+def fly_command(directory, route, size, seconds, record, upload=False, find_window="child", panel_shot=None, sample=False, shader_stats=False):
     """The command that flies one route on the Deck. `find_window="child"` has fly.sh look for the
     window by the program's process; "runner" looks by timeout's, which finds none (deck/flights/README.md)."""
     env = [f"EZFS_FIND_WINDOW={find_window}"]
     env += [f"EZFS_PANEL_SHOT={panel_shot:g}"] if panel_shot else []
     env += ["EZFS_SAMPLE=1"] if sample else []
+    env += ["EZFS_SHADER_STATS=1"] if shader_stats else []
     return [*(["env", *env] if env else []), "bash", f"{directory}/fly.sh", route["name"], str(seconds), size, route["query"], *recorder(directory, record, upload)]
 
 
@@ -134,9 +135,9 @@ def samples(text, warm):
     }
 
 
-def fly(host, directory, route, size, seconds, local, record=False, upload=False, find_window="child", panel_shot=None, sample=False):
+def fly(host, directory, route, size, seconds, local, record=False, upload=False, find_window="child", panel_shot=None, sample=False, shader_stats=False):
     """Flies one route; returns its run record. The raw files go to `local`."""
-    command = " ".join(shlex.quote(part) for part in fly_command(directory, route, size, seconds, record, upload, find_window, panel_shot, sample))
+    command = " ".join(shlex.quote(part) for part in fly_command(directory, route, size, seconds, record, upload, find_window, panel_shot, sample, shader_stats))
     try:
         done = ssh(host, command, timeout=seconds + 120)
     except subprocess.TimeoutExpired:
@@ -198,6 +199,7 @@ def main():
                              "by timeout's, which finds none, or each in turn (runner first); an alternate run's report goes to perf/deck-flights/side/ and not to the trend")
     parser.add_argument("--samples", action="store_true", help="write the GPU, power, fan and temperature once each second (sample.sh) and give their means")
     parser.add_argument("--panel-shot", type=float, help="write gamescope's focus state and a screenshot of the panel this many seconds into each flight")
+    parser.add_argument("--shader-stats", action="store_true", help="have the Deck's driver write the registers and code size of each shader it compiles to stderr.log (fly.sh); the compile then takes longer, so a flight with it times nothing")
     parser.add_argument("--upload", action="store_true", help="with --record, also send the records to the server that the Deck's record.toml names")
     args = parser.parse_args()
     if args.upload and not args.record:
@@ -264,7 +266,7 @@ def main():
                 continue
             print(f"deck flights: {route['name']}, flight {repeat + 1} of {args.repeats}", file=sys.stderr)
             case = ("runner", "child")[repeat % 2] if side else args.find_window
-            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}", args.record, args.upload, case, args.panel_shot, args.samples)
+            record = fly(args.host, args.directory, route, plan["size"], plan["seconds"], raw / f"{route['name']}-{repeat + 1}", args.record, args.upload, case, args.panel_shot, args.samples, args.shader_stats)
             record["repeat"] = repeat
             record["before"] = state
             results[route["name"]].append(record)
