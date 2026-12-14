@@ -2107,12 +2107,15 @@ const PASSES: [Pass; 43] = [
         when: When::Always,
         layer: None,
     },
+    // The far buildings are laid over what is behind them by their
+    // cover (`Draw::BuildingsSolid`), so the sky is drawn before them:
+    // against the sky they would be laid over the cleared target.
     Pass {
         name: "scene solid",
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2134,7 +2137,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidMasked),
-        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
+        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -11181,6 +11184,20 @@ mod tests {
         assert_eq!(half(0x0001), 2f32.powi(-24));
         assert_eq!(half(0x7c00), f32::INFINITY);
         assert!(half(0x7e00).is_nan());
+    }
+
+    /// Each pass that lays the far buildings over what is behind them by
+    /// their cover draws the sky first: a far building against the sky
+    /// laid over the cleared target came out as a dark streak on the
+    /// horizon.
+    #[test]
+    fn the_far_buildings_are_laid_over_the_sky() {
+        let passes: Vec<&Pass> = PASSES.iter().filter(|p| p.draws.contains(&Draw::BuildingsSolid)).collect();
+        assert_eq!(passes.len(), 2);
+        for pass in passes {
+            let at = |draw: Draw| pass.draws.iter().position(|d| *d == draw).unwrap_or_else(|| panic!("{} draws no {draw:?}", pass.name));
+            assert!(at(Draw::Sky) < at(Draw::BuildingsSolid), "{}: {:?}", pass.name, pass.draws);
+        }
     }
 
     /// The draws of the counted pass each have a channel, and its
