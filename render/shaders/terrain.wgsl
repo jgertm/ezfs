@@ -218,9 +218,6 @@ fn fs(in: VsOut) -> FsOut {
     let water = textureSample(tile_surface, surface_sampler, (in.grid + 0.5) / f32(TILE_GRID)).w;
 #endif
 
-    let up = up_at(in.position);
-    let sun = frame.sun_dir.xyz;
-    let to_eye = normalize(-in.position);
     // Shaded down to a flat colour (`Tuning::terrain_flat`), its haze
     // still on it: what the terrain's own shading costs.
 #if TERRAIN_FLAT
@@ -244,17 +241,20 @@ fn fs(in: VsOut) -> FsOut {
     let dry = true;
 #endif
     // The cell of roads the fragment walks, and their vehicles, first:
-    // here the shader holds few other values (`road_vehicles`). The
-    // camera's and the sun's directions in east, north and up.
+    // here the shader holds few other values (`road_vehicles`).
     let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
     var road_cell_at = 0u;
     var vehicles = Traffic(vec4f(0.0), 0.0);
     if dry {
         road_cell_at = road_walk(road_at, road_dx, road_dy, road_metres);
-        let road_eye = vec3f(dot(to_eye, frame.ground_east.xyz), dot(to_eye, frame.ground_north.xyz), dot(to_eye, up));
-        let road_sun = vec3f(dot(sun, frame.ground_east.xyz), dot(sun, frame.ground_north.xyz), dot(sun, up));
-        vehicles = road_vehicles(road_cell_at, road_at, road_dx, road_dy, road_metres, night, road_eye, road_sun);
+        vehicles = road_vehicles(road_cell_at, road_at, road_dx, road_dy, road_metres, night, in.position);
     }
+
+    // Here, after the vehicles, which work out their own
+    // (`traffic_ground`).
+    let up = up_at(in.position);
+    let sun = frame.sun_dir.xyz;
+    let to_eye = normalize(-in.position);
 
     // The rest of what depends on the pixel's neighbours, here and not
     // before the vehicles, whose loops would hold it.

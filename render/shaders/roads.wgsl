@@ -938,9 +938,9 @@ fn road_walk(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f) -> u32 {
 // of a draw to the registers of its longest path, and inside `roads`
 // the vehicles would make that path longer (deck/flights/README.md,
 // "Read the shader registers"). `q`, `dqdx`, `dqdy`,
-// `metres` and `night` as for `roads`; `eye` and `sun` are the
-// directions to the camera and to the sun in east, north and up.
-fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, night: bool, eye: vec3f, sun: vec3f) -> Traffic {
+// `metres` and `night` as for `roads`; `position`, the fragment's
+// relative to the camera.
+fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, night: bool, position: vec3f) -> Traffic {
     var vehicles = Traffic(vec4f(0.0), 0.0);
     // No segment on a route, or no vehicles (`Tuning::no_traffic`).
     if walk == 0u || road_table[walk + 3u] == 0u || tuned(TUNED_NO_TRAFFIC) || traffic_left_out(TRAFFIC_NO_WALK) {
@@ -1001,7 +1001,7 @@ fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, n
         // fragments run (`shader::instrument`) charges them only where
         // they run.
         for (var once = select(0u, 1u, reached); once > 0u; once--) {
-            let these = road_traffic(s, entry, q, metres, dx, dy, night, eye, sun, halo, mean);
+            let these = road_traffic(s, entry, q, metres, dx, dy, night, position, halo, mean);
             vehicles.seen += these.seen * fade;
             vehicles.shadow += these.shadow * fade;
         }
@@ -1024,10 +1024,9 @@ struct Traffic {
 
 // The vehicles of segment `s` (its first word in the table) at a
 // fragment at `q`, whose segment and route segment are `entry`. As
-// `roads` has them: `metres`, `dx` and `dy`; `night`; and `eye` and
-// `sun`, the directions to the camera and to the sun in east, north
-// and up.
-fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2f, night: bool, eye: vec3f, sun: vec3f, halo: f32, mean: f32) -> Traffic {
+// `roads` has them: `metres`, `dx` and `dy`; `night`; and `position`,
+// the fragment's relative to the camera.
+fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2f, night: bool, position: vec3f, halo: f32, mean: f32) -> Traffic {
     var out = Traffic(vec4f(0.0), 0.0);
     let a = vec2f(road_float(s), road_float(s + 1u));
     let b = vec2f(road_float(s + 2u), road_float(s + 3u));
@@ -1116,7 +1115,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         // Far: the lane's mean light where it covers the pixel, its
         // vehicles' lamps spread over its area, without a slot read.
         for (var once = select(0u, 1u, mean > 0.0 && !traffic_left_out(TRAFFIC_NO_MEAN)); once > 0u; once--) {
-            let view = traffic_view(eye, tangent);
+            let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
             let ahead = smoothstep(-0.3, 0.3, f32(travel) * view.z);
             let lane_cover = material_cover(across, middle - 0.5 * lane_width, middle + 0.5 * lane_width, fc);
             let per_area = mean * p / (TRAFFIC_SLOT * lane_width * view.x) * lane_cover;
@@ -1160,7 +1159,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                 // The lamps by night, the bodies by day: each a loop
                 // that runs once or not at all, as in `roads`.
                 for (var once = select(0u, 1u, night && !traffic_left_out(TRAFFIC_NO_LAMPS)); once > 0u; once--) {
-                    let view = traffic_view(eye, tangent);
+                    let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
                     let ahead = smoothstep(-0.3, 0.3, forward * view.z);
                     // From metres east and north to pixels, and a
                     // pixel's area on the ground, m².
@@ -1206,6 +1205,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                             + material_cover(0.0, rear - 0.05 * v.size.x, rear + 0.05 * v.size.x, fa)) * share * bodies;
                     }
                     out.seen += vec4f(colour * (cover - glass) + TRAFFIC_GLASS * glass, cover);
+                    let sun = traffic_ground(position, frame.sun_dir.xyz);
                     if sun.z > 0.05 {
                         // The shadow: the body swept away from the sun by
                         // its height.
@@ -1222,6 +1222,14 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         }
     }
     return out;
+}
+
+// A direction `v` at a fragment at `position`, relative to the camera,
+// in east, north and up there. The vehicles work it out where they use
+// it, not hold it through their loops (`traffic_view`).
+fn traffic_ground(position: vec3f, v: vec3f) -> vec3f {
+    let up = normalize(position + frame.up.xyz * frame.sphere.x);
+    return vec3f(dot(v, frame.ground_east.xyz), dot(v, frame.ground_north.xyz), dot(v, up));
 }
 
 // What the view gives a lane whose way is `tangent`, east and north:
