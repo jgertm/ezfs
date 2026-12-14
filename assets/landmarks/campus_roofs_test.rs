@@ -417,3 +417,175 @@ fn meta_decks_and_courts() {
     lips.dedup();
     assert_eq!(lips.len(), 14);
 }
+
+// Intersect the delivered triangles with a vertical line in the same
+// tangent plane as the survey. Ignore vertical glazing and tree crowns.
+fn roof_spots(id: &str, finishes: &[u8], samples: &[[f64; 3]], tolerance: f64) {
+    let plan: Plan = serde_json::from_value(survey(id)["plan"].clone()).unwrap();
+    let mesh = Model::decode(&fs::read(format!("assets/landmarks/{id}.0.lmk")).unwrap())
+        .unwrap()
+        .mesh();
+    for &[x, y, z] in samples {
+        let p = DVec2::new(x, y);
+        let height = mesh
+            .indices
+            .chunks_exact(3)
+            .filter_map(|t| {
+                if !finishes.contains(&mesh.vertices[t[0] as usize].material) {
+                    return None;
+                }
+                let [a, b, c] = [t[0], t[1], t[2]]
+                    .map(|k| plan.of(mesh.origin + mesh.vertices[k as usize].position.as_dvec3()));
+                let (u, v, w) = (b - a, c - a, p - a.truncate());
+                let det = u.truncate().perp_dot(v.truncate());
+                let s = w.perp_dot(v.truncate()) / det;
+                let t = u.truncate().perp_dot(w) / det;
+                (s >= -1e-5 && t >= -1e-5 && s + t <= 1.00001).then_some(a.z + s * u.z + t * v.z)
+            })
+            .max_by(f64::total_cmp)
+            .unwrap_or(f64::NEG_INFINITY);
+        assert!(
+            (height - z).abs() < tolerance,
+            "{id} at {p}: {height} m vs {z} m"
+        );
+    }
+}
+
+#[test]
+fn charleston_east() {
+    // SF Bay-Delta tile 10139788, class 6. From the central peak towards
+    // Shoreline Boulevard. Allow 3 m for the 4 m mesh and the glass break.
+    delivered(
+        "charleston",
+        &[material::DRAGONSCALE, material::CAMPUS_CURTAIN],
+    );
+    roof_spots(
+        "charleston",
+        &[material::DRAGONSCALE],
+        &[[-3., -13., 4.08], [31., -13., -2.05], [61., -13., -7.85]],
+        3.,
+    );
+}
+
+#[test]
+fn bay_view() {
+    // SF Bay-Delta tile 10539788. Both office ridges and their east
+    // slopes, then the event centre at 300 Bay View Drive. Allow 3 m
+    // for mesh interpolation beside the clerestories.
+    delivered(
+        "bay_view",
+        &[material::DRAGONSCALE, material::CAMPUS_CURTAIN],
+    );
+    roof_spots(
+        "bay_view",
+        &[material::DRAGONSCALE],
+        &[
+            [-15., 3., 15.39],
+            [21., 3., 5.31],
+            [-45., -185., 8.43],
+            [-9., -185., -3.52],
+            [129., -95., -10.96],
+        ],
+        3.,
+    );
+}
+
+#[test]
+fn caribbean() {
+    // SF Bay-Delta tile 11939768. Sample each planted ramp from the
+    // high south side down to grade. Allow one 2 m cell of vertical
+    // error for plants and the path across a slope.
+    delivered(
+        "caribbean",
+        &[
+            57,
+            material::CAMPUS_CURTAIN,
+            material::PALE_MASONRY,
+            material::FOLIAGE,
+        ],
+    );
+    roof_spots(
+        "caribbean",
+        &[57, material::PALE_MASONRY],
+        &[
+            [-7., -29., -5.54],
+            [-3., -9., -11.03],
+            [3., 13., -16.19],
+            [9., 33., -21.14],
+            [15., 53., -26.48],
+            [243., -97., -6.],
+            [249., -75., -11.16],
+            [255., -55., -16.12],
+            [261., -35., -21.16],
+            [265., -13., -26.21],
+        ],
+        2.,
+    );
+}
+
+#[test]
+fn googleplex() {
+    delivered(
+        "googleplex",
+        &[material::PHOTOVOLTAIC, 58, material::CAMPUS_CURTAIN],
+    );
+    let s = survey("googleplex");
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    let mesh = Model::decode(&fs::read("assets/landmarks/googleplex.0.lmk").unwrap())
+        .unwrap()
+        .mesh();
+    // OSM ways 24443262 and 189864547. Preserve the pedestrian plaza
+    // and volleyball court corners to 10 cm after mesh encoding.
+    for (key, finish) in [
+        ("plaza", material::TERRACOTTA),
+        ("sand", material::BUFF_STONE),
+    ] {
+        let corners: Vec<DVec2> = serde_json::from_value(s["courtyard"][key].clone()).unwrap();
+        for corner in corners {
+            assert!(mesh.vertices.iter().any(|v| {
+                v.material == finish
+                    && plan
+                        .of(mesh.origin + v.position.as_dvec3())
+                        .truncate()
+                        .distance(corner)
+                        < 0.1
+            }));
+        }
+    }
+    // OSM roof arrays on buildings 40 through 43. Check each mapped
+    // perimeter within 10 cm of the mesh. The median class 6 roof
+    // heights on 09939788 and 10139788 allow 2 m for rooftop plant.
+    for (i, (way, arrays, z)) in [
+        (23733663, 4, -13.87),
+        (23733659, 6, -9.32),
+        (23733661, 1, -11.45),
+        (23733664, 8, -13.88),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let r = &s["roofs"][i];
+        assert_eq!(r["way"], way);
+        let solar: Vec<Vec<DVec2>> = serde_json::from_value(r["solar"].clone()).unwrap();
+        assert_eq!(solar.len(), arrays);
+        let boundary = outline(r);
+        let mut heights = vec![];
+        let mut panels = vec![];
+        for v in &mesh.vertices {
+            let p = plan.of(mesh.origin + v.position.as_dvec3());
+            if v.material == material::PHOTOVOLTAIC {
+                panels.push(p.truncate());
+            }
+            if matches!(v.material, material::PHOTOVOLTAIC | 58) && inside(&boundary, p.truncate())
+            {
+                heights.push(p.z);
+            }
+        }
+        for p in solar.iter().flatten() {
+            assert!(panels.iter().any(|q| p.distance(*q) < 0.1), "{way} at {p}");
+        }
+        heights.sort_by(f64::total_cmp);
+        let h = heights[heights.len() / 2];
+        assert!((h - z).abs() < 2., "{way}: {h} m vs {z} m");
+    }
+}
