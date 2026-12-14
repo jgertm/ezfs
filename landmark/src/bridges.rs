@@ -9,13 +9,20 @@
 //! would be as many entries in a list the page reads first, as many
 //! files at every level, and as many draws. Here decks are filed by
 //! their middles into tiles of the terrain's quadtree, from level
-//! `ROOT_LEVEL` (20 km) to `LEAF_LEVEL` (1.2 km); a tile holds every
+//! `ROOT_LEVEL` (80 km) to `LEAF_LEVEL` (1.2 km); a tile holds every
 //! deck filed under it, at the tolerance of its level (`tolerance`): the
-//! leaves at 0.1 m, the roots at 25.6 m, the Dumbarton's five levels. A
+//! leaves at 0.1 m, the roots at 409.6 m. A
 //! tile is drawn where its tolerance is no more than a pixel at the
 //! nearest point of its box (`crate::index::FLAT_ENOUGH`), and where it
 //! is not, its children are, as terrain tiles are chosen; the page draws
 //! every tile chosen in one draw (`render::bridges`).
+//!
+//! The roots are coarse so that a far tile holds only what can be seen
+//! from it. A tile leaves out each part no thicker than
+//! `crate::index::left_out` of its tolerance, which is less than
+//! `crate::index::GONE` of a pixel where the tile is drawn. Finer roots
+//! put thousands of far decks, each a small part of a pixel, into the
+//! picture.
 //!
 //! A deck longer than `PIECE` is cut into pieces, each filed by its own
 //! middle, so that a long viaduct is not all drawn at the detail its
@@ -63,7 +70,7 @@ pub const MAGIC: [u8; 4] = *b"BRG1";
 pub const FORMAT: u32 = 1;
 
 /// The coarsest and finest levels of the tree.
-pub const ROOT_LEVEL: u8 = 10;
+pub const ROOT_LEVEL: u8 = 8;
 pub const LEAF_LEVEL: u8 = 14;
 
 /// The longest piece of a deck, m.
@@ -357,9 +364,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn levels_have_the_dumbarton_s_tolerances() {
+    fn levels_have_their_tolerances() {
         assert_eq!(tolerance(LEAF_LEVEL), 0.1);
-        assert!((tolerance(ROOT_LEVEL) - 25.6).abs() < 1e-9);
+        assert!((tolerance(10) - 25.6).abs() < 1e-9);
+        assert!((tolerance(ROOT_LEVEL) - 409.6).abs() < 1e-9);
     }
 
     #[test]
