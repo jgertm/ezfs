@@ -118,6 +118,25 @@ pub struct Crossing {
     pub under: Under,
 }
 
+/// A road on the ground that joins a deck's approach at a junction, as
+/// it runs away from it: a ramp, a frontage road, a cross street. Where
+/// the approach stands above its ground, the branch comes down to the
+/// ground too (`crate::grade`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Branch {
+    /// Where it leaves the deck's axis, m.
+    pub station: f64,
+    /// Its first way, and what it is: a class of `road::Class` and its
+    /// width by `road::rules`, m.
+    pub way: i64,
+    pub class: String,
+    pub width: f64,
+    /// Latitude and longitude of each point, degrees, from the junction
+    /// on, straight on through later junctions as far as the surveyor's
+    /// `BRANCH`.
+    pub axis: Vec<[f64; 2]>,
+}
+
 /// A record of the inventory that is this deck's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Matched {
@@ -199,8 +218,8 @@ pub struct Span {
     pub truss_offsets: Vec<[f64; 2]>,
     /// Latitude and longitude of each point of the axis, degrees: the
     /// road on the ground the deck's ends run on into, where one does,
-    /// as far as `APPROACH` in the surveyor or the first junction, then
-    /// the mapped bridge, then the road on beyond it.
+    /// as far as `APPROACH` in the surveyor, straight on through
+    /// junctions, then the mapped bridge, then the road on beyond it.
     pub axis: Vec<[f64; 2]>,
     /// The axis's length, m.
     pub length: f64,
@@ -210,6 +229,14 @@ pub struct Span {
     /// mapped bridge, nearest first: a deck carried on over them is
     /// theirs where it is.
     pub approaches: [Vec<i64>; 2],
+    /// The `surface` tag of the first approach way at each end, empty
+    /// where it has none; `None` where there is no approach. The deck
+    /// carries the road's surface (`viaduct::concrete_road`).
+    #[serde(default)]
+    pub surfaces: [Option<String>; 2],
+    /// The roads that join the approaches, by station.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub branches: Vec<Branch>,
     /// What the mapped bridge's ends meet.
     pub ends: [End; 2],
     /// The terrain's height on the axis every `Spans::step` metres
