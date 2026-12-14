@@ -5,7 +5,9 @@
 //! - *The leaves.* Each sample of the finest level inside a carve's
 //!   outlines takes the carve's height; within its shoulder, a blend of
 //!   the two by a smoothstep of the distance to the nearest sample
-//!   inside, metres. A sample that is water is left. A sample is a pure
+//!   inside, metres. A sample that is water is left, but where a carve
+//!   of nodes raises it: there it becomes dry land, as a road's
+//!   embankment out of the water. A sample is a pure
 //!   function of where it is, its height before and the carve, so the
 //!   two tiles that share an edge sample carve it alike.
 //! - *The levels above.* A coarser level is made from the finer as
@@ -16,8 +18,12 @@
 //!   the byte.
 //! - *The pages* of the block are written again, from its files.
 //!
-//! A carve that reaches the edge of its block at any level would need
-//! the neighbouring block's samples: the step fails and names it.
+//! A carve of outlines that reaches the edge of its block at the finest
+//! level would need the neighbouring block's samples: the step fails and
+//! names it. A carve of nodes (`CarveSurface::Nodes`) is read by every
+//! block, and carves an edge sample alike in both. A coarser sample on a
+//! block's edge is kept as built: the blend that makes it would need the
+//! neighbour's finer samples, and both blocks keep it alike.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -96,6 +102,19 @@ impl Tiles<'_> {
             }
         }
         Err(format!("no tile of level {level} holds sample {x}, {y} in block {}/{}/{}", self.block.level, self.block.x, self.block.y))
+    }
+
+    /// Makes a sample dry land in every tile that holds it.
+    fn dry(&mut self, level: u8, x: i64, y: i64) -> Result<(), String> {
+        for (id, i, j) in Self::holders(level, x, y) {
+            if let Some(tile) = self.tile(id)? {
+                if tile.water[j * GRID + i] != 0 {
+                    tile.water[j * GRID + i] = 0;
+                    self.changed.insert(id);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Sets a sample's height in every tile that holds it.
@@ -251,6 +270,33 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
             if north < block_south || south > block_south + block_size || east < block_west || west > block_west + block_size {
                 continue;
             }
+            if let terrain::CarveSurface::Nodes { level, x, y, heights } = &area.surface {
+                if *level != leaf {
+                    return Err(format!("{}: nodes of level {level}, not the leaf's, {leaf}", carve.name));
+                }
+                // Each sample the carve lists; one on the block's edge too,
+                // which the neighbouring block carves alike.
+                for ((&x, &y), &mm) in x.iter().zip(y).zip(heights) {
+                    if !tiles.within(leaf, x, y) {
+                        continue;
+                    }
+                    let (before, water) = tiles.get(leaf, x, y)?;
+                    let after = (mm as f64 / 1000.0 / UNIT).round() as i32;
+                    // Under water, a node raises the ground out of it
+                    // or leaves the water as it is.
+                    if water > 0 && after <= before {
+                        continue;
+                    }
+                    if water > 0 {
+                        tiles.dry(leaf, x, y)?;
+                    }
+                    if after != before {
+                        tiles.set(leaf, x, y, after)?;
+                        changed.insert((x, y));
+                    }
+                }
+                continue;
+            }
             let area = area.coarsened(carve.level.saturating_sub(leaf));
             for (x, y, weight, height) in reach(&area, leaf) {
                 if !tiles.within(leaf, x, y) {
@@ -290,8 +336,10 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
         let blend = |a: f32, b: f32, c: f32| (a + 2.0 * b + c) / 4.0;
         let mut next = HashSet::new();
         for &(x, y) in &coarse {
+            // A coarse sample on the block's edge needs the neighbouring
+            // block's finer samples: it is kept as built, in both blocks.
             if tiles.on_edge(level, x, y) {
-                return Err(format!("a carve reaches the edge of block {}/{}/{} at level {level}", block.level, block.x, block.y));
+                continue;
             }
             let mut fine = [[0f32; 3]; 3];
             for (j, dy) in [-1i64, 0, 1].iter().enumerate() {

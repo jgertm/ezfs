@@ -33,8 +33,15 @@
 //!   - `grid`: heights at `south + row * step[0]`, `west + column *
 //!     step[1]`, in millimetres, row by row from the south, `null` where
 //!     there is none; between nodes, bilinear over the nodes there are.
+//!   - `nodes`: samples of the lattice of `level`, which must be the
+//!     set's leaf: each `x[n]` from the antimeridian and `y[n]` from the
+//!     south pole, and `heights[n]` in millimetres. An area of nodes has
+//!     no outlines and no shoulder: it carves its samples alone. Every
+//!     block of the set reads such a carve, so that a sample on the edge
+//!     of two blocks is carved alike in both.
 //!
-//! A sample of the terrain that is water is not carved.
+//! A sample of the terrain that is water is not carved, but where an
+//! area of nodes raises it: there it is dry land at the node's height.
 
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +71,7 @@ pub struct CarveArea {
 pub enum CarveSurface {
     Plane { lat: f64, lon: f64, height: f64, east: f64, north: f64 },
     Grid { south: f64, west: f64, step: [f64; 2], columns: usize, rows: usize, heights: Vec<Option<i32>> },
+    Nodes { level: u8, x: Vec<i64>, y: Vec<i64>, heights: Vec<i32> },
 }
 
 /// Metres along a degree of latitude and of longitude at `lat`, on the
@@ -92,6 +100,11 @@ impl Carve {
             {
                 return Err(format!("{}: a grid of {columns} by {rows} with {} heights", carve.name, heights.len()));
             }
+            if let CarveSurface::Nodes { x, y, heights, .. } = &area.surface
+                && (x.len() != y.len() || x.len() != heights.len())
+            {
+                return Err(format!("{}: nodes of {} columns, {} rows and {} heights", carve.name, x.len(), y.len(), heights.len()));
+            }
             if area.outlines.iter().any(|ring| ring.len() < 3) || !(area.shoulder >= 0.0) {
                 return Err(format!("{}: an outline of fewer than three points, or a negative shoulder", carve.name));
             }
@@ -108,6 +121,12 @@ impl CarveArea {
     /// South, west, north and east edges of the outlines with the
     /// shoulder, degrees.
     pub fn bounds(&self) -> [f64; 4] {
+        if let CarveSurface::Nodes { level, x, y, .. } = &self.surface {
+            let step = crate::TileId::size_at(*level) / (crate::GRID - 1) as f64;
+            let (x0, x1) = (x.iter().min().copied().unwrap_or(0), x.iter().max().copied().unwrap_or(0));
+            let (y0, y1) = (y.iter().min().copied().unwrap_or(0), y.iter().max().copied().unwrap_or(0));
+            return [y0 as f64 * step - 90.0, x0 as f64 * step - 180.0, y1 as f64 * step - 90.0, x1 as f64 * step - 180.0];
+        }
         let points = self.outlines.iter().flatten();
         let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
         for p in points {
@@ -178,7 +197,7 @@ impl CarveArea {
                     let step = [2.0 * step[0], 2.0 * step[1]];
                     CarveSurface::Grid { south: cy0 as f64 * step[0] - 90.0, west: cx0 as f64 * step[1] - 180.0, step, columns: cc, rows: cr, heights: coarse }
                 }
-                plane => plane,
+                other => other,
             };
         }
         CarveArea { surface, ..self.clone() }
@@ -207,6 +226,7 @@ impl CarveSurface {
                 let (n, e) = metres_per_degree(*at_lat);
                 Some(height + (lon - at_lon) * e * east + (lat - at_lat) * n * north)
             }
+            CarveSurface::Nodes { .. } => None,
             CarveSurface::Grid { south, west, step, columns, rows, heights } => {
                 let (u, v) = ((lon - west) / step[1], (lat - south) / step[0]);
                 // A millionth of a step past an edge is on it.

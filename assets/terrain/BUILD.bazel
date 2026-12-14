@@ -68,14 +68,20 @@ terrain_tiles(
     # Ground the landmarks' surveys know better, cut into the tiles:
     # runways, taxiways and aprons on the lidar's ground, a field on its
     # plane (terrain/src/carve.rs), by the block of level 8 each reaches.
+    # The bridges' approaches and the ground under their decks, in every
+    # block (landmark/src/embankment.rs).
     # What measures the world reads the tiles before, `bay_area_ground`.
     carves = {
-        "81,181": ["//assets/airports:ksfo_carve"],
-        "82,181": [
-            "//assets/airports:kpao_carve",
-            "//assets/airports:ksql_carve",
-            "//assets/landmarks:oakland_coliseum_carve",
-        ],
+        "%d,%d" % (x, y): ["//assets/bridges:carve"] + {
+            "81,181": ["//assets/airports:ksfo_carve"],
+            "82,181": [
+                "//assets/airports:kpao_carve",
+                "//assets/airports:ksql_carve",
+                "//assets/landmarks:oakland_coliseum_carve",
+            ],
+        }.get("%d,%d" % (x, y), [])
+        for y in [180, 181, 182]
+        for x in [81, 82, 83]
     },
     roots = [
         (x, y)

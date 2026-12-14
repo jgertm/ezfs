@@ -442,9 +442,15 @@ def _bridge_tiles_impl(ctx):
     root = ctx.actions.declare_file(ctx.attr.root)
     summaries = ctx.actions.declare_file(name + ".summaries.json")
     report = ctx.actions.declare_file(name + ".report.json")
+    carve = ctx.actions.declare_file(name + ".carve.json")
+    clear = ctx.actions.declare_file(name + ".clear.json")
     args = ctx.actions.args()
     args.add("spans")
     args.add("--spans", ctx.file.spans)
+    args.add_joined("--terrain", ctx.files.terrain, join_with = ",", expand_directories = False)
+    args.add("--leaf-level", ctx.attr.leaf_level)
+    args.add("--carve", carve)
+    args.add("--clear", clear)
     args.add("--out", out.path)
     args.add("--dir", out.short_path)
     args.add("--root", root)
@@ -453,14 +459,14 @@ def _bridge_tiles_impl(ctx):
     ctx.actions.run(
         executable = ctx.executable._modeller,
         arguments = [args],
-        inputs = [ctx.file.spans],
-        outputs = [out, root, summaries, report],
+        inputs = [ctx.file.spans] + ctx.files.terrain,
+        outputs = [out, root, summaries, report, carve, clear],
         mnemonic = "BridgeTiles",
         progress_message = "Making the bridges of %{label}",
     )
     return [
         DefaultInfo(files = depset([root, out])),
-        OutputGroupInfo(root = depset([root]), tiles = depset([out]), summaries = depset([summaries]), report = depset([report])),
+        OutputGroupInfo(root = depset([root]), tiles = depset([out]), summaries = depset([summaries]), report = depset([report]), carve = depset([carve]), clear = depset([clear])),
     ]
 
 bridge_tiles = rule(
@@ -470,10 +476,16 @@ them from: `<name>/<level>/<x>/<y>.brg` and its root (landmark/src/bridges.rs).
 
 Output groups: `root`, the root alone; `tiles`, the directory; `summaries`,
 `<name>.summaries.json`, what each deck's plan comes to; `report`,
-`<name>.report.json`, what was made and how large. landmark/src/viaduct.rs
-has the rules.""",
+`<name>.report.json`, what was made and how large; `carve`,
+`<name>.carve.json`, the terrain shaped to the approaches and kept under
+the decks, for every block of the terrain set; `clear`,
+`<name>.clear.json`, where no tree stands (landmark/vegetation/clear.rs).
+landmark/src/viaduct.rs
+and landmark/src/embankment.rs have the rules.""",
     attrs = {
         "spans": attr.label(mandatory = True, allow_single_file = [".json"], doc = "A `spans`."),
+        "terrain": attr.label(mandatory = True, doc = "The terrain set (`terrain_tiles`) as cut, before any carve: its block directories."),
+        "leaf_level": attr.int(mandatory = True, doc = "The terrain set's finest level."),
         "root": attr.string(default = "bridges.json"),
         "_modeller": attr.label(default = "//modeller:modeller_spans", executable = True, cfg = "exec"),
     },
