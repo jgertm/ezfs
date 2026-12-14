@@ -306,15 +306,6 @@
       "triangles": 59454
     },
     {
-      "name": "buildings solid",
-      "pass": "scene solid",
-      "operations": 3014,
-      "texture_reads": 15,
-      "coverage": 0.0,
-      "work": 2191.0,
-      "triangles": 15763
-    },
-    {
       "name": "sky",
       "pass": "scene solid",
       "operations": 191,
@@ -322,6 +313,15 @@
       "coverage": 1.0,
       "work": 191.0,
       "triangles": 1
+    },
+    {
+      "name": "buildings solid",
+      "pass": "scene solid",
+      "operations": 3014,
+      "texture_reads": 15,
+      "coverage": 0.0,
+      "work": 2191.0,
+      "triangles": 15763
     },
     {
       "name": "stars",
