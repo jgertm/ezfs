@@ -328,6 +328,7 @@ asked(
         "stall",
         "start",
         "touch_strip",
+        "traffic",
         "tuning",
         "tutorial",
         "tutorial_menu",

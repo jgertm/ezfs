@@ -576,6 +576,8 @@ pub struct Tuning {
     pub no_land_points: bool,
     pub no_pools: bool,
     pub no_windows: bool,
+    /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
+    pub no_traffic: bool,
     /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
     /// the renderer itself each frame (`Renderer::day`), whatever a page
     /// sets.
@@ -690,6 +692,7 @@ impl Default for Tuning {
             no_land_points: false,
             no_pools: false,
             no_windows: false,
+            no_traffic: false,
             day: false,
             no_day: false,
             spare_late: false,
@@ -762,6 +765,7 @@ impl Tuning {
             | u32::from(self.no_cloud_history) << 25
             | u32::from(self.cloud_truth) << 27
             | u32::from(self.houses_full) << 28
+            | u32::from(self.no_traffic) << 26
 
     }
 
@@ -1745,14 +1749,14 @@ impl Draw {
             }
             // The waves' declarations for their tiles, where the land's
             // colour is too.
-            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
-            Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
-            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain", "water_pass"],
+            Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain"],
+            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask | Draw::EdgeJumps => &["hybrid"],
-            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "traffic", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
             Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
@@ -2483,8 +2487,24 @@ struct LampVertex {
 }
 
 /// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
-/// the lighting table and its colour.
-const ROAD_STYLES_BYTES: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+/// the lighting table and its colour, then the traffic's 8 rows of
+/// odometers and its row of the hour (`TRAFFIC_OFFSET`).
+const ROAD_STYLES_BYTES: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+
+/// Where the traffic's rows begin in `RoadStyles`.
+const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+
+/// The traffic's rows of `RoadStyles` at a time and a place: every class
+/// of speed's odometer at `utc`, and the share of a day's traffic in the
+/// hour at the camera (`road::traffic`). The odometers are worked out in
+/// f64 and sent as whole numbers, which the shader takes modulo 2^32.
+fn traffic_rows(utc: f64, camera: glam::DVec3) -> [u32; 36] {
+    let longitude = camera.y.atan2(camera.x).to_degrees();
+    let mut rows = [0u32; 36];
+    rows[..32].copy_from_slice(&road::traffic::odometers(utc));
+    rows[32] = road::traffic::hour_share(utc, longitude).to_bits();
+    rows
+}
 
 /// Mirrors `Aircraft` in aircraft.wgsl.
 #[repr(C)]
@@ -5935,6 +5955,8 @@ pub struct Renderer {
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
     surface_said: &'static str,
+    /// The traffic's rows the last frame sent (`traffic_rows`).
+    traffic_sent: [u32; 36],
     /// What the surface says to every request, for a test: a surface
     /// that gives no texture (`refuse_surface`).
     refused: Option<&'static str>,
@@ -6785,6 +6807,7 @@ impl Renderer {
             clouds_kept_for: 0,
             clouds_still: false,
             surface_said: "",
+            traffic_sent: [0; 36],
             refused: None,
             refreshed: None,
             sky_view_made: None,
@@ -7176,6 +7199,12 @@ impl Renderer {
     /// Whether a reading of the meter is on its way back.
     pub fn metering(&self) -> bool {
         self.metering.is_some()
+    }
+
+    /// The traffic's rows the last frame sent to the shaders: every
+    /// class of speed's odometer, then the hour's share (`traffic_rows`).
+    pub fn traffic_sent(&self) -> [u32; 36] {
+        self.traffic_sent
     }
 
     /// What the canvas last said when asked for a texture to draw into.
@@ -8734,6 +8763,8 @@ impl Renderer {
         if self.failure().is_some() {
             return Stats::default();
         }
+        self.traffic_sent = traffic_rows(view.utc, view.camera_pos);
+        self.queue.write_buffer(&self.road_styles, TRAFFIC_OFFSET, bytemuck::cast_slice(&self.traffic_sent));
         let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
         let scopes = scoped.then(|| crate::scopes::push(&self.device));
         self.note(format!("frame {} begun at {}x{}", self.frame + 1, self.picture.0, self.picture.1));
@@ -10505,7 +10536,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 37] = [
+        let files: [(&str, &str); 38] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -10530,6 +10561,7 @@ mod tests {
             ("aircraft_shadow", include_str!("../shaders/aircraft_shadow.wgsl")),
             ("rotor_decal", include_str!("../shaders/rotor_decal.wgsl")),
             ("world", include_str!("../shaders/world.wgsl")),
+            ("traffic", include_str!("../shaders/traffic.wgsl")),
             ("roads", include_str!("../shaders/roads.wgsl")),
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("pavement", include_str!("../shaders/pavement.wgsl")),
@@ -10901,6 +10933,7 @@ mod tests {
             ("no_land_points", Tuning { no_land_points: !base.no_land_points, ..base }),
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
+            ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),

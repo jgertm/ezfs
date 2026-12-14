@@ -45,7 +45,7 @@ pub use gpu::{Variant, prepare, prepare_variant, variants};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 37] = [
+pub const SHADERS: [&str; 38] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -70,6 +70,7 @@ pub const SHADERS: [&str; 37] = [
     "aircraft_shadow",
     "rotor_decal",
     "world",
+    "traffic",
     "roads",
     "terrain",
     "pavement",

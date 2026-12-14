@@ -11,7 +11,24 @@ A road on a hillside has the slope of the hillside. The flight model has no road
 | Position | Source errors can put a road in water. The renderer clips it at the shore. |
 | Distance | Minor roads disappear at coarse detail levels. Near the horizon, an area fraction represents each road. |
 | Railways | One mapped way gives one ballasted track. The model omits sleepers, points, street trams, and cable cars. |
-| Lighting | The build uses one jurisdiction per extract. Paint has no retroreflection. Vehicles have no headlights. |
+| Lighting | The build uses one jurisdiction per extract. Paint has no retroreflection. |
+| Traffic | Vehicles are flat shapes on the road surface. They have no height, except for their shadows. Bridge decks and tunnels show no vehicles. |
+| Traffic flow | A vehicle keeps its lane and its speed. Vehicles do not stop at junctions or signals. The model has no queues or groups of vehicles. |
+| Traffic data | Each volume is the United States mean for its road class in urban or rural land, not a local count. The hour profile is the weekday profile of one state. Only motorways, trunk roads, primary roads, and their ramps have vehicles. |
+| Traffic volume | Ramps and links use the volume of a principal arterial. A road is urban when built-up land is within 805 m. Vehicles can appear or disappear where a volume changes. |
+| Traffic lamps | A lamp is a point. Its light in one pixel is at most four times the exposure, so that red lamps stay red. A pixel longer than four slots shows the mean light of the lanes, not points. |
+| Traffic distance | A pixel that is longer than a slot shows lamps, not bodies. Roads in the far field show no vehicles. |
 | Bridges | Regional spans use design rules where surveys give no dimensions. Individual landmark models supply detail for selected bridges. |
 
-See the [tile format](src/tile.rs) and the [road rules](src/rules.rs).
+See the [tile format](src/tile.rs), the [road rules](src/rules.rs), and the [traffic rule](src/traffic.rs).
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| Hour share | The part of the vehicles of one day that use a road in one hour, by local mean solar time. |
+| Odometer | The distance that vehicles of one speed class move in simulation time, from a fixed epoch. |
+| Route | A road that the build follows through its junctions. Each point of a route has a distance along it. |
+| Slot | An 8 m part of a lane that moves with the traffic. It holds one vehicle or none. |
+| Super-slot | A group of slots that one pixel shows as one light. |
+| Volume | The number of vehicles that use one lane in one day. |

@@ -45,6 +45,12 @@ use crate::osm::{Outline, Way};
 /// up: the module's notes.
 pub const BUILT_UP: f32 = 0.05;
 
+/// How far from built-up land a road is still urban, m, and the step it
+/// is judged at (`Land::urban`): half a mile (chosen; the Census urban
+/// areas themselves are not read).
+pub const URBAN_REACH: f64 = 804.672;
+pub const URBAN_STEP: f64 = 100.0;
+
 /// What a source of light is.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq)]
 pub enum Source {
@@ -285,6 +291,43 @@ impl Land {
     /// length, judged every 20 m.
     pub fn lit(&self, way: &Way) -> bool {
         if let Some(lit) = way.mapped_lit { return lit; }
+        self.built(way)
+    }
+
+    /// Whether a way is urban, what its traffic is by (`routes`): for
+    /// at least half its length, judged every `URBAN_STEP`, built-up
+    /// land is within `URBAN_REACH`. FHWA's urban roads are those in a
+    /// Census urban area, which takes in the open ground between built
+    /// places: a freeway across a marsh in a city is urban.
+    pub fn urban(&self, way: &Way) -> bool {
+        let (mut on, mut all) = (0usize, 0usize);
+        for pair in way.points.windows(2) {
+            let m = metres_per_degree(pair[0].0);
+            let length = ((pair[1].1 - pair[0].1) * m[0]).hypot((pair[1].0 - pair[0].0) * m[1]);
+            let steps = (length / URBAN_STEP).ceil().max(1.0) as usize;
+            for s in 0..steps {
+                let t = (s as f64 + 0.5) / steps as f64;
+                let (lat, lon) = (pair[0].0 + (pair[1].0 - pair[0].0) * t, pair[0].1 + (pair[1].1 - pair[0].1) * t);
+                on += self.built_up_within(lat, lon, URBAN_REACH) as usize;
+                all += 1;
+            }
+        }
+        all > 0 && 2 * on >= all
+    }
+
+    /// Whether built-up land is within `reach` metres of a point, judged
+    /// on a grid of `URBAN_STEP`, nearest first.
+    fn built_up_within(&self, lat: f64, lon: f64, reach: f64) -> bool {
+        let m = metres_per_degree(lat);
+        let n = (reach / URBAN_STEP) as i32;
+        let mut offsets: Vec<(i32, i32)> = (-n..=n).flat_map(|i| (-n..=n).map(move |j| (i, j))).filter(|&(i, j)| i * i + j * j <= n * n).collect();
+        offsets.sort_by_key(|&(i, j)| i * i + j * j);
+        offsets.into_iter().any(|(i, j)| self.built_up(lat + j as f64 * URBAN_STEP / m[1], lon + i as f64 * URBAN_STEP / m[0]))
+    }
+
+    /// Whether a way runs through built-up land for at least half its
+    /// length, whatever its tags say.
+    pub fn built(&self, way: &Way) -> bool {
         let (mut on, mut all) = (0usize, 0usize);
         for pair in way.points.windows(2) {
             let m = metres_per_degree(pair[0].0);
@@ -513,6 +556,8 @@ mod tests {
                 chain: 0,
                 lit: true,
                 mapped_lit: Some(true),
+                tags: Default::default(),
+                route: None,
             }
         };
         let measure = |ways: &[Way]| {

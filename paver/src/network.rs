@@ -370,6 +370,23 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
         let plane: Vec<[f64; 2]> = way.points.iter().map(|&(lat, lon)| [lon * scale[0], lat * scale[1]]).collect();
         let kept = simplify::keep(&plane, tolerance(level));
         let mut points: Vec<[i64; 2]> = kept.iter().map(|&n| lattice(level, way.points[n].0, way.points[n].1)).collect();
+        // The route's distance at each kept point, the first of points
+        // that fall on one place of the lattice.
+        let mut on_route: Vec<i64> = match &way.route {
+            Some(route) => kept.iter().map(|&n| road::tile::route_units(level, route.along[n])).collect(),
+            None => Vec::new(),
+        };
+        if way.route.is_some() {
+            let mut n = 1;
+            while n < points.len() {
+                if points[n] == points[n - 1] {
+                    points.remove(n);
+                    on_route.remove(n);
+                } else {
+                    n += 1;
+                }
+            }
+        }
         points.dedup();
         if points.len() < 2 {
             continue;
@@ -414,6 +431,9 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
                     match open.get_mut(&id) {
                         Some((line, last)) if *last + 1 == n => {
                             lines[*line].points.push(local(b));
+                            if let Some(route) = &mut lines[*line].route {
+                                route.along.push(on_route[n + 1]);
+                            }
                             *last = n;
                         }
                         _ => {
@@ -431,6 +451,12 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
                                 lit: way.lit,
                                 start: along[n] as f32,
                                 points: vec![local(a), local(b)],
+                                route: way.route.as_ref().map(|route| road::Route {
+                                    key: route.key,
+                                    speed: route.speed,
+                                    volume: route.volume,
+                                    along: vec![on_route[n], on_route[n + 1]],
+                                }),
                             });
                             open.insert(id, (lines.len() - 1, n));
                         }
@@ -468,7 +494,7 @@ mod tests {
 
     fn way(id: i64, highway: &'static str, nodes: &[i64], points: &[(f64, f64)]) -> Way {
         let described = describe(&|key| (key == "highway").then_some(highway), Jurisdiction::UsCa).unwrap().unwrap();
-        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false, mapped_lit:None }
+        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false, mapped_lit: None, tags: Default::default(), route: None }
     }
 
     #[test]

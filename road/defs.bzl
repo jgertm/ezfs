@@ -67,6 +67,8 @@ def _road_tiles_impl(ctx):
     outlines = file("outlines")
     land = file("land")
     lit = file("lit")
+    urban = file("urban")
+    tunnels = file("tunnels")
     net = file("network")
     inventory = file("network.json")
     light = file("light.json")
@@ -113,10 +115,10 @@ def _road_tiles_impl(ctx):
             resource_set = _CORES[cores],
         )
 
-    action("map", [ctx.file.src], [maps, outlines], 16)
+    action("map", [ctx.file.src], [maps, outlines, tunnels], 16)
     calibration = [file(key(g) + ".calibration.json") for b in block_ids for g in fine[b]]
-    action("land", [outlines, maps], [land, lit] + calibration, 8)
-    action("network", [maps, lit] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries, [net, inventory] + ways.values(), 8)
+    action("land", [outlines, maps], [land, lit, urban] + calibration, 8)
+    action("network", [maps, lit, urban, tunnels] + ctx.files.bridges + ctx.files.spans + ctx.files.summaries, [net, inventory] + ways.values(), 8)
     for g in groups:
         action("cut", [ways[g]], [ids[g], lines[g]], 2, g)
     action("light", [net, land] + ids.values(), [light] + glows.values(), 8)
