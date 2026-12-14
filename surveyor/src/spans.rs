@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use geodesy::Geodetic;
+use glam::DVec2;
 use landmark_ground::Ground;
 use landmark::nbi::Record;
 use landmark::span::{Branch, Crossing, End, Matched, Span, Spans, Under, Way, FORMAT};
@@ -52,6 +53,11 @@ const BRANCH: f64 = 300.0;
 /// ground by more than a few decimetres at the grades and curves of
 /// `landmark::grade`.
 const JOINS: f64 = 250.0;
+
+/// How far from a deck's axis, approaches and all, the roads on the
+/// ground beside it are listed, m: chosen, as far as the side of an
+/// embankment ten metres high reaches at 1:2, and the road's width.
+const BESIDE: f64 = 60.0;
 
 /// The coarse cells the roads near decks are found by, degrees: about
 /// 550 m, so that two either side of a deck's cell hold every road an
@@ -908,6 +914,24 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         }
     }
 
+    // The segments of the roads on the ground in those cells, by cell.
+    let mut beside_cells: HashMap<(i32, i32), Vec<(u32, u32)>> = HashMap::new();
+    for (w, way) in ways.iter().enumerate() {
+        if way.road().is_none_or(|r| r.1) {
+            continue;
+        }
+        for (s, pair) in way.points.windows(2).enumerate() {
+            let (a, b) = (near_cell(pair[0].0, pair[0].1), near_cell(pair[1].0, pair[1].1));
+            for i in a.0.min(b.0)..=a.0.max(b.0) {
+                for j in a.1.min(b.1)..=a.1.max(b.1) {
+                    if near_cells.contains(&(i, j)) {
+                        beside_cells.entry((i, j)).or_default().push((w as u32, s as u32));
+                    }
+                }
+            }
+        }
+    }
+
     laps::lap("the inventory and the roads near decks");
     // Each deck by itself, on every core.
     let measured: Vec<Result<Span, String>> = laps::parallel::map(&decks, |n, deck| {
@@ -978,6 +1002,63 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
                 }
             }
         }
+        // The other roads on the ground beside the axis.
+        let beside = {
+            let own: HashSet<i64> = approach_ids.iter().copied().chain(deck.chain.ways.iter().map(|&(w, _)| ways[w].id)).chain(deck.absorbed.iter().copied()).collect();
+            let (lat0, lon0) = full[full.len() / 2];
+            let scale = road::dimensions::metres_per_degree(lat0);
+            let plane = |(lat, lon): (f64, f64)| DVec2::new((lon - lon0) * scale[0], (lat - lat0) * scale[1]);
+            let line: Vec<DVec2> = full.iter().map(|&p| plane(p)).collect();
+            let (low, high) = line.iter().fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (low, high) = (low - DVec2::splat(BESIDE), high + DVec2::splat(BESIDE));
+            let near_axis = |q: DVec2| {
+                q.cmpge(low).all()
+                    && q.cmple(high).all()
+                    && line.windows(2).any(|w| {
+                        let ab = w[1] - w[0];
+                        let t = ((q - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+                        (w[0] + ab * t).distance(q) <= BESIDE
+                    })
+            };
+            let mut cells: HashSet<(i32, i32)> = HashSet::new();
+            for &(lat, lon) in &full {
+                let (i, j) = near_cell(lat, lon);
+                for di in -1..=1 {
+                    for dj in -1..=1 {
+                        cells.insert((i + di, j + dj));
+                    }
+                }
+            }
+            let mut segments: Vec<(u32, u32)> = cells.iter().filter_map(|c| beside_cells.get(c)).flatten().copied().collect();
+            segments.sort_unstable();
+            segments.dedup();
+            let mut out: Vec<Branch> = Vec::new();
+            let mut last: Option<(u32, u32)> = None;
+            for (w, s) in segments {
+                let way = &ways[w as usize];
+                if own.contains(&way.id) {
+                    continue;
+                }
+                let Kind::Road { described, .. } = &way.kind else { continue };
+                let (a, b) = (way.points[s as usize], way.points[s as usize + 1]);
+                let (pa, pb) = (plane(a), plane(b));
+                if !(near_axis(pa) || near_axis(pb) || near_axis((pa + pb) / 2.0)) {
+                    continue;
+                }
+                match (last, out.last_mut()) {
+                    (Some((lw, ls)), Some(piece)) if lw == w && ls + 1 == s => piece.axis.push([b.0, b.1]),
+                    _ => out.push(Branch {
+                        station: axis.locate(a.0.to_radians(), a.1.to_radians()).0,
+                        way: way.id,
+                        class: described.class.name().to_string(),
+                        width: described.width,
+                        axis: vec![[a.0, a.1], [b.0, b.1]],
+                    }),
+                }
+                last = Some((w, s));
+            }
+            out
+        };
         // The ground under each way at the mapped ends, at its offset.
         let mut deck_ways = deck.ways.clone();
         for way in &mut deck_ways {
@@ -1114,6 +1195,7 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             approaches: [before_ways.clone(), after_ways.clone()],
             surfaces: [followed[0].surface.clone(), followed[1].surface.clone()],
             branches,
+            beside,
             ends,
             ground,
             crossings,

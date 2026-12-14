@@ -274,7 +274,7 @@ fn write_clear(decks: &[(i64, Planned)], path: &Path) -> Result<(), String> {
         if points.len() >= 2 {
             lines.push(serde_json::json!({"points": points, "half": half}));
         }
-        for c in p.grading.iter().filter(|c| c.points.len() >= 2) {
+        for c in p.grading.iter().filter(|c| c.points.len() >= 2 && !c.ground) {
             lines.push(serde_json::json!({"points": c.points, "half": c.edges[0].abs().max(c.edges[1].abs())}));
         }
     }

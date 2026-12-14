@@ -20,10 +20,11 @@
 //! | What the deck carries, how wide | each way by `road::rules` from its tags | the map; the rules' own sources |
 //! | Deck width | the ways' widths side by side, and a barrier's foot each side; the inventory's deck width (item 52) where one record is this deck's alone and agrees within half | chosen; item 52 |
 //! | Where the deck begins and ends | the mapped bridge; an end on the ground moves out to the other carriageway's end where the inventory has both as one structure (item 8), by `PAIR_SHIFT` at most | the map; the inventory |
-//! | The road's profile | one profile along the whole axis, approaches and deck: at or above what the crossings ask, on the lidar's or the published deck where there is one, on the ground at the axis's ends, no steeper than the class's grade, with parabolic vertical curves (`crate::grade`). Where these disagree, the ground at the axis's ends gives way first, then the survey's slack; a crossing's clearance never does | Caltrans Highway Design Manual, table 204.3 and index 204.4 |
+//! | The road's profile | one profile along the whole axis, approaches and deck: at or above what the crossings ask, on the lidar's or the published deck where there is one, on the ground at the deck's ends and at the axis's ends, no steeper than the class's grade, with parabolic vertical curves (`crate::grade`); beyond `NEAR_GROUND` of the deck, never under the ground, at the ground's own grade. Where these disagree, the ground at the axis's ends gives way first, then the survey's slack; a crossing's clearance never does | Caltrans Highway Design Manual, table 204.3 and index 204.4 |
 //! | Height at the ends | the profile's there; at a joint in the air, the other deck's roadway and grade carried on for `JOINT_LOOK` | the profile; the other deck |
 //! | Where two decks wait on each other | the height both decks' clearances ask of the joint, never the ground's | chosen |
-//! | The ground beside the approaches | shaped to the road's profile at build time (`crate::embankment`) | Caltrans Highway Design Manual, index 304.1 |
+//! | The ground beside the approaches | shaped to the road's profile at build time (`crate::embankment`); the rest of the approach, the roads that join it and the roads beside the deck on their ground keep their ground | Caltrans Highway Design Manual, index 304.1 |
+//! | Where a crossing passes under within a cell of a ground end | the deck carried on past it, by its reach and two cells of the terrain's lattice (`beyond_crossings`) | chosen: the end meets the ground clear of what it spans |
 //! | Clearance over a freeway, an expressway, a ramp or a primary road | 16.5 ft in California, 16 ft elsewhere | Caltrans Highway Design Manual, index 309.2; AASHTO Green Book, as FHWA-SA-07-011 gives it |
 //! | Clearance over other roads | 15 ft in California, 14 ft elsewhere | the same |
 //! | Clearance over a railway | 22.5 ft in California, 23 ft elsewhere | California PUC General Order 26-D; AREMA Manual for Railway Engineering, chapter 28 |
@@ -145,6 +146,9 @@ pub struct Planned {
     pub summary: Summary,
     /// The roads beside it the terrain is shaped to.
     pub grading: Vec<Corridor>,
+    /// The edges of the road the deck's ends meet on the ground,
+    /// offsets from the axis, m: the axis's way alone.
+    pub approach: [f64; 2],
     /// Whether each end of the deck meets the road on the ground.
     pub ground_ends: [bool; 2],
 }
@@ -233,6 +237,28 @@ fn paired_extent(spans: &Spans, span: &Span, line: &Line) -> [f64; 2] {
         }
     }
     extent
+}
+
+/// A deck's extent carried past what crosses under it at a ground end:
+/// a bridge's abutment stands beyond the road, railway or water it
+/// spans, so a crossing within `LATTICE` of the end is spanned with two
+/// cells of the terrain to spare, for the end to meet the ground clear
+/// of it. The axis runs on `PAIR_ROOM` beyond.
+fn beyond_crossings(span: &Span, mut extent: [f64; 2]) -> [f64; 2] {
+    loop {
+        let before = extent;
+        for c in span.crossings.iter().filter(|c| matches!(c.under, Under::Ground { .. })) {
+            if matches!(span.ends[0], End::Ground { .. }) && c.station - c.reach < extent[0] + LATTICE && c.station + c.reach > extent[0] - LATTICE {
+                extent[0] = extent[0].min(c.station - c.reach - 2.0 * LATTICE).max(PAIR_ROOM.min(extent[0]));
+            }
+            if matches!(span.ends[1], End::Ground { .. }) && c.station + c.reach > extent[1] - LATTICE && c.station - c.reach < extent[1] + LATTICE {
+                extent[1] = extent[1].max(c.station + c.reach + 2.0 * LATTICE).min((span.length - PAIR_ROOM).max(extent[1]));
+            }
+        }
+        if extent == before {
+            return extent;
+        }
+    }
 }
 
 /// The clearance a deck must leave over what passes under: the
@@ -557,9 +583,14 @@ const SURVEY_SLACK: f64 = 0.1;
 
 /// What passes under a deck, and the clearance each asks for: the
 /// crossing's index, the height of what passes under, and the clearance.
-fn asked_clearances(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, jurisdiction: Jurisdiction) -> Vec<(usize, f64, Sourced<f64>)> {
+fn asked_clearances(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, extent: [f64; 2], jurisdiction: Jurisdiction) -> Vec<(usize, f64, Sourced<f64>)> {
     let mut asked = Vec::new();
     for (n, c) in span.crossings.iter().enumerate() {
+        // Off the deck the road is on the ground: what it crosses there
+        // it meets at grade or passes under, and asks nothing of it.
+        if c.station + c.reach < extent[0] || c.station - c.reach > extent[1] {
+            continue;
+        }
         let under = match &c.under {
             Under::Ground { height } => *height,
             Under::Deck { span: other, station } => match planned.get(other) {
@@ -591,7 +622,7 @@ fn asked_clearances(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>,
 /// deck's spans are.
 fn clearance_needs(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, jurisdiction: Jurisdiction) -> Vec<Need> {
     let (depth, _) = depth_of(span, 30.0);
-    asked_clearances(spans, span, planned, jurisdiction)
+    asked_clearances(spans, span, planned, span.mapped, jurisdiction)
         .into_iter()
         .map(|(n, under, clear)| Need { at: span.crossings[n].station, reach: span.crossings[n].reach, height: under + clear.value + depth.value })
         .collect()
@@ -620,7 +651,20 @@ pub struct Corridor {
     /// The crossfall each side of the axis, as `girder::rise` takes it:
     /// the deck's at its end, so that the two meet across their width.
     pub fall: [f64; 2],
+    /// Whether it is on its ground, not raised: the terrain under it
+    /// stays as it is, and no other road's embankment buries it.
+    pub ground: bool,
 }
+
+/// How far beyond a deck's ends the ground holds its profile up at the
+/// design's grades and curves, m: chosen, two profile steps, so that
+/// a deck's ends stand on the ground and the ground further away,
+/// which can climb more steeply than the rule, does not raise the deck.
+const NEAR_GROUND: f64 = 2.0 * PROFILE_STEP;
+
+/// The terrain's finest lattice the carve shapes, m: about the spacing
+/// of level 13 (`crate::embankment::spacing`).
+const LATTICE: f64 = 9.6;
 
 /// How far a road must stand above its ground to be on an embankment,
 /// m: chosen, a few centimetres, less than the terrain's quantum shows.
@@ -667,25 +711,52 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
             d += fine;
         }
         if points.len() >= 2 {
-            out.push(Corridor { points, edges, at_deck: true, fall: falls[n] });
+            out.push(Corridor { points, edges, at_deck: true, fall: falls[n], ground: false });
         }
+        // The rest of the approach is on its ground.
+        let mut rest = Vec::new();
+        let mut s = raised[n];
+        while (0.0..=span.length).contains(&s) {
+            let [lat, lon] = degrees(line.at(s).0);
+            rest.push([lat, lon, ground(s)]);
+            s += sign * fine;
+        }
+        if rest.len() >= 2 {
+            out.push(Corridor { points: rest, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true });
+        }
+    }
+    // The other roads on the ground beside it keep their ground.
+    for piece in span.beside.iter().filter(|b| b.axis.len() >= 2) {
+        let points: Vec<[f64; 3]> = piece.axis.iter().map(|p| [p[0], p[1], terrain(p[0], p[1]).unwrap_or(0.0)]).collect();
+        out.push(Corridor { points, edges: [-piece.width / 2.0, piece.width / 2.0], at_deck: false, fall: [-CROWN, -CROWN], ground: true });
     }
     // The roads that join a raised approach come down to the ground too.
     for branch in &span.branches {
-        let on = (branch.station <= extent[0] + 1e-6 && branch.station >= raised[0] - 1e-6) || (branch.station >= extent[1] - 1e-6 && branch.station <= raised[1] + 1e-6);
-        let start = road_at(branch.station);
-        if !on || start - ground(branch.station) < RAISED || branch.axis.len() < 2 {
+        if branch.axis.len() < 2 || (extent[0]..=extent[1]).contains(&branch.station) {
             continue;
         }
-        let Some(class) = road::class::CLASSES.iter().copied().find(|c| c.name() == branch.class) else { continue };
-        let design = grade::design(class);
+        let on = (branch.station <= extent[0] + 1e-6 && branch.station >= raised[0] - 1e-6) || (branch.station >= extent[1] - 1e-6 && branch.station <= raised[1] + 1e-6);
+        let start = road_at(branch.station);
         let bline = Line::new(&branch.axis);
         let length = *bline.stations.last().unwrap_or(&0.0);
         let count = ((length / PROFILE_STEP).ceil() as usize).max(1);
         let step = length / count as f64;
         let places: Vec<[f64; 2]> = (0..=count).map(|k| degrees(bline.at(k as f64 * step).0)).collect();
         let Some(heights): Option<Vec<f64>> = places.iter().map(|p| terrain(p[0], p[1])).collect() else { continue };
-        let mut lower = heights.clone();
+        let edges = [-branch.width / 2.0, branch.width / 2.0];
+        let on_ground = |from: usize| -> Option<Corridor> {
+            let points: Vec<[f64; 3]> = (from..=count).map(|k| [places[k][0], places[k][1], heights[k]]).collect();
+            (points.len() >= 2).then_some(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: true })
+        };
+        if !(on && start - ground(branch.station) >= RAISED) {
+            out.extend(on_ground(0));
+            continue;
+        }
+        let Some(class) = road::class::CLASSES.iter().copied().find(|c| c.name() == branch.class) else { continue };
+        let design = grade::design(class);
+        // Down from the approach at the design's grade to the ground,
+        // which holds it up only where it is, as on the approach.
+        let mut lower = vec![f64::NEG_INFINITY; count + 1];
         let mut upper = vec![f64::INFINITY; count + 1];
         lower[0] = start;
         upper[0] = start;
@@ -693,15 +764,17 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
         let profile = grade::profile(step, &lower, &upper, &design);
         let mut points = Vec::new();
         for k in 0..=count {
-            if k > 0 && profile[k] - heights[k] < RAISED {
+            if k > 0 && profile[k].max(heights[k]) - heights[k] < RAISED {
                 break;
             }
             points.push([places[k][0], places[k][1], profile[k]]);
         }
         let _ = jurisdiction;
+        let last = points.len().saturating_sub(1);
         if points.len() >= 2 {
-            out.push(Corridor { points, edges: [-branch.width / 2.0, branch.width / 2.0], at_deck: false, fall: [-CROWN, -CROWN] });
+            out.push(Corridor { points, edges, at_deck: false, fall: [-CROWN, -CROWN], ground: false });
         }
+        out.extend(on_ground(last));
     }
     out
 }
@@ -779,12 +852,12 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     let surveyed = !span.surveyed.is_empty();
     let typical = if railway { 25.0 } else if is_slab(span) { 12.0 } else { 30.0 };
 
-    // What passes under: the clearance each asks for.
-    let asked = asked_clearances(spans, span, planned, jurisdiction);
-
     // The deck is the mapped bridge: beyond it the road is on the
     // ground, which the terrain is shaped to (`crate::embankment`).
-    let extent = paired_extent(spans, span, &line);
+    let extent = beyond_crossings(span, paired_extent(spans, span, &line));
+
+    // What passes under: the clearance each asks for.
+    let asked = asked_clearances(spans, span, planned, extent, jurisdiction);
     let [s0, s1] = extent;
     let length = s1 - s0;
     let span_count = |[s0, s1]: [f64; 2]| -> Sourced<u32> {
@@ -918,10 +991,19 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     };
     let anchors = [anchor(0), anchor(1)];
     let chord = |s: f64| anchors[0] + (anchors[1] - anchors[0]) * ((s - s0) / (s1 - s0).max(1e-9)).clamp(0.0, 1.0);
+    // Never under the ground. Beyond `NEAR_GROUND` of the deck the
+    // ground is the road as the survey of the terrain measured it, at
+    // whatever grade it has: it holds the profile up only where it is,
+    // not at the design's grade before and after it, which would raise
+    // a road that climbs a hill steeper than the rule above its ground
+    // (`floor`).
+    let mut floor = vec![f64::NEG_INFINITY; samples_all + 1];
     for k in 0..=samples_all {
         let s = at_all(k);
-        // Never under the ground: off the deck the road is on it.
-        lower[k] = ground(s);
+        floor[k] = ground(s);
+        if (s0 - NEAR_GROUND..=s1 + NEAR_GROUND).contains(&s) {
+            lower[k] = ground(s);
+        }
         if (s0..=s1).contains(&s) {
             lower[k] = lower[k].max(chord(s));
         }
@@ -952,6 +1034,15 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
             _ => axis_upper[k] = if at_end { mapped_ends[n].0.value } else { ground(at_all(k)) },
         }
     }
+    // The approach is the road of the axis alone: the deck's other
+    // ways, and its width beyond them, run on beside it by their own
+    // lines, or end with the deck.
+    let approach_edges = span
+        .ways
+        .iter()
+        .min_by(|a, b| a.offset.abs().total_cmp(&b.offset.abs()))
+        .and_then(|w| described(&w.tags, jurisdiction).ok().map(|d| [w.offset - d.width / 2.0, w.offset + d.width / 2.0]))
+        .map_or(edges, |[l, r]| [l.max(edges[0]), r.min(edges[1])]);
     // Joints: the height met, and the other deck's grade carried on
     // into this one for `JOINT_LOOK`.
     for n in 0..2 {
@@ -980,16 +1071,19 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     // what is asked from below, without the softer bounds in turn, and
     // at last raised to what is asked.
     let joined = |bounds: &[&Vec<f64>]| -> Vec<f64> { (0..=samples_all).map(|k| bounds.iter().map(|b| b[k]).fold(upper[k], f64::min)).collect() };
-    let short = |road: &[f64]| road.iter().zip(&lower).any(|(r, l)| *r < l - 0.01);
+    // Short too where a softer bound pulls the road under the ground
+    // that the road with only the firm bounds stands on.
+    let firm = grade::profile(fine, &lower, &joined(&[]), &design);
+    let short = |road: &[f64]| (0..=samples_all).any(|k| road[k] < lower[k].max(floor[k].min(firm[k])) - 0.01);
     let mut road = grade::profile(fine, &lower, &joined(&[&axis_upper, &surveyed_upper]), &design);
     if short(&road) {
         road = grade::profile(fine, &lower, &joined(&[&surveyed_upper]), &design);
     }
     if short(&road) {
-        road = grade::profile(fine, &lower, &joined(&[]), &design);
+        road = firm.clone();
     }
-    for (r, l) in road.iter_mut().zip(&lower) {
-        *r = r.max(*l);
+    for ((r, l), f) in road.iter_mut().zip(&lower).zip(&floor) {
+        *r = r.max(*l).max(*f);
     }
     // A survey's deck as it is: the rules shape the road around it.
     for (k, r) in road.iter_mut().enumerate() {
@@ -1095,7 +1189,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     let falls = [crossfall_at(0), crossfall_at(1)];
     // The road beyond the deck that the terrain is shaped to, and the
     // roads that join it there.
-    let grading = grading(span, &line, &road, fine, extent, edges, falls, terrain, &ground, jurisdiction);
+    let grading = grading(span, &line, &road, fine, extent, approach_edges, falls, terrain, &ground, jurisdiction);
     let basis = if span.profile_source.is_some() { bridge::Basis::Interpolated } else if surveyed { bridge::Basis::Surveyed } else { bridge::Basis::Rule };
 
     // The description: sections evenly spaced (`Bridge::frame` takes
@@ -1350,7 +1444,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         inventory: span.inventory.as_ref().map(|m| m.record.structure_number.trim().to_string()),
         unmade: unmade.filter(|_| span.truss_range.is_none()),
     };
-    Ok(Planned { bridge: description, plan, summary, grading, ground_ends: [0, 1].map(|n| !matches!(span.ends[n], End::Deck { .. } | End::Portal { .. }) || extent[n] != span.mapped[n]) })
+    Ok(Planned { bridge: description, plan, summary, grading, approach: approach_edges, ground_ends: [0, 1].map(|n| !matches!(span.ends[n], End::Deck { .. } | End::Portal { .. }) || extent[n] != span.mapped[n]) })
 }
 
 /// Whether a way of a deck has a concrete road: the road's surface

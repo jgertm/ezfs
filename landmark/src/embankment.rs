@@ -16,12 +16,20 @@
 //! | Under a deck and a cell beside it, within a cell either side of an end the road runs on from | the roadway at that end, `END_BELOW` lower | chosen: the deck's roadway is drawn and the terrain's just under it, so that the two meet without a step |
 //! | Under the rest of a deck | no higher than the deck's soffit less `UNDER_CLEAR` | chosen: nothing of the ground shows through the deck |
 //! | Within a cell beside a deck, where no other roadway is | no higher than the roadway's edge less `END_BELOW` | chosen: the terrain's triangles there reach under the deck |
+//! | Under a road on its ground near a deck, and a cell either side: the rest of an approach, a road that joins it, a road beside the deck | as it is, no higher than a deck over it allows | chosen: an embankment beside it does not bury it |
 //!
 //! Where two roads ask for a sample, the road nearer to it sets it: on
 //! a roadway, that road; beside two, the nearer edge, then the higher.
-//! No embankment's side buries a roadway. Under a deck the ground stays
-//! below the deck's soffit, embankment or not, but for a roadway inside
-//! the deck, where two decks meet.
+//! A road on its ground nearer than any raised roadway keeps its
+//! ground. No embankment's side buries a roadway. Under a deck the
+//! ground stays below the deck's soffit, embankment or not, but for a
+//! roadway inside the deck, where two decks meet. A deck's end asks
+//! only across the road that runs on from it (`Planned::approach`).
+//!
+//! The lattice has one sample in about 10 m. Where a raised road and a
+//! road on its ground are within a cell of each other, it cannot hold
+//! both: the road on its ground keeps its ground, and the terrain
+//! between them is a slope, not a wall.
 
 use std::collections::HashMap;
 
@@ -62,11 +70,14 @@ struct Asked {
     roof: f64,
     /// The lowest a deck beside it allows, where no roadway is on it.
     beside: f64,
+    /// The nearest road on its ground over it: how far it is outside
+    /// that road's edges, m; infinite where none is.
+    kept: f64,
 }
 
 impl Asked {
     fn new() -> Asked {
-        Asked { top: None, side: f64::NEG_INFINITY, ceiling: f64::INFINITY, roof: f64::INFINITY, beside: f64::INFINITY }
+        Asked { top: None, side: f64::NEG_INFINITY, ceiling: f64::INFINITY, roof: f64::INFINITY, beside: f64::INFINITY, kept: f64::INFINITY }
     }
 
     /// A roadway `outside` m outside its edges at height `h`: the
@@ -153,6 +164,16 @@ fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
     // A cell either side of the roadway is roadway too.
     let cell = step * plane.per.0.max(plane.per.1);
     let [left, right] = [c.edges[0] - cell, c.edges[1] + cell];
+    if c.ground {
+        // A road on its ground: its roadway and a cell either side.
+        for ((x, y), (_, offset, _, _)) in nearest(&plane, &line, left.abs().max(right.abs()), step) {
+            if (left..=right).contains(&offset) {
+                let entry = asked.entry((x, y)).or_insert_with(Asked::new);
+                entry.kept = entry.kept.min((c.edges[0] - offset).max(offset - c.edges[1]).max(0.0));
+            }
+        }
+        return;
+    }
     let tallest = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max) - heights.iter().copied().fold(f64::INFINITY, f64::min);
     let spread = left.abs().max(right.abs()) + FILL_SLOPE * (tallest + 10.0);
     for ((x, y), (_, offset, n, t)) in nearest(&plane, &line, spread, step) {
@@ -218,7 +239,10 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
         let beside = offset < left || offset > right;
         let roadway = bridge.height(station) + crate::girder::rise(crossfall, offset.clamp(left, right));
         let entry = asked.entry((x, y)).or_insert_with(Asked::new);
-        let near_end = (station <= onto[0] && ends[0]) || (station >= length - onto[1] && ends[1]);
+        // The end, across the road that runs on from it: the deck's other
+        // ways and width beyond it may still be in the air there.
+        let on_approach = (p.approach[0] - cell..=p.approach[1] + cell).contains(&offset);
+        let near_end = on_approach && ((station <= onto[0] && ends[0]) || (station >= length - onto[1] && ends[1]));
         if near_end {
             // The end, every cell its line crosses, and a cell beside
             // it, as an approach's roadway.
@@ -262,6 +286,7 @@ pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<(f64, f64)
             entry.ceiling = entry.ceiling.min(a.ceiling);
             entry.roof = entry.roof.min(a.roof);
             entry.beside = entry.beside.min(a.beside);
+            entry.kept = entry.kept.min(a.kept);
         }
     }
     let asked: Vec<((i64, i64), Asked)> = asked.into_iter().collect();
@@ -272,9 +297,13 @@ pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<(f64, f64)
         // Under a deck the ground stays below its soffit, whatever
         // embankment reaches there; but a roadway inside the deck, where
         // the two meet, stays on its roadway.
+        // A road on its ground nearer than any raised roadway: no other
+        // road's embankment buries it.
+        let kept = a.kept.is_finite() && a.top.is_none_or(|(outside, _)| a.kept < outside - 1e-6);
         let h = match a.top {
             Some((outside, top)) if outside <= 0.0 && top <= a.roof => top,
             Some((outside, top)) if outside <= 0.0 => top.min(a.ceiling),
+            _ if kept => before.min(a.beside).min(a.ceiling),
             Some((_, top)) => top.max(a.side).min(a.beside).min(a.ceiling),
             None => before.max(a.side).min(a.beside).min(a.ceiling),
         };

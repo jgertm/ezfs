@@ -18,6 +18,9 @@ use landmark::viaduct::Summary;
 use road::Class;
 use terrain::TileId;
 
+/// The spacing of the terrain's finest lattice, m: level 13's.
+const LATTICE: f64 = 9.6;
+
 fn spans() -> &'static Spans {
     static SPANS: OnceLock<Spans> = OnceLock::new();
     SPANS.get_or_init(|| Spans::from_json(&fs::read_to_string("assets/bridges/bay_area.spans.json").unwrap()).unwrap())
@@ -195,8 +198,26 @@ fn every_deck_meets_the_ground_at_its_ends() {
         let id = (0..=13u8).rev().map(|l| TileId::containing(l, lat, lon)).find(|&id| index.locate(id).is_some()).unwrap();
         terrain::decode(&fs::read(index.locate(id).unwrap()).unwrap()).unwrap().height(lat, lon)
     };
+    // How far a point is outside the nearest road on the ground beside
+    // a deck or joined to its approach, m.
+    let ground_road = |s: &Span, lat: f64, lon: f64| -> f64 {
+        let at = |p: [f64; 2]| geodesy::to_ecef(Geodetic::from_degrees(p[0], p[1], 0.0));
+        let here = at([lat, lon]);
+        s.beside
+            .iter()
+            .chain(&s.branches)
+            .flat_map(|b| {
+                b.axis.windows(2).map(move |w| {
+                    let (a, c) = (at(w[0]), at(w[1]));
+                    let t = ((here - a).dot(c - a) / (c - a).length_squared().max(1e-9)).clamp(0.0, 1.0);
+                    (a + (c - a) * t).distance(here) - b.width / 2.0
+                })
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
     let mut checked = 0;
     let mut off = Vec::new();
+    let mut shared = Vec::new();
     for (n, s) in spans().spans.iter().enumerate().filter(|(n, _)| n % 7 == 0) {
         let _ = n;
         let Some(summary) = summaries().get(&s.id) else { continue };
@@ -213,18 +234,25 @@ fn every_deck_meets_the_ground_at_its_ends() {
             // deck's end, so that the road on the ground meets the deck.
             let miss = (summary.ends[end][0] - ground - landmark::embankment::END_BELOW).abs();
             if miss > 0.03 {
-                off.push((s.id, end, miss));
+                // A road on the ground within a cell of the terrain's
+                // finest lattice keeps its ground (`landmark::embankment`).
+                if ground_road(s, lat, lon) < LATTICE { shared.push((s.id, end, miss)) } else { off.push((s.id, end, miss)) }
             }
             checked += 1;
         }
     }
     off.sort_by(|a, b| b.2.total_cmp(&a.2));
+    shared.sort_by(|a, b| b.2.total_cmp(&a.2));
     println!("{} of {checked} ends more than 3 cm off the terrain: {:?}", off.len(), off);
+    println!("{} of {checked} more beside a road on the ground: {:?}", shared.len(), shared);
     assert!(checked > 1500, "{checked} ends");
-    // Where the carve cannot reach the road: an end over another deck,
-    // or roads that ask for the same samples at heights metres apart
+    // Where the carve cannot reach the road: an end over another deck
     // (README.md, what is still simplified).
-    assert!((off.len() as f64) < 0.018 * checked as f64, "{} of {checked} ends more than 3 cm off {} m over the ground: {:?}", off.len(), landmark::embankment::END_BELOW, &off[..off.len().min(10)]);
+    assert!((off.len() as f64) < 0.005 * checked as f64, "{} of {checked} ends more than 3 cm off {} m over the ground: {:?}", off.len(), landmark::embankment::END_BELOW, &off[..off.len().min(10)]);
+    // Where a road on the ground passes within a cell of the end: the
+    // lattice cannot hold both, and the road on the ground keeps its
+    // ground (README.md, what is still simplified).
+    assert!((shared.len() as f64) < 0.03 * checked as f64, "{} of {checked} ends beside a road on the ground: {:?}", shared.len(), &shared[..shared.len().min(10)]);
 }
 
 /// The roads stop where a deck begins and run on where it ends; what

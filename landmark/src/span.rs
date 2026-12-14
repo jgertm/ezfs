@@ -237,6 +237,11 @@ pub struct Span {
     /// The roads that join the approaches, by station.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub branches: Vec<Branch>,
+    /// The other roads on the ground beside the axis, within the
+    /// surveyor's `BESIDE` of it: each piece of a way near it, `station`
+    /// where it comes nearest. The terrain under them stays as it is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<Branch>,
     /// What the mapped bridge's ends meet.
     pub ends: [End; 2],
     /// The terrain's height on the axis every `Spans::step` metres
