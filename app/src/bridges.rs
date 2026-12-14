@@ -52,14 +52,14 @@ pub const DECK_CASCADES: usize = 3;
 /// shadows: `Selection::cascaded` and `Selection::casters`.
 ///
 /// Each of the first `cascades` cascades takes each tile chosen, `draws`
-/// and `casting`, that `reaches` it, at the coarsest level of the tree, `levels` from the
+/// and `casting`, at the coarsest level of the tree, `levels` from the
 /// root to the leaves, whose `tolerance` is no more than `CAST_TEXELS`
 /// of its texels: its ancestor there, or the coarsest ancestor finer
 /// than that which is `held`, or itself. A coarse map's shadows are cast
 /// from a coarse level's shapes, as a landmark's are
 /// (`Landmarks::select`). A tile chosen coarser casts as it is.
 #[allow(clippy::too_many_arguments)]
-pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (root, leaf): (u8, u8), tolerance: fn(u8) -> f64, held: impl Fn(&TileId) -> bool, reaches: impl Fn(usize, &TileId) -> bool, cascades: usize) -> ([Vec<TileId>; CASCADES], Vec<TileId>) {
+pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (root, leaf): (u8, u8), tolerance: fn(u8) -> f64, held: impl Fn(&TileId) -> bool, cascades: usize) -> ([Vec<TileId>; CASCADES], Vec<TileId>) {
     let cascaded: [Vec<TileId>; CASCADES] = std::array::from_fn(|k| {
         if k >= cascades {
             return Vec::new();
@@ -68,7 +68,6 @@ pub fn cascaded(draws: &[TileId], casting: &[TileId], texels: [f64; CASCADES], (
         let mut tiles: Vec<TileId> = draws
             .iter()
             .chain(casting)
-            .filter(|id| reaches(k, id))
             .map(|&id| (level..id.level).map(|l| id.ancestor(l)).find(|a| held(a)).unwrap_or(id))
             .collect();
         tiles.sort_unstable();
@@ -228,22 +227,16 @@ impl Bridges {
         let tree = Tree { bridges: self };
         let chosen = scene::traverse(&tree, &view, FLAT_ENOUGH, scene::Limits::default());
         let (mut draws, mut seen_casting) = (Vec::new(), Vec::new());
-        // The cascades each tile can cast into: a tile in sight casts
-        // only into those whose casters' view holds it.
-        let mut reach: HashMap<TileId, [bool; CASCADES]> = HashMap::new();
         for node in chosen.draws {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
-            let into = std::array::from_fn(|k| casting.get(k).is_some_and(|view| view.sees(&volume)));
             if camera.sees(&volume) {
                 draws.push(node.id());
-            } else if into.iter().any(|&c| c) {
+            } else if casting.iter().any(|view| view.sees(&volume)) {
                 seen_casting.push(node.id());
             }
-            reach.insert(node.id(), into);
         }
         let levels = (self.root.root_level, self.root.leaf_level);
-        let reaches = |k: usize, id: &TileId| reach.get(id).is_some_and(|into| into[k]);
-        let (cascaded, casters) = cascaded(&draws, &seen_casting, texels, levels, bridges::tolerance, |id| self.meshes.contains_key(id), reaches, DECK_CASCADES);
+        let (cascaded, casters) = cascaded(&draws, &seen_casting, texels, levels, bridges::tolerance, |id| self.meshes.contains_key(id), DECK_CASCADES);
         Selection {
             draws,
             casters,
