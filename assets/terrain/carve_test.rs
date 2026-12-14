@@ -21,6 +21,30 @@ fn carves() -> Vec<Carve> {
     files.iter().map(|f| Carve::from_json(&fs::read_to_string(f).unwrap_or_else(|e| panic!("{f}: {e}"))).unwrap()).collect()
 }
 
+/// The bridges' carve of nodes (landmark/src/embankment.rs): each node
+/// of the leaf's lattice and its height, m.
+fn nodes() -> &'static Vec<(i64, i64, f64)> {
+    static NODES: OnceLock<Vec<(i64, i64, f64)>> = OnceLock::new();
+    NODES.get_or_init(|| {
+        let path = "assets/bridges/bridges.carve.json";
+        let carve = Carve::from_json(&fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap();
+        let mut out = Vec::new();
+        for area in &carve.areas {
+            if let terrain::CarveSurface::Nodes { level, x, y, heights } = &area.surface {
+                assert_eq!(*level, LEAF, "{path}: nodes of the leaf's lattice");
+                out.extend(x.iter().zip(y).zip(heights).map(|((&x, &y), &mm)| (x, y, mm as f64 / 1000.0)));
+            }
+        }
+        assert!(!out.is_empty(), "{path}: no nodes");
+        out
+    })
+}
+
+/// The leaf's lattice: degrees between its samples.
+fn leaf_step() -> f64 {
+    TileId::size_at(LEAF) / (GRID - 1) as f64
+}
+
 fn block_dir(set: &str, id: TileId) -> PathBuf {
     let up = id.level - BLOCK_LEVEL;
     PathBuf::from(format!("assets/terrain/{set}_{BLOCK_LEVEL}_{}_{}", id.x >> up, id.y >> up))
@@ -98,11 +122,24 @@ fn meets(id: TileId, margin: f64, [south, west, north, east]: [f64; 4]) -> bool 
 fn a_tile_no_carve_reaches_is_as_cut() {
     // Byte for byte: a tile's digest in its page is of its file.
     let areas: Vec<[f64; 4]> = carves().iter().flat_map(|c| c.areas.iter().map(|a| a.bounds())).collect();
+    // A carve reaches a level's sample within two of its samples (the 1,
+    // 2, 1 blend at each level up, summed).
+    let margin = |level: u8| 2.0 * TileId::size_at(level) / (GRID - 1) as f64;
+    // The tiles each node of the bridges' carve reaches, at each level.
+    let mut reached: HashSet<TileId> = HashSet::new();
+    let step = leaf_step();
+    for &(x, y, _) in nodes() {
+        let (lat, lon) = (y as f64 * step - 90.0, x as f64 * step - 180.0);
+        for level in BLOCK_LEVEL..=LEAF {
+            let m = margin(level);
+            for (dlat, dlon) in [(-m, -m), (-m, m), (m, -m), (m, m)] {
+                reached.insert(TileId::containing(level, lat + dlat, lon + dlon));
+            }
+        }
+    }
     for &t in carved() {
-        // A carve reaches a level's sample within two of its samples
-        // (the 1, 2, 1 blend at each level up, summed).
-        let margin = 2.0 * t.size() / (GRID - 1) as f64;
-        assert!(areas.iter().any(|&b| meets(t, margin, b)), "tile {}/{}/{} differs, far from every carve", t.level, t.x, t.y);
+        let near = reached.contains(&t) || areas.iter().any(|&b| meets(t, margin(t.level), b));
+        assert!(near, "tile {}/{}/{} differs, far from every carve", t.level, t.x, t.y);
     }
     println!("{} tiles carved of {}", carved().len(), blocks().iter().map(|&b| digests("bay_area", b).len()).sum::<usize>());
     assert!(!carved().is_empty());
@@ -207,6 +244,38 @@ fn the_ground_inside_a_carve_is_the_carve() {
             println!("{}: {n} samples of level {} on the carve to half a quantum", carve.name, carve.level);
         }
     }
+}
+
+/// The leaves hold the bridges' nodes: each sample a node names is at
+/// its height, to half a step of its tile, but where it is water the
+/// node does not raise, or where a landmark's carve, cut after it,
+/// reaches (tiler/src/carve.rs).
+#[test]
+fn the_leaves_hold_the_bridges_nodes() {
+    let step = leaf_step();
+    let areas: Vec<[f64; 4]> = carves().iter().flat_map(|c| c.areas.iter().map(|a| a.bounds())).collect();
+    let mut tiles: HashMap<TileId, Option<Tile>> = HashMap::new();
+    let (mut n, mut water) = (0, 0);
+    for &(x, y, want) in nodes().iter().step_by(37) {
+        let (lat, lon) = (y as f64 * step - 90.0, x as f64 * step - 180.0);
+        if areas.iter().any(|&[s, w, n, e]| lat >= s - step && lat <= n + step && lon >= w - step && lon <= e + step) {
+            continue;
+        }
+        // The tile the sample is inside of, not on the edge of.
+        let id = TileId::containing(LEAF, lat + step / 2.0, lon + step / 2.0);
+        let Some(t) = tiles.entry(id).or_insert_with(|| tile("bay_area", id)).as_ref() else { continue };
+        let (i, j) = (((lon - id.west()) / step).round() as usize, ((lat - id.south()) / step).round() as usize);
+        if t.water[j * GRID + i] > 0 {
+            water += 1;
+            assert!(t.at(i, j) >= want - 0.5 * t.step_metres() - UNIT, "{lat}, {lon}: water at {} m over a node at {want} m", t.at(i, j));
+            continue;
+        }
+        let got = t.at(i, j);
+        assert!((got - want).abs() <= 0.5 * t.step_metres() + 0.5 * UNIT + 1e-9, "{lat}, {lon}: {got} m, the node {want} m");
+        n += 1;
+    }
+    assert!(n > 10_000, "{n} nodes checked");
+    println!("{n} of the bridges' nodes on the leaves to half a step, {water} left as water");
 }
 
 #[test]

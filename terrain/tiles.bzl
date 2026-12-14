@@ -123,6 +123,8 @@ def _carved_impl(ctx):
         outputs = [out],
         mnemonic = "TerrainCarve",
         progress_message = "Carving landmarks into %{label}",
+        # The changed tiles are encoded on every core (tiler/src/carve.rs).
+        execution_requirements = {"cpu:4": ""},
     )
     return [DefaultInfo(files = depset([out]))]
 

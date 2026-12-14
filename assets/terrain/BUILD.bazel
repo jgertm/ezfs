@@ -242,6 +242,7 @@ rust_test(
         "//assets/airports:ksfo_carve",
         "//assets/airports:ksql_airport",
         "//assets/airports:ksql_carve",
+        "//assets/bridges:carve",
         "//assets/landmarks:oakland_coliseum_carve",
     ],
     edition = "2024",

@@ -362,21 +362,23 @@ pub fn carve(dir: &Path, leaf: u8, paging: &Paging, carves: &[Carve], out: &Path
 
     let mut written: Vec<TileId> = tiles.changed.iter().copied().collect();
     written.sort();
-    for id in &written {
-        // Its step chosen anew from its heights as carved, and those
-        // inside it rounded to it; its edges, which its neighbours share,
-        // stay as carved.
-        let tile = tiles.loaded.get_mut(id).and_then(|t| t.as_mut()).expect("a changed tile is loaded");
+    // Each changed tile, on every core: its step chosen anew from its
+    // heights as carved, and those inside it rounded to it; its edges,
+    // which its neighbours share, stay as carved.
+    let mut changed: Vec<Tile> = written.iter().map(|id| tiles.loaded.remove(id).flatten().expect("a changed tile is loaded")).collect();
+    for tile in &mut changed {
         tile.quantise_to(terrain::FINE_GRADE);
-        let tile = &*tile;
-        let path = out.join(id.path());
-        replace(&path, &terrain::encode(tile))?;
     }
+    let encoded = laps::parallel::map(&changed, |_, tile| terrain::encode(tile));
+    for (id, bytes) in written.iter().zip(&encoded) {
+        replace(&out.join(id.path()), bytes)?;
+    }
+    laps::lap("carve: tiles written");
     if !written.is_empty() {
         unlink_pages(out)?;
         pages::write(out, block, leaf, paging, &HashMap::new())?;
     }
-    laps::lap("carve: tiles and pages written");
+    laps::lap("carve: pages written");
     Ok(Carved { samples, tiles: written.len() })
 }
 
