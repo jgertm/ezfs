@@ -44,8 +44,8 @@ pub struct Quadrant {
     pub centre: DVec3,
     pub radius: f64,
     /// For each of `STRIDES`, how far the surface drawn at that stride
-    /// strays from the tile's samples at most, m. On a quarter that is
-    /// all water, less the tile's step (`errors`). A shore is thinned as
+    /// strays from the tile's samples at most, m; a sample of water less
+    /// the tile's step as cut (`errors`). A shore is thinned as
     /// any ground is: the water is drawn from the tile's surface, at
     /// every sample, whatever the triangles (`render::gpu::surface_levels`).
     pub errors: [f32; STRIDES.len()],
@@ -64,8 +64,8 @@ pub struct Quadrant {
 /// What drawing a quadrant at each stride loses. `i0` and `j0` are the
 /// quadrant's south-west sample.
 ///
-/// On a quarter that is all water, what a sample strays by up to the
-/// tile's step (`Tile::step`) is the rounding of the water's level to the
+/// What a sample of water strays by up to the tile's step as cut
+/// (`Tile::cut_step_metres`) is the rounding of the water's level to the
 /// step, not a shape: the sea's level follows the geoid, a centimetre or
 /// so a kilometre, and held to millimetres it is a staircase of the step.
 /// The water's shader draws its surface on the sphere of its level
@@ -73,12 +73,17 @@ pub struct Quadrant {
 /// staircase is not drawn, and counting it kept every quarter of the bay
 /// under a low camera at full detail: 33,792 more triangles within a
 /// kilometre of San Francisco's final, each shaded as water, 3 ms of an
-/// RTX 3060's frame at 1920 by 1080. On land the samples are counted to
-/// the millimetre: pavement is laid on the finest ground.
+/// RTX 3060's frame at 1920 by 1080. The step is the cut's, not a
+/// carve's finer one: a carve leaves the water as cut. Each sample is
+/// let off by its own water, so that a road's embankment carved out of
+/// the water does not count the staircase of the water about it. Dry
+/// samples are counted to the millimetre: pavement is laid on the
+/// finest ground.
 fn errors(tile: &Tile, heights: &[f64], i0: usize, j0: usize) -> [f32; STRIDES.len()] {
     let half = (GRID - 1) / 2;
-    let all_water = (j0..=j0 + half).all(|j| (i0..=i0 + half).all(|i| tile.water[j * GRID + i] == u8::MAX));
-    let rounding = if all_water { tile.step_metres() } else { 0.0 };
+    let rounding = tile.cut_step_metres();
+    // What each sample is let off, m, row by row from the tile's south-west.
+    let off: Vec<f64> = tile.water.iter().map(|&w| if w == u8::MAX { rounding } else { 0.0 }).collect();
     STRIDES.map(|stride| {
         if stride == 1 {
             return 0.0;
@@ -98,14 +103,15 @@ fn errors(tile: &Tile, heights: &[f64], i0: usize, j0: usize) -> [f32; STRIDES.l
                 }
                 for (dj, &v) in across.iter().enumerate() {
                     let samples = &heights[grid_vertex(i, j + dj)..][..=stride];
-                    for ((sample, south), north) in samples.iter().zip(&south).zip(&north) {
+                    let offs = &off[(j + dj) * GRID + i..][..=stride];
+                    for (((sample, off), south), north) in samples.iter().zip(offs).zip(&south).zip(&north) {
                         let flat = south * (1.0 - v) + north * v;
-                        worst = worst.max((sample - flat).abs());
+                        worst = worst.max((sample - flat).abs() - off);
                     }
                 }
             }
         }
-        (worst - rounding).max(0.0) as f32
+        worst as f32
     })
 }
 
@@ -610,8 +616,7 @@ mod tests {
 
     fn errors(tile: &Tile, i0: usize, j0: usize) -> [f32; STRIDES.len()] {
         let half = (GRID - 1) / 2;
-        let all_water = (j0..=j0 + half).all(|j| (i0..=i0 + half).all(|i| tile.water[j * GRID + i] == u8::MAX));
-        let rounding = if all_water { tile.step_metres() } else { 0.0 };
+        let off = |i: usize, j: usize| if tile.water[j * GRID + i] == u8::MAX { tile.cut_step_metres() } else { 0.0 };
         STRIDES.map(|stride| {
             if stride == 1 {
                 return 0.0;
@@ -625,12 +630,12 @@ mod tests {
                         for di in 0..=stride {
                             let (u, v) = (di as f64 / stride as f64, dj as f64 / stride as f64);
                             let flat = (sw * (1.0 - u) + se * u) * (1.0 - v) + (nw * (1.0 - u) + ne * u) * v;
-                            worst = worst.max((tile.at(i + di, j + dj) - flat).abs());
+                            worst = worst.max((tile.at(i + di, j + dj) - flat).abs() - off(i + di, j + dj));
                         }
                     }
                 }
             }
-            (worst - rounding).max(0.0) as f32
+            worst as f32
         })
     }
 
