@@ -170,7 +170,10 @@ fn street_lux(rank: u32, half_width: f32, across: f32, along: f32, first: f32, l
     if averaged < 1.0 {
         let right = half_width - inset;
         let k0 = floor(along / spacing);
-        for (var k = k0 - 1.0; k <= k0 + 2.0; k += 1.0) {
+        // Four poles, counted, so that the loop ends whatever `k0` is
+        // (`render::gpu::UNBOUNDED_LOOPS`).
+        for (var j = 0; j < 4; j++) {
+            let k = k0 - 1.0 + f32(j);
             let at = k * spacing;
             if at < first || at >= last {
                 continue;

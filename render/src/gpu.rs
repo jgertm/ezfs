@@ -285,6 +285,18 @@ const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 /// its bits.
 pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
 
+/// The draws whose shaders are made without the counter that naga adds
+/// to each loop to end it if nothing else does
+/// (`wgpu::ShaderRuntimeChecks::force_loop_bounding`). A counter is
+/// two values held from the start of its function through every loop
+/// about its own; the vehicles' nested loops in the ground's shaders
+/// held fourteen. On the Steam Deck's GPU these draws then need fewer
+/// registers and run more fragments at once; other draws there need
+/// more, as the compiler unrolls their loops (deck/flights/README.md,
+/// "Read the shader registers"). A browser makes its own modules: the
+/// list is for a native device.
+pub const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
+
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
@@ -3635,10 +3647,18 @@ fn pipelines(
             source.push_str("\nfn broken( {\n");
         }
         let pass = pass_of(draw);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let descriptor = wgpu::ShaderModuleDescriptor {
             label: Some(draw.name()),
             source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        };
+        let module = if UNBOUNDED_LOOPS.contains(&draw) {
+            // SAFETY: every loop of the scene's shaders ends: each counts
+            // to a bound or walks a table whose lists are finite
+            // (`UNBOUNDED_LOOPS`).
+            unsafe { device.create_shader_module_trusted(descriptor, wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() }) }
+        } else {
+            device.create_shader_module(descriptor)
+        };
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
