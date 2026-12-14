@@ -645,9 +645,11 @@ fn roads(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, at: NoiseAt3, night:
             if cover <= 0.0 {
                 continue;
             }
-            // Its vehicles, if it is on a route.
+            // Its vehicles, if it is on a route: a loop that runs once
+            // or not at all, so that the count of what fragments run
+            // (`shader::instrument`) charges them only where they run.
             let entry = (road_table[s + 7u] >> 16u) & 0x7fffu;
-            if entry > 0u && !tuned(TUNED_NO_TRAFFIC) {
+            for (var once = select(0u, 1u, entry > 0u && !tuned(TUNED_NO_TRAFFIC)); once > 0u; once--) {
                 let these = road_traffic(s, entry, q, metres, dx, dy, night, eye, sun);
                 vehicles.body += these.body * fade;
                 vehicles.shadow += these.shadow * fade;
@@ -1023,7 +1025,9 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                     continue;
                 }
                 let forward = f32(travel);
-                if night {
+                // The lamps by night, the bodies by day: each a loop
+                // that runs once or not at all, as in `roads`.
+                for (var once = select(0u, 1u, night); once > 0u; once--) {
                     let ahead = smoothstep(-0.3, 0.3, forward * eye_along);
                     let lamp_across = material_cover(across, middle - 0.5 * TRAFFIC_LAMP_ACROSS * v.size.y, middle + 0.5 * TRAFFIC_LAMP_ACROSS * v.size.y, fc);
                     let front = x + forward * (0.5 * v.size.x - 0.5 * TRAFFIC_LAMP);
@@ -1033,7 +1037,8 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                     let area = TRAFFIC_LAMP * TRAFFIC_LAMP_ACROSS * v.size.y * cos_view;
                     out.light += share * v.weight * lamp_across / area
                         * (head * TRAFFIC_HEAD * ahead * TRAFFIC_WHITE + tail * TRAFFIC_TAIL * (1.0 - ahead) * TRAFFIC_RED);
-                } else if octave == 0u {
+                }
+                for (var once = select(0u, 1u, !night && octave == 0u); once > 0u; once--) {
                     let along = material_cover(0.0, x - 0.5 * v.size.x, x + 0.5 * v.size.x, fa);
                     let wide = material_cover(across, middle - 0.5 * v.size.y, middle + 0.5 * v.size.y, fc);
                     let cover = along * wide * share * bodies;
