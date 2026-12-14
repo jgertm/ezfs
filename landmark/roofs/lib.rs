@@ -2,6 +2,7 @@
 //! Sample a triangular lattice at each level. Every panel and the top of
 //! every adjoining wall use the same plane. Glazing replaces roof material
 //! within its measured outline without a second coplanar surface.
+mod meta;
 use building::shape;
 use glam::{DVec2, DVec3};
 use landmark_format::{
@@ -24,6 +25,8 @@ pub struct Survey {
     pub attribution: Vec<String>,
     pub plan: Plan,
     roofs: Vec<Roof>,
+    campus: Option<meta::Campus>,
+    pub shadow_level: Option<usize>,
     #[serde(default)]
     shells: Vec<Shell>,
 }
@@ -32,6 +35,9 @@ pub struct Survey {
 enum Kind {
     Facets,
     Park,
+    Tower,
+    Garage,
+    Classic,
     Membrane,
     Intake,
     MetalShell,
@@ -45,6 +51,8 @@ struct Hall {
 }
 #[derive(Deserialize)]
 struct Roof {
+    way: Option<i64>,
+    storeys: Option<u8>,
     hall: Option<Hall>,
     /// Direction from the hall towards a glazed street frontage, east and north.
     glazed_front: Option<DVec2>,
@@ -633,7 +641,7 @@ impl Roof {
                             Kind::Membrane => material::LIGHT_MEMBRANE,
                             Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
-                            Kind::Living => unreachable!("living roof has its own partitions"),
+                            Kind::Living | Kind::Tower | Kind::Garage | Kind::Classic => unreachable!("separate roof model"),
                             Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
                             Kind::Park => material::PALE_MASONRY,
                         };
@@ -705,7 +713,7 @@ impl Roof {
                 extent,
             )?;
         }
-        self.details(out, &field, tol);
+        self.details(out, |p| field.at(p), tol);
         Ok(())
     }
     /// A representative occupied office floor below the roof. The regional
@@ -871,7 +879,7 @@ impl Roof {
         }
         Ok(())
     }
-    fn details(&self, out: &mut Skin, heights: &Heights, tol: f64) {
+    fn details(&self, out: &mut Skin, height: impl Fn(DVec2) -> f64, tol: f64) {
         // Locate each crown at its local maximum and constrain its diameter
         // by the connected half-height foliage on the four cardinal rays.
         let mut canopy: BTreeMap<_, _> = self
@@ -898,7 +906,7 @@ impl Roof {
             if canopy.remove(&(x, y)).is_none() {
                 continue;
             }
-            let base = heights.at(p);
+            let base = height(p);
             let h = z - base;
             if h < self.cell {
                 continue;
@@ -926,16 +934,41 @@ impl Roof {
             if r < self.cell || r < tol {
                 continue;
             }
-            let mut rim = vec![];
-            for i in 0..6 {
-                rim.push(
-                    (p + r * DVec2::from_angle(std::f64::consts::TAU * i as f64 / 6.))
-                        .extend(base + h * 0.5),
-                )
+            // Keep the crown clear of the path. A smaller upper ring
+            // rounds the canopy without changing its measured peak.
+            let rim = std::array::from_fn::<_, 6, _>(|i| {
+                let angle = std::f64::consts::TAU * i as f64 / 6.;
+                (p + 0.9 * r * DVec2::from_angle(angle)).extend(base + h * 0.53)
+            });
+            if tol > 4. {
+                // Only the upper silhouette remains visible from this range.
+                let top = p.extend(z);
+                for (&a, &b) in edges(&[rim[0], rim[2], rim[4]]) {
+                    out.face_with_tip([a, b, top, top], material::FOLIAGE, r, true);
+                }
+                continue;
             }
+            let bottom = p.extend(base + h * 0.22);
             for (&a, &b) in edges(&rim) {
-                out.face([a, b, p.extend(z), p.extend(z)], material::FOLIAGE, r);
-                out.face([b, a, p.extend(base), p.extend(base)], material::FOLIAGE, r);
+                let top = p.extend(z);
+                if tol < 1. {
+                    let c = a.lerp(top, 0.52);
+                    let d = b.lerp(top, 0.52);
+                    let lift = DVec3::Z * h * 0.12;
+                    out.face([a, b, c + lift, d + lift], material::FOLIAGE, r);
+                    out.face_with_tip([c + lift, d + lift, top, top], material::FOLIAGE, r, true);
+                } else {
+                    out.face_with_tip([a, b, top, top], material::FOLIAGE, r, true);
+                }
+                out.face_with_tip([b, a, bottom, bottom], material::FOLIAGE, r, true);
+            }
+            if tol >= 1. {
+                continue;
+            }
+            for axis in [DVec3::X, DVec3::Y] {
+                let foot = p.extend(base);
+                let side = axis * 0.18;
+                out.face([foot-side, foot+side, bottom-side, bottom+side], material::BALLAST, r);
             }
         }
         for (p, profile) in &self.collars {
@@ -987,8 +1020,12 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             sweeps: vec![],
         },
     };
-    for roof in &s.roofs {
-        roof.draw(&mut out, tol)?;
+    if let Some(campus) = &s.campus {
+        campus.draw(&mut out, &s.roofs, tol)?;
+    } else {
+        for roof in &s.roofs {
+            roof.draw(&mut out, tol)?;
+        }
     }
     for shell in &s.shells {
         shell.draw(&mut out, tol)?;

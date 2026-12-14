@@ -104,9 +104,14 @@ fn main() -> Result<(), String> {
         levels,
         lights,
     };
-    fs::write(
-        &args.entry,
-        serde_json::to_vec_pretty(&entry).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+    // A campus spans several cascades. Keep roof shapes, columns and
+    // crowns in the caster, but omit stall paint and small steel members.
+    let bytes = if let Some(level) = s.shadow_level {
+        let mut record = serde_json::to_value(&entry).map_err(|e| e.to_string())?;
+        record["shadow_level"] = level.into();
+        serde_json::to_vec_pretty(&record)
+    } else {
+        serde_json::to_vec_pretty(&entry)
+    };
+    fs::write(&args.entry, bytes.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }

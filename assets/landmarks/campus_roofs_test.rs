@@ -129,7 +129,15 @@ fn meta_planted_roofs() {
     assert!(west(&r[1]) < west(&r[0]));
     delivered(
         "meta",
-        &[material::FOLIAGE, 57, material::PHOTOVOLTAIC],
+        &[
+            material::FOLIAGE,
+            57,
+            material::PHOTOVOLTAIC,
+            material::GLAZING,
+            73, // Blue sign enamel
+            material::TERRACOTTA,
+            material::GALVANIZED_STEEL,
+        ],
     );
 }
 #[test]
@@ -251,4 +259,161 @@ fn delivered(id: &str, materials: &[u8]) {
         }
     }
     assert!(entry.levels.last().unwrap().triangles * 5 < entry.levels[0].triangles);
+}
+
+#[test]
+fn meta_decks_and_courts() {
+    let s = survey("meta");
+    let plan: Plan = serde_json::from_value(s["plan"].clone()).unwrap();
+    let mesh = Model::decode(&fs::read("assets/landmarks/meta.0.lmk").unwrap())
+        .unwrap()
+        .mesh();
+    let vertices: Vec<_> = mesh
+        .vertices
+        .iter()
+        .map(|v| {
+            (
+                v.material,
+                plan.of(mesh.origin + v.position.as_dvec3()),
+                v.texture,
+            )
+        })
+        .collect();
+    // OSM way, main roof z in the MPK 20 tangent frame. SF Bay-Delta
+    // 2025 class 6, 2 m cells. Allow 0.5 m for the roof slope and parapet,
+    // and one cell horizontally for the simplification of the mapped eave.
+    for (way, z, finish) in [
+        (385196106, -15.5, material::CANOPY_METAL),
+        (601936948, -15.3, material::CANOPY_METAL),
+        (744433471, -7.9, material::CANOPY_METAL),
+        (744433472, -5.7, material::PHOTOVOLTAIC),
+        (149388080, -19.8, material::CIVIC_COPPER),
+        (28571492, -23.3, material::CIVIC_COPPER),
+        (28571486, -16.2, material::REGIONAL_ROOF + 1),
+        (28571487, -16.1, material::REGIONAL_ROOF + 1),
+        (149388083, -19.8, material::CIVIC_COPPER),
+        (28571488, -16.1, material::REGIONAL_ROOF + 1),
+        (28571490, -16.1, material::REGIONAL_ROOF + 1),
+        (28571489, -19.8, material::CIVIC_COPPER),
+        (149394973, -23.8, material::REGIONAL_ROOF + 1),
+    ] {
+        let roof = s["roofs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["way"] == way)
+            .unwrap();
+        let ring = outline(roof);
+        let corners = ring
+            .iter()
+            .filter(|&&p| {
+                vertices.iter().any(|(m, v, _)| {
+                    *m == finish
+                        && (v.z - z).abs() < 0.5
+                        && v.truncate().distance(DVec2::from_array(p)) < 2.
+                })
+            })
+            .count();
+        assert!(corners >= 4, "only {corners} measured corners on {way}");
+    }
+    // OSM Hacker Square (379805308). Preserve every mapped corner
+    // within 10 cm for the local mesh encoding.
+    let plaza: Vec<DVec2> = serde_json::from_value(s["campus"]["square"].clone()).unwrap();
+    assert_eq!(plaza.len(), 6);
+    for corner in plaza {
+        assert!(
+            vertices
+                .iter()
+                .any(|(m, p, _)| *m == material::TERRACOTTA && p.truncate().distance(corner) < 0.1)
+        );
+    }
+    // OSM layer-2 footways. A path edge lies within half the estimated
+    // 2.6 m width plus 10 cm of the centreline. Allow up to 10% of the
+    // mapped segments to cross court openings.
+    for paths in s["campus"]["paths"].as_array().unwrap() {
+        let segments: Vec<[DVec2; 2]> = serde_json::from_value(paths.clone()).unwrap();
+        let covered = segments
+            .iter()
+            .filter(|pair| {
+                pair.iter().all(|end| {
+                    vertices.iter().any(|(m, p, _)| {
+                        *m == material::BUFF_STONE
+                            && p.z > -16.
+                            && p.truncate().distance(*end) < 1.4
+                    })
+                })
+            })
+            .count();
+        assert!(covered * 10 >= segments.len() * 9 && covered > 0);
+    }
+    // Forell/Elsesser describes bridges to the garage at three
+    // levels. Count distinct deck elevations to 10 cm at the gap.
+    // https://forell.com/projects/facebook-mpk-22
+    let mut bridges = vertices
+        .iter()
+        .filter(|(m, p, _)| {
+            *m == material::CONCRETE && p.x > -990. && p.x < -945. && p.y > 65. && p.y < 80.
+        })
+        .map(|(_, p, _)| (p.z * 10.).round() as i32)
+        .collect::<Vec<_>>();
+    bridges.sort();
+    bridges.dedup();
+    assert_eq!(bridges.len(), 3);
+    // Historic waymark WMTXVQ. Allow 5 m for handheld GPS and the sign width.
+    // https://www.waymarking.com/waymarks/WMTXVQ_Facebook_Thumbs_Up_Sign_Menlo_Park_California
+    let sign = plan.of(geodesy::to_ecef(geodesy::Geodetic::from_degrees(
+        37.482317,
+        -122.149933,
+        0.,
+    )));
+    assert!(
+        vertices
+            .iter()
+            .any(|(m, p, _)| *m == 73 && p.truncate().distance(sign.truncate()) < 5.)
+    );
+    // OSM solar way 951644974. SF Bay-Delta class 6 median z -8.36 m.
+    // Allow 0.6 m for the panel stand and one 2 m cell at the edge.
+    assert!(vertices.iter().any(|(m, p, _)| *m == material::PHOTOVOLTAIC
+        && (p.x + 659.).abs() < 2.
+        && (p.z + 8.36).abs() < 0.6));
+    // MPK 21, recessed court. The class-6 floor at the centre is about 9 m
+    // below the garden. Allow a metre for the stepped floor and a 2 m
+    // cell on each side of the sampled cross-section.
+    assert!(vertices.iter().any(|(m, p, _)| *m == material::BUFF_STONE
+        && (p.x + 480.).abs() < 38.
+        && (p.y + 25.).abs() < 18.
+        && (p.z + 24.8).abs() < 1.));
+    // ASLA-NCC, MPK 20: grade parking. Allow at least 3 m of clear
+    // height at both sites and check that the piers reach below grade.
+    for roof in &s["roofs"].as_array().unwrap()[..2] {
+        let base = roof["base"].as_f64().unwrap();
+        let ring = outline(roof);
+        assert!(
+            vertices
+                .iter()
+                .any(|(m, p, _)| *m == material::FORMED_CONCRETE
+                    && p.z < base
+                    && inside(&ring, p.truncate()))
+        );
+        assert!(
+            !vertices
+                .iter()
+                .any(|(m, p, _)| *m == 68 && p.z < base + 3. && inside(&ring, p.truncate()))
+        );
+    }
+    // Truebeck, MPK 22. Four window courses, and seven raised deck
+    // edges above the partial basement. Count whole courses exactly.
+    // https://www.truebeck.com/project/facebook-mpk-22/
+    assert!(mesh.indices.chunks_exact(3).any(|t| {
+        let tri = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
+        tri[0].0 == 68 && tri[0].1.x < -730. && (tri[0].2[0] - tri[2].2[0]).abs() == 4.
+    }));
+    let mut lips: Vec<_> = vertices
+        .iter()
+        .filter(|(m, p, _)| *m == material::CONCRETE && p.x < -1000.)
+        .map(|(_, p, _)| (p.z * 10.).round() as i32)
+        .collect();
+    lips.sort();
+    lips.dedup();
+    assert_eq!(lips.len(), 14);
 }
