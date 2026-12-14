@@ -1131,7 +1131,8 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         for (var step = 0u; step < 2u; step++) {
             let octave = low + step;
             let share = select(1.0 - high_share, high_share, step == 1u);
-            if share <= 0.0 || octave > TRAFFIC_MOST_OCTAVE {
+            // By day only the finest octave has bodies drawn.
+            if share <= 0.0 || octave > TRAFFIC_MOST_OCTAVE || (!night && octave != 0u) {
                 continue;
             }
             let bits = TRAFFIC_SLOT_SHIFT + octave;
