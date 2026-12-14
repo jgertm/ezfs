@@ -285,6 +285,12 @@ impl Land {
     /// length, judged every 20 m.
     pub fn lit(&self, way: &Way) -> bool {
         if let Some(lit) = way.mapped_lit { return lit; }
+        self.built(way)
+    }
+
+    /// Whether a way runs through built-up land for at least half its
+    /// length, whatever its tags say: what its traffic is by (`routes`).
+    pub fn built(&self, way: &Way) -> bool {
         let (mut on, mut all) = (0usize, 0usize);
         for pair in way.points.windows(2) {
             let m = metres_per_degree(pair[0].0);
@@ -513,6 +519,8 @@ mod tests {
                 chain: 0,
                 lit: true,
                 mapped_lit: Some(true),
+                tags: Default::default(),
+                route: None,
             }
         };
         let measure = |ways: &[Way]| {

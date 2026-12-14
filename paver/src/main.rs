@@ -6,6 +6,7 @@ mod land;
 mod network;
 mod osm;
 mod report;
+mod routes;
 mod work;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -189,11 +190,12 @@ fn run(cli: Cli) -> Result<(), String> {
     };
     match cli.phase {
         Phase::Map => {
-            let (ways, spans, counts, outlines) = osm::ways(&cli.osm, jurisdiction, &region)?;
+            let (ways, spans, counts, outlines, tunnels) = osm::ways(&cli.osm, jurisdiction, &region)?;
             store(
                 &path("ways"),
                 &(ways, spans, counts, mapfile::snapshot(&cli.osm)?),
             )?;
+            store(&path("tunnels"), &tunnels)?;
             store(&path("outlines"), &outlines)
         }
         Phase::Land => {
@@ -210,6 +212,14 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             let mut flags = classify(&ways);
             flags.extend(classify(&bridges));
+            // Built-up land under the ways with traffic: their volume
+            // (`routes`).
+            let built = |list: &[osm::Way]| {
+                laps::parallel::map(list, |_, way| road::traffic::carries(way.described.class) && land.built(way))
+            };
+            let mut urban = built(&ways);
+            urban.extend(built(&bridges));
+            store(&path("urban"), &urban)?;
             let rates = land.illuminate(&ways, &bridges, &flags, jurisdiction);
             store(&path("lit"), &flags)?;
             for g in groups.iter().filter(|g| g.level == cli.partition_level) {
@@ -241,6 +251,23 @@ fn run(cli: Cli) -> Result<(), String> {
             for (way, lit) in ways.iter_mut().chain(&mut spans).zip(flags) {
                 way.lit = lit;
             }
+            let urban: Vec<bool> = load(&path("urban"))?;
+            for (way, urban) in ways.iter_mut().chain(&mut spans).zip(urban) {
+                way.tags.urban = urban;
+            }
+            // Routes over the whole network, its bridges and tunnels
+            // included, before the bridges are taken off the ground.
+            let tunnels: Vec<osm::Way> = load(&path("tunnels"))?;
+            let mapped: Vec<osm::Way> = ways
+                .iter()
+                .chain(&spans)
+                .chain(&tunnels)
+                .filter(|way| road::traffic::carries(way.described.class))
+                .cloned()
+                .collect();
+            let mapped: Vec<&osm::Way> = mapped.iter().collect();
+            let routes = routes::build(&mapped, jurisdiction);
+            laps::lap("the routes made");
             let bridges = cli
                 .bridge
                 .iter()
@@ -272,6 +299,8 @@ fn run(cli: Cli) -> Result<(), String> {
             laps::lap("the bridges joined");
             network::chain(&mut ways);
             laps::lap("the ways chained");
+            routes::assign(&mut ways, &routes, &mapped);
+            laps::lap("the routes assigned");
             for way in &mut ways {
                 way.nodes.clear();
             }

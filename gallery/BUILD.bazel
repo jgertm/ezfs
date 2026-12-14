@@ -60,6 +60,8 @@ rust_library(
         "//native:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
+        # The shader twin of the roads' traffic.
+        "//road:__pkg__",
     ],
     deps = [
         "//browser",

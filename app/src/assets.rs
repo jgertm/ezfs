@@ -270,7 +270,7 @@ pub async fn load(path: &str) -> Result<String, Error> {
         "common", "clouds", "cloud_weather", "cloud_march", "cloud_resolve", "composite", "atmosphere", "lut", "noise",
         "transmittance", "multiple_scattering", "irradiance", "waves", "water", "water_sky", "water_pass", "hybrid",
         "water_reflectance", "sky_view", "aerial_perspective", "sun_shadow", "aircraft_shadow", "rotor_decal", "world",
-        "roads", "terrain", "pavement", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "lights", "glare", "stars",
+        "traffic", "roads", "terrain", "pavement", "aircraft", "materials", "parts", "landmark", "landmark_shadow", "lights", "glare", "stars",
         "meter", "tonemap"
     )
     .map(String::from)

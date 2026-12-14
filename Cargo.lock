@@ -3165,6 +3165,7 @@ dependencies = [
  "naga",
  "noise",
  "png",
+ "road",
  "sky",
  "turbine_rotors",
  "wgpu",
@@ -3219,6 +3220,7 @@ name = "road"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
+ "noise",
  "road_design",
  "serde",
  "terrain",
