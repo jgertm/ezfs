@@ -120,8 +120,12 @@ fn palo_alto() -> Extract {
 /// Every road the map names or numbers so around the airport is in the
 /// tiles where the map has it, as the class its tags make it: checked
 /// at each of its nodes in the extract's box, bridges and tunnels
-/// excepted. Returns how many nodes.
+/// excepted. A node a bridge or tunnel way also has is the structure's
+/// end: a deck may take it up, to the abutment line of the other
+/// carriageway (`landmark::viaduct`). Returns how many nodes.
 fn named(extract: &Extract, key: &str, value: &str, class: Class) -> usize {
+    let structure = |way: &&landmark::osm::Way| ["bridge", "tunnel"].iter().any(|k| way.tags.get(*k).is_some_and(|v| v != "no"));
+    let ends: std::collections::HashSet<i64> = extract.ways.iter().filter(structure).flat_map(|way| way.nodes.iter().copied()).collect();
     let mut nodes = 0;
     for way in extract.ways.iter().filter(|way| way.tags.get(key).is_some_and(|v| v.split(';').any(|part| part.trim() == value))) {
         let tag = |key: &str| way.tags.get(key).map(String::as_str);
@@ -129,8 +133,8 @@ fn named(extract: &Extract, key: &str, value: &str, class: Class) -> usize {
         if described.class != class {
             continue;
         }
-        for (lat, lon) in extract.line(way).expect("an extract has its ways' nodes") {
-            if !extract.bounds.contains(lat, lon) {
+        for (&id, (lat, lon)) in way.nodes.iter().zip(extract.line(way).expect("an extract has its ways' nodes")) {
+            if !extract.bounds.contains(lat, lon) || ends.contains(&id) {
                 continue;
             }
             let tile = at(13, lat, lon).unwrap_or_else(|| panic!("no tile at {lat}, {lon}"));
