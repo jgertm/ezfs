@@ -60,6 +60,7 @@ rust_library(
     visibility = [
         "//assets/airports:__pkg__",
         "//assets/bridges:__pkg__",
+        "//assets/terrain:__pkg__",
     ],
     deps = [
         "//road",

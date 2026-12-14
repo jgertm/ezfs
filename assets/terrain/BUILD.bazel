@@ -253,6 +253,28 @@ rust_test(
     ],
 )
 
+# The ground under the main roads, carved against as cut.
+rust_test(
+    name = "road_ground_test",
+    size = "medium",
+    srcs = ["road_ground_test.rs"],
+    aliases = {"//assets/roads:built": "roads_built"},
+    data = [
+        ":bay_area",
+        ":bay_area_ground",
+        "//assets/roads",
+    ],
+    edition = "2024",
+    tags = ["cpu:8"],
+    deps = [
+        "//assets/roads:built",
+        "//laps",
+        "//road",
+        "//terrain",
+        "@crates//:serde_json",
+    ],
+)
+
 # What each grade of a tile's step costs: a count to read.
 rust_test(
     name = "grade_table",
