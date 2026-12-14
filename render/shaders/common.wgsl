@@ -615,19 +615,12 @@ fn penumbra_lit(k: u32, along: vec3f, out: vec3f, own: f32, plane: vec2f) -> f32
     while s + 1u < CASCADES && 2.5 * cascades.cascades[s].texel.x < widest {
         s += 1u;
     }
-    let searched = cascade_ahead(s, cascade_place(s, along, out), plane);
     // Only what is far enough in front to blur the edge by more than
     // half a texel of the map the point is in.
     let near = vec4f(0.5 * cascades.cascades[k].texel.x / tan_r);
-    var found = vec4f(0.0);
-    var sum = vec4f(0.0);
-    for (var i = 0u; i < 9u; i++) {
-        let counts = step(near, searched.ahead[i]);
-        found += counts;
-        sum = fma(searched.ahead[i], counts, sum);
-    }
-    let count = dot(found, vec4f(1.0));
-    let radius = dot(sum, vec4f(1.0)) / max(count, 1.0) * tan_r;
+    let searched = cascade_ahead(s, cascade_place(s, along, out), plane, near);
+    let count = dot(searched.found, vec4f(1.0));
+    let radius = dot(searched.sum, vec4f(1.0)) / max(count, 1.0) * tan_r;
     var c = k;
     while c + 1u < CASCADES && radius > 2.5 * cascades.cascades[c].texel.x {
         c += 1u;
@@ -656,7 +649,7 @@ fn penumbra_lit(k: u32, along: vec3f, out: vec3f, own: f32, plane: vec2f) -> f32
         let n = c + j;
         var texels = searched;
         if n != s {
-            texels = cascade_ahead(n, cascade_place(n, along, out), plane);
+            texels = cascade_ahead(n, cascade_place(n, along, out), plane, near);
         }
         lit += weight * disc_lit(texels, radius / cascades.cascades[n].texel.x) * cascade_through(n, texels.at, own);
     }
@@ -684,23 +677,32 @@ const GATHER_Y = array<vec4f, 9>(
     vec4f(3.5, 3.5, 2.5, 2.5), vec4f(3.5, 3.5, 2.5, 2.5), vec4f(3.5, 3.5, 2.5, 2.5),
 );
 
-// How far in front of a point the maps' things are in the texels about
-// it (`cascade_ahead`).
+// What the maps' things in front of a point give in the texels about it
+// (`cascade_ahead`). Each texel's distance in front is used where it is
+// read and not kept: 36 values held through `penumbra_lit` would hold
+// every fragment of a draw that takes the shadows to their registers
+// (deck/flights/README.md, "Read the shader registers").
 struct Ahead {
     // Where the point is in the map.
     at: vec3f,
     // The corner below and left of the texel whose centre is nearest the
     // point from below and left, less the point, texels.
     base: vec2f,
-    // Of each gather, m: positive in front of the point.
-    ahead: array<vec4f, 9>,
+    // Which texels have nothing in front of the point: bit 4i + c for
+    // texel c of gather i, gathers 0 to 7 in x and 8 in y.
+    clear: vec2u,
+    // Of each texel of the gathers, by its place in them: how many have
+    // something at least `near` in front, and the sum of how far, m.
+    found: vec4f,
+    sum: vec4f,
 }
 
 // How far in front of a point at `at` in cascade `n` what the map holds
 // is, in the six texels square about it, whose centres reach at least two
 // texels from the point each way. `plane` is the receiver's slope
 // (`landmark_shadow`): where it is not level, its depth at each texel.
-fn cascade_ahead(n: u32, at: vec3f, plane: vec2f) -> Ahead {
+// `near` is how far in front a thing counts in `found` and `sum`.
+fn cascade_ahead(n: u32, at: vec3f, plane: vec2f, near: vec4f) -> Ahead {
     let size = 1.0 / cascades.cascades[n].texel.y;
     let t = vec2f(at.x * 0.5 + 0.5, 0.5 - at.y * 0.5) * size;
     let m = floor(t - 0.5);
@@ -709,15 +711,26 @@ fn cascade_ahead(n: u32, at: vec3f, plane: vec2f) -> Ahead {
     let z = at.z * metres;
     let slope = plane * cascades.cascades[n].texel.x;
     let level = all(plane == vec2f(0.0));
-    var ahead: array<vec4f, 9>;
+    var clear = vec2u(0u);
+    var found = vec4f(0.0);
+    var sum = vec4f(0.0);
     for (var i = 0u; i < 9u; i++) {
         let depth = textureGather(cascade_depth, depth_sampler, (m + GATHER_CORNERS[i]) * cascades.cascades[n].texel.y, n);
-        ahead[i] = z - depth * metres;
+        var ahead = z - depth * metres;
         if !level {
-            ahead[i] += slope.x * (base.x + GATHER_X[i]) + slope.y * (base.y + GATHER_Y[i]);
+            ahead += slope.x * (base.x + GATHER_X[i]) + slope.y * (base.y + GATHER_Y[i]);
+        }
+        let counts = step(near, ahead);
+        found += counts;
+        sum = fma(ahead, counts, sum);
+        let bits = dot(select(vec4u(0u), vec4u(1u, 2u, 4u, 8u), ahead <= vec4f(0.0)), vec4u(1u));
+        if i < 8u {
+            clear.x |= bits << (4u * i);
+        } else {
+            clear.y = bits;
         }
     }
-    return Ahead(at, base, ahead);
+    return Ahead(at, base, clear, found, sum);
 }
 
 // How much of the sun's disc a point sees, the disc `r` texels across its
@@ -732,7 +745,8 @@ fn disc_lit(texels: Ahead, r: f32) -> f32 {
         let x = texels.base.x + GATHER_X[i];
         let y = texels.base.y + GATHER_Y[i];
         let w = saturate(radius - sqrt(x * x + y * y));
-        lit = fma(w, step(texels.ahead[i], vec4f(0.0)), lit);
+        let bits = select(texels.clear.x >> ((4u * i) & 31u), texels.clear.y, i == 8u);
+        lit = fma(w, vec4f((vec4u(bits) >> vec4u(0u, 1u, 2u, 3u)) & vec4u(1u)), lit);
         total += w;
     }
     return dot(lit, vec4f(1.0)) / dot(total, vec4f(1.0));
