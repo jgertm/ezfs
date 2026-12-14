@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 207998,
-  "draw_calls": 210,
+  "triangles": 208334,
+  "draw_calls": 214,
   "memory_mib": 309,
   "bytes_written": 191318536,
   "overdraw": 1.14,
-  "fragment_operations": 4147812034,
-  "shadow_triangles": 19620,
+  "fragment_operations": 4147814799,
+  "shadow_triangles": 19819,
   "shadow_draw_calls": 4,
   "passes": [
     {
@@ -43,7 +43,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 18900,
+      "triangles": 19099,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -66,8 +66,8 @@
     },
     {
       "name": "scene thin",
-      "draw_calls": 55,
-      "triangles": 119309,
+      "draw_calls": 59,
+      "triangles": 119446,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -165,7 +165,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8525
+      "triangles": 8662
     },
     {
       "name": "bridges shadow",
@@ -181,7 +181,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 10255
+      "triangles": 10317
     },
     {
       "name": "sea state",
@@ -322,19 +322,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.001,
-      "work": 2266.0,
-      "triangles": 12484
+      "work": 2268.0,
+      "triangles": 12621
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 3349.0,
+      "work": 3351.0,
       "triangles": 3210
     },
     {
@@ -343,7 +343,7 @@
       "operations": 3017,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2597.0,
+      "work": 2598.0,
       "triangles": 103614
     },
     {

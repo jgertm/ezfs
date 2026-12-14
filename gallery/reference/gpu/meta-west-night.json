@@ -7,12 +7,12 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 587644,
+  "triangles": 587634,
   "draw_calls": 146,
   "memory_mib": 357,
   "bytes_written": 175595208,
   "overdraw": 1.294,
-  "fragment_operations": 6035301466,
+  "fragment_operations": 6035570573,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -59,7 +59,7 @@
     {
       "name": "scene solid",
       "draw_calls": 88,
-      "triangles": 169892,
+      "triangles": 169882,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -293,7 +293,7 @@
       "texture_reads": 15,
       "coverage": 0.005,
       "work": 3458.0,
-      "triangles": 25877
+      "triangles": 25867
     },
     {
       "name": "sky",
@@ -359,19 +359,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.133,
-      "work": 2460.0,
+      "work": 2462.0,
       "triangles": 49854
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.013,
-      "work": 3230.0,
+      "work": 3232.0,
       "triangles": 105462
     },
     {
@@ -538,7 +538,7 @@
   ],
   "buildings": {
     "10": 4793,
-    "11": 655,
+    "11": 645,
     "12": 186,
     "13": 8305,
     "14": 30600,

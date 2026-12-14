@@ -2,6 +2,7 @@
 //! Sample a triangular lattice at each level. Every panel and the top of
 //! every adjoining wall use the same plane. Glazing replaces roof material
 //! within its measured outline without a second coplanar surface.
+mod google;
 mod meta;
 use building::shape;
 use glam::{DVec2, DVec3};
@@ -26,6 +27,7 @@ pub struct Survey {
     pub plan: Plan,
     roofs: Vec<Roof>,
     campus: Option<meta::Campus>,
+    courtyard: Option<google::Courtyard>,
     pub shadow_level: Option<usize>,
     #[serde(default)]
     shells: Vec<Shell>,
@@ -34,6 +36,9 @@ pub struct Survey {
 #[serde(rename_all = "snake_case")]
 enum Kind {
     Facets,
+    Googleplex,
+    Dragonscale,
+    Terraces,
     Park,
     Tower,
     Garage,
@@ -202,7 +207,7 @@ impl Skin {
 fn edges<T>(v: &[T]) -> impl Iterator<Item = (&T, &T)> {
     v.iter().zip(v.iter().cycle().skip(1))
 }
-fn clipped(poly: &[DVec2], tri: &[DVec2; 3]) -> Vec<DVec2> {
+fn clipped(poly: &[DVec2], tri: &[DVec2]) -> Vec<DVec2> {
     let mut out = poly.to_vec();
     for (&a, &b) in edges(tri) {
         let old = std::mem::take(&mut out);
@@ -558,6 +563,12 @@ impl Roof {
         if field.samples.is_empty() {
             return Err("roof has no elevations".into());
         }
+        if self.kind == Kind::Googleplex {
+            return google::deck(self, out, &ring, tol);
+        }
+        if matches!(self.kind, Kind::Dragonscale | Kind::Terraces) {
+            return google::draw(self, out, &ring, &field, tol);
+        }
         if fitted_depot {
             return self.depot(out, &ring, &field, tol);
         }
@@ -641,7 +652,7 @@ impl Roof {
                             Kind::Membrane => material::LIGHT_MEMBRANE,
                             Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
-                            Kind::Living | Kind::Tower | Kind::Garage | Kind::Classic => unreachable!("separate roof model"),
+                            Kind::Googleplex | Kind::Dragonscale | Kind::Terraces | Kind::Living | Kind::Tower | Kind::Garage | Kind::Classic => unreachable!("separate roof model"),
                             Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
                             Kind::Park => material::PALE_MASONRY,
                         };
@@ -1026,6 +1037,9 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
         for roof in &s.roofs {
             roof.draw(&mut out, tol)?;
         }
+    }
+    if let Some(court) = &s.courtyard {
+        court.draw(&mut out, s.roofs[0].base, tol)?;
     }
     for shell in &s.shells {
         shell.draw(&mut out, tol)?;

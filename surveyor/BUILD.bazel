@@ -204,7 +204,7 @@ rust_binary(
 
 rust_binary(
     name = "surveyor_roofs",
-    srcs = ["src/roofs.rs", "src/meta.rs", "src/skylights.rs", "src/datum.rs", "src/lidar.rs"],
+    srcs = ["src/roofs.rs", "src/campus.rs", "src/meta.rs", "src/skylights.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/roofs.rs",
     aliases = {LANDMARK["roofs"]: "landmark"},
     edition = "2024",

@@ -7,13 +7,13 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 403165,
-  "draw_calls": 200,
+  "triangles": 403236,
+  "draw_calls": 202,
   "memory_mib": 367,
   "bytes_written": 234247688,
   "overdraw": 1.094,
-  "fragment_operations": 4618437186,
-  "shadow_triangles": 21873,
+  "fragment_operations": 4618415068,
+  "shadow_triangles": 22003,
   "shadow_draw_calls": 8,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 12720,
+      "triangles": 12850,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -99,15 +99,15 @@
     {
       "name": "scene solid",
       "draw_calls": 131,
-      "triangles": 161049,
+      "triangles": 160909,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
     },
     {
       "name": "scene thin",
-      "draw_calls": 36,
-      "triangles": 216110,
+      "draw_calls": 38,
+      "triangles": 216191,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -291,7 +291,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4548
+      "triangles": 4629
     },
     {
       "name": "bridges shadow",
@@ -299,7 +299,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 300
+      "triangles": 292
     },
     {
       "name": "landmark shadow, faint parts",
@@ -307,7 +307,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7872
+      "triangles": 7929
     },
     {
       "name": "sea state",
@@ -383,8 +383,8 @@
       "operations": 3014,
       "texture_reads": 15,
       "coverage": 0.001,
-      "work": 2831.0,
-      "triangles": 38122
+      "work": 2827.0,
+      "triangles": 37982
     },
     {
       "name": "sky",
@@ -448,19 +448,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.002,
-      "work": 2442.0,
-      "triangles": 8557
+      "work": 2432.0,
+      "triangles": 8638
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.0,
-      "work": 3296.0,
+      "work": 3298.0,
       "triangles": 20676
     },
     {
@@ -581,8 +581,8 @@
   ],
   "buildings": {
     "10": 4447,
-    "11": 655,
-    "12": 2382,
+    "11": 645,
+    "12": 2252,
     "13": 30638
   },
   "terrain": {
