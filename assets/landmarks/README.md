@@ -69,7 +69,14 @@ Three airports and the region tree tiles have exceptions. Make a new landmark ch
 | Golden Gate | Towers use rectangular portal sections. One member represents each hanger pair. Side cables follow parabolas. The model omits fine trusses and the Fort Point arch. |
 
 A regional bridge uses design rules for missing pier locations, girder depth, and section shape.
-The road joins the terrain over the last 10 m of the deck.
+One road profile with Caltrans grades and vertical curves runs over the deck and its approaches.
+The build shapes the terrain to the approaches. It does not shape the terrain to roads that the approaches do not reach.
+The grades use the Caltrans rules in every region until a region has its own rules.
+A ground road that the map tags as concrete stays pale. The deck takes the surface of the roads at its ends.
+At approximately 2 % of deck ends, two roads ask for the same terrain at different heights. There the deck end and the terrain can differ by metres.
+A deck keeps its mapped width. Where the road on the ground is wider or narrower, the joint shows a step at the side.
+The piers move clear of what passes under. Some spans are then shorter than 10 m.
+Under a surveyed deck, the build samples the height of what passes under from the ground. Four crossings show less than their clearance.
 OpenStreetMap has no coordinate epoch. The 2010 Dumbarton check treats NAD 83(NSRS2007) as NAD 83(2011).
 That approximation can shift a position by a decimetre. Local clearance checks approximate mean sea level with EGM2008.
 
