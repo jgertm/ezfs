@@ -256,7 +256,7 @@ fn the_leaves_hold_the_bridges_nodes() {
     let areas: Vec<[f64; 4]> = carves().iter().flat_map(|c| c.areas.iter().map(|a| a.bounds())).collect();
     let mut tiles: HashMap<TileId, Option<Tile>> = HashMap::new();
     let (mut n, mut water) = (0, 0);
-    for &(x, y, want) in nodes().iter().step_by(16) {
+    for &(x, y, want) in nodes().iter().step_by(12) {
         let (lat, lon) = (y as f64 * step - 90.0, x as f64 * step - 180.0);
         if areas.iter().any(|&[s, w, n, e]| lat >= s - step && lat <= n + step && lon >= w - step && lon <= e + step) {
             continue;

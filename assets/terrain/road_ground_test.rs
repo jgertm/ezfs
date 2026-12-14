@@ -11,11 +11,18 @@
 //! | kink | the change of grade between the pieces before and after a sample |
 //! | bump | how far a sample is off the line between the samples `BASE` m before and after it |
 //!
+//! A sample on a walled ramp (`landmark::viaduct::ramps`) is left
+//! out, as a deck's are: the ramp's roadway carries the road there,
+//! and the ground under it is not the road's.
+//!
 //! The test reports both sets and holds the carve to `limits`.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use landmark::viaduct::{Footprint, Summary};
 
 use road::class::Class;
 use terrain::{Surface, Tile, TileId, metres_per_degree};
@@ -38,12 +45,12 @@ mod limits {
     /// A bump, m.
     pub const BUMP: f64 = 0.5;
     /// The samples the carve makes kinked or bumped that were not, of
-    /// about 950 000, held just above the 1 257 and 1 292 it makes:
+    /// about 930 000, held just above the 1 265 and 1 227 it makes:
     /// where a raised road or the side of its embankment and a road on
     /// the ground share a cell of the lattice, which cannot hold both
     /// (README.md, what is still simplified).
     pub const MADE_KINKS: usize = 1_300;
-    pub const MADE_BUMPS: usize = 1_350;
+    pub const MADE_BUMPS: usize = 1_260;
     /// The largest bump the carve may make, m: just above the 5.71 m at
     /// the Officer George Butler Bridge, whose end meets a river bank
     /// that falls 12 m in 40 m. Next, 5.67 m where a ramp's deck ends a
@@ -121,6 +128,30 @@ fn carved() -> Vec<TileId> {
     out
 }
 
+/// The walled ramps in plan, each with the box of its deck's axis
+/// grown by `RAMP_REACH`: south, west, north, east, degrees.
+fn walled() -> &'static Vec<([f64; 4], Footprint)> {
+    /// How far past the axis's ends a ramp may reach, degrees: more
+    /// than `landmark::viaduct`'s 120 m.
+    const RAMP_REACH: f64 = 0.002;
+    static WALLED: OnceLock<Vec<([f64; 4], Footprint)>> = OnceLock::new();
+    WALLED.get_or_init(|| {
+        let spans = landmark::span::Spans::from_json(&fs::read_to_string("assets/bridges/bay_area.spans.json").unwrap()).unwrap();
+        let summaries: Vec<Summary> = serde_json::from_str(&fs::read_to_string("assets/bridges/bridges.summaries.json").unwrap()).unwrap();
+        let by_id: HashMap<i64, &landmark::span::Span> = spans.spans.iter().map(|s| (s.id, s)).collect();
+        summaries
+            .iter()
+            .filter(|s| s.ramps.iter().any(|&r| r > 0.0))
+            .filter_map(|s| by_id.get(&s.id).map(|span| (span, s)))
+            .flat_map(|(span, s)| {
+                let fold = |f: fn(f64, f64) -> f64, k: usize, start: f64| span.axis.iter().map(|p| p[k]).fold(start, f);
+                let bounds = [fold(f64::min, 0, 90.0) - RAMP_REACH, fold(f64::min, 1, 180.0) - RAMP_REACH, fold(f64::max, 0, -90.0) + RAMP_REACH, fold(f64::max, 1, -180.0) + RAMP_REACH];
+                Footprint::walled(span, s).into_iter().map(move |f| (bounds, f))
+            })
+            .collect()
+    })
+}
+
 /// A sample the carve made rough: the measure, where, what, and the
 /// ground there as cut and carved.
 type Made = (f64, f64, f64, &'static str, f64, f64);
@@ -178,6 +209,8 @@ fn measure(id: TileId, worst: &mut Vec<Made>) -> Count {
     let Some(roads) = roads_built::tile(id) else { return count };
     let mut grounds = [Ground { set: "bay_area_ground", tiles: HashMap::new() }, Ground { set: "bay_area", tiles: HashMap::new() }];
     let inside = |lat: f64, lon: f64| TileId::containing(LEAF, lat, lon) == id;
+    let size = TileId::size_at(LEAF);
+    let ramps: Vec<&Footprint> = walled().iter().filter(|([s, w, n, e], _)| *n >= id.south() && *s <= id.south() + size && *e >= id.west() && *w <= id.west() + size).map(|(_, f)| f).collect();
     for line in roads.lines.iter().filter(|l| matches!(l.class, Class::Motorway | Class::Trunk | Class::Primary)) {
         if line.points.len() < 2 {
             continue;
@@ -187,7 +220,9 @@ fn measure(id: TileId, worst: &mut Vec<Made>) -> Count {
         if samples.len() < 2 * BASE + 1 {
             continue;
         }
-        let h: [Vec<f64>; 2] = [0, 1].map(|n| samples.iter().map(|&(lat, lon)| grounds[n].at(lat, lon).unwrap_or(f64::NAN)).collect());
+        // None on a walled ramp: a window with one is left out.
+        let ramped: Vec<bool> = samples.iter().map(|&(lat, lon)| ramps.iter().any(|f| f.contains(lat, lon, 1.0))).collect();
+        let h: [Vec<f64>; 2] = [0, 1].map(|n| samples.iter().zip(&ramped).map(|(&(lat, lon), &on)| if on { f64::NAN } else { grounds[n].at(lat, lon).unwrap_or(f64::NAN) }).collect());
         for i in BASE..samples.len() - BASE {
             let (lat, lon) = samples[i];
             if !inside(lat, lon) {

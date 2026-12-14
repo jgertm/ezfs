@@ -241,15 +241,13 @@ fn roads_stop_at_a_deck_and_run_on_under_it() {
     for s in named("Embarcadero Road", Class::Primary).iter().filter(|s| s.crossings.iter().any(|c| c.what == "motorway")) {
         let summary = &summaries()[&s.id];
         let [from, to] = summary.deck;
-        // Past its walled ramps, where it has them.
-        let (before, after) = (from - summary.ramps[0], to + summary.ramps[1]);
         let primary_at = |lat: f64, lon: f64| at(13, lat, lon).is_some_and(|tile| tile.at(lat, lon).iter().any(|(line, _)| line.class == Class::Primary));
         for k in 1..10 {
             let station = from + 3.0 + (to - from - 6.0) * k as f64 / 10.0;
             let (lat, lon) = on_axis(s, station);
             assert!(!primary_at(lat, lon), "deck {}: Embarcadero Road drawn on the ground under its deck at {station:.0} m", s.id);
         }
-        for (station, what) in [(before - 4.0, "before"), (after + 4.0, "after")] {
+        for (station, what) in [(from - 4.0, "before"), (to + 4.0, "after")] {
             if station < 0.0 || station > s.length {
                 continue;
             }

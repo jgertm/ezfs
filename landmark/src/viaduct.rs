@@ -539,20 +539,29 @@ fn height_on(planned: &Planned, point: DVec3) -> Option<f64> {
 }
 
 /// Where a made deck is in plan, for the roads: a road on the ground is
-/// not drawn under it where it carries that road (`paver`).
+/// not drawn under it where it carries that road (`paver`). Under a
+/// walled ramp it is: the ramp's walls and roadway hide it, and the
+/// pause menu's map and a road farther than the ramp is seen draw it.
 pub struct Footprint {
     line: Line,
-    /// The deck and its walled ramps, on the axis.
     deck: [f64; 2],
     edges: [f64; 2],
-    /// The deck alone, on the axis.
-    structure: [f64; 2],
-    ramp_edges: [f64; 2],
 }
 
 impl Footprint {
     pub fn new(span: &Span, summary: &Summary) -> Footprint {
-        Footprint { line: Line::new(&span.axis), deck: [summary.deck[0] - summary.ramps[0], summary.deck[1] + summary.ramps[1]], edges: summary.edges, structure: summary.deck, ramp_edges: summary.ramp_edges }
+        Footprint { line: Line::new(&span.axis), deck: summary.deck, edges: summary.edges }
+    }
+
+    /// Where a deck's walled ramps are in plan: its roadway carries the
+    /// road there, not the ground.
+    pub fn walled(span: &Span, summary: &Summary) -> Vec<Footprint> {
+        let [from, to] = summary.deck;
+        [[from - summary.ramps[0], from], [to, to + summary.ramps[1]]]
+            .into_iter()
+            .filter(|[a, b]| b - a > 1e-6)
+            .map(|deck| Footprint { line: Line::new(&span.axis), deck, edges: summary.ramp_edges })
+            .collect()
     }
 
     /// Whether a point given in degrees is on the deck, within `margin`
@@ -572,8 +581,7 @@ impl Footprint {
             }
             let station = self.line.stations[n] + t * (self.line.stations[n + 1] - self.line.stations[n]);
             let offset = (p - a.lerp(b, t)).dot(along.cross(up));
-            let edges = if (self.structure[0]..=self.structure[1]).contains(&station) { self.edges } else { self.ramp_edges };
-            station >= self.deck[0] && station <= self.deck[1] && offset >= edges[0] - margin && offset <= edges[1] + margin
+            station >= self.deck[0] && station <= self.deck[1] && offset >= self.edges[0] - margin && offset <= self.edges[1] + margin
         })
     }
 }

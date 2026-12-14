@@ -262,12 +262,15 @@ rust_test(
     data = [
         ":bay_area",
         ":bay_area_ground",
+        "//assets/bridges:bay_area",
+        "//assets/bridges:summaries",
         "//assets/roads",
     ],
     edition = "2024",
     tags = ["cpu:8"],
     deps = [
         "//assets/roads:built",
+        "//landmark",
         "//laps",
         "//road",
         "//terrain",
