@@ -7,9 +7,9 @@
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1000193,
+  "triangles": 943249,
   "draw_calls": 230,
-  "memory_mib": 374,
+  "memory_mib": 365,
   "bytes_written": 229067272,
   "overdraw": 1.16,
   "fragment_operations": 3622378383,
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 129,
-      "triangles": 378681,
+      "triangles": 378287,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 73,
-      "triangles": 514042,
+      "triangles": 457492,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -348,15 +348,6 @@
       "triangles": 2132
     },
     {
-      "name": "buildings solid",
-      "pass": "scene solid",
-      "operations": 3014,
-      "texture_reads": 15,
-      "coverage": 0.008,
-      "work": 2716.0,
-      "triangles": 113820
-    },
-    {
       "name": "sky",
       "pass": "scene solid",
       "operations": 191,
@@ -364,6 +355,15 @@
       "coverage": 0.371,
       "work": 191.0,
       "triangles": 1
+    },
+    {
+      "name": "buildings solid",
+      "pass": "scene solid",
+      "operations": 3014,
+      "texture_reads": 15,
+      "coverage": 0.008,
+      "work": 2716.0,
+      "triangles": 113426
     },
     {
       "name": "stars",
@@ -442,7 +442,7 @@
       "texture_reads": 15,
       "coverage": 0.003,
       "work": 2574.0,
-      "triangles": 249694
+      "triangles": 193144
     },
     {
       "name": "blades",
@@ -513,8 +513,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.95,
-      "screen_gpu_ms": 6.83,
+      "gpu_ms": 3.78,
+      "screen_gpu_ms": 6.54,
       "screen": [
         1920,
         1080
@@ -524,8 +524,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.96,
-      "screen_gpu_ms": 6.83,
+      "gpu_ms": 3.79,
+      "screen_gpu_ms": 6.54,
       "screen": [
         1920,
         1080
@@ -534,7 +534,7 @@
     }
   ],
   "buildings": {
-    "10": 4902,
+    "10": 4508,
     "11": 4717,
     "12": 4332,
     "13": 68128,

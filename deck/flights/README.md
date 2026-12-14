@@ -41,6 +41,21 @@ Use `--samples` to write `samples.csv` once each second with `sample.sh`. A samp
 It also has the GPU time of the Steam interface and of the program, from the kernel's DRM counters. Gamescope's counters are closed to the `deck` user.
 The run record gives the means after the warm-up in `samples`.
 
+## Fly at a held level
+
+The fidelity controller changes the level during a flight. To compare levels, hold one level for the whole flight.
+
+1. Give the level with `--hold`, as address options (`app/src/start.rs`).
+
+   ```sh
+   bazelisk run //deck/flights:run -- --only dense-sf-084 --hold 'scale=0.75&detail=0.7&reach=1.2'
+   ```
+
+2. Read the report in `perf/deck-flights/held/`. The report gives the options in `hold`.
+
+The address turns off the controller. The frames are not paced to a rate, so `missed` is not counted.
+A held run adds no line to the trend file. `costmap fit` does not read its report.
+
 ## When the command does not measure
 
 The command checks the Deck before the run and before each flight. It does not measure when:
@@ -105,6 +120,7 @@ A refused line has `status` (`refused`), `reason`, and the Deck's `state`.
 The columns are `seconds`, `interval_ms`, `frames`, `reach`, `rung`, `scale`, `rate`, `cpu_ms`, `gpu_ms`, and `why`.
 Then follow `lat`, `lon`, `height_ft`, `heading`, and `passes`, as `name:ms` pairs separated by semicolons.
 The program reads the level and the position once each second.
+Without the controller, the level columns are empty. Then `cpu_ms` and `gpu_ms` are the times of the frame itself.
 
 ## Cost model
 

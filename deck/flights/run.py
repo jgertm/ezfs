@@ -191,6 +191,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=2, help="flights of each route; two or more measure the run-to-run noise")
     parser.add_argument("--raw", default=os.path.expanduser("~/.local/state/ezfs/deck-flights"), help="where the frame logs and Deck logs are kept")
     parser.add_argument("--dry-run", action="store_true", help="check the Deck and stop")
+    parser.add_argument("--hold", default="", help="address options added to each route's query, as `scale=0.75&detail=0.7&reach=1.2`; a held run's report goes to perf/deck-flights/held/ and not to the trend")
     parser.add_argument("--record", action="store_true", help="keep a session record of each flight in records/ beside the program")
     parser.add_argument("--find-window", choices=["runner", "child", "alternate"], default="child",
                         help="how fly.sh finds the window to mark as a game: by the program's process (the default), "
@@ -209,15 +210,16 @@ def main():
     plan = json.loads(Path(args.routes).read_text())
     only = set(filter(None, args.only.split(",")))
     routes = [
-        {**r, "query": f"?{plan['common']}&{r['query']}", "warm": plan["warm"]}
+        {**r, "query": f"?{plan['common']}&{r['query']}" + (f"&{args.hold.lstrip('&')}" if args.hold else ""), "warm": plan["warm"]}
         for r in plan["routes"] if not only or r["name"] in only
     ]
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     perf = Path(checkout) / "perf/deck-flights"
     perf.mkdir(parents=True, exist_ok=True)
-    # A comparison of conditions is not the default's measure: its report is kept apart, and the trend and the fit do not read it.
+    # A held level is not the controller's, and a comparison of conditions is not the default's measure: their
+    # reports are kept apart, and the trend and the fit do not read them.
     side = args.find_window == "alternate"
-    reports = perf / "side" if side else perf
+    reports = perf / "held" if args.hold else perf / "side" if side else perf
     build = build_id(checkout, program_path())
     began = time.monotonic()
 
@@ -280,6 +282,7 @@ def main():
         "time": stamp,
         "build": build,
         "host": args.host,
+        "hold": args.hold or None,
         "recorded": args.record,
         "uploaded": args.upload,
         "find_window": args.find_window,
@@ -297,7 +300,7 @@ def main():
     path = reports / f"{stamp}-{build['commit'][:12]}.json"
     path.write_text(json.dumps(report, indent=1) + "\n")
     with open(perf / "trend.jsonl", "a") as trend:
-        for route in report["routes"] if not side else []:
+        for route in report["routes"] if not (side or args.hold) else []:
             trend.write(json.dumps({"time": stamp, "build": build, "status": "measured", "recorded": args.record, "find_window": args.find_window, "route": route["name"], "median": route["median"], "spread": route["spread"], "runs": [r.get("status") for r in route["runs"]]}) + "\n")
     print(f"deck flights: report {path}; {report['seconds']['all']} s in all", file=sys.stderr)
 

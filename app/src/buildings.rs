@@ -182,8 +182,10 @@ impl Buildings {
     /// tolerance is within `bridges::CAST_TEXELS` of its texels
     /// (`bridges::cascaded`): the blocks of a coarse level stand in for
     /// the buildings in the coarse maps.
-    pub fn select(&self, eye: &Eye, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
-        let camera = eye.view();
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
+        // Over the horizon the ground drawn makes: hidden by it, as the
+        // landmarks are (`landmarks::Landmarks::select`).
+        let camera = scene::View { ground: Some(ground.clone()), ..eye.view() };
         let view = scene::View {
             cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
             horizon: None,

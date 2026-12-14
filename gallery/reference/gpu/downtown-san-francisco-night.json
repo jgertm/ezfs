@@ -11,8 +11,8 @@
   "draw_calls": 213,
   "memory_mib": 355,
   "bytes_written": 175595208,
-  "overdraw": 1.296,
-  "fragment_operations": 4920308314,
+  "overdraw": 1.297,
+  "fragment_operations": 4920484340,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -286,6 +286,15 @@
       "triangles": 2077
     },
     {
+      "name": "sky",
+      "pass": "scene solid",
+      "operations": 191,
+      "texture_reads": 2,
+      "coverage": 0.439,
+      "work": 191.0,
+      "triangles": 1
+    },
+    {
       "name": "buildings solid",
       "pass": "scene solid",
       "operations": 3014,
@@ -293,15 +302,6 @@
       "coverage": 0.064,
       "work": 3881.0,
       "triangles": 226939
-    },
-    {
-      "name": "sky",
-      "pass": "scene solid",
-      "operations": 191,
-      "texture_reads": 2,
-      "coverage": 0.438,
-      "work": 191.0,
-      "triangles": 1
     },
     {
       "name": "stars",

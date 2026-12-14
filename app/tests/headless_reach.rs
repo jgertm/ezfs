@@ -94,3 +94,54 @@ fn costs() {
         table(name, &cost);
     }
 }
+
+/// The views of the reach's cost study: the start of the Deck's
+/// `dense-sf-084` route, San Francisco from 610 m and from 6 km and
+/// 3 km west of downtown, Palo Alto from 610 m, and the start of the
+/// `sparse-byron` route (deck/flights/routes.json).
+const STUDY: [(&str, &str); 6] = [
+    ("dense-sf-route", "lat=37.771&lon=-122.47&agl=229&heading=84&pitch=0&date=2026-06-15&time=20:10"),
+    ("sf-high", "lat=37.771&lon=-122.49&agl=610&heading=84&pitch=-6&date=2026-06-15&time=20:10"),
+    ("sf-6km", "lat=37.771&lon=-122.47&agl=229&heading=84&pitch=-3&date=2026-06-15&time=20:10"),
+    ("sf-3km", "lat=37.771&lon=-122.44&agl=229&heading=84&pitch=-3&date=2026-06-15&time=20:10"),
+    ("suburb-palo-alto", "lat=37.4831&lon=-122.1581&agl=610&heading=270&pitch=-5&date=2026-06-15&time=20:10"),
+    ("sparse-byron", "lat=37.8284&lon=-121.6258&agl=300&heading=330&pitch=0&date=2026-06-15&time=20:06"),
+];
+
+/// What a complete picture of each view draws at each step of the
+/// reach, on a Deck's picture at full detail: one JSON line a view and
+/// step, `step {...}`. A measure, not a test.
+/// `bazelisk test //app:headless_reach_test --test_arg=--ignored --test_arg=steps --test_arg=--nocapture --test_output=all`.
+#[test]
+#[ignore]
+fn steps() {
+    let common = "paused&still&trace-buildings&camera=cockpit&hide-aircraft&clouds=&marine=none&wind=0,0&sound=off";
+    let mut sim = headless::start(&format!("{common}&{}&reach=1", STUDY[0].1), DECK);
+    for (name, view) in STUDY {
+        for (step, reach) in render::scale::REACH.iter().enumerate() {
+            let query = format!("?{common}&{view}&reach={reach}");
+            sim.set_scene(&query).expect("the scene");
+            headless::until(&mut sim, 6000, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true") && sim.body("data-stats").is_some());
+            let stats = headless::json(&sim, "data-stats");
+            let cost = headless::json(&sim, "data-buildings-cost");
+            let f = |v: &Value| v.as_f64().unwrap_or(0.0);
+            let passes = stats["passes"].as_array().cloned().unwrap_or_default();
+            let sum = |of: &dyn Fn(&Value) -> bool, key: &str| passes.iter().filter(|p| of(p)).map(|p| f(&p[key])).sum::<f64>();
+            let shadow = |p: &Value| p["name"].as_str().is_some_and(|n| n.contains("shadow"));
+            let all = |_: &Value| true;
+            let buildings: f64 = stats["buildings"].as_object().map_or(0.0, |o| o.values().map(f).sum());
+            let at = &cost["steps"][step];
+            let line = serde_json::json!({
+                "view": name, "step": step, "reach": reach, "query": query,
+                "triangles": sum(&all, "triangles"), "draws": sum(&all, "draw_calls"),
+                "shadow_triangles": sum(&shadow, "triangles"), "shadow_draws": sum(&shadow, "draw_calls"),
+                "buildings_triangles": buildings,
+                "memory_mib": stats["memory_mib"], "terrain_tiles": sim.text("tiles"),
+                "building_tiles": at["tiles"], "building_tile_triangles": at["triangles"], "building_tile_bytes": at["bytes"], "share": at["share"],
+                "pixels": cost["pixels"], "fov_y": cost["fov_y"], "seen": cost["seen"],
+                "stats": stats,
+            });
+            println!("step {line}");
+        }
+    }
+}

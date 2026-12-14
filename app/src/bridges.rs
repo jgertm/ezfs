@@ -215,8 +215,10 @@ impl Bridges {
     /// same way for its shadow as for the picture. Each of the cascades
     /// the decks cast into (`DECK_CASCADES`), of texel `texels`, takes
     /// the tiles chosen at a level of its own (`cascaded`).
-    pub fn select(&self, eye: &Eye, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
-        let camera = eye.view();
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
+        // Over the horizon the ground drawn makes: hidden by it, as the
+        // landmarks are (`landmarks::Landmarks::select`).
+        let camera = scene::View { ground: Some(ground.clone()), ..eye.view() };
         let view = scene::View {
             cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
             horizon: None,
