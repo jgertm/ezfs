@@ -85,6 +85,40 @@ fn corners(mesh: &landmark::mesh::Mesh) -> Vec<DVec3> {
     out
 }
 
+/// The side of a cell of `raised_cells`, m: chosen, half the terrain's
+/// finest lattice.
+const RAISED_CELL: f64 = 5.0;
+
+/// The cell of `raised_cells` a place is in.
+fn cell_of(lat: f64, lon: f64) -> (i64, i64) {
+    let [east, north] = road::dimensions::metres_per_degree(lat);
+    ((lat * north / RAISED_CELL).floor() as i64, (lon * east / RAISED_CELL).floor() as i64)
+}
+
+/// The cells under each deck's raised roads beyond its ends, with the
+/// deck's id and whether the road is its own approach, not one that
+/// joins it.
+fn raised_cells(planned: &HashMap<i64, Planned>) -> HashMap<(i64, i64), Vec<(i64, bool)>> {
+    let mut out: HashMap<(i64, i64), Vec<(i64, bool)>> = HashMap::new();
+    for (&id, p) in planned {
+        for c in p.grading.iter().filter(|c| !c.ground) {
+            let reach = (c.edges[0].abs().max(c.edges[1].abs()) / RAISED_CELL).ceil() as i64;
+            for q in &c.points {
+                let (y, x) = cell_of(q[0], q[1]);
+                for dy in -reach..=reach {
+                    for dx in -reach..=reach {
+                        let ids = out.entry((y + dy, x + dx)).or_default();
+                        if !ids.contains(&(id, c.at_deck)) {
+                            ids.push((id, c.at_deck));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: &Path, dir: &str, ground: &landmark_ground::Ground, leaf_level: u8, carve_path: &Path, clear_path: &Path) -> Result<Report, String> {
     let terrain = |lat: f64, lon: f64| ground.height(lat, lon);
@@ -105,9 +139,31 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
             }
         }
     }
+    laps::lap("the decks planned");
+    // A walled ramp where the terrain cannot hold a raised approach
+    // (`viaduct::ramps`): the deck planned again with it, from the
+    // decks as first planned.
+    let raised = raised_cells(&planned);
+    let ids: Vec<i64> = planned.keys().copied().collect();
+    let ramped = laps::parallel::map(&ids, |_, &id| {
+        let span = spans.get(id).expect("planned from the file");
+        let p = &planned[&id];
+        let kept = |lat: f64, lon: f64| raised.get(&cell_of(lat, lon)).is_none_or(|o| o.iter().all(|&(d, approach)| d == id && approach));
+        let ramps = viaduct::ramps(span, p, &terrain, &kept);
+        (ramps != [0.0, 0.0]).then(|| viaduct::ramped(&spans, span, &planned, &terrain, ramps))
+    });
+    for (id, again) in ids.iter().zip(ramped) {
+        match again {
+            Some(Ok(p)) => {
+                planned.insert(*id, p);
+            }
+            Some(Err(e)) => return Err(format!("deck {id}: with walled ramps: {e}")),
+            None => {}
+        }
+    }
     let mut decks: Vec<(i64, Planned)> = planned.into_iter().collect();
     decks.sort_by_key(|d| d.0);
-    laps::lap("the decks planned");
+    laps::lap("the walled ramps");
     // The terrain shaped to the decks, and each deck's ends set on it.
     let with_water = |lat: f64, lon: f64| ground.height_and_water(lat, lon);
     let nodes = write_carve(&decks, &with_water, leaf_level, carve_path, &spans.attribution)?;

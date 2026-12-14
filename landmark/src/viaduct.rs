@@ -24,6 +24,7 @@
 //! | Height at the ends | the profile's there; at a joint in the air, the other deck's roadway and grade carried on for `JOINT_LOOK` | the profile; the other deck |
 //! | Where two decks wait on each other | the height both decks' clearances ask of the joint, never the ground's | chosen |
 //! | The ground beside the approaches | shaped to the road's profile at build time (`crate::embankment`); the rest of the approach, the roads that join it and the roads beside the deck on their ground keep their ground | Caltrans Highway Design Manual, index 304.1 |
+//! | Walled ramp | where a road on its ground within a cell of the terrain's lattice keeps ground more than `TOLERANCE` under the raised approach, or a path's axis ends in the air: the approach's own road on its profile, past the axis's end at its grade or 1:12 for a path, to the ground or a cell past the last such road, with upright retaining walls and no parapet (`ramps`) | chosen; 2010 ADA Standards for Accessible Design, 405.2 |
 //! | Where a crossing passes under within a cell of a ground end | the deck carried on past it, by its reach and two cells of the terrain's lattice (`beyond_crossings`) | chosen: the end meets the ground clear of what it spans |
 //! | Clearance over a freeway, an expressway, a ramp or a primary road | 16.5 ft in California, 16 ft elsewhere | Caltrans Highway Design Manual, index 309.2; AASHTO Green Book, as FHWA-SA-07-011 gives it |
 //! | Clearance over other roads | 15 ft in California, 14 ft elsewhere | the same |
@@ -55,7 +56,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bridge::{self, Beside, Bridge, LidarSource, OsmSource, Section, Sources};
 use crate::grade;
-use crate::girder::{self, Barrier, Basis, Footing, Marking, Material, Paint, Pier, Plan, Shape, Sourced, Unit, sourced};
+use crate::girder::{self, Barrier, Basis, Footing, Marking, Material, Paint, Pier, Plan, Shape, Sourced, Unit, Walled, sourced};
 use crate::span::{End, Span, Spans, Under};
 
 const FOOT: f64 = 0.3048;
@@ -77,6 +78,15 @@ pub const MIN_LENGTH: f64 = 3.0;
 const BARRIER_FOOT: f64 = 0.45;
 /// A pedestrian railing's foot, m: chosen.
 const RAILING_FOOT: f64 = 0.15;
+/// The safety-shape barrier's height, m: 32 in, AASHTO Roadside Design
+/// Guide.
+const BARRIER: f64 = 0.81;
+/// A pedestrian railing's height, m: 42 in, AASHTO LRFD Bridge Design
+/// Specifications, 13.8.1.
+const RAILING: f64 = 42.0 * 0.0254;
+/// The steepest running slope of a ramp people walk on: 1:12, 2010 ADA
+/// Standards for Accessible Design, 405.2.
+const ADA_RAMP: f64 = 1.0 / 12.0;
 
 /// What a deck has planned that the tests and the build's report read.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -109,6 +119,14 @@ pub struct Summary {
     /// Where it runs on fill, from and to, m, by its own stations.
     #[serde(default)]
     pub fills: Vec<[f64; 2]>,
+    /// How far a walled ramp carries the road on beyond each end of the
+    /// deck, m, along the axis (`ramps`).
+    #[serde(default)]
+    pub ramps: [f64; 2],
+    /// A walled ramp's edges, its walls' outer faces, offsets from the
+    /// axis, m.
+    #[serde(default)]
+    pub ramp_edges: [f64; 2],
     /// Where lidar set its heights: how far they are from those the
     /// rules would have given over the mapped bridge, m, on average and
     /// at most.
@@ -151,6 +169,11 @@ pub struct Planned {
     pub approach: [f64; 2],
     /// Whether each end of the deck meets the road on the ground.
     pub ground_ends: [bool; 2],
+    /// The road's profile along the whole axis, every `Span::length`
+    /// over `road.len() - 1` metres, above the ellipsoid, m.
+    pub road: Vec<f64>,
+    /// The grade a walled ramp comes down at past the axis's end.
+    pub descent: f64,
 }
 
 /// A line of the map on the ellipsoid, for stations and offsets.
@@ -519,13 +542,17 @@ fn height_on(planned: &Planned, point: DVec3) -> Option<f64> {
 /// not drawn under it where it carries that road (`paver`).
 pub struct Footprint {
     line: Line,
+    /// The deck and its walled ramps, on the axis.
     deck: [f64; 2],
     edges: [f64; 2],
+    /// The deck alone, on the axis.
+    structure: [f64; 2],
+    ramp_edges: [f64; 2],
 }
 
 impl Footprint {
     pub fn new(span: &Span, summary: &Summary) -> Footprint {
-        Footprint { line: Line::new(&span.axis), deck: summary.deck, edges: summary.edges }
+        Footprint { line: Line::new(&span.axis), deck: [summary.deck[0] - summary.ramps[0], summary.deck[1] + summary.ramps[1]], edges: summary.edges, structure: summary.deck, ramp_edges: summary.ramp_edges }
     }
 
     /// Whether a point given in degrees is on the deck, within `margin`
@@ -545,7 +572,8 @@ impl Footprint {
             }
             let station = self.line.stations[n] + t * (self.line.stations[n + 1] - self.line.stations[n]);
             let offset = (p - a.lerp(b, t)).dot(along.cross(up));
-            station >= self.deck[0] && station <= self.deck[1] && offset >= self.edges[0] - margin && offset <= self.edges[1] + margin
+            let edges = if (self.structure[0]..=self.structure[1]).contains(&station) { self.edges } else { self.ramp_edges };
+            station >= self.deck[0] && station <= self.deck[1] && offset >= edges[0] - margin && offset <= edges[1] + margin
         })
     }
 }
@@ -595,7 +623,7 @@ fn asked_clearances(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>,
             Under::Ground { height } => *height,
             Under::Deck { span: other, station } => match planned.get(other) {
                 // Its station is on the mapped bridge's own line.
-                Some(p) => girder::eased(&p.bridge, &p.plan).height(*station + spans.get(*other).map_or(0.0, |o| o.mapped[0]) - p.summary.deck[0]),
+                Some(p) => girder::eased(&p.bridge, &p.plan).height(*station + spans.get(*other).map_or(0.0, |o| o.mapped[0]) - p.summary.deck[0] + p.summary.ramps[0]),
                 None => continue,
             },
         };
@@ -779,9 +807,146 @@ fn grading(span: &Span, line: &Line, road: &[f64], fine: f64, extent: [f64; 2], 
     out
 }
 
+/// How far a road may stand from the ground it meets or that a road
+/// beside it keeps, m: chosen, the bump the road ground test allows
+/// (`assets/terrain/road_ground_test.rs`).
+pub const TOLERANCE: f64 = 0.5;
+
+/// How far past the axis's end a walled ramp may come down, m: chosen,
+/// a 1:12 ramp's run from 10 m up.
+const PAST_AXIS: f64 = 120.0;
+
+/// The walled ramps a planned deck needs beyond its ends, m along the
+/// axis from each end; 0 where it needs none.
+///
+/// Out from each end the road keeps to its profile, on past the axis's
+/// end at `Planned::descent` where it is still raised there, until it
+/// is within `TOLERANCE` of the ground. The terrain's lattice cannot
+/// hold that stretch as an embankment where a road on its ground within
+/// a cell of it keeps ground more than `TOLERANCE` below it, or past the
+/// axis's end, where the map has no road on. There a walled ramp
+/// carries the road: to the ground past the axis's end, otherwise a
+/// cell past the last such road, where the embankment takes it. `kept`
+/// says whether the ground at a place is a road's own, not a raised
+/// road's.
+pub fn ramps(span: &Span, p: &Planned, terrain: &dyn Fn(f64, f64) -> Option<f64>, kept: &dyn Fn(f64, f64) -> bool) -> [f64; 2] {
+    let line = Line::new(&span.axis);
+    let samples = p.road.len().saturating_sub(1).max(1);
+    let fine = span.length / samples as f64;
+    let on_profile = |s: f64| -> f64 {
+        if s < 0.0 {
+            p.road[0] + p.descent * s
+        } else if s > span.length {
+            p.road[samples] - p.descent * (s - span.length)
+        } else {
+            let k = ((s / fine).floor() as usize).min(samples - 1);
+            let t = ((s - k as f64 * fine) / fine).clamp(0.0, 1.0);
+            p.road[k] + (p.road[k + 1] - p.road[k]) * t
+        }
+    };
+    // The roads on their ground beside it or that join it, by piece,
+    // and their half widths. A road that joins it meets it at grade:
+    // its first cell and the road's width are not beside it.
+    let half = p.approach[0].abs().max(p.approach[1].abs());
+    let pieces: Vec<(DVec3, DVec3, f64)> = span
+        .beside
+        .iter()
+        .map(|b| (b, 0.0))
+        .chain(span.branches.iter().map(|b| (b, LATTICE + half + b.width / 2.0)))
+        .flat_map(|(b, skip)| {
+            let feet: Vec<DVec3> = b.axis.iter().map(|q| geodesy::to_ecef(Geodetic::from_degrees(q[0], q[1], 0.0))).collect();
+            let start = feet.first().copied();
+            feet.windows(2)
+                .filter(move |w| start.is_none_or(|a| w[1].distance(a) > skip))
+                .map(|w| (w[0], w[1], b.width / 2.0))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut out = [0.0, 0.0];
+    for n in 0..2 {
+        let sign = if n == 0 { -1.0 } else { 1.0 };
+        let from = p.summary.deck[n];
+        let axis_end = if n == 0 { 0.0 } else { span.length };
+        let ground_at = |s: f64| {
+            let g = geodesy::from_ecef(line.at(s).0);
+            terrain(g.lat.to_degrees(), g.lon.to_degrees())
+        };
+        // The road at the deck's end within tolerance of the ground: no
+        // walled ramp.
+        if ground_at(from).is_none_or(|g| on_profile(from) - g < TOLERANCE) {
+            continue;
+        }
+        // Past the axis's end only for a path the map ends in the air:
+        // a road ended so runs on to another deck or a junction the axis
+        // does not follow.
+        let path = matches!(p.summary.carries.as_str(), "footway" | "cycleway" | "path");
+        let open = path && ground_at(axis_end).is_some_and(|g| on_profile(axis_end) - g >= TOLERANCE);
+        let limit = (axis_end - from).abs() + if open { PAST_AXIS } else { 0.0 };
+        // How far out the last conflict is, and whether the road runs
+        // past the axis's end.
+        let mut last: Option<f64> = None;
+        let mut past = false;
+        let mut d = fine;
+        while d <= limit + 1e-6 {
+            let s = from + sign * d;
+            let h = on_profile(s);
+            let (foot, _) = line.at(s);
+            let Some(ground) = ground_at(s) else { break };
+            if h - ground < TOLERANCE {
+                // Landed: the ramp ends here past the axis, or a cell past
+                // the last conflict, where the terrain holds the road.
+                if past {
+                    out[n] = d;
+                } else if let Some(c) = last {
+                    out[n] = (c + LATTICE).min(d);
+                }
+                break;
+            }
+            if !(0.0..=span.length).contains(&s) {
+                past = true;
+            }
+            for &(a, b, w) in &pieces {
+                let ab = b - a;
+                let t = ((foot - a).dot(ab) / ab.length_squared().max(1e-9)).clamp(0.0, 1.0);
+                let q = a + ab * t;
+                // Within a cell of its edge; one that crosses or merges
+                // with it meets it at grade.
+                let gap = q.distance(foot) - w - half;
+                if !(0.0..LATTICE).contains(&gap) {
+                    continue;
+                }
+                // What passes under the deck itself meets its abutment,
+                // not the ramp.
+                if sign * (line.locate(q).0 - from) < 0.0 {
+                    continue;
+                }
+                let gq = geodesy::from_ecef(q);
+                let (lat, lon) = (gq.lat.to_degrees(), gq.lon.to_degrees());
+                if kept(lat, lon) && terrain(lat, lon).is_some_and(|kept| h - kept > TOLERANCE) {
+                    last = Some(d);
+                    break;
+                }
+            }
+            d += fine;
+        }
+        // Still raised where the walk ends: a cell past the last conflict
+        // on the axis, none past its end.
+        if out[n] == 0.0 && let Some(c) = last {
+            out[n] = (c + LATTICE).min((axis_end - from).abs());
+        }
+    }
+    out
+}
+
 /// The plan of one deck. `planned` has the decks it meets or passes
 /// over, where they could be planned first (`order`).
 pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain: &dyn Fn(f64, f64) -> Option<f64>) -> Result<Planned, String> {
+    ramped(spans, span, planned, terrain, [0.0, 0.0])
+}
+
+/// The plan of one deck with a walled ramp of `ramps` metres beyond
+/// each end, along the axis and the road's profile (`ramps`).
+pub fn ramped(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain: &dyn Fn(f64, f64) -> Option<f64>, ramps: [f64; 2]) -> Result<Planned, String> {
     let jurisdiction = Jurisdiction::named(&spans.jurisdiction)?;
     let step = spans.step;
     let [m0, m1] = span.mapped;
@@ -1108,7 +1273,34 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         end
     });
 
+    // Heights on the axis, in the deck's own stations from s0.
+    let samples = (length / step).ceil().max(1.0) as usize;
+    let even_step = length / samples as f64;
+
+    // The walled ramps beyond the ends, whole sections long: the
+    // description begins `shift` before the deck.
+    let ramp_steps = ramps.map(|r| if r > 0.0 { ((r / even_step).round() as i64).max(1) } else { 0 });
+    let ramp_lengths = ramp_steps.map(|n| n as f64 * even_step);
+    let shift = ramp_lengths[0];
+    let total = length + ramp_lengths[0] + ramp_lengths[1];
+    let outer = [s0 - ramp_lengths[0], s1 + ramp_lengths[1]];
+    let descent = design.grade.max(if paths_only { ADA_RAMP } else { 0.0 });
+    // The road's profile, on past the axis's ends at `descent`.
+    let on_profile = |s: f64| -> f64 {
+        if s < 0.0 {
+            road[0] + descent * s
+        } else if s > span.length {
+            road[samples_all] - descent * (s - span.length)
+        } else {
+            road_at(s)
+        }
+    };
+    let walled = Walled { edges: approach_edges };
+
     let planned_ends: [Sourced<f64>; 2] = [0, 1].map(|n| {
+        if ramp_steps[n] > 0 {
+            return sourced(on_profile(outer[n]), Basis::Rule, "the road's profile at the end of its walled ramp");
+        }
         let mut end = ends[n].clone();
         if overlaps[n] > 0.0 {
             end.value -= UNDER;
@@ -1116,10 +1308,6 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         }
         end
     });
-
-    // Heights on the axis, in the deck's own stations from s0.
-    let samples = (length / step).ceil().max(1.0) as usize;
-    let even_step = length / samples as f64;
     let height_at = |d: f64| -> f64 { road_at(d + s0) - overlapped(d) };
     let profile: Vec<f64> = (0..=samples).map(|k| height_at(k as f64 * even_step)).collect();
     // Where a survey has the roadway, the girders are no deeper than
@@ -1140,7 +1328,8 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         }
     }
     let fills: Vec<[f64; 2]> = Vec::new();
-    let structure = [0.0, length];
+    let structure = [shift, shift + length];
+    let walls: Vec<[f64; 2]> = [[0.0, shift], [shift + length, total]].into_iter().filter(|w| w[1] - w[0] > 1e-6).collect();
     let cleared: Vec<Cleared> = asked
         .iter()
         .filter(|(n, _, _)| (s0..=s1).contains(&span.crossings[*n].station))
@@ -1189,29 +1378,58 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     let falls = [crossfall_at(0), crossfall_at(1)];
     // The road beyond the deck that the terrain is shaped to, and the
     // roads that join it there.
-    let grading = grading(span, &line, &road, fine, extent, approach_edges, falls, terrain, &ground, jurisdiction);
+    let grading = grading(span, &line, &road, fine, outer, approach_edges, falls, terrain, &ground, jurisdiction);
     let basis = if span.profile_source.is_some() { bridge::Basis::Interpolated } else if surveyed { bridge::Basis::Surveyed } else { bridge::Basis::Rule };
 
     // The description: sections evenly spaced (`Bridge::frame` takes
     // them so), and two of road each side.
     let approach = 2i64;
     let mut sections = Vec::new();
-    for k in -approach..=(samples as i64 + approach) {
+    for k in -(approach + ramp_steps[0])..=(samples as i64 + ramp_steps[1] + approach) {
+        // From the deck's beginning, and from the description's.
         let d = k as f64 * even_step;
-        let on = (-1e-6..=length + 1e-6).contains(&d);
-        let h = if d < 0.0 { planned_ends[0].value } else if d > length { planned_ends[1].value } else { height_at(d.clamp(0.0, length)) };
+        let station = d + shift;
+        let on = (-1e-6..=total + 1e-6).contains(&station);
+        let deck = (-1e-6..=length + 1e-6).contains(&d);
+        let h = if station < 0.0 {
+            planned_ends[0].value
+        } else if station > total {
+            planned_ends[1].value
+        } else if deck {
+            height_at(d.clamp(0.0, length))
+        } else {
+            on_profile(d + s0)
+        };
         let t = (d / length).clamp(0.0, 1.0);
         let fall = [falls[0][0] + (falls[1][0] - falls[0][0]) * t, falls[0][1] + (falls[1][1] - falls[0][1]) * t];
+        // Under a walled ramp, the lowest ground a cell beside it.
+        let beside = if deck {
+            ground(d.clamp(0.0, length) + s0)
+        } else {
+            let (foot, along) = line.at(d + s0);
+            let right = along.cross(bridge::up(geodesy::from_ecef(foot)));
+            [walled.edges[0] - LATTICE, 0.0, walled.edges[1] + LATTICE]
+                .iter()
+                .filter_map(|&o| {
+                    let g = geodesy::from_ecef(foot + right * o);
+                    terrain(g.lat.to_degrees(), g.lon.to_degrees())
+                })
+                .fold(ground(d + s0), f64::min)
+        };
         sections.push(Section {
-            station: d,
+            station,
             position: point(d + s0, h).to_array(),
-            edges: on.then(|| run_at(d + s0).map_or(edges, |run| [-run.section.width / 2., run.section.width / 2.])),
+            edges: on.then(|| if deck { run_at(d + s0).map_or(edges, |run| [-run.section.width / 2., run.section.width / 2.]) } else { walled.edges }),
             crossfall: on.then_some(fall),
-            beside: on.then_some(Beside { height: ground(d.clamp(0.0, length) + s0), water: 0.0 }),
+            beside: on.then_some(Beside { height: beside, water: 0.0 }),
             basis: if on { basis } else { bridge::Basis::Ground },
             uncertainty: 0.0,
         });
     }
+    let axis_way = ways.iter().map(|(_, w)| w.id).min_by(|a, b| {
+        let offset = |id: &i64| span.ways.iter().find(|w| w.id == *id).map_or(f64::INFINITY, |w| w.offset.abs());
+        offset(a).total_cmp(&offset(b))
+    });
     let bridge_ways: Vec<bridge::Way> = ways
         .iter()
         .map(|(d, w)| bridge::Way {
@@ -1221,7 +1439,11 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
             direction: if d.one_way { w.direction } else { 0 },
             // The way runs on over the deck where the deck is carried on
             // over the road beyond it.
-            stations: [if w.stations[0] <= m0 + 0.5 { 0.0 } else { w.stations[0] - s0 }, if w.stations[1] >= m1 - 0.5 { length } else { w.stations[1] - s0 }],
+            // The axis's way runs on over the walled ramps too.
+            stations: {
+                let ramp = |n: usize| if Some(w.id) == axis_way { ramp_lengths[n] } else { 0.0 };
+                [if w.stations[0] <= m0 + 0.5 { shift - ramp(0) } else { w.stations[0] - s0 + shift }, if w.stations[1] >= m1 - 0.5 { shift + length + ramp(1) } else { w.stations[1] - s0 + shift }]
+            },
             offset: w.offset,
         })
         .collect();
@@ -1233,10 +1455,10 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
             osm: OsmSource { snapshot: spans.snapshot.clone(), ways: span.ways.iter().map(|w| w.id).chain(span.approaches.iter().flatten().copied()).collect() },
             lidar: LidarSource { survey: if surveyed && span.profile_source.is_none() { spans.survey.clone().unwrap_or_default() } else { String::new() }, crs: String::new(), returns: 0 },
         },
-        length,
+        length: total,
         step: even_step,
         sections,
-        unsurveyed: if surveyed { Vec::new() } else { vec![[0.0, length]] },
+        unsurveyed: if surveyed { Vec::new() } else { vec![[0.0, total]] },
         piers: Vec::new(),
         poles: Vec::new(),
         barriers: Vec::new(),
@@ -1248,13 +1470,13 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     // Barriers: at the edges of the structure from where the deck has
     // left any it leaves in the air, and between carriageways going
     // opposite ways.
-    let railed = [structure[0].max(overlaps[0]).min(structure[1] - 0.5), structure[1].min(length - overlaps[1]).max(structure[0] + 0.5)];
+    let railed = [(structure[0] + overlaps[0]).min(structure[1] - 0.5), (structure[1] - overlaps[1]).max(structure[0] + 0.5)];
     let mut barriers = Vec::new();
     let edge_barrier = |offset: f64| -> Barrier {
         if paths_only {
             Barrier {
                 line: vec![[railed[0], offset], [railed[1], offset]],
-                height: 42.0 * 0.0254,
+                height: RAILING,
                 foot: RAILING_FOOT,
                 top: 0.08,
                 material: Material::GalvanizedSteel,
@@ -1264,7 +1486,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         } else {
             Barrier {
                 line: vec![[railed[0], offset], [railed[1], offset]],
-                height: 0.81,
+                height: BARRIER,
                 foot: BARRIER_FOOT,
                 top: 0.15,
                 material: Material::Concrete,
@@ -1298,11 +1520,11 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
             let mut stations = vec![railed[0], railed[1]];
             for pair in span.girder_runs.windows(2).filter(|p| p[0].section.width != p[1].section.width) {
                 let k = ((pair[0].stations[1] - s0) / even_step).floor();
-                stations.extend([k * even_step, (k + 1.) * even_step]);
+                stations.extend([k * even_step + shift, (k + 1.) * even_step + shift]);
             }
             stations.sort_by(f64::total_cmp);
             edge.line = stations.into_iter().filter(|s| railed[0] <= *s && *s <= railed[1]).map(|s| {
-                let width = run_at(s + s0).unwrap().section.width;
+                let width = run_at(s - shift + s0).unwrap().section.width;
                 [s, sign * (edge.foot - width) / 2.]
             }).collect();
         }
@@ -1351,11 +1573,11 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
                 cap_depth: run.map(|r| r.section.cap_depth),
                 cap_across: run.and_then(|r| r.section.cap_across),
                 steel_column: run.is_some_and(|r| r.section.steel_columns),
-                station,
+                station: station + shift,
                 basis: if run.is_some() { Basis::Inventory } else { Basis::Rule },
                 source: count_source.source.clone(),
                 footing: run.and_then(|r| r.section.pedestal).map(|[width, top]| Footing {
-                    along: [station - width / 2., station + width / 2.],
+                    along: [station + shift - width / 2., station + shift + width / 2.],
                     across: [-width / 2., width / 2.],
                     top,
                     basis: Basis::Inventory,
@@ -1371,7 +1593,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
     } else {
         span.girder_runs.iter().map(|r| Unit {
             box_width: r.section.box_width,
-            stations: r.stations.map(|s| (s - s0).clamp(structure[0], structure[1])),
+            stations: r.stations.map(|s| (s - s0 + shift).clamp(structure[0], structure[1])),
             material: if r.section.steel { Material::PaintedSteel } else { Material::Concrete },
             longest_span: (r.stations[1] - r.stations[0]) / f64::from(r.bays),
             depth: sourced(r.section.depth, Basis::Inventory, "published section"),
@@ -1387,7 +1609,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         barriers,
         strips,
         markings,
-        poles: span.lamp_posts.iter().cloned().map(|mut p| { p.station -= s0; p }).collect(),
+        poles: span.lamp_posts.iter().cloned().map(|mut p| { p.station += shift - s0; p }).collect(),
         pole_shape: sourced(girder::PoleShape { foot: 0.25, top: 0.14, arm: 0.1, lamp: [0.7, 0.3, 0.12] }, Basis::Rule, if span.lamp_posts.is_empty() { "no poles" } else { "typical tapered lighting standard and tubular arm" }),
         abutments: [ground(s0 + structure[0]) - girder::EMBED, ground(s0 + structure[1]) - girder::EMBED],
         fills: fills
@@ -1395,7 +1617,13 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
             .map(|&stations| girder::Fill {
                 stations,
                 slope: sourced(FILL_SLOPE, Basis::Rule, "Caltrans Highway Design Manual, index 304.1: fill slopes 1:2 at the steepest; an embankment the 10 m terrain has smoothed away"),
+                walled: None,
             })
+            .chain(walls.iter().map(|&stations| girder::Fill {
+                stations,
+                slope: sourced(0.0, Basis::Rule, "a walled ramp: retaining walls upright"),
+                walled: Some(walled),
+            }))
             .collect(),
         ends: planned_ends.clone(),
     };
@@ -1422,10 +1650,12 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         heights: if span.profile_source.is_some() { Basis::Inventory } else if surveyed { Basis::Measured } else { Basis::Rule },
         ends: {
             let eased = girder::eased(&description, &plan);
-            [[eased.height(0.0), planned_ends[0].value], [eased.height(length), planned_ends[1].value]]
+            [[eased.height(0.0), planned_ends[0].value], [eased.height(total), planned_ends[1].value]]
         },
         grade,
         fills: fills.clone(),
+        ramps: ramp_lengths,
+        ramp_edges: walled.edges,
         surveyed_off: surveyed.then(|| {
             // The rules' heights: the chord between the mapped ends,
             // raised over what passes under.
@@ -1444,7 +1674,7 @@ pub fn plan(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terrain
         inventory: span.inventory.as_ref().map(|m| m.record.structure_number.trim().to_string()),
         unmade: unmade.filter(|_| span.truss_range.is_none()),
     };
-    Ok(Planned { bridge: description, plan, summary, grading, approach: approach_edges, ground_ends: [0, 1].map(|n| !matches!(span.ends[n], End::Deck { .. } | End::Portal { .. }) || extent[n] != span.mapped[n]) })
+    Ok(Planned { bridge: description, plan, summary, grading, approach: approach_edges, ground_ends: [0, 1].map(|n| !matches!(span.ends[n], End::Deck { .. } | End::Portal { .. }) || extent[n] != span.mapped[n]), road, descent })
 }
 
 /// Whether a way of a deck has a concrete road: the road's surface

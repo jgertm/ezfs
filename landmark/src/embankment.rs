@@ -15,6 +15,7 @@
 //! | Beside it | down from the roadway's edge at 1:2 to the ground, never lower than the ground; under water, the water | Caltrans Highway Design Manual, index 304.1, fill slopes 1:2 at the steepest; the side of a fill in water stays under it |
 //! | Under a deck and a cell beside it, within a cell either side of an end the road runs on from | the roadway at that end, `END_BELOW` lower | chosen: the deck's roadway is drawn and the terrain's just under it, so that the two meet without a step |
 //! | Under the rest of a deck | no higher than the deck's soffit less `UNDER_CLEAR` | chosen: nothing of the ground shows through the deck |
+//! | Under a walled ramp | as it is, no higher than its roadway less `END_BELOW`; another roadway there as it asks | chosen: its walls stand on the ground the roads beside it keep |
 //! | Within a cell beside a deck, where no other roadway is | no higher than the roadway's edge less `END_BELOW` | chosen: the terrain's triangles there reach under the deck |
 //! | Under a road on its ground near a deck, and a cell either side: the rest of an approach, a road that joins it, a road beside the deck | as it is, no higher than a deck over it allows | chosen: an embankment beside it does not bury it |
 //!
@@ -28,8 +29,9 @@
 //!
 //! The lattice has one sample in about 10 m. Where a raised road and a
 //! road on its ground are within a cell of each other, it cannot hold
-//! both: the road on its ground keeps its ground, and the terrain
-//! between them is a slope, not a wall.
+//! both: the road on its ground keeps its ground. A walled ramp carries
+//! the raised road there (`crate::viaduct::ramps`); where none does,
+//! the terrain between them is a slope, not a wall.
 
 use std::collections::HashMap;
 
@@ -221,6 +223,7 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
     // under the deck.
     let reach = p.summary.edges[0].abs().max(p.summary.edges[1].abs()) + cell;
     let depth = p.plan.units.iter().map(|u| u.depth.value).fold(0.0, f64::max);
+    let walled = |station: f64| p.plan.fills.iter().any(|f| f.walled.is_some() && (f.stations[0]..=f.stations[1]).contains(&station));
     for ((x, y), (_, offset, n, t)) in nearest(&plane, &line, reach, step) {
         let station = bridge.sections[n].station + t * (bridge.sections[n + 1].station - bridge.sections[n].station);
         // A cell past an end the road runs on from is the end's too, so
@@ -232,7 +235,7 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
             continue;
         }
         let station = station.clamp(0.0, length);
-        let ([left, right], crossfall) = crate::girder::across(&bridge, station);
+        let ([left, right], crossfall) = crate::girder::across_plan(&bridge, &p.plan, station);
         if offset < left - cell || offset > right + cell {
             continue;
         }
@@ -250,6 +253,11 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
         } else if beside {
             // Beside the deck: no higher than its roadway's edge.
             entry.beside = entry.beside.min(roadway - END_BELOW);
+        } else if walled(station) {
+            // Under a walled ramp: anywhere below its roadway, as the
+            // ground and the roads beside it have it; another roadway
+            // there, as a track in its street, as that roadway asks.
+            entry.ceiling = entry.ceiling.min(roadway - END_BELOW);
         } else {
             entry.ceiling = entry.ceiling.min(roadway - depth - UNDER_CLEAR);
             entry.roof = entry.roof.min(roadway - END_BELOW);
