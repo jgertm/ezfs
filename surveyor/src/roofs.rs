@@ -2,6 +2,7 @@
 //! vegetation from the solid roof so a garden does not become a raised slab.
 mod datum;
 mod lidar;
+mod meta;
 mod skylights;
 
 use clap::{Parser, ValueEnum};
@@ -19,6 +20,9 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 enum Kind {
     Facets,
     Park,
+    Classic,
+    Tower,
+    Garage,
     Membrane,
     Intake,
     MetalShell,
@@ -51,6 +55,8 @@ struct Args {
     geoid18: PathBuf,
     #[arg(long)]
     out: PathBuf,
+    #[arg(long)]
+    meta_lights: Option<PathBuf>,
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
@@ -280,7 +286,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     let park_area = building::shape::signed_area2(&garden).abs() * 0.5;
     let area = building::shape::signed_area2(&boundary).abs() * 0.5;
     Ok(
-        json!({"way":id,"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
+        json!({"way":id,"storeys":map.way(id).and_then(|w|w.tags.get("building:levels")).and_then(|n|n.parse::<u8>().ok()),"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
         "base":base,"pitch":a.pitch,"kind":kind,"cell":CELL,"surface":surface,
         "solar":solar,"solar_ways":solar_ways,"inlet":a.inlet,"windows":windows,"canopy":canopy,"collars":collars,"seating":seating}),
     )
@@ -290,9 +296,18 @@ fn main() -> Result<(), String> {
     if !a.pitch.is_finite()
         || a.pitch <= 0.
         || (a.kind.len() != 1 && a.kind.len() != a.way.len())
-        || (!a.garden.is_empty() && a.garden.len() != a.way.len())
+        || a.garden.len() > a.way.len()
+        || (a.meta_lights.is_none() && !a.garden.is_empty() && a.garden.len() != a.way.len())
     {
         return Err("invalid pitch or unmatched roof gardens".into());
+    }
+    if a.meta_lights.is_some()
+        && (!a
+            .way
+            .starts_with(&[385196106, 601936948, 744433471, 744433472, 149388080])
+            || a.garden.len() != 2)
+    {
+        return Err("the Meta site needs MPK 20, 21, 22, the garage and MPK 10 in order".into());
     }
     if a.kind.iter().any(|kind| matches!(kind, Kind::Intake))
         && (a.inlet.len() != 3
@@ -325,10 +340,15 @@ fn main() -> Result<(), String> {
                 .filter_map(Value::as_i64),
         );
     }
+    let campus = if let Some(path) = &a.meta_lights {
+        Some(meta::site(&a, plan, &m, &roofs, &mut owned, path)?)
+    } else {
+        None
+    };
     fs::write(
         a.out,
         json!({"name":a.name,"plan":plan,"attribution":[m.attribution,a.attribution],
-        "osm_ways":owned,"osm_relations":[],"roofs":roofs})
+        "shadow_level":campus.as_ref().map(|_|2),"campus":campus,"osm_ways":owned,"osm_relations":[],"roofs":roofs})
         .to_string(),
     )
     .map_err(|e| e.to_string())

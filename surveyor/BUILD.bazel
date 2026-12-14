@@ -204,12 +204,12 @@ rust_binary(
 
 rust_binary(
     name = "surveyor_roofs",
-    srcs = ["src/roofs.rs", "src/skylights.rs", "src/datum.rs", "src/lidar.rs"],
+    srcs = ["src/roofs.rs", "src/meta.rs", "src/skylights.rs", "src/datum.rs", "src/lidar.rs"],
     crate_root = "src/roofs.rs",
     aliases = {LANDMARK["roofs"]: "landmark"},
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = LIDAR + ["//building", "@crates//:serde", LANDMARK["roofs"]],
+    deps = LIDAR + ["//building", "//lights/records", "//road", "@crates//:serde", LANDMARK["roofs"]],
 )
 
 rust_binary(
