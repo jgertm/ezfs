@@ -45,7 +45,7 @@ mod limits {
     /// A bump, m.
     pub const BUMP: f64 = 0.5;
     /// The samples the carve makes kinked or bumped that were not, of
-    /// about 930 000, held just above the 536 and 878 it makes:
+    /// about 930 000, held just above the 533 and 868 it makes:
     /// where a raised road or the side of its embankment and a road on
     /// the ground share a cell of the lattice, which cannot hold both
     /// (README.md, what is still simplified).

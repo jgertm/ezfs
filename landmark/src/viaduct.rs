@@ -239,14 +239,16 @@ const PAIR_ROOM: f64 = 20.0;
 /// The deck's extent on its axis: the mapped bridge, with each end on
 /// the ground moved out to the abutment line of the other carriageway
 /// of the same structure (the inventory's item 8), where that end is
-/// further out and its axis runs on `PAIR_ROOM` beyond. The two
-/// carriageways then begin and end together.
+/// further out and its axis runs on `PAIR_ROOM` beyond. The other's
+/// ends are where its deck ends, carried past what it crosses
+/// (`beyond_crossings`). The two carriageways then begin and end
+/// together.
 fn paired_extent(spans: &Spans, span: &Span, line: &Line) -> [f64; 2] {
     let mut extent = span.mapped;
     let Some(mine) = span.inventory.as_ref().map(|m| m.record.structure_number.trim()).filter(|s| !s.is_empty()) else { return extent };
     for other in spans.spans.iter().filter(|o| o.id != span.id && o.inventory.as_ref().is_some_and(|m| m.record.structure_number.trim() == mine)) {
         let theirs = Line::new(&other.axis);
-        for station in other.mapped {
+        for station in beyond_crossings(other, other.mapped) {
             let (s, distance) = line.locate(theirs.at(station).0);
             if distance > PAIR_REACH {
                 continue;
