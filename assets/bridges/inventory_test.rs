@@ -3,10 +3,14 @@
 //! joints, decks that touch the terrain between their ends or leave
 //! the lidar's deck, embankments drawn as fill, piers closer than a
 //! span, a concrete roadway between asphalt roads, and the two
-//! carriageways of one structure that begin apart. It reads only the
-//! built files, so that the same test counts any build of them. It
-//! prints the counts and writes them as `inventory.json` among the
-//! test's outputs. The limits are in `LIMITS`.
+//! carriageways of one structure that begin apart. Beyond a deck's end
+//! the road is on the walled ramp where one carries it, else on the
+//! terrain. The grades and folds are counted again on the terrain as
+//! it was before the carve (`as_cut`), and those the carve makes
+//! (`made`). It reads only the built files, so that the same test
+//! counts any build of them. It prints the counts and writes them as
+//! `inventory.json` among the test's outputs. The limits are in
+//! `limits`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -161,6 +165,31 @@ fn terrain(lat: f64, lon: f64) -> f64 {
     tile.height(lat, lon)
 }
 
+/// The terrain before the carve, above the ellipsoid: the set
+/// `bay_area_ground` of //assets/terrain, by blocks of level 8.
+fn as_cut(lat: f64, lon: f64) -> Option<f64> {
+    static CACHE: OnceLock<Mutex<HashMap<TileId, Option<Arc<terrain::Tile>>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    for level in (8..=13u8).rev() {
+        let id = TileId::containing(level, lat, lon);
+        let hit = cache.lock().unwrap().get(&id).cloned();
+        let tile = match hit {
+            Some(t) => t,
+            None => {
+                let block = id.ancestor(8);
+                let path = std::path::PathBuf::from(format!("assets/terrain/bay_area_ground_8_{}_{}", block.x, block.y)).join(id.path());
+                let t = fs::read(&path).ok().map(|b| Arc::new(terrain::decode(&b).unwrap()));
+                cache.lock().unwrap().insert(id, t.clone());
+                t
+            }
+        };
+        if let Some(t) = tile {
+            return Some(t.height(lat, lon));
+        }
+    }
+    None
+}
+
 /// Latitude and longitude of a point of a span's axis, degrees.
 fn on_axis(span: &Span, station: f64) -> (f64, f64) {
     let mut at = 0.0;
@@ -182,6 +211,13 @@ struct Deck {
     id: i64,
     end_grade: f64,
     fold: f64,
+    /// The same, with the ground beyond the deck as it was before the
+    /// carve: what the ground itself has.
+    end_grade_as_cut: f64,
+    fold_as_cut: f64,
+    /// Where the worst fold is: m inside the deck from its nearer end,
+    /// less than 0 on the road beyond it.
+    fold_at: f64,
     ground_step: f64,
     touches: bool,
     /// The least height of the roadway over the terrain more than
@@ -194,7 +230,8 @@ struct Deck {
     concrete_between_asphalt: bool,
     tagged_concrete_between_asphalt: bool,
     /// At each ground end, 0.6 m onto the deck: the roadway's height and
-    /// the terrain's, m.
+    /// what the road meets, m: a walled ramp 0.6 m past the end, else the
+    /// terrain.
     end_heights: [Option<[f64; 2]>; 2],
 }
 
@@ -202,18 +239,28 @@ fn measure(span: &Span, summary: &Summary) -> Deck {
     let [s0, s1] = summary.deck;
     let mut deck = Deck { id: span.id, closest_piers: f64::INFINITY, least: f64::INFINITY, ..Default::default() };
     let ground_end = |n: usize| matches!(span.ends[n], End::Ground { .. }) || summary.deck[n] != span.mapped[n];
-    // The road's profile: the terrain beyond a ground end, the deck's
-    // roadway on it.
+    // The road's profile: the deck's roadway on it, and beyond a ground
+    // end the walled ramp's roadway where one carries the road on, else
+    // the terrain.
     let from = if ground_end(0) { (s0 - BEYOND).max(0.0) } else { s0 };
     let to = if ground_end(1) { (s1 + BEYOND).min(span.length) } else { s1 };
     let count = ((to - from) / STEP).ceil().max(1.0) as usize;
     let mut profile: Vec<(f64, Option<f64>)> = Vec::new();
+    let mut before: Vec<(f64, Option<f64>)> = Vec::new();
     for k in 0..=count {
         let s = from + (to - from) * k as f64 / count as f64;
         let (lat, lon) = on_axis(span, s);
         let on = (s0 + 0.5..=s1 - 0.5).contains(&s);
-        let h = if on { roadway(span.id, lat, lon) } else { Some(terrain(lat, lon)) };
+        let ramped = (summary.ramps[0] > 0.0 && (s0 - summary.ramps[0]..=s0 + 0.5).contains(&s)) || (summary.ramps[1] > 0.0 && (s1 - 0.5..=s1 + summary.ramps[1]).contains(&s));
+        let h = if on {
+            roadway(span.id, lat, lon)
+        } else if ramped {
+            Some(roadway(span.id, lat, lon).unwrap_or_else(|| terrain(lat, lon)))
+        } else {
+            Some(terrain(lat, lon))
+        };
         profile.push((s, h));
+        before.push((s, if on || ramped { h } else { as_cut(lat, lon) }));
         if on {
             if let Some(h) = h {
                 if s > s0 + PIECE && s < s1 - PIECE {
@@ -229,28 +276,41 @@ fn measure(span: &Span, summary: &Summary) -> Deck {
             }
         }
     }
-    let grade_at = |a: usize, b: usize| -> Option<f64> {
-        let (pa, pb) = (profile.get(a)?, profile.get(b)?);
-        Some((pb.1? - pa.1?) / (pb.0 - pa.0))
-    };
     let n = (PIECE / ((to - from) / count as f64)).round().max(1.0) as usize;
-    for i in 0..profile.len() {
-        let near_end = (0..2).any(|e| ground_end(e) && (profile[i].0 - summary.deck[e]).abs() <= PIECE);
-        if near_end {
-            if let Some(g) = grade_at(i, i + n) {
-                deck.end_grade = deck.end_grade.max(g.abs());
+    // The steepest grade near a ground end, and the worst fold and where.
+    let worst = |profile: &[(f64, Option<f64>)]| -> (f64, f64, f64) {
+        let grade_at = |a: usize, b: usize| -> Option<f64> {
+            let (pa, pb) = (profile.get(a)?, profile.get(b)?);
+            Some((pb.1? - pa.1?) / (pb.0 - pa.0))
+        };
+        let (mut end_grade, mut fold, mut fold_at) = (0.0f64, 0.0, 0.0);
+        for i in 0..profile.len() {
+            let near_end = (0..2).any(|e| ground_end(e) && (profile[i].0 - summary.deck[e]).abs() <= PIECE);
+            if near_end {
+                if let Some(g) = grade_at(i, i + n) {
+                    end_grade = end_grade.max(g.abs());
+                }
+            }
+            if let (Some(before), Some(after)) = (if i >= n { grade_at(i - n, i) } else { None }, grade_at(i, i + n)) {
+                if (after - before).abs() > fold {
+                    fold = (after - before).abs();
+                    fold_at = (profile[i].0 - s0).min(s1 - profile[i].0);
+                }
             }
         }
-        if let (Some(before), Some(after)) = (if i >= n { grade_at(i - n, i) } else { None }, grade_at(i, i + n)) {
-            deck.fold = deck.fold.max((after - before).abs());
-        }
-    }
+        (end_grade, fold, fold_at)
+    };
+    (deck.end_grade, deck.fold, deck.fold_at) = worst(&profile);
+    (deck.end_grade_as_cut, deck.fold_as_cut, _) = worst(&before);
     for e in 0..2 {
         if ground_end(e) {
             let inward = if e == 0 { s0 + 0.6 } else { s1 - 0.6 };
             let (lat, lon) = on_axis(span, inward);
+            // What the road meets past the end: a walled ramp's roadway,
+            // else the terrain.
+            let outward = on_axis(span, if e == 0 { s0 - 0.6 } else { s1 + 0.6 });
             if let Some(h) = roadway(span.id, lat, lon) {
-                let t = terrain(lat, lon);
+                let t = if summary.ramps[e] > 0.0 { roadway(span.id, outward.0, outward.1) } else { None }.unwrap_or_else(|| terrain(lat, lon));
                 deck.ground_step = deck.ground_step.max((h - t).abs());
                 deck.end_heights[e] = Some([h, t]);
             }
@@ -383,8 +443,8 @@ fn inventory() {
     let stagger = staggers();
     let report = serde_json::json!({
         "decks": decks.len(),
-        "drops": {"limit": limits::END_GRADE, "count": count(&|d| d.end_grade > limits::END_GRADE), "worst": worst(&|d| d.end_grade)},
-        "folds": {"limit": limits::FOLD, "count": count(&|d| d.fold > limits::FOLD), "worst": worst(&|d| d.fold)},
+        "drops": {"limit": limits::END_GRADE, "count": count(&|d| d.end_grade > limits::END_GRADE), "as_cut": count(&|d| d.end_grade_as_cut > limits::END_GRADE), "made": count(&|d| d.end_grade > limits::END_GRADE && d.end_grade_as_cut <= limits::END_GRADE), "worst": worst(&|d| d.end_grade)},
+        "folds": {"limit": limits::FOLD, "count": count(&|d| d.fold > limits::FOLD), "as_cut": count(&|d| d.fold_as_cut > limits::FOLD), "made": count(&|d| d.fold > limits::FOLD && d.fold_as_cut <= limits::FOLD), "worst": worst(&|d| d.fold)},
         "ground_steps": {"limit": limits::STEP, "count": count(&|d| d.ground_step > limits::STEP), "worst": worst(&|d| d.ground_step)},
         "touch_terrain": {"limit": limits::TOUCH, "count": count(&|d| d.touches)},
         "off_lidar": {"limit": limits::LIDAR, "count": count(&|d| d.lidar_off > limits::LIDAR), "worst": worst(&|d| d.lidar_off)},

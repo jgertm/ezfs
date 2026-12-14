@@ -128,6 +128,7 @@ rust_test(
         ":summaries",
         "//assets/roads",
         "//assets/terrain",
+        "//assets/terrain:bay_area_ground",
     ],
     edition = "2024",
     deps = [
