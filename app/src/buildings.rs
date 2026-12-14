@@ -205,7 +205,7 @@ impl Buildings {
         // The root level leaves out the low blocks (`lod`): no coarser
         // stands in for the buildings.
         let levels = (self.root.root_level + 1, self.root.leaf_level);
-        let (cascaded, _) = crate::bridges::cascaded(&draws, &seen_casting, texels, levels, lod::tolerance, |id| self.meshes.contains_key(id), CASCADES);
+        let (cascaded, _) = crate::bridges::cascaded(&draws, &seen_casting, texels, levels, lod::tolerance, |id| self.meshes.contains_key(id), |_, _| true, CASCADES);
         // A tile of blocks casts into the coarse cascades by its far
         // casters (`cast_key`), and only by them.
         let far_cast = |k: usize, id: &TileId| cast_key(*id, k) != key(*id);
