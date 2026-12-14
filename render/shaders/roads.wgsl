@@ -874,6 +874,21 @@ const TRAFFIC_HEIGHTS = vec4f(1.45, 2.0, 3.4, 3.1);
 // The reflectance of a vehicle's glass seen from above.
 const TRAFFIC_GLASS = vec3f(0.03, 0.035, 0.04);
 
+// A part of the vehicles' work left out, to time it
+// (`render::Tuning::traffic_part`, `traffic=...`), in
+// `frame.tuning.w`: no segment walked, but the cell's word 3 read; each
+// segment's route read, nothing drawn; the lanes worked out, no slot
+// read; no lamp as a point; no lane's mean light.
+const TRAFFIC_NO_WALK = 1u;
+const TRAFFIC_NO_DRAWING = 2u;
+const TRAFFIC_NO_SLOTS = 3u;
+const TRAFFIC_NO_LAMPS = 4u;
+const TRAFFIC_NO_MEAN = 5u;
+
+fn traffic_left_out(part: u32) -> bool {
+    return frame.tuning.w == part;
+}
+
 // Where the routes' segments begin and which side traffic keeps to, in
 // the table's header: `road::grid::ROUTES_WORD`, `SIDE_WORD`.
 const ROAD_ROUTES_WORD = 12u;
@@ -925,7 +940,7 @@ fn road_walk(q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f) -> u32 {
 fn road_vehicles(walk: u32, q: vec2f, dqdx: vec2f, dqdy: vec2f, metres: vec2f, night: bool, eye: vec3f, sun: vec3f) -> Traffic {
     var vehicles = Traffic(vec4f(0.0), 0.0);
     // No segment on a route, or no vehicles (`Tuning::no_traffic`).
-    if walk == 0u || road_table[walk + 3u] == 0u || tuned(TUNED_NO_TRAFFIC) {
+    if walk == 0u || road_table[walk + 3u] == 0u || tuned(TUNED_NO_TRAFFIC) || traffic_left_out(TRAFFIC_NO_WALK) {
         return vehicles;
     }
     let spacing = metres.y;
@@ -1031,7 +1046,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
     let begins = road_table[road_table[ROAD_ROUTES_WORD] + (entry - 1u) * 4u + 1u];
     let change = bitcast<i32>(road_table[road_table[ROAD_ROUTES_WORD] + (entry - 1u) * 4u + 2u]);
     let classes = road_table[road_table[ROAD_ROUTES_WORD] + (entry - 1u) * 4u + 3u];
-    if change == 0 {
+    if change == 0 || traffic_left_out(TRAFFIC_NO_DRAWING) {
         return out;
     }
     // Metres of route to a metre of segment, and the route's place here.
@@ -1097,14 +1112,14 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         }
         // Far: the lane's mean light where it covers the pixel, its
         // vehicles' lamps spread over its area, without a slot read.
-        for (var once = select(0u, 1u, mean > 0.0); once > 0u; once--) {
+        for (var once = select(0u, 1u, mean > 0.0 && !traffic_left_out(TRAFFIC_NO_MEAN)); once > 0u; once--) {
             let view = traffic_view(eye, tangent);
             let ahead = smoothstep(-0.3, 0.3, f32(travel) * view.z);
             let lane_cover = material_cover(across, middle - 0.5 * lane_width, middle + 0.5 * lane_width, fc);
             let per_area = mean * p / (TRAFFIC_SLOT * lane_width * view.x) * lane_cover;
             out.seen += vec4f(per_area * (TRAFFIC_WHITE * view.y * ahead + TRAFFIC_RED * TRAFFIC_TAIL * (1.0 - ahead)), 0.0);
         }
-        if night && mean >= 1.0 {
+        if (night && mean >= 1.0) || traffic_left_out(TRAFFIC_NO_SLOTS) {
             continue;
         }
         let travel_s = select(-travel, travel, change > 0);
@@ -1140,7 +1155,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                 let forward = f32(travel);
                 // The lamps by night, the bodies by day: each a loop
                 // that runs once or not at all, as in `roads`.
-                for (var once = select(0u, 1u, night); once > 0u; once--) {
+                for (var once = select(0u, 1u, night && !traffic_left_out(TRAFFIC_NO_LAMPS)); once > 0u; once--) {
                     let view = traffic_view(eye, tangent);
                     let ahead = smoothstep(-0.3, 0.3, forward * view.z);
                     // From metres east and north to pixels, and a

@@ -498,6 +498,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" if value == "matt" => start.tuning.roads_matt = true,
             "roads" if value == "no-traffic" => start.tuning.no_traffic = true,
+            // A part of the vehicles' work left out, to time it: `TRAFFIC_*` in roads.wgsl.
+            "traffic" => {
+                start.tuning.traffic_part = ["walk", "drawing", "slots", "lamps", "mean"].iter().position(|&part| part == value).map(|n| n as u32 + 1).ok_or_else(|| format!("traffic={value}: walk, drawing, slots, lamps or mean"))?;
+            }
             "roads" => return Err(format!("roads={value}: far, skipempty, matt, no-traffic or off")),
             "shadow" if value == "no-hills" => start.tuning.no_hill_shadow = true,
             "shadow" if value == "no-aircraft" => start.tuning.no_aircraft_shadow = true,

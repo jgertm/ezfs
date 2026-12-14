@@ -578,6 +578,10 @@ pub struct Tuning {
     pub no_windows: bool,
     /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
     pub no_traffic: bool,
+    /// A part of the vehicles' work left out, to time it
+    /// (`traffic=...`; `TRAFFIC_*` and `frame.tuning.w` in roads.wgsl):
+    /// 0 for none.
+    pub traffic_part: u32,
     /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
     /// the renderer itself each frame (`Renderer::day`), whatever a page
     /// sets.
@@ -693,6 +697,7 @@ impl Default for Tuning {
             no_pools: false,
             no_windows: false,
             no_traffic: false,
+            traffic_part: 0,
             day: false,
             no_day: false,
             spare_late: false,
@@ -8911,6 +8916,7 @@ impl Renderer {
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
         uniform.tuning[2] = self.tuning.roads_far;
+        uniform.tuning[3] = self.tuning.traffic_part;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
@@ -10937,6 +10943,7 @@ mod tests {
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
             ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
+            ("traffic_part", Tuning { traffic_part: 1, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),
