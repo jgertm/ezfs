@@ -78,6 +78,10 @@ struct FrameLog {
     drawn: u64,
     read: Option<Instant>,
     fidelity: String,
+    /// Whether the page has no fidelity: the address holds the level
+    /// (`scale=`, `detail=`, `reach=`). Each line then gives that
+    /// frame's own CPU and GPU times (`Sim::frame_ms`).
+    held: bool,
     /// Where the aircraft was as last read: latitude and longitude,
     /// degrees, height over the ground, ft, and heading, degrees.
     place: String,
@@ -89,7 +93,7 @@ impl FrameLog {
         let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut out = std::io::BufWriter::new(file);
         writeln!(out, "seconds,interval_ms,frames,reach,rung,scale,rate,cpu_ms,gpu_ms,why,lat,lon,height_ft,heading,passes").map_err(|e| e.to_string())?;
-        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into(), place: ",,,".into() })
+        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into(), held: false, place: ",,,".into() })
     }
 
     fn frame(&mut self, sim: &Sim, now: Instant) {
@@ -100,13 +104,19 @@ impl FrameLog {
         }
         if self.read.is_none_or(|read| now - read >= Duration::from_secs(1)) {
             self.read = Some(now);
-            let f: serde_json::Value = sim.body("data-fidelity").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            let said = sim.body("data-fidelity");
+            self.held = said.is_none();
+            let f: serde_json::Value = said.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
             let n = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x}"));
             self.fidelity = format!("{},{},{},{},{},{},{}", n(&f["reach"]), n(&f["rung"]), n(&f["scale"]), n(&f["rate"]), n(&f["load"]["cpu"]), n(&f["load"]["gpu"]), f["why"].as_str().unwrap_or("").replace(',', ";"));
             let p: serde_json::Value = sim.body("data-flight").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
             self.place = format!("{},{},{},{}", n(&p["lat"]), n(&p["lon"]), n(&p["height"]), n(&p["heading"]));
         }
         // Each pass's GPU time in the latest frame timed: name:ms, by semicolons.
+        if self.held {
+            let (cpu, gpu) = sim.frame_ms();
+            self.fidelity = format!(",,,,{cpu:.3},{},", gpu.map_or(String::new(), |g| format!("{g:.3}")));
+        }
         let passes = sim.pass_gpu_ms().iter().map(|(name, ms)| format!("{name}:{ms:.3}")).collect::<Vec<_>>().join(";");
         let first = *self.first.get_or_insert(now);
         let interval = self.last.map_or(0.0, |last| (now - last).as_secs_f64() * 1000.0);
