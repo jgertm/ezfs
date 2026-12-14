@@ -294,7 +294,7 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
             footprints.entry(id).or_default().push(landmark::viaduct::Footprint::new(span, summary));
         }
     }
-    let surfaces = road_surfaces(ways, decks, made);
+    let surfaces = road_surfaces(decks, made);
     // A margin beyond the deck's edges: the road drawn on the ground
     // has the width of its own class, which may be more.
     const MARGIN: f64 = 1.0;
@@ -337,17 +337,19 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
 
 /// The surface of the road each deck's bridge ways carry on from, by
 /// way: what its ground pieces beyond the deck are drawn with, as the
-/// deck's roadway is (`landmark::viaduct::concrete_road`). Concrete only
-/// where every approach is.
-fn road_surfaces(ways: &[Way], decks: &landmark::span::Spans, made: &[landmark::viaduct::Summary]) -> std::collections::HashMap<i64, road::Surface> {
+/// deck's roadway is (`landmark::viaduct::concrete_road`): the map's tag
+/// at the ends, concrete only where every tagged end is; where neither
+/// end is tagged, the deck's own.
+fn road_surfaces(decks: &landmark::span::Spans, made: &[landmark::viaduct::Summary]) -> std::collections::HashMap<i64, road::Surface> {
     use std::collections::HashMap;
-    let of: HashMap<i64, road::Surface> = ways.iter().map(|w| (w.id, w.described.surface)).collect();
     let index: HashMap<i64, usize> = decks.spans.iter().enumerate().map(|(n, s)| (s.id, n)).collect();
     let mut out = HashMap::new();
     for summary in made {
         let Some(&n) = index.get(&summary.id) else { continue };
         let span = &decks.spans[n];
-        let either: Vec<road::Surface> = span.approaches.iter().filter_map(|a| a.first().and_then(|id| of.get(id)).copied()).collect();
+        // The map's surface tag at each end, where there is one; where
+        // neither end has one, the deck's own tag stands.
+        let either: Vec<road::Surface> = span.surfaces.iter().flatten().filter_map(|s| road::Surface::tagged(s)).collect();
         let Some(&first) = either.iter().find(|&&s| s != road::Surface::Concrete).or(either.first()) else { continue };
         for way in &span.ways {
             out.insert(way.id, first);

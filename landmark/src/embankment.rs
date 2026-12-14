@@ -11,8 +11,8 @@
 //!
 //! | Where | The ground | From |
 //! |---|---|---|
-//! | Under a road on an embankment, and a cell either side | the roadway, 2 % down from the axis each side | AASHTO Green Book, 1.5 to 2 % crossfall; the cell either side is chosen, so that every triangle of the terrain under the road is on the roadway |
-//! | Beside it | down from the roadway's edge at 1:2 to the ground, never lower than the ground | Caltrans Highway Design Manual, index 304.1, fill slopes 1:2 at the steepest |
+//! | Under a road on an embankment, and a cell either side | the roadway, crowned on the axis and falling each side as the deck does at its end; 2 % for a road that joins | AASHTO Green Book, 1.5 to 2 % crossfall; the cell either side is chosen, so that every triangle of the terrain under the road is on the roadway |
+//! | Beside it | down from the roadway's edge at 1:2 to the ground, never lower than the ground; under water, the water | Caltrans Highway Design Manual, index 304.1, fill slopes 1:2 at the steepest; the side of a fill in water stays under it |
 //! | Under a deck and a cell beside it, within a cell either side of an end the road runs on from | the roadway at that end, `END_BELOW` lower | chosen: the deck's roadway is drawn and the terrain's just under it, so that the two meet without a step |
 //! | Under the rest of a deck | no higher than the deck's soffit less `UNDER_CLEAR` | chosen: nothing of the ground shows through the deck |
 //! | Within a cell beside a deck, where no other roadway is | no higher than the roadway's edge less `END_BELOW` | chosen: the terrain's triangles there reach under the deck |
@@ -20,7 +20,8 @@
 //! Where two roads ask for a sample, the road nearer to it sets it: on
 //! a roadway, that road; beside two, the nearer edge, then the higher.
 //! No embankment's side buries a roadway. Under a deck the ground stays
-//! below the deck's soffit, embankment or not.
+//! below the deck's soffit, embankment or not, but for a roadway inside
+//! the deck, where two decks meet.
 
 use std::collections::HashMap;
 
@@ -35,9 +36,6 @@ pub const END_BELOW: f64 = 0.15;
 
 /// How far below a deck's soffit the ground under it is kept, m: chosen.
 pub const UNDER_CLEAR: f64 = 0.5;
-
-/// The crossfall of a road on an embankment, as a share: AASHTO.
-const CROSSFALL: f64 = 0.02;
 
 /// The smallest change of the ground that is carved, m: chosen, the
 /// terrain's own quantum.
@@ -58,13 +56,17 @@ struct Asked {
     side: f64,
     /// The lowest a deck over it allows.
     ceiling: f64,
+    /// The lowest roadway of a deck over it, less `END_BELOW`: a roadway
+    /// on the ground no higher than this is inside that deck, where the
+    /// two meet, not under it.
+    roof: f64,
     /// The lowest a deck beside it allows, where no roadway is on it.
     beside: f64,
 }
 
 impl Asked {
     fn new() -> Asked {
-        Asked { top: None, side: f64::NEG_INFINITY, ceiling: f64::INFINITY, beside: f64::INFINITY }
+        Asked { top: None, side: f64::NEG_INFINITY, ceiling: f64::INFINITY, roof: f64::INFINITY, beside: f64::INFINITY }
     }
 
     /// A roadway `outside` m outside its edges at height `h`: the
@@ -153,10 +155,10 @@ fn corridor(c: &Corridor, step: f64, asked: &mut HashMap<(i64, i64), Asked>) {
     let [left, right] = [c.edges[0] - cell, c.edges[1] + cell];
     let tallest = heights.iter().copied().fold(f64::NEG_INFINITY, f64::max) - heights.iter().copied().fold(f64::INFINITY, f64::min);
     let spread = left.abs().max(right.abs()) + FILL_SLOPE * (tallest + 10.0);
-    let centre = (c.edges[0] + c.edges[1]) / 2.0;
     for ((x, y), (_, offset, n, t)) in nearest(&plane, &line, spread, step) {
         let height = heights[n] + (heights[n + 1] - heights[n]) * t;
-        let road = |o: f64| height - CROSSFALL * (o - centre).abs();
+        // Crowned on the axis, as the deck it meets is.
+        let road = |o: f64| height + crate::girder::rise(c.fall, o);
         let entry = asked.entry((x, y)).or_insert_with(Asked::new);
         if (left..=right).contains(&offset) {
             let outside = (c.edges[0] - offset).max(offset - c.edges[1]).max(0.0);
@@ -187,6 +189,13 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
     if line.len() < 2 {
         return;
     }
+    // How far onto the deck a cell of the lattice that the end's line
+    // crosses reaches, at each end: a cell's extent along the axis there.
+    let last = line.len() - 1;
+    let onto = [line[1] - line[0], line[last] - line[last - 1]].map(|d| {
+        let d = d.normalize_or_zero();
+        d.x.abs() * step * plane.per.1 + d.y.abs() * step * plane.per.0
+    });
     // A cell beyond the edges: the terrain's triangles there reach
     // under the deck.
     let reach = p.summary.edges[0].abs().max(p.summary.edges[1].abs()) + cell;
@@ -209,15 +218,17 @@ fn deck(p: &Planned, ends: [bool; 2], step: f64, asked: &mut HashMap<(i64, i64),
         let beside = offset < left || offset > right;
         let roadway = bridge.height(station) + crate::girder::rise(crossfall, offset.clamp(left, right));
         let entry = asked.entry((x, y)).or_insert_with(Asked::new);
-        let near_end = (station <= cell && ends[0]) || (station >= length - cell && ends[1]);
+        let near_end = (station <= onto[0] && ends[0]) || (station >= length - onto[1] && ends[1]);
         if near_end {
-            // The end and a cell beside it, as an approach's roadway.
+            // The end, every cell its line crosses, and a cell beside
+            // it, as an approach's roadway.
             entry.road((left - offset).max(offset - right).max(0.0), roadway - END_BELOW);
         } else if beside {
             // Beside the deck: no higher than its roadway's edge.
             entry.beside = entry.beside.min(roadway - END_BELOW);
         } else {
             entry.ceiling = entry.ceiling.min(roadway - depth - UNDER_CLEAR);
+            entry.roof = entry.roof.min(roadway - END_BELOW);
         }
     }
 }
@@ -235,8 +246,10 @@ fn asks(p: &Planned, step: f64) -> HashMap<(i64, i64), Asked> {
 
 /// The samples of the finest level `level` that the decks change, and
 /// their heights above the ellipsoid there, m: `ground` gives the
-/// terrain before the carve at a sample. Sorted by row, then column.
-pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<f64> + Sync), level: u8) -> Vec<(i64, i64, f64)> {
+/// terrain before the carve at a sample, and its share of water. A
+/// sample of water is raised only under a roadway: an embankment's side
+/// stays under the water. Sorted by row, then column.
+pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<(f64, f64)> + Sync), level: u8) -> Vec<(i64, i64, f64)> {
     let step = spacing(level);
     let mut asked: HashMap<(i64, i64), Asked> = HashMap::new();
     for each in laps::parallel::map(decks, |_, p| asks(p, step)) {
@@ -247,20 +260,27 @@ pub fn carve(decks: &[&Planned], ground: &(dyn Fn(f64, f64) -> Option<f64> + Syn
             }
             entry.side = entry.side.max(a.side);
             entry.ceiling = entry.ceiling.min(a.ceiling);
+            entry.roof = entry.roof.min(a.roof);
             entry.beside = entry.beside.min(a.beside);
         }
     }
     let asked: Vec<((i64, i64), Asked)> = asked.into_iter().collect();
     let mut out: Vec<(i64, i64, f64)> = laps::parallel::map(&asked, |_, &((x, y), a)| {
-        let before = ground(y as f64 * step - 90.0, x as f64 * step - 180.0)?;
+        let (before, water) = ground(y as f64 * step - 90.0, x as f64 * step - 180.0)?;
+        // A roadway and the cell either side of it, which hold it.
+        let on_road = a.top.is_some();
         // Under a deck the ground stays below its soffit, whatever
-        // embankment reaches there.
+        // embankment reaches there; but a roadway inside the deck, where
+        // the two meet, stays on its roadway.
         let h = match a.top {
-            Some((outside, top)) if outside <= 0.0 => top,
-            Some((_, top)) => top.max(a.side).min(a.beside),
-            None => before.max(a.side).min(a.beside),
+            Some((outside, top)) if outside <= 0.0 && top <= a.roof => top,
+            Some((outside, top)) if outside <= 0.0 => top.min(a.ceiling),
+            Some((_, top)) => top.max(a.side).min(a.beside).min(a.ceiling),
+            None => before.max(a.side).min(a.beside).min(a.ceiling),
+        };
+        if water > 0.0 && !on_road && h > before {
+            return None;
         }
-        .min(a.ceiling);
         ((h - before).abs() >= LEAST).then_some((x, y, h))
     })
     .into_iter()

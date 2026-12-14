@@ -192,6 +192,10 @@ struct Deck {
     fill: f64,
     closest_piers: f64,
     concrete_between_asphalt: bool,
+    tagged_concrete_between_asphalt: bool,
+    /// At each ground end, 0.6 m onto the deck: the roadway's height and
+    /// the terrain's, m.
+    end_heights: [Option<[f64; 2]>; 2],
 }
 
 fn measure(span: &Span, summary: &Summary) -> Deck {
@@ -246,7 +250,9 @@ fn measure(span: &Span, summary: &Summary) -> Deck {
             let inward = if e == 0 { s0 + 0.6 } else { s1 - 0.6 };
             let (lat, lon) = on_axis(span, inward);
             if let Some(h) = roadway(span.id, lat, lon) {
-                deck.ground_step = deck.ground_step.max((h - terrain(lat, lon)).abs());
+                let t = terrain(lat, lon);
+                deck.ground_step = deck.ground_step.max((h - t).abs());
+                deck.end_heights[e] = Some([h, t]);
             }
         }
     }
@@ -262,7 +268,9 @@ fn measure(span: &Span, summary: &Summary) -> Deck {
     cuts.push(s1 - s0);
     deck.closest_piers = cuts.windows(2).map(|w| w[1] - w[0]).fold(f64::INFINITY, f64::min);
     // A concrete roadway where the road on the ground beyond either end
-    // is not concrete.
+    // is not concrete. Where the map tags the deck concrete and its ends
+    // say nothing, the deck's tag stands (`viaduct::concrete_road`): a
+    // bare concrete deck, counted apart.
     let concrete_deck = {
         let (lat, lon) = on_axis(span, (s0 + s1) / 2.0);
         deck_concrete(span.id, lat, lon)
@@ -280,7 +288,10 @@ fn measure(span: &Span, summary: &Summary) -> Deck {
                 tile.at(lat, lon).into_iter().map(|(l, _)| l.surface).next()
             })
             .collect();
-        deck.concrete_between_asphalt = !beyond.is_empty() && beyond.iter().all(|&s| s == Surface::Asphalt);
+        let between = !beyond.is_empty() && beyond.iter().all(|&s| s == Surface::Asphalt);
+        let tagged = span.ways.iter().any(|w| w.tags.get("surface").is_some_and(|v| v.starts_with("concrete")));
+        deck.concrete_between_asphalt = between && !tagged;
+        deck.tagged_concrete_between_asphalt = between && tagged;
     }
     deck
 }
@@ -379,7 +390,7 @@ fn inventory() {
         "off_lidar": {"limit": limits::LIDAR, "count": count(&|d| d.lidar_off > limits::LIDAR), "worst": worst(&|d| d.lidar_off)},
         "fills": {"limit": limits::FILL, "count": count(&|d| d.fill >= limits::FILL), "any": count(&|d| d.fill > 0.0)},
         "pier_fences": {"limit": limits::PIERS, "count": count(&|d| d.closest_piers < limits::PIERS)},
-        "concrete_between_asphalt": {"count": count(&|d| d.concrete_between_asphalt)},
+        "concrete_between_asphalt": {"count": count(&|d| d.concrete_between_asphalt), "tagged": count(&|d| d.tagged_concrete_between_asphalt)},
         "staggered_pairs": {"limit": limits::STAGGER, "pairs": stagger.len(), "count": stagger.iter().filter(|p| p.2 > limits::STAGGER).count()},
     });
     println!("{}", serde_json::to_string_pretty(&report).unwrap());

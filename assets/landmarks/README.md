@@ -76,10 +76,11 @@ A regional bridge uses design rules for missing pier locations, girder depth, an
 One road profile with Caltrans grades and vertical curves runs over the deck and its approaches.
 The build shapes the terrain to the approaches. It does not shape the terrain to roads that the approaches do not reach.
 The grades use the Caltrans rules in every region until a region has its own rules.
-A ground road that the map tags as concrete stays pale. The deck takes the surface of the roads at its ends.
+A ground road that the map tags as concrete stays pale. The deck takes the surface tag of the roads at its ends. If neither road has a tag, the deck keeps its own tag.
 At approximately 2 % of deck ends, two roads ask for the same terrain at different heights. There the deck end and the terrain can differ by metres.
-A deck keeps its mapped width. Where the road on the ground is wider or narrower, the joint shows a step at the side.
-The piers move clear of what passes under. Some spans are then shorter than 10 m.
+The terrain lattice has 10 m between samples. Within 12 m of a deck end, the ground can be less than 1 m below the roadway.
+The side of an embankment stays under water. Only the roadway comes up out of the water.
+The piers move clear of what passes under. A pier that would crowd the next is removed. Some short decks still have spans shorter than 10 m.
 Under a surveyed deck, the build samples the height of what passes under from the ground. Four crossings show less than their clearance.
 OpenStreetMap has no coordinate epoch. The 2010 Dumbarton check treats NAD 83(NSRS2007) as NAD 83(2011).
 That approximation can shift a position by a decimetre. Local clearance checks approximate mean sea level with EGM2008.

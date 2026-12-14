@@ -90,23 +90,27 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
     let terrain = |lat: f64, lon: f64| ground.height(lat, lon);
     let spans = Spans::from_json(&fs::read_to_string(spans_path).map_err(|e| format!("{}: {e}", spans_path.display()))?)?;
     let jurisdiction = Jurisdiction::named(&spans.jurisdiction)?;
-    // Planned in an order that has what a deck meets or passes over first.
+    // Planned in waves that have what a deck meets or passes over
+    // first, each wave on every core.
     let mut planned: HashMap<i64, Planned> = HashMap::new();
     let mut refused = Vec::new();
-    for n in viaduct::order(&spans) {
-        let span = &spans.spans[n];
-        match viaduct::plan(&spans, span, &planned, &terrain) {
-            Ok(p) => {
-                planned.insert(span.id, p);
+    for wave in viaduct::waves(&spans) {
+        let made = laps::parallel::map(&wave, |_, &n| viaduct::plan(&spans, &spans.spans[n], &planned, &terrain));
+        for (&n, made) in wave.iter().zip(made) {
+            match made {
+                Ok(p) => {
+                    planned.insert(spans.spans[n].id, p);
+                }
+                Err(e) => refused.push((spans.spans[n].id, e)),
             }
-            Err(e) => refused.push((span.id, e)),
         }
     }
     let mut decks: Vec<(i64, Planned)> = planned.into_iter().collect();
     decks.sort_by_key(|d| d.0);
     laps::lap("the decks planned");
     // The terrain shaped to the decks, and each deck's ends set on it.
-    let nodes = write_carve(&decks, &terrain, leaf_level, carve_path, &spans.attribution)?;
+    let with_water = |lat: f64, lon: f64| ground.height_and_water(lat, lon);
+    let nodes = write_carve(&decks, &with_water, leaf_level, carve_path, &spans.attribution)?;
     let carved: HashMap<(i64, i64), f64> = nodes.iter().map(|&(x, y, h)| ((x, y), (h * 1000.0).round() / 1000.0)).collect();
     let drawn = |lat: f64, lon: f64| landmark::embankment::drawn(&carved, &terrain, leaf_level, lat, lon);
     for (_, p) in &mut decks {
@@ -237,7 +241,7 @@ pub fn run(spans_path: &Path, out_dir: &Path, root_path: &Path, summaries_path: 
 
 /// The terrain shaped to every deck's approaches and kept under its
 /// soffit, as one carve that every block of the set reads.
-fn write_carve(decks: &[(i64, Planned)], terrain: &(dyn Fn(f64, f64) -> Option<f64> + Sync), level: u8, path: &Path, attribution: &[String]) -> Result<Vec<(i64, i64, f64)>, String> {
+fn write_carve(decks: &[(i64, Planned)], terrain: &(dyn Fn(f64, f64) -> Option<(f64, f64)> + Sync), level: u8, path: &Path, attribution: &[String]) -> Result<Vec<(i64, i64, f64)>, String> {
     let all: Vec<&Planned> = decks.iter().map(|(_, p)| p).collect();
     let nodes = landmark::embankment::carve(&all, terrain, level);
     let carve = terrain::Carve {

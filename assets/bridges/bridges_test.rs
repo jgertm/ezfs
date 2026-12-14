@@ -169,7 +169,7 @@ fn every_deck_clears_what_passes_under() {
     println!("{} crossings under surveyed decks short of their clearance: {measured:?}", measured.len());
     assert!(count > 15_000, "{count} crossings");
     assert!(short.is_empty(), "{} crossings short of their clearance: {:?}", short.len(), &short[..short.len().min(10)]);
-    assert!(measured.len() <= 5, "{} crossings under surveyed decks short of their clearance: {measured:?}", measured.len());
+    assert!(measured.len() <= 4, "{} crossings under surveyed decks short of their clearance: {measured:?}", measured.len());
     // The deck as built.
     for s in named("Embarcadero Road", Class::Primary).iter().filter(|s| s.crossings.iter().any(|c| c.what == "motorway")) {
         let summary = &summaries()[&s.id];
@@ -224,7 +224,7 @@ fn every_deck_meets_the_ground_at_its_ends() {
     // Where the carve cannot reach the road: an end over another deck,
     // or roads that ask for the same samples at heights metres apart
     // (README.md, what is still simplified).
-    assert!((off.len() as f64) < 0.025 * checked as f64, "{} of {checked} ends more than 3 cm off {} m over the ground: {:?}", off.len(), landmark::embankment::END_BELOW, &off[..off.len().min(10)]);
+    assert!((off.len() as f64) < 0.018 * checked as f64, "{} of {checked} ends more than 3 cm off {} m over the ground: {:?}", off.len(), landmark::embankment::END_BELOW, &off[..off.len().min(10)]);
 }
 
 /// The roads stop where a deck begins and run on where it ends; what
@@ -335,10 +335,9 @@ fn lidar_sets_the_heights_where_a_survey_has_them() {
         assert_eq!(summary.heights, landmark::girder::Basis::Measured, "deck {}", s.id);
         let [mean, most] = summary.surveyed_off.unwrap();
         // The survey and the rule agree to a metre over the freeway on
-        // average; at most to 2 m, as the rule's girders, by the
-        // inventory's longest span (item 48), are 1.0 m deep where the
-        // survey leaves 2.1 m over the clearance.
-        assert!(mean < 1.0 && most < 2.0, "deck {}: {mean:.2} m from the rule on average, {most:.2} m at most", s.id);
+        // average, and to 1.5 m at most: the rule's girders are AASHTO's
+        // least depth for the deeper of the main and approach spans.
+        assert!(mean < 1.0 && most < 1.5, "deck {}: {mean:.2} m from the rule on average, {most:.2} m at most", s.id);
     }
 }
 
