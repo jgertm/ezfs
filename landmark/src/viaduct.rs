@@ -20,7 +20,7 @@
 //! | What the deck carries, how wide | each way by `road::rules` from its tags | the map; the rules' own sources |
 //! | Deck width | the ways' widths side by side, and a barrier's foot each side; the inventory's deck width (item 52) where one record is this deck's alone and agrees within half | chosen; item 52 |
 //! | Where the deck begins and ends | the mapped bridge; an end on the ground moves out to the other carriageway's end where the inventory has both as one structure (item 8), by `PAIR_SHIFT` at most | the map; the inventory |
-//! | The road's profile | one profile along the whole axis, approaches and deck: at or above what the crossings ask, on the lidar's or the published deck where there is one, on the ground at the deck's ends and at the axis's ends, no steeper than the class's grade, with parabolic vertical curves (`crate::grade`); beyond `NEAR_GROUND` of the deck, never under the ground, at the ground's own grade. Where these disagree, the ground at the axis's ends gives way first, then the survey's slack; a crossing's clearance never does | Caltrans Highway Design Manual, table 204.3 and index 204.4 |
+//! | The road's profile | one profile along the whole axis, approaches and deck: at or above what the crossings ask, on the lidar's or the published deck where there is one, on the ground at the deck's ends and at the axis's ends, no steeper than the class's grade, with parabolic vertical curves (`crate::grade`); beyond `NEAR_GROUND` of the deck, never under the ground, at the ground's own grade; where it would not come down to the ground before the axis's end, its height over the ground falls by the class's grade at least, out from the deck, so that it comes down a hill steeper than the rule with the hill. Where these disagree, the ground at the axis's ends gives way first, then the survey's slack; a crossing's clearance never does | Caltrans Highway Design Manual, table 204.3 and index 204.4 |
 //! | Height at the ends | the profile's there; at a joint in the air, the other deck's roadway and grade carried on for `JOINT_LOOK` | the profile; the other deck |
 //! | Where two decks wait on each other | the height both decks' clearances ask of the joint, never the ground's | chosen |
 //! | The ground beside the approaches | shaped to the road's profile at build time (`crate::embankment`); the rest of the approach, the roads that join it and the roads beside the deck on their ground keep their ground | Caltrans Highway Design Manual, index 304.1 |
@@ -1249,6 +1249,29 @@ pub fn ramped(spans: &Spans, span: &Span, planned: &HashMap<i64, Planned>, terra
     }
     for ((r, l), f) in road.iter_mut().zip(&lower).zip(&floor) {
         *r = r.max(*l).max(*f);
+    }
+    // Where the road does not come down to its ground before the
+    // axis's end, or before more than the ground holds it up (a
+    // crossing's clearance or a joint), on a hill steeper than the rule:
+    // there it comes down with the hill. Its height over the ground,
+    // the ground's dips filled to the sag curve, falls by the design's
+    // grade at least, out from the deck.
+    let laid = grade::filled(fine, &floor, design.sag);
+    for n in 0..2 {
+        // From the sample at or beyond the deck's end: the deck keeps
+        // its own.
+        let start = if n == 0 { ((s0 / fine).floor().max(0.0) as usize).min(samples_all) } else { ((s1 / fine).ceil() as usize).min(samples_all) };
+        let outwards: Vec<usize> = if n == 0 { (0..start).rev().collect() } else { (start + 1..=samples_all).collect() };
+        let free: Vec<usize> = outwards.iter().copied().take_while(|&k| lower[k] <= floor[k] + 0.01).collect();
+        if free.len() < outwards.len() || free.iter().any(|&k| road[k] - floor[k] < TOLERANCE) {
+            continue;
+        }
+        let mut above = road[start] - laid[start];
+        for k in free {
+            above = (above - design.grade * fine).max(0.0);
+            road[k] = road[k].min(laid[k] + above).max(floor[k]);
+            above = road[k] - laid[k];
+        }
     }
     // A survey's deck as it is: the rules shape the road around it.
     for (k, r) in road.iter_mut().enumerate() {
