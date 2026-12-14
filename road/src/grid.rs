@@ -59,7 +59,7 @@
 //! | 0    | where its references begin, counted from the first          |
 //! | 1    | bits 0-9 how many segments                                   |
 //! | 2    | where its quarters begin, or 0 if it is not divided          |
-//! | 3    | zero                                                         |
+//! | 3    | which of its segments are on a route (`routed`): bit n for its segment n below 31; bit 31 if one from 31 on is |
 //!
 //! A segment:
 //!
@@ -469,15 +469,6 @@ fn paved(tile: &RoadTile) -> Table {
         next += 1;
     }
 
-    let mut references: Vec<u32> = Vec::new();
-    let mut cell_words = Vec::with_capacity(cells.len() * CELL_WORDS);
-    for cell in &cells {
-        cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, 0]);
-        references.extend(&cell.roads);
-    }
-    let cells_at = HEADER;
-    let references_at = cells_at + cell_words.len();
-    let segments_at = references_at + references.len();
     // The routes' segments, numbered in the order of the segments.
     let mut routes: Vec<u32> = Vec::new();
     let mut unrouted = 0;
@@ -495,6 +486,15 @@ fn paved(tile: &RoadTile) -> Table {
             None => 0,
         })
         .collect();
+    let mut references: Vec<u32> = Vec::new();
+    let mut cell_words = Vec::with_capacity(cells.len() * CELL_WORDS);
+    for cell in &cells {
+        cell_words.extend([references.len() as u32, cell.roads.len() as u32, cell.quarters, routed(&cell.roads, &route_of)]);
+        references.extend(&cell.roads);
+    }
+    let cells_at = HEADER;
+    let references_at = cells_at + cell_words.len();
+    let segments_at = references_at + references.len();
     let routes_at = segments_at + segments.len() * SEGMENT_WORDS;
     let far_at = routes_at + routes.len();
     let mut words = empty();
@@ -520,6 +520,15 @@ fn paved(tile: &RoadTile) -> Table {
     words.extend(routes);
     words.extend(far_field(&segments, metres));
     Table { words, dropped: builder.dropped, unrouted }
+}
+
+/// Which of a cell's segments `roads` are on a route, as its word 3
+/// holds it: bit n for its segment n below 31, and bit 31 if one from
+/// 31 on is. `route_of` gives each segment's route segment, 0 for none.
+/// The shader walks only these for the vehicles (roads.wgsl,
+/// `road_vehicles`).
+fn routed(roads: &[u32], route_of: &[u32]) -> u32 {
+    roads.iter().enumerate().filter(|&(_, &road)| route_of[road as usize] > 0).fold(0, |mask, (n, _)| mask | 1 << n.min(31))
 }
 
 /// The far field: for each level, each cell's eight shares and four

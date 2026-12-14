@@ -282,3 +282,31 @@ fn a_vehicle_is_hidden_in_a_tunnel_and_comes_out_in_its_slot() {
         }
     }
 }
+
+/// The segments of a cell that the shader walks for vehicles
+/// (roads.wgsl, `road_vehicles`): those its word 3 marks below 31, and
+/// all from 31 on where its bit 31 is set.
+fn walked(routed: u32, count: usize) -> Vec<usize> {
+    let marked = (0..31.min(count)).filter(|&n| routed >> n & 1 == 1);
+    let rest = if routed >> 31 == 1 { 31..count } else { 0..0 };
+    marked.chain(rest).collect()
+}
+
+#[test]
+fn the_vehicles_walk_finds_every_segment_on_a_route_in_each_cell() {
+    let held = Held::at(ON_101.0, ON_101.1);
+    let words = &held.words;
+    let entry = |reference: u32| words[words[3] as usize + reference as usize * grid::SEGMENT_WORDS + 7] >> 16 & 0x7fff;
+    let mut cells_with_routes = 0;
+    for index in 0..words[9] as usize {
+        let listed = grid::listed(words, index);
+        let routed = words[words[1] as usize + index * grid::CELL_WORDS + 3];
+        let on_routes: Vec<usize> = (0..listed.len()).filter(|&n| entry(listed[n]) > 0).collect();
+        let found: Vec<usize> = walked(routed, listed.len()).into_iter().filter(|&n| entry(listed[n]) > 0).collect();
+        assert_eq!(found, on_routes, "cell {index}: the walk misses a segment on a route");
+        // A segment below 31 that is marked is on a route.
+        assert!((0..31.min(listed.len())).all(|n| routed >> n & 1 == 0 || entry(listed[n]) > 0), "cell {index}: a marked segment is on no route");
+        cells_with_routes += usize::from(!on_routes.is_empty());
+    }
+    assert!(cells_with_routes > 0, "no cell beside US 101 lists a segment on a route");
+}

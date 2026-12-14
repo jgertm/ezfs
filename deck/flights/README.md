@@ -56,6 +56,23 @@ The fidelity controller changes the level during a flight. To compare levels, ho
 The address turns off the controller. The frames are not paced to a rate, so `missed` is not counted.
 A held run adds no line to the trend file. `costmap fit` does not read its report.
 
+## Read the shader registers
+
+A pixel shader that holds more registers lets fewer groups of fragments run at the same time on the Deck's GPU.
+A small change to a long shader can thus slow every pixel that the shader draws.
+
+1. Fly one route with `--shader-stats` and a held level.
+
+   ```sh
+   bazelisk run //deck/flights:run -- --only dense-sf-084 --repeats 1 --shader-stats --hold 'scale=0.75&detail=0.7'
+   ```
+
+2. Read `stderr.log` of the flight in the raw directory. Each `*** SHADER STATS ***` block gives one compiled shader.
+3. Compare `VGPRs` and `Subgroups per SIMD` of the pixel shaders with those of the base commit.
+
+The driver writes the statistics only when it compiles, so the option turns off its shader cache. The frame times of such a flight are not valid.
+The terrain shader holds 168 VGPRs, the most for six subgroups per SIMD. `Pre-Sched VGPRs` gives the registers that it needs before the driver fills them.
+
 ## When the command does not measure
 
 The command checks the Deck before the run and before each flight. It does not measure when:

@@ -233,24 +233,11 @@ fn fs(in: VsOut) -> FsOut {
         return fs_out_own(flat * in.through + in.added, vec3f(0.0), vec3f(0.0), in.distance);
     }
 
-    let normal = normalize(surface_at.xyz);
-    // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
-    var sunlit = 1.0;
-    if any(in.sun > vec3f(0.0)) {
-        sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
-        * cloud_shadow(in.position, in.height);
-    }
-
-    let light = lighting_of(in.sun, in.moon, in.sky, up);
     // Street lights and the land's other light come on as the light
     // fails, at the illuminance their photocells switch at on a surface
     // facing the northern sky: half the sky's on level ground
     // (`lights::fixture::ROADWAY_SWITCH`).
     let night = !DAY_ONLY && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
-
-    // The moon casts no shadow.
-    let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
-        + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
 #if SHORE
     // How much of the pixel is water. The land is worked out only where
     // some of it is land, and the water only where some is water: on a
@@ -261,24 +248,45 @@ fn fs(in: VsOut) -> FsOut {
 #else
     let dry = true;
 #endif
+    // The cell of roads the fragment walks, and their vehicles, first:
+    // here the shader holds few other values (`road_vehicles`). The
+    // camera's and the sun's directions in east, north and up.
+    let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
+    var road_cell_at = 0u;
+    var vehicles = Traffic(vec4f(0.0), 0.0);
+    if dry {
+        road_cell_at = road_walk(road_at, road_dx, road_dy, road_metres);
+        let road_eye = vec3f(dot(to_eye, frame.ground_east.xyz), dot(to_eye, frame.ground_north.xyz), dot(to_eye, up));
+        let road_sun = vec3f(dot(sun, frame.ground_east.xyz), dot(sun, frame.ground_north.xyz), dot(sun, up));
+        vehicles = road_vehicles(road_cell_at, road_at, road_dx, road_dy, road_metres, night, road_eye, road_sun);
+    }
+
+    let normal = normalize(surface_at.xyz);
+    // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
+    var sunlit = 1.0;
+    if any(in.sun > vec3f(0.0)) {
+        sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
+        * cloud_shadow(in.position, in.height);
+    }
+
+    let light = lighting_of(in.sun, in.moon, in.sky, up);
+
+    // The moon casts no shadow.
+    let illuminance = light.sun * max(dot(normal, sun), 0.0) * sunlit
+        + light.moon * max(dot(normal, frame.moon_dir.xyz), 0.0) + ambient(light, normal, up);
     // What the meter takes apart is kept apart too (`fs_out_own`): the
     // aircraft's own landing and taxi lights' share, and below, the
     // land's points less their mean.
     var own = vec3f(0.0);
     var ground = vec3f(0.0);
     var unmeant = vec3f(0.0);
-    // The camera's and the sun's directions in east, north and up, for
-    // the roads' vehicles (`road_traffic`).
-    let road_eye = vec3f(dot(to_eye, frame.ground_east.xyz), dot(to_eye, frame.ground_north.xyz), dot(to_eye, up));
-    let road_sun = vec3f(dot(sun, frame.ground_east.xyz), dot(sun, frame.ground_north.xyz), dot(sun, up));
     if dry {
         // Land is matt.
         let albedo = land(in.grid, g, grain);
 #if SPOT_ONCE
         // The roads found first, and the aircraft's lights on the land and
         // on a road there worked out together (`spot_ground_twice`).
-        let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_eye, road_sun);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
         var road_spot = vec3f(0.0);
         if on.road.cover > 0.0 && !tuned(TUNED_ROADS_MATT) {
             let both = spot_ground_twice(Surface(albedo, 0.0, 1.0, 0.04), on.road.surface, normal, to_eye, in.position);
@@ -293,8 +301,7 @@ fn fs(in: VsOut) -> FsOut {
         ground = albedo / PI * illuminance + own;
 
         // The roads on it, by how much of the pixel they cover.
-        let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_eye, road_sun);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
 #endif
         var reflectance = albedo;
         if on.road.cover > 0.0 && tuned(TUNED_ROADS_MATT) {
