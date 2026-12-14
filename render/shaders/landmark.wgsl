@@ -807,6 +807,10 @@ fn fs(in: VsOut) -> FsOut {
             if (finish.light & WARD) != 0u {
                 fraction = HOSPITAL_LIT;
             }
+            // DOE large office overnight share (see HOSPITAL_LIT).
+            if (finish.light & OFFICE_NIGHT) != 0u {
+                fraction = 0.05;
+            }
             let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
             window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
         }
@@ -909,7 +913,7 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & WARD) != 0u);
+    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT)) != 0u);
     luminance += window_white * dusk * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }

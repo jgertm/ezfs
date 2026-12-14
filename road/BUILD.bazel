@@ -1,4 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//gallery:renderer.bzl", "browser_test")
 
 # Roads and railways as data: what a way of OpenStreetMap is taken to
 # be, the rules that fill what its tags leave open, the tile the page
@@ -23,6 +24,7 @@ rust_library(
     visibility = ["//visibility:public"],
     deps = [
         "@crates//:serde",
+        "//noise",
         "//road/design",
         "//terrain:format",
         "@crates//:miniz_oxide",
@@ -34,6 +36,25 @@ rust_test(
     size = "small",
     crate = ":road",
     edition = "2024",
+)
+
+# render/shaders/traffic.wgsl against `traffic`: a compute pass in the
+# pinned headless Chrome, on the renderer of --//gallery:renderer.
+browser_test(
+    name = "traffic_wgsl_test",
+    srcs = ["tests/traffic_wgsl.rs"],
+    compile_data = ["//render:wgsl"],
+    data = ["//server:shaders"],
+    rustc_env = {"SHADERS": "$${pwd}/$(BINDIR)/render/wgsl"},
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:shaders)"},
+    deps = [
+        ":road",
+        "//browser",
+        "//gallery",
+        "//noise",
+        "@crates//:serde_json",
+    ],
 )
 
 exports_files(["defs.bzl"])

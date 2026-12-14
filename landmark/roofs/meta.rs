@@ -63,7 +63,7 @@ fn windows(out: &mut Skin, a: DVec2, b: DVec2, lo: f64, hi: f64, floors: u8, m: 
 }
 
 impl Roof {
-    fn deck(&self) -> f64 {
+    pub(super) fn deck(&self) -> f64 {
         // A second, high mode on 21 is the equipment enclosure. The
         // valley between it and the planted deck is at about 17 m AGL.
         median(
@@ -77,7 +77,7 @@ impl Roof {
 
     // Trace contiguous class-6 cells above the deck. The small isolated
     // islands represent roof lights, the broad ones mechanical penthouses.
-    fn steps(&self, deck: f64, tol: f64, low: bool) -> Vec<(Vec<DVec2>, f64)> {
+    pub(super) fn steps(&self, deck: f64, tol: f64, low: bool) -> Vec<(Vec<DVec2>, f64)> {
         let span = |k: usize| {
             let v = self.surface.iter().map(|p| p[k]);
             let start = v.clone().min().unwrap();

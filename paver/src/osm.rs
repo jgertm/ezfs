@@ -5,6 +5,7 @@ use std::path::Path;
 
 use osmpbf::Element;
 use road::Jurisdiction;
+use road::class::Class;
 use road::rules::{self, Described, Omitted};
 
 use crate::network::Region;
@@ -24,6 +25,10 @@ pub struct Way {
     pub lit: bool,
     /// Explicit OSM lighting takes precedence over the built-up-land fallback.
     pub mapped_lit: Option<bool>,
+    /// What its route reads of its tags (`routes`).
+    pub tags: crate::routes::Tags,
+    /// Its place on its route, if its class has traffic: `routes::assign`.
+    pub route: Option<crate::routes::OnRoute>,
 }
 
 /// What the file had.
@@ -48,6 +53,10 @@ struct Raw {
     described: Result<Described, Omitted>,
     /// A bridge as it would be on the ground.
     span: Option<Described>,
+    /// A tunnel of a class with traffic as it would be on the ground:
+    /// for its route only (`routes`).
+    tunnel: Option<Described>,
+    tags: crate::routes::Tags,
 }
 
 /// A closed outline of the land the light is made from (`land`): what
@@ -79,10 +88,11 @@ pub fn length(points: &[(f64, f64)]) -> f64 {
 /// The ways of the file that are drawn somewhere in the region, the
 /// bridges among its ways as they would lie on the ground (which
 /// `network::join` takes up where a landmark's deck ends), counts, and
-/// the outlines of the land in the file's order, each whole (`land`).
-/// Each compressed block is decoded once. Keep nodes and tagged ways in separate
+/// the outlines of the land in the file's order, each whole (`land`),
+/// and the tunnels of the classes with traffic as they would lie on the
+/// ground, for their routes (`routes`). Each compressed block is decoded once. Keep nodes and tagged ways in separate
 /// arrays until the references can be joined, including across PBF blocks.
-pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<(Vec<Way>, Vec<Way>, Counts, Vec<Outline>), String> {
+pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<(Vec<Way>, Vec<Way>, Counts, Vec<Outline>, Vec<Way>), String> {
     let (taken, mut places) = mapfile::fold(
         path,
         || (Vec::new(), Vec::new()),
@@ -124,12 +134,22 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                 Some("no") => Some(false),
                 _ => None,
             };
+            let tunnel = (described == Err(Omitted::Tunnel))
+                .then(|| {
+                    let hidden = |key: &str| matches!(key, "tunnel" | "covered" | "indoor" | "location");
+                    rules::describe(&|key| if hidden(key) { None } else { tag(key) }, jurisdiction).ok().flatten()
+                })
+                .flatten()
+                .filter(|d| road::traffic::carries(d.class));
+            let tags = if Class::of(&tag).is_some_and(road::traffic::carries) { crate::routes::tags(&tag) } else { Default::default() };
             out.push(Taken::Road(Raw {
                 mapped_lit,
                 id: way.id(),
                 nodes: way.refs().collect(),
                 described,
                 span,
+                tunnel,
+                tags,
             }));
         },
         |(mut ways, mut nodes), (mut w, mut n)| {
@@ -176,7 +196,7 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
     .collect();
 
     let mut counts = Counts::default();
-    let (mut ways, mut spans) = (Vec::new(), Vec::new());
+    let (mut ways, mut spans, mut tunnels) = (Vec::new(), Vec::new(), Vec::new());
     // Where each way's nodes are, looked up among tens of millions: on
     // every core.
     // A regional file's ways may run out of it: such a way is cut
@@ -200,6 +220,8 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                 chain: 0,
                 lit: false,
                 mapped_lit: way.mapped_lit,
+                tags: way.tags.clone(),
+                route: None,
             }
         };
         match way.described {
@@ -214,6 +236,9 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
                     entry.0 += 1;
                     entry.1 += length(&points);
                 }
+                if let Some(described) = way.tunnel.clone().filter(|d| region.holds(&points, d.min_level)) {
+                    tunnels.push(make(described, nodes.clone(), points.clone()));
+                }
                 if let Some(described) = way.span {
                     spans.push(make(described, nodes, points));
                 }
@@ -222,5 +247,6 @@ pub fn ways(path: &Path, jurisdiction: Jurisdiction, region: &Region) -> Result<
     }
     ways.sort_by_key(|way| way.id);
     spans.sort_by_key(|way| way.id);
-    Ok((ways, spans, counts, outlines))
+    tunnels.sort_by_key(|way| way.id);
+    Ok((ways, spans, counts, outlines, tunnels))
 }

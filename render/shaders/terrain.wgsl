@@ -267,6 +267,10 @@ fn fs(in: VsOut) -> FsOut {
     var own = vec3f(0.0);
     var ground = vec3f(0.0);
     var unmeant = vec3f(0.0);
+    // The camera's and the sun's directions in east, north and up, for
+    // the roads' vehicles (`road_traffic`).
+    let road_eye = vec3f(dot(to_eye, frame.ground_east.xyz), dot(to_eye, frame.ground_north.xyz), dot(to_eye, up));
+    let road_sun = vec3f(dot(sun, frame.ground_east.xyz), dot(sun, frame.ground_north.xyz), dot(sun, up));
     if dry {
         // Land is matt.
         let albedo = land(in.grid, g, grain);
@@ -274,7 +278,7 @@ fn fs(in: VsOut) -> FsOut {
         // The roads found first, and the aircraft's lights on the land and
         // on a road there worked out together (`spot_ground_twice`).
         let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position));
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_eye, road_sun);
         var road_spot = vec3f(0.0);
         if on.road.cover > 0.0 && !tuned(TUNED_ROADS_MATT) {
             let both = spot_ground_twice(Surface(albedo, 0.0, 1.0, 0.04), on.road.surface, normal, to_eye, in.position);
@@ -290,7 +294,7 @@ fn fs(in: VsOut) -> FsOut {
 
         // The roads on it, by how much of the pixel they cover.
         let road_metres = vec2f(mix(tile.road_metres.x, tile.road_metres.y, road_at.y / 256.0), tile.road_metres.z);
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position));
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_eye, road_sun);
 #endif
         var reflectance = albedo;
         if on.road.cover > 0.0 && tuned(TUNED_ROADS_MATT) {
@@ -304,7 +308,8 @@ fn fs(in: VsOut) -> FsOut {
 #else
             let spot = spot_ground(on.road.surface, normal, to_eye, in.position);
 #endif
-            ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit) + spot, on.road.cover);
+            // The vehicles' shadows take the sun's direct light.
+            ground = mix(ground, lit(on.road.surface, light, normal, to_eye, up, sunlit * (1.0 - on.traffic_shadow)) + spot, on.road.cover);
             own = mix(own, spot, on.road.cover);
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);
         }
@@ -316,6 +321,8 @@ fn fs(in: VsOut) -> FsOut {
             let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
             let land = land_points(land_at, up, position_dx, position_dy, on.land);
             ground += (reflectance / PI * on.street + land / PI) * city;
+            // The vehicles' lamps.
+            ground += on.traffic;
             // The meter reads the land's light at its mean, as a meter's
             // cell does, not where its sparse points happen to fall on its
             // grid: a turn of the view by a pixel would otherwise change

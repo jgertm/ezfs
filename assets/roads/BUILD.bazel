@@ -91,3 +91,17 @@ rust_test(
         "@crates//:serde_json",
     ],
 )
+
+# The vehicles on the built roads, through the tables the shader reads.
+rust_test(
+    name = "traffic_test",
+    size = "small",
+    srcs = ["traffic_test.rs"],
+    data = [":roads"],
+    edition = "2024",
+    deps = [
+        ":built",
+        "//road",
+        "//terrain",
+    ],
+)

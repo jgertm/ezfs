@@ -92,6 +92,10 @@ streams! {
     /// gives no height for, and where an industrial site's lamps stand
     /// (`landmark/refinery`).
     INDUSTRIAL_SITE = 17, version 1;
+    /// Which places along a lane of a road hold a vehicle, and what
+    /// vehicle: keyed by the road's route, the lane and the place's
+    /// number (`road::traffic`).
+    TRAFFIC = 18, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

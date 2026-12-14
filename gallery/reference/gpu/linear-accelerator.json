@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 999239,
-  "draw_calls": 226,
-  "memory_mib": 373,
+  "triangles": 1000193,
+  "draw_calls": 230,
+  "memory_mib": 374,
   "bytes_written": 229067272,
   "overdraw": 1.16,
-  "fragment_operations": 3547813570,
-  "shadow_triangles": 105373,
+  "fragment_operations": 3622378383,
+  "shadow_triangles": 105988,
   "shadow_draw_calls": 13,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 21040,
+      "triangles": 21655,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,15 +83,15 @@
     {
       "name": "scene solid",
       "draw_calls": 129,
-      "triangles": 378691,
+      "triangles": 378681,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
     },
     {
       "name": "scene thin",
-      "draw_calls": 69,
-      "triangles": 513693,
+      "draw_calls": 73,
+      "triangles": 514042,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -260,7 +260,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 8756
+      "triangles": 9105
     },
     {
       "name": "bridges shadow",
@@ -268,7 +268,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 248
+      "triangles": 240
     },
     {
       "name": "landmark shadow, faint parts",
@@ -276,7 +276,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12036
+      "triangles": 12310
     },
     {
       "name": "sea state",
@@ -314,10 +314,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.685,
-      "work": 3752.0,
+      "work": 3868.0,
       "triangles": 234188
     },
     {
@@ -332,10 +332,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.02,
-      "work": 4828.0,
+      "work": 4898.0,
       "triangles": 9276
     },
     {
@@ -354,7 +354,7 @@
       "texture_reads": 15,
       "coverage": 0.008,
       "work": 2716.0,
-      "triangles": 113830
+      "triangles": 113820
     },
     {
       "name": "sky",
@@ -420,19 +420,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.003,
-      "work": 2283.0,
-      "triangles": 32455
+      "work": 2285.0,
+      "triangles": 32804
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.021,
-      "work": 3239.0,
+      "work": 3241.0,
       "triangles": 228622
     },
     {
@@ -513,8 +513,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 3.93,
-      "screen_gpu_ms": 6.79,
+      "gpu_ms": 3.95,
+      "screen_gpu_ms": 6.83,
       "screen": [
         1920,
         1080
@@ -524,8 +524,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 3.93,
-      "screen_gpu_ms": 6.79,
+      "gpu_ms": 3.96,
+      "screen_gpu_ms": 6.83,
       "screen": [
         1920,
         1080
@@ -535,7 +535,7 @@
   ],
   "buildings": {
     "10": 4902,
-    "11": 4727,
+    "11": 4717,
     "12": 4332,
     "13": 68128,
     "14": 33317,

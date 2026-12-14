@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1157840,
+  "triangles": 1159486,
   "draw_calls": 263,
-  "memory_mib": 373,
+  "memory_mib": 374,
   "bytes_written": 183475912,
-  "overdraw": 2.283,
-  "fragment_operations": 5142129140,
+  "overdraw": 2.299,
+  "fragment_operations": 5173509620,
   "shadow_triangles": 0,
   "shadow_draw_calls": 0,
   "passes": [
@@ -67,7 +67,7 @@
     {
       "name": "scene solid",
       "draw_calls": 130,
-      "triangles": 470389,
+      "triangles": 470163,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -75,7 +75,7 @@
     {
       "name": "scene thin",
       "draw_calls": 84,
-      "triangles": 606521,
+      "triangles": 607721,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -99,7 +99,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 19354,
+      "triangles": 19690,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -115,7 +115,7 @@
     {
       "name": "glare splat",
       "draw_calls": 1,
-      "triangles": 19354,
+      "triangles": 19690,
       "pixels": 518400,
       "samples": 1,
       "bytes_written": 4147200
@@ -278,10 +278,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.526,
-      "work": 2775.0,
+      "work": 2834.0,
       "triangles": 143636
     },
     {
@@ -296,10 +296,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.004,
-      "work": 5418.0,
+      "work": 5455.0,
       "triangles": 15578
     },
     {
@@ -317,8 +317,8 @@
       "operations": 3014,
       "texture_reads": 15,
       "coverage": 0.005,
-      "work": 3658.0,
-      "triangles": 129590
+      "work": 3656.0,
+      "triangles": 129364
     },
     {
       "name": "sky",
@@ -386,19 +386,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.004,
-      "work": 2569.0,
-      "triangles": 43919
+      "work": 2593.0,
+      "triangles": 45119
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.007,
-      "work": 3375.0,
+      "work": 3377.0,
       "triangles": 245182
     },
     {
@@ -447,9 +447,9 @@
       "pass": "scene lights",
       "operations": 113,
       "texture_reads": 2,
-      "coverage": 0.653,
+      "coverage": 0.669,
       "work": 173.0,
-      "triangles": 19354
+      "triangles": 19690
     },
     {
       "name": "rotor",
@@ -465,7 +465,7 @@
       "operations": 33,
       "texture_reads": 1,
       "coverage": null,
-      "triangles": 19354
+      "triangles": 19690
     },
     {
       "name": "glare 1",
@@ -552,8 +552,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.8,
-      "screen_gpu_ms": 8.3,
+      "gpu_ms": 4.82,
+      "screen_gpu_ms": 8.32,
       "screen": [
         1920,
         1080
@@ -563,8 +563,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.81,
-      "screen_gpu_ms": 8.3,
+      "gpu_ms": 4.82,
+      "screen_gpu_ms": 8.32,
       "screen": [
         1920,
         1080
@@ -576,7 +576,7 @@
     "10": 19247,
     "11": 27310,
     "12": 5407,
-    "13": 41683,
+    "13": 41457,
     "14": 78217
   },
   "terrain": {

@@ -348,6 +348,8 @@ const TUNED_NO_CLOUD_HISTORY = 25u;
 const TUNED_CLOUD_TRUTH = 27u;
 // Every house with all its detail (`Tuning::houses_full`).
 const TUNED_HOUSES_FULL = 28u;
+// The roads' vehicles left out (`Tuning::no_traffic`).
+const TUNED_NO_TRAFFIC = 26u;
 
 // Whether this is the day's variant of a scene's shader (`DAY`,
 // `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in

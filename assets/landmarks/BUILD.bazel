@@ -38,6 +38,8 @@ regional_maps(
         "ames_map": "37.409,-122.071,37.422,-122.052",
         "shoreline_map": "37.422,-122.087,37.430,-122.073",
         "meta_map": "37.474,-122.169,37.489,-122.143",
+        "google_map": "37.414,-122.090,37.430,-122.052",
+        "caribbean_map": "37.403,-122.038,37.427,-121.995",
         "nvidia_map": "37.365,-121.974,37.377,-121.958",
         "candlestick_map": "37.704,-122.394,37.719,-122.373",
         "diablo_map": "37.879,-121.918,37.884,-121.910",
@@ -262,6 +264,10 @@ landmark_index(
         ":lick",
         ":nvidia",
         ":meta",
+        ":googleplex",
+        ":charleston",
+        ":bay_view",
+        ":caribbean",
         ":shoreline",
         ":ames",
         ":pa_towers",
@@ -1227,6 +1233,10 @@ osm_extract(name = "nvidia_map")
 
 osm_extract(name = "meta_map")
 
+osm_extract(name = "google_map")
+
+osm_extract(name = "caribbean_map")
+
 osm_extract(name = "shoreline_map")
 
 osm_extract(name = "ames_map")
@@ -1241,6 +1251,36 @@ genrule(
 )
 
 roof_surfaces(name = "nvidia", survey = ":nvidia.survey.json", tags = ["cpu:8"])
+
+[
+    genrule(
+        name = site + "_survey",
+        srcs = [":" + area, "@geoids//:geoid18", "@noaa_lidar//:sf_bay_2025_" + site],
+        outs = [site + ".survey.json", site + ".lights.json"],
+        tools = ["//surveyor:surveyor_roofs"],
+        cmd = "$(location //surveyor:surveyor_roofs) --name '" + title + "' --map $(location :" + area + ") --way " + ways +
+              " --kind " + kind + " --pitch 4 --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast'" +
+              " --geoid18 $(location @geoids//:geoid18) --path-lights $(location :" + site + ".lights.json) --out $(location :" + site + ".survey.json) $(locations @noaa_lidar//:sf_bay_2025_" + site + ")",
+        tags = ["cpu:8"],
+    )
+    for site, title, area, kind, ways in [
+        ("googleplex", "Googleplex", "google_map", "googleplex", "23733663,23733659,23733661,23733664"),
+        ("charleston", "Google Charleston East", "google_map", "dragonscale", "741753434"),
+        ("bay_view", "Google Bay View", "google_map", "dragonscale", "821621412,821621411,821621414"),
+        ("caribbean", "Google Caribbean", "caribbean_map", "terraces", "1313390124,1313390490"),
+    ]
+]
+
+[
+    roof_surfaces(
+        name = site,
+        survey = ":" + site + ".survey.json",
+        light_set = ":" + site + ".lights.json",
+        tolerances = ["0.65", "1.5", "3.2", "5", "10", "20"],
+        tags = ["cpu:8"],
+    )
+    for site in ["googleplex", "charleston", "bay_view", "caribbean"]
+]
 
 genrule(
     name = "meta_survey",
@@ -1279,7 +1319,7 @@ rust_test(
     name = "campus_roofs_test",
     size = "small",
     srcs = ["campus_roofs_test.rs"],
-    data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json", ":shoreline.survey.json", ":ames.survey.json"],
+    data = [":landmarks", ":ownership", ":nvidia.survey.json", ":meta.survey.json", ":charleston.survey.json", ":bay_view.survey.json", ":googleplex.survey.json", ":caribbean.survey.json", ":shoreline.survey.json", ":ames.survey.json"],
     edition = "2024",
     deps = ["//geodesy", "//landmark/format", "@crates//:glam", "@crates//:serde_json"],
     aliases = {"//landmark/format": "landmark"},

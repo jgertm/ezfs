@@ -377,6 +377,12 @@ impl Sim {
         }
     }
 
+    /// The traffic's rows the renderer sent with its last frame: the
+    /// odometers that place every vehicle, and the hour's share.
+    pub fn traffic_sent(&self) -> [u32; 36] {
+        self.app.borrow().renderer.traffic_sent()
+    }
+
     /// What the surface said at the last frame: `success`, `timeout`,
     /// `occluded`, `outdated`, `lost`, `offscreen`...
     pub fn surface_said(&self) -> &'static str {

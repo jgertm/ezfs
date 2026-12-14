@@ -2,7 +2,7 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
@@ -12,7 +12,7 @@
   "memory_mib": 403,
   "bytes_written": 229067272,
   "overdraw": 1.281,
-  "fragment_operations": 4318239836,
+  "fragment_operations": 4424579573,
   "shadow_triangles": 79203,
   "shadow_draw_calls": 16,
   "passes": [
@@ -316,10 +316,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.679,
-      "work": 4323.0,
+      "work": 4492.0,
       "triangles": 197578
     },
     {
@@ -334,10 +334,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.015,
-      "work": 5138.0,
+      "work": 5175.0,
       "triangles": 9732
     },
     {
@@ -423,19 +423,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.014,
-      "work": 2264.0,
+      "work": 2266.0,
       "triangles": 76072
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.026,
-      "work": 3252.0,
+      "work": 3254.0,
       "triangles": 241834
     },
     {
@@ -516,8 +516,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.21,
-      "screen_gpu_ms": 9.0,
+      "gpu_ms": 5.24,
+      "screen_gpu_ms": 9.05,
       "screen": [
         1920,
         1080
@@ -527,8 +527,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.21,
-      "screen_gpu_ms": 9.0,
+      "gpu_ms": 5.24,
+      "screen_gpu_ms": 9.04,
       "screen": [
         1920,
         1080

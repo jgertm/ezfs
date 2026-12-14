@@ -2,7 +2,7 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
@@ -12,7 +12,7 @@
   "memory_mib": 372,
   "bytes_written": 203901448,
   "overdraw": 1.116,
-  "fragment_operations": 4283981199,
+  "fragment_operations": 4295345448,
   "shadow_triangles": 215786,
   "shadow_draw_calls": 13,
   "passes": [
@@ -252,10 +252,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.135,
-      "work": 3252.0,
+      "work": 3333.0,
       "triangles": 76420
     },
     {
@@ -270,10 +270,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.032,
-      "work": 4951.0,
+      "work": 4993.0,
       "triangles": 18512
     },
     {
@@ -357,19 +357,19 @@
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2220,
+      "operations": 2222,
       "texture_reads": 16,
       "coverage": 0.022,
-      "work": 2269.0,
+      "work": 2271.0,
       "triangles": 61590
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3534,
+      "operations": 3536,
       "texture_reads": 15,
       "coverage": 0.004,
-      "work": 3274.0,
+      "work": 3276.0,
       "triangles": 56562
     },
     {
@@ -461,8 +461,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.29,
-      "screen_gpu_ms": 7.41,
+      "gpu_ms": 4.3,
+      "screen_gpu_ms": 7.42,
       "screen": [
         1920,
         1080

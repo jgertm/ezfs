@@ -42,10 +42,13 @@
 //! | 9              | the number of cells                                  |
 //! | 10             | where the land's light begins; 0 for none            |
 //! | 11             | zero; the page sets it to 1 where it draws buildings, whose own light is then theirs near the camera (README, "Buildings") |
-//! | 12-15          | zero                                                 |
+//! | 12             | where the routes' segments begin; 0 for none         |
+//! | 13             | the side traffic keeps to: 0 right, 1 left (`traffic::drive_side`) |
+//! | 14, 15         | zero                                                 |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
 //! | ...            | references: for each cell its segments' indices      |
 //! | 8 each         | segments                                             |
+//! | 4 each         | the routes' segments, after the segments             |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
 //! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, the buildings' share in the third, and the residential share in the fourth, as `tile::glow_byte` |
 //!
@@ -67,7 +70,16 @@
 //! | 4    | half its paved width, m, f32                                 |
 //! | 5    | the distance along its way at its beginning, m, f32          |
 //! | 6    | bits 0-3 surface, 4-7 lanes, 8 one way, 9-11 style, 12-15 how many levels above the tile's its `min_level` is, 16-19 its class's rank, 20-25 and 26-31 its shoulders left and right in units of 0.2 m |
-//! | 7    | its chain, and in bit 31 whether it is lit (`lighting`)     |
+//! | 7    | bits 0-15 its chain; 16-30 one more than the number of its route's segment, 0 if it is on no route; 31 whether it is lit (`lighting`) |
+//!
+//! A route's segment (`traffic`, `tile::Route`):
+//!
+//! | word | content                                                      |
+//! |------|--------------------------------------------------------------|
+//! | 0    | the route's key                                              |
+//! | 1    | the distance along the route at the segment's beginning, units of 1/65,536 m, modulo 2^32 |
+//! | 2    | the distance along the route at its end less that, units of 1/256 m, i32 |
+//! | 3    | bits 0-7 the route's class of speed, 8-15 its volume byte    |
 //!
 //! # The far field
 //!
@@ -150,7 +162,23 @@ pub struct Table {
     pub words: Vec<u32>,
     /// Number of entries omitted because a cell list reached its capacity.
     pub dropped: usize,
+    /// Segments of routes that have no route in the table because the
+    /// tile has more than `MOST_ROUTE_SEGMENTS`: they carry no traffic.
+    pub unrouted: usize,
 }
+
+/// The most segments of routes a table holds: bits 16-30 of a
+/// segment's last word.
+pub const MOST_ROUTE_SEGMENTS: usize = (1 << 15) - 1;
+
+/// The most chains a tile may have: bits 0-15 of a segment's last word.
+pub const MOST_CHAINS: u32 = 1 << 16;
+
+/// Where the routes' segments begin, and the side traffic keeps to, in
+/// the table's header.
+pub const ROUTES_WORD: usize = 12;
+pub const SIDE_WORD: usize = 13;
+pub const ROUTE_WORDS: usize = 4;
 
 struct Segment {
     a: [f32; 2],
@@ -165,6 +193,8 @@ struct Segment {
     /// The lumens its heads shed on the ground for each metre of it, if
     /// it is lit.
     lumens_per_metre: f32,
+    /// Its route's segment, as the table holds it.
+    route: Option<[u32; ROUTE_WORDS]>,
 }
 
 /// Metres to a unit of the shader's coordinates at the tile's middle:
@@ -194,13 +224,19 @@ fn segments(tile: &RoadTile) -> Vec<Segment> {
             | shoulder(line.shoulders[0]) << 20
             | shoulder(line.shoulders[1]) << 26;
         let mut start = line.start;
-        for pair in line.points.windows(2) {
+        for (n, pair) in line.points.windows(2).enumerate() {
             let a = [pair[0][0] as f32 * scale, pair[0][1] as f32 * scale];
             let b = [pair[1][0] as f32 * scale, pair[1][1] as f32 * scale];
             let length = ((b[0] - a[0]) * metres[0]).hypot((b[1] - a[1]) * metres[1]);
             let lighting = line.lit.then(|| lighting(line.class, tile.jurisdiction)).flatten();
             if length > 0.0 {
-                assert!(line.chain < 1 << 31, "a chain number is under 2^31");
+                assert!(line.chain < MOST_CHAINS, "a chain number is under 2^16");
+                let route = line.route.as_ref().map(|route| {
+                    let scale = (crate::traffic::UNIT / crate::tile::ROUTE_UNIT) as i64;
+                    let begins = (route.along[n] * scale) as u64 as u32;
+                    let change = i32::try_from(route.along[n + 1] - route.along[n]).expect("a segment under 8,000 km");
+                    [route.key, begins, change as u32, route.speed as u32 | (route.volume as u32) << 8]
+                });
                 out.push(Segment {
                     a,
                     b,
@@ -211,6 +247,7 @@ fn segments(tile: &RoadTile) -> Vec<Segment> {
                     group: (above as usize).min(3),
                     light: line.surface != Surface::Asphalt,
                     lumens_per_metre: lighting.map_or(0.0, |l| l.lumens_per_metre()),
+                    route,
                 });
             }
             start += length;
@@ -386,7 +423,7 @@ fn paved(tile: &RoadTile) -> Table {
     let metres = metres(tile);
     let segments = segments(tile);
     if segments.is_empty() {
-        return Table { words: empty(), dropped: 0 };
+        return Table { words: empty(), dropped: 0, unrouted: 0 };
     }
     let bounds = |points: &[[f32; 2]]| {
         let lo = points.iter().fold([f32::MAX; 2], |lo, p| [lo[0].min(p[0]), lo[1].min(p[1])]);
@@ -441,12 +478,34 @@ fn paved(tile: &RoadTile) -> Table {
     let cells_at = HEADER;
     let references_at = cells_at + cell_words.len();
     let segments_at = references_at + references.len();
-    let far_at = segments_at + segments.len() * SEGMENT_WORDS;
+    // The routes' segments, numbered in the order of the segments.
+    let mut routes: Vec<u32> = Vec::new();
+    let mut unrouted = 0;
+    let route_of: Vec<u32> = segments
+        .iter()
+        .map(|segment| match segment.route {
+            Some(words) if routes.len() / ROUTE_WORDS < MOST_ROUTE_SEGMENTS => {
+                routes.extend(words);
+                (routes.len() / ROUTE_WORDS) as u32
+            }
+            Some(_) => {
+                unrouted += 1;
+                0
+            }
+            None => 0,
+        })
+        .collect();
+    let routes_at = segments_at + segments.len() * SEGMENT_WORDS;
+    let far_at = routes_at + routes.len();
     let mut words = empty();
     words[..10].copy_from_slice(&[1, cells_at as u32, references_at as u32, segments_at as u32, far_at as u32, segments.len() as u32, 0, 0, 0, cells.len() as u32]);
+    if !routes.is_empty() {
+        words[ROUTES_WORD] = routes_at as u32;
+    }
+    words[SIDE_WORD] = crate::traffic::drive_side(tile.jurisdiction) as u32;
     words.extend(cell_words);
     words.extend(references);
-    for segment in &segments {
+    for (segment, route) in segments.iter().zip(&route_of) {
         words.extend([
             segment.a[0].to_bits(),
             segment.a[1].to_bits(),
@@ -455,11 +514,12 @@ fn paved(tile: &RoadTile) -> Table {
             segment.half_width.to_bits(),
             segment.start.to_bits(),
             segment.attributes,
-            segment.chain,
+            segment.chain | route << 16,
         ]);
     }
+    words.extend(routes);
     words.extend(far_field(&segments, metres));
-    Table { words, dropped: builder.dropped }
+    Table { words, dropped: builder.dropped, unrouted }
 }
 
 /// The far field: for each level, each cell's eight shares and four
@@ -558,6 +618,29 @@ pub struct Hit {
     pub along: f32,
     pub attributes: u32,
     pub chain: u32,
+    /// Its route, if it is on one.
+    pub route: Option<RouteAt>,
+}
+
+/// A point's place on a route, as the shader works it out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RouteAt {
+    pub key: u32,
+    /// The distance along the route, units of `traffic::UNIT`, modulo 2^32.
+    pub s: u32,
+    /// Metres of route to a metre along the segment: negative where the
+    /// route runs against the segment's points.
+    pub stretch: f32,
+    pub speed: u32,
+    pub volume: u8,
+}
+
+/// The place on its route of a point `fraction` of the way along a
+/// segment whose route's segment is `words`, `length` metres long.
+pub fn route_at(words: &[u32], fraction: f32, length: f32) -> RouteAt {
+    let change = words[2] as i32;
+    let s = words[1].wrapping_add(((fraction * change as f32) as i32).wrapping_mul(256) as u32);
+    RouteAt { key: words[0], s, stretch: change as f32 / 256.0 / length.max(1e-6), speed: words[3] & 255, volume: (words[3] >> 8) as u8 }
 }
 
 /// Where the cells of a point are looked up: the point held to the
@@ -589,7 +672,9 @@ pub fn sample(words: &[u32], at: [f32; 2], reach: f32, metres: [f32; 2]) -> Opti
             continue;
         }
         let side = if e[0] * d[1] - e[1] * d[0] <= 0.0 { 1.0 } else { -1.0 };
-        let hit = Hit { half_width: float(4), offset: side * distance, along: float(5) + along * length, attributes: segment[6], chain: segment[7] & 0x7fff_ffff };
+        let entry = (segment[7] >> 16 & 0x7fff) as usize;
+        let route = (entry > 0).then(|| route_at(&words[words[ROUTES_WORD] as usize + (entry - 1) * ROUTE_WORDS..][..ROUTE_WORDS], along, length));
+        let hit = Hit { half_width: float(4), offset: side * distance, along: float(5) + along * length, attributes: segment[6], chain: segment[7] & 0xffff, route };
         let rank = |hit: &Hit| hit.attributes >> 16 & 15;
         if best.is_none_or(|best| rank(&hit) > rank(&best)) {
             best = Some(hit);

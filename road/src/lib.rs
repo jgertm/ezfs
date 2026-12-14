@@ -47,10 +47,11 @@ pub mod lighting;
 mod packing;
 pub mod simplify;
 pub mod tile;
+pub mod traffic;
 
 pub use class::{Class, Surface};
 pub use rules::{Jurisdiction, Style};
-pub use tile::{Basis, Line, RoadTile};
+pub use tile::{Basis, Line, RoadTile, Route};
 
 /// The extension of a road tile's file, and of the set's in the index.
 pub const EXTENSION: &str = "road";

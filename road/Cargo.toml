@@ -8,4 +8,5 @@ license.workspace = true
 road_design = { path = "design" }
 miniz_oxide = { workspace = true }
 terrain = { path = "../terrain" }
+noise = { path = "../noise" }
 serde = { workspace = true }
