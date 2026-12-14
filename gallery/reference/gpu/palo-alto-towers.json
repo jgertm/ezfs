@@ -12,7 +12,7 @@
   "memory_mib": 330,
   "bytes_written": 229067272,
   "overdraw": 1.791,
-  "fragment_operations": 5988698818,
+  "fragment_operations": 6104958658,
   "shadow_triangles": 147764,
   "shadow_draw_calls": 16,
   "passes": [
@@ -316,10 +316,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.732,
-      "work": 4430.0,
+      "work": 4602.0,
       "triangles": 203266
     },
     {
@@ -334,10 +334,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.006,
-      "work": 3711.0,
+      "work": 3752.0,
       "triangles": 3782
     },
     {
@@ -516,8 +516,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.44,
-      "screen_gpu_ms": 9.4,
+      "gpu_ms": 5.47,
+      "screen_gpu_ms": 9.45,
       "screen": [
         1920,
         1080
@@ -527,8 +527,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.44,
-      "screen_gpu_ms": 9.39,
+      "gpu_ms": 5.47,
+      "screen_gpu_ms": 9.44,
       "screen": [
         1920,
         1080

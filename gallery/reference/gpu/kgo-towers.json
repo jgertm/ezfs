@@ -12,7 +12,7 @@
   "memory_mib": 346,
   "bytes_written": 203901448,
   "overdraw": 1.153,
-  "fragment_operations": 5065382799,
+  "fragment_operations": 5079437199,
   "shadow_triangles": 50208,
   "shadow_draw_calls": 8,
   "passes": [
@@ -252,10 +252,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.07,
-      "work": 3148.0,
+      "work": 3221.0,
       "triangles": 17872
     },
     {
@@ -270,10 +270,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.26,
-      "work": 6001.0,
+      "work": 6040.0,
       "triangles": 30298
     },
     {

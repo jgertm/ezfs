@@ -156,10 +156,10 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2986,
+      "operations": 3612,
       "texture_reads": 17,
       "coverage": 0.0,
-      "work": 2154.0
+      "work": 2183.0
     },
     {
       "name": "open water",
@@ -173,10 +173,10 @@
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4342,
+      "operations": 4968,
       "texture_reads": 29,
       "coverage": 0.0,
-      "work": 3023.0
+      "work": 3052.0
     },
     {
       "name": "pavement",
