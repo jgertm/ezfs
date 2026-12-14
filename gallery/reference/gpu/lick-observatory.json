@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 692504,
+  "triangles": 693018,
   "draw_calls": 214,
   "memory_mib": 309,
   "bytes_written": 229067272,
   "overdraw": 1.627,
-  "fragment_operations": 4911303260,
+  "fragment_operations": 4911293122,
   "shadow_triangles": 21423,
   "shadow_draw_calls": 14,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 63,
-      "triangles": 205572,
+      "triangles": 206086,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -423,8 +423,8 @@
       "operations": 2220,
       "texture_reads": 16,
       "coverage": 0.011,
-      "work": 2407.0,
-      "triangles": 13984
+      "work": 2406.0,
+      "triangles": 14498
     },
     {
       "name": "placed landmarks",

@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1081037,
+  "triangles": 1081505,
   "draw_calls": 264,
   "memory_mib": 376,
   "bytes_written": 203901448,
   "overdraw": 1.263,
-  "fragment_operations": 3435166402,
-  "shadow_triangles": 62117,
+  "fragment_operations": 3435157186,
+  "shadow_triangles": 62541,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -51,7 +51,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 29888,
+      "triangles": 30312,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "scene solid",
       "draw_calls": 123,
-      "triangles": 515314,
+      "triangles": 515146,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -75,7 +75,7 @@
     {
       "name": "scene thin",
       "draw_calls": 101,
-      "triangles": 500510,
+      "triangles": 500722,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -199,7 +199,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 13921
+      "triangles": 14133
     },
     {
       "name": "bridges shadow",
@@ -215,7 +215,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 15777
+      "triangles": 15989
     },
     {
       "name": "sea state",
@@ -293,7 +293,7 @@
       "texture_reads": 15,
       "coverage": 0.035,
       "work": 2729.0,
-      "triangles": 220612
+      "triangles": 220444
     },
     {
       "name": "sky",
@@ -364,7 +364,7 @@
       "texture_reads": 16,
       "coverage": 0.019,
       "work": 2249.0,
-      "triangles": 104387
+      "triangles": 104599
     },
     {
       "name": "placed landmarks",
@@ -372,7 +372,7 @@
       "operations": 3534,
       "texture_reads": 15,
       "coverage": 0.01,
-      "work": 3253.0,
+      "work": 3252.0,
       "triangles": 176026
     },
     {
@@ -476,7 +476,7 @@
   "buildings": {
     "10": 18638,
     "11": 16079,
-    "12": 4989,
+    "12": 4821,
     "13": 119398,
     "14": 76039,
     "15": 2149,

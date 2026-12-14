@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1313306,
+  "triangles": 1236747,
   "draw_calls": 238,
-  "memory_mib": 353,
+  "memory_mib": 350,
   "bytes_written": 229067272,
   "overdraw": 1.343,
   "fragment_operations": 3525763368,
-  "shadow_triangles": 190404,
+  "shadow_triangles": 128794,
   "shadow_draw_calls": 18,
   "passes": [
     {
@@ -59,7 +59,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 3,
-      "triangles": 50800,
+      "triangles": 21070,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 5,
-      "triangles": 60974,
+      "triangles": 29094,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 118,
-      "triangles": 534122,
+      "triangles": 533968,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 76,
-      "triangles": 584786,
+      "triangles": 569991,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -237,7 +237,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23416
+      "triangles": 8621
     },
     {
       "name": "bridges shadow",
@@ -245,7 +245,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2046
+      "triangles": 1906
     },
     {
       "name": "landmark shadow, faint parts",
@@ -253,7 +253,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 25338
+      "triangles": 10543
     },
     {
       "name": "landmark shadow",
@@ -261,7 +261,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 28588
+      "triangles": 12648
     },
     {
       "name": "bridges shadow",
@@ -277,7 +277,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 32208
+      "triangles": 16268
     },
     {
       "name": "sea state",
@@ -355,7 +355,7 @@
       "texture_reads": 15,
       "coverage": 0.005,
       "work": 2672.0,
-      "triangles": 193596
+      "triangles": 193442
     },
     {
       "name": "sky",
@@ -426,7 +426,7 @@
       "texture_reads": 16,
       "coverage": 0.043,
       "work": 2273.0,
-      "triangles": 40302
+      "triangles": 25507
     },
     {
       "name": "placed landmarks",
@@ -515,8 +515,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.85,
-      "screen_gpu_ms": 8.38,
+      "gpu_ms": 4.62,
+      "screen_gpu_ms": 7.99,
       "screen": [
         1920,
         1080
@@ -526,8 +526,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.85,
-      "screen_gpu_ms": 8.38,
+      "gpu_ms": 4.63,
+      "screen_gpu_ms": 7.99,
       "screen": [
         1920,
         1080
@@ -538,8 +538,8 @@
   "buildings": {
     "10": 21208,
     "11": 13303,
-    "12": 10341,
-    "13": 58842,
+    "12": 10322,
+    "13": 58707,
     "14": 128530,
     "15": 1281,
     "16": 50

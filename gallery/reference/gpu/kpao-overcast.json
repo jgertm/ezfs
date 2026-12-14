@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1068794,
+  "triangles": 992235,
   "draw_calls": 300,
-  "memory_mib": 411,
+  "memory_mib": 409,
   "bytes_written": 246830600,
-  "overdraw": 1.163,
-  "fragment_operations": 4058956866,
-  "shadow_triangles": 104377,
+  "overdraw": 1.164,
+  "fragment_operations": 4061104194,
+  "shadow_triangles": 42767,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 3,
-      "triangles": 49288,
+      "triangles": 19558,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 53422,
+      "triangles": 21542,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -107,7 +107,7 @@
     {
       "name": "scene solid",
       "draw_calls": 142,
-      "triangles": 397060,
+      "triangles": 396906,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -115,7 +115,7 @@
     {
       "name": "scene thin",
       "draw_calls": 106,
-      "triangles": 540600,
+      "triangles": 525805,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -298,7 +298,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23518
+      "triangles": 8723
     },
     {
       "name": "bridges shadow",
@@ -306,7 +306,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 2252
+      "triangles": 2112
     },
     {
       "name": "landmark shadow, faint parts",
@@ -314,7 +314,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 23518
+      "triangles": 8723
     },
     {
       "name": "landmark shadow",
@@ -322,7 +322,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 24876
+      "triangles": 8936
     },
     {
       "name": "bridges shadow",
@@ -338,7 +338,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 28360
+      "triangles": 12420
     },
     {
       "name": "sea state",
@@ -416,7 +416,7 @@
       "texture_reads": 15,
       "coverage": 0.024,
       "work": 2775.0,
-      "triangles": 123813
+      "triangles": 123659
     },
     {
       "name": "sky",
@@ -485,9 +485,9 @@
       "pass": "scene thin",
       "operations": 2220,
       "texture_reads": 16,
-      "coverage": 0.003,
+      "coverage": 0.004,
       "work": 2322.0,
-      "triangles": 110094
+      "triangles": 95299
     },
     {
       "name": "placed landmarks",
@@ -495,7 +495,7 @@
       "operations": 3534,
       "texture_reads": 15,
       "coverage": 0.008,
-      "work": 3289.0,
+      "work": 3290.0,
       "triangles": 199510
     },
     {
@@ -594,8 +594,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 4.27,
-      "screen_gpu_ms": 7.37,
+      "gpu_ms": 4.04,
+      "screen_gpu_ms": 6.98,
       "screen": [
         1920,
         1080
@@ -605,8 +605,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 4.27,
-      "screen_gpu_ms": 7.37,
+      "gpu_ms": 4.04,
+      "screen_gpu_ms": 6.98,
       "screen": [
         1920,
         1080
@@ -617,8 +617,8 @@
   "buildings": {
     "10": 22020,
     "11": 13560,
-    "12": 10341,
-    "13": 72223,
+    "12": 10322,
+    "13": 72088,
     "14": 7066
   },
   "terrain": {

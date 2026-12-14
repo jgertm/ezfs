@@ -2,17 +2,17 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1246455,
+  "triangles": 1246969,
   "draw_calls": 290,
-  "memory_mib": 394,
+  "memory_mib": 395,
   "bytes_written": 229067272,
   "overdraw": 1.424,
-  "fragment_operations": 5344957532,
+  "fragment_operations": 5344964904,
   "shadow_triangles": 100724,
   "shadow_draw_calls": 20,
   "passes": [
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 112,
-      "triangles": 609574,
+      "triangles": 610088,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -427,7 +427,7 @@
       "texture_reads": 16,
       "coverage": 0.06,
       "work": 2311.0,
-      "triangles": 92498
+      "triangles": 93012
     },
     {
       "name": "placed landmarks",
@@ -435,7 +435,7 @@
       "operations": 3534,
       "texture_reads": 15,
       "coverage": 0.008,
-      "work": 3228.0,
+      "work": 3229.0,
       "triangles": 143906
     },
     {
@@ -528,7 +528,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 5.12,
-      "screen_gpu_ms": 8.83,
+      "screen_gpu_ms": 8.84,
       "screen": [
         1920,
         1080

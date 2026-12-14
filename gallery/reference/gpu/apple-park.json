@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1490081,
+  "triangles": 1491623,
   "draw_calls": 283,
   "memory_mib": 391,
   "bytes_written": 229067272,
   "overdraw": 1.552,
   "fragment_operations": 6413467023,
-  "shadow_triangles": 193603,
+  "shadow_triangles": 194631,
   "shadow_draw_calls": 13,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 17412,
+      "triangles": 18440,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 114,
-      "triangles": 760252,
+      "triangles": 760766,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -260,7 +260,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7258
+      "triangles": 7772
     },
     {
       "name": "bridges shadow",
@@ -276,7 +276,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 9970
+      "triangles": 10484
     },
     {
       "name": "sea state",
@@ -425,7 +425,7 @@
       "texture_reads": 16,
       "coverage": 0.064,
       "work": 2252.0,
-      "triangles": 134427
+      "triangles": 134941
     },
     {
       "name": "placed landmarks",
@@ -515,7 +515,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
       "gpu_ms": 6.11,
-      "screen_gpu_ms": 10.55,
+      "screen_gpu_ms": 10.56,
       "screen": [
         1920,
         1080
@@ -526,7 +526,7 @@
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
       "gpu_ms": 6.11,
-      "screen_gpu_ms": 10.54,
+      "screen_gpu_ms": 10.55,
       "screen": [
         1920,
         1080

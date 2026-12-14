@@ -2,12 +2,12 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 956208,
+  "triangles": 956073,
   "draw_calls": 176,
   "memory_mib": 334,
   "bytes_written": 229067272,
@@ -83,7 +83,7 @@
     {
       "name": "scene solid",
       "draw_calls": 105,
-      "triangles": 597515,
+      "triangles": 597380,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -353,7 +353,7 @@
       "texture_reads": 15,
       "coverage": 0.067,
       "work": 2724.0,
-      "triangles": 288088
+      "triangles": 287953
     },
     {
       "name": "sky",
@@ -537,7 +537,7 @@
     "10": 1808,
     "11": 12251,
     "12": 14765,
-    "13": 144817,
+    "13": 144682,
     "14": 125440
   },
   "terrain": {

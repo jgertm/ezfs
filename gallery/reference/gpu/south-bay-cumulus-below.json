@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 959847,
+  "triangles": 959606,
   "draw_calls": 218,
   "memory_mib": 394,
   "bytes_written": 246830600,
   "overdraw": 1.232,
   "fragment_operations": 3347159106,
-  "shadow_triangles": 33733,
+  "shadow_triangles": 33573,
   "shadow_draw_calls": 10,
   "passes": [
     {
@@ -83,7 +83,7 @@
     {
       "name": "shadow cascade 3",
       "draw_calls": 3,
-      "triangles": 4494,
+      "triangles": 4334,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -107,7 +107,7 @@
     {
       "name": "scene solid",
       "draw_calls": 131,
-      "triangles": 449742,
+      "triangles": 449460,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -115,7 +115,7 @@
     {
       "name": "scene thin",
       "draw_calls": 51,
-      "triangles": 473545,
+      "triangles": 473746,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -306,7 +306,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 1642
+      "triangles": 1482
     },
     {
       "name": "landmark shadow, faint parts",
@@ -415,7 +415,7 @@
       "texture_reads": 15,
       "coverage": 0.082,
       "work": 2791.0,
-      "triangles": 225096
+      "triangles": 224814
     },
     {
       "name": "sky",
@@ -469,7 +469,7 @@
       "texture_reads": 14,
       "coverage": 0.032,
       "work": 1478.0,
-      "triangles": 80684
+      "triangles": 80885
     },
     {
       "name": "aircraft",
@@ -618,7 +618,7 @@
     "11": 2564,
     "12": 4698,
     "13": 63579,
-    "14": 207199,
+    "14": 207118,
     "15": 32069
   },
   "terrain": {

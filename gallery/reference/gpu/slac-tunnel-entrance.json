@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 932903,
+  "triangles": 933539,
   "draw_calls": 209,
   "memory_mib": 354,
   "bytes_written": 229067272,
   "overdraw": 1.162,
   "fragment_operations": 3745352079,
-  "shadow_triangles": 148397,
+  "shadow_triangles": 148821,
   "shadow_draw_calls": 16,
   "passes": [
     {
@@ -67,7 +67,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 21947,
+      "triangles": 22371,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -91,7 +91,7 @@
     {
       "name": "scene thin",
       "draw_calls": 63,
-      "triangles": 431213,
+      "triangles": 431425,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -262,7 +262,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 9166
+      "triangles": 9378
     },
     {
       "name": "bridges shadow",
@@ -278,7 +278,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 12435
+      "triangles": 12647
     },
     {
       "name": "sea state",
@@ -426,7 +426,7 @@
       "texture_reads": 16,
       "coverage": 0.008,
       "work": 2397.0,
-      "triangles": 32295
+      "triangles": 32507
     },
     {
       "name": "placed landmarks",

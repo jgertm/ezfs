@@ -2,18 +2,18 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3070 (0x00002484)), NVIDIA-615.71.9.0)",
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
     "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 536157,
+  "triangles": 536793,
   "draw_calls": 312,
   "memory_mib": 390,
   "bytes_written": 246830600,
   "overdraw": 1.108,
-  "fragment_operations": 4235662607,
-  "shadow_triangles": 19817,
+  "fragment_operations": 4235679196,
+  "shadow_triangles": 20241,
   "shadow_draw_calls": 7,
   "passes": [
     {
@@ -91,7 +91,7 @@
     {
       "name": "shadow cascade 4",
       "draw_calls": 3,
-      "triangles": 17576,
+      "triangles": 18000,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -115,7 +115,7 @@
     {
       "name": "scene thin",
       "draw_calls": 115,
-      "triangles": 353318,
+      "triangles": 353530,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -319,7 +319,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 7095
+      "triangles": 7307
     },
     {
       "name": "bridges shadow",
@@ -335,7 +335,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 10411
+      "triangles": 10623
     },
     {
       "name": "sea state",
@@ -479,8 +479,8 @@
       "operations": 2220,
       "texture_reads": 16,
       "coverage": 0.002,
-      "work": 2160.0,
-      "triangles": 97953
+      "work": 2169.0,
+      "triangles": 98165
     },
     {
       "name": "placed landmarks",
@@ -598,7 +598,7 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 2.74,
+      "gpu_ms": 2.75,
       "screen_gpu_ms": 4.74,
       "screen": [
         1920,
