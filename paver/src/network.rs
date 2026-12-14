@@ -294,6 +294,7 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
             footprints.entry(id).or_default().push(landmark::viaduct::Footprint::new(span, summary));
         }
     }
+    let surfaces = road_surfaces(ways, decks, made);
     // A margin beyond the deck's edges: the road drawn on the ground
     // has the width of its own class, which may be more.
     const MARGIN: f64 = 1.0;
@@ -314,8 +315,12 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
         match footprints.get(&span.id) {
             Some(feet) => {
                 let on = |(lat, lon): (f64, f64)| feet.iter().any(|f| f.contains(lat, lon, MARGIN));
+                let mut described = span.described.clone();
+                if let Some(&surface) = surfaces.get(&span.id) {
+                    described.surface = surface;
+                }
                 for (nodes, points) in off(span, &on) {
-                    kept.push(Way { nodes, points, ..span.clone() });
+                    kept.push(Way { nodes, points, described: described.clone(), ..span.clone() });
                     taken += 1;
                 }
             }
@@ -328,6 +333,27 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
     kept.sort_by_key(|way| way.id);
     *ways = kept;
     taken
+}
+
+/// The surface of the road each deck's bridge ways carry on from, by
+/// way: what its ground pieces beyond the deck are drawn with, as the
+/// deck's roadway is (`landmark::viaduct::concrete_road`). Concrete only
+/// where every approach is.
+fn road_surfaces(ways: &[Way], decks: &landmark::span::Spans, made: &[landmark::viaduct::Summary]) -> std::collections::HashMap<i64, road::Surface> {
+    use std::collections::HashMap;
+    let of: HashMap<i64, road::Surface> = ways.iter().map(|w| (w.id, w.described.surface)).collect();
+    let index: HashMap<i64, usize> = decks.spans.iter().enumerate().map(|(n, s)| (s.id, n)).collect();
+    let mut out = HashMap::new();
+    for summary in made {
+        let Some(&n) = index.get(&summary.id) else { continue };
+        let span = &decks.spans[n];
+        let either: Vec<road::Surface> = span.approaches.iter().filter_map(|a| a.first().and_then(|id| of.get(id)).copied()).collect();
+        let Some(&first) = either.iter().find(|&&s| s != road::Surface::Concrete).or(either.first()) else { continue };
+        for way in &span.ways {
+            out.insert(way.id, first);
+        }
+    }
+    out
 }
 
 /// Whether a segment comes within a box grown by a margin: the box
