@@ -256,6 +256,9 @@ pub(crate) fn shown(app: &App) -> serde_json::Value {
     serde_json::json!({
         "rect": rect,
         "tiles": app.map.tiles.len(),
+        // The tiles asked for: all have come when `tiles` and the
+        // failed ones add up to this.
+        "asked": app.map.asked.len(),
         "marks": d.marks.iter().map(|(kind, name, at)| {
             // An airport's place, for tests of the map's scale.
             let place = (*kind == "airport").then(|| data.airports.iter().find(|a| &a.ident == name).map(|a| [a.lat, a.lon])).flatten();

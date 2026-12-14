@@ -22,7 +22,13 @@ fn paused(query: &str, size: (u32, u32)) -> Sim {
 /// The map once its tiles have come, if the place has any.
 fn map(sim: &mut Sim, tiles: bool) -> Value {
     if tiles {
-        until(sim, 600, "the map's tiles", |sim| sim.map()["tiles"].as_u64().unwrap_or(0) > 0);
+        // Every tile asked for, not the first: a map with some of its
+        // tiles is a different picture.
+        until(sim, 600, "the map's tiles", |sim| {
+            let map = sim.map();
+            let count = |key: &str| map[key].as_u64().unwrap_or(0);
+            count("tiles") > 0 && count("tiles") + map["failed"].as_array().map_or(0, |f| f.len() as u64) >= count("asked")
+        });
     }
     frames(sim, 2);
     sim.map()
