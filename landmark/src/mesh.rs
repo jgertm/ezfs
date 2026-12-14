@@ -144,7 +144,11 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = HOSPITAL_FRAME + 1;
+    pub const COUNT: u8 = CAMPUS_CURTAIN + 1;
+    /// Staggered photovoltaic shingles on the Google canopies.
+    pub const DRAGONSCALE: u8 = HOSPITAL_FRAME + 1;
+    /// Glazed offices with the overnight lighting schedule.
+    pub const CAMPUS_CURTAIN: u8 = DRAGONSCALE + 1;
     /// Hospital walls: CURTAIN_WALL, WING_WINDOWS and OFFICE_STRIP with
     /// the windows lit as a hospital's at night (`HOSPITAL_LIT`, landmark.wgsl).
     pub const HOSPITAL_CURTAIN: u8 = MARKING_YELLOW + 1;
