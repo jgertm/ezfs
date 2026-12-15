@@ -106,7 +106,7 @@ use crate::class::{Class, Surface};
 use crate::rules::{Jurisdiction, Style};
 
 const MAGIC: &[u8; 4] = b"FSRD";
-const VERSION: u8 = 7;
+const VERSION: u8 = 8;
 
 /// Cells along a side of a tile's grid of the land's light.
 pub const GLOW: usize = 64;

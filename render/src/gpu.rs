@@ -285,6 +285,18 @@ const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 /// its bits.
 pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
 
+/// The draws whose shaders are made without the counter that naga adds
+/// to each loop to end it if nothing else does
+/// (`wgpu::ShaderRuntimeChecks::force_loop_bounding`). A counter is
+/// two values held from the start of its function through every loop
+/// about its own; the vehicles' nested loops in the ground's shaders
+/// held fourteen. On the Steam Deck's GPU these draws then need fewer
+/// registers and run more fragments at once; other draws there need
+/// more, as the compiler unrolls their loops (deck/flights/README.md,
+/// "Read the shader registers"). A browser makes its own modules: the
+/// list is for a native device.
+pub const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
+
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
@@ -365,7 +377,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH", "TERRAIN_FLAT"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -484,8 +496,11 @@ pub struct Tuning {
     /// (`ROADS_SKIP`, `road_paved_near` in roads.wgsl; `roads=skipempty`):
     /// a timing switch.
     pub roads_skip: bool,
-    /// The terrain shaded a flat colour, its haze still on it; or only
-    /// its water, without its waves and what they mirror.
+    /// The terrain shaded a flat colour, its haze still on it
+    /// (`TERRAIN_FLAT`, left out of the shader, not skipped as it runs:
+    /// as a test it held five of the light's values through the
+    /// vehicles' loops); or only its water, without its waves and what
+    /// they mirror.
     pub terrain_flat: bool,
     pub water_flat: bool,
     /// No shadow looked up anywhere in the scene: the hills', the
@@ -578,6 +593,10 @@ pub struct Tuning {
     pub no_windows: bool,
     /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
     pub no_traffic: bool,
+    /// A part of the vehicles' work left out, to time it
+    /// (`traffic=...`; `TRAFFIC_*` and `frame.tuning.w` in roads.wgsl):
+    /// 0 for none.
+    pub traffic_part: u32,
     /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
     /// the renderer itself each frame (`Renderer::day`), whatever a page
     /// sets.
@@ -693,6 +712,7 @@ impl Default for Tuning {
             no_pools: false,
             no_windows: false,
             no_traffic: false,
+            traffic_part: 0,
             day: false,
             no_day: false,
             spare_late: false,
@@ -752,7 +772,8 @@ impl Tuning {
 
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
+        // Bit 2 is free: `terrain_flat` is a define (`TERRAIN_FLAT`).
+        [self.roads_off, self.far_roads, false, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -3366,6 +3387,9 @@ pub fn variants() -> Vec<Variant> {
         // The land's haze marched (`Tuning::haze_truth`), drawn in
         // either way.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "HAZE_TRUTH"])), (draw, false, Some(vec!["HAZE_TRUTH"]))]))
+        // The land a flat colour (`Tuning::terrain_flat`), drawn in
+        // either way.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "TERRAIN_FLAT"])), (draw, false, Some(vec!["TERRAIN_FLAT"]))]))
         // The open water shaded from the sea's state, and the sea's pass
         // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
@@ -3520,6 +3544,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.haze_truth && !counting {
         defines.push("HAZE_TRUTH");
     }
+    // The land a flat colour (`Tuning::terrain_flat`).
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.terrain_flat && !counting {
+        defines.push("TERRAIN_FLAT");
+    }
     // One more value held through the fragment (`Tuning::live_probe`).
     if PROBED.iter().enumerate().any(|(bit, &probed)| probed == draw && tuning.live_probe & (1 << bit) != 0) && !counting {
         defines.push("LIVE_PROBE");
@@ -3630,10 +3658,18 @@ fn pipelines(
             source.push_str("\nfn broken( {\n");
         }
         let pass = pass_of(draw);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let descriptor = wgpu::ShaderModuleDescriptor {
             label: Some(draw.name()),
             source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        };
+        let module = if UNBOUNDED_LOOPS.contains(&draw) {
+            // SAFETY: every loop of the scene's shaders ends: each counts
+            // to a bound or walks a table whose lists are finite
+            // (`UNBOUNDED_LOOPS`).
+            unsafe { device.create_shader_module_trusted(descriptor, wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() }) }
+        } else {
+            device.create_shader_module(descriptor)
+        };
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
@@ -3826,6 +3862,12 @@ fn pipelines(
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
+        // The draw and its defines before the driver's statistics of its
+        // shaders, which Mesa's RADV writes as it makes the pipeline
+        // (deck/flights README, "Read the shader registers").
+        if std::env::var("RADV_DEBUG").is_ok_and(|flags| flags.contains("shaderstats")) {
+            eprintln!("ezfs pipeline: {} | {}", draw.name(), defines.join(","));
+        }
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
             layout: Some(layouts.of(draw)),
@@ -8911,6 +8953,7 @@ impl Renderer {
         let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
         uniform.tuning[2] = self.tuning.roads_far;
+        uniform.tuning[3] = self.tuning.traffic_part;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
@@ -10937,6 +10980,7 @@ mod tests {
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
             ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
+            ("traffic_part", Tuning { traffic_part: 1, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),

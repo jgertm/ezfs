@@ -4,6 +4,7 @@
 # The program is ./ezfs-native beside this script.
 # EZFS_FIND_WINDOW=child finds the window by the program's process, not timeout's (run.py --find-window).
 # EZFS_PANEL_SHOT=S writes gamescope's focus state and a screenshot of the panel S seconds in.
+# EZFS_SHADER_STATS=1 has RADV write each compiled shader's registers and size to stderr.log, its cache off.
 # EZFS_SAMPLE=1 writes the GPU, power, fan and temperature once each second to samples.csv (sample.sh).
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -16,6 +17,7 @@ mkdir -p "$out/data"
 export DISPLAY=:0 XDG_RUNTIME_DIR=/run/user/$(id -u)
 # Its own data: the log and the saved fidelity start empty and are not the installed game's.
 export XDG_DATA_HOME=$out/data
+[[ -n ${EZFS_SHADER_STATS:-} ]] && export RADV_DEBUG=shaderstats,nocache
 python3 "$here/input_watch.py" "$((seconds + 15))" > "$out/input.txt" &
 watcher=$!
 timeout --foreground --signal=TERM --kill-after=5 "$((seconds + 60))" \
