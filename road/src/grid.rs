@@ -44,13 +44,15 @@
 //! | 11             | zero; the page sets it to 1 where it draws buildings, whose own light is then theirs near the camera (README, "Buildings") |
 //! | 12             | where the routes' segments begin; 0 for none         |
 //! | 13             | the side traffic keeps to: 0 right, 1 left (`traffic::drive_side`) |
-//! | 14, 15         | zero                                                 |
+//! | 14             | where the far field's vehicles begin; 0 for none     |
+//! | 15             | zero                                                 |
 //! | 4 each         | cells: depths 0 to `DENSE` in full, each by rows from the south; then the divided cells' quarters, four together, south-west, south-east, north-west, north-east |
 //! | ...            | references: for each cell its segments' indices      |
 //! | 8 each         | segments                                             |
 //! | 4 each         | the routes' segments, after the segments             |
 //! | 3 each         | the far field: `FAR` by `FAR` cells, then half as many a side, down to one |
 //! | 1 each         | the land's light: `tile::GLOW` by `tile::GLOW` cells, then half as many a side, down to one: the street lights' illuminance in the low byte, the other light's exitance in the next, the buildings' share in the third, and the residential share in the fourth, as `tile::glow_byte` |
+//! | 3 each         | the far field's vehicles, in the same cells, where the tile has routes; not in the file (`add_vehicles`) |
 //!
 //! A cell:
 //!
@@ -96,6 +98,27 @@
 //! share that is light (concrete, gravel, ballast) in the second; in
 //! the third, the mean illuminance the cell's lit roads' heads shed on
 //! it, as `tile::glow_byte` encodes it.
+//!
+//! # The far field's vehicles
+//!
+//! Where the far field has a pixel, the vehicles are their mean over
+//! its cells. The reader of a tile adds them to the table
+//! (`add_vehicles`): the table's segments, routes and side give them,
+//! and the file stays in its budget. A cell is three words of six 16-bit
+//! floats (IEEE 754 binary16), low half first:
+//!
+//! | half | content                                                      |
+//! |------|--------------------------------------------------------------|
+//! | 0-3  | for each group of fading, the vehicles on the cell's lanes, a hectare, at an hour share of 1 |
+//! | 4, 5 | the sum of the same over every group, each vehicle times its way, east and north, as a unit vector |
+//!
+//! A lane's vehicles a metre are its volume times the hour share,
+//! over its speed (`traffic::density` over `traffic::SLOT`): the mean
+//! of the slots. So the far field holds what the near lanes' mean holds,
+//! times the hour share, which the shader takes from the frame. The
+//! capacity of a lane does not limit it: no class's volume reaches it
+//! (`traffic::CAPACITY`). The shader reads them between the cells and
+//! the levels as it reads the street lights' illuminance.
 
 use crate::class::Surface;
 use crate::lighting::lighting;
@@ -180,6 +203,16 @@ pub const ROUTES_WORD: usize = 12;
 pub const SIDE_WORD: usize = 13;
 pub const ROUTE_WORDS: usize = 4;
 
+/// Where the far field's vehicles begin in the table's header, and the
+/// words of a cell of them.
+pub const VEHICLES_WORD: usize = 14;
+pub const VEHICLE_WORDS: usize = 3;
+
+/// Square metres to a hectare: the far field's vehicles are counted a
+/// hectare, which a 16-bit float holds from a lane of a level-7 tile's
+/// coarsest cell to a cell of nothing but lanes.
+pub const HECTARE: f32 = 1e4;
+
 struct Segment {
     a: [f32; 2],
     b: [f32; 2],
@@ -200,8 +233,13 @@ struct Segment {
 /// Metres to a unit of the shader's coordinates at the tile's middle:
 /// east, north.
 pub fn metres(tile: &RoadTile) -> [f32; 2] {
-    let lat = tile.id.south() + tile.id.size() / 2.0;
-    tile.metres(lat).map(|m| (m * UNITS as f64 / SIDE as f64) as f32)
+    metres_of(tile.id)
+}
+
+/// The same, from the tile's id alone.
+pub fn metres_of(id: terrain::TileId) -> [f32; 2] {
+    let lat = id.south() + id.size() / 2.0;
+    crate::tile::metres_per_degree(lat).map(|m| (m * crate::tile::step(id.level) * UNITS as f64 / SIDE as f64) as f32)
 }
 
 fn above(tile: &RoadTile, min_level: u8) -> u32 {
@@ -586,6 +624,167 @@ fn far_field(segments: &[Segment], metres: [f32; 2]) -> Vec<u32> {
     }
 }
 
+/// Adds the far field's vehicles (`# The far field's vehicles`) to a
+/// table of the tile `id`, after its last section, if it has routes.
+/// They come from the table's segments, routes and side alone, so the
+/// tile's file does not hold them.
+pub fn add_vehicles(words: &mut Vec<u32>, id: terrain::TileId) {
+    if words.len() < HEADER || words[0] == 0 || words[ROUTES_WORD] == 0 {
+        return;
+    }
+    let side = if words[SIDE_WORD] == crate::traffic::Side::Left as u32 { crate::traffic::Side::Left } else { crate::traffic::Side::Right };
+    let vehicles = far_vehicles(words, metres_of(id), side);
+    words[VEHICLES_WORD] = words.len() as u32;
+    words.extend(vehicles);
+}
+
+/// For each level of the far field, each cell's vehicles a hectare in
+/// each group of fading, and their ways. A segment without a route, or
+/// whose route does not move along it, has no vehicles, as in
+/// roads.wgsl's `road_traffic`.
+fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> Vec<u32> {
+    use crate::traffic;
+    let cell = SIDE / FAR as f32;
+    let area = cell * metres[0] * cell * metres[1];
+    // Four groups, then the ways east and north.
+    let mut level = vec![[0f64; 6]; FAR * FAR];
+    let (segments_at, count, routes_at) = (words[3] as usize, words[5] as usize, words[ROUTES_WORD] as usize);
+    for segment in words[segments_at..segments_at + count * SEGMENT_WORDS].chunks_exact(SEGMENT_WORDS) {
+        let route = (segment[7] >> 16 & 0x7fff) as usize;
+        if route == 0 {
+            continue;
+        }
+        let route = &words[routes_at + (route - 1) * ROUTE_WORDS..routes_at + route * ROUTE_WORDS];
+        if route[2] == 0 {
+            continue;
+        }
+        let float = |n: usize| f32::from_bits(segment[n]);
+        let (a, b, half_width, attributes) = ([float(0), float(1)], [float(2), float(3)], float(4), segment[6]);
+        let group = ((attributes >> 12 & 15) as usize).min(3);
+        let e = [(b[0] - a[0]) * metres[0], (b[1] - a[1]) * metres[1]];
+        let length = e[0].hypot(e[1]);
+        if length <= 0.0 {
+            continue;
+        }
+        let tangent = [e[0] / length, e[1] / length];
+        let lanes = ((attributes >> 4) & 15).max(1);
+        let one_way = (attributes >> 8) & 1 == 1;
+        let (speed, volume) = (route[3] & 255, (route[3] >> 8) as u8);
+        // Vehicles a metre of the segment at an hour share of 1, and
+        // the same times their way.
+        let (mut each, mut way) = (0f64, [0f64; 2]);
+        for lane in traffic::lanes(lanes, one_way, half_width, [0.0; 2], side) {
+            let per_metre = traffic::volume_of(volume) / 3600.0 / traffic::speed(traffic::lane_class(speed, lane.lane));
+            each += per_metre;
+            way[0] += per_metre * lane.travel as f64 * tangent[0] as f64;
+            way[1] += per_metre * lane.travel as f64 * tangent[1] as f64;
+        }
+        // The segment cut where it crosses the cells' edges: each piece
+        // in one cell, all its length there.
+        let mut cuts = vec![0f32, 1.0];
+        for axis in 0..2 {
+            let (from, to) = (a[axis].min(b[axis]), a[axis].max(b[axis]));
+            let mut edge = (from / cell).ceil() * cell;
+            while edge < to {
+                cuts.push((edge - a[axis]) / (b[axis] - a[axis]));
+                edge += cell;
+            }
+        }
+        cuts.sort_by(f32::total_cmp);
+        for pair in cuts.windows(2) {
+            let along = 0.5 * (pair[0] + pair[1]);
+            let p = [a[0] + (b[0] - a[0]) * along, a[1] + (b[1] - a[1]) * along];
+            if p[0] < 0.0 || p[1] < 0.0 || p[0] >= SIDE || p[1] >= SIDE {
+                continue;
+            }
+            let per_area = ((pair[1] - pair[0]) * length / area * HECTARE) as f64;
+            let at = &mut level[(p[1] / cell) as usize * FAR + (p[0] / cell) as usize];
+            at[group] += each * per_area;
+            at[4] += way[0] * per_area;
+            at[5] += way[1] * per_area;
+        }
+    }
+    let mut words = Vec::new();
+    let mut side = FAR;
+    loop {
+        for v in &level {
+            let pair = |x: f64, y: f64| u32::from(f16_bits(x as f32)) | u32::from(f16_bits(y as f32)) << 16;
+            words.extend([pair(v[0], v[1]), pair(v[2], v[3]), pair(v[4], v[5])]);
+        }
+        if side == 1 {
+            return words;
+        }
+        let half = side / 2;
+        level = (0..half * half)
+            .map(|n| {
+                let (row, column) = (n / half, n % half);
+                let mut mean = [0f64; 6];
+                for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                    for (slot, value) in mean.iter_mut().zip(level[(2 * row + dr) * side + 2 * column + dc]) {
+                        *slot += value / 4.0;
+                    }
+                }
+                mean
+            })
+            .collect();
+        side = half;
+    }
+}
+
+/// A float as the bits of the nearest IEEE 754 binary16, ties to even;
+/// beyond its largest finite value, that value.
+pub fn f16_bits(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let magnitude = v.abs();
+    if magnitude.is_nan() {
+        return sign | 0x7e00;
+    }
+    if magnitude >= 65520.0 {
+        return sign | 0x7bff;
+    }
+    // Below the smallest normal, 2^-14, the steps are 2^-24.
+    if magnitude < 6.103_515_6e-5 {
+        let steps = magnitude * 16_777_216.0;
+        let whole = steps.round_ties_even();
+        return sign | whole as u16;
+    }
+    let exponent = ((bits >> 23) & 0xff) as i32 - 127;
+    let mantissa = bits & 0x7f_ffff;
+    // Keep 10 bits of the mantissa, rounding the 13 dropped to even.
+    let kept = mantissa >> 13;
+    let dropped = mantissa & 0x1fff;
+    let mut half = (((exponent + 15) as u32) << 10) | kept;
+    if dropped > 0x1000 || (dropped == 0x1000 && kept & 1 == 1) {
+        half += 1;
+    }
+    sign | half as u16
+}
+
+/// The float a binary16's bits stand for.
+pub fn f16_value(bits: u16) -> f32 {
+    let sign = if bits & 0x8000 != 0 { -1.0 } else { 1.0 };
+    let exponent = ((bits >> 10) & 31) as i32;
+    let mantissa = (bits & 1023) as f32;
+    sign * match exponent {
+        0 => mantissa * (-24f32).exp2(),
+        31 => if mantissa == 0.0 { f32::INFINITY } else { f32::NAN },
+        _ => (1.0 + mantissa / 1024.0) * ((exponent - 15) as f32).exp2(),
+    }
+}
+
+/// The far field's vehicles of a cell, `level` 0 being `FAR` cells a
+/// side: vehicles a hectare at an hour share of 1 in each group of
+/// fading, and their ways east and north. None where the table has no
+/// routes.
+pub fn far_vehicles_at(words: &[u32], level: usize, column: usize, row: usize) -> Option<([f32; 4], [f32; 2])> {
+    let at = words.get(VEHICLES_WORD).copied().filter(|&at| at > 0)? as usize;
+    let before: usize = (0..level).map(|l| (FAR >> l) * (FAR >> l)).sum();
+    let at = at + VEHICLE_WORDS * (before + row * (FAR >> level) + column);
+    let half = |n: usize| f16_value((words[at + n / 2] >> (16 * (n % 2))) as u16);
+    Some(([half(0), half(1), half(2), half(3)], [half(4), half(5)]))
+}
+
 /// The cell a fragment at `at` whose footprint reaches `reach` units
 /// from it reads, as the shader finds it: its index, depth and
 /// south-west corner.
@@ -881,4 +1080,107 @@ mod tests {
         assert!(upward(&table.words, 3).iter().all(|&m| (m - (crate::lighting::GROUND_REFLECTANCE * 4.0 + 1.0)).abs() < 0.1));
         assert_eq!(upward(&table.words, 0).len(), FAR * FAR);
     }
+
+    /// A carriageway of a motorway, three lanes east, on a route; and
+    /// one of two lanes west beside it on another route.
+    fn carriageways() -> (RoadTile, [u8; 2]) {
+        use crate::tile::Route;
+        let volumes = [crate::traffic::volume_byte(crate::traffic::volume(Class::Motorway, true).unwrap()); 2];
+        let mut east = line(Class::Motorway, 16.5, &[[-100, 5461], [16500, 5461]]);
+        east.min_level = 7;
+        east.lanes = 3;
+        east.one_way = true;
+        // Distances along the route at its two points: 16,600 lattice
+        // steps of 0.15 m and a little, rounded as the tile holds them.
+        east.route = Some(Route { key: 0xfeed, speed: 21, volume: volumes[0], along: vec![0, crate::tile::route_units(13, 2540.0)] });
+        let mut west = line(Class::Motorway, 12.8, &[[16500, 5900], [-100, 5900]]);
+        west.min_level = 7;
+        west.lanes = 2;
+        west.one_way = true;
+        west.chain = 8;
+        west.route = Some(Route { key: 0xbeef, speed: 24, volume: volumes[1], along: vec![0, crate::tile::route_units(13, 2540.0)] });
+        (tile(vec![east, west]), volumes)
+    }
+
+    /// The near lanes' mean (roads.wgsl, `road_traffic`): a lane holds
+    /// `traffic::density` vehicles a slot, so `density ÷ SLOT` a metre.
+    /// The far field holds as many over its cells, at an hour share of
+    /// 1; and their way.
+    #[test]
+    fn the_far_fields_vehicles_are_the_near_lanes_mean() {
+        use crate::traffic::{SLOT, density, lane_class, speed};
+        let (tile, volumes) = carriageways();
+        let metres = metres(&tile);
+        let mut table = build(&tile);
+        add_vehicles(&mut table.words, tile.id);
+        let hour = 0.07;
+        // Vehicles a metre of each carriageway, by its lanes from the
+        // median.
+        let per_metre = |volume: u8, route: u32, lanes: u32| -> f64 {
+            (0..lanes).map(|lane| density(volume, lane_class(route, lane), hour) as f64 / SLOT / hour as f64).sum()
+        };
+        let (east, west) = (per_metre(volumes[0], 21, 3), per_metre(volumes[1], 24, 2));
+        assert!(east > 0.0 && west > 0.0);
+        let cell = SIDE / FAR as f32;
+        let (width, area) = ((cell * metres[0]) as f64, (cell * metres[0] * cell * metres[1]) as f64);
+        // A fine cell on the eastbound carriageway only: 5,461 of 16,384
+        // is row 21; and one with both, row 22 holding 5,900.
+        let row = |lattice: f32| (lattice * SIDE / UNITS as f32 / cell) as usize;
+        assert_ne!(row(5461.0), row(5900.0));
+        for (r, expected, way) in [(row(5461.0), east, east), (row(5900.0), west, -west)] {
+            let (groups, ways) = far_vehicles_at(&table.words, 0, 30, r).unwrap();
+            let held = groups[3] as f64 / HECTARE as f64;
+            let near = expected * width / area;
+            assert!((held - near).abs() < 2e-3 * near, "row {r}: {held} {near}");
+            assert_eq!(groups[..3], [0.0; 3], "a motorway is in the last group of fading at level 13");
+            assert!((ways[0] as f64 / HECTARE as f64 - way * width / area).abs() < 2e-3 * near, "{ways:?}");
+            assert!(ways[1].abs() < 1e-3 * groups[3], "{ways:?}");
+        }
+        // The whole tile, in the coarsest cell: every vehicle of both,
+        // over the tile's area.
+        let (whole, ways) = far_vehicles_at(&table.words, 6, 0, 0).unwrap();
+        let side = [(SIDE * metres[0]) as f64, (SIDE * metres[1]) as f64];
+        let expected = (east + west) * side[0] / (side[0] * side[1]);
+        assert!((whole[3] as f64 / HECTARE as f64 - expected).abs() < 2e-3 * expected, "{whole:?} {expected}");
+        assert!((ways[0] as f64 / HECTARE as f64 - (east - west) * side[0] / (side[0] * side[1])).abs() < 4e-3 * expected, "{ways:?}");
+        // A table without routes has none.
+        let mut crossing = build(&crossing());
+        add_vehicles(&mut crossing.words, tile.id);
+        assert_eq!(far_vehicles_at(&crossing.words, 0, 0, 0), None);
+        // The tile's reader adds them.
+        assert_eq!(crate::tile::RoadTile::cells(&tile.encode()).unwrap().1, table.words);
+        let _ = speed(0);
+    }
+
+    /// The far field's vehicles are linear in the hour share, as the
+    /// shader takes them, only where no lane reaches its capacity or a
+    /// vehicle a slot: so no class's volume may, in the busiest hour, at
+    /// the slowest speed a lane of a route of 25 mph has.
+    #[test]
+    fn no_lane_reaches_its_capacity() {
+        use crate::traffic::{CAPACITY, HOURS, SLOT, lane_class, speed, speed_class, volume};
+        let busiest = HOURS.iter().copied().fold(0.0, f32::max) as f64;
+        let slowest = speed(lane_class(speed_class(25.0 * 0.447_04), 2));
+        for class in [Class::Motorway, Class::Trunk, Class::Primary, Class::Ramp, Class::Link] {
+            for urban in [false, true] {
+                let hourly = volume(class, urban).unwrap() * busiest;
+                assert!(hourly < CAPACITY, "{class:?} {hourly}");
+                assert!(hourly / 3600.0 / slowest * SLOT < 1.0, "{class:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn halves_round_to_the_nearest() {
+        for v in [0.0f32, 1.0, -2.5, 0.1, 1e-6, 6.1e-5, 1234.5, 65504.0, 3.3e-3] {
+            let back = f16_value(f16_bits(v));
+            assert!((back - v).abs() <= v.abs() * 2f32.powi(-11) + 2f32.powi(-25), "{v} {back}");
+        }
+        assert_eq!(f16_bits(1.0), 0x3c00);
+        assert_eq!(f16_bits(-2.0), 0xc000);
+        assert_eq!(f16_bits(1e9), 0x7bff);
+        assert_eq!(f16_bits(65504.0), 0x7bff);
+        assert_eq!(f16_bits(2f32.powi(-24)), 1);
+    }
+
 }
