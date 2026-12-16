@@ -1143,7 +1143,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         // rest, so a pixel across a joint has each lamp once.
         for (var once = select(0u, 1u, mean > 0.0 && !traffic_left_out(TRAFFIC_NO_MEAN)); once > 0u; once--) {
             let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
-            let shown = traffic_shown(f32(travel) * view.z, view.y, TRAFFIC_LAMP_SINGLE);
+            let shown = traffic_shown(f32(travel) * view.z, view.y);
             let lane_cover = material_cover(across, middle - 0.5 * lane_width, middle + 0.5 * lane_width, fc)
                 * material_cover(t, 0.0, length_e, fa);
             let per_area = mean * p / (TRAFFIC_SLOT * lane_width) * lane_cover;
@@ -1190,7 +1190,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                 // that runs once or not at all, as in `roads`.
                 for (var once = select(0u, 1u, night && !traffic_left_out(TRAFFIC_NO_LAMPS)); once > 0u; once--) {
                     let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
-                    let shown = traffic_shown(forward * view.z, view.y, TRAFFIC_LAMP_SINGLE);
+                    let shown = traffic_shown(forward * view.z, view.y);
                     // From metres east and north to pixels, and a
                     // pixel's area on the ground, m².
                     let area = abs(dx.x * dy.y - dx.y * dy.x) + 1e-9;
@@ -1318,7 +1318,7 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         let spread = tail >> 28u;
         let along = 0.5 + 0.5 * clamp(unpack4x8snorm(head).z / road_styles.traffic_ways[spread >> 2u][spread & 3u], -1.0, 1.0);
         let c = dot(axis, eye.xy);
-        out += vehicles * mix(traffic_shown(-c, eye.z, spread), traffic_shown(c, eye.z, spread), along);
+        out += vehicles * mix(traffic_shown_spread(-c, eye.z, spread), traffic_shown_spread(c, eye.z, spread), along);
     }
     return out;
 }
@@ -1412,15 +1412,44 @@ fn traffic_view(eye: vec3f, tangent: vec2f) -> vec3f {
 // view"): `c` is the cosine of the angle between its way and the view,
 // flat, and `head_cd` is `traffic_view`'s y. Near the horizon the lamps
 // aim along the way, so a road seen across shows few; from 10 degrees
-// up, heads ahead and tails behind. `spread` is the table's row: 15 for
-// a single way, less for ways spread about it (`road_far_vehicles`).
-fn traffic_shown(c: f32, head_cd: f32, spread: u32) -> vec2f {
+// up, heads ahead and tails behind. Worked out from the points of
+// `road::traffic::HEAD` and `TAIL`, which row 15 of the table holds;
+// so no read per lamp.
+fn traffic_shown(c: f32, head_cd: f32) -> vec2f {
+    let angle = degrees(acos(clamp(c, -1.0, 1.0)));
+    let head = select(
+        select(mix(0.128, 0.0, saturate((angle - 8.0) / 12.0)), mix(0.27, 0.128, (angle - 4.0) / 4.0), angle < 8.0),
+        mix(1.0, 0.27, angle / 4.0),
+        angle < 4.0,
+    );
+    let back = 180.0 - angle;
+    let tail = select(
+        select(mix(0.15, 0.025, saturate((back - 20.0) / 60.0)) * saturate((90.0 - back) / 10.0), mix(0.4, 0.15, (back - 10.0) / 10.0), back < 20.0),
+        mix(1.0, 0.4, back / 10.0),
+        back < 10.0,
+    );
+    let ahead = smoothstep(-0.3, 0.3, c);
+    return mix(vec2f(head, tail), vec2f(ahead, 1.0 - ahead), traffic_up(head_cd));
+}
+
+// How far the view is from near the horizon to 10 degrees up, 0 to 1,
+// from `traffic_view`'s y.
+fn traffic_up(head_cd: f32) -> f32 {
+    return saturate((TRAFFIC_HEAD_LOW - head_cd) / (TRAFFIC_HEAD_LOW - TRAFFIC_HEAD_HIGH));
+}
+
+// The same for vehicles whose ways spread about the way evenly, as row
+// `spread` of the lamps' table gives (`road::traffic::lamp_table`):
+// read only where they spread, the rest worked out.
+fn traffic_shown_spread(c: f32, head_cd: f32, spread: u32) -> vec2f {
+    if spread == TRAFFIC_LAMP_SINGLE {
+        return traffic_shown(c, head_cd);
+    }
     let angle = degrees(acos(clamp(c, -1.0, 1.0))) / TRAFFIC_LAMP_STEP;
     let n = min(u32(angle), TRAFFIC_LAMP_ANGLES - 2u);
     let at = spread * TRAFFIC_LAMP_ANGLES + n;
     let lamps = mix(traffic_lamp(at), traffic_lamp(at + 1u), angle - f32(n));
-    let up = saturate((TRAFFIC_HEAD_LOW - head_cd) / (TRAFFIC_HEAD_LOW - TRAFFIC_HEAD_HIGH));
-    return mix(lamps.xy, lamps.zw, up);
+    return mix(lamps.xy, lamps.zw, traffic_up(head_cd));
 }
 
 // An entry of the lamps' table: four halves in two words.
