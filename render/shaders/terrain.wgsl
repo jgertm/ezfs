@@ -300,7 +300,7 @@ fn fs(in: VsOut) -> FsOut {
 #if SPOT_ONCE
         // The roads found first, and the aircraft's lights on the land and
         // on a road there worked out together (`spot_ground_twice`).
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, in.position, road_cell_at, vehicles);
         var road_spot = vec3f(0.0);
         if on.road.cover > 0.0 && !tuned(TUNED_ROADS_MATT) {
             let both = spot_ground_twice(Surface(albedo, 0.0, 1.0, 0.04), on.road.surface, normal, to_eye, in.position);
@@ -315,7 +315,7 @@ fn fs(in: VsOut) -> FsOut {
         ground = albedo / PI * illuminance + own;
 
         // The roads on it, by how much of the pixel they cover.
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, in.position, road_cell_at, vehicles);
 #endif
         var reflectance = albedo;
         if on.road.cover > 0.0 && tuned(TUNED_ROADS_MATT) {

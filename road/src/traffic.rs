@@ -354,9 +354,162 @@ pub fn lanes(lanes: u32, one_way: bool, half_width: f32, shoulders: [f32; 2], si
     out
 }
 
+// # Lamps by the view
+//
+// How much of its head and of its tail lamps' intensity a vehicle shows
+// an eye, by the angle between its way and the view, flat, 0 to 180
+// degrees. Lamps aim along the way. Near the horizon, a lamp's
+// intensity falls as the minimums of 49 CFR 571.108 (FMVSS 108) fall
+// off its axis, as a share of the minimum on it, read in the
+// 2023-10-01 edition at
+// https://www.govinfo.gov/content/pkg/CFR-2023-title49-vol6/pdf/CFR-2023-title49-vol6-sec571-108.pdf:
+// head lamps, Table XIX-a, lower beam 1M: 500 cd at 0.5U, 1R to 3R;
+// 135 at H-4L; 64 at H-8L; no point above H beyond 8 degrees, and none
+// from 20 degrees, its widest points (20L and 20R). Tail lamps, Table
+// VIII, one lighted section: 2.0 cd at H-V; 0.8 at H-10L; 0.3 at
+// 5U-20L; Table V-c, 0.05 at 80 degrees. From 10 degrees up, the head
+// lamps' bound is the same from 90L to 90R (Table XIX-a, 10U to 90U):
+// there a vehicle shows the eye its head lamps from ahead and its tail
+// lamps from behind, half each across (`HIGH`).
+
+/// The head lamps' share near the horizon: (degrees, share) points,
+/// straight between.
+const HEAD: [[f64; 2]; 4] = [[0.0, 1.0], [4.0, 135.0 / 500.0], [8.0, 64.0 / 500.0], [20.0, 0.0]];
+/// The tail lamps' share near the horizon, by the angle from behind.
+const TAIL: [[f64; 2]; 5] = [[0.0, 1.0], [10.0, 0.8 / 2.0], [20.0, 0.3 / 2.0], [80.0, 0.05 / 2.0], [90.0, 0.0]];
+
+fn between(points: &[[f64; 2]], x: f64) -> f64 {
+    for pair in points.windows(2) {
+        if x <= pair[1][0] {
+            let t = ((x - pair[0][0]) / (pair[1][0] - pair[0][0])).clamp(0.0, 1.0);
+            return pair[0][1] + (pair[1][1] - pair[0][1]) * t;
+        }
+    }
+    points[points.len() - 1][1]
+}
+
+/// The heads and the tails a vehicle shows an eye near the horizon at
+/// `degrees` between its way and the view.
+pub fn lamps_low(degrees: f64) -> [f64; 2] {
+    let degrees = degrees.abs().min(180.0);
+    [between(&HEAD, degrees), between(&TAIL, 180.0 - degrees)]
+}
+
+/// The same from 10 degrees up: heads from ahead, tails from behind,
+/// mixed across, as roads.wgsl's `smoothstep` of the cosine.
+pub fn lamps_high(degrees: f64) -> [f64; 2] {
+    let t = ((degrees.to_radians().cos() + 0.3) / 0.6).clamp(0.0, 1.0);
+    let ahead = t * t * (3.0 - 2.0 * t);
+    [ahead, 1.0 - ahead]
+}
+
+/// The steps of the lamps' table (`lamp_table`): the angle, degrees,
+/// on which every point of `HEAD` and `TAIL` lies; and how many rows.
+pub const LAMP_STEP: f64 = 2.0;
+pub const LAMP_ANGLES: usize = 91;
+pub const LAMP_ROWS: usize = 16;
+
+/// How widely a cell's vehicles' ways spread about its axis, radians,
+/// where `aligned` is the length of the mean of their doubled angles'
+/// unit vectors (`road::grid`, the far field's vehicles): the half
+/// width Δ of an even arc, whose `aligned` is sin 2Δ ÷ 2Δ. 0 where they
+/// keep to the axis, π/2 where they go every way.
+pub fn spread(aligned: f64) -> f64 {
+    let (mut lo, mut hi) = (0.0f64, std::f64::consts::FRAC_PI_2);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        let r = if mid > 0.0 { (2.0 * mid).sin() / (2.0 * mid) } else { 1.0 };
+        if r > aligned { lo = mid } else { hi = mid }
+    }
+    0.5 * (lo + hi)
+}
+
+/// The mean of the vehicles' ways along the axis, sin Δ ÷ Δ, for a
+/// spread of half width Δ: a mean way `w` of the cell's is a share
+/// (1 + w ÷ this) ÷ 2 of them along it.
+pub fn spread_way(spread: f64) -> f64 {
+    if spread > 0.0 { spread.sin() / spread } else { 1.0 }
+}
+
+/// The lamps the vehicles of a spread show the eye, by row and angle:
+/// for row `r`, whose spread is that of `aligned` r ÷ 15, and angle
+/// `n` × `LAMP_STEP` between the spread's middle and the view, the mean
+/// over the arc of the heads and tails near the horizon, then from 10
+/// degrees up. Row 15 is a single way: `lamps_low` and `lamps_high`.
+pub fn lamp_table() -> Vec<[f32; 4]> {
+    let mut out = Vec::with_capacity(LAMP_ROWS * LAMP_ANGLES);
+    for row in 0..LAMP_ROWS {
+        let spread = spread(row as f64 / (LAMP_ROWS - 1) as f64).to_degrees();
+        for n in 0..LAMP_ANGLES {
+            let angle = n as f64 * LAMP_STEP;
+            // Tenths of a degree over the arc.
+            let samples = (20.0 * spread).ceil().max(1.0) as usize;
+            let mut sum = [0.0f64; 4];
+            for k in 0..samples {
+                let off = -spread + 2.0 * spread * (k as f64 + 0.5) / samples as f64;
+                // The angle between this way and the view, 0 to 180.
+                let a = (angle + off).rem_euclid(360.0);
+                let a = if a > 180.0 { 360.0 - a } else { a };
+                let [h, t] = lamps_low(a);
+                let [hh, th] = lamps_high(a);
+                for (s, v) in sum.iter_mut().zip([h, t, hh, th]) {
+                    *s += v / samples as f64;
+                }
+            }
+            out.push(sum.map(|v| v as f32));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The table's single way is the patterns themselves, at every
+    /// step and between, as the shader mixes them; its every way is
+    /// their mean; and a spread neither makes nor loses light.
+    #[test]
+    fn the_lamps_table_spreads_the_patterns() {
+        let table = lamp_table();
+        let at = |row: usize, degrees: f64| -> [f64; 4] {
+            let x = degrees / LAMP_STEP;
+            let n = (x as usize).min(LAMP_ANGLES - 2);
+            let f = x - n as f64;
+            let (a, b) = (table[row * LAMP_ANGLES + n], table[row * LAMP_ANGLES + n + 1]);
+            [0, 1, 2, 3].map(|k| a[k] as f64 + (b[k] as f64 - a[k] as f64) * f)
+        };
+        for tenth in 0..=1800 {
+            let degrees = tenth as f64 / 10.0;
+            let [h, t, _, _] = at(LAMP_ROWS - 1, degrees);
+            let [eh, et] = lamps_low(degrees);
+            assert!((h - eh).abs() < 1e-6 && (t - et).abs() < 1e-6, "{degrees}: {h} {t} {eh} {et}");
+        }
+        // Every way: the mean over the circle, at any view.
+        let mean = |f: fn(f64) -> [f64; 2]| {
+            let n = 36_000;
+            (0..n).fold([0.0; 2], |s, k| {
+                let v = f((k as f64 + 0.5) * 180.0 / n as f64);
+                [s[0] + v[0] / n as f64, s[1] + v[1] / n as f64]
+            })
+        };
+        let (low, high) = (mean(lamps_low), mean(lamps_high));
+        // A way and its opposite, half each, as the shader mixes them.
+        for degrees in [0.0, 30.0, 90.0, 150.0, 180.0] {
+            let (a, b) = (at(0, degrees), at(0, 180.0 - degrees));
+            let both = [0, 1, 2, 3].map(|k| 0.5 * (a[k] + b[k]));
+            for (k, m) in [low[0], low[1], high[0], high[1]].iter().enumerate() {
+                assert!((both[k] - m).abs() < 2e-3 * m.max(0.05), "{degrees} {k}: {} {m}", both[k]);
+            }
+        }
+        // Spread or not, the light over every view is the same.
+        for row in 0..LAMP_ROWS {
+            let sum: f64 = (0..LAMP_ANGLES).map(|n| at(row, n as f64 * LAMP_STEP)[0] * if n == 0 || n == LAMP_ANGLES - 1 { 0.5 } else { 1.0 }).sum();
+            let one: f64 = (0..LAMP_ANGLES).map(|n| at(LAMP_ROWS - 1, n as f64 * LAMP_STEP)[0] * if n == 0 || n == LAMP_ANGLES - 1 { 0.5 } else { 1.0 }).sum();
+            assert!((sum - one).abs() < 0.01 * one, "row {row}: {sum} {one}");
+        }
+        assert!(spread(1.0) < 1e-6 && (spread(0.0) - std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+    }
 
     #[test]
     fn a_wrap_of_the_odometer_is_whole_slots() {

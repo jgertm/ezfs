@@ -334,8 +334,8 @@ impl RoadTile {
         self.encode_with_table().0
     }
 
-    /// `encode`, and the table it worked out for the file: for whoever
-    /// writes tiles to hold it to what the shader can take.
+    /// `encode`, and the table as `cells` reads it from the file: for
+    /// whoever writes tiles to hold it to what the shader can take.
     pub fn encode_with_table(&self) -> (Vec<u8>, crate::grid::Table) {
         let twentieth = |m: f32| (m * 20.0).round();
         let description = |line: &Line| {
@@ -425,7 +425,7 @@ impl RoadTile {
         file.extend(self.id.y.to_le_bytes());
         file.extend((body.len() as u32).to_le_bytes());
         let deflated = miniz_oxide::deflate::compress_to_vec(&body, 9);
-        let table = crate::grid::build(self);
+        let mut table = crate::grid::build(self);
         let words = &table.words;
         file.extend((deflated.len() as u32).to_le_bytes());
         file.extend((words.len() as u32).to_le_bytes());
@@ -434,6 +434,7 @@ impl RoadTile {
         file.extend((cells.len() as u32).to_le_bytes());
         file.extend(deflated);
         file.extend(cells);
+        crate::grid::add_vehicles(&mut table.words, self.id);
         (file, table)
     }
 
@@ -462,13 +463,16 @@ impl RoadTile {
     }
 
     /// The tile's table of cells, as the shader reads it, without the
-    /// rest of the tile: what `grid::build` makes of the tile.
+    /// rest of the tile: what `grid::build` makes of the tile, with the
+    /// far field's vehicles (`grid::add_vehicles`).
     pub fn cells(file: &[u8]) -> Result<(TileId, Vec<u32>), String> {
         let (id, _, deflated, words) = RoadTile::header(file)?;
         let size = words.checked_mul(4).filter(|&size| size <= crate::grid::MOST_BYTES).ok_or("corrupt: shader table exceeds its budget")?;
         let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER + deflated..], size + crate::packing::OVERHEAD)
             .map_err(|e| format!("inflating the cells: {e}"))?;
-        crate::packing::unpack(&bytes, words).map(|table| (id, table)).ok_or_else(|| "corrupt: invalid shader table columns".into())
+        let mut table = crate::packing::unpack(&bytes, words).ok_or("corrupt: invalid shader table columns")?;
+        crate::grid::add_vehicles(&mut table, id);
+        Ok((id, table))
     }
 
     pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
@@ -676,7 +680,7 @@ pub(crate) mod tests {
         assert!(RoadTile::decode(b"not a tile of roads at all").is_err());
         let mut file = tile(vec![line(Class::Street, 10.0, &[[0, 0], [100, 100]])]).encode();
         let whole = file.clone();
-        file[4] = 9;
+        file[4] = VERSION + 1;
         assert!(RoadTile::decode(&file).is_err());
         assert!(RoadTile::decode(&whole[..whole.len() - 3]).is_err());
         assert!(RoadTile::cells(&whole[..whole.len() - 3]).is_err());

@@ -13,7 +13,8 @@ struct Tone {
     exposure: vec4f,
     // The picture's size over the canvas's, across and down, and in z 1
     // where they differ (`Renderer::set_scale`): the scene drawn smaller
-    // and scaled up here.
+    // and scaled up here. In w, over 0 for a linear picture: that share
+    // of the exposed light (`render::Tuning::linear_picture`).
     picture: vec4f,
     // The rectangle the rotors' discs fall in, pixels of the picture:
     // min x, min y, max x, max y (`render::gpu::disc_rect`).
@@ -162,6 +163,10 @@ fn fs(@builtin(position) position: vec4f) -> @location(0) vec4f {
         light = composited_between(position.xy * tone.picture.xy);
     } else {
         light = composited(vec2i(position.xy));
+    }
+    // A picture to measure light from: linear, no curve.
+    if tone.picture.w > 0.0 {
+        return vec4f(srgb(clamp(light * tone.picture.w, vec3f(0.0), vec3f(1.0))), 1.0);
     }
     let display = tone_curve(night_vision(light));
     // The canvas takes encoded values as they are: WebGPU offers no sRGB

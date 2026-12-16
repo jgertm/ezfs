@@ -593,6 +593,14 @@ pub struct Tuning {
     pub no_windows: bool,
     /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
     pub no_traffic: bool,
+    /// The roads' far field nowhere, the segments walked at every
+    /// distance (`roads=near`, `TUNED_ROADS_NEAR`): to measure the far
+    /// field's light against the lanes' over the same ground.
+    pub near_roads: bool,
+    /// The picture as the scene's exposed light, an eighth of it, in
+    /// sRGB, with no tone curve and no night vision (`tone=linear`,
+    /// tonemap.wgsl): to measure light from a picture.
+    pub linear_picture: bool,
     /// A part of the vehicles' work left out, to time it
     /// (`traffic=...`; `TRAFFIC_*` and `frame.tuning.w` in roads.wgsl):
     /// 0 for none.
@@ -712,6 +720,8 @@ impl Default for Tuning {
             no_pools: false,
             no_windows: false,
             no_traffic: false,
+            near_roads: false,
+            linear_picture: false,
             traffic_part: 0,
             day: false,
             no_day: false,
@@ -772,8 +782,7 @@ impl Tuning {
 
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        // Bit 2 is free: `terrain_flat` is a define (`TERRAIN_FLAT`).
-        [self.roads_off, self.far_roads, false, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
+        [self.roads_off, self.far_roads, self.near_roads, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -2512,8 +2521,33 @@ struct LampVertex {
 
 /// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
 /// the lighting table and its colour, then the traffic's 8 rows of
-/// odometers and its row of the hour (`TRAFFIC_OFFSET`).
-const ROAD_STYLES_BYTES: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+/// odometers and its row of the hour (`TRAFFIC_OFFSET`), then the lamps
+/// by the view (`LAMPS_OFFSET`).
+const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
+
+/// The rows of the lamps by the view (`lamp_rows`).
+const LAMP_ROWS: usize = road::traffic::LAMP_ROWS / 4 + (road::traffic::LAMP_ROWS * road::traffic::LAMP_ANGLES).div_ceil(2);
+
+/// Where the lamps by the view begin in `RoadStyles`.
+const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+
+/// The lamps by the view, as `RoadStyles` holds them: each row's mean
+/// way (`road::traffic::spread_way`), four to a row; then
+/// `road::traffic::lamp_table`, an entry of four halves to a pair of
+/// words, two entries to a row.
+fn lamp_rows() -> Vec<[u32; 4]> {
+    use road::traffic::{LAMP_ROWS, lamp_table, spread, spread_way};
+    let ways: Vec<f32> = (0..LAMP_ROWS).map(|r| spread_way(spread(r as f64 / (LAMP_ROWS - 1) as f64)) as f32).collect();
+    let mut rows: Vec<[u32; 4]> = ways.chunks(4).map(|w| [w[0].to_bits(), w[1].to_bits(), w[2].to_bits(), w[3].to_bits()]).collect();
+    let half = |v: f32| u32::from(road::grid::f16_bits(v));
+    let entries: Vec<[u32; 2]> = lamp_table().iter().map(|e| [half(e[0]) | half(e[1]) << 16, half(e[2]) | half(e[3]) << 16]).collect();
+    for pair in entries.chunks(2) {
+        let second = pair.get(1).copied().unwrap_or([0; 2]);
+        rows.push([pair[0][0], pair[0][1], second[0], second[1]]);
+    }
+    debug_assert_eq!(rows.len(), LAMP_ROWS);
+    rows
+}
 
 /// Where the traffic's rows begin in `RoadStyles`.
 const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
@@ -2570,6 +2604,11 @@ fn rotor_handover(sweep: f32, tip_pixels: f32) -> f32 {
 /// the meter read their target only there (`disc_here`): read at every
 /// point the meter reads, it cost the M1 Pro 0.35 ms a frame. The whole
 /// picture where a disc reaches behind the camera.
+/// The share of the scene's exposed light a linear picture shows
+/// (`Tuning::linear_picture`): a lamp's point, four times the exposure at
+/// most, stays under white.
+pub const LINEAR_PICTURE: f32 = 0.125;
+
 fn disc_rect(rotors: &[RotorUniform; MAX_ROTORS], view_proj: Mat4, picture: (u32, u32)) -> [f32; 4] {
     let (w, h) = (picture.0 as f32, picture.1 as f32);
     let mut rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -6483,6 +6522,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        queue.write_buffer(&road_styles, LAMPS_OFFSET, bytemuck::cast_slice(&lamp_rows()));
         let wave_tiles = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("wave tiles"),
             // And the land's colour after them: `LandAtlas`.
@@ -9014,7 +9054,7 @@ impl Renderer {
         let scaled = self.picture != (self.config.width, self.config.height);
         let tone = [
             [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
-            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, 0.0],
+            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, if self.tuning.linear_picture { LINEAR_PICTURE } else { 0.0 }],
             uniform.disc_rect,
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
@@ -10980,6 +11020,8 @@ mod tests {
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
             ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
+            ("near_roads", Tuning { near_roads: !base.near_roads, ..base }),
+            ("linear_picture", Tuning { linear_picture: !base.linear_picture, ..base }),
             ("traffic_part", Tuning { traffic_part: 1, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),

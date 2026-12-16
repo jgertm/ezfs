@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
 # Roads and railways as data: what a way of OpenStreetMap is taken to
@@ -58,3 +58,16 @@ browser_test(
 )
 
 exports_files(["defs.bzl"])
+
+# Times the reader of road tiles where it runs: on the Deck, for its
+# cost when a tile arrives (README, "Traffic distance").
+rust_binary(
+    name = "load_timing",
+    srcs = ["tools/load_timing.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":road",
+        "@crates//:clap",
+    ],
+)
