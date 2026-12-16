@@ -41,6 +41,13 @@ struct RoadStyles {
     // (`road::traffic::hour_share`): rewritten every frame.
     traffic_odometers: array<vec4u, 8>,
     traffic: vec4f,
+    // The lamps a vehicle shows the eye by the view (`road::traffic`,
+    // "Lamps by the view"): each spread's mean way, a row to four
+    // spreads (`spread_way`); then `lamp_table`, by spread and angle,
+    // the heads and tails near the horizon and from 10 degrees up as
+    // four halves, two entries to a row (`traffic_lamp`).
+    traffic_ways: array<vec4f, 4>,
+    traffic_lamps: array<vec4u, 728>,
 }
 
 @group(1) @binding(1) var<storage, read> road_table: array<u32>;
@@ -538,6 +545,11 @@ fn road_far_share(longest: f32, spacing: f32) -> f32 {
     // Only the far field (`Tuning::far_roads`): no segment is looked at.
     if tuned(TUNED_ROADS_FAR) {
         return 1.0;
+    }
+    // None of it (`Tuning::near_roads`): the lanes' light to measure the
+    // far field's against.
+    if tuned(TUNED_ROADS_NEAR) {
+        return 0.0;
     }
 #if ROADS_NEARER
     // Nearer the camera (`render::Tuning::roads_far`): all of it from
@@ -1065,7 +1077,10 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
     let stretch = f32(change) / 256.0 / length_e;
     let s_here = begins + bitcast<u32>(i32(t / length_e * f32(change))) * 256u;
     let speed_class = classes & 255u;
-    let volume = exp2(f32((classes >> 8u) & 255u) / 16.0);
+    // A lane's volume, times its share where the route is wider than
+    // usual (`road::grid::share_lanes`).
+    let share = (classes >> 16u) & 255u;
+    let volume = exp2(f32((classes >> 8u) & 255u) / 16.0) * select(f32(share) / 255.0, 1.0, share == 0u);
     let hour = road_styles.traffic.x;
 
     let attributes = road_table[s + 6u];
@@ -1124,14 +1139,17 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
         }
         // Far: the lane's mean light where it covers the pixel, its
         // vehicles' lamps spread over its area, without a slot read.
+        // Over this segment's length alone: the next segment has the
+        // rest, so a pixel across a joint has each lamp once.
         for (var once = select(0u, 1u, mean > 0.0 && !traffic_left_out(TRAFFIC_NO_MEAN)); once > 0u; once--) {
             let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
-            let ahead = smoothstep(-0.3, 0.3, f32(travel) * view.z);
-            let lane_cover = material_cover(across, middle - 0.5 * lane_width, middle + 0.5 * lane_width, fc);
+            let shown = traffic_shown(f32(travel) * view.z, view.y, TRAFFIC_LAMP_SINGLE);
+            let lane_cover = material_cover(across, middle - 0.5 * lane_width, middle + 0.5 * lane_width, fc)
+                * material_cover(t, 0.0, length_e, fa);
             let per_area = mean * p / (TRAFFIC_SLOT * lane_width) * lane_cover;
             let area = abs(dx.x * dy.y - dx.y * dy.x) + 1e-9;
-            out.seen += vec4f(traffic_lamps_seen(per_area * ahead, view.y, TRAFFIC_WHITE, area, view.x)
-                + traffic_lamps_seen(per_area * (1.0 - ahead), TRAFFIC_TAIL, TRAFFIC_RED, area, view.x), 0.0);
+            out.seen += vec4f(traffic_lamps_seen(per_area * shown.x, view.y, TRAFFIC_WHITE, area, view.x)
+                + traffic_lamps_seen(per_area * shown.y, TRAFFIC_TAIL, TRAFFIC_RED, area, view.x), 0.0);
         }
         if (night && mean >= 1.0) || traffic_left_out(TRAFFIC_NO_SLOTS) {
             continue;
@@ -1172,7 +1190,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                 // that runs once or not at all, as in `roads`.
                 for (var once = select(0u, 1u, night && !traffic_left_out(TRAFFIC_NO_LAMPS)); once > 0u; once--) {
                     let view = traffic_view(traffic_ground(position, normalize(-position)), tangent);
-                    let ahead = smoothstep(-0.3, 0.3, forward * view.z);
+                    let shown = traffic_shown(forward * view.z, view.y, TRAFFIC_LAMP_SINGLE);
                     // From metres east and north to pixels, and a
                     // pixel's area on the ground, m².
                     let area = abs(dx.x * dy.y - dx.y * dy.x) + 1e-9;
@@ -1180,7 +1198,7 @@ fn road_traffic(s: u32, entry: u32, q: vec2f, metres: vec2f, dx: vec2f, dy: vec2
                     for (var end = 0u; end < 2u; end++) {
                         // Along from the pixel, m; intensity of a lamp, cd.
                         let lamp_x = select(x - forward * 0.5 * v.size.x, x + forward * 0.5 * v.size.x, end == 0u);
-                        let lamp_cd = select(0.5 * TRAFFIC_TAIL * (1.0 - ahead), 0.5 * view.y * ahead, end == 0u);
+                        let lamp_cd = select(0.5 * TRAFFIC_TAIL * shown.y, 0.5 * view.y * shown.x, end == 0u);
                         if lamp_cd <= 0.0 {
                             continue;
                         }
@@ -1250,11 +1268,13 @@ fn traffic_ground(position: vec3f, v: vec3f) -> vec3f {
 // evenly over its strip, box-filtered by the pixel's footprint `dx`,
 // `dy` (m). `fades` weights the groups of fading (`road_fade`), a byte
 // each: one register through the loop, worked out once; `eye` is the view,
-// flat, east and north, a unit vector. Vehicles a square metre at an
-// hour share of 1, heads in x, tails in y. One loop over the eight
+// flat, east and north, a unit vector, and in z the head lamps'
+// intensity towards it (`traffic_view`). Vehicles a square metre at an
+// hour share of 1, times the head lamps they show in x and the tail
+// lamps in y (`traffic_shown`). One loop over the eight
 // cells, whose count the compiler cannot know: unrolled, it held every
 // cell's words at once (registers.json).
-fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, fades: u32, eye: vec2f) -> vec2f {
+fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, fades: u32, eye: vec3f) -> vec2f {
     let cells = select(4u, 8u, fract(level) > 0.0 && level < 6.0);
     var out = vec2f(0.0);
     for (var n = 0u; n < cells; n++) {
@@ -1279,10 +1299,10 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         if !(per_hectare > 0.0) {
             continue;
         }
-        let angle = unpack4x8unorm(head).w * PI - 0.5 * PI;
+        let tail = road_table[word + 2u];
+        let angle = f32(((head >> 24u) << 3u) | ((tail >> 25u) & 7u)) * (PI / 2048.0) - 0.5 * PI;
         let axis = vec2f(cos(angle), sin(angle));
         let across_axis = vec2f(-axis.y, axis.x);
-        let tail = road_table[word + 2u];
         let extent = 4.0 * exp2(-vec2f(unpack4x8unorm(tail).z, shares.w) * (255.0 / 16.0)) * size.y;
         let offset = q * metres - (vec2f(cell) + 0.5 + 0.5 * unpack4x8snorm(tail).xy) * size;
         let cover = material_cover(dot(offset, axis), -0.5 * extent.x, 0.5 * extent.x, abs(dot(dx, axis)) + abs(dot(dy, axis)))
@@ -1291,10 +1311,14 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         // weighted by its level's share.
         let weight = select(1.0 - fract(level), fract(level), n >= 4u);
         let vehicles = weight * per_hectare * 1e-4 * size.x * size.y / max(extent.x * extent.y, 1.0) * cover;
-        // Heads from the share of the cell's vehicles that come towards
-        // the eye: half, more by their mean way along the view.
-        let heads = clamp(0.5 + 0.5 * unpack4x8snorm(head).z * dot(axis, eye), 0.0, 1.0);
-        out += vehicles * vec2f(heads, 1.0 - heads);
+        // The lamps the cell's vehicles show the eye (`traffic_shown`):
+        // their ways spread evenly about the axis as their alignment
+        // says, a share along it by the mean way and the rest the other
+        // way (`road::traffic::lamp_table`).
+        let spread = tail >> 28u;
+        let along = 0.5 + 0.5 * clamp(unpack4x8snorm(head).z / road_styles.traffic_ways[spread >> 2u][spread & 3u], -1.0, 1.0);
+        let c = dot(axis, eye.xy);
+        out += vehicles * mix(traffic_shown(-c, eye.z, spread), traffic_shown(c, eye.z, spread), along);
     }
     return out;
 }
@@ -1309,7 +1333,7 @@ fn road_far_any(q: vec2f, level: f32) -> bool {
         let before = (ROAD_FAR * ROAD_FAR * 4u - side * side * 4u) / 3u;
         any |= road_table[road_table[ROAD_VEHICLES_WORD] + 3u * (before + near.y * side + near.x) + 2u] >> 24u;
     }
-    return any != 0u;
+    return (any & 1u) != 0u;
 }
 
 // The vehicles' lamps where the far field has the pixel, at night.
@@ -1319,11 +1343,8 @@ fn road_far_any(q: vec2f, level: f32) -> bool {
 // evenly on its strip, the rectangle of their mean place and spread:
 // on the road where the cell holds one road. Their light is that of a
 // lane's lamps far off (`mean` in `road_traffic`, `traffic_lamps_seen`).
-// Head lamps are seen from the share of the vehicles that come towards
-// the eye, tail lamps from the rest: half and half, more one way by
-// the vehicles' mean way along the view. A road's two ways in one cell
-// give the lanes' own shares; one way alone gives them where its way
-// is along the view or across it, and between less sharply. `q` and
+// A cell's vehicles show their lamps as the lanes' do, by their ways'
+// spread about its axis (`road_far_vehicles`, `traffic_shown`). `q` and
 // `metres` as for `roads`, `dx` and `dy` the pixel's sides, m; `level`
 // the far field's; `pixel` the pixel's size, m; `position`, the fragment's relative to
 // the camera.
@@ -1343,7 +1364,7 @@ fn road_far_traffic(q: vec2f, dx: vec2f, dy: vec2f, metres: vec2f, level: f32, p
         road_fade(2.0, pixel, metres.y),
         road_fade(3.0, pixel, metres.y),
     ));
-    let lamps = road_far_vehicles(q, level, metres, dx, dy, fades, eye.xy / (length(eye.xy) + 1e-4));
+    let lamps = road_far_vehicles(q, level, metres, dx, dy, fades, vec3f(eye.xy / (length(eye.xy) + 1e-4), traffic_view(eye, vec2f(1.0, 0.0)).y));
     if !(lamps.x + lamps.y > 0.0) {
         return vec3f(0.0);
     }
@@ -1357,18 +1378,22 @@ fn road_far_traffic(q: vec2f, dx: vec2f, dy: vec2f, metres: vec2f, level: f32, p
 // The mean light of vehicles' lamps as the points show them: `per_area`
 // vehicles a square metre, each with two lamps of `cd` in all towards
 // the eye, in `colour`, on a pixel of `area` m² seen at the cosine
-// `view_x` from the zenith. A point is a Gaussian blur whose peak stops
-// at `TRAFFIC_GLARE` (`road_traffic`), which the tone curve shows as
-// white: so a lamp shows no more than its blur's area, 2πσ², at that
-// peak. The mean of the lamps over the lanes and over the far field
-// spreads no more than that, and is as bright as the points beside it.
+// `view_x` from the zenith. A point is a Gaussian blur of σ =
+// `TRAFFIC_POINT` pixels whose light stops at `C`, `TRAFFIC_GLARE`
+// (`road_traffic`). A lamp whose blur would peak at P > C is a disc at
+// C as far as P e^(-r²/2σ²) = C, and the blur beyond: 2πσ² C (1 +
+// ln(P / C)) over the pixels in all, against 2πσ² P unheld. The mean
+// of the lamps over the lanes and over the far field gives each lamp
+// that much, and is as bright as the points beside it.
 fn traffic_lamps_seen(per_area: f32, cd: f32, colour: vec3f, area: f32, view_x: f32) -> vec3f {
-    // Two lamps of cd/2 each, a lamp's light on the pixel cd/2 over
-    // area × view_x, at most `most`: so per_area × min(cd / view_x,
-    // 2 most area) in all.
+    // A lamp's light over the pixels, cd/2 over area × view_x; and the
+    // most it has unheld, 2πσ² C.
     let brightest = max(colour.r, max(colour.g, colour.b));
     let most = 2.0 * PI * TRAFFIC_POINT * TRAFFIC_POINT * TRAFFIC_GLARE / (frame.exposure.x * brightest);
-    return colour * (per_area * min(cd / view_x, 2.0 * most * area));
+    let lamp = 0.5 * cd / (view_x * area);
+    let shown = select(most * (1.0 + log(lamp / most)), lamp, lamp <= most);
+    // Two lamps a vehicle, per_area × area vehicles on the pixel.
+    return colour * (per_area * 2.0 * area * shown);
 }
 
 // What the view gives a lane whose way is `tangent`, east and north:
@@ -1381,6 +1406,35 @@ fn traffic_view(eye: vec3f, tangent: vec2f) -> vec3f {
     let eye_flat = length(eye.xy) + 1e-4;
     return vec3f(max(eye.z, 0.05), head_cd, dot(eye.xy, tangent) / eye_flat);
 }
+
+// How much of its head and of its tail lamps' intensity a vehicle
+// shows the eye, x and y, 0 to 1 (`road::traffic`, "Lamps by the
+// view"): `c` is the cosine of the angle between its way and the view,
+// flat, and `head_cd` is `traffic_view`'s y. Near the horizon the lamps
+// aim along the way, so a road seen across shows few; from 10 degrees
+// up, heads ahead and tails behind. `spread` is the table's row: 15 for
+// a single way, less for ways spread about it (`road_far_vehicles`).
+fn traffic_shown(c: f32, head_cd: f32, spread: u32) -> vec2f {
+    let angle = degrees(acos(clamp(c, -1.0, 1.0))) / TRAFFIC_LAMP_STEP;
+    let n = min(u32(angle), TRAFFIC_LAMP_ANGLES - 2u);
+    let at = spread * TRAFFIC_LAMP_ANGLES + n;
+    let lamps = mix(traffic_lamp(at), traffic_lamp(at + 1u), angle - f32(n));
+    let up = saturate((TRAFFIC_HEAD_LOW - head_cd) / (TRAFFIC_HEAD_LOW - TRAFFIC_HEAD_HIGH));
+    return mix(lamps.xy, lamps.zw, up);
+}
+
+// An entry of the lamps' table: four halves in two words.
+fn traffic_lamp(at: u32) -> vec4f {
+    let row = road_styles.traffic_lamps[at >> 1u];
+    let pair = select(row.xy, row.zw, (at & 1u) == 1u);
+    return vec4f(unpack2x16float(pair.x), unpack2x16float(pair.y));
+}
+
+// The lamps' table's steps (`road::traffic::LAMP_STEP`, `LAMP_ANGLES`,
+// `LAMP_ROWS`).
+const TRAFFIC_LAMP_STEP = 2.0;
+const TRAFFIC_LAMP_ANGLES = 91u;
+const TRAFFIC_LAMP_SINGLE = 15u;
 
 // How far from a pixel a vehicle's lamp may be and still light it, m:
 // three of its blurs (`road_traffic`) on the pixel's longer side.

@@ -44,7 +44,8 @@
 //! | `budget` | MiB, as `256`: the memory the renderer keeps to at the start whatever the device, its picture's size and samples chosen to fit (`render::memory`; README, "Memory"); a recovery from a lost device halves it | the device's class's: none on a computer |
 //! | `lose` | `device`: the GPU device destroyed three frames into the flight, as a browser that takes it away would, on every start; `once`: on a start that is not the recovery from it: for tests of what the page does then (`recover`) | absent |
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
-//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
+//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting; `near`: no far field, the segments walked at every distance, to measure the far field against | on |
+//! | `tone` | `linear`: the picture is an eighth of the scene's exposed light in sRGB, without the tone curve, to measure light from | the tone curve |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
@@ -498,11 +499,14 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" if value == "matt" => start.tuning.roads_matt = true,
             "roads" if value == "no-traffic" => start.tuning.no_traffic = true,
+            "roads" if value == "near" => start.tuning.near_roads = true,
+            "tone" if value == "linear" => start.tuning.linear_picture = true,
+            "tone" => return Err(format!("tone={value}: linear")),
             // A part of the vehicles' work left out, to time it: `TRAFFIC_*` in roads.wgsl.
             "traffic" => {
                 start.tuning.traffic_part = ["walk", "drawing", "slots", "lamps", "mean"].iter().position(|&part| part == value).map(|n| n as u32 + 1).ok_or_else(|| format!("traffic={value}: walk, drawing, slots, lamps or mean"))?;
             }
-            "roads" => return Err(format!("roads={value}: far, skipempty, matt, no-traffic or off")),
+            "roads" => return Err(format!("roads={value}: far, near, skipempty, matt, no-traffic or off")),
             "shadow" if value == "no-hills" => start.tuning.no_hill_shadow = true,
             "shadow" if value == "no-aircraft" => start.tuning.no_aircraft_shadow = true,
             "shadow" if value == "no-landmarks" => start.tuning.no_landmark_shadow = true,

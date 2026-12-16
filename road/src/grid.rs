@@ -81,7 +81,7 @@
 //! | 0    | the route's key                                              |
 //! | 1    | the distance along the route at the segment's beginning, units of 1/65,536 m, modulo 2^32 |
 //! | 2    | the distance along the route at its end less that, units of 1/256 m, i32 |
-//! | 3    | bits 0-7 the route's class of speed, 8-15 its volume byte    |
+//! | 3    | bits 0-7 the route's class of speed, 8-15 its volume byte; 16-23 the share of that volume each lane of the segment carries, in 255ths, which the reader adds (`add_vehicles`) |
 //!
 //! # The far field
 //!
@@ -110,13 +110,13 @@
 //! | word | bytes | content                                               |
 //! |------|-------|-------------------------------------------------------|
 //! | 0    | 0, 1  | the vehicles on the cell's lanes, a hectare, at an hour share of 1, as an IEEE 754 binary16 |
-//! | 0    | 2     | their mean way along the strip's long axis, -1 to 1, in 127ths |
-//! | 0    | 3     | the long axis's angle from east, -90° to 90°, in 255ths of 180° |
+//! | 0    | 2     | their mean way along the strip's axis, -1 to 1, in 127ths |
+//! | 0    | 3     | bits 3-10 of the axis's angle from east, -90° to 90°, in 2048ths of 180° |
 //! | 1    | 0-2   | the shares of groups 0 to 2 of fading, in 255ths; group 3 has the rest |
 //! | 1    | 3     | the strip's width, as `n`: 4 × 2^(-n/16) times the cell's north side |
 //! | 2    | 0, 1  | the strip's middle from the cell's middle, east and north, in 254ths of the cell's sides |
 //! | 2    | 2     | the strip's length, as the width                       |
-//! | 2    | 3     | 1 if this cell or the cell east, north or north-east of it has vehicles, else 0 |
+//! | 2    | 3     | bit 0: 1 if this cell or the cell east, north or north-east of it has vehicles; bits 1-3: bits 0-2 of the axis's angle; bits 4-7: how closely their axes of travel keep to the axis, 0 to 1, in 15ths |
 //!
 //! A lane's vehicles a metre are its volume times the hour share,
 //! over its speed (`traffic::density` over `traffic::SLOT`): the mean
@@ -126,11 +126,20 @@
 //! (`traffic::CAPACITY`).
 //!
 //! The strip is the rectangle with the vehicles' mean place and their
-//! variance along and across (`strip`). The shader spreads the cell's
-//! vehicles evenly over it. A cell of one road thus lights that road's
-//! pavement, not the whole cell. A cell of many roads gets a strip as
-//! wide as their spread. The shader reads the four cells nearest the
-//! pixel at two levels, and mixes the levels.
+//! variance along and across (`strip`). Its axis is their mean axis of
+//! travel. The shader spreads the cell's vehicles evenly over it. A
+//! cell of one road thus lights that road's pavement, not the whole
+//! cell. A cell of many roads gets a strip as wide as their spread. The
+//! shader reads the four cells nearest the pixel at two levels, and
+//! mixes the levels.
+//!
+//! A vehicle's lamps aim along its way (`traffic`, "Lamps by the
+//! view"). The shader takes the cell's ways as spread evenly over an
+//! arc about the axis, as wide as their alignment gives
+//! (`traffic::spread`), a share one way by the mean way and the rest
+//! the other. That is exact for a cell of straight roads, of one bend
+//! of even curvature, and of ways spread evenly. The alignment's step,
+//! a 15th, is the limit: about 2.5 degrees of arc each side.
 
 use crate::class::Surface;
 use crate::lighting::lighting;
@@ -645,9 +654,60 @@ pub fn add_vehicles(words: &mut Vec<u32>, id: terrain::TileId) {
         return;
     }
     let side = if words[SIDE_WORD] == crate::traffic::Side::Left as u32 { crate::traffic::Side::Left } else { crate::traffic::Side::Right };
+    share_lanes(words, metres_of(id));
     let vehicles = far_vehicles(words, metres_of(id), side);
     words[VEHICLES_WORD] = words.len() as u32;
     words.extend(vehicles);
+}
+
+/// A route carries the same vehicles along its length: where it widens,
+/// as at a toll plaza, its lanes share them. A route's volume is a
+/// lane's where it has its usual lanes a way: the count over most of
+/// its length in the tile. A segment with more lanes a way gives each
+/// the usual count's share; one with fewer keeps the lane's volume.
+/// Writes that share into bits 16-23 of each segment's route word 3,
+/// in 255ths.
+fn share_lanes(words: &mut [u32], metres: [f32; 2]) {
+    use std::collections::HashMap;
+    let (segments_at, count, routes_at) = (words[3] as usize, words[5] as usize, words[ROUTES_WORD] as usize);
+    // Each segment's route entry, its route's key, its lanes a way and
+    // its length, m.
+    let pieces: Vec<(usize, u32, u32, f64)> = words[segments_at..segments_at + count * SEGMENT_WORDS]
+        .chunks_exact(SEGMENT_WORDS)
+        .filter_map(|segment| {
+            let entry = (segment[7] >> 16 & 0x7fff) as usize;
+            if entry == 0 {
+                return None;
+            }
+            let at = routes_at + (entry - 1) * ROUTE_WORDS;
+            let float = |n: usize| f32::from_bits(segment[n]);
+            let length = (((float(2) - float(0)) * metres[0]) as f64).hypot(((float(3) - float(1)) * metres[1]) as f64);
+            let (lanes, one_way) = ((segment[6] >> 4 & 15).max(1), segment[6] >> 8 & 1 == 1);
+            let each = if one_way { lanes } else { (lanes / 2).max(1) };
+            Some((at, words[at], each, length))
+        })
+        .collect();
+    let mut lengths: HashMap<u32, HashMap<u32, f64>> = HashMap::new();
+    for &(_, key, each, length) in &pieces {
+        *lengths.entry(key).or_default().entry(each).or_default() += length;
+    }
+    let usual: HashMap<u32, u32> = lengths
+        .into_iter()
+        .map(|(key, counts)| (key, counts.into_iter().max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0))).map_or(1, |c| c.0)))
+        .collect();
+    for (at, key, each, _) in pieces {
+        let share = (usual[&key] as f64 / each as f64).min(1.0);
+        words[at + 3] = words[at + 3] & !(255 << 16) | ((share * 255.0).round().max(1.0) as u32) << 16;
+    }
+}
+
+/// The share of its route's lane volume each lane of a segment carries
+/// (`share_lanes`): 1 where the table has none.
+pub fn lane_share(route_word: u32) -> f64 {
+    match route_word >> 16 & 255 {
+        0 => 1.0,
+        byte => byte as f64 / 255.0,
+    }
 }
 
 /// For each level of the far field, each cell's vehicles a hectare in
@@ -660,8 +720,10 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
     let area = cell * metres[0] * cell * metres[1];
     // Four groups and the ways east and north, a hectare; then the
     // vehicles, and their sums of place and of place squared, m from
-    // the tile's south-west corner (`Moments`).
-    let mut level = vec![[0f64; 12]; FAR * FAR];
+    // the tile's south-west corner (`Moments`); and of their axes'
+    // doubled angle's cosine and sine, which a way and its opposite
+    // share.
+    let mut level = vec![[0f64; 14]; FAR * FAR];
     let (segments_at, count, routes_at) = (words[3] as usize, words[5] as usize, words[ROUTES_WORD] as usize);
     for segment in words[segments_at..segments_at + count * SEGMENT_WORDS].chunks_exact(SEGMENT_WORDS) {
         let route = (segment[7] >> 16 & 0x7fff) as usize;
@@ -683,12 +745,12 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
         let tangent = [e[0] / length, e[1] / length];
         let lanes = ((attributes >> 4) & 15).max(1);
         let one_way = (attributes >> 8) & 1 == 1;
-        let (speed, volume) = (route[3] & 255, (route[3] >> 8) as u8);
+        let (speed, volume, share) = (route[3] & 255, (route[3] >> 8) as u8, lane_share(route[3]));
         // Vehicles a metre of the segment at an hour share of 1, and
         // the same times their way.
         let (mut each, mut way) = (0f64, [0f64; 2]);
         for lane in traffic::lanes(lanes, one_way, half_width, [0.0; 2], side) {
-            let per_metre = traffic::volume_of(volume) / 3600.0 / traffic::speed(traffic::lane_class(speed, lane.lane));
+            let per_metre = traffic::volume_of(volume) * share / 3600.0 / traffic::speed(traffic::lane_class(speed, lane.lane));
             each += per_metre;
             way[0] += per_metre * lane.travel as f64 * tangent[0] as f64;
             way[1] += per_metre * lane.travel as f64 * tangent[1] as f64;
@@ -730,6 +792,8 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
             at[9] += vehicles * (m[0] * m[0] + spread(0, 0));
             at[10] += vehicles * (m[0] * m[1] + spread(0, 1));
             at[11] += vehicles * (m[1] * m[1] + spread(1, 1));
+            at[12] += vehicles * (t[0] * t[0] - t[1] * t[1]);
+            at[13] += vehicles * 2.0 * t[0] * t[1];
         }
     }
     let mut words = Vec::new();
@@ -755,7 +819,7 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
         level = (0..half * half)
             .map(|n| {
                 let (row, column) = (n / half, n % half);
-                let mut sum = [0f64; 12];
+                let mut sum = [0f64; 14];
                 for (dr, dc) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
                     for (k, (slot, value)) in sum.iter_mut().zip(level[(2 * row + dr) * side + 2 * column + dc]).enumerate() {
                         // Means a hectare over four cells; sums as they are.
@@ -773,23 +837,29 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
 /// vehicles`): the rectangle with their mean place and their variance
 /// along and across its principal axes, which carries them evenly. A
 /// cell of one road gets that road's pavement; a cell of many gets a
-/// strip as wide as their spread. `v` is the cell's sums, `middle` its
-/// middle and `size` its sides, m. The middle's offset and the length
-/// and width are in units of the cell's sides, the way as a unit
-/// vector; all zero for a cell without vehicles.
-fn strip(v: &[f64; 12], middle: [f64; 2], size: [f64; 2]) -> [f64; 6] {
+/// strip as wide as their spread. Its axis is the vehicles' mean axis
+/// of travel, where they have one, and else the long axis of their
+/// spread. `v` is the cell's sums, `middle` its middle and `size` its
+/// sides, m. The middle's offset and the length and width are in units
+/// of the cell's sides, the axis as a unit vector; last, how closely
+/// the vehicles keep to the axis (`FarVehicles::aligned`). All zero for
+/// a cell without vehicles.
+fn strip(v: &[f64; 14], middle: [f64; 2], size: [f64; 2]) -> [f64; 7] {
     let vehicles = v[6];
     if vehicles <= 0.0 {
-        return [0.0; 6];
+        return [0.0; 7];
     }
     let mean = [v[7] / vehicles, v[8] / vehicles];
     let (a, b, c) = (v[9] / vehicles - mean[0] * mean[0], v[10] / vehicles - mean[0] * mean[1], v[11] / vehicles - mean[1] * mean[1]);
-    let (half_sum, root) = (0.5 * (a + c), (0.25 * (a - c) * (a - c) + b * b).sqrt());
-    let angle = 0.5 * (2.0 * b).atan2(a - c);
+    let aligned = (v[12].hypot(v[13]) / vehicles).min(1.0);
+    let angle = if aligned > 1e-6 { 0.5 * v[13].atan2(v[12]) } else { 0.5 * (2.0 * b).atan2(a - c) };
+    let (cos, sin) = (angle.cos(), angle.sin());
     // A uniform spread over a length L has a variance of L²/12.
-    let long = (12.0 * (half_sum + root).max(0.0)).sqrt();
-    let wide = (12.0 * (half_sum - root).max(0.0)).sqrt();
-    [(mean[0] - middle[0]) / size[0], (mean[1] - middle[1]) / size[1], angle.cos(), angle.sin(), long / size[1], wide / size[1]]
+    let along = a * cos * cos + 2.0 * b * cos * sin + c * sin * sin;
+    let across = a * sin * sin - 2.0 * b * cos * sin + c * cos * cos;
+    let long = (12.0 * along.max(0.0)).sqrt();
+    let wide = (12.0 * across.max(0.0)).sqrt();
+    [(mean[0] - middle[0]) / size[0], (mean[1] - middle[1]) / size[1], cos, sin, long / size[1], wide / size[1], aligned]
 }
 
 /// A float as the bits of the nearest IEEE 754 binary16, ties to even;
@@ -841,10 +911,15 @@ pub struct FarVehicles {
     /// Vehicles a hectare at an hour share of 1, for each group of
     /// fading.
     pub groups: [f32; 4],
-    /// Their mean way along the strip's long axis, -1 to 1.
+    /// Their mean way along the strip's axis, -1 to 1.
     pub way: f32,
-    /// The strip's long axis, east and north, a unit vector.
+    /// The strip's axis, east and north, a unit vector.
     pub axis: [f32; 2],
+    /// How closely the vehicles' axes of travel keep to the strip's
+    /// axis, 0 to 1, in 15ths: the length of the mean of their doubled
+    /// angles' unit vectors. 1 where they all go along it one way or
+    /// the other. Fifteen times it is the row of `traffic::lamp_table`.
+    pub aligned: f32,
     /// The strip's middle from the cell's middle, in cell sides, east
     /// and north.
     pub middle: [f32; 2],
@@ -878,8 +953,8 @@ fn extent_value(byte: u32) -> f32 {
 }
 
 /// A cell's three words from its sums and its strip (`strip`).
-fn encode_vehicles(v: &[f64; 12], strip: [f64; 6]) -> [u32; 3] {
-    let [x, y, east, north, length, width] = strip;
+fn encode_vehicles(v: &[f64; 14], strip: [f64; 7]) -> [u32; 3] {
+    let [x, y, east, north, length, width, aligned] = strip;
     let total: f64 = v[..4].iter().sum();
     // The groups' shares in 255ths, the remainders to the largest
     // fractions, so that they add to 255; the last share is the rest.
@@ -897,13 +972,14 @@ fn encode_vehicles(v: &[f64; 12], strip: [f64; 6]) -> [u32; 3] {
     }
     let way = if total > 0.0 { (v[4] * east + v[5] * north) / total } else { 0.0 };
     let angle = north.atan2(east);
-    // The axis has no sense: from -π/2 to π/2.
-    let angle = if angle > std::f64::consts::FRAC_PI_2 { angle - std::f64::consts::PI } else if angle <= -std::f64::consts::FRAC_PI_2 { angle + std::f64::consts::PI } else { angle };
-    let angle = ((angle / std::f64::consts::PI + 0.5) * 255.0).round() as u32;
+    // The axis has no sense: from -π/2 to π/2, where the two ends are
+    // one. In 2048ths: a lamp's light falls by a quarter in a degree
+    // off its axis (roads.wgsl, `traffic_shown`).
+    let angle = ((angle / std::f64::consts::PI + 0.5) * 2048.0).round().rem_euclid(2048.0) as u32;
     [
-        u32::from(f16_bits(total as f32)) | snorm(way) << 16 | angle << 24,
+        u32::from(f16_bits(total as f32)) | snorm(way) << 16 | (angle >> 3) << 24,
         shares[0] | shares[1] << 8 | shares[2] << 16 | extent_byte(width) << 24,
-        snorm(2.0 * x) | snorm(2.0 * y) << 8 | extent_byte(length) << 16,
+        snorm(2.0 * x) | snorm(2.0 * y) << 8 | extent_byte(length) << 16 | (angle & 7) << 25 | ((aligned * 15.0).round() as u32) << 28,
     ]
 }
 
@@ -917,7 +993,7 @@ pub fn far_vehicles_at(words: &[u32], level: usize, column: usize, row: usize) -
     let total = f16_value(w0 as u16);
     let share = |n: u32| (w1 >> (8 * n) & 255) as f32 / 255.0;
     let shares = [share(0), share(1), share(2), (1.0 - share(0) - share(1) - share(2)).max(0.0)];
-    let angle = (w0 >> 24) as f32 / 255.0 * std::f32::consts::PI - std::f32::consts::FRAC_PI_2;
+    let angle = ((w0 >> 24) * 8 + (w2 >> 25 & 7)) as f32 / 2048.0 * std::f32::consts::PI - std::f32::consts::FRAC_PI_2;
     Some(FarVehicles {
         groups: shares.map(|s| s * total),
         way: unsnorm(w0 >> 16),
@@ -925,7 +1001,8 @@ pub fn far_vehicles_at(words: &[u32], level: usize, column: usize, row: usize) -
         middle: [0.5 * unsnorm(w2), 0.5 * unsnorm(w2 >> 8)],
         length: extent_value(w2 >> 16),
         width: extent_value(w1 >> 24),
-        block: w2 >> 24 == 1,
+        aligned: (w2 >> 28) as f32 / 15.0,
+        block: w2 >> 24 & 1 == 1,
     })
 }
 
@@ -1312,14 +1389,14 @@ mod tests {
         let size = [cell * metres[0], cell * metres[1]];
         let row = (5461.0 * SIDE / UNITS as f32 / cell) as usize;
         // To the bytes' steps: the middle to a 254th of the cell, the
-        // axis to 0.7°, the length and width to 2.2 %.
+        // axis to 0.09°, the length and width to 2.2 %.
         let held = far_vehicles_at(&table.words, 0, 30, row).unwrap();
         let ([x, y], [east, north]) = (held.middle, held.axis);
         let middle = (row as f32 + 0.5) * size[1];
         let road = 5461.0 * SIDE / UNITS as f32 * metres[1];
         assert!(x.abs() <= 1.0 / 254.0, "{x}");
         assert!((middle + y * size[1] - road).abs() <= size[1] / 254.0, "{} {road}", middle + y * size[1]);
-        assert!(east.abs() > 0.9999 && north.abs() < 0.007, "{east} {north}");
+        assert!(east.abs() > 0.99999 && north.abs() < 0.0008, "{east} {north}");
         assert!((held.length * size[1] - size[0]).abs() < 0.023 * size[0], "{} {}", held.length * size[1], size[0]);
         assert!((held.width * size[1] - 16.5).abs() < 0.023 * 16.5, "{}", held.width * size[1]);
         // Both carriageways, D = 439 lattice steps apart, in the
@@ -1339,6 +1416,214 @@ mod tests {
         assert!(far_vehicles_at(&table.words, 0, 29, row - 1).unwrap().block);
         assert!(far_vehicles_at(&table.words, 0, 30, row).unwrap().block);
         assert!(!far_vehicles_at(&table.words, 0, 30, row + 3).unwrap().block);
+    }
+
+    /// The far field as the shader reads a cell (`road_far_vehicles`):
+    /// the lamps its vehicles show an eye near the horizon whose view
+    /// is `view`, flat, a unit vector, a vehicle each.
+    fn far_shown(held: &FarVehicles, view: [f64; 2]) -> [f64; 2] {
+        use crate::traffic::{LAMP_ANGLES, LAMP_ROWS, LAMP_STEP, lamp_table, spread, spread_way};
+        static TABLE: std::sync::OnceLock<Vec<[f32; 4]>> = std::sync::OnceLock::new();
+        let table = TABLE.get_or_init(lamp_table);
+        let row = (held.aligned as f64 * (LAMP_ROWS - 1) as f64).round() as usize;
+        let at = |degrees: f64| -> [f64; 2] {
+            let x = degrees / LAMP_STEP;
+            let n = (x as usize).min(LAMP_ANGLES - 2);
+            let f = x - n as f64;
+            let (a, b) = (table[row * LAMP_ANGLES + n], table[row * LAMP_ANGLES + n + 1]);
+            [0, 1].map(|k| a[k] as f64 + (b[k] as f64 - a[k] as f64) * f)
+        };
+        let way = spread_way(spread(row as f64 / (LAMP_ROWS - 1) as f64));
+        let along = 0.5 + 0.5 * (held.way as f64 / way).clamp(-1.0, 1.0);
+        let c = (held.axis[0] as f64 * view[0] + held.axis[1] as f64 * view[1]).clamp(-1.0, 1.0);
+        let degrees = c.acos().to_degrees();
+        let (with, against) = (at(degrees), at(180.0 - degrees));
+        [0, 1].map(|n| along * with[n] + (1.0 - along) * against[n])
+    }
+
+    /// A wide road of many lanes, a road across it and one aslant: the
+    /// far field holds every vehicle of each, and shows an eye the lamps
+    /// that their lanes show, for a fine cell of one road at any view,
+    /// along it, aslant or across it at a grazing angle. A cell of the
+    /// three takes their ways' spread.
+    #[test]
+    fn the_far_fields_lamps_are_the_lanes_lamps() {
+        use crate::tile::Route;
+        use crate::traffic::{SLOT, Side, density, lane_class, lanes};
+        let volume = crate::traffic::volume_byte(crate::traffic::volume(Class::Motorway, true).unwrap());
+        let route = |key: u32, speed: u8, steps: f64| Some(Route { key, speed, volume, along: vec![0, crate::tile::route_units(13, 2540.0 * steps / 16600.0)] });
+        // A toll plaza's width: 12 lanes, 6 each way, 60 m.
+        let mut plaza = line(Class::Motorway, 60.0, &[[-100, 3000], [16500, 3000]]);
+        plaza.lanes = 12;
+        plaza.route = route(0xa, 21, 16600.0);
+        let mut across = line(Class::Primary, 12.0, &[[8000, -100], [8000, 16500]]);
+        across.lanes = 4;
+        across.chain = 8;
+        across.route = route(0xb, 24, 16600.0);
+        let mut aslant = line(Class::Trunk, 14.0, &[[200, 200], [16000, 12000]]);
+        aslant.lanes = 3;
+        aslant.chain = 9;
+        aslant.route = route(0xc, 22, 19720.0);
+        let tile = tile(vec![plaza.clone(), across.clone(), aslant.clone()]);
+        let metres = metres(&tile);
+        let mut table = build(&tile);
+        add_vehicles(&mut table.words, tile.id);
+        let hour = 0.07;
+        // Each road's lanes, vehicles a metre, with their ways east and
+        // north; and the road's length in the tile, m.
+        let to_metres = |steps: [f32; 2]| [steps[0] * SIDE / UNITS as f32 * metres[0], steps[1] * SIDE / UNITS as f32 * metres[1]];
+        let roads: Vec<(Vec<(f64, [f64; 2])>, f64)> = [(&plaza, 21, [16384.0, 0.0]), (&across, 24, [0.0, 16384.0]), (&aslant, 22, [15800.0, 11800.0])]
+            .iter()
+            .map(|(road, speed, span)| {
+                let e = to_metres(*span);
+                let length = e[0].hypot(e[1]) as f64;
+                let tangent = [e[0] as f64 / length, e[1] as f64 / length];
+                let lanes = lanes(road.lanes.into(), false, 0.5 * road.width, [0.0; 2], Side::Right)
+                    .iter()
+                    .map(|lane| (density(volume, lane_class(*speed, lane.lane), hour) as f64 / SLOT / hour as f64, tangent.map(|t| t * lane.travel as f64)))
+                    .collect();
+                (lanes, length)
+            })
+            .collect();
+        // The fine cell on the plaza alone: its vehicles and the lamps
+        // they show, at views along it, aslant and across, to a byte's
+        // step.
+        let cell = SIDE / FAR as f32;
+        let size = to_metres([cell * UNITS as f32 / SIDE, cell * UNITS as f32 / SIDE]);
+        let row = (3000.0 * SIDE / UNITS as f32 / cell) as usize;
+        let held = far_vehicles_at(&table.words, 0, 4, row).unwrap();
+        let per_metre: f64 = roads[0].0.iter().map(|l| l.0).sum();
+        let expected = per_metre * size[0] as f64 / (size[0] * size[1]) as f64;
+        let total: f64 = held.groups.iter().map(|&g| g as f64).sum::<f64>() / HECTARE as f64;
+        assert!((total - expected).abs() < 2e-3 * expected, "{total} {expected}");
+        assert!(held.aligned > 0.99, "{held:?}");
+        for degrees in [0.0f64, 3.0, 6.0, 15.0, 45.0, 80.0, 88.0, 90.0, 92.0, 135.0, 177.0, 180.0] {
+            let view = [degrees.to_radians().cos(), degrees.to_radians().sin()];
+            let lanes = roads[0].0.iter().fold([0.0; 2], |sum, (n, way)| {
+                let s = crate::traffic::lamps_low((way[0] * view[0] + way[1] * view[1]).clamp(-1.0, 1.0).acos().to_degrees());
+                [sum[0] + n * s[0] / per_metre, sum[1] + n * s[1] / per_metre]
+            });
+            let far = far_shown(&held, view);
+            for k in 0..2 {
+                assert!((far[k] - lanes[k]).abs() <= 0.02 * lanes[k] + 2e-4, "{degrees}°: far {far:?}, lanes {lanes:?}");
+            }
+        }
+        // The coarsest cell holds every vehicle of the three.
+        let whole = far_vehicles_at(&table.words, 6, 0, 0).unwrap();
+        let side = to_metres([UNITS as f32, UNITS as f32]);
+        let all: f64 = roads.iter().map(|(lanes, length)| lanes.iter().map(|l| l.0).sum::<f64>() * length).sum();
+        let expected = all / (side[0] * side[1]) as f64;
+        let total: f64 = whole.groups.iter().map(|&g| g as f64).sum::<f64>() / HECTARE as f64;
+        assert!((total - expected).abs() < 2e-3 * expected, "{total} {expected}");
+        // How closely their axes keep together: the length of the mean
+        // of their doubled angles' unit vectors, to a 15th.
+        let mut doubled = [0.0; 2];
+        for (lanes, length) in &roads {
+            for (n, way) in lanes {
+                doubled[0] += n * length * (way[0] * way[0] - way[1] * way[1]) / all;
+                doubled[1] += n * length * 2.0 * way[0] * way[1] / all;
+            }
+        }
+        let aligned = doubled[0].hypot(doubled[1]);
+        assert!(aligned > 0.05 && aligned < 0.95, "{aligned}");
+        assert!((whole.aligned as f64 - aligned).abs() <= 0.51 / 15.0, "{} {aligned}", whole.aligned);
+    }
+
+    /// A route that widens to a toll plaza carries the same vehicles
+    /// through it: its plaza's lanes share its usual lanes' volume.
+    #[test]
+    fn a_wider_route_shares_its_vehicles() {
+        use crate::tile::Route;
+        let volume = crate::traffic::volume_byte(crate::traffic::volume(Class::Motorway, true).unwrap());
+        let route = |along: Vec<i64>| Some(Route { key: 0x7011, speed: 21, volume, along });
+        let units = |steps: f64| crate::tile::route_units(13, 2540.0 * steps / 16600.0);
+        // Four lanes one way for 14,000 lattice steps, then twelve for
+        // 2,000.
+        let mut road = line(Class::Motorway, 16.0, &[[-100, 4000], [14000, 4000]]);
+        road.lanes = 4;
+        road.one_way = true;
+        road.route = route(vec![0, units(14100.0)]);
+        let mut plaza = line(Class::Motorway, 48.0, &[[14000, 4000], [16500, 4000]]);
+        plaza.lanes = 12;
+        plaza.one_way = true;
+        plaza.chain = 8;
+        plaza.route = route(vec![units(14100.0), units(16600.0)]);
+        let tile = tile(vec![road, plaza]);
+        let mut table = build(&tile);
+        add_vehicles(&mut table.words, tile.id);
+        let cell = SIDE / FAR as f32;
+        let row = (4000.0 * SIDE / UNITS as f32 / cell) as usize;
+        let (narrow, wide) = (far_vehicles_at(&table.words, 0, 20, row).unwrap(), far_vehicles_at(&table.words, 0, 60, row).unwrap());
+        let total = |v: &FarVehicles| v.groups.iter().sum::<f32>();
+        // The same flow; the third lane and those beyond are slower, so
+        // as dense as their speeds give (`traffic::lane_class`).
+        let slowness = |lanes: u32| (0..lanes).map(|l| 1.0 / crate::traffic::speed(crate::traffic::lane_class(21, l))).sum::<f64>() / lanes as f64;
+        let expected = slowness(12) / slowness(4);
+        assert!((total(&wide) as f64 / total(&narrow) as f64 - expected).abs() < 0.01, "{} {} {expected}", total(&wide), total(&narrow));
+        let routes_at = table.words[ROUTES_WORD] as usize;
+        let shares: Vec<f64> = (0..2).map(|n| lane_share(table.words[routes_at + n * ROUTE_WORDS + 3])).collect();
+        assert!(shares.contains(&1.0) && shares.iter().any(|&s| (s - 4.0 / 12.0).abs() < 1.0 / 255.0), "{shares:?}");
+    }
+
+    /// A ramp that turns through a quarter circle inside one cell: its
+    /// ways spread evenly over 90 degrees, and the far field shows the
+    /// eye the lamps its lanes show, at any view, to a fifth of the
+    /// brightest: its row is a 15th of `aligned` off, 2.5 degrees of
+    /// spread each side (`FarVehicles::aligned`).
+    #[test]
+    fn the_far_fields_lamps_follow_a_curve() {
+        use crate::tile::Route;
+        use crate::traffic::lamps_low;
+        let volume = crate::traffic::volume_byte(crate::traffic::volume(Class::Motorway, true).unwrap());
+        // A level-3 cell is 2,048 lattice steps a side; the ramp turns
+        // about its middle, 784 steps north (120 m) out, a circle in
+        // metres.
+        let square = metres(&tile(Vec::new()));
+        let points: Vec<[i32; 2]> = (0..=24)
+            .map(|k| {
+                let a = k as f64 / 24.0 * std::f64::consts::FRAC_PI_2;
+                [(5120.0 + 784.0 * (square[1] / square[0]) as f64 * a.cos()).round() as i32, (5120.0 + 784.0 * a.sin()).round() as i32]
+            })
+            .collect();
+        let mut ramp = line(Class::Motorway, 5.0, &points);
+        ramp.lanes = 1;
+        ramp.one_way = true;
+        ramp.route = Some(Route { key: 0xd, speed: 20, volume, along: vec![0; points.len()].iter().enumerate().map(|(k, _)| crate::tile::route_units(13, 190.0 * k as f64 / 24.0)).collect() });
+        let tile = tile(vec![ramp]);
+        let metres = metres(&tile);
+        let mut table = build(&tile);
+        add_vehicles(&mut table.words, tile.id);
+        let held = far_vehicles_at(&table.words, 3, 2, 2).unwrap();
+        // The lanes: each piece's way, weighted by its length.
+        let to_metres = |p: [i32; 2]| [p[0] as f64 * (SIDE / UNITS as f32 * metres[0]) as f64, p[1] as f64 * (SIDE / UNITS as f32 * metres[1]) as f64];
+        let pieces: Vec<([f64; 2], f64)> = points
+            .windows(2)
+            .map(|w| {
+                let (a, b) = (to_metres(w[0]), to_metres(w[1]));
+                let e = [b[0] - a[0], b[1] - a[1]];
+                let length = e[0].hypot(e[1]);
+                ([e[0] / length, e[1] / length], length)
+            })
+            .collect();
+        let all: f64 = pieces.iter().map(|p| p.1).sum();
+        let mut brightest = [0.0f64; 2];
+        let mut worst = [0.0f64; 2];
+        for degrees in (0..360).step_by(3) {
+            let r = (degrees as f64).to_radians();
+            let view = [r.cos(), r.sin()];
+            let lanes = pieces.iter().fold([0.0; 2], |sum, (way, length)| {
+                let s = lamps_low((way[0] * view[0] + way[1] * view[1]).clamp(-1.0, 1.0).acos().to_degrees());
+                [sum[0] + s[0] * length / all, sum[1] + s[1] * length / all]
+            });
+            let far = far_shown(&held, view);
+            for k in 0..2 {
+                brightest[k] = brightest[k].max(lanes[k]);
+                worst[k] = worst[k].max((far[k] - lanes[k]).abs());
+            }
+        }
+        for k in 0..2 {
+            assert!(worst[k] < 0.2 * brightest[k], "{k}: off by {} of {}; {held:?}", worst[k], brightest[k]);
+        }
     }
 
     /// The far field's vehicles are linear in the hour share, as the

@@ -316,6 +316,8 @@ fn above_ground(p: vec3f) -> f32 {
 // (`render::Tuning`, its bits in the frame's `tuning.x`).
 const TUNED_ROADS_OFF = 0u;
 const TUNED_ROADS_FAR = 1u;
+// The far field nowhere (`Tuning::near_roads`).
+const TUNED_ROADS_NEAR = 2u;
 const TUNED_NO_SHADOWS = 3u;
 const TUNED_NO_AERIAL = 4u;
 const TUNED_WATER_FLAT = 5u;
