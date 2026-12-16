@@ -1269,8 +1269,12 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         // `road::grid::encode_vehicles`.
         let before = (ROAD_FAR * ROAD_FAR * 4u - side * side * 4u) / 3u;
         let word = road_table[ROAD_VEHICLES_WORD] + 3u * (before + cell.y * side + cell.x);
-        let shares = unpack4x8unorm(road_table[word + 1u]);
+        // The cell's first word alone where it has no vehicles.
         let head = road_table[word];
+        if (head & 0xffffu) == 0u {
+            continue;
+        }
+        let shares = unpack4x8unorm(road_table[word + 1u]);
         let per_hectare = unpack2x16float(head).x * dot(vec4f(shares.xyz, max(1.0 - shares.x - shares.y - shares.z, 0.0)), unpack4x8unorm(fades));
         if !(per_hectare > 0.0) {
             continue;
