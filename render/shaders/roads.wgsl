@@ -1303,6 +1303,19 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
     return out;
 }
 
+// Whether the four cells nearest `q` at either level beside `level`
+// have any vehicles (`road_far_vehicles`).
+fn road_far_any(q: vec2f, level: f32) -> bool {
+    var any = 0u;
+    for (var at_level = u32(floor(level)); at_level <= min(u32(ceil(level)), 6u); at_level++) {
+        let side = ROAD_FAR >> at_level;
+        let near = clamp(vec2u(floor(q / ROAD_SIDE * f32(side) - 0.5)), vec2u(0u), vec2u(side - 1u));
+        let before = (ROAD_FAR * ROAD_FAR * 4u - side * side * 4u) / 3u;
+        any |= road_table[road_table[ROAD_VEHICLES_WORD] + 3u * (before + near.y * side + near.x) + 2u] >> 24u;
+    }
+    return any != 0u;
+}
+
 // The vehicles' lamps where the far field has the pixel, at night.
 // `roads` takes its share of the pixel from here (`road_far_share`)
 // and the rest from the lanes (`road_traffic`), so the light is the
@@ -1320,6 +1333,11 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
 // the camera.
 fn road_far_traffic(q: vec2f, dx: vec2f, dy: vec2f, metres: vec2f, level: f32, pixel: f32, position: vec3f) -> vec3f {
     if road_table[ROAD_VEHICLES_WORD] == 0u || tuned(TUNED_NO_TRAFFIC) {
+        return vec3f(0.0);
+    }
+    // Nothing more where neither level's four cells have vehicles: the
+    // last byte of the first cell's third word (`road::grid`).
+    if !road_far_any(q, level) {
         return vec3f(0.0);
     }
     let eye = traffic_ground(position, normalize(-position));

@@ -116,6 +116,7 @@
 //! | 1    | 3     | the strip's width, as `n`: 4 × 2^(-n/16) times the cell's north side |
 //! | 2    | 0, 1  | the strip's middle from the cell's middle, east and north, in 254ths of the cell's sides |
 //! | 2    | 2     | the strip's length, as the width                       |
+//! | 2    | 3     | 1 if this cell or the cell east, north or north-east of it has vehicles, else 0 |
 //!
 //! A lane's vehicles a metre are its volume times the hour share,
 //! over its speed (`traffic::density` over `traffic::SLOT`): the mean
@@ -735,9 +736,17 @@ fn far_vehicles(words: &[u32], metres: [f32; 2], side: crate::traffic::Side) -> 
     let mut side = FAR;
     loop {
         let size = [(SIDE / side as f32 * metres[0]) as f64, (SIDE / side as f32 * metres[1]) as f64];
+        // Whether the four cells from each, east and north, have any
+        // vehicles: the shader reads that once, and no more where they
+        // have none.
+        let any = |column: usize, row: usize| column < side && row < side && level[row * side + column][6] > 0.0;
         for (n, v) in level.iter().enumerate() {
             let middle = [((n % side) as f64 + 0.5) * size[0], ((n / side) as f64 + 0.5) * size[1]];
-            words.extend(encode_vehicles(v, strip(v, middle, size)));
+            let (column, row) = (n % side, n / side);
+            let block = any(column, row) || any(column + 1, row) || any(column, row + 1) || any(column + 1, row + 1);
+            let mut cell = encode_vehicles(v, strip(v, middle, size));
+            cell[2] |= (block as u32) << 24;
+            words.extend(cell);
         }
         if side == 1 {
             return words;
@@ -842,6 +851,9 @@ pub struct FarVehicles {
     /// The strip's length and width, in the cell's north side.
     pub length: f32,
     pub width: f32,
+    /// Whether this cell or the cell east, north or north-east of it
+    /// has vehicles.
+    pub block: bool,
 }
 
 /// The longest and widest strip, in cell sides, and the steps of their
@@ -913,6 +925,7 @@ pub fn far_vehicles_at(words: &[u32], level: usize, column: usize, row: usize) -
         middle: [0.5 * unsnorm(w2), 0.5 * unsnorm(w2 >> 8)],
         length: extent_value(w2 >> 16),
         width: extent_value(w1 >> 24),
+        block: w2 >> 24 == 1,
     })
 }
 
@@ -1318,8 +1331,14 @@ mod tests {
         let width = whole.width * cell * 64.0 * metres[1];
         assert!(whole.axis[0].abs() > 0.9999);
         assert!(width > apart && width < 3f32.sqrt() * apart + 5.0, "{width} {apart}");
-        // A cell without vehicles has none.
-        assert_eq!(far_vehicles_at(&table.words, 0, 0, 0).unwrap().groups, [0.0; 4]);
+        // A cell without vehicles has none; the cells south and west of
+        // one say that their block has some.
+        let none = far_vehicles_at(&table.words, 0, 0, 0).unwrap();
+        assert_eq!(none.groups, [0.0; 4]);
+        assert!(!none.block);
+        assert!(far_vehicles_at(&table.words, 0, 29, row - 1).unwrap().block);
+        assert!(far_vehicles_at(&table.words, 0, 30, row).unwrap().block);
+        assert!(!far_vehicles_at(&table.words, 0, 30, row + 3).unwrap().block);
     }
 
     /// The far field's vehicles are linear in the hour share, as the
