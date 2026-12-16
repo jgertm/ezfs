@@ -1248,13 +1248,13 @@ fn traffic_ground(position: vec3f, v: vec3f) -> vec3f {
 // vehicles"): for the four cells nearest `q` at the levels on either
 // side of `level`, weighted between them, the cell's vehicles spread
 // evenly over its strip, box-filtered by the pixel's footprint `dx`,
-// `dy` (m). `pixel` is the pixel's size, m, for the groups' fading;
-// `eye` is the view,
+// `dy` (m). `fades` weights the groups of fading (`road_fade`), a byte
+// each: one register through the loop, worked out once; `eye` is the view,
 // flat, east and north, a unit vector. Vehicles a square metre at an
 // hour share of 1, heads in x, tails in y. One loop over the eight
 // cells, whose count the compiler cannot know: unrolled, it held every
 // cell's words at once (registers.json).
-fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, pixel: f32, eye: vec2f) -> vec2f {
+fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, fades: u32, eye: vec2f) -> vec2f {
     let cells = select(4u, 8u, fract(level) > 0.0 && level < 6.0);
     var out = vec2f(0.0);
     for (var n = 0u; n < cells; n++) {
@@ -1271,15 +1271,7 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         let word = road_table[ROAD_VEHICLES_WORD] + 3u * (before + cell.y * side + cell.x);
         let shares = unpack4x8unorm(road_table[word + 1u]);
         let head = road_table[word];
-        // The groups' fading (`road_fade`), worked out here, not held
-        // through the loop.
-        let fades = vec4f(
-            road_fade(0.0, pixel, metres.y),
-            road_fade(1.0, pixel, metres.y),
-            road_fade(2.0, pixel, metres.y),
-            road_fade(3.0, pixel, metres.y),
-        );
-        let per_hectare = unpack2x16float(head).x * dot(vec4f(shares.xyz, max(1.0 - shares.x - shares.y - shares.z, 0.0)), fades);
+        let per_hectare = unpack2x16float(head).x * dot(vec4f(shares.xyz, max(1.0 - shares.x - shares.y - shares.z, 0.0)), unpack4x8unorm(fades));
         if !(per_hectare > 0.0) {
             continue;
         }
@@ -1341,7 +1333,13 @@ fn road_far_traffic(q: vec2f, dx: vec2f, dy: vec2f, metres: vec2f, level: f32, p
         return vec3f(0.0);
     }
     let eye = traffic_ground(position, normalize(-position));
-    let lamps = road_far_vehicles(q, level, metres, dx, dy, pixel, eye.xy / (length(eye.xy) + 1e-4));
+    let fades = pack4x8unorm(vec4f(
+        road_fade(0.0, pixel, metres.y),
+        road_fade(1.0, pixel, metres.y),
+        road_fade(2.0, pixel, metres.y),
+        road_fade(3.0, pixel, metres.y),
+    ));
+    let lamps = road_far_vehicles(q, level, metres, dx, dy, fades, eye.xy / (length(eye.xy) + 1e-4));
     if !(lamps.x + lamps.y > 0.0) {
         return vec3f(0.0);
     }
@@ -1361,14 +1359,12 @@ fn road_far_traffic(q: vec2f, dx: vec2f, dy: vec2f, metres: vec2f, level: f32, p
 // peak. The mean of the lamps over the lanes and over the far field
 // spreads no more than that, and is as bright as the points beside it.
 fn traffic_lamps_seen(per_area: f32, cd: f32, colour: vec3f, area: f32, view_x: f32) -> vec3f {
-    if !(per_area > 0.0) {
-        return vec3f(0.0);
-    }
+    // Two lamps of cd/2 each, a lamp's light on the pixel cd/2 over
+    // area × view_x, at most `most`: so per_area × min(cd / view_x,
+    // 2 most area) in all.
     let brightest = max(colour.r, max(colour.g, colour.b));
     let most = 2.0 * PI * TRAFFIC_POINT * TRAFFIC_POINT * TRAFFIC_GLARE / (frame.exposure.x * brightest);
-    let light = 0.5 * cd / (area * view_x);
-    let seen = min(light, most);
-    return colour * (2.0 * per_area * area * seen);
+    return colour * (per_area * min(cd / view_x, 2.0 * most * area));
 }
 
 // What the view gives a lane whose way is `tangent`, east and north:
