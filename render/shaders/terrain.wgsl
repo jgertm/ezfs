@@ -300,7 +300,7 @@ fn fs(in: VsOut) -> FsOut {
 #if SPOT_ONCE
         // The roads found first, and the aircraft's lights on the land and
         // on a road there worked out together (`spot_ground_twice`).
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, in.position, road_cell_at, vehicles);
         var road_spot = vec3f(0.0);
         if on.road.cover > 0.0 && !tuned(TUNED_ROADS_MATT) {
             let both = spot_ground_twice(Surface(albedo, 0.0, 1.0, 0.04), on.road.surface, normal, to_eye, in.position);
@@ -315,7 +315,7 @@ fn fs(in: VsOut) -> FsOut {
         ground = albedo / PI * illuminance + own;
 
         // The roads on it, by how much of the pixel they cover.
-        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, length(in.position), road_cell_at, vehicles);
+        let on = roads(road_at, road_dx, road_dy, road_metres, noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0), night, in.position, road_cell_at, vehicles);
 #endif
         var reflectance = albedo;
         if on.road.cover > 0.0 && tuned(TUNED_ROADS_MATT) {
@@ -342,12 +342,8 @@ fn fs(in: VsOut) -> FsOut {
             let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
             let land = land_points(land_at, up, position_dx, position_dy, on.land);
             ground += (reflectance / PI * on.street + land / PI) * city;
-            // The vehicles' lamps: from the lanes, and from the far field
-            // where it has the pixel.
+            // The vehicles' lamps.
             ground += on.traffic;
-            if night {
-                ground += road_far_traffic(road_at, road_dx, road_dy, road_metres, in.position);
-            }
             // The meter reads the land's light at its mean, as a meter's
             // cell does, not where its sparse points happen to fall on its
             // grid: a turn of the view by a pixel would otherwise change
