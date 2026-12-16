@@ -231,7 +231,10 @@ pub fn build(ways: &[&Way], jurisdiction: Jurisdiction) -> Routes {
 /// together. A node a cut made has the distance of where it is between
 /// the nodes either side. A way that crosses from one route to another
 /// is cut there into a way for each.
-pub fn assign(ways: &mut Vec<Way>, routes: &Routes, mapped: &[&Way]) {
+/// Where a split's branches share one flow (`flow::share`), each
+/// stretch's share lowers its volume, and a way is cut where its
+/// volume changes.
+pub fn assign(ways: &mut Vec<Way>, routes: &Routes, mapped: &[&Way], shares: &crate::flow::Shares) {
     // Each node of a way with a route: its route and distance.
     let mut at: HashMap<i64, Vec<(i64, u32, f64)>> = HashMap::new();
     for way in mapped {
@@ -287,15 +290,40 @@ pub fn assign(ways: &mut Vec<Way>, routes: &Routes, mapped: &[&Way]) {
                 continue;
             }
             let known: Vec<Option<f64>> = indices.iter().map(|&i| candidates[i].iter().find(|c| c.1 == key).map(|c| c.2)).collect();
-            let route = (key != 0).then(|| fill(&points, &known)).flatten().map(|along| {
-                // One speed along the whole route, so that its vehicles
-                // keep their places; the volume of the way's own class
-                // and land, where vehicles may come and go.
-                let (speed, mean) = by_key[&key];
-                let volume = traffic::volume(way.described.class, way.tags.urban).map_or(mean, traffic::volume_byte);
-                OnRoute { key, speed, volume, along }
-            });
-            out.push(Way { nodes, points, route, ..way.clone() });
+            let Some(along) = (key != 0).then(|| fill(&points, &known)).flatten() else {
+                out.push(Way { nodes, points, route: None, ..way.clone() });
+                continue;
+            };
+            // One speed along the whole route, so that its vehicles keep
+            // their places; the volume of the way's own class and land,
+            // where vehicles may come and go, at its pieces' shares where
+            // the flow is shared (`flow`): a way for each volume.
+            let (speed, mean) = by_key[&key];
+            // Each stretch's share; a stretch to a cut's node (no node of
+            // the map) has its neighbour's.
+            let mut stretch: Vec<Option<f64>> = nodes
+                .windows(2)
+                .map(|pair| (pair[0] >= 0 && pair[1] >= 0).then(|| shares.get(&(pair[0], pair[1])).copied().unwrap_or(1.0)))
+                .collect();
+            for j in 1..stretch.len() {
+                stretch[j] = stretch[j].or(stretch[j - 1]);
+            }
+            for j in (0..stretch.len().saturating_sub(1)).rev() {
+                stretch[j] = stretch[j].or(stretch[j + 1]);
+            }
+            let volume = |j: usize| {
+                let share = stretch[j].unwrap_or(1.0);
+                traffic::volume(way.described.class, way.tags.urban).map_or(mean, |v| traffic::volume_byte(v * share))
+            };
+            let mut from = 0;
+            for j in 1..indices.len() {
+                if j + 1 < indices.len() && volume(j) == volume(from) {
+                    continue;
+                }
+                let route = OnRoute { key, speed, volume: volume(from), along: along[from..=j].to_vec() };
+                out.push(Way { nodes: nodes[from..=j].to_vec(), points: points[from..=j].to_vec(), route: Some(route), ..way.clone() });
+                from = j;
+            }
         }
     }
     out.sort_by_key(|way| way.id);
@@ -399,10 +427,10 @@ mod tests {
         // A piece from a cut 150 m along to the end.
         let mut ways = vec![Way { nodes: vec![-3, 3], points: vec![at(150.0, 0.0), at(300.0, 0.0)], ..mapped[0].clone() }];
         // One point known: no distances.
-        assign(&mut ways, &routes, &refs);
+        assign(&mut ways, &routes, &refs, &Default::default());
         assert_eq!(ways[0].route, None);
         let mut ways = vec![Way { nodes: vec![-2, 2, 3], points: vec![at(50.0, 0.0), at(100.0, 0.0), at(300.0, 0.0)], ..mapped[0].clone() }];
-        assign(&mut ways, &routes, &refs);
+        assign(&mut ways, &routes, &refs, &Default::default());
         let along = &ways[0].route.as_ref().unwrap().along;
         assert!((along[0] - 50.0).abs() < 0.01 && (along[2] - 300.0).abs() < 0.5, "{along:?}");
     }

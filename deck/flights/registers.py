@@ -46,20 +46,43 @@ def read(log):
     return table
 
 
+HEADROOM = 4
+"""The registers a pixel shader keeps free before scheduling, under the limit of its group count. A small change to
+a shader then does not fail the check. Chosen."""
+
+
+def limit(groups):
+    """The most VGPRs a pixel shader can hold and still run `groups` groups per SIMD: the driver gives each wave of 32
+    its registers in blocks of 8, and a SIMD holds 1024 for each lane (README.md, "Read the shader registers")."""
+    return 1024 // groups // 8 * 8
+
+
+def headroom(shader):
+    """The registers free before scheduling under the limit of the shader's group count."""
+    return limit(shader["groups"]) - shader["pre_sched"]
+
+
 def regressions(table, recorded):
-    """Each recorded draw whose shader now needs more registers or runs fewer groups, or was not compiled."""
+    """Each recorded draw whose shader now runs fewer groups, holds more registers after scheduling, or has less
+    than `HEADROOM` registers free before scheduling; or less than it had, where it had less. And each one not
+    compiled."""
     out = []
     for label, was in sorted(recorded.items()):
         now = table.get(label)
         if now is None:
             out.append(f"{label}: not compiled in this flight")
-        elif now["pre_sched"] > was["pre_sched"] or now["vgprs"] > was["vgprs"] or now["groups"] < was["groups"]:
-            out.append(f"{label}: {now['pre_sched']} registers before scheduling, {now['vgprs']} after, {now['groups']} groups; recorded {was['pre_sched']}, {was['vgprs']}, {was['groups']}")
+            continue
+        free = min(HEADROOM, headroom(was))
+        if now["groups"] < was["groups"] or now["vgprs"] > was["vgprs"] or headroom(now) < free:
+            out.append(
+                f"{label}: {now['pre_sched']} registers before scheduling ({headroom(now)} free, {free} kept), "
+                f"{now['vgprs']} after, {now['groups']} groups; recorded {was['pre_sched']}, {was['vgprs']}, {was['groups']}"
+            )
     return out
 
 
 def lines(table):
-    return [f"{v['vgprs']:4} {v['pre_sched']:4} {v['groups']:3}  {label}" for label, v in sorted(table.items())]
+    return [f"{v['vgprs']:4} {v['pre_sched']:4} {headroom(v):4} {v['groups']:3}  {label}" for label, v in sorted(table.items())]
 
 
 def check(log, record=False, recorded=RECORDED):
@@ -68,7 +91,7 @@ def check(log, record=False, recorded=RECORDED):
     if not table:
         print("deck registers: no labelled pixel shader in the log", file=sys.stderr)
         return False
-    print("vgprs  pre groups  draw | defines", file=sys.stderr)
+    print("vgprs  pre free groups  draw | defines", file=sys.stderr)
     print("\n".join(lines(table)), file=sys.stderr)
     if record:
         recorded.write_text(json.dumps(dict(sorted(table.items())), indent=1) + "\n")
@@ -76,7 +99,7 @@ def check(log, record=False, recorded=RECORDED):
         return True
     failed = regressions(table, json.loads(recorded.read_text()))
     for line in failed:
-        print(f"deck registers: more than recorded: {line}", file=sys.stderr)
+        print(f"deck registers: over the recorded limits: {line}", file=sys.stderr)
     return not failed
 
 

@@ -463,6 +463,114 @@ fn bridges_and_tunnels_are_left_out_and_counted() {
     assert_eq!(report["jurisdiction"], "US-CA");
 }
 
+/// One step of a route's volume byte (`road::traffic::volume_byte`):
+/// what rounding can add to a way's flow.
+const STEP: f64 = 1.044_273_782_427_413_8;
+
+/// Where a carriageway splits into parallel ways and joins again, the
+/// ways share what arrives: at no node of such a bundle in the region
+/// does more leave than arrives, past a step of the byte. The report
+/// counts the bundles and the nodes over, before sharing and after.
+#[test]
+fn flow_is_kept_where_a_carriageway_splits_and_joins() {
+    let report: serde_json::Value = serde_json::from_str(&fs::read_to_string("assets/roads/roads.report.json").unwrap()).unwrap();
+    let flow = &report["flow"];
+    let count = |key: &str| flow[key].as_u64().unwrap();
+    println!("bundles {}, ways shared {}, nodes over {} before sharing, {} after", count("bundles"), count("shared_ways"), count("over_before"), count("over_after"));
+    for (when, key) in [("before", "worst_before"), ("after", "worst_after")] {
+        for excess in flow[key].as_array().unwrap() {
+            let ratio = excess["leaving"].as_f64().unwrap() / excess["arriving"].as_f64().unwrap();
+            println!("{when}: node {} at {:.5}, {:.5}: {ratio:.3}", excess["node"], excess["lat"].as_f64().unwrap(), excess["lon"].as_f64().unwrap());
+        }
+    }
+    assert!(count("bundles") > 300 && count("shared_ways") > 1_000, "{flow}");
+    // Without the rule, toll plazas and collectors put more vehicles on
+    // their ways than arrive: the check finds them.
+    assert!(count("over_before") > 500, "{flow}");
+    assert_eq!(count("over_after"), 0);
+    let worst = &flow["worst_after"][0];
+    assert!(worst["leaving"].as_f64().unwrap() <= worst["arriving"].as_f64().unwrap() * STEP, "{worst}");
+}
+
+/// The one-way roads with traffic a walk across a road crosses, by the
+/// way they run: vehicles a day over each direction, and the lines.
+/// A line's offset is positive to its right (`RoadTile::at`): it falls
+/// along the walk for a line that runs to the walk's right, the first,
+/// and grows for one that runs to its left, the second.
+fn flows(from: (f64, f64), bearing: f64, metres: f64) -> [(f64, Vec<String>); 2] {
+    let mut crossed: Vec<(Line, f64, f64, f64)> = Vec::new();
+    let mut under: Option<(TileId, Option<Held>)> = None;
+    for step in 0..=(metres / 0.5) as usize {
+        let distance = step as f64 * 0.5;
+        let (lat, lon) = towards(from, bearing, distance);
+        let id = TileId::containing(13, lat, lon);
+        if under.as_ref().is_none_or(|(held, _)| *held != id) {
+            under = Some((id, built::tile(id).map(Held::new)));
+        }
+        let Some((_, Some(tile))) = &under else { continue };
+        for (line, offset) in tile.near(lat, lon, 0.0) {
+            if !line.one_way || line.route.is_none() {
+                continue;
+            }
+            let same = |known: &Line| (known.class, known.chain, known.width) == (line.class, line.chain, line.width);
+            match crossed.iter_mut().find(|(known, _, _, at)| same(known) && distance - *at < 60.0) {
+                Some(entry) => (entry.2, entry.3) = (offset, distance),
+                None => crossed.push((line.clone(), offset, offset, distance)),
+            }
+        }
+    }
+    let mut ways: [(f64, Vec<String>); 2] = Default::default();
+    for (line, first, last, _) in crossed {
+        let route = line.route.as_ref().unwrap();
+        let flow = line.lanes as f64 * road::traffic::volume_of(route.volume);
+        let way = &mut ways[(last > first) as usize];
+        way.0 += flow;
+        way.1.push(format!("{:?} {} lanes, {:.0} a lane", line.class, line.lanes, road::traffic::volume_of(route.volume)));
+    }
+    ways
+}
+
+/// The San Mateo-Hayward Bridge's toll plaza on CA 92 westbound: four
+/// lanes split into parallel booth ways and join again into three. One
+/// booth way leaves from inside a way of the carriageway. The booths
+/// together carry what the four lanes bring, not a lane's volume each:
+/// no more, and less only by the narrow booths' own volume. The
+/// eastbound carriageway beside them is not changed.
+#[test]
+fn a_toll_plazas_booths_share_what_arrives() {
+    // Walking north-north-west, westbound runs to the left.
+    let approach = flows((37.6195, -122.1436), 340.0, 250.0);
+    let plaza = flows((37.6168, -122.1517), 340.0, 250.0);
+    for way in 0..2 {
+        let ratio = plaza[way].0 / approach[way].0;
+        println!("CA 92, way {way}: {:.0} -> {:.0} ({ratio:.3})\n  {:?}\n  {:?}", approach[way].0, plaza[way].0, approach[way].1, plaza[way].1);
+    }
+    let (eastbound, westbound) = (0, 1);
+    assert!(plaza[westbound].1.len() >= 3 && approach[westbound].1.len() == 1, "{approach:?} {plaza:?}");
+    let ratio = plaza[westbound].0 / approach[westbound].0;
+    assert!(ratio <= STEP && ratio > 0.85, "westbound: {ratio}");
+    assert!((plaza[eastbound].0 / approach[eastbound].0 - 1.0).abs() < 0.01, "eastbound");
+}
+
+/// US 101 southbound at CA 92: a collector road leaves the freeway, takes
+/// the interchange's ramps and joins it again. Where it leaves, the
+/// freeway and the collector carry what the freeway brings.
+#[test]
+fn a_collector_and_its_freeway_share_what_arrives() {
+    // Across both carriageways 500 m north of the split, and 90 m south.
+    // Walking north-east, southbound runs to the right.
+    let approach = flows(towards((37.5759, -122.3196), 227.0, 120.0), 47.0, 240.0);
+    let split = flows(towards((37.5720, -122.3155), 227.0, 120.0), 47.0, 240.0);
+    for way in 0..2 {
+        let ratio = split[way].0 / approach[way].0;
+        println!("US 101, way {way}: {:.0} -> {:.0} ({ratio:.3})\n  {:?}\n  {:?}", approach[way].0, split[way].0, approach[way].1, split[way].1);
+    }
+    let southbound = 0;
+    assert!(split[southbound].1.iter().any(|line| line.starts_with("Ramp")) && split[southbound].1.len() == 2, "{split:?}");
+    let ratio = split[southbound].0 / approach[southbound].0;
+    assert!(ratio <= STEP && ratio > 1.0 / STEP / STEP, "US 101 southbound: {ratio}");
+}
+
 /// The colour-matching functions, CIE 1931 2°: wavelength, x̄, ȳ, z̄.
 fn cmf() -> Vec<[f64; 4]> {
     let path = std::env::var("CIE").expect("CIE names the colour-matching functions");
