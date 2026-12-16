@@ -1317,8 +1317,7 @@ fn road_far_vehicles(q: vec2f, level: f32, metres: vec2f, dx: vec2f, dy: vec2f, 
         // way (`road::traffic::lamp_table`).
         let spread = tail >> 28u;
         let along = 0.5 + 0.5 * clamp(unpack4x8snorm(head).z / road_styles.traffic_ways[spread >> 2u][spread & 3u], -1.0, 1.0);
-        let c = dot(axis, eye.xy);
-        out += vehicles * mix(traffic_shown_spread(-c, eye.z, spread), traffic_shown_spread(c, eye.z, spread), along);
+        out += vehicles * traffic_shown_spread(dot(axis, eye.xy), along, eye.z, spread);
     }
     return out;
 }
@@ -1438,17 +1437,20 @@ fn traffic_up(head_cd: f32) -> f32 {
     return saturate((TRAFFIC_HEAD_LOW - head_cd) / (TRAFFIC_HEAD_LOW - TRAFFIC_HEAD_HIGH));
 }
 
-// The same for vehicles whose ways spread about the way evenly, as row
-// `spread` of the lamps' table gives (`road::traffic::lamp_table`):
-// read only where they spread, the rest worked out.
-fn traffic_shown_spread(c: f32, head_cd: f32, spread: u32) -> vec2f {
-    if spread == TRAFFIC_LAMP_SINGLE {
-        return traffic_shown(c, head_cd);
-    }
+// The same for vehicles whose ways spread evenly about an axis at the
+// cosine `c` to the view, as row `spread` of the lamps' table gives
+// (`road::traffic::lamp_table`): a share `along` of them along it and
+// the rest the other way. One angle; the other way's is its
+// supplement, the table's mirror.
+fn traffic_shown_spread(c: f32, along: f32, head_cd: f32, spread: u32) -> vec2f {
     let angle = degrees(acos(clamp(c, -1.0, 1.0))) / TRAFFIC_LAMP_STEP;
     let n = min(u32(angle), TRAFFIC_LAMP_ANGLES - 2u);
-    let at = spread * TRAFFIC_LAMP_ANGLES + n;
-    let lamps = mix(traffic_lamp(at), traffic_lamp(at + 1u), angle - f32(n));
+    let f = angle - f32(n);
+    let row = spread * TRAFFIC_LAMP_ANGLES;
+    let last = TRAFFIC_LAMP_ANGLES - 1u;
+    let along_way = mix(traffic_lamp(row + n), traffic_lamp(row + n + 1u), f);
+    let against = mix(traffic_lamp(row + last - n), traffic_lamp(row + last - n - 1u), f);
+    let lamps = mix(against, along_way, along);
     return mix(lamps.xy, lamps.zw, traffic_up(head_cd));
 }
 
