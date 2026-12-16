@@ -30,6 +30,8 @@ pub struct Report {
     pub levels: BTreeMap<u8, LevelCount>,
     /// The light of the land: `land`.
     pub light: crate::land::Totals,
+    /// Where a split's branches share one flow: `flow`.
+    pub flow: crate::flow::Summary,
 }
 
 /// How much of a class there is, and how much of it has each number
@@ -66,7 +68,7 @@ pub struct LevelCount {
 }
 
 impl Report {
-    pub fn network(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way]) -> Report {
+    pub fn network(jurisdiction: Jurisdiction, snapshot: i64, counts: Counts, ways: &[Way], flow: crate::flow::Summary) -> Report {
         let mut classes: BTreeMap<&'static str, ClassCount> = BTreeMap::new();
         for way in ways {
             let count = classes.entry(way.described.class.name()).or_default();
@@ -91,6 +93,7 @@ impl Report {
             decks: counts.decks,
             levels: BTreeMap::new(),
             light: Default::default(),
+            flow,
         }
     }
 }
