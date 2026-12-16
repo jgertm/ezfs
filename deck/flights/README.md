@@ -84,7 +84,13 @@ The night shore shader needs 128 VGPRs, the most for eight groups. One more regi
 
 ## Check the shader registers
 
-`registers.json` keeps the registers and groups of each pixel shader on the Deck. The check fails when a shader needs more registers or runs fewer groups.
+`registers.json` keeps the registers and groups of each pixel shader on the Deck. The free registers of a shader are the limit of its group count less its `Pre-Sched VGPRs`. The check fails when a recorded shader:
+
+- runs fewer groups,
+- holds more `VGPRs` after scheduling,
+- keeps fewer than 4 free registers, or fewer than it had where it had fewer than 4.
+
+Thus a shader can grow by some registers before the check fails. A shader at its limit, as the night shore at 128 of 128, cannot grow.
 
 1. Run the check before you merge a change to a shader.
 
@@ -93,7 +99,7 @@ The night shore shader needs 128 VGPRs, the most for eight groups. One more regi
    ```
 
 2. If the check fails, reduce the registers of the shader that it names.
-3. If a shader needs fewer registers, record the new values with `--registers record`. Commit `registers.json`.
+3. Record the values with `--registers record` after a shader changes, if the check passes. Commit `registers.json`.
 4. Record the values after you add a draw. The check does not read a draw that `registers.json` does not have.
 5. Record the values after an update of the Deck's driver.
 

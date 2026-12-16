@@ -42,6 +42,11 @@ class Registers(unittest.TestCase):
             "sky | ": {"vgprs": 32, "pre_sched": 30, "groups": 32},
         })
 
+    def test_limit(self):
+        # The table of README.md, "Read the shader registers".
+        table = {32: 32, 24: 40, 20: 48, 18: 56, 16: 64, 14: 72, 12: 80, 10: 96, 8: 128, 6: 168, 4: 256}
+        self.assertEqual({groups: registers.limit(groups) for groups in table}, table)
+
     def test_check(self):
         table = registers.read(LOG)
         with tempfile.TemporaryDirectory() as folder:
@@ -49,14 +54,25 @@ class Registers(unittest.TestCase):
             self.assertTrue(registers.check(LOG, record=True, recorded=recorded))
             self.assertEqual(json.loads(recorded.read_text()), table)
             self.assertTrue(registers.check(LOG, recorded=recorded))
-            more = LOG.replace("Pre-Sched VGPRs: 109", "Pre-Sched VGPRs: 110")
-            self.assertFalse(registers.check(more, recorded=recorded))
+            # terrain: 109 of 128 before scheduling. Up to 124 keeps 4 free.
+            self.assertTrue(registers.check(LOG.replace("Pre-Sched VGPRs: 109", "Pre-Sched VGPRs: 124"), recorded=recorded))
+            self.assertFalse(registers.check(LOG.replace("Pre-Sched VGPRs: 109", "Pre-Sched VGPRs: 125"), recorded=recorded))
+            after = LOG.replace("VGPRs: 128\nSubgroups", "VGPRs: 136\nSubgroups")
+            self.assertFalse(registers.check(after, recorded=recorded))
             fewer = LOG.replace("Subgroups per SIMD: 8", "Subgroups per SIMD: 6")
             self.assertFalse(registers.check(fewer, recorded=recorded))
             missing = LOG.replace("ezfs pipeline: sky | \n", "")
             self.assertFalse(registers.check(missing, recorded=recorded))
             less = LOG.replace("Pre-Sched VGPRs: 109", "Pre-Sched VGPRs: 100")
             self.assertTrue(registers.check(less, recorded=recorded))
+
+    def test_a_shader_at_its_limit_keeps_what_it_had(self):
+        # sky: 30 of 32 before scheduling, 2 free when recorded: it may not lose them.
+        with tempfile.TemporaryDirectory() as folder:
+            recorded = Path(folder) / "registers.json"
+            self.assertTrue(registers.check(LOG, record=True, recorded=recorded))
+            self.assertTrue(registers.check(LOG.replace("Pre-Sched VGPRs: 30", "Pre-Sched VGPRs: 29"), recorded=recorded))
+            self.assertFalse(registers.check(LOG.replace("Pre-Sched VGPRs: 30", "Pre-Sched VGPRs: 31"), recorded=recorded))
 
 
 if __name__ == "__main__":
