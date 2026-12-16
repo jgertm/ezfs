@@ -16,8 +16,8 @@ A road on a hillside has the slope of the hillside. The flight model has no road
 | Traffic flow | A vehicle keeps its lane and its speed. Vehicles do not stop at junctions or signals. The model has no queues or groups of vehicles. |
 | Traffic data | Each volume is the United States mean for its road class in urban or rural land, not a local count. The hour profile is the weekday profile of one state. Only motorways, trunk roads, primary roads, and their ramps have vehicles. |
 | Traffic volume | Ramps and links use the volume of a principal arterial. A road is urban when built-up land is within 805 m. Vehicles can appear or disappear where a volume changes. |
-| Traffic lamps | A lamp is a point. Its light in one pixel is at most four times the exposure, so that red lamps stay red. A pixel longer than four slots shows the mean light of the lanes, not points. |
-| Traffic distance | A pixel that is longer than a slot shows lamps, not bodies. In the far field, each cell shows the mean lamp light of its vehicles at night. One-way traffic at an angle to the view has approximate shares of head and tail lamps. |
+| Traffic lamps | A lamp is a point. Its light in one pixel is at most four times the exposure, so that red lamps stay red. A pixel longer than four slots shows the mean light of the lanes, not points. That mean has the same limit for each lamp. |
+| Traffic distance | A pixel that is longer than a slot shows lamps, not bodies. At night in the far field, the vehicles of each cell light one straight strip along their roads. A cell with many roads lights a strip as wide as their spread. One-way traffic at an angle to the view has approximate shares of head and tail lamps. |
 | Bridges | Regional spans use design rules where surveys give no dimensions. Individual landmark models supply detail for selected bridges. |
 
 See the [tile format](src/tile.rs), the [road rules](src/rules.rs), and the [traffic rule](src/traffic.rs).
