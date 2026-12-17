@@ -1,0 +1,23 @@
+[
+    {"name":"555 California Street", "way":288511106, "wall":"bronze", "pitch":3.0, "parts":[1244283832,1244283833,1244283834,1244283835,1244283836,1243267628]},
+    {"name":"181 Fremont", "way":445566153, "wall":"glass", "pitch":1.5, "form":"braced"},
+    {"name":"345 California Center", "way":588355355, "wall":"stone", "pitch":2.7, "form":"twins", "parts":[616812353,616812354,616812355,616812356,616812357,616812358,616812359,616812361,616812362,616812351,616812352,616812360]},
+    {"name":"101 California Street", "way":1279505488, "wall":"glass", "pitch":1.6, "form":"drum", "parts":[436484073,1279505487,436484078,1089398909]},
+    {"name":"Millennium Tower", "way":72963089, "wall":"glass", "pitch":1.7, "form":"wedge"},
+    {"name":"One Rincon Hill", "way":944990390, "wall":"lagoon", "pitch":2.2, "form":"round"},
+    {"name":"The Harrison", "way":944990391, "wall":"lagoon", "pitch":2.2, "form":"fin"},
+    {"name":"Salesforce West", "way":288716396, "wall":"stone", "pitch":3.2, "form":"steps"},
+    {"name":"One Embarcadero Center", "way":32612608, "wall":"precast", "pitch":1.5, "parts":[944870412,944870413,944870414,944870415,944870416]},
+    {"name":"Two Embarcadero Center", "way":32612520, "wall":"precast", "pitch":1.5, "parts":[944870409,944870410,944870411]},
+    {"name":"Three Embarcadero Center", "way":32612538, "wall":"precast", "pitch":1.5, "parts":[944870403,944870407,944870408]},
+    {"name":"Four Embarcadero Center", "way":616812910, "wall":"precast", "pitch":1.5, "parts":[616812906,616812907,616812908,616812909,616812911]},
+    {"name":"44 Montgomery Street", "way":32963370, "wall":"precast", "pitch":1.6, "parts":[148710871,690644018,690644019,690644020,690644021,690644022,690644023]},
+    {"name":"425 Market Street", "way":32946526, "wall":"precast", "pitch":2.3},
+    {"name":"Spear Tower", "way":132238423, "wall":"stone", "pitch":3.5},
+    {"name":"333 Bush Street", "way":132125167, "wall":"stone", "pitch":2.2, "form":"terraces"},
+    {"name":"One Sansome Street", "way":32963344, "wall":"precast", "pitch":2.9, "parts":[132125161,942665600,942665599]},
+    {"name":"50 California Street", "way":32612484, "wall":"precast", "pitch":1.5},
+    {"name":"Park Tower at Transbay", "way":611390934, "wall":"glass", "pitch":1.6, "parts":[693630047,693630048,693630045]},
+    {"name":"The Avery", "way":693629257, "wall":"glass", "pitch":1.4, "form":"fin", "parts":[945194178,945194179,945194180,945194177]},
+    {"name":"One Front Street", "way":148710877, "wall":"lagoon", "pitch":1.7, "floors":38}
+]

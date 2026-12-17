@@ -87,6 +87,8 @@ fn the_skyline_stands_at_its_published_heights() {
     let index = landmark::index::Index::from_json(
         &fs::read_to_string("assets/landmarks/landmarks.json").unwrap(),
     ).unwrap();
+    let district = index.landmarks.iter().find(|e| e.name == "San Francisco Financial District").unwrap();
+    let towers = landmark::mesh::Model::decode(&fs::read(&district.levels[0].path).unwrap()).unwrap().mesh();
     let mut report = String::new();
     let mut worst: f64 = 0.0;
     for (name, lat, lon, published) in SKYLINE {
@@ -99,6 +101,18 @@ fn the_skyline_stands_at_its_published_heights() {
                 plane.of(mesh.origin + v.position.as_dvec3()).z
             }).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), z| (lo.min(z), hi.max(z)));
             (high - low, String::from("landmark survey"))
+        } else if let Some(height) = {
+            // Only this shaft of the shared district mesh. The next tower
+            // is at least 60 m from each published test point.
+            let site = landmark::plan::Plan::at(geodesy::Geodetic::from_degrees(lat, lon, 0.));
+            let (lo, hi) = towers.vertices.iter()
+                .map(|v| site.of(towers.origin + v.position.as_dvec3()))
+                .filter(|p| p.truncate().length() < 34.)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), p| (lo.min(p.z), hi.max(p.z)));
+            (hi > lo).then_some(hi - lo)
+        } {
+            assert!(tallest_at([lat, lon]).is_none_or(|b| b.top() < 100.), "{name}: duplicate tower");
+            (height, String::from("district survey"))
         } else {
             let b = tallest_at([lat, lon]).unwrap_or_else(|| panic!("{name}: missing"));
             (b.top(), format!("{:?}", b.basis))
@@ -108,8 +122,6 @@ fn the_skyline_stands_at_its_published_heights() {
         worst = worst.max(off.abs());
     }
     eprintln!("{report}");
-    // One Rincon Hill's is the worst: the map has its south tower at
-    // 195 m, 5.7% over the list's 184.4 m.
     assert!(worst < 0.06, "a tower more than 6% from its published height:\n{report}");
 }
 

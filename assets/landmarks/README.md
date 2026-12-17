@@ -53,6 +53,7 @@ Three airports and the region tree tiles have exceptions. Make a new landmark ch
 | Pier 80 | Dimensions from two crane types represent all four machines. The apron has one surface. The model omits ships, cables, and machinery detail. |
 | Cow Palace | The hall cross-sections stay constant along the ridges. The model omits interior framing and individual fittings. |
 | Transamerica Pyramid | Windows use a repeating pattern. A steady light represents the spire. The night scene omits special-event colours. |
+| San Francisco Financial District | One mesh contains 21 towers. The survey groups roof equipment. Crown slopes, facade divisions, braces, fins and the light from offices use estimates. |
 | Salesforce Tower | The crown has steady luminance. The model omits individual sunshades, crown perforations, and the animated artwork. |
 | Wind turbines | USWTDB v9.1 gives each position and size. A rule sizes a turbine without inventory dimensions from its FAA tip height. One prototype serves each project, model, and size. Rotor speeds without a manufacturer figure use a tip-speed rule. |
 | Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, a 3 s pause, one 2 s flash of all lights, and a 3 s pause. In the individual part, each light flashes once in 4 to 6 s. The 2 s length and the 4 to 6 s period are estimates. Other farms flash in synchrony. |
@@ -60,6 +61,18 @@ Three airports and the region tree tiles have exceptions. Make a new landmark ch
 | Richmond refinery | Tank and unlisted chimney heights use [rules](../../landmark/refinery/README.md#rules). The model omits process units, pipes, flares, and ships. Lamp positions use a grid. |
 | Hospital campuses at night | One share of lit windows, from a prototype hospital schedule, applies to every wall. The models have no entrance or emergency canopy lights. |
 | Hospital heliports | Pad sizes come from FAA NASR records and Caltrans plates, so only California hospitals have pads. Pads omit beacons, wind cones, the weight and size box, and FATO markings. Perimeter lights are on all night. Magnetic variations come from old NASR epochs. The UC Davis tower obstacle lights stand at the filed heights. The Kaiser Santa Clara roof obstruction lights have no published position and are omitted. ([hospital heliports](hospitals.md#heliports)) |
+
+## San Francisco Financial District
+
+A shaft is the main upright part of a tower. A bay is the space between two adjacent window frames.
+
+The [inventory](financial.json) selects OpenStreetMap ways and parts. Each row gives a wall finish and an estimated bay width in metres.
+The map supplies the outline, the height and the number of floors. The [tower list and photographs](https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_San_Francisco) supply the floor count for One Front Street and show the facade types.
+The survey uses the median ground elevation within 65 m of the site. It measures each roof in the 2025 Bay-Delta lidar survey.
+The highest one percent of returns can include antennas. The equipment model uses the 99th percentile as its top.
+
+The three levels share one draw per view. The shadow maps use the coarsest level.
+The regional model excludes each selected way and the parts that belong to it.
 
 ## Bridges
 

@@ -42,7 +42,7 @@ fn select(sections: &[(f64, DVec2)], tolerance: f64) -> Vec<usize> {
     kept
 }
 
-fn panel(
+pub(super) fn panel(
     model: &mut Model,
     template: u16,
     bottom: [DVec3; 2],

@@ -82,6 +82,7 @@ regional_maps(
         "transamerica_map": "37.7944,-122.4041,37.7969,-122.4017",
         "west_peak_map": "37.919,-122.604,37.927,-122.591",
         "salesforce_map": "37.7886,-122.3982,37.7911,-122.3955",
+        "financial_map": "37.784,-122.407,37.798,-122.389",
     },
     visibility = ["//visibility:public"],
 )
@@ -242,6 +243,7 @@ landmark_index(
         ":sutro",
         ":apple_park",
         ":salesforce_tower",
+        ":financial_district",
         ":transamerica_pyramid",
         ":oracle_park",
         ":levis_stadium",
@@ -450,6 +452,7 @@ rust_test(
 )
 
 osm_extract(name = "salesforce_map")
+osm_extract(name = "financial_map")
 
 # Jim Campbell, Day for Night (2018): the illuminated crown is 150 ft high.
 # https://www.jimcampbell.tv/portfolio/day-for-night
@@ -1688,4 +1691,30 @@ rust_test(
     env = {"APT": "$(rootpaths @faa_nasr//:apt)"},
     edition = "2024",
     deps = ["//building", "//geodesy", "//landmark", "//lights", "@crates//:csv", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
+)
+
+# The way and part numbers in financial.json refer to the regional OSM extract.
+genrule(
+    name = "financial_survey",
+    srcs = [":financial_map", "financial.json", "@noaa_lidar//:sf_bay_2025_financial", "@geoids//:geoid18"],
+    outs = ["financial.survey.json"],
+    tags = ["cpu:8"],
+    tools = ["//surveyor:surveyor_district"],
+    cmd = "$(location //surveyor:surveyor_district) --map $(location :financial_map) --inventory $(location financial.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --out $@ $(locations @noaa_lidar//:sf_bay_2025_financial)",
+)
+
+highrises(
+    name = "financial_district",
+    survey = ":financial_survey",
+    tolerances = ["0.65", "2.5", "6.4"],
+    tags = ["cpu:8"],
+)
+
+rust_test(
+    name = "financial_test",
+    size = "small",
+    srcs = ["financial_test.rs"],
+    data = [":financial_map", ":landmarks"],
+    edition = "2024",
+    deps = ["//geodesy", "//landmark", "@crates//:glam"],
 )
