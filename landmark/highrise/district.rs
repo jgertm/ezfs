@@ -44,8 +44,8 @@ impl Wall {
         match self {
             Self::Bronze => material::BRONZE_BAYS,
             Self::Glass => material::CAMPUS_CURTAIN,
-            Self::Lagoon => 68, // Blue-green curtain glass in materials.wgsl.
-            Self::Stone => material::CIVIC_CASEMENT,
+            Self::Lagoon => material::OFFICE_LAGOON,
+            Self::Stone => material::OFFICE_STONE,
             Self::Precast => material::PRECAST_BAYS,
             Self::Grid => material::OFFICE_GRID,
         }

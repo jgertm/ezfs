@@ -179,7 +179,7 @@ const OFFICE_NIGHT = 128u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 107>(
+const FINISHES = array<Finish, 109>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -297,6 +297,8 @@ const FINISHES = array<Finish, 107>(
     Finish(0, .68, 0, PLAIN, NONE, SURVEY, vec4f(.69,.74,GREY_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.19,.122,.092)), // 123 Bronze bays
     Finish(0, .78, 0, PLAIN, NONE, SURVEY, vec4f(.70,.86,GREY_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.60,.56,.49)), // 124 Precast piers
     Finish(0, .74, 0, PLAIN, NONE, SURVEY, vec4f(.85,.75,OFFICE_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.63,.61,.57)), // 125 Office grid
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, LOOK_WALLS[25]), // 126 Blue-green highrise glass
+    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.59,.59,.56)), // 127 Granite highrise casements
 );
 
 fn finish_of(id: u32) -> Finish {
