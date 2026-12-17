@@ -179,7 +179,7 @@ const OFFICE_NIGHT = 128u;
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 104>(
+const FINISHES = array<Finish, 107>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -293,6 +293,10 @@ const FINISHES = array<Finish, 104>(
     // roof photographs at https://heatherwick.com/project/google-charleston-east/
     Finish(.29, .46, .14, COURSES, vec4f(1.05,1.75,.062,.61), METRIC, CLOSED, OFF, vec3f(.13,.18,.22)), // 121 Dragonscale
     Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.95,.82,OFFICE_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, LOOK_WALLS[25]), // 122 Campus curtain wall
+    // Facade proportions estimated from the photographs in assets/landmarks/README.md.
+    Finish(0, .68, 0, PLAIN, NONE, SURVEY, vec4f(.69,.74,GREY_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.19,.122,.092)), // 123 Bronze bays
+    Finish(0, .78, 0, PLAIN, NONE, SURVEY, vec4f(.70,.86,GREY_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.60,.56,.49)), // 124 Precast piers
+    Finish(0, .74, 0, PLAIN, NONE, SURVEY, vec4f(.85,.75,OFFICE_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, vec3f(.63,.61,.57)), // 125 Office grid
 );
 
 fn finish_of(id: u32) -> Finish {

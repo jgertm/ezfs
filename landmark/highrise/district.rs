@@ -36,16 +36,18 @@ enum Wall {
     Lagoon,
     Stone,
     Precast,
+    Grid,
 }
 
 impl Wall {
     fn finish(&self) -> u8 {
         match self {
-            Self::Bronze => material::WING_WINDOWS,
+            Self::Bronze => material::BRONZE_BAYS,
             Self::Glass => material::CAMPUS_CURTAIN,
             Self::Lagoon => 68, // Blue-green curtain glass in materials.wgsl.
             Self::Stone => material::CIVIC_CASEMENT,
-            Self::Precast => material::ARCADE_GLASS,
+            Self::Precast => material::PRECAST_BAYS,
+            Self::Grid => material::OFFICE_GRID,
         }
     }
 }
@@ -117,7 +119,10 @@ impl Builder {
                 .to_vec(),
             edges: vec![[0, 1]],
         });
-        super::rectangular::panel(&mut self.model, template, [a, b], [c, d], floors);
+        // The widening rule projects the half span onto the view plane.
+        // With zero span a narrow bay becomes transparent at eye level.
+        let reach = ((c + d - a - b).length() * 0.25) as f32;
+        super::rectangular::panel(&mut self.model, template, [a, b], [c, d], floors, reach);
     }
 
     fn cap(&mut self, points: &[DVec3]) -> Result<(), String> {
@@ -299,6 +304,31 @@ impl Builder {
         if t.form == "braced" {
             return self.braced(t, &footprint);
         }
+        // At long range one silhouette suffices for the shoulders and
+        // roof plant. Keep the two narrow spires and the braced mast.
+        if tol >= 12. {
+            let height = match t.form.as_str() {
+                "round" => t.parts[0].top.min(h),
+                "twins" => t.parts.iter().map(|p| p.deck).fold(0., f64::max),
+                _ => h.min(
+                    t.parts
+                        .iter()
+                        .map(|p| p.deck)
+                        .fold(0., f64::max)
+                        .max(h * 0.96),
+                ),
+            };
+            self.block(t, &simplify(&t.outline, 8.), 0., height, wall)?;
+            if t.form == "twins" {
+                for part in &t.parts {
+                    let p = &part.outline;
+                    if p.len() == 4 && p.iter().all(|q| q.distance(centre(p)) < 3.) {
+                        self.block(t, &simplify(p, 0.), height, h, material::PALE_MASONRY)?;
+                    }
+                }
+            }
+            return Ok(());
+        }
         if t.form == "terraces" {
             // A series of square shoulders recedes to a cruciform cap.
             for (bottom, top, width) in [
@@ -339,6 +369,12 @@ impl Builder {
                 continue;
             }
             let roof = deck.min(h);
+            // A narrow glazed link between the two stone wings.
+            let wall = if t.form == "twins" && (0.68 * h..0.8 * h).contains(&roof) {
+                material::CAMPUS_CURTAIN
+            } else {
+                wall
+            };
             if t.form == "drum" && roof > 0.8 * h {
                 // The cut across the cylindrical shaft leaves a high crescent.
                 let axis = DVec2::new(0.12, 0.17);
@@ -363,6 +399,27 @@ impl Builder {
                     self.fins(t, &p, crest)?;
                 }
                 continue;
+            }
+            // Project the upper terraces along the long edge facing the bay.
+            if t.form == "balconies" && roof > 0.9 * h && tol < 2. {
+                let [a, b] = edges(&p)
+                    .max_by(|[a, b], [c, d]| {
+                        let score = |a: DVec2, b: DVec2| (b - a).perp_dot(-DVec2::ONE);
+                        score(*a, *b).total_cmp(&score(*c, *d))
+                    })
+                    .unwrap();
+                let out = -(b - a).normalize().perp();
+                let end = a.lerp(b, 0.46);
+                let slab = [
+                    a + out * 2.8,
+                    end + out * 2.8,
+                    end - out * 0.2,
+                    a - out * 0.2,
+                ];
+                for i in 0..5 {
+                    let z = h * (0.61 + 0.068 * i as f64);
+                    self.block(t, &slab, z, z + 0.8, material::PALE_MASONRY)?;
+                }
             }
             if let Some(plant) = &part.plant {
                 if top.min(h) - roof > tol {

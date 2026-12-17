@@ -71,7 +71,7 @@ The map supplies the outline, the height and the number of floors. The [tower li
 The survey uses the median ground elevation within 65 m of the site. It measures each roof in the 2025 Bay-Delta lidar survey.
 The highest one percent of returns can include antennas. The equipment model uses the 99th percentile as its top.
 
-The three levels share one draw per view. The shadow maps use the coarsest level.
+Each of the four levels uses one draw per view. The shadow maps use the coarsest level.
 The regional model excludes each selected way and the parts that belong to it.
 
 ## Bridges

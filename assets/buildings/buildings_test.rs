@@ -168,6 +168,23 @@ fn oakland_stands_at_its_published_heights() {
 }
 
 #[test]
+fn the_district_replaces_every_selected_way_and_part() {
+    #[derive(serde::Deserialize)]
+    struct Ownership {
+        osm_ways: std::collections::HashSet<i64>,
+    }
+    let survey: Ownership = serde_json::from_slice(
+        &fs::read("assets/landmarks/financial.survey.json").unwrap(),
+    ).unwrap();
+    assert!(survey.osm_ways.len() >= 21);
+    for b in buildings() {
+        if let Source::Way(id) = b.source {
+            assert!(!survey.osm_ways.contains(&id), "district way {id} stands twice");
+        }
+    }
+}
+
+#[test]
 fn the_salesforce_tower_stands_once() {
     // 415 Mission Street: the landmark's, and no ordinary building's.
     let at = [37.78978, -122.39696];

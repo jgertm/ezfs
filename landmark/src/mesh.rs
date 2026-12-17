@@ -144,7 +144,10 @@ pub mod material {
     /// A generator can assign a reserved row without changing this crate or
     /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = CAMPUS_CURTAIN + 1;
+    pub const COUNT: u8 = OFFICE_GRID + 1;
+    pub const BRONZE_BAYS: u8 = CAMPUS_CURTAIN + 1;
+    pub const PRECAST_BAYS: u8 = CAMPUS_CURTAIN + 2;
+    pub const OFFICE_GRID: u8 = CAMPUS_CURTAIN + 3;
     /// Staggered photovoltaic shingles on the Google canopies.
     pub const DRAGONSCALE: u8 = HOSPITAL_FRAME + 1;
     /// Glazed offices with the overnight lighting schedule.

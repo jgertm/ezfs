@@ -33,10 +33,21 @@ fn check(way: i64, height: f64) {
                 .windows(2)
                 .all(|w| w[0].triangles > w[1].triangles)
         );
+        assert_eq!(
+            index.shadow_levels.get(&entry.levels[0].path),
+            Some(&(entry.levels.len() - 1))
+        );
         let meshes = entry
             .levels
             .iter()
-            .map(|l| Model::decode(&fs::read(&l.path).unwrap()).unwrap().mesh())
+            .map(|l| {
+                let model = Model::decode(&fs::read(&l.path).unwrap()).unwrap();
+                assert!(
+                    model.sweeps.iter().all(|s| s.reach > 0.),
+                    "zero span makes a bay transparent at eye level"
+                );
+                model.mesh()
+            })
             .collect();
         District { map, meshes }
     });

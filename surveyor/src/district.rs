@@ -229,7 +229,7 @@ fn main() -> Result<(), String> {
             } else {
                 band[band.len() * 99 / 100].z
             };
-            let equipment = if top - deck < 15. {
+            let equipment = if top - deck < 7.5 {
                 plant(&outline, band, deck)
             } else {
                 None

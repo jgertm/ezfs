@@ -12,12 +12,12 @@
     {"name":"Three Embarcadero Center", "way":32612538, "wall":"precast", "pitch":1.5, "parts":[944870403,944870407,944870408]},
     {"name":"Four Embarcadero Center", "way":616812910, "wall":"precast", "pitch":1.5, "parts":[616812906,616812907,616812908,616812909,616812911]},
     {"name":"44 Montgomery Street", "way":32963370, "wall":"precast", "pitch":1.6, "parts":[148710871,690644018,690644019,690644020,690644021,690644022,690644023]},
-    {"name":"425 Market Street", "way":32946526, "wall":"precast", "pitch":2.3},
-    {"name":"Spear Tower", "way":132238423, "wall":"stone", "pitch":3.5},
+    {"name":"425 Market Street", "way":32946526, "wall":"grid", "pitch":2.3},
+    {"name":"Spear Tower", "way":132238423, "wall":"grid", "pitch":3.5},
     {"name":"333 Bush Street", "way":132125167, "wall":"stone", "pitch":2.2, "form":"terraces"},
-    {"name":"One Sansome Street", "way":32963344, "wall":"precast", "pitch":2.9, "parts":[132125161,942665600,942665599]},
+    {"name":"One Sansome Street", "way":32963344, "wall":"grid", "pitch":2.9, "parts":[132125161,942665600,942665599]},
     {"name":"50 California Street", "way":32612484, "wall":"precast", "pitch":1.5},
-    {"name":"Park Tower at Transbay", "way":611390934, "wall":"glass", "pitch":1.6, "parts":[693630047,693630048,693630045]},
+    {"name":"Park Tower at Transbay", "way":611390934, "form":"balconies", "wall":"glass", "pitch":1.6, "parts":[693630047,693630048,693630045]},
     {"name":"The Avery", "way":693629257, "wall":"glass", "pitch":1.4, "form":"fin", "parts":[945194178,945194179,945194180,945194177]},
     {"name":"One Front Street", "way":148710877, "wall":"lagoon", "pitch":1.7, "floors":38}
 ]
