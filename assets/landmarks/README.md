@@ -53,7 +53,7 @@ Three airports and the region tree tiles have exceptions. Make a new landmark ch
 | Pier 80 | Dimensions from two crane types represent all four machines. The apron has one surface. The model omits ships, cables, and machinery detail. |
 | Cow Palace | The hall cross-sections stay constant along the ridges. The model omits interior framing and individual fittings. |
 | Transamerica Pyramid | Windows use a repeating pattern. A steady light represents the spire. The night scene omits special-event colours. |
-| San Francisco Financial District | One mesh contains 21 towers. The survey groups roof equipment. Crown slopes, facade divisions, braces, fins and the light from offices use estimates. |
+| San Francisco Financial District | One mesh contains 37 towers and the One Market Plaza podium. The survey groups roof equipment. Crown slopes, facade divisions, braces, fins and the light from offices use estimates. |
 | Salesforce Tower | The crown has steady luminance. The model omits individual sunshades, crown perforations, and the animated artwork. |
 | Wind turbines | USWTDB v9.1 gives each position and size. A rule sizes a turbine without inventory dimensions from its FAA tip height. One prototype serves each project, model, and size. Rotor speeds without a manufacturer figure use a tip-speed rule. |
 | Wind turbine lights | The FAA lighting code selects the lit turbines. The Altamont cycle uses a pilot's description: 10 s individual flashes, a 3 s pause, one 2 s flash of all lights, and a 3 s pause. In the individual part, each light flashes once in 4 to 6 s. The 2 s length and the 4 to 6 s period are estimates. Other farms flash in synchrony. |
@@ -66,13 +66,25 @@ Three airports and the region tree tiles have exceptions. Make a new landmark ch
 
 A shaft is the main upright part of a tower. A bay is the space between two adjacent window frames.
 
-The [inventory](financial.json) selects OpenStreetMap ways and parts. Each row gives a wall finish and an estimated bay width in metres.
-The map supplies the outline, the height and the number of floors. The [tower list and photographs](https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_San_Francisco) supply the floor count for One Front Street and show the facade types.
-The survey uses the median ground elevation within 65 m of the site. It measures each roof in the 2025 Bay-Delta lidar survey.
-The highest one percent of returns can include antennas. The equipment model uses the 99th percentile as its top.
+The [inventory](financial.json) selects OpenStreetMap ways and parts. Each row specifies a shape, a wall finish and an estimated bay width in metres.
+The map gives each plan and most heights. The [tower list and photographs](https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_San_Francisco) supply missing floor counts and show the facades.
+The [SOM photographs](https://www.som.com/projects/555-california-street/) show the folded bays at 555 California Street.
+
+The survey uses the median ground elevation within 65 m of each site.
+The 2025 Bay-Delta survey covers the district. The 2010 Golden Gate survey covers the two hotels on Nob Hill.
+The surveyor applies NADCON5 to the older coordinates. It uses GEOID18 for both surveys.
+For 33 Tehama and 140 New Montgomery, the 99th percentile of the roof returns gives the height.
+
+A setback is a step in the wall where the upper floors have a smaller plan.
+The terrace heights in the inventory mark peaks in the number of lidar returns per metre above grade.
+At each setback, the surveyor measures the upper outline in 16 directions.
+It excludes the outer 0.33 percent of the returns in each direction. The outline cannot show a recess between two wings.
+Separate map parts define the slabs of Embarcadero Center and the wings at 345 California Center.
 
 Each of the four levels uses one draw per view. The shadow maps use the coarsest level.
-The regional model excludes each selected way and the parts that belong to it.
+The nearest level includes facade relief. The intermediate levels keep the setbacks and crowns.
+Office windows use the regional night luminance. Selected rims and spires use fixed light levels.
+The regional obstacle set supplies lights where the FAA lists them. The regional building model excludes each selected way and its parts.
 
 ## Bridges
 

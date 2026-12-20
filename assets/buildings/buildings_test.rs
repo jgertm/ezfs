@@ -176,7 +176,7 @@ fn the_district_replaces_every_selected_way_and_part() {
     let survey: Ownership = serde_json::from_slice(
         &fs::read("assets/landmarks/financial.survey.json").unwrap(),
     ).unwrap();
-    assert!(survey.osm_ways.len() >= 21);
+    assert!(survey.osm_ways.len() >= 38);
     for b in buildings() {
         if let Source::Way(id) = b.source {
             assert!(!survey.osm_ways.contains(&id), "district way {id} stands twice");

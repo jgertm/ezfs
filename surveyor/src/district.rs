@@ -345,7 +345,8 @@ fn main() -> Result<(), String> {
                 .iter()
                 .filter_map(|&z| section(&points, z, axis).map(|p| (z, p)))
                 .collect();
-            parts.push(json!({"way":id,"outline":outline,"deck":deck,"top":top,"plant":equipment,"sections":sections}));
+            let low_deck = points[points.len() / 3].z;
+            parts.push(json!({"way":id,"outline":outline,"deck":deck,"top":top,"plant":equipment,"sections":sections,"low_deck":low_deck}));
         }
         Ok(
             json!({"name":s.name,"way":s.way,"base":base,"height":height,"floors":floors,"wall":s.wall,"form":s.form,"pitch":s.pitch,"outline":outlines[i],"parts":parts}),

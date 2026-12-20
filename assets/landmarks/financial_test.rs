@@ -1,15 +1,25 @@
 //! The delivered district against the regional OSM extract. The architectural
 //! heights are from the table and photographs at
 //! https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_San_Francisco
-//! The two middle Embarcadero towers use their OSM height tags.
+//! OSM supplies the Hyatt, Fairmont and middle Embarcadero heights.
+//! Test the two parts of One Market Plaza separately from its podium.
 use geodesy::Geodetic;
 use glam::DVec2;
 use landmark::{index::Index, mesh::Model, osm::Extract, plan::Plan};
 use std::{fs, sync::OnceLock};
 
+#[derive(serde::Deserialize)]
+struct Survey {
+    plan: Plan,
+    towers: Vec<highrise::district::Tower>,
+}
+
 struct District {
     map: Extract,
-    meshes: Vec<landmark::mesh::Mesh>,
+    meshes: Vec<(
+        landmark::mesh::Mesh,
+        std::collections::HashMap<i64, std::ops::Range<usize>>,
+    )>,
 }
 
 fn check(way: i64, height: f64) {
@@ -37,6 +47,9 @@ fn check(way: i64, height: f64) {
             index.shadow_levels.get(&entry.levels[0].path),
             Some(&(entry.levels.len() - 1))
         );
+        let survey: Survey =
+            serde_json::from_slice(&fs::read("assets/landmarks/financial.survey.json").unwrap())
+                .unwrap();
         let meshes = entry
             .levels
             .iter()
@@ -46,11 +59,39 @@ fn check(way: i64, height: f64) {
                     model.sweeps.iter().all(|s| s.reach > 0.),
                     "zero span makes a bay transparent at eye level"
                 );
-                model.mesh()
+                // The builder appends towers in inventory order. Partition
+                // the delivered vertices before measuring them. Adjacent
+                // shafts overlap in plan at One Market and at 101 Second.
+                let mesh = model.mesh();
+                let mut start = 0;
+                let ranges = survey
+                    .towers
+                    .iter()
+                    .map(|tower| {
+                        let count = highrise::district::model(
+                            survey.plan,
+                            std::slice::from_ref(tower),
+                            l.tolerance,
+                        )
+                        .unwrap()
+                        .mesh()
+                        .vertices
+                        .len();
+                        let range = start..start + count;
+                        start += count;
+                        (tower.way, range)
+                    })
+                    .collect();
+                assert_eq!(start, mesh.vertices.len());
+                (mesh, ranges)
             })
             .collect();
         District { map, meshes }
     });
+    let site = match way {
+        945194177 => 693629257,
+        _ => way,
+    };
     let mut outline = d.map.line(d.map.way(way).unwrap()).unwrap();
     outline.pop();
     let (lat, lon) = outline[0];
@@ -64,10 +105,10 @@ fn check(way: i64, height: f64) {
         low = low.min(p);
         high = high.max(p);
     }
-    for (i, m) in d.meshes.iter().enumerate() {
+    for (i, (m, ranges)) in d.meshes.iter().enumerate() {
         let mut lo = glam::DVec3::splat(f64::INFINITY);
         let mut hi = -lo;
-        for v in &m.vertices {
+        for v in &m.vertices[ranges[&site].clone()] {
             let p = frame.of(m.origin + v.position.as_dvec3());
             if p.truncate().cmpge(low - 4.).all() && p.truncate().cmple(high + 4.).all() {
                 lo = lo.min(p);
@@ -117,4 +158,20 @@ towers! {
     park_tower: 611390934, 184.5;
     avery: 945194177, 188.4;
     front_one: 148710877, 164.;
+    steuart: 132238431, 111.;
+    hyatt: 28319370, 83.;
+    pine: 944025918, 145.1;
+    fremont_199: 192883913, 111.3;
+    california_150: 1279447597, 100.6;
+    mission_350: 226514310, 125.9;
+    mission_535: 127460048, 115.4;
+    mission_555: 80296761, 148.4;
+    mission_560: 79377216, 128.;
+    second_101: 80296740, 108.;
+    tehama: 441638842, 115.8;
+    pacbell: 80296766, 132.7;
+    russ: 129142347, 132.6;
+    shell: 260282390, 115.2;
+    hopkins: 1361492525, 93.3;
+    fairmont: 436477702, 108.;
 }
