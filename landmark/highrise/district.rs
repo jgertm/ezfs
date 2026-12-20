@@ -422,7 +422,7 @@ impl Builder {
                     let n = -(u + v).normalize_or_zero().perp();
                     self.block(
                         t,
-                        &[b - u * 0.56, b + n * 0.48, b + v * 0.56, b - n * 0.3],
+                        &[b - u * 0.74, b + n * 0.65, b + v * 0.74, b - n * 0.3],
                         lo,
                         hi,
                         material::TAPESTRY_BRICK,
@@ -454,6 +454,7 @@ impl Builder {
             if s.outline.iter().all(|v| v.distance(centre(&p)) < 3.) {
                 masts.push(centre(&p));
                 self.block(t, &p, h * 0.87, h * 0.947, material::FLOODLIT_CONCRETE)?;
+                self.belt(t, &p, h * 0.947, 0.85, material::LIT_ALUMINIUM);
                 self.solid(
                     t,
                     &inset(&p, 0.44),
@@ -464,13 +465,20 @@ impl Builder {
                 )?;
             } else if z < 0.8 * h {
                 self.block(t, &p, 0., z, t.wall.finish())?;
-            } else if s.outline.len() == 8 {
-                self.block(t, &p, 0., z, t.wall.finish())?;
-                self.block(t, &inset(&p, 0.74), z, z + 2., material::PAINTED_METAL)?;
-            } else if p.iter().any(|v| v.distance(centre(&p)) > 10.) {
-                self.block(t, &p, 0., z, t.wall.finish())?;
-                self.piers(t, &p, 0.69 * h, z, 3., 0.52, 0.36, material::PALE_MASONRY)?;
-                self.belt(t, &p, z, 1.2, material::FLOODLIT_CONCRETE);
+            } else if s.outline.len() == 8 || p.iter().any(|v| v.distance(centre(&p)) > 10.) {
+                // The four diamond-shaped OSM ways are the taller core
+                // pair and the two outer wings of the hotel. Recess
+                // their glazing behind the vertical stone frame.
+                let shoulder = h * 0.69;
+                self.block(t, &p, 0., shoulder, t.wall.finish())?;
+                self.block(t, &inset(&p, 0.95), shoulder, z, material::OFFICE_GRID)?;
+                for &q in &p {
+                    let pier = ellipse(q, DVec2::X, 0.78, 0.78, 4);
+                    self.block(t, &pier, shoulder, z, material::PALE_MASONRY)?;
+                }
+                self.piers(t, &p, shoulder, z, 2.85, 0.88, 0.48, material::PALE_MASONRY)?;
+                self.belt(t, &p, z, 1.45, material::FLOODLIT_CONCRETE);
+                self.block(t, &inset(&p, 0.73), z, z + 2., material::PAINTED_METAL)?;
             } else {
                 self.block(t, &p, 0., h * 0.72, material::CAMPUS_CURTAIN)?;
                 for floor in 0..8 {
@@ -486,8 +494,7 @@ impl Builder {
         Ok(())
     }
 
-    // Occupied terraces come from the horizontal lidar cuts. Merge
-    // consecutive cuts at distance, keeping the uppermost silhouette.
+    // Trace the setbacks in the horizontal lidar cuts.
     fn stepped(&mut self, t: &Tower, s: &Part, p: &[DVec2], h: f64) -> Result<(), String> {
         let wall = t.wall.finish();
         let form = t.form.as_str();
@@ -495,6 +502,17 @@ impl Builder {
         let mut foot = p.to_vec();
         let mut lo = 0.;
         let mut steps = s.sections.clone();
+        if form == "bell" {
+            let c = centre(&steps.last().ok_or("missing telephone crown")?.1);
+            self.solid(
+                t,
+                &ellipse(c, DVec2::X, 0.37, 0.37, 4),
+                [h, h + 9.],
+                0.52,
+                material::GALVANIZED_STEEL,
+                DVec2::ZERO,
+            )?;
+        }
         steps.push((h, vec![]));
         for (i, (z, above)) in steps.iter().enumerate() {
             let end = above.is_empty();
@@ -504,7 +522,7 @@ impl Builder {
             }
             let stone = matches!(form, "bell" | "russ" | "shell" | "terraces");
             let finish = if end && stone {
-                material::BUFF_STONE
+                material::OFFICE_STONE
             } else if end
                 && matches!(
                     form,
@@ -517,6 +535,90 @@ impl Builder {
             } else {
                 wall
             };
+            if form == "loggia" && i == 0 {
+                // Two recessed strips and the white frame of the long
+                // balcony stack on the photograph from Salesforce Park.
+                for [a, b] in edges(&foot) {
+                    if a.distance(b) < 40. {
+                        continue;
+                    }
+                    let n = -(b - a).normalize().perp();
+                    let strip = |x: f64, y: f64, d: f64| {
+                        let l = a.lerp(b, x);
+                        let r = a.lerp(b, y);
+                        [l + n * d, r + n * d, r, l]
+                    };
+                    for (x, y) in [(0.39, 0.49), (0.76, 0.835)] {
+                        let top = if x < 0.5 { roof * 0.93 } else { roof };
+                        self.block(t, &strip(x, y, 0.8), 5., top, material::UNLIT_GLAZING)?;
+                        for start in [x - 0.014, y] {
+                            self.block(
+                                t,
+                                &strip(start, start + 0.014, 1.12),
+                                4.,
+                                top,
+                                material::PALE_MASONRY,
+                            )?;
+                        }
+                        self.block(
+                            t,
+                            &strip(x - 0.014, y + 0.014, 1.12),
+                            top - 1.,
+                            top,
+                            material::PALE_MASONRY,
+                        )?;
+                    }
+                    if near {
+                        for j in 3..t.floors - 3 {
+                            let z = j as f64 * h / t.floors as f64;
+                            self.block(
+                                t,
+                                &strip(0., 0.1, 1.65),
+                                z,
+                                z + 0.45,
+                                material::PALE_MASONRY,
+                            )?;
+                        }
+                    }
+                }
+            }
+            if matches!(form, "terraces" | "shell" | "russ") && end {
+                // Corner pavilions along the upper setback at 333 Bush.
+                for &q in &foot {
+                    let q = q.lerp(centre(&foot), 0.18);
+                    self.block(
+                        t,
+                        &ellipse(q, DVec2::X, 2.25, 2.25, 4),
+                        lo - 6.,
+                        roof,
+                        material::OFFICE_STONE,
+                    )?;
+                }
+            }
+            if form == "bladeglass" && i == 1 {
+                let [a, b] = edges(&foot)
+                    .max_by(|[a, b], [c, d]| a.distance(*b).total_cmp(&c.distance(*d)))
+                    .unwrap();
+                let n = -(b - a).normalize().perp();
+                let x = a.lerp(b, 0.09);
+                self.block(
+                    t,
+                    &[a + n * 1.2, x + n * 1.2, x, a],
+                    lo,
+                    h,
+                    material::UNLIT_GLAZING,
+                )?;
+                self.piers(
+                    t,
+                    &foot,
+                    lo,
+                    roof,
+                    2.5,
+                    0.25,
+                    0.58,
+                    material::GALVANIZED_STEEL,
+                )?;
+            }
             if form == "pergola" && end {
                 self.piers(t, &foot, lo, roof, 4.5, 1., 0.9, material::PALE_MASONRY)?;
                 self.block(t, &foot, roof - 1.6, roof, material::FLOODLIT_CONCRETE)?;
@@ -541,6 +643,10 @@ impl Builder {
                     0.72,
                     material::PALE_MASONRY,
                 )?;
+            }
+            if form == "steps" && i == 1 {
+                self.belt(t, &foot, roof, 2.5, material::PALE_MASONRY);
+                self.piers(t, &foot, lo, roof, 8., 1.45, 0.95, material::PALE_MASONRY)?;
             }
             if end || stone || form == "pine" {
                 self.belt(
@@ -575,7 +681,15 @@ impl Builder {
                 }
             }
             if !end {
-                foot = simplify(above, self.tolerance.min(2.).max(0.85));
+                foot = if form == "chamfer" && i == 0 {
+                    inset(p, 0.96)
+                } else if form == "steps" {
+                    inset(&simplify(above, 1.6), if i == 0 { 0.95 } else { 0.81 })
+                } else if form == "russ" && i == 0 {
+                    inset(&simplify(above, 1.6), 0.79)
+                } else {
+                    simplify(above, self.tolerance.clamp(0.85, 2.))
+                };
                 lo = roof;
             }
         }
@@ -614,6 +728,32 @@ impl Builder {
             self.block(t, &q, low, *z, wall)?;
             if self.tolerance < 3. {
                 self.belt(t, &q, *z, 0.75, material::PALE_MASONRY)
+            }
+            if self.tolerance < 2. && i > 0 {
+                // The transverse ribs follow the outer ends of the
+                // terraces on Market Street. Stop each rib at its slab.
+                for [x, y] in edges(&q) {
+                    if ((x - a).dot(n) - dist).abs() > 0.01 || ((y - a).dot(n) - dist).abs() > 0.01
+                    {
+                        continue;
+                    }
+                    let u = (y - x).normalize();
+                    for v in [x, y] {
+                        let root = v - u * 1.25;
+                        self.block(
+                            t,
+                            &[
+                                root - n * 0.9,
+                                root + u * 2.5 - n * 0.9,
+                                root + u * 2.5 + n,
+                                root + n,
+                            ],
+                            4.,
+                            *z,
+                            material::PALE_MASONRY,
+                        )?;
+                    }
+                }
             }
             low = *z;
         }
@@ -733,9 +873,9 @@ impl Builder {
 
             match form {
                 "wedge" => {
-                    let bottom = part.deck - 4.;
-                    self.block(t, &p, 0., bottom, wall)?;
-                    let slope = DVec2::new(0.18, 0.17);
+                    let bottom = part.deck - 5.;
+                    self.block(t, &p, 0., bottom, material::OFFICE_LAGOON)?;
+                    let slope = DVec2::new(-0.16, 0.155);
                     self.solid(t, &p, [bottom, h], 1., material::OFFICE_LAGOON, slope)?;
                     self.belt(t, &p, bottom, 1.35, material::FLOODLIT_CONCRETE);
                     self.piers(
@@ -764,7 +904,7 @@ impl Builder {
                         a.distance(b) * 0.5,
                         width,
                         if near {
-                            32
+                            24
                         } else if tol < 3. {
                             16
                         } else {
@@ -775,8 +915,13 @@ impl Builder {
                     roof = crest - 9.;
                     self.block(t, &p, 0., roof, wall)?;
                     self.block(t, &p, roof, crest, material::PALE_MASONRY)?;
-                    self.belt(t, &p, crest - 2.3, 3.7, material::OFFICE_LAGOON);
+
                     self.belt(t, &p, crest, 1.25, material::LIT_ALUMINIUM);
+                    // A projecting stack of glazed balconies interrupts the
+                    // oval on the bay side. The screen stops short of the
+                    // rounded upper band.
+                    let v = if v.x > 0. { v } else { -v };
+                    let u = -v.perp();
                     let front = c + v * width;
                     let wing = [
                         front - u * 5. - v * 2.,
@@ -784,7 +929,28 @@ impl Builder {
                         front + u * 5. + v,
                         front - u * 5. + v,
                     ];
-                    self.block(t, &wing, 0., crest, material::PALE_MASONRY)?;
+                    self.block(t, &wing, 0., roof - 7., wall)?;
+                    for a in [front - u * 5., front + u * 5.] {
+                        self.block(
+                            t,
+                            &[
+                                a - u * 0.55 - v,
+                                a + u * 0.55 - v,
+                                a + u * 0.55 + v * 1.7,
+                                a - u * 0.55 + v * 1.7,
+                            ],
+                            0.,
+                            roof - 7.,
+                            material::PALE_MASONRY,
+                        )?;
+                    }
+                    self.block(
+                        t,
+                        &inset(&p, 1.002),
+                        crest - 6.,
+                        crest - 1.8,
+                        material::UNLIT_GLAZING,
+                    )?;
                     if near {
                         for i in (1..t.floors).step_by(2) {
                             self.belt(
@@ -858,6 +1024,16 @@ impl Builder {
                     for [a, b] in edges(&p) {
                         if a.distance(b) < 12. {
                             let out = -(b - a).normalize().perp() * 0.36;
+                            if a.distance(b) > 3. {
+                                let (x, y) = (a.lerp(b, 0.15), a.lerp(b, 0.85));
+                                self.block(
+                                    t,
+                                    &[x + out * 1.6, y + out * 1.6, y, x],
+                                    0.,
+                                    roof - 1.5,
+                                    material::OFFICE_GRID,
+                                )?;
+                            }
                             self.block(
                                 t,
                                 &[a + out, b + out, b, a],
@@ -935,12 +1111,12 @@ impl Builder {
                 "balconies" if roof > 0.9 * h => {
                     let [a, b] = edges(&p)
                         .max_by(|[a, b], [c, d]| {
-                            (b.x - b.y - a.x + a.y).total_cmp(&(d.x - d.y - c.x + c.y))
+                            (b.x + b.y - a.x - a.y).total_cmp(&(d.x + d.y - c.x - c.y))
                         })
                         .unwrap();
                     let n = -(b - a).normalize().perp();
                     let end = a.lerp(b, 0.55);
-                    let slab = [a + n * 4., end + n * 4., end - n * 0.3, a - n * 0.3];
+                    let slab = [a + n * 5.5, end + n * 5.5, end - n * 0.3, a - n * 0.3];
                     for i in 0..5 {
                         let z = h * (0.61 + 0.068 * i as f64);
                         self.block(t, &slab, z, z + 1., material::PALE_MASONRY)?;
@@ -969,19 +1145,33 @@ impl Builder {
                 "second" => {
                     // The low wing faces Second Street. Its OSM height
                     // repeats the shaft height. Use the low roof peak.
-                    if part.way == 80296724 {
+                    if part.way == 80296709 {
+                        finish = material::OFFICE_LAGOON;
+                    } else if part.way == 80296724 {
                         roof = part.low_deck
                     }
                     if roof > 100. {
+                        finish = material::OFFICE_LAGOON;
                         self.piers(t, &p, 0., roof, 3., 0.48, 0.86, material::PALE_MASONRY)?;
                         self.belt(t, &p, roof, 1.6, material::FLOODLIT_CONCRETE)
-                    } else {
+                    } else if part.way != 80296709 {
                         finish = material::OFFICE_STONE
                     }
                 }
                 "hotel" if roof > 0.8 * h => {
                     self.block(t, &p, 0., roof, wall)?;
-                    self.block(t, &inset(&p, 0.87), roof, h - 5., material::BUFF_STONE)?;
+                    self.block(t, &inset(&p, 0.92), roof, h - 5., material::OFFICE_STONE)?;
+                    self.belt(t, &inset(&p, 0.92), h - 5., 1., material::BUFF_STONE);
+                    self.piers(
+                        t,
+                        &p,
+                        13.,
+                        roof - 7.,
+                        5.5,
+                        0.77,
+                        0.64,
+                        material::PALE_MASONRY,
+                    )?;
                     self.block(t, &inset(&p, 0.67), h - 5., h, material::OFFICE_GRID)?;
                     self.belt(t, &p, roof, 1.8, material::BUFF_STONE);
                     self.piers(
@@ -1008,6 +1198,15 @@ impl Builder {
                                 material::PALE_MASONRY,
                             )?;
                         }
+                    }
+                    for [a, b] in edges(&p) {
+                        if a.distance(b) < 15. || a.distance(b) > 23. {
+                            continue;
+                        }
+                        let n = -(b - a).normalize().perp();
+                        let l = a.lerp(b, 0.31);
+                        let r = a.lerp(b, 0.425);
+                        self.block(t, &[l + n * 0.65, r + n * 0.65, r, l], 10., roof - 4., wall)?;
                     }
                     self.piers(t, &p, 0., roof, 3., 0.55, 1., material::PALE_MASONRY)?;
                     self.block(

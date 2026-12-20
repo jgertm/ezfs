@@ -43,6 +43,12 @@ fn check(way: i64, height: f64) {
                 .windows(2)
                 .all(|w| w[0].triangles > w[1].triangles)
         );
+        // In the overhead view, three percent of the frame is about
+        // 27,700 triangles. Keep the distant caster below 650.
+        assert_eq!(entry.levels.len(), 4);
+        for (level, limit) in entry.levels.iter().zip([27_700, 8_000, 6_500, 650]) {
+            assert!(level.triangles <= limit, "{} exceeds {limit}", level.path);
+        }
         assert_eq!(
             index.shadow_levels.get(&entry.levels[0].path),
             Some(&(entry.levels.len() - 1))
