@@ -83,7 +83,13 @@ Separate map parts define the slabs of Embarcadero Center and the wings at 345 C
 
 Each of the four levels uses one draw per view. The shadow maps use the coarsest level.
 The nearest level includes facade relief. The intermediate levels keep the setbacks and crowns.
-The district wall finishes use the regional light level for a home. They use the same estimate of lit rooms as the hospital walls (50 percent). The campus glass uses the overnight office schedule. Selected rims and spires use fixed light levels.
+At 555 California Street, the model removes shared edges between the four bay strips and the core.
+The nearest level adds stone piers. The next level keeps the folds. The upper screen has its own plan.
+At the Hyatt Regency, the north wall sets the direction of the steps. The roof returns above 75 m give the restaurant centre and radius.
+
+The district uses the regional light level for a home. The model lights 35 percent of the windows.
+At a distance, the same filter as for regional buildings puts the light of groups of windows into points.
+The [181 Fremont photograph](https://181fremont.com/wp-content/uploads/2022/03/181_FactSheet_Digital_030122.pdf) shows light at the crown.
 The regional obstacle set supplies lights where the FAA lists them. The regional building model excludes each selected way and its parts.
 
 ## Bridges

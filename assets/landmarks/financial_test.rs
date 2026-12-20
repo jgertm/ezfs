@@ -114,7 +114,32 @@ fn check(way: i64, height: f64) {
     for (i, (m, ranges)) in d.meshes.iter().enumerate() {
         let mut lo = glam::DVec3::splat(f64::INFINITY);
         let mut hi = -lo;
-        for v in &m.vertices[ranges[&site].clone()] {
+        // Every occupied face must supply both coordinates of the
+        // night filter, even on the mesh also used for shadows.
+        use landmark::mesh::material;
+        let vertices = &m.vertices[ranges[&site].clone()];
+        let mut windows = 0.;
+        for panel in vertices.chunks_exact(4) {
+            let finish = panel[0].material;
+            if (material::BRONZE_BAYS..=material::OFFICE_CURTAIN).contains(&finish) {
+                let bays = panel[1].texture[1] - panel[0].texture[1];
+                let floors = panel[2].texture[0] - panel[0].texture[0];
+                assert!(
+                    floors > 0. && bays >= 1.,
+                    "{way} level {i}: invalid window grid"
+                );
+                windows += floors * bays;
+            }
+            if matches!(
+                finish,
+                material::BUFF_STONE | material::FLOODLIT_CONCRETE | material::LIT_ALUMINIUM
+            ) {
+                assert_eq!(way, 445566153, "unexpected architectural lighting at {way}");
+                assert!(panel[0].position.distance(panel[2].position) < 2.);
+            }
+        }
+        assert!(windows > 100., "{way} level {i}: only {windows} cells");
+        for v in vertices {
             let p = frame.of(m.origin + v.position.as_dvec3());
             if p.truncate().cmpge(low - 4.).all() && p.truncate().cmple(high + 4.).all() {
                 lo = lo.min(p);
