@@ -505,3 +505,13 @@ rust_binary(
     visibility = ["//assets/landmarks:__pkg__"],
     deps = LIDAR + ["//building", "//landmark/records", "//landmark:ground", "//lights", "@crates//:serde", "@crates//:tiff"],
 )
+
+rust_binary(
+    name = "surveyor_district",
+    srcs = ["src/district.rs", "src/datum.rs", "src/lidar.rs", "src/local_cloud.rs", "src/nadcon.rs"],
+    crate_root = "src/district.rs",
+    aliases = {"//landmark/records": "landmark"},
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = LIDAR + ["//landmark/records", "@crates//:serde", "@crates//:tiff"],
+)

@@ -70,7 +70,6 @@ const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
 // A lit window of a placed landmark, cd/m² in linear sRGB: representative.
 const LANDMARK_WINDOW = vec3f(12.0, 9.5, 7.0);
 
-#if BATCH
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
 // (`building::rules::albedo`), with windows in bands on the walls.
@@ -176,6 +175,7 @@ fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2
     return mix(resolved, points, clamp(wanted + 1.0, 0.0, 1.0));
 }
 
+#if BATCH
 struct BuildingLook {
     surface: Surface,
     // What its lit windows send out at night, cd/m², averaged over the
@@ -688,9 +688,7 @@ fn fs(in: VsOut) -> FsOut {
 #else
     let footprint = fwidth(in.texture);
 #endif
-#if BATCH
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
-#endif
     let up = landmark_up(in.position);
     var normal = normalize(in.normal);
 #if BATCH
@@ -800,7 +798,15 @@ fn fs(in: VsOut) -> FsOut {
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.
         window_light *= pane;
-        if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
+        if dusk > 0.0 && (finish.light & WINDOW_POINTS) != 0u {
+            // Survey coordinates already count storeys and bays. Use the
+            // same cell, noise stream and energy filter as building_glow.
+            let cell = vec2u(vec2i(floor(tex)) + vec2i(1 << 20));
+            let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(material, cell));
+            let lit = f32(hash >> 8u) < BUILDING_LIT * 16777216.0;
+            window_light = building_windows(select(0.0, pane, lit), tex, jacobian,
+                vec2f(1.0), material, glass_width * glass_height, BUILDING_LIT);
+        } else if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
             var fraction = select(0.35, 0.14, material == 99u || material == 101u);
@@ -913,7 +919,7 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT)) != 0u);
+    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT | WINDOW_POINTS)) != 0u);
     luminance += window_white * dusk * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }

@@ -41,6 +41,7 @@ fn main() -> Result<(), String> {
     }
     let results = laps::parallel::map(&tolerances, |i, &tolerance| -> Result<_, String> {
         let shape = match &array.shape {
+            Shape::District { towers } => highrise::district::model(array.plan, towers, tolerance)?,
             Shape::Rectangular { solids } => {
                 highrise::rectangular::model(array.plan, solids, tolerance)?
             }
@@ -101,7 +102,14 @@ fn main() -> Result<(), String> {
         levels: results.into_iter().map(|(level, _)| level).collect(),
         lights: None,
     };
-    let mut json = serde_json::to_string_pretty(&entry_data).map_err(|e| e.to_string())?;
+    let mut json = if matches!(array.shape, Shape::District { .. }) {
+        // Shadows need the mass of the shafts, without window bays and braces.
+        let mut entry = serde_json::to_value(&entry_data).map_err(|e| e.to_string())?;
+        entry["shadow_level"] = serde_json::json!(entry_data.levels.len() - 1);
+        serde_json::to_string_pretty(&entry)
+    } else {
+        serde_json::to_string_pretty(&entry_data)
+    }.map_err(|e| e.to_string())?;
     json.push('\n');
     fs::write(&entry, json).map_err(|e| format!("{}: {e}", entry.display()))
 }
@@ -119,6 +127,9 @@ struct Tower {
 #[derive(serde::Deserialize)]
 #[serde(untagged)]
 enum Shape {
+    District {
+        towers: Vec<highrise::district::Tower>,
+    },
     Rectangular {
         solids: Vec<highrise::rectangular::Rectangular>,
     },

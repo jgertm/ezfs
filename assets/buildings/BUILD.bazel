@@ -225,6 +225,7 @@ rust_test(
         ":report",
         ":work",
         "//assets/landmarks",
+        "//assets/landmarks:financial_survey",
         # The bay area's terrain alone: the feet are held to it.
         "//assets/terrain:bay_area",
     ],

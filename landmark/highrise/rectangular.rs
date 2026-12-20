@@ -42,12 +42,13 @@ fn select(sections: &[(f64, DVec2)], tolerance: f64) -> Vec<usize> {
     kept
 }
 
-fn panel(
+pub(super) fn panel(
     model: &mut Model,
     template: u16,
     bottom: [DVec3; 2],
     top: [DVec3; 2],
     vertical: [f32; 2],
+    reach: f32,
 ) {
     let horizontal = (bottom[1] - bottom[0]) + (top[1] - top[0]);
     let Some(right) = horizontal.try_normalize() else {
@@ -83,7 +84,7 @@ fn panel(
     };
     model.sweeps.push(Sweep {
         template,
-        reach: 0.,
+        reach,
         rings: vec![ring(bottom, vertical[0]), ring(top, vertical[1])],
     });
 }
@@ -144,12 +145,12 @@ pub fn model(plan: Plan, solids: &[Rectangular], tolerance: f64) -> Result<Model
                     s.window_grid
                         .map_or(0., |g| ((s.sections[i].0 - s.sections[0].0) / g[0]) as f32)
                 });
-                panel(&mut model, template, [lo[j], lo[k]], [hi[j], hi[k]], floors);
+                panel(&mut model, template, [lo[j], lo[k]], [hi[j], hi[k]], floors, 0.);
             }
         }
         if s.cap {
             let [a, b, c, d] = corners(*kept.last().unwrap());
-            panel(&mut model, template, [a, b], [d, c], [0.; 2]);
+            panel(&mut model, template, [a, b], [d, c], [0.; 2], 0.);
         }
     }
     Ok(model)
