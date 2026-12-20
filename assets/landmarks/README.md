@@ -83,7 +83,7 @@ Separate map parts define the slabs of Embarcadero Center and the wings at 345 C
 
 Each of the four levels uses one draw per view. The shadow maps use the coarsest level.
 The nearest level includes facade relief. The intermediate levels keep the setbacks and crowns.
-The district wall finishes use the standard light level for occupied rooms. The campus glass uses the overnight office schedule. Selected rims and spires use fixed light levels.
+The district wall finishes use the regional light level for a home. They use the same estimate of lit rooms as the hospital walls (50 percent). The campus glass uses the overnight office schedule. Selected rims and spires use fixed light levels.
 The regional obstacle set supplies lights where the FAA lists them. The regional building model excludes each selected way and its parts.
 
 ## Bridges

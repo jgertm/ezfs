@@ -294,11 +294,13 @@ const FINISHES = array<Finish, 109>(
     Finish(.29, .46, .14, COURSES, vec4f(1.05,1.75,.062,.61), METRIC, CLOSED, OFF, vec3f(.13,.18,.22)), // 121 Dragonscale
     Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.95,.82,OFFICE_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, LOOK_WALLS[25]), // 122 Campus curtain wall
     // Facade proportions estimated from the photographs in assets/landmarks/README.md.
-    Finish(0, .68, 0, PLAIN, NONE, SURVEY, vec4f(.73,.9,GREY_GLASS,RECT), OCCUPIED, vec3f(.19,.122,.092)), // 123 Bronze bays
-    Finish(0, .78, 0, PLAIN, NONE, SURVEY, vec4f(.70,.86,GREY_GLASS,RECT), OCCUPIED, vec3f(.60,.56,.49)), // 124 Precast piers
-    Finish(0, .74, 0, PLAIN, NONE, SURVEY, vec4f(.85,.75,OFFICE_GLASS,RECT), OCCUPIED, vec3f(.63,.61,.57)), // 125 Office grid
-    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED, LOOK_WALLS[25]), // 126 Blue-green highrise glass
-    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED, vec3f(.59,.59,.56)), // 127 Granite highrise casements
+    // Use the regional home luminance and an estimated half of rooms lit,
+    // the same combination as on a ward. The campus glass keeps its own schedule.
+    Finish(0, .68, 0, PLAIN, NONE, SURVEY, vec4f(.73,.9,GREY_GLASS,RECT), OCCUPIED | WARD, vec3f(.19,.122,.092)), // 123 Bronze bays
+    Finish(0, .78, 0, PLAIN, NONE, SURVEY, vec4f(.70,.86,GREY_GLASS,RECT), OCCUPIED | WARD, vec3f(.60,.56,.49)), // 124 Precast piers
+    Finish(0, .74, 0, PLAIN, NONE, SURVEY, vec4f(.85,.75,OFFICE_GLASS,RECT), OCCUPIED | WARD, vec3f(.63,.61,.57)), // 125 Office grid
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED | WARD, LOOK_WALLS[25]), // 126 Blue-green highrise glass
+    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED | WARD, vec3f(.59,.59,.56)), // 127 Granite highrise casements
 );
 
 fn finish_of(id: u32) -> Finish {
