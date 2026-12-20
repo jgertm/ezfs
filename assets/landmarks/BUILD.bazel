@@ -82,7 +82,7 @@ regional_maps(
         "transamerica_map": "37.7944,-122.4041,37.7969,-122.4017",
         "west_peak_map": "37.919,-122.604,37.927,-122.591",
         "salesforce_map": "37.7886,-122.3982,37.7911,-122.3955",
-        "financial_map": "37.784,-122.407,37.798,-122.389",
+        "financial_map": "37.784,-122.413,37.798,-122.389",
     },
     visibility = ["//visibility:public"],
 )
@@ -762,7 +762,7 @@ genrule(
     srcs = [":transamerica_map", "@noaa_lidar//:sf_bay_2025_pyramid", "@geoids//:geoid18"],
     outs = ["transamerica.survey.json", "transamerica.positions.json"],
     tools = ["//surveyor:surveyor_highrise"],
-    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :transamerica_map) --way 24222973 --shaft 136615987 --lit-crown 64.6176 --obstacle 06-000928 --positions $(location transamerica.positions.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --out $(location transamerica.survey.json) $(location @noaa_lidar//:sf_bay_2025_pyramid)",
+    cmd = "$(location //surveyor:surveyor_highrise) --map $(location :transamerica_map) --way 24222973 --shaft 136615987 --lit-crown 64.6176 --obstacle 06-000928 --positions $(location transamerica.positions.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar and 2010 Golden Gate lidar, SFEI and NOAA Digital Coast' --nob-hill $(location @noaa_lidar//:golden_2010_nob_hill) --out $(location transamerica.survey.json) $(location @noaa_lidar//:sf_bay_2025_pyramid)",
     tags = ["cpu:8"],
 )
 highrises(name = "transamerica_pyramid", survey = ":transamerica.survey.json", tolerances = ["0.5", "3.2"], tags = ["cpu:8"])
@@ -1697,11 +1697,11 @@ rust_test(
 genrule(
     name = "financial_survey",
     visibility = ["//assets/buildings:__pkg__"],
-    srcs = [":financial_map", "financial.json", "@noaa_lidar//:sf_bay_2025_financial", "@geoids//:geoid18"],
+    srcs = [":financial_map", "@geoids//:nadcon5_2007_2011", "financial.json", "@noaa_lidar//:golden_2010_nob_hill", "@noaa_lidar//:sf_bay_2025_financial", "@geoids//:geoid18"],
     outs = ["financial.survey.json"],
     tags = ["cpu:8"],
     tools = ["//surveyor:surveyor_district"],
-    cmd = "$(location //surveyor:surveyor_district) --map $(location :financial_map) --inventory $(location financial.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar, SFEI and NOAA Digital Coast' --out $@ $(locations @noaa_lidar//:sf_bay_2025_financial)",
+    cmd = "$(location //surveyor:surveyor_district) --map $(location :financial_map) --inventory $(location financial.json) --geoid18 $(location @geoids//:geoid18) --attribution '2025 San Francisco Bay-Delta Estuary lidar and 2010 Golden Gate lidar, SFEI and NOAA Digital Coast' --nadcon $(location @geoids//:nadcon5_2007_2011) --nob-hill $(location @noaa_lidar//:golden_2010_nob_hill) --out $@ $(locations @noaa_lidar//:sf_bay_2025_financial)",
 )
 
 highrises(

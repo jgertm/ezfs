@@ -1,8 +1,10 @@
 //! Measure mapped high-rise parts in one pass over a district's lidar.
-//! The floor count for One Front Street comes from the table at
+//! Supplementary floor counts come from the table at
 //! https://en.wikipedia.org/wiki/List_of_tallest_buildings_in_San_Francisco.
 mod datum;
 mod lidar;
+mod local_cloud;
+mod nadcon;
 
 use clap::Parser;
 use geodesy::Geodetic;
@@ -27,6 +29,10 @@ struct Args {
     attribution: String,
     #[arg(long)]
     out: PathBuf,
+    #[arg(long)]
+    nob_hill: PathBuf,
+    #[arg(long)]
+    nadcon: PathBuf,
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
@@ -42,6 +48,8 @@ struct Site {
     #[serde(default)]
     form: String,
     floors: Option<usize>,
+    #[serde(default)]
+    terraces: Vec<f64>,
 }
 
 // Screen walls, lift overruns and ducts often share a roof. Fit one box
@@ -77,6 +85,47 @@ fn plant(outline: &[[f64; 2]], points: &[glam::DVec3], deck: f64) -> Option<[DVe
         .iter()
         .all(|&p| inside(outline, p))
         .then_some(corners)
+}
+
+// A shoulder leaves a horizontal patch of returns. Trace the envelope of
+// what continues above it. The inventory gives the peaks in the one-metre
+// histogram of NOAA returns inside each OSM way, relative to street grade.
+// A trimmed support line in each direction rejects sparse isolated points.
+fn section(points: &[glam::DVec3], z: f64, axis: DVec2) -> Option<Vec<DVec2>> {
+    let above = &points[points.partition_point(|p| p.z < z + 1.5)..];
+    if above.len() < 45 {
+        return None;
+    }
+    let c = above[0].truncate();
+    let mut outline = [
+        DVec2::new(-200., -200.),
+        DVec2::new(200., -200.),
+        DVec2::new(200., 200.),
+        DVec2::new(-200., 200.),
+    ]
+    .map(|q| q + c)
+    .to_vec();
+    let mut distances = Vec::with_capacity(above.len());
+    for i in 0..16 {
+        let n = axis.rotate(DVec2::from_angle(i as f64 * std::f64::consts::TAU / 16.));
+        distances.clear();
+        distances.extend(above.iter().map(|q| n.dot(q.truncate())));
+        let kth = above.len() - 1 - above.len() / 300;
+        let limit = *distances.select_nth_unstable_by(kth, f64::total_cmp).1;
+        let mut clipped = vec![];
+        for (&a, &b) in outline.iter().zip(outline.iter().cycle().skip(1)) {
+            let x = n.dot(a) - limit;
+            let y = n.dot(b) - limit;
+            if x <= 0. {
+                clipped.push(a)
+            }
+            if (x < 0. && y > 0.) || (x > 0. && y < 0.) {
+                clipped.push(a.lerp(b, x / (x - y)))
+            }
+        }
+        outline = clipped;
+    }
+    (outline.len() >= 3).then_some(outline)
 }
 
 fn main() -> Result<(), String> {
@@ -120,40 +169,75 @@ fn main() -> Result<(), String> {
         owned.insert(site.way);
         owned.extend(site.parts.iter().copied());
     }
-    let low = centres.iter().copied().reduce(DVec2::min).unwrap() - DVec2::splat(65.);
-    let high = centres.iter().copied().reduce(DVec2::max).unwrap() + DVec2::splat(65.);
-    let cloud = lidar::covering(
-        &args.lidar,
-        &plan,
-        [low.x, low.y, high.x, high.y],
-        &args.geoid18,
-        &|r| {
-            if matches!(
-                r.class,
-                lidar::class::LOW_NOISE | lidar::class::WATER | lidar::class::HIGH_NOISE
-            ) {
-                return None;
-            }
-            let p = plan.of(geodesy::to_ecef(Geodetic {
-                lat: r.lat,
-                lon: r.lon,
-                height: r.height,
-            }));
-            let i = centres
-                .iter()
-                .position(|c| c.distance_squared(p.truncate()) < 65. * 65.)?;
-            Some((i, p, r.class == lidar::class::GROUND))
-        },
-    )?;
-    if cloud.adjustment != datum::Nad83::Adjustment2011 {
-        return Err("expected NAD83(2011)".into());
-    }
-    laps::lap("read district lidar");
     let mut samples = vec![Vec::new(); sites.len()];
-    for (first, p, ground) in cloud.returns {
-        for (i, c) in centres.iter().enumerate().skip(first) {
-            if c.distance_squared(p.truncate()) < 65. * 65. {
-                samples[i].push((p, ground));
+    // NOAA 14673 stops east of Nob Hill. NOAA 5007 covers the two
+    // hotels. Restrict that older flight to their own search area.
+    for (paths, hill) in [
+        (&args.lidar[..], false),
+        (std::slice::from_ref(&args.nob_hill), true),
+    ] {
+        let taking = |i: usize| matches!(sites[i].form.as_str(), "fairmont" | "hotel") == hill;
+        let selected = centres
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| taking(*i))
+            .map(|(_, p)| *p);
+        let Some(lo) = selected.clone().reduce(DVec2::min) else {
+            continue;
+        };
+        let low = lo - DVec2::splat(65.);
+        let high = selected.reduce(DVec2::max).unwrap() + DVec2::splat(65.);
+        if hill {
+            let returns = local_cloud::measured(
+                paths,
+                &plan,
+                [low.x, low.y, high.x, high.y],
+                &args.geoid18,
+                &args.nadcon,
+            )?;
+            for (i, c) in centres.iter().enumerate().filter(|(i, _)| taking(*i)) {
+                samples[i].extend(
+                    returns
+                        .iter()
+                        .filter(|(_, p)| c.distance_squared(p.truncate()) < 65. * 65.)
+                        .map(|(class, p)| (*p, *class == lidar::class::GROUND)),
+                );
+            }
+            continue;
+        }
+        let cloud = lidar::covering(
+            paths,
+            &plan,
+            [low.x, low.y, high.x, high.y],
+            &args.geoid18,
+            &|r| {
+                if matches!(
+                    r.class,
+                    lidar::class::LOW_NOISE | lidar::class::WATER | lidar::class::HIGH_NOISE
+                ) {
+                    return None;
+                }
+                let p = plan.of(geodesy::to_ecef(Geodetic {
+                    lat: r.lat,
+                    lon: r.lon,
+                    height: r.height,
+                }));
+                let i = centres
+                    .iter()
+                    .enumerate()
+                    .position(|(i, c)| taking(i) && c.distance_squared(p.truncate()) < 65. * 65.)?;
+                Some((i, p, r.class == lidar::class::GROUND))
+            },
+        )?;
+        if cloud.adjustment != datum::Nad83::Adjustment2011 {
+            return Err("expected NAD83(2011)".into());
+        }
+        laps::lap("read district lidar");
+        for (first, p, ground) in cloud.returns {
+            for (i, c) in centres.iter().enumerate().skip(first) {
+                if taking(i) && c.distance_squared(p.truncate()) < 65. * 65. {
+                    samples[i].push((p, ground));
+                }
             }
         }
     }
@@ -163,11 +247,10 @@ fn main() -> Result<(), String> {
             tags.get("height")
                 .and_then(|v| v.trim_end_matches('m').trim().parse::<f64>().ok())
         };
-        let height = std::iter::once(s.way)
+        let mapped = std::iter::once(s.way)
             .chain(s.parts.iter().copied())
             .filter_map(|id| mapped_height(&map.way(id)?.tags))
-            .reduce(f64::max)
-            .ok_or_else(|| format!("{}: missing height", s.name))?;
+            .reduce(f64::max);
         let floors = s
             .floors
             .or_else(|| tags.get("building:levels")?.parse().ok())
@@ -188,6 +271,22 @@ fn main() -> Result<(), String> {
         }
         ground.sort_unstable_by(f64::total_cmp);
         let base = ground[ground.len() / 2];
+        // The Pacific Telephone building and 33 Tehama have only a
+        // storey count in the map. Use the high roof returns, below masts.
+        let height = if let Some(h) = mapped {
+            h
+        } else {
+            let mut z: Vec<_> = samples[i]
+                .iter()
+                .filter(|(p, g)| !g && inside(&outlines[i], p.truncate()))
+                .map(|(p, _)| p.z - base)
+                .collect();
+            if z.is_empty() {
+                return Err(format!("{}: missing roof", s.name));
+            }
+            z.sort_unstable_by(f64::total_cmp);
+            z[z.len() * 99 / 100]
+        };
         let mut parts = vec![];
         let ids = if s.parts.is_empty() {
             std::slice::from_ref(&s.way)
@@ -234,7 +333,19 @@ fn main() -> Result<(), String> {
             } else {
                 None
             };
-            parts.push(json!({"way":id,"outline":outline,"deck":deck,"top":top,"plant":equipment}));
+            let axis = outline
+                .iter()
+                .zip(outline.iter().cycle().skip(1))
+                .map(|(&a, &b)| DVec2::from_array(b) - DVec2::from_array(a))
+                .max_by(|a, b| a.length_squared().total_cmp(&b.length_squared()))
+                .unwrap()
+                .normalize();
+            let sections: Vec<_> = s
+                .terraces
+                .iter()
+                .filter_map(|&z| section(&points, z, axis).map(|p| (z, p)))
+                .collect();
+            parts.push(json!({"way":id,"outline":outline,"deck":deck,"top":top,"plant":equipment,"sections":sections}));
         }
         Ok(
             json!({"name":s.name,"way":s.way,"base":base,"height":height,"floors":floors,"wall":s.wall,"form":s.form,"pitch":s.pitch,"outline":outlines[i],"parts":parts}),
