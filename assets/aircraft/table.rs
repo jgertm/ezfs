@@ -10,10 +10,12 @@ pub use fleet::AIRCRAFT;
 
 /// What the panel shows, and so which code draws it
 /// (app/src/instruments.rs). An airframe file's `panel.kind` names one
-/// in snake case.
+/// in snake case. Each kind has fixed dial ranges and markings: another
+/// aircraft may use a kind only if they are also its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanelKind {
-    /// Six round instruments of a light aircraft, with airspeed arcs.
+    /// Six round instruments of a light aircraft, with the airspeed arcs
+    /// and the red line of the 172S.
     SixPack,
     /// Six round instruments of a 1940s fighter: a 400 kt airspeed
     /// dial, a needle-and-ball turn indicator and a drum directional gyro.

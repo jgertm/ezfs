@@ -295,6 +295,7 @@ rust_test(
     shard_count = 4,
     tags = ["cpu:4"],
     deps = [
+        "//assets/aircraft:fleet",
         "@crates//:goblin",
         "@crates//:serde_json",
     ],

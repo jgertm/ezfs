@@ -4,7 +4,9 @@ load(":aircraft.bzl", "aircraft_fleet")
 
 # The aircraft the build offers. Add an aircraft here and nowhere else:
 # the page, the sites, the tests and the cockpit panels take this target
-# (aircraft.bzl). The first is the default.
+# (aircraft.bzl). The first is the default. To change the default, also
+# change its files in START and start_sized of web/BUILD.bazel, which the
+# loading bar counts.
 aircraft_fleet(
     name = "aircraft",
     srcs = [

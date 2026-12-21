@@ -17,7 +17,7 @@ The map has the symbology of an FAA VFR chart, adapted to the dark menu panels.
 | Airspace | Class B and D in blue, class C in magenta, with the ceiling and floor | FAA class airspace (NASR) |
 | Airports | The chart symbols of the FAA Chart Users' Guide, with the ICAO code | FAA airports (NASR) |
 | Checkpoints | A flag and the name, in a quieter magenta than airspace | [checkpoints.json](checkpoints.json), read from the FAA San Francisco TAC |
-| Towns | A dot and the name. A wider range shows only the larger towns. | OpenStreetMap places |
+| Towns | A dot and the name. A wider range shows only the larger towns. | Places in the northern California OpenStreetMap extract |
 
 The aircraft is a gold symbol below the centre. A dashed range ring and its distance in NM go around it. A mark shows north.
 

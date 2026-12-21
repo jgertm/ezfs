@@ -23,15 +23,18 @@ fn attitude_faces_have_no_gap() {
     let out = launch::outputs();
     let step = env::var("BANK_STEP").unwrap_or_else(|_| "2.5".into());
     // Each of Bazel's shards draws its share of the panels and sizes at
-    // once, a program to each: with four, the two largest are apart.
+    // once, a program to each: with four, the largest of up to
+    // four panels are apart.
     if let Some(file) = env::var_os("TEST_SHARD_STATUS_FILE") {
         std::fs::write(file, "").unwrap();
     }
     let number = |name: &str, or: usize| env::var(name).map_or(or, |n| n.parse().expect("a number"));
     let (shards, shard) = (number("TEST_TOTAL_SHARDS", 1), number("TEST_SHARD_INDEX", 0));
     let found: Vec<String> = std::thread::scope(|scope| {
-        let sweeps: Vec<_> = ["pc21", "c172sp"]
+        let sweeps: Vec<_> = fleet::AIRCRAFT
             .iter()
+            .filter(|a| a.panel.is_some())
+            .map(|a| a.id)
             .flat_map(|aircraft| ["1280x800", "1920x1080", "3840x2160"].map(|size| (aircraft, size)))
             .enumerate()
             .filter(|(n, _)| n % shards == shard)

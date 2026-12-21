@@ -583,8 +583,9 @@ pub fn draw(
         return;
     };
     let mut panel = Frame::new(size, false);
-    if kind != PanelKind::Glass {
-        if kind == PanelKind::FighterSixPack {
+    match kind {
+        PanelKind::SixPack => six_pack(&mut panel, t, omega, false),
+        PanelKind::FighterSixPack => {
             let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
                        [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
             let mut outline = rim.to_vec();
@@ -593,24 +594,25 @@ pub fn draw(
             for edge in rim.windows(2) {
                 panel.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
             }
+            six_pack(&mut panel, t, omega, true);
         }
-        six_pack(&mut panel, t, omega, kind == PanelKind::FighterSixPack);
-    } else {
-        // The rounded shroud in the tandem cockpit sits behind all three bezels.
-        let (cx, half) = (113., 400.);
-        for i in 0..24 {
-            let y = i as f32 / 24.;
-            let w = half * (1. - (1. - y) * (1. - y)).sqrt();
-            panel.rect(
-                cx - w,
-                -24. + 2. * i as f32,
-                2. * w,
-                2.1,
-                [0.11, 0.12, 0.13, 1.],
-            );
+        PanelKind::Glass => {
+            // The rounded shroud in the tandem cockpit sits behind all three bezels.
+            let (cx, half) = (113., 400.);
+            for i in 0..24 {
+                let y = i as f32 / 24.;
+                let w = half * (1. - (1. - y) * (1. - y)).sqrt();
+                panel.rect(
+                    cx - w,
+                    -24. + 2. * i as f32,
+                    2. * w,
+                    2.1,
+                    [0.11, 0.12, 0.13, 1.],
+                );
+            }
+            panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
+            pc21::draw(&mut panel, t);
         }
-        panel.rect(cx - half, 24., 2. * half, 490., [0.11, 0.12, 0.13, 1.]);
-        pc21::draw(&mut panel, t);
     }
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
@@ -630,7 +632,10 @@ pub struct AttitudeFace {
 pub fn faces() -> Vec<AttitudeFace> {
     let face = |aircraft: &'static fleet::Aircraft| {
         let panel = aircraft.panel?;
-        let colors = if panel.kind == PanelKind::Glass { [SKY, pc21::GROUND] } else { [DRUM_SKY, DRUM_GROUND] };
+        let colors = match panel.kind {
+            PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
+            PanelKind::Glass => [SKY, pc21::GROUND],
+        };
         Some(AttitudeFace { aircraft: aircraft.id, eye: panel.face.eye, centre: panel.face.centre, radius: panel.face.radius, colors })
     };
     fleet::AIRCRAFT.iter().filter_map(face).collect()
@@ -733,9 +738,9 @@ mod tests {
     /// The pixels of `face` that no sky or ground triangle covers, at
     /// `pitch` and `roll`, degrees. A pixel centre on a triangle's edge
     /// counts as covered: the GPU's fill rule gives it to one of the
-    /// two triangles on a shared edge.
-    fn gaps(face: &AttitudeFace, size: (u32, u32), pitch: f64, roll: f64) -> usize {
-        let pixels = face.pixels(size, 0.05);
+    /// two triangles on a shared edge. `pixels` are the face's in a
+    /// picture of `size`.
+    fn gaps(face: &AttitudeFace, pixels: &[[u32; 2]], size: (u32, u32), pitch: f64, roll: f64) -> usize {
         let [left, top] = pixels.iter().fold([u32::MAX; 2], |m, p| [m[0].min(p[0]), m[1].min(p[1])]);
         let side = pixels.iter().map(|p| (p[0] - left).max(p[1] - top)).max().unwrap() as i64 + 1;
         let (left, top) = (left as i64, top as i64);
@@ -772,26 +777,20 @@ mod tests {
         let faces = faces();
         let cases: Vec<(&AttitudeFace, (u32, u32), f64)> =
             faces.iter().flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch)))).collect();
-        let found: Vec<String> = std::thread::scope(|scope| {
-            let handles: Vec<_> = cases
-                .iter()
-                .map(|&(face, size, pitch)| {
-                    scope.spawn(move || {
-                        let (mut total, mut worst) = (0, (0, 0.));
-                        for step in -360..=360 {
-                            let roll = step as f64 * 0.5;
-                            let n = gaps(face, size, pitch, roll);
-                            total += n;
-                            if n > worst.0 {
-                                worst = (n, roll);
-                            }
-                        }
-                        (total > 0).then(|| format!("{} {}x{} pitch {pitch}: {total} gap pixels, most {} at bank {}", face.aircraft, size.0, size.1, worst.0, worst.1))
-                    })
-                })
-                .collect();
-            handles.into_iter().filter_map(|h| h.join().unwrap()).collect()
+        let found = laps::parallel::map_singly(&cases, |_, &(face, size, pitch)| {
+            let pixels = face.pixels(size, 0.05);
+            let (mut total, mut worst) = (0, (0, 0.));
+            for step in -360..=360 {
+                let roll = step as f64 * 0.5;
+                let n = gaps(face, &pixels, size, pitch, roll);
+                total += n;
+                if n > worst.0 {
+                    worst = (n, roll);
+                }
+            }
+            (total > 0).then(|| format!("{} {}x{} pitch {pitch}: {total} gap pixels, most {} at bank {}", face.aircraft, size.0, size.1, worst.0, worst.1))
         });
+        let found: Vec<String> = found.into_iter().flatten().collect();
         assert!(found.is_empty(), "{}", found.join("\n"));
     }
 }

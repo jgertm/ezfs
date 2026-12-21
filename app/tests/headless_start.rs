@@ -78,7 +78,6 @@ fn restart(sim: &mut headless::Sim, row: &str) {
     until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
 }
 
-/// Chooses an aircraft from its menu and flies it.
 /// The id and name of each aircraft the build offers, in its order.
 fn listed() -> Vec<(String, String)> {
     let path = "assets/aircraft/aircraft.json";
@@ -88,6 +87,7 @@ fn listed() -> Vec<(String, String)> {
     list.as_array().expect("a list").iter().map(|entry| (field(entry, "id"), field(entry, "name"))).collect()
 }
 
+/// Chooses an aircraft from its menu and flies it.
 fn choose_aircraft(sim: &mut headless::Sim, id: &str, name: &str) {
     press(sim, "KeyL", "l");
     act(sim, "aircraft", id);

@@ -1228,6 +1228,9 @@ rust_test(
     srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
     crate_root = "src/instruments.rs",
     edition = "2024",
-    size = "small",
-    deps = ["//assets/aircraft:fleet", "//render:render_lean", "//sim", "@crates//:glam"],
+    # The work grows with each aircraft that has a panel.
+    size = "medium",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = ["//assets/aircraft:fleet", "//laps", "//render:render_lean", "//sim", "@crates//:glam"],
 )
