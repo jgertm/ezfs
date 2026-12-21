@@ -29,10 +29,8 @@ jobs:
           set -euo pipefail
           # Bazel's sandbox needs user namespaces, which Ubuntu 24.04 restricts.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # Room for the output base on the root disk.
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force >/dev/null
-          # The caches go on the large disk (.bazelrc, config ci).
+          # The caches go under /mnt (.bazelrc, config ci). The runner has
+          # over 100 GB free, so nothing needs to be removed.
           sudo install -d -o "$USER" /mnt/ezfs /mnt/ezfs/disk /mnt/ezfs/repos
           df -h / /mnt
           git config user.name 'github-actions[bot]'
