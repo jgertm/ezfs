@@ -265,7 +265,11 @@ fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Resu
     for ((y, x, group), (plan, origin, trees)) in cells {
         for (part, trees) in trees.chunks(4096).enumerate() {
             let key = format!("{y}_{x}_{group}_{part}");
-            let files: Vec<_> = (0..3).map(|i| format!("{key}.{i}.lmk")).collect();
+            // A directory for each row of cells: one directory of all
+            // of them is too large a listing for a remote executor (about
+            // 4 MB, the gRPC message limit; tools/buildbuddy/README.md).
+            fs::create_dir_all(args.out.join(y.to_string())).map_err(|e| e.to_string())?;
+            let files: Vec<_> = (0..3).map(|i| format!("{y}/{key}.{i}.lmk")).collect();
             let out: Vec<_> = files.iter().map(|f| args.out.join(f)).collect();
             let paths: Vec<_> = files.iter().map(|f| format!("{}/{f}", args.path)).collect();
             count += trees.len();

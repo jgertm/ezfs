@@ -83,22 +83,22 @@ Use `--dry-run` to exercise the procedure against local directories.
 The [deploy workflow](../.github/workflows/deploy.yml) publishes each push to `main` on GitHub.
 Start it by hand from the Actions tab with "Run workflow".
 It runs one publish at a time on a hosted Ubuntu runner without a GPU.
+The actions run on BuildBuddy machines and use the BuildBuddy cache (`--config=rbe`, [BuildBuddy](../tools/buildbuddy/README.md)).
 
-1. Add the repository secret `CLOUDFLARE_ACCOUNT_ID` with the account identifier.
-2. Add the repository secret `CLOUDFLARE_API_TOKEN` with the account token.
-3. Set the Actions cache limit of the repository to 50 GB.
+1. Add the repository secret `BUILDBUDDY_API_KEY` with the BuildBuddy API key.
+2. Add the repository secret `CLOUDFLARE_ACCOUNT_ID` with the account identifier.
+3. Add the repository secret `CLOUDFLARE_API_TOKEN` with the account token.
 
-The workflow keeps three caches in the GitHub Actions cache:
+The workflow keeps two caches in the GitHub Actions cache:
 
 | Cache | Contents | Saved |
 |---|---|---|
 | `repos-<digest>-<run>` | The source data downloads | After each build that downloaded a new file. `<digest>` identifies the pins |
-| `disk-<run>` | The Bazel disk cache | After each build |
 | `deploy-state-<run>` | The deployment records | After each publish |
 
-A complete build keeps only the disk cache entries that it read or wrote. The working set of the release is approximately 15 GB.
-The free cache limit is 10 GB. A larger limit costs money. The Actions cache does not keep an entry above the limit.
-A build stops after five hours. The workflow saves the disk cache of an incomplete build, and the next run continues the build.
+The downloads are approximately 19 GB. The free cache limit is 10 GB, and the Actions cache does not keep an entry above the limit.
+The workflow then downloads the files from their sources again. It does not get them through BuildBuddy, because the free plan gives 100 GB of transfer each month.
+A build stops after five hours.
 Without deployment records, publish reads every file of the live site.
 The workflow and a local checkout keep separate deployment records. Publish from one place at a time.
 `rollback` and `verify` use the records of the place that published last.

@@ -82,9 +82,39 @@ common:ci --repository_cache=/mnt/ezfs/repos
 # The fetched repositories are made again from the downloads: the
 # workflow keeps the downloads alone.
 common:ci --repo_contents_cache=
-build:ci --disk_cache=/mnt/ezfs/disk
+# The downloads come from their sources, not through BuildBuddy: they
+# are some 19 GB, and BuildBuddy's free plan gives 100 GB a month.
+common:ci --experimental_remote_downloader=
 # Build all that can be built, for the cache, and report every failure.
 build:ci --keep_going
 common:ci --color=yes --curses=no --show_progress_rate_limit=30
 # Output of a successful action is hidden; a failed action's still shows.
 build:ci --auto_output_filter=all
+
+# BuildBuddy (tools/buildbuddy/README.md). --config=buildbuddy: its
+# remote cache, and the build's page at app.buildbuddy.io. The API key
+# comes from tools/buildbuddy/credentials.py, never the command line.
+common:buildbuddy --bes_backend=grpcs://remote.buildbuddy.io
+common:buildbuddy --bes_results_url=https://app.buildbuddy.io/invocation/
+common:buildbuddy --remote_cache=grpcs://remote.buildbuddy.io
+common:buildbuddy --credential_helper=remote.buildbuddy.io=%workspace%/tools/buildbuddy/credentials.py
+common:buildbuddy --remote_timeout=10m
+# Compressed transfers.
+common:buildbuddy --remote_cache_compression
+# BuildBuddy downloads each pinned file once and keeps it by its hash.
+# If BuildBuddy cannot get a file, Bazel downloads it from here.
+common:buildbuddy --experimental_remote_downloader=grpcs://remote.buildbuddy.io
+common:buildbuddy --experimental_remote_downloader_local_fallback
+# Only the outputs of the requested targets come back.
+common:buildbuddy --remote_download_toplevel
+# --config=rbe: also its machines, for the actions that they can run.
+# Not with the gpu renderer, whose remote executor is the keeper: give
+# --renderer=software as well.
+common:rbe --config=buildbuddy
+build:rbe --remote_executor=grpcs://remote.buildbuddy.io
+build:rbe --host_platform=//tools/buildbuddy:linux
+build:rbe --extra_execution_platforms=//tools/buildbuddy:linux
+build:rbe --jobs=80
+# No local disk cache: a hit there gives Bazel an output that BuildBuddy
+# does not have, and a remote action that needs it fails.
+build:rbe --disk_cache=

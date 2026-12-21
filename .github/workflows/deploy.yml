@@ -15,8 +15,6 @@ concurrency:
 
 permissions:
   contents: read
-  # The treemap of the disk cache, as a pull request artifact.
-  pull-requests: write
 
 jobs:
   publish:
@@ -31,9 +29,9 @@ jobs:
           set -euo pipefail
           # Bazel's sandbox needs user namespaces, which Ubuntu 24.04 restricts.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The caches go under /mnt (.bazelrc, config ci). The runner has
-          # over 100 GB free, so nothing needs to be removed.
-          sudo install -d -o "$USER" /mnt/ezfs /mnt/ezfs/disk /mnt/ezfs/repos
+          # The downloads go under /mnt (.bazelrc, config ci). The runner
+          # has over 100 GB free, so nothing needs to be removed.
+          sudo install -d -o "$USER" /mnt/ezfs /mnt/ezfs/repos
           df -h / /mnt
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
@@ -46,14 +44,6 @@ jobs:
           key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-
 
-      # The disk cache of the last run that saved one.
-      - name: Restore the disk cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /mnt/ezfs/disk
-          key: disk-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: disk-
-
       # The deployment records (deploy/README.md, "Publish a release").
       - name: Restore the deployment records
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -61,6 +51,17 @@ jobs:
           path: ~/.local/state/ezfs/deploy
           key: deploy-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: deploy-state-
+
+      # tools/buildbuddy/credentials.py gives it to Bazel.
+      - name: Write the BuildBuddy API key
+        env:
+          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          set -euo pipefail
+          [[ -n $KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
+          install -d -m 700 ~/.config/ezfs
+          umask 077
+          printf '%s\n' "$KEY" >~/.config/ezfs/buildbuddy_api_key
 
       - name: Write the credentials
         if: false # TODO: temporary, for a test of the build and the caches alone.
@@ -75,24 +76,20 @@ jobs:
           printf '%s\n' "$ACCOUNT" >~/.config/ezfs/cloudflare_account_id
           printf '%s\n' "$TOKEN" >~/.config/ezfs/cloudflare_api_token
 
-      # Bazel sets the time of each disk cache entry that it reads or
-      # writes. Entries older than this mark are not part of this build.
-      - name: Mark the start of the build
-        run: |
-          touch /mnt/ezfs/started
-          find /mnt/ezfs/repos -type f | wc -l >/mnt/ezfs/downloads-before
+      - name: Count the downloads
+        run: find /mnt/ezfs/repos -type f | wc -l >/mnt/ezfs/downloads-before
 
-      # Ends before the job does, so that the cache steps can save the
-      # work of a long first build for the next run.
+      # On BuildBuddy's machines (tools/buildbuddy/README.md). Ends before
+      # the job does, so that the downloads are saved for the next run.
       - name: Build
         id: build
         timeout-minutes: 300
-        run: bazelisk build --config=ci --renderer=software --execution_log_json_file=/mnt/ezfs/exec.json --noexecution_log_sort //deploy
+        run: bazelisk build --config=rbe --config=ci --renderer=software //deploy
 
       - name: Publish
         id: publish
         if: false # TODO: temporary, for a test of the build and the caches alone.
-        run: bazelisk run --config=ci --renderer=software //deploy -- publish
+        run: bazelisk run --config=rbe --config=ci --renderer=software //deploy -- publish
 
       - name: Save the deployment records
         if: always() && steps.publish.outcome != 'skipped'
@@ -101,57 +98,9 @@ jobs:
           path: ~/.local/state/ezfs/deploy
           key: deploy-state-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # What takes the space of the disk cache, and what the build read,
-      # wrote, and did not use (tools/ci/README.md).
-      - name: Draw the disk cache
-        if: always() && steps.build.outcome != 'skipped'
-        run: |
-          set -euo pipefail
-          [[ -f /mnt/ezfs/exec.json ]] || : >/mnt/ezfs/exec.json
-          python3 -I tools/ci/cache_treemap.py --cache /mnt/ezfs/disk --log /mnt/ezfs/exec.json --since /mnt/ezfs/started \
-            --out /mnt/ezfs/cache-treemap.html --title "Bazel disk cache: ${GITHUB_REF_NAME} at ${GITHUB_SHA::8}, build ${{ steps.build.outcome }}"
-
-      - name: Upload the treemap
-        if: always() && steps.build.outcome != 'skipped'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: /mnt/ezfs/cache-treemap.html
-          archive: false
-
-      # On the open pull request of this branch, if there is one.
-      - name: Add the treemap to the pull request
-        if: always() && steps.build.outcome != 'skipped'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number // empty')
-          if [[ -z $pr ]]; then
-            echo "no open pull request for $GITHUB_REF_NAME"
-            exit 0
-          fi
-          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$pr/artifacts/Bazel%20disk%20cache" \
-            -f type=embedded_html -f commit_oid="$GITHUB_SHA" -F body=@/mnt/ezfs/cache-treemap.html >/dev/null
-          echo "added to https://github.com/$GITHUB_REPOSITORY/pull/$pr"
-
-      # After a complete build, keep only what it used. After an
-      # incomplete one, keep everything: the next run continues.
-      - name: Remove unused disk cache entries
-        if: steps.build.outcome == 'success'
-        run: |
-          find /mnt/ezfs/disk -type f ! -newer /mnt/ezfs/started -delete
-          du -sh /mnt/ezfs/disk
-
-      - name: Save the disk cache
-        if: always() && steps.build.outcome != 'skipped'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /mnt/ezfs/disk
-          key: disk-${{ github.run_id }}-${{ github.run_attempt }}
-
       # Only when the build downloaded something new, complete or not:
       # the next run then fetches only what is still missing.
-      - name: Count the downloads
+      - name: Count the new downloads
         id: downloads
         if: always() && steps.build.outcome != 'skipped'
         run: |

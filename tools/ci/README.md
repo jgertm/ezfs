@@ -1,14 +1,13 @@
 # GitHub Actions tools
 
-The [deploy workflow](../../.github/workflows/deploy.yml) uses these tools. See [Publish from GitHub Actions](../../deploy/README.md#publish-from-github-actions).
+See [Publish from GitHub Actions](../../deploy/README.md#publish-from-github-actions) for the deploy workflow.
 
 ## Disk cache treemap
 
 `cache_treemap.py` draws the Bazel disk cache as a treemap in one HTML page.
 The area of a box is the size of its cache entries. The boxes are grouped by package, then by target.
 All external repositories are one group.
-The workflow draws the treemap after each build, before it removes unused entries.
-It uploads the page as a run artifact. It also adds the page to the open pull request of the branch.
+Run it on a local disk cache and the execution log of a build. The deploy workflow uses the BuildBuddy cache, which shows its use on the page of each build.
 
 The tool gets the status of each entry from two sources:
 
