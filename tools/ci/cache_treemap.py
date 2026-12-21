@@ -29,16 +29,33 @@ STATUSES = [
 ]
 
 
-def outputs(lines):
-    """Digest -> {target, mnemonic, path, hit}, from execution log lines
-    (newline-delimited SpawnExec JSON). The first action to name a digest
-    keeps it."""
+def spawns(chunks):
+    """The SpawnExec objects of an execution log, given as text chunks.
+    Bazel writes them one after another, each pretty-printed over many
+    lines."""
+    decoder = json.JSONDecoder()
+    buffer = ""
+    for chunk in chunks:
+        buffer += chunk
+        at = 0
+        while True:
+            while at < len(buffer) and buffer[at].isspace():
+                at += 1
+            try:
+                spawn, at = decoder.raw_decode(buffer, at)
+            except json.JSONDecodeError:
+                break
+            yield spawn
+        buffer = buffer[at:]
+    if buffer.strip():
+        raise ValueError(f"the execution log ends inside an object: {buffer[:80]!r}")
+
+
+def outputs(chunks):
+    """Digest -> {target, mnemonic, path, hit}, from the execution log.
+    The first action to name a digest keeps it."""
     found = {}
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-        spawn = json.loads(line)
+    for spawn in spawns(chunks):
         for output in spawn.get("actualOutputs", []):
             digest = output.get("digest", {}).get("hash")
             if digest and digest not in found:
@@ -302,7 +319,7 @@ def main():
     parser.add_argument("--title", default="Bazel disk cache", help="the page title")
     args = parser.parse_args()
     with open(args.log) as log:
-        made = outputs(log)
+        made = outputs(iter(lambda: log.read(1 << 20), ""))
     packages = tree(entries(args.cache, os.stat(args.since).st_mtime), made)
     with open(args.out, "w") as out:
         out.write(render(packages, args.title))

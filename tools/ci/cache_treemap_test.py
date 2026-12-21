@@ -20,6 +20,17 @@ def put(cache, kind, digest, size, mtime):
 
 
 class CacheTreemapTest(unittest.TestCase):
+    def test_log_across_chunks(self):
+        sys.path.insert(0, HERE)
+        import cache_treemap
+
+        objects = [{"mnemonic": "A", "n": i, "text": "{ } \" ]"} for i in range(5)]
+        text = "".join(json.dumps(o, indent=2) + "\n" for o in objects)
+        chunks = [text[i:i + 7] for i in range(0, len(text), 7)]
+        self.assertEqual(list(cache_treemap.spawns(chunks)), objects)
+        with self.assertRaises(ValueError):
+            list(cache_treemap.spawns([text[:-10]]))
+
     def test_page(self):
         with tempfile.TemporaryDirectory() as tmp:
             cache = os.path.join(tmp, "disk")
@@ -40,7 +51,9 @@ class CacheTreemapTest(unittest.TestCase):
             ]
             log = os.path.join(tmp, "exec.json")
             with open(log, "w") as f:
-                f.write("".join(json.dumps(s) + "\n" for s in spawns))
+                # As Bazel writes it: objects one after another, each over
+                # many lines.
+                f.write("".join(json.dumps(s, indent=2) + "\n" for s in spawns))
             out = os.path.join(tmp, "treemap.html")
             printed = subprocess.run(
                 [sys.executable, "-I", os.path.join(HERE, "cache_treemap.py"), "--cache", cache, "--log", log, "--since", mark, "--out", out, "--title", "Test cache"],

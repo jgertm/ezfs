@@ -132,7 +132,8 @@ impl Tiles<'_> {
 }
 
 /// The block's files under `to`, each a hard link to the file in `from`:
-/// no byte is copied, and a tile the carve leaves is the same file. A
+/// no byte is copied, and a tile the carve leaves is the same file. Across
+/// mounts, where a link cannot go, each is a copy. A
 /// file the carve writes is first unlinked (`replace`), so that the
 /// block it came from is never written through its link.
 fn link_dir(from: &Path, to: &Path) -> Result<(), String> {
@@ -145,7 +146,15 @@ fn link_dir(from: &Path, to: &Path) -> Result<(), String> {
         } else {
             // The file itself, not the link to it an action is given.
             let real = fs::canonicalize(&source).map_err(|e| format!("{}: {e}", source.display()))?;
-            fs::hard_link(&real, &target).map_err(|e| format!("{}: {e}", real.display()))?;
+            match fs::hard_link(&real, &target) {
+                Ok(()) => {}
+                // A sandbox can give the input on another mount, where
+                // no link can reach: a copy has the same bytes.
+                Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices => {
+                    fs::copy(&real, &target).map_err(|e| format!("{}: {e}", real.display()))?;
+                }
+                Err(e) => return Err(format!("{}: {e}", real.display())),
+            }
         }
     }
     Ok(())
