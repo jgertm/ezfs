@@ -1,12 +1,15 @@
-"""One macro per aircraft: model, previews and the model test.
+"""The macros that build one aircraft, and the rule that lists them all.
 
     aircraft_model(
         name = "c172sp",
         airframe = "airframe.toml",
         model = "model.py",
+        flight = ":flight",
+        reference = ":reference",
     )
 
-gives `:c172sp` (the file `c172sp.glb`), `:c172sp_preview` and
+gives `:c172sp`, the aircraft: its file is `c172sp.glb`, and it carries
+`AircraftInfo` for `aircraft_fleet`. It also gives `:c172sp_preview` and
 `:c172sp_preview_deflected` (PNG renderings), `:c172sp_four_view` (side,
 top, front and quarter views on one sheet), one `:c172sp_preview_<pose>`
 for each entry of `extra_poses`, and `:c172sp_model_test`.
@@ -36,6 +39,24 @@ data states the same airplane as the airframe data) and a test for each
 of `test_srcs` (the simulation flies it, with the built model and the
 reference data at hand to compare against). With `rigging = "rigging.rs"`
 it also gives `:flight_rig`, the tool that rigs the trim tabs. See assets/aircraft/README.md for what each aircraft directory holds.
+
+    aircraft_fleet(
+        name = "aircraft",
+        srcs = ["//assets/aircraft/c172sp", "//assets/aircraft/pc21"],
+    )
+
+gives the aircraft the build offers, in that order; the first is the
+default. Its files are `aircraft.json` (tools/aircraft/manifest.py) and
+what the page fetches for each aircraft. Its output groups are those
+files by use:
+
+    manifest   aircraft.json alone
+    flight     aircraft.json, each model and each flight model
+    menu       aircraft.json and each picture for the chooser
+    reference  aircraft.json, each flight model and its reference data
+    table      fleet.rs, the list as Rust data (tools/aircraft/table.py)
+
+A consumer that takes `:aircraft` needs no change when `srcs` grows.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
@@ -47,14 +68,65 @@ load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 # only when asked for by name: `bazelisk build //assets/aircraft/pc21:pc21_preview`.
 PICTURES_FOR_PEOPLE = ["manual"]
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose, extra_poses, details, max_triangles):
+AircraftInfo = provider(
+    doc = "One aircraft, as `aircraft_fleet` lists it.",
+    fields = {
+        "id": "The aircraft's id: its target's name.",
+        "airframe": "The airframe TOML, a File.",
+        "model": "The built glTF model, a File.",
+        "flight": "The built flight model, a File.",
+        "speeds": "The speeds the flight model gives, a File.",
+        "thumbnail": "The picture the chooser shows, a File.",
+        "reference": "The reference data files, a depset.",
+    },
+)
+
+def _aircraft_impl(ctx):
+    return [
+        # The model alone, so that `$(rootpath :c172sp)` is the `.glb`.
+        DefaultInfo(files = depset([ctx.file.model])),
+        AircraftInfo(
+            id = ctx.label.name,
+            airframe = ctx.file.airframe,
+            model = ctx.file.model,
+            flight = ctx.file.flight,
+            speeds = ctx.file.speeds,
+            thumbnail = ctx.file.thumbnail,
+            reference = ctx.attr.reference[DefaultInfo].files if ctx.attr.reference else depset(),
+        ),
+    ]
+
+_aircraft = rule(
+    implementation = _aircraft_impl,
+    doc = "One aircraft: its model as its file, and `AircraftInfo`.",
+    attrs = {
+        "airframe": attr.label(mandatory = True, allow_single_file = True),
+        "model": attr.label(mandatory = True, allow_single_file = True),
+        "flight": attr.label(mandatory = True, allow_single_file = True),
+        "speeds": attr.label(mandatory = True, allow_single_file = True),
+        "thumbnail": attr.label(mandatory = True, allow_single_file = True),
+        "reference": attr.label(),
+    },
+)
+
+def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, deflected_pose, extra_poses, details, max_triangles):
     glb = name + ".glb"
     blender_model(
-        name = name,
+        name = name + "_glb",
         model = model,
         airframe = airframe,
         srcs = srcs,
         out = glb,
+        visibility = visibility,
+    )
+    _aircraft(
+        name = name,
+        airframe = airframe,
+        model = glb,
+        flight = flight,
+        speeds = flight.same_package_label(flight.name + "_speeds"),
+        thumbnail = name + "_thumbnail",
+        reference = reference,
         visibility = visibility,
     )
     blender_render(
@@ -68,7 +140,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, deflected_pose
     # quarter view at the size it is shown, 120 by 72 CSS pixels, at
     # twice that for a high-density screen, as WebP. Rendered small with
     # more samples, so that there is little noise left to encode, and
-    # held to a budget by //assets:aircraft_pictures_test.
+    # held to a budget by //assets/aircraft:pictures_test.
     blender_render(
         name = name + "_thumbnail",
         model = glb,
@@ -140,6 +212,8 @@ aircraft_model = macro(
         "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML: dimensions, moving parts and limits, with sources."),
         "model": attr.label(mandatory = True, configurable = False, doc = "Python file defining `build(airframe)`."),
         "srcs": attr.label_list(default = [], configurable = False, doc = "Other Python files `model` imports."),
+        "flight": attr.label(mandatory = True, configurable = False, doc = "The aircraft_flight target. Its `_speeds` target gives the model speeds."),
+        "reference": attr.label(configurable = False, doc = "The aircraft_reference target."),
         "deflected_pose": attr.string_dict(
             default = {
                 "aileron": "1",
@@ -308,5 +382,73 @@ aircraft_flight = macro(
         "fit": attr.label(configurable = False, doc = "Rust file whose `main` is the fit tool, giving `:<name>_fit`."),
         "rigging": attr.label(configurable = False, doc = "Rust file with `pub fn rigging`, the conditions the aircraft's trim tabs are rigged in, and a `main` that is the rigging tool, giving `:<name>_rig`; compiled into every test too, which include it with `#[path]`."),
         "test_srcs": attr.label_list(mandatory = True, configurable = False, doc = "Rust tests, one target each: `flight_test.rs` is `:<name>_test`, any other `x.rs` is `:<name>_x`. They read the built flight model, the model and the reference data from their runfiles, and may use the `sim`, `flightlab`, `model` and `glam` crates."),
+    },
+)
+
+def _aircraft_fleet_impl(ctx):
+    fleet = [src[AircraftInfo] for src in ctx.attr.srcs]
+
+    # The tools read each airframe file, and the manifest tool the model
+    # speeds. A change to a model or a picture leaves both outputs as
+    # they were.
+    manifest = ctx.actions.declare_file("aircraft.json")
+    listed = ctx.actions.args()
+    listed.add("--out", manifest)
+    for aircraft in fleet:
+        listed.add("--aircraft")
+        listed.add_all([
+            aircraft.id,
+            aircraft.airframe.path,
+            aircraft.model.short_path,
+            aircraft.flight.short_path,
+            aircraft.thumbnail.short_path,
+            aircraft.speeds.path,
+        ])
+    ctx.actions.run(
+        executable = ctx.executable._manifest,
+        arguments = [listed],
+        inputs = [a.airframe for a in fleet] + [a.speeds for a in fleet],
+        outputs = [manifest],
+        mnemonic = "AircraftManifest",
+        progress_message = "Listing %d aircraft" % len(fleet),
+    )
+
+    table = ctx.actions.declare_file("fleet.rs")
+    tabled = ctx.actions.args()
+    tabled.add("--out", table)
+    for aircraft in fleet:
+        tabled.add("--aircraft")
+        tabled.add_all([aircraft.id, aircraft.airframe.path])
+    ctx.actions.run(
+        executable = ctx.executable._table,
+        arguments = [tabled],
+        inputs = [a.airframe for a in fleet],
+        outputs = [table],
+        mnemonic = "AircraftTable",
+        progress_message = "Writing the table of %d aircraft" % len(fleet),
+    )
+
+    models = [a.model for a in fleet]
+    flights = [a.flight for a in fleet]
+    pictures = [a.thumbnail for a in fleet]
+    return [
+        # No runfiles: a site that takes a group has that group alone.
+        DefaultInfo(files = depset([manifest] + models + flights + pictures)),
+        OutputGroupInfo(
+            manifest = depset([manifest]),
+            flight = depset([manifest] + models + flights),
+            menu = depset([manifest] + pictures),
+            reference = depset([manifest] + flights, transitive = [a.reference for a in fleet]),
+            table = depset([table]),
+        ),
+    ]
+
+aircraft_fleet = rule(
+    implementation = _aircraft_fleet_impl,
+    doc = "The aircraft the build offers: `aircraft.json`, their files for the page, and the list as Rust data.",
+    attrs = {
+        "srcs": attr.label_list(mandatory = True, providers = [AircraftInfo], doc = "The aircraft, one `aircraft_model` target each. The first is the default."),
+        "_manifest": attr.label(default = Label("//tools/aircraft:manifest"), executable = True, cfg = "exec"),
+        "_table": attr.label(default = Label("//tools/aircraft:table"), executable = True, cfg = "exec"),
     },
 )

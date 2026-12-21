@@ -1302,7 +1302,7 @@ tolerance = 1e-3
 #
 # What the aircraft chooser shows: tools/aircraft/manifest.py copies them
 # into the list of aircraft, README.md in ../ describes the tables, and
-# //assets:aircraft_speeds_test holds them to the flight model.
+# //assets/aircraft:speeds_test holds them to the flight model.
 #
 # The flight manual (Pilatus report 02255) is not public. The rotation
 # and approach speeds are those Flight International's flight test flew
@@ -1323,7 +1323,7 @@ flap = 0.588                 # take-off flap, 20 of the 34 degrees
 basis = "model"
 note = "The flight model's speed of best rate of climb, full power, flaps and gear up, sea level, ISA, 3,100 kg. A pilot report (Skies, 2020) gives the scheduled climb speed as 190 KIAS."
 
-# What the model's figure is held to (//assets:aircraft_speeds_test).
+# What the model's figure is held to (//assets/aircraft:speeds_test).
 [speeds.best_climb.compare]
 source = "skies:climb"
 note = "The scheduled climb speed, flaps and gear up, at which the report's aircraft climbed at 3,900 ft/min."
@@ -1350,3 +1350,17 @@ note = "Vmo and Mmo, acrobatic and utility categories."
 symbol = "Vmo / Mmo"
 keas = 370
 mach = 0.72
+
+# ---------------------------------------------------------------------------
+# Cockpit panel: what the overlay draws (assets/aircraft/README.md).
+
+[panel]
+kind = "glass"
+size = [226, 300]
+centre = [0.0, 1.005, 3.670]
+scale = 0.00102
+
+[panel.attitude]
+eye = [0.0, 1.25, 4.3]
+centre = [113, 80]
+radius = 52

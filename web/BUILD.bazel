@@ -11,15 +11,6 @@ load(":files.bzl", "files")
         src = src,
     )
     for name, src in {
-        "shipped_assets_aircraft_c172sp": "//assets/aircraft/c172sp",
-        "shipped_assets_aircraft_c172sp_c172sp_thumbnail": "//assets/aircraft/c172sp:c172sp_thumbnail",
-        "shipped_assets_aircraft_c172sp_flight": "//assets/aircraft/c172sp:flight",
-        "shipped_assets_aircraft_pc21": "//assets/aircraft/pc21",
-        "shipped_assets_aircraft_pc21_flight": "//assets/aircraft/pc21:flight",
-        "shipped_assets_aircraft_pc21_pc21_thumbnail": "//assets/aircraft/pc21:pc21_thumbnail",
-        "shipped_assets_aircraft_f4u": "//assets/aircraft/f4u",
-        "shipped_assets_aircraft_f4u_flight": "//assets/aircraft/f4u:flight",
-        "shipped_assets_aircraft_f4u_f4u_thumbnail": "//assets/aircraft/f4u:f4u_thumbnail",
         "shipped_assets_airports_airports": "//assets/airports:airports",
         "shipped_assets_airports_kpao_runways": "//assets/airports:kpao_runways",
         "shipped_assets_bridges": "//assets/bridges",
@@ -34,7 +25,6 @@ load(":files.bzl", "files")
         "shipped_assets_sky_stars": "//assets/sky:stars",
         "shipped_assets_terrain": "//assets/terrain",
         "shipped_assets_waves_tiles": "//assets/waves:tiles_packed",
-        "shipped_assets_aircraft_manifest": "//assets:aircraft_manifest",
         "shipped_credits": "//credits",
         "shipped_gallery_gallery_scenes": "//gallery:gallery_scenes",
         "shipped_render_shaders": "//render:wgsl",
@@ -228,10 +218,7 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
-        ":shipped_assets_aircraft_manifest",
-        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
-        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
-        ":shipped_assets_aircraft_f4u_f4u_thumbnail",
+        "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
         # The pause menu's map's tiles and their index (app/src/map.rs).
@@ -251,7 +238,7 @@ filegroup(
 # app/progress/src/lib.rs). The stamp fails on a path not among the
 # files it is given.
 START = [
-    "assets/aircraft.json",
+    "assets/aircraft/aircraft.json",
     "assets/aircraft/c172sp/c172sp.glb",
     "assets/aircraft/c172sp/flight.json",
     "assets/airports/kpao.runways.json",
@@ -275,8 +262,8 @@ START = [
 filegroup(
     name = "start_sized",
     srcs = [
-        ":shipped_assets_aircraft_c172sp",
-        ":shipped_assets_aircraft_c172sp_flight",
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/c172sp:flight",
     ],
 )
 
@@ -337,10 +324,7 @@ filegroup(
         ":icons",
         # The About page (//about), which the pause menu opens.
         "//about",
-        ":shipped_assets_aircraft_manifest",
-        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
-        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
-        ":shipped_assets_aircraft_f4u_f4u_thumbnail",
+        "//assets/aircraft:menu",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
         # The pause menu's map's tiles and their index (app/src/map.rs).
@@ -375,16 +359,7 @@ filegroup(
         # The About page (//about), which the pause menu opens.
         "//about",
         # The aircraft, and the list of them the page reads.
-        ":shipped_assets_aircraft_manifest",
-        ":shipped_assets_aircraft_c172sp",
-        ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
-        ":shipped_assets_aircraft_c172sp_flight",
-        ":shipped_assets_aircraft_pc21",
-        ":shipped_assets_aircraft_pc21_pc21_thumbnail",
-        ":shipped_assets_aircraft_pc21_flight",
-        ":shipped_assets_aircraft_f4u",
-        ":shipped_assets_aircraft_f4u_f4u_thumbnail",
-        ":shipped_assets_aircraft_f4u_flight",
+        "//assets/aircraft",
         ":shipped_assets_geoid_egm2008",
         # Where flights start: the runways of Palo Alto's airport, and
         # the index of every airport they can start at.
@@ -416,13 +391,7 @@ filegroup(
         "//app:stage",
         # The watchdog's worker (app/src/beacon.rs, `beat`).
         "watchdog.js",
-        ":shipped_assets_aircraft_manifest",
-        ":shipped_assets_aircraft_c172sp",
-        ":shipped_assets_aircraft_c172sp_flight",
-        ":shipped_assets_aircraft_pc21",
-        ":shipped_assets_aircraft_pc21_flight",
-        ":shipped_assets_aircraft_f4u",
-        ":shipped_assets_aircraft_f4u_flight",
+        "//assets/aircraft:flight",
         ":shipped_assets_geoid_egm2008",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
@@ -469,10 +438,7 @@ _LIFECYCLE_FILES = [
     "//sound:wasm",
     "manifest.webmanifest",
     ":icons",
-    ":shipped_assets_aircraft_manifest",
-    ":shipped_assets_aircraft_c172sp_c172sp_thumbnail",
-    ":shipped_assets_aircraft_pc21_pc21_thumbnail",
-    ":shipped_assets_aircraft_f4u_f4u_thumbnail",
+    "//assets/aircraft:menu",
     ":shipped_assets_airports_airports",
     ":shipped_assets_airports_kpao_runways",
     ":shipped_assets_clouds_noise",
@@ -508,12 +474,7 @@ filegroup(
         "//render:font/DepartureMono-Regular.woff",
         "//render:font/LICENSE",
         ":lifecycle_index",
-        ":shipped_assets_aircraft_c172sp",
-        ":shipped_assets_aircraft_c172sp_flight",
-        ":shipped_assets_aircraft_pc21",
-        ":shipped_assets_aircraft_pc21_flight",
-        ":shipped_assets_aircraft_f4u",
-        ":shipped_assets_aircraft_f4u_flight",
+        "//assets/aircraft:flight",
         ":shipped_render_shaders",
         ":terrain_tars",
     ] + _LIFECYCLE_FILES,

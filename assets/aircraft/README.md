@@ -1,7 +1,8 @@
 # Aircraft
 
 Each directory defines one aircraft. Bazel builds its geometry, flight model, previews, and validation tests from the files below.
-See the [Cessna 172S](c172sp/README.md), [Pilatus PC-21](pc21/README.md), and [Vought F4U-1D Corsair](f4u/README.md) for examples.
+The [fleet target](BUILD.bazel) `//assets/aircraft:aircraft` lists the aircraft that the build offers. Its first aircraft is the default.
+Each aircraft directory has a README. Use one as an example.
 
 | File | Contents |
 |---|---|
@@ -50,6 +51,22 @@ Put speed values, units, configuration, conditions, and sources in the airframe 
 Keep indicated, calibrated, and equivalent airspeed distinct. Use the aircraft's calibration table when a reference needs a conversion.
 Declare independent comparisons in the records. Identify estimates and explain their basis.
 The [speed checks](../../tools/aircraft/model_speeds.rs) compare the displayed values with the flight model.
+
+## Cockpit panel
+
+The `[panel]` record of the airframe file places the cockpit panel that the [overlay](../../app/src/instruments.rs) draws.
+The build compiles these records into the [fleet table](table.rs). An aircraft without the record has no drawn panel.
+
+| Field | Contents |
+|---|---|
+| `kind` | A `PanelKind` of the fleet table in snake case. It selects the instruments. |
+| `size` | Width and height in panel pixels |
+| `centre` | The panel centre in the model frame, in metres |
+| `scale` | Metres for each panel pixel |
+| `attitude.eye` | The pilot eye point in the model frame, in metres. The model check compares it with the model. |
+| `attitude.centre`, `attitude.radius` | The attitude indicator face in panel pixels |
+
+Add a `PanelKind` and its draw code for a new set of instruments.
 
 ## Airframe records
 
@@ -103,7 +120,11 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 9. Enter the independent reference data with its conditions and citations.
 10. Implement the comparisons in `handbook.rs`.
 11. Declare the aircraft targets with the [build macros](aircraft.bzl).
-12. Document estimates, unmodeled features, and deviations from the references.
+12. Add the `[panel]` record to `airframe.toml`.
+13. Add the aircraft target to `srcs` of the [fleet target](BUILD.bazel).
+14. Document estimates, unmodeled features, and deviations from the references.
+
+The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
 
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.

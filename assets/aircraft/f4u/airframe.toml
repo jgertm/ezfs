@@ -421,3 +421,16 @@ pose = { gear = 1 }
 side = "below"
 inner = ["tail_wheel"]
 outer = ["fuselage"]
+
+# Cockpit panel: what the overlay draws (assets/aircraft/README.md).
+
+[panel]
+kind = "fighter_six_pack"
+size = [336, 228]
+centre = [0.0, 0.91, 4.10]
+scale = 0.00137
+
+[panel.attitude]
+eye = [0.0, 1.18, 4.72]
+centre = [168, 60]
+radius = 38

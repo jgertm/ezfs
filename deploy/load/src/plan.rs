@@ -350,7 +350,7 @@ mod tests {
     fn rec() -> Recording {
         recording(&json!({"settled": 3, "entries": [
             ["/app/opt/app.js?build=old", 0.2, 100, 300],
-            ["/assets/aircraft.json", 0.7, 10, 20],
+            ["/assets/aircraft/aircraft.json", 0.7, 10, 20],
             ["/assets/terrain/1/2.ter?v=00112233aabbccdd", 1.5, 1000, 1000],
             ["/assets/terrain/1/3.ter?v=0011223344556677", 30.0, 2000, 2000],
             ["/assets/buildings/9/9.bld?v=ffffffffffffffff", 200.0, 3000, 3000],
@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(address("/assets/terrain/1/2.ter?v=00112233aabbccdd", "b"), (Origin::Data, "/00112233aabbccdd/assets/terrain/1/2.ter".into()));
         assert_eq!(address("/app/opt/app_bg.wasm?build=old", "new"), (Origin::Site, "/app/app/app_bg.wasm?build=new".into()));
         assert_eq!(address("/web/sound.js?build=old", "new"), (Origin::Site, "/web/sound.js?build=new".into()));
-        assert_eq!(address("/assets/aircraft.json", "new"), (Origin::Site, "/assets/aircraft.json".into()));
+        assert_eq!(address("/assets/aircraft/aircraft.json", "new"), (Origin::Site, "/assets/aircraft/aircraft.json".into()));
     }
 
     #[test]

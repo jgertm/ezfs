@@ -8,8 +8,8 @@ use crate::platform::Error;
 use wasm_bindgen::JsValue;
 
 /// The list of aircraft, which the build writes from the aircraft it
-/// has (tools/aircraft/manifest.py, `//assets:aircraft_manifest`).
-pub const MANIFEST: &str = "assets/aircraft.json";
+/// has (tools/aircraft/manifest.py, `//assets/aircraft:aircraft`).
+pub const MANIFEST: &str = "assets/aircraft/aircraft.json";
 pub const ATMOSPHERE: &str = "assets/sky/atmosphere.json";
 pub const STARS: &str = "assets/sky/stars.bin";
 /// The clouds' noise textures, `clouds::tables`, packed for the wire

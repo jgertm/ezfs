@@ -333,6 +333,10 @@ def convention_problems(nodes, airframe, max_triangles):
         problems.append("reference_weight_kg is not the airframe's reference weight")
     if len(root.get("pilot_eye", [])) != 3:
         problems.append("pilot_eye must be a point: [x, y, z] in the model frame")
+    # The cockpit panel's tests look from the eye the camera has.
+    eye = airframe.get("panel", {}).get("attitude", {}).get("eye")
+    if eye is not None and any(abs(a - b) > 1e-3 for a, b in zip(root.get("pilot_eye", []), eye)):
+        problems.append("pilot_eye {} is not the airframe's panel.attitude.eye {}".format(root.get("pilot_eye"), eye))
     if root.get("controls") != airframe["controls"]:
         problems.append("root controls differ from the airframe's [controls]")
     for name, control in airframe["controls"].items():

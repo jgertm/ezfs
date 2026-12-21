@@ -1070,3 +1070,19 @@ source = "poh:2-4"
 basis = "published"
 note = "Vne, figure 2-1."
 kias = 163
+
+# ---------------------------------------------------------------------------
+# Cockpit panel: what the overlay draws (assets/aircraft/README.md).
+# The centre is (-9.47, 4.85, 13.57) in and the eye is cabin.pilot_eye,
+# each in metres as a 32-bit number gives them.
+
+[panel]
+kind = "six_pack"
+size = [336, 228]
+centre = [-0.240538001, 0.123189993, 0.344677985]
+scale = 0.00118
+
+[panel.attitude]
+eye = [-0.355599999, 0.330199987, 0.939799964]
+centre = [168, 60]
+radius = 38

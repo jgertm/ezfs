@@ -1,6 +1,7 @@
 //! Pilot-relative panel dimensions are estimates. Ideal instruments use MSL
 //! altitude and true heading. Sideslip approximates the inclinometer ball.
 //! Conventions: FAA Pilot's Handbook of Aeronautical Knowledge, chapter 8.
+use fleet::PanelKind;
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -561,15 +562,12 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
 #[path = "instruments/pc21.rs"]
 mod pc21;
 
-/// An aircraft's panel: its size in panel pixels, where its centre is in
-/// the model's axes, m, and metres per panel pixel.
-fn placement(id: &str) -> Option<((u32, u32), glam::Vec3, f32)> {
-    match id {
-        "c172sp" => Some(((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118)),
-        "f4u" => Some(((336, 228), glam::vec3(0., 0.91, 4.10), 0.00137)),
-        "pc21" => Some(((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102)),
-        _ => None,
-    }
+/// An aircraft's panel, from the build's table of aircraft: its size in
+/// panel pixels, where its centre is in the model's axes, m, and metres
+/// per panel pixel.
+fn placement(id: &str) -> Option<(PanelKind, (u32, u32), glam::Vec3, f32)> {
+    let panel = fleet::find(id)?.panel?;
+    Some((panel.kind, panel.size, glam::Vec3::from_array(panel.centre), panel.scale))
 }
 
 pub fn draw(
@@ -581,12 +579,12 @@ pub fn draw(
     rotation: glam::Quat,
     fov: f32,
 ) {
-    let Some((size, origin, scale)) = placement(id) else {
+    let Some((kind, size, origin, scale)) = placement(id) else {
         return;
     };
     let mut panel = Frame::new(size, false);
-    if matches!(id, "c172sp" | "f4u") {
-        if id == "f4u" {
+    if kind != PanelKind::Glass {
+        if kind == PanelKind::FighterSixPack {
             let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
                        [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
             let mut outline = rim.to_vec();
@@ -596,7 +594,7 @@ pub fn draw(
                 panel.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
             }
         }
-        six_pack(&mut panel, t, omega, id == "f4u");
+        six_pack(&mut panel, t, omega, kind == PanelKind::FighterSixPack);
     } else {
         // The rounded shroud in the tandem cockpit sits behind all three bezels.
         let (cx, half) = (113., 400.);
@@ -618,9 +616,8 @@ pub fn draw(
 }
 
 /// An attitude face, for a test of what covers it: the aircraft, its
-/// pilot's eye (`pilot_eye` of the aircraft's `model.py`, m, in the
-/// model's axes), the face's centre and radius in panel pixels, and its
-/// sky and ground colours.
+/// pilot's eye (m, in the model's axes), the face's centre and radius in
+/// panel pixels, and its sky and ground colours.
 pub struct AttitudeFace {
     pub aircraft: &'static str,
     eye: [f32; 3],
@@ -629,17 +626,15 @@ pub struct AttitudeFace {
     pub colors: [Color; 2],
 }
 
-pub const FACES: [AttitudeFace; 3] = [
-    AttitudeFace { aircraft: "f4u", eye: [0., 1.18, 4.72], centre: [168., 60.], radius: 38., colors: [DRUM_SKY, DRUM_GROUND] },
-    AttitudeFace { aircraft: "pc21", eye: [0., 1.25, 4.3], centre: [113., 80.], radius: 52., colors: [SKY, pc21::GROUND] },
-    AttitudeFace {
-        aircraft: "c172sp",
-        eye: [-14. * 0.0254, 13. * 0.0254, 37. * 0.0254],
-        centre: [168., 60.],
-        radius: 38.,
-        colors: [DRUM_SKY, DRUM_GROUND],
-    },
-];
+/// The attitude face of each aircraft with a panel.
+pub fn faces() -> Vec<AttitudeFace> {
+    let face = |aircraft: &'static fleet::Aircraft| {
+        let panel = aircraft.panel?;
+        let colors = if panel.kind == PanelKind::Glass { [SKY, pc21::GROUND] } else { [DRUM_SKY, DRUM_GROUND] };
+        Some(AttitudeFace { aircraft: aircraft.id, eye: panel.face.eye, centre: panel.face.centre, radius: panel.face.radius, colors })
+    };
+    fleet::AIRCRAFT.iter().filter_map(face).collect()
+}
 
 /// The cockpit camera's vertical field of view (`scene::camera`).
 const COCKPIT_FOV: f32 = 70. * std::f32::consts::PI / 180.;
@@ -691,7 +686,7 @@ impl AttitudeFace {
     /// Where that picture has a panel pixel, in device pixels: by the
     /// program's own projection.
     fn seen(&self, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
-        let (panel_size, origin, scale) = placement(self.aircraft).unwrap();
+        let (_, panel_size, origin, scale) = placement(self.aircraft).unwrap();
         let mut panel = Frame::new(panel_size, false);
         panel.rect(at[0], at[1], 0., 0., WHITE);
         let mut frame = Frame::new(size, false);
@@ -774,8 +769,9 @@ mod tests {
     /// upright and inverted, on the Deck's screen and on a television.
     #[test]
     fn attitude_fills_leave_no_gap() {
+        let faces = faces();
         let cases: Vec<(&AttitudeFace, (u32, u32), f64)> =
-            FACES.iter().flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch)))).collect();
+            faces.iter().flat_map(|face| SIZES.into_iter().flat_map(move |size| [-60., -7.3, 0., 3.1, 45., 89.].map(|pitch| (face, size, pitch)))).collect();
         let found: Vec<String> = std::thread::scope(|scope| {
             let handles: Vec<_> = cases
                 .iter()

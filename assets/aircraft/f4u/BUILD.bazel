@@ -1,10 +1,12 @@
-load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 
 exports_files(["airframe.toml"])
 
 aircraft_model(
     name = "f4u",
     airframe = "airframe.toml",
+    flight = ":flight",
+    reference = ":reference",
     model = "model.py",
     extra_poses = {"gear_up": ["gear=1"]},
     visibility = ["//visibility:public"],

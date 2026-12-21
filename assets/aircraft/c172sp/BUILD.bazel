@@ -1,10 +1,12 @@
-load("//assets:aircraft/aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
+load("//assets/aircraft:aircraft.bzl", "aircraft_flight", "aircraft_model", "aircraft_reference")
 
 exports_files(["airframe.toml"])
 
 aircraft_model(
     name = "c172sp",
     airframe = "airframe.toml",
+    flight = ":flight",
+    reference = ":reference",
     # Places where parts meet, which the whole-aircraft previews are too far away to show.
     details = {
         "main_gear": ["main_gear_leg_left"],

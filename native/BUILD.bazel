@@ -33,6 +33,7 @@ genrule(
 
 _DEPS = [
     "//app:app_native",
+    "//assets/aircraft:fleet",
     "//input",
     "//noise",
     "//perf",

@@ -44,7 +44,7 @@ use flightlab::{Day, FEET_PER_MINUTE, FOOT, KNOT, measure};
 use serde_json::Value;
 use sim::Aircraft;
 
-const MANIFEST: &str = "assets/aircraft.json";
+const MANIFEST: &str = "assets/aircraft/aircraft.json";
 
 /// One of an aircraft's speeds in the list.
 struct Speed {

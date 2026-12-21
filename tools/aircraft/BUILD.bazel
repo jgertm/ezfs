@@ -33,6 +33,14 @@ py_binary(
     visibility = ["//visibility:public"],
 )
 
+# The aircraft as Rust data, for //assets/aircraft:fleet.
+py_binary(
+    name = "table",
+    srcs = ["table.py"],
+    legacy_create_init = 0,
+    visibility = ["//visibility:public"],
+)
+
 # The speeds an aircraft's flight model gives, for the pilot where its
 # book gives none: model_speeds.rs, run by aircraft_flight.
 rust_binary(
