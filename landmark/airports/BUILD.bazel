@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # Airports as measured and their generator (lib.rs): a change here
 # rebuilds the airports and their pavement, not the bridges or roads.

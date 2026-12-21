@@ -51,21 +51,34 @@ def spawns(chunks):
         raise ValueError(f"the execution log ends inside an object: {buffer[:80]!r}")
 
 
-def outputs(chunks):
-    """Digest -> {target, mnemonic, path, hit}, from the execution log.
-    The first action to name a digest keeps it."""
+def seconds(duration):
+    """Seconds of a protobuf Duration in JSON, such as "1.5s"."""
+    return float(duration[:-1]) if duration else 0.0
+
+
+def read_log(chunks):
+    """From the execution log: digest -> {target, mnemonic, path, hit}, and
+    target -> [seconds, actions, cache hits]. The first action to name a
+    digest keeps it. The time of a cache hit is the time to fetch it."""
     found = {}
+    times = defaultdict(lambda: [0.0, 0, 0])
     for spawn in spawns(chunks):
+        target = spawn.get("targetLabel", "")
+        hit = bool(spawn.get("cacheHit"))
+        time = times[target or "(no target)"]
+        time[0] += seconds(spawn.get("metrics", {}).get("totalTime") or spawn.get("walltime"))
+        time[1] += 1
+        time[2] += hit
         for output in spawn.get("actualOutputs", []):
             digest = output.get("digest", {}).get("hash")
             if digest and digest not in found:
                 found[digest] = {
-                    "target": spawn.get("targetLabel", ""),
+                    "target": target,
                     "mnemonic": spawn.get("mnemonic", ""),
                     "path": output.get("path", ""),
-                    "hit": bool(spawn.get("cacheHit")),
+                    "hit": hit,
                 }
-    return found
+    return found, dict(times)
 
 
 def entries(cache, since):
@@ -139,7 +152,7 @@ def gb(size):
     return f"{size / 1e9:.2f} GB"
 
 
-def render(packages, title):
+def render(packages, times, title):
     """The page: a treemap, a legend, and a table of the totals and of the
     largest targets."""
     sums = totals(packages)
@@ -164,7 +177,7 @@ def render(packages, title):
         .replace("{{DARK}}", dark)
         .replace("{{STATUS_ROWS}}", status_rows)
         .replace("{{TARGET_ROWS}}", target_rows)
-        .replace("{{DATA}}", json.dumps({"packages": packages, "labels": labels}, separators=(",", ":")).replace("</", "<\\/"))
+        .replace("{{DATA}}", json.dumps({"packages": packages, "times": times, "labels": labels}, separators=(",", ":")).replace("</", "<\\/"))
     )
 
 
@@ -213,6 +226,7 @@ td + td, th + th { text-align:right; font-variant-numeric:tabular-nums; }
 const DATA = {{DATA}};
 const map = document.getElementById('map'), tip = document.getElementById('tip'), crumbs = document.getElementById('crumbs');
 const fmt = b => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e3).toFixed(0) + ' kB';
+const dur = t => t >= 3600 ? (t / 3600).toFixed(1) + ' h' : t >= 60 ? (t / 60).toFixed(1) + ' min' : t.toFixed(1) + ' s';
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 document.getElementById('legend').innerHTML = Object.entries(DATA.labels)
   .map(([s, l]) => `<span><span class="key" style="background:var(--${s})"></span>${esc(l)}</span>`).join('');
@@ -245,6 +259,14 @@ function squarify(items, x, y, w, h) {
     }
     if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
   }
+}
+
+// The actions of a target in this build, from the execution log.
+function timeLine(target) {
+  const t = DATA.times[target];
+  if (!t) return '';
+  const [secs, actions, hits] = t;
+  return `<div class="v">${dur(secs)} in ${actions.toLocaleString()} actions</div><div>${hits.toLocaleString()} from the cache</div>`;
 }
 
 function leafItems(target, leaves) {
@@ -292,7 +314,7 @@ function draw() {
       cell.onmousemove = e => {
         tip.style.display = 'block';
         tip.innerHTML = `<div class="v">${esc(l.target)}</div><div>${esc(l.mnemonic || '—')} · ${esc(DATA.labels[l.status])}</div>`
-          + `<div class="v">${fmt(l.size)} in ${l.files.toLocaleString()} files</div>` + (l.path ? `<div>Largest: ${esc(l.path)}</div>` : '');
+          + `<div class="v">${fmt(l.size)} in ${l.files.toLocaleString()} files</div>` + (l.path ? `<div>Largest: ${esc(l.path)}</div>` : '') + timeLine(l.target);
         const x = Math.min(e.clientX + 14, innerWidth - tip.offsetWidth - 8), y = Math.min(e.clientY + 14, innerHeight - tip.offsetHeight - 8);
         Object.assign(tip.style, {left: x + 'px', top: y + 'px'});
       };
@@ -319,10 +341,10 @@ def main():
     parser.add_argument("--title", default="Bazel disk cache", help="the page title")
     args = parser.parse_args()
     with open(args.log) as log:
-        made = outputs(iter(lambda: log.read(1 << 20), ""))
+        made, times = read_log(iter(lambda: log.read(1 << 20), ""))
     packages = tree(entries(args.cache, os.stat(args.since).st_mtime), made)
     with open(args.out, "w") as out:
-        out.write(render(packages, args.title))
+        out.write(render(packages, times, args.title))
     for status, (size, files) in totals(packages).items():
         print(f"{status:8} {gb(size):>10} {files:>8} files")
 

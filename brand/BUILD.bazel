@@ -2,7 +2,7 @@
 # icons, the native program's window icon, the Steam library's artwork.
 # README, "The logo".
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 
 exports_files(
     ["logo.svg"],

@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
 load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "runtime_library", "shipped", "with_site")

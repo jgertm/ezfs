@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load(":kit.bzl", "kit")
 
 # The keeper: Bazel's remote executor on this machine, renting a GPU

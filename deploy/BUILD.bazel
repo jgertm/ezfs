@@ -7,7 +7,7 @@
 #   bazelisk run //deploy -- check-token
 #   bazelisk run //deploy:load -- <scenario>    # the load test, deploy/load/
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 load(":release.bzl", "release")
 

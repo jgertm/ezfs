@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # Measures landmarks from source data: cuts OpenStreetMap down to a
 # place, finds a bridge in the National Bridge Inventory, and measures

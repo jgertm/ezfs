@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load(":defs.bzl", "DEPS", "server")
 
 # For //app:test_server, the same server with test files beside the site.

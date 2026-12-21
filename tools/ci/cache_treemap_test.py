@@ -44,8 +44,9 @@ class CacheTreemapTest(unittest.TestCase):
             put(cache, "cas", "dd44", 50, then - 10)   # not used
             put(cache, "ac", "ee55", 7, then + 10)
             spawns = [
-                {"targetLabel": "//terrain:world", "mnemonic": "TerrainBlock", "cacheHit": True,
+                {"targetLabel": "//terrain:world", "mnemonic": "TerrainBlock", "cacheHit": True, "metrics": {"totalTime": "0.25s"},
                  "actualOutputs": [{"path": "bazel-out/k8-opt/bin/terrain/world.tar", "digest": {"hash": "aa11", "sizeBytes": "300"}}]},
+                {"targetLabel": "//terrain:world", "mnemonic": "TerrainIndex", "cacheHit": False, "walltime": "12s"},
                 {"targetLabel": "@@rules_rust+//util:tool", "mnemonic": "Rustc", "cacheHit": False,
                  "actualOutputs": [{"path": "bazel-out/k8-opt/bin/util/tool", "digest": {"hash": "bb22", "sizeBytes": "200"}}]},
             ]
@@ -68,6 +69,8 @@ class CacheTreemapTest(unittest.TestCase):
         self.assertEqual(packages["//terrain"]["//terrain:world"], [["TerrainBlock", "read", 300, 1, "bazel-out/k8-opt/bin/terrain/world.tar"]])
         self.assertEqual(packages["(external repositories)"]["@@rules_rust+//util:tool"][0][:3], ["Rustc", "written", 200])
         self.assertEqual(sorted(l[1] for l in packages["(no action)"]["outputs no action named"]), ["unknown", "unused"])
+        self.assertEqual(data["times"]["//terrain:world"], [12.25, 2, 1])
+        self.assertEqual(data["times"]["@@rules_rust+//util:tool"], [0.0, 1, 0])
         self.assertIn("<title>Test cache</title>", page)
         self.assertIn("0.00 GB", page)
 

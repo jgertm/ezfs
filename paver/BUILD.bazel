@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 
 # Cuts the roads and railways of an OpenStreetMap file into tiles
 # (//road). Run by the rule in //road:defs.bzl, not by hand.

@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 load("//land:defs.bzl", "land_index", "land_set")
 
 # The colour of the land, month by month: README, "The land's colour".

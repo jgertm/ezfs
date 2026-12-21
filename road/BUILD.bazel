@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
 # Roads and railways as data: what a way of OpenStreetMap is taken to

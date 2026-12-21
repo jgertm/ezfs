@@ -6,7 +6,7 @@
 # and the page built with -c opt; nothing else is built from it.
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//deck:bundle.bzl", "deck_download", "deck_layout", "deck_tar")
 load("//native:defs.bzl", "native_layout")
 load("//gallery:renderer.bzl", "browser_test")

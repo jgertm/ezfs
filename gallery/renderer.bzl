@@ -16,7 +16,7 @@ Chrome flags to `browser/src/lib.rs`, an execution strategy for its
 mnemonic to `.bazelrc`, and a set of references.
 """
 
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 load("//tools/mac_worker:defs.bzl", "mac_test")
 
 RENDERERS = ["gpu", "software"]

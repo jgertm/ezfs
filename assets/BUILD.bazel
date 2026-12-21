@@ -2,7 +2,7 @@
 # aircraft, the terrain and the geoid are packages of their own below it.
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 
 # The aircraft the page offers, `aircraft.json`: tools/aircraft/manifest.py.
 # An aircraft is offered once it is listed here; the first is the default.

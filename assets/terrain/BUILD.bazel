@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 load("//terrain:tiles.bzl", "terrain_index", "terrain_tiles", "water")
 
 # All the terrain there is. Sets must not overlap; each tile belongs to

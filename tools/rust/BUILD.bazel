@@ -1,0 +1,58 @@
+load("@rules_cc//cc:defs.bzl", "cc_import", "cc_library")
+load(":archive.bzl", "archive")
+load(":defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The C maths functions from `libm`, which `defs.bzl` links into every
+# program, test and shared library.
+rust_library(
+    name = "hermetic_math",
+    srcs = ["hermetic_math.rs"],
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = ["@crates//:libm"],
+)
+
+# The whole of `:hermetic_math`, so that its definitions replace those of
+# the C library, then `libm` by path, for the parts that it calls. A
+# program that uses `libm` itself gets the same parts once.
+archive(
+    name = "hermetic_math_archive",
+    library = ":hermetic_math",
+)
+
+archive(
+    name = "libm_archive",
+    library = "@crates//:libm",
+)
+
+cc_import(
+    name = "hermetic_math_import",
+    static_library = ":hermetic_math_archive",
+    alwayslink = True,
+)
+
+cc_library(
+    name = "math",
+    additional_linker_inputs = [":libm_archive"],
+    linkopts = ["$(execpath :libm_archive)"],
+    visibility = ["//visibility:public"],
+    deps = [":hermetic_math_import"],
+)
+
+# A program that calls the maths functions through Rust's methods.
+rust_binary(
+    name = "math_probe",
+    srcs = ["math_probe.rs"],
+    edition = "2024",
+)
+
+# The program defines the functions itself and agrees with `libm`.
+rust_test(
+    name = "hermetic_math_test",
+    size = "small",
+    srcs = ["hermetic_math_test.rs"],
+    data = [":math_probe"],
+    edition = "2024",
+    env = {"PROBE": "$(rootpath :math_probe)"},
+    deps = ["@crates//:libm"],
+)

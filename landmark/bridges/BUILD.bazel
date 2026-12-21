@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # Bridges as measured and their generators (lib.rs): a change here
 # rebuilds the bridges and what cuts roads to meet them, not the

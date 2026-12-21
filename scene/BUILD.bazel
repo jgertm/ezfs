@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # What is drawn, at what level of detail, what casts shadows and what is
 # fetched: one kind of node and one traversal, for everything that stands

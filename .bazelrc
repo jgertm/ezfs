@@ -28,6 +28,10 @@ build --experimental_disk_cache_gc_max_size=100G
 # script, not through a `python3` found on the PATH: build actions have
 # no PATH to speak of, and NixOS has no system Python.
 common --@rules_python//python/config_settings:bootstrap_impl=script
+# Python programs get only the __init__.py files their sources have:
+# rules_python no longer makes them up, and says so for every program
+# that relies on it (https://github.com/bazel-contrib/rules_python/issues/2945).
+common --incompatible_default_to_explicit_init_py
 
 # What draws the gallery and the browser tests (gallery/renderer.bzl):
 # `gpu`, Chrome on a GPU worker rented from vast.ai, or `software`,

@@ -12,7 +12,7 @@ holds to the gallery's budget and to the record accepted with the
 reference: see `gallery/src/lib.rs`.
 """
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load(":renderer.bzl", "RendererInfo", "by_renderer", "gpu_properties")
 
 # The size of the gallery's pictures, pixels.

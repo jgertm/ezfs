@@ -429,13 +429,27 @@ pub fn static_rpm(ac: &Aircraft, earth: &Earth, throttle: f64) -> f64 {
 /// whole flight, which carries on with the stick held back.
 pub fn stall_flown(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64, from: f64) -> (f64, Vec<Sample>) {
     let speed = true_airspeed(from, altitude, earth);
-    let glide = Problem { flap, ..Problem::at_throttle(altitude, speed, 0.0) };
-    let mut entry = trim(ac, earth, &glide);
-    if !entry.converged {
+    let first = Problem { flap, ..Problem::at_throttle(altitude, speed, 0.0) };
+    // Newton's method finds the glide from a start not too far off it:
+    // from the usual angle of attack, then from higher ones, nearer the
+    // stall.
+    let glide_from = |alpha: f64| {
+        let glide = Problem { start: Steady { alpha, ..first.start }, ..first };
+        let entry = trim(ac, earth, &glide);
+        if entry.converged {
+            return entry;
+        }
         // The trim cannot take it all: the tab on its stop the way it
         // was going, and the pilot holds the rest with the stick.
         let tab = entry.steady.pitch.signum();
-        entry = trim(ac, earth, &Problem { stick_free: false, tab, start: Steady { pitch: 0.0, ..glide.start }, ..glide });
+        trim(ac, earth, &Problem { stick_free: false, tab, start: Steady { pitch: 0.0, ..glide.start }, ..glide })
+    };
+    let mut entry = glide_from(first.start.alpha);
+    for alpha in [0.1, 0.15, 0.2] {
+        if entry.converged {
+            break;
+        }
+        entry = glide_from(alpha);
     }
     assert!(entry.converged, "no trimmed glide to enter the stall from: residual {}", entry.residual);
     let mut straight = Straight::new(&entry.controls, 0.0);

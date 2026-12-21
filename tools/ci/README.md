@@ -22,4 +22,7 @@ The tool gets the status of each entry from two sources:
 | Used, no action in the log | The build used the entry, but no action in the log names its digest. Action cache entries are in this group |
 | Not used | The build did not use the entry. A complete build removes it |
 
+The tip of a box also gives the time of the actions of its target in this build.
+The time of a cache hit is the time to get its outputs from the cache.
+
 Run `bazelisk test //tools/ci:cache_treemap_test` to test the tool.

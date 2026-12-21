@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
 # The pause menu's map: pure functions over plain data, with no GPU and

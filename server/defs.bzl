@@ -1,6 +1,6 @@
 """The server, built with the site it serves (src/main.rs)."""
 
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//tools/rust:defs.bzl", "rust_binary")
 
 DEPS = [
     "//record",

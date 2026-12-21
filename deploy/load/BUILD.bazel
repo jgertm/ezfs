@@ -7,7 +7,7 @@
 #   bazelisk run //deploy:load -- quota --report <report.json>
 #   bazelisk run //deploy:load -- clean
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//gallery:renderer.bzl", "browser_test")
 
 package(default_visibility = ["//deploy:__subpackages__"])

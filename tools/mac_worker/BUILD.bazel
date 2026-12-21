@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 load(":defs.bzl", "mac_test")
 
 # The Mac worker: mac_worker.py and worker.json5 run on the Mac, from a
