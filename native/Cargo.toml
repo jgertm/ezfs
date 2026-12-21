@@ -20,7 +20,7 @@ x11rb = { workspace = true }
 ash = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan", "metal"] }
 
-# For tests/, which run on the build machine or the GPU worker.
+# For tests/, which run on the build machine.
 [dev-dependencies]
 deck = { path = "../deck" }
 goblin = { workspace = true }

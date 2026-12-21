@@ -1,5 +1,5 @@
 //! The tests of what the scene page draws and fetches, in one test
-//! program: two actions on the GPU worker.
+//! program.
 
 mod building_pan;
 mod day;

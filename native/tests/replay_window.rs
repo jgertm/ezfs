@@ -1,5 +1,5 @@
-//! Replays a window of a session record with no window, on the GPU
-//! worker or on SwiftShader: `deck/flights/replay.py` cuts the record to
+//! Replays a window of a session record with no window, on
+//! SwiftShader: `deck/flights/replay.py` cuts the record to
 //! `native/replays/window/` and gives the program's other arguments in
 //! `REPLAY_ARGS`, a JSON list. The stills, the clip, `frames.csv` and
 //! `replay.json` are the test's outputs. Manual: it is a tool, run on

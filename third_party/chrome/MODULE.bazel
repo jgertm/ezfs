@@ -5,8 +5,7 @@ browser installed. It carries SwiftShader, a software Vulkan, which gives
 it a WebGPU adapter anywhere.
 
 - `@chrome//:headless_shell` is Google's prebuilt chrome-headless-shell,
-  for Linux x86-64, or for macOS on Apple silicon when built for the
-  Mac worker. https://googlechromelabs.github.io/chrome-for-testing/
+  for Linux x86-64. https://googlechromelabs.github.io/chrome-for-testing/
 - `@chrome//:libs` is every shared library it links against, from Debian
   packages pinned in libs.lock.json (see resolve.py), and a set of fonts.
 - `@chrome//:full` is the full, windowed Chrome for Testing of the same
@@ -37,25 +36,6 @@ filegroup(
     sha256 = "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b",
     strip_prefix = "chrome-headless-shell-linux64",
     url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/linux64/chrome-headless-shell-linux64.zip",
-)
-
-# The same Chrome for the Mac worker (README, "The Mac worker"): Apple
-# silicon, drawing on Metal, with the system's libraries and fonts. Of
-# the same version as the Linux build above: change them together.
-http_archive(
-    name = "chrome_headless_shell_mac",
-    build_file_content = """
-exports_files(["chrome-headless-shell"])
-
-filegroup(
-    name = "files",
-    srcs = glob(["**"], exclude = ["locales/**", "hyphen-data/**"]),
-    visibility = ["//visibility:public"],
-)
-""",
-    sha256 = "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3",
-    strip_prefix = "chrome-headless-shell-mac-arm64",
-    url = "https://storage.googleapis.com/chrome-for-testing-public/158.0.8127.88/mac-arm64/chrome-headless-shell-mac-arm64.zip",
 )
 
 # The full Chrome of the same version, with a window: what the Steam

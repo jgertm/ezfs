@@ -58,7 +58,7 @@ fn open(query: &str, dir: &Path) -> io::Result<(gallery::Server, Chrome)> {
     page::fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-    let mut chrome = Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1280, 720)?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     Ok((server, chrome))
 }
@@ -210,7 +210,7 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
     page::fixed(&format!("{}&{}", page::COARSE, page::DAY));
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--latency-ms", "30"])?;
-    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 720)?;
     chrome.before_every_page(SAMPLER)?;
     // 100 Mbit/s: the start's 15 MB or so on the wire take a second or
     // two, long enough to watch the bar move.

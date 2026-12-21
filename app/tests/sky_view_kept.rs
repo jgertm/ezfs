@@ -61,7 +61,7 @@ fn probe(chrome: &mut Chrome, port: u16, query: &str) -> io::Result<Probe> {
 fn a_kept_sky_view_is_within_its_tolerance() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 180, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(320, 180)?;
     // Every eighth pixel of the picture, every eighth row.
     let points = (0..22).flat_map(|y| (0..40).map(move |x| format!("{},{}", 4 + 8 * x, 4 + 8 * y))).collect::<Vec<_>>().join(";");
     let mut worst = (0.0f64, String::new());

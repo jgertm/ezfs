@@ -1,5 +1,5 @@
 load("//tools/rust:defs.bzl", "rust_library", "rust_test")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:browser.bzl", "browser_test")
 
 # Everything random, as pure functions of place and time: no browser, no
 # GPU, so the flight model uses it as the renderer does.
@@ -45,7 +45,7 @@ rust_test(
 ]
 
 # render/shaders/noise.wgsl against the crate: a compute pass in the
-# pinned headless Chrome, on the renderer of --//gallery:renderer.
+# pinned headless Chrome.
 browser_test(
     name = "wgsl_test",
     srcs = ["tests/wgsl.rs"],

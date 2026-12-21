@@ -91,7 +91,7 @@ fn a_long_press_engages_it_on_touch_keys_and_a_pad() -> io::Result<()> {
     page::fixed(&query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(PHONE.0, PHONE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(PHONE.0, PHONE.1)?;
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",
         json!({

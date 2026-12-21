@@ -60,7 +60,6 @@ The corridor trees use one tile set for each band of species. The regional trees
 2. Add `&vegetation=none` for the same flight without corridor vegetation.
 3. Run `bazelisk test //assets/landmarks:sf_vegetation_test //noise:noise_test`.
 4. Run `bazelisk test //gallery:sf_trees_view_test` to check the image.
-5. Run `bazelisk test --config=bench //gallery:sf_vegetation_test` for the timing comparison.
 
 A stationary view measures drawing cost. The moving flight also exercises streaming.
 Wind, seasonal change, and individual crown heights have limited coverage.

@@ -29,8 +29,8 @@ pub struct Weights {
     pub picture: f64,
 }
 
-/// Measured on a start at Palo Alto (`//deploy:first_load_test`, on the
-/// GPU worker's Chrome, 2026-12-05, the pipelines made aside): to the
+/// Measured on a start at Palo Alto (`//deploy:first_load_test`, in
+/// Chrome on an RTX 3060, 2026-12-05, the pipelines made aside): to the
 /// `assets` mark, from it to `renderer`, and from that to `ready`, where
 /// the bar ends, of the whole, 56, 15 and 29 % on a desktop at
 /// 10 Mbit/s, 57, 16 and 27 % on a phone at 10 Mbit/s, 68, 5 and 27 % on

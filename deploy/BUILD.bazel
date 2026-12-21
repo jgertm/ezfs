@@ -8,7 +8,7 @@
 #   bazelisk run //deploy:load -- <scenario>    # the load test, deploy/load/
 
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:browser.bzl", "browser_test")
 load(":release.bzl", "release")
 
 rust_library(
@@ -215,10 +215,10 @@ browser_test(
 
 # What one player pulls, first load and ten minutes of flight, on a
 # desktop's screen and a phone's: the numbers deploy/README.md's design
-# is chosen by. A measurement, on the GPU worker.
+# is chosen by. A measurement.
 # The live site's start, in the pinned Chrome, unthrottled, to the first
 # complete picture: deploy/README.md, "On the live site". A measurement
-# of the public site, on the GPU worker; read-only.
+# of the public site; read-only.
 browser_test(
     name = "live_start_test",
     size = "large",
@@ -235,7 +235,7 @@ browser_test(
 
 # What a new player waits for, at the start airport, on a throttled
 # connection, to the first complete picture: deploy/README.md's "The
-# first load". A measurement, on the GPU worker.
+# first load". A measurement.
 browser_test(
     name = "first_load_test",
     size = "large",

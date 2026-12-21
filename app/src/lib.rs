@@ -706,7 +706,7 @@ impl Survey {
 
     /// Whether the plain picture's frame time is steady: its last five
     /// within 3% of each other, or half a millisecond (a frame of 1.5 ms
-    /// on the GPU worker jitters by more than 3%); or, so that a survey
+    /// on an RTX 3060 jitters by more than 3%); or, so that a survey
     /// always starts, ten seconds after the picture was complete.
     fn is_steady(&self, complete_for: f64) -> bool {
         let lo = self.steady.iter().cloned().fold(f64::INFINITY, f64::min);

@@ -1,3 +1,0 @@
-# A module with nothing in the page says why instead of naming sources:
-# README, "Credits".
-not_in_page = "Firefox and its libraries run the Firefox smoke test. Nothing of them is in the page."

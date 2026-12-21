@@ -19,7 +19,7 @@ fn input(name: &str) -> String {
 fn the_benchmark_runs_and_is_saved() {
     let saved = PathBuf::from(input("TEST_TMPDIR")).join("perf");
     let server = gallery::serve(Path::new(&input("SERVER")), &[]).expect("the server");
-    let mut chrome = browser::Chrome::launch(1280, 720, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
+    let mut chrome = browser::Chrome::launch(1280, 720).expect("Chrome");
     chrome
         .open(&format!("http://localhost:{}/bench?frames=3&scenes=kpao-runway,lake-tahoe&sizes=picture", server.port))
         .expect("the page");
@@ -53,14 +53,10 @@ fn the_benchmark_runs_and_is_saved() {
     assert_eq!(result.counts.backend, "WebGPU");
     assert!(result.counts.triangles() > 100_000 && result.counts.overdraw().is_some());
     // Three frames timed, each drawn and done; the GPU's time of each
-    // where there are timestamp queries, and on the worker exact ones.
+    // where there are timestamp queries.
     assert_eq!((result.frames, result.throughput_ms.count, result.cpu_ms.count), (3, 3, 3));
     assert_eq!(result.rounds.len(), 1);
     println!("GPU ms: {:?}, throughput ms: {:?}", result.gpu_ms, result.throughput_ms);
-    if browser::Renderer::of_test().expect("a renderer") == browser::Renderer::Gpu {
-        assert_eq!(result.gpu_ms.map(|ms| ms.count), Some(3));
-        assert_eq!(report.timestamp_quantum_ms, None);
-    }
     assert!(report.host.is_none() && !report.browser.is_empty());
 
     // The page shows the run in its table.

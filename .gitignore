@@ -5,3 +5,5 @@ tools/agents/__pycache__/
 /native/replays/
 __pycache__/
 /user.bazelrc
+# What `bb remote` downloads.
+/bb-out/

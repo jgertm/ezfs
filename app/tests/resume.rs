@@ -6,7 +6,7 @@
 //! an address with another airport is a new start there; and a reload
 //! into another build of the site resumes it too. The flight moves only
 //! when the test steps it (`stepped`), so what the page reports after
-//! the reload is what it reported before, whatever the worker's load.
+//! the reload is what it reported before, whatever the machine's load.
 
 mod page;
 
@@ -114,7 +114,7 @@ fn as_before(chrome: &mut Chrome, before: &(Value, Value, String), wind_before: 
 fn a_reload_resumes_the_flight_and_another_address_starts_afresh() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1)?;
     count_loads(chrome)?;
     chrome.open(&address(server.port, ""))?;
     loaded(chrome, 1)?;
@@ -171,7 +171,7 @@ fn a_reload_into_another_build_resumes_the_flight() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let first = gallery::serve(Path::new(&server), &[])?;
     let port = first.port;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1)?;
     count_loads(chrome)?;
     chrome.open(&address(port, ""))?;
     loaded(chrome, 1)?;

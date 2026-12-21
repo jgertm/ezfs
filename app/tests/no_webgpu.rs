@@ -15,7 +15,7 @@ use browser::Chrome;
 fn a_browser_without_webgpu_is_told_so() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(640, 480)?;
     chrome.before_every_page("Object.defineProperty(Navigator.prototype, 'gpu', { get: () => undefined });")?;
     // Until the page has its status line, it has said nothing.
     chrome.open(&format!("http://localhost:{}/?still&{}", server.port, page::DAY))?;
@@ -66,13 +66,13 @@ fn in_view(chrome: &mut Chrome) -> io::Result<()> {
 }
 
 /// A page that could not start fails whatever waits for it, at once and
-/// with what the page said: a wait that ran out its limit held a place
-/// on the worker for two minutes to say the same.
+/// with what the page said: a wait that ran out its limit took
+/// two minutes to say the same.
 #[test]
 fn a_page_that_could_not_start_fails_a_wait_at_once() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(640, 480)?;
     chrome.open(&format!("http://localhost:{}/?no-such-setting=1&{}&{}", server.port, page::SCALE, page::DAY))?;
     let start = std::time::Instant::now();
     let error = chrome

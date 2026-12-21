@@ -9,7 +9,7 @@ py_test(
 )
 
 # Where a made-up build's time went: its wait for a place, its actions
-# here, its wait for the worker.
+# here, its wait for remote machines.
 py_test(
     name = "build_time_test",
     size = "small",

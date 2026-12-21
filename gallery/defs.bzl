@@ -13,7 +13,6 @@ reference: see `gallery/src/lib.rs`.
 """
 
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":renderer.bzl", "RendererInfo", "by_renderer", "gpu_properties")
 
 # The size of the gallery's pictures, pixels.
 WIDTH = 1280
@@ -166,8 +165,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
 # are a matter of how far the picture moves between two frames, and at
 # 30 a second everything moves twice as far, so thin things would
 # shimmer in the clip that hold still in flight, or the other way round.
-# 3 seconds because a clip is paid for by the frame, in the encoder's
-# time on the rented GPU's machine and in bytes brought back from it:
+# 3 seconds because a clip is paid for by the frame, in drawing and
+# encoding it:
 # 180 frames show every fault that repeats, and 180 m of flight is far
 # enough for a level of detail to change somewhere in most scenes.
 CLIP_SECONDS = 3
@@ -216,10 +215,8 @@ def _query(s):
 def _picture_impl(ctx):
     pngs, counts = ctx.outputs.pngs, ctx.outputs.counts
     server = ctx.attr._server[DefaultInfo].files_to_run
-    renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
-    args.add("--renderer", renderer.name)
     args.add("--width", ctx.attr.width or WIDTH)
     args.add("--height", ctx.attr.height or HEIGHT)
     for query, png, count in zip(ctx.attr.queries, pngs, counts):
@@ -232,28 +229,15 @@ def _picture_impl(ctx):
         # The server comes with the site it serves among its runfiles.
         tools = [server],
         outputs = pngs + counts,
-        # Each renderer has its own mnemonic, which .bazelrc gives its
-        # own strategy: GallerySceneSoftware runs here, sandboxed, and
-        # GallerySceneGpu only on the GPU worker. The renderer is on the
-        # command line, so the two are different actions and never
-        # stand in for each other in a cache.
-        mnemonic = renderer.mnemonic,
-        progress_message = "Drawing %{label}, " + str(len(pngs)) + " scenes (" + renderer.name + ")",
-        # What `browser` holds the action's Chrome to on the worker.
-        env = {"EZFS_GPU_MIB": str(ctx.attr.gpu_mib)},
-        # Chrome talks to the server over the loopback interface.
-        execution_requirements = {"requires-network": "1"},
-        # Chrome's software rasteriser uses several cores at once. A
-        # remote action takes nothing here.
-        resource_set = _resources if renderer.name == "software" else None,
+        mnemonic = "GalleryScene",
+        progress_message = "Drawing %{label}, " + str(len(pngs)) + " scenes",
+        # Chrome talks to the server over the loopback interface, and does
+        # not run as BuildBuddy's root (tools/buildbuddy/README.md).
+        execution_requirements = {"requires-network": "1", "no-remote-exec": "1"},
+        # Chrome's software rasteriser uses several cores at once.
+        resource_set = _resources,
     )
     return [DefaultInfo(files = depset(pngs + counts))]
-
-# What is held to the references: the gpu renderer.
-_REFERENCES_ONLY = select({
-    "//gallery:renderer_gpu": [],
-    "//conditions:default": ["@platforms//:incompatible"],
-})
 
 def _resources(_os, _inputs):
     return {"cpu": 4, "memory": 4096}
@@ -269,9 +253,7 @@ _picture_rule = rule(
         # The pictures' size, pixels: the gallery's unless given.
         "width": attr.int(default = 0),
         "height": attr.int(default = 0),
-        "gpu_mib": attr.int(mandatory = True, doc = "The GPU memory the action holds at most, MiB."),
         "_draw": attr.label(default = "//gallery:draw", executable = True, cfg = "exec"),
-        "_renderer": attr.label(default = "//gallery:renderer"),
         # The server and the site `bazel run //server` serves, with the
         # terrain in packs: a hundred input files rather than 56,000.
         "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
@@ -309,21 +291,6 @@ def _clip_frames_impl(ctx):
             fail("negative clip frame %d" % n)
     return [ClipFramesInfo(frames = frames)]
 
-# What a gallery action holds of the GPU's memory at most, MiB
-# (renderer.bzl, `gpu_properties`): the GPU's memory in use while one
-# action ran alone, and a quarter more. A batch of pictures took 1.0 to
-# 2.2 GiB, the pictures at the user's canvas 2.3 GiB, a clip 1.0 GiB.
-_PICTURES_MIB = 2688
-_NATIVE_MIB = 2816
-_CLIP_MIB = 1280
-
-def _picture(width = 0, **kwargs):
-    gpu_mib = _NATIVE_MIB if width else _PICTURES_MIB
-    _picture_rule(width = width, gpu_mib = gpu_mib, exec_properties = gpu_properties(gpu_mib), **kwargs)
-
-def _clip(**kwargs):
-    _clip_rule(gpu_mib = _CLIP_MIB, exec_properties = gpu_properties(_CLIP_MIB), **kwargs)
-
 clip_frames_flag = rule(
     implementation = _clip_frames_impl,
     build_setting = config.string_list(flag = True),
@@ -350,11 +317,9 @@ def _clip_impl(ctx):
         fail("frame outside clip of %d frames" % count)
     stills = [ctx.actions.declare_file("%s.%s.png" % (stem, ("00" + str(n))[-3:] if n < 1000 else str(n))) for n in frames]
     server = ctx.attr._server[DefaultInfo].files_to_run
-    renderer = ctx.attr._renderer[RendererInfo]
     args = ctx.actions.args()
     args.add("--server", server.executable)
     args.add("--query", ctx.attr.query.replace("stepped=%d" % CLIP_RATE, "stepped=%d" % timing.rate))
-    args.add("--renderer", renderer.name)
     args.add("--width", WIDTH)
     args.add("--height", HEIGHT)
     args.add("--frames", count)
@@ -372,20 +337,15 @@ def _clip_impl(ctx):
         arguments = [args],
         tools = [server],
         outputs = [video, record] + stills,
-        # The mnemonic of the stills, and so their strategy: under the
-        # gpu renderer a clip is filmed on the GPU worker, by the page,
-        # the server and the Chrome that draw the stills there, and
-        # nothing else goes there for it: Chrome encodes.
-        mnemonic = renderer.mnemonic,
-        progress_message = "Filming %{label} (" + renderer.name + ")",
-        env = {"EZFS_GPU_MIB": str(ctx.attr.gpu_mib)},
-        execution_requirements = {"requires-network": "1"},
-        resource_set = _resources if renderer.name == "software" else None,
+        mnemonic = "GalleryScene",
+        progress_message = "Filming %{label}",
+        execution_requirements = {"requires-network": "1", "no-remote-exec": "1"},
+        resource_set = _resources,
     )
     if not stills:
         return [DefaultInfo(files = depset([video, record]))]
 
-    # The frames on one sheet, to look at together: here, not on the worker.
+    # The frames on one sheet, to look at together.
     sheet = ctx.actions.declare_file(stem + ".frames.png")
     args = ctx.actions.args()
     args.add("--out", sheet)
@@ -410,7 +370,6 @@ _clip_rule = rule(
     attrs = {
         "scene": attr.string(mandatory = True),
         "query": attr.string(mandatory = True),
-        "gpu_mib": attr.int(mandatory = True, doc = "The GPU memory the action holds at most, MiB."),
         # What follows the scene's name in the files' names: `.clip`
         # unless given.
         "stem": attr.string(default = ""),
@@ -421,7 +380,6 @@ _clip_rule = rule(
         "_timing": attr.label(default = "//gallery:clip_timing"),
         "_frames": attr.label(default = "//gallery:clip_frames"),
         "_sheet": attr.label(default = "//gallery:sheet", executable = True, cfg = "exec"),
-        "_renderer": attr.label(default = "//gallery:renderer"),
         "_server": attr.label(default = "//server:stage", executable = True, cfg = "target"),
     },
 )
@@ -524,21 +482,20 @@ _index = rule(
 )
 
 # The user's canvas, pixels: the MacBook Pro's 14-inch display at its
-# native 3024 by 1964 less the browser's own bars (README, "The Mac
-# worker").
+# native 3024 by 1964 less the browser's own bars.
 NATIVE_WIDTH = 3024
 NATIVE_HEIGHT = 1724
 
 def gallery(name, scenes, budget, native_budget = None, samples_compared = [], sequences = {}, hybrid_tested = [], hybrid_steps = {}, clip_steps = {}, picture_steps = {}, held_to_truth = {}):
     """Declares the gallery.
 
-    For each scene `s`: `:s` draws it (`s.png`) with the renderer of
-    `--//gallery:renderer` and records what that took (`s.json`), and
-    `:s_test` fails when the picture no longer matches that renderer's
-    reference, `reference/<renderer>/s.png`, or the record is over
+    For each scene `s`: `:s` draws it (`s.png`) and records what that
+    took (`s.json`), and `:s_test` fails when the picture no longer
+    matches its reference, `reference/s.png`, or the record is over
     `budget`, over its device's memory, or a count grew by more than
-    `gallery::GROWTH` over the accepted record, `reference/<renderer>/s.json`. `:accept` copies what was drawn into the
-    renderer's references, with a page to look at it all, and `:compare`
+    `gallery::GROWTH` over the accepted record, `reference/s.json`. All are `manual`: a
+    picture is minutes of the CPU. `:accept` copies what was drawn into
+    the references, with a page to look at it all, and `:compare`
     puts what has changed beside its reference. `:<name>_scenes` lists
     the scenes for the benchmark page.
 
@@ -573,10 +530,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
       hybrid_tested: names of scenes drawn at the user's canvas with four
         samples and in the hybrid scene for `:hybrid_test`, all of a way
         in one action, `:hybrid_tested_4` and `:hybrid_tested_hybrid`
-        (`tested4/<s>.png`, `testedhybrid/<s>.png`): a page at that size
-        holds 1.6 to 1.8 GiB of the GPU, more than the worker's slot of
-        1.25, and ten of them beside the gallery's batches filled the
-        rented card (2026-12-01).
+        (`tested4/<s>.png`, `testedhybrid/<s>.png`).
       clip_steps: scene to {name: setting}, each filmed as
         `:<scene>.clip<name>`, `manual`.
       picture_steps: scene to {name: setting}, each drawn as
@@ -592,36 +546,33 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             name = picture + "_record",
             counts = picture + ".counts.json",
             out = picture + ".json",
+            tags = ["manual"],
         )
         native.filegroup(
             name = picture,
             srcs = [picture + ".png", picture + ".json"],
+            tags = ["manual"],
         )
 
     def check(picture, reference, budget = budget):
-        """`reference` is a function of the renderer: the reference
-        picture and record, if there are any."""
+        """`reference`: the reference picture and record, those there are."""
         rust_test(
             name = picture + "_test",
             size = "small",
             srcs = ["compare_test.rs"],
             crate_name = "compare_test",
-            data = [picture + ".png", picture + ".json", "//render:devices"] + by_renderer(reference),
+            data = [picture + ".png", picture + ".json", "//render:devices"] + reference,
             edition = "2024",
-            env = by_renderer(lambda renderer: {
+            env = {
                 "PICTURE": "$(rootpath %s.png)" % picture,
                 "RECORD": "$(rootpath %s.json)" % picture,
-                "RENDERER": renderer,
-                "REFERENCE": "$(rootpath %s)" % reference(renderer)[0] if reference(renderer) else "",
-                "REFERENCE_RECORD": "$(rootpath %s)" % reference(renderer)[1] if len(reference(renderer)) > 1 else "",
+                "REFERENCE": "$(rootpath %s)" % reference[0] if reference else "",
+                "REFERENCE_RECORD": "$(rootpath %s)" % reference[1] if len(reference) > 1 else "",
                 "BUDGET": json.encode(budget),
                 "DEVICES": "$(rootpath //render:devices)",
-            }),
-            # Only the gpu renderer's references are kept up (CLAUDE.md),
-            # so under `software` the comparison is left out of `//...`,
-            # as a `manual` test would be. A tag cannot depend on a flag;
-            # an incompatible target is what Bazel has for that.
-            target_compatible_with = _REFERENCES_ONLY,
+            },
+            # Drawing the picture is minutes of the CPU.
+            tags = ["manual"],
             deps = [
                 ":gallery",
                 "@crates//:serde_json",
@@ -629,19 +580,15 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         )
 
     def references(name):
-        def of(renderer):
-            png = "reference/%s/%s.png" % (renderer, name)
-            record = "reference/%s/%s.json" % (renderer, name)
-            found = native.glob([png, record], allow_empty = True)
-            return [png, record] if png in found and record in found else [png] if png in found else []
-
-        return of
+        png = "reference/%s.png" % name
+        record = "reference/%s.json" % name
+        found = native.glob([png, record], allow_empty = True)
+        return [path for path in [png, record] if path in found]
 
     # Scenes are drawn in batches, each batch one action: one Chrome and
     # one loaded page, the scenes set in it one after another
-    # (gallery/src/draw.rs). A scene in a page of its own took 8.5 s on
-    # the GPU worker, of which starting Chrome, compiling the page and
-    # creating its pipelines were nearly half. The price is that a
+    # (gallery/src/draw.rs), which starts Chrome, compiles the page and
+    # creates its pipelines once. The price is that a
     # scene whose query changes has its batch drawn again, not itself
     # alone; any change to the page draws every scene again either way.
     # A batch is of one aircraft, which the page does not change in
@@ -653,24 +600,26 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             batches.append([])
         batches[-1].append(s)
     for n, batch in enumerate(batches):
-        _picture(
+        _picture_rule(
             name = "%s_drawn_%d" % (name, n),
             queries = [_query(s) for s in batch],
             pngs = [s.name + ".png" for s in batch],
             counts = [s.name + ".counts.json" for s in batch],
+            tags = ["manual"],
         )
 
     natives = [s for s in scenes if s.native]
     held = {k: getattr(budget, k) for k in dir(budget) if k not in ("to_json", "to_proto")}
     native_budget = struct(**(held | (native_budget or {})))
     if natives:
-        _picture(
+        _picture_rule(
             name = "%s_drawn_native" % name,
             queries = [_query(s) for s in natives],
             pngs = [s.name + ".png" for s in natives],
             counts = [s.name + ".counts.json" for s in natives],
             width = NATIVE_WIDTH,
             height = NATIVE_HEIGHT,
+            tags = ["manual"],
         )
 
     for s in scenes:
@@ -681,7 +630,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
 
         # The scene in motion, to look at. Built only when asked for:
         # `manual` keeps it out of //... and out of every test.
-        _clip(
+        _clip_rule(
             name = s.name + ".clip",
             scene = s.name,
             query = _clip_query(s),
@@ -690,7 +639,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
 
     by_name = {s.name: s for s in scenes}
     for sequence, (names, added) in sequences.items():
-        _picture(
+        _picture_rule(
             name = "sequence_" + sequence,
             queries = [_query(by_name[n]) + added for n in names],
             pngs = ["sequence_%s/%d-%s.png" % (sequence, k, n) for k, n in enumerate(names)],
@@ -703,11 +652,9 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     # take, and what it adds to a scene's query.
     sampled = {"4": "&samples=4", "1": "&samples=1", "hybrid": "&samples=hybrid", "hybridsolid": "&samples=hybrid&buildings=solid"}
     for samples, query in sampled.items():
-        # A scene an action: seven at the user's canvas in one page took
-        # 144 to 213 s on the worker (2026-11-30), past the 45 s a
-        # picture is held to; one is a load and a picture.
+        # A scene an action.
         for s in compared:
-            _picture(
+            _picture_rule(
                 name = "samples_%s_%s" % (samples, s.name),
                 queries = [_query(s).replace("&overdraw", "") + query],
                 pngs = ["native%s/%s.png" % (samples, s.name)],
@@ -723,7 +670,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         )
     tested = [s for s in scenes if s.name in hybrid_tested]
     for samples in ["4", "hybrid"]:
-        _picture(
+        _picture_rule(
             name = "hybrid_tested_" + samples,
             queries = [_query(s).replace("&overdraw", "") + sampled[samples] for s in tested],
             pngs = ["tested%s/%s.png" % (samples, s.name) for s in tested],
@@ -739,7 +686,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     # four-sample pictures as `:hybrid_test` does, and against the hybrid
     # scene's (gallery/src/switched.rs). `manual`.
     for step, setting in hybrid_steps.items():
-        _picture(
+        _picture_rule(
             name = "hybrid_tested_" + step,
             queries = [_query(s).replace("&overdraw", "") + sampled["hybrid"] + "&" + setting for s in tested],
             pngs = ["tested%s/%s.png" % (step, s.name) for s in tested],
@@ -771,7 +718,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     # `:steps_<scene>_<name>` (`steps/<scene>.<name>.png`). `manual`.
     for s in scenes:
         for step, setting in picture_steps.get(s.name, {}).items():
-            _picture(
+            _picture_rule(
                 name = "steps_%s_%s" % (s.name, step),
                 queries = [_query(s).replace("&overdraw", "") + "&" + setting],
                 pngs = ["steps/%s.%s.png" % (s.name, step)],
@@ -785,7 +732,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     # `:<scene>.clip<name>`. `manual`.
     for s in scenes:
         for step, setting in clip_steps.get(s.name, {}).items():
-            _clip(
+            _clip_rule(
                 name = s.name + ".clip" + step,
                 scene = s.name,
                 stem = ".clip" + step,
@@ -800,12 +747,13 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
         if s.name not in held_to_truth:
             continue
         for stem, setting in [(".clipheld", ""), (".clipheldtruth", "&" + held_to_truth[s.name])]:
-            _clip(
+            _clip_rule(
                 name = s.name + stem,
                 scene = s.name,
                 stem = stem,
                 query = _clip_query(s) + setting,
                 frames = HELD_FRAMES,
+                tags = ["manual"],
             )
         rust_test(
             name = s.name + "_held_test",
@@ -818,11 +766,13 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
                 "TRUTH": "$(rootpaths %s.clipheldtruth)" % s.name,
             },
             size = "small",
+            # Filming the clips is minutes of the CPU.
+            tags = ["manual"],
             deps = [":gallery"],
         )
     for s in compared:
         for samples in ["1", "hybrid", "hybridsolid"]:
-            _clip(
+            _clip_rule(
                 name = s.name + ".clip" + samples,
                 scene = s.name,
                 stem = ".clip" + samples,
@@ -838,7 +788,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     rust_binary(
         name = "clips",
         srcs = ["src/clips.rs"],
-        args = by_renderer(lambda renderer: ["--renderer", renderer]) + [
+        args = [
             "--all",
             "//gallery:%s_clips" % name,
             "--clip-frames=%d" % (CLIP_SECONDS * CLIP_RATE),
@@ -861,6 +811,7 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     native.filegroup(
         name = name + "_pictures",
         srcs = [":" + s.name for s in scenes] + [":" + name + "_index"],
+        tags = ["manual"],
     )
     _scenes(
         name = name + "_scenes",
@@ -872,9 +823,10 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     rust_binary(
         name = "accept",
         srcs = ["src/accept.rs"],
-        args = by_renderer(lambda renderer: ["--renderer", renderer, "$(rootpaths :%s_pictures)" % name]),
+        args = ["$(rootpaths :%s_pictures)" % name],
         data = [":%s_pictures" % name],
         edition = "2024",
+        tags = ["manual"],
         deps = [
             ":gallery",
             "@crates//:clap",
@@ -884,9 +836,10 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
     rust_binary(
         name = "compare",
         srcs = ["src/compare.rs"],
-        args = by_renderer(lambda renderer: ["--renderer", renderer, "$(rootpaths :%s_pictures)" % name]),
+        args = ["$(rootpaths :%s_pictures)" % name],
         data = [":%s_pictures" % name],
         edition = "2024",
+        tags = ["manual"],
         deps = [
             ":gallery",
             "@crates//:clap",
@@ -913,7 +866,7 @@ def switched(views, switches, prefix = "switched"):
         begin with, for a second set of views and switches.
     """
     for way, setting in [("off", "")] + list(switches.items()):
-        _picture(
+        _picture_rule(
             name = "%s_%s_drawn" % (prefix, way),
             queries = [query + "&still&overdraw" + setting for query in views.values()],
             pngs = ["%s/%s/%s.png" % (prefix, way, view) for view in views],
@@ -921,7 +874,7 @@ def switched(views, switches, prefix = "switched"):
             tags = ["manual"],
         )
         for view, query in views.items():
-            _picture(
+            _picture_rule(
                 name = "%s_%s_native_%s" % (prefix, way, view),
                 queries = [query + "&still&overdraw" + setting],
                 pngs = ["%s_native/%s/%s.png" % (prefix, way, view)],

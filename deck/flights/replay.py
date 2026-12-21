@@ -2,7 +2,7 @@
 
 Give a time, local unless it has a zone, and a window around it. The command finds the session that covers
 the window, prints what the window shows, and cuts the record to the output directory. It then replays the
-window: on the Deck with the session's own build (the default), on the GPU worker or on SwiftShader with
+window: on the Deck with the session's own build (the default), or on SwiftShader with
 this checkout's build, or not at all (`--on summary`).
 """
 
@@ -100,7 +100,7 @@ def on_deck(args, out, window):
             sys.exit(f"replay: build gone: the Deck no longer keeps release {release}, the session's build. "
                      "The program deletes a kept build that passes the builds' cap, oldest first (native/src/record.rs, BUILDS_CAP); "
                      "its native.log says when. The record is still here. Replay it with this checkout's build, "
-                     "which is not the session's: --on worker, or --build checkout on the Deck")
+                     "which is not the session's: --on software, or --build checkout on the Deck")
     else:
         print(f"replay: copying this checkout's program and site to {host}:{directory}/build", file=sys.stderr)
         deploy.sync(host, f"{directory}/build", jobs=4)
@@ -122,8 +122,7 @@ def on_bazel(args, out, checkout):
     target = checkout / "native/replays/window"
     shutil.rmtree(target, ignore_errors=True)
     shutil.copytree(out / "record", target)
-    software = ["--renderer=software"] if args.on == "software" else []
-    command = ["bazelisk", "test", "//native:replay_window", *software, "--nocache_test_results", f"--test_env=REPLAY_ARGS={json.dumps(replay_args(args))}"]
+    command = ["bazelisk", "test", "//native:replay_window", "--nocache_test_results", f"--test_env=REPLAY_ARGS={json.dumps(replay_args(args))}"]
     print("replay: run this, then read bazel-testlogs/native/replay_window/test.outputs/:", file=sys.stderr)
     print(" ".join(shlex.quote(c) for c in command))
     return 0
@@ -135,8 +134,8 @@ def main():
     parser.add_argument("--window", default="10s", help="the window before and after the time: 10s, 1m")
     parser.add_argument("--before", help="the window before the time, in place of --window")
     parser.add_argument("--after", help="the window after the time, in place of --window")
-    parser.add_argument("--on", choices=["deck", "worker", "software", "summary"], default="deck",
-                        help="where to replay: the Deck with the session's build; the GPU worker or SwiftShader with this checkout's build; nowhere")
+    parser.add_argument("--on", choices=["deck", "software", "summary"], default="deck",
+                        help="where to replay: the Deck with the session's build; SwiftShader with this checkout's build; nowhere")
     parser.add_argument("--records", action="append", help="a directory of session records; by default the server's and the Deck's copies")
     parser.add_argument("--fetch", action="store_true", help="copy the Deck's records first (reads only)")
     parser.add_argument("--stills", help="times to write a still at, separated by commas, as the time")

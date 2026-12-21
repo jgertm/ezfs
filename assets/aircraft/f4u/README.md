@@ -32,7 +32,7 @@ includes capped pylons and a rack. Their drag is not modeled separately.
 Both test weights exceed the selectable pilot and fuel load. The tests add
 mass at the reference CG to represent the missing equipment and payload.
 
-Run `bazelisk run --renderer=software //assets/aircraft/f4u:flight_fit -- --rounds 12`
+Run `bazelisk run //assets/aircraft/f4u:flight_fit -- --rounds 12`
 to fit, or replace `--rounds 12` with `--report` to compare without writing.
 The fit uses clean and full-flap stalls, level speed and climb. The 20° and
 30° stalls are independent checks. The four parameter ranges and the results

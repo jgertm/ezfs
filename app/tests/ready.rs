@@ -24,7 +24,7 @@ fn the_flight_is_ready_before_its_picture_is_complete_and_a_stopped_loop_is_said
     page::fixed(&format!("{}&{}", page::SCALE, page::DAY));
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--latency-ms", LATENCY])?;
-    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 720)?;
     // The heartbeat the watchdog hears, held still on demand.
     chrome.before_every_page(
         "let beat; window.__still = false; window.__frames = 0; Object.defineProperty(window, 'ezfsBeat', { configurable: true, get: () => beat, set: v => { window.__frames += 1; if (!window.__still) beat = v; } });",

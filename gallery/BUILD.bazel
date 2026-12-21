@@ -1,11 +1,11 @@
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load(":defs.bzl", "DATE", "TIME", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
-load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
+load(":browser.bzl", "NEEDS_GPU", "browser_test")
 
 # The gallery: fixed views of the world, drawn the same way every time.
 #
 #   bazelisk build //gallery:gallery_pictures   # draw what has changed
-#   bazelisk test //gallery/...                 # compare with reference/
+#   bazelisk test //gallery:kpao-runway_test     # compare with reference/
 #   bazelisk run //gallery:accept               # make reference/ what is drawn now
 #   bazelisk run //gallery:accept -- --scenes a,b   # only those scenes
 #   bazelisk run //gallery:compare -- --out /tmp/changed   # what changed, beside its reference
@@ -21,24 +21,6 @@ load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 # A scene is of the world, drawn without the aircraft flown: no nose and
 # propeller across it from the cockpit, nothing in front of the chase
 # camera. A scene about the aircraft itself says `draw_aircraft = True`.
-
-# What draws the gallery and the browser tests: `gpu`, Chrome on the
-# rented GPU worker, or `software`, SwiftShader on this machine. See
-# renderer.bzl. Software unless told otherwise; .bazelrc tells it gpu.
-renderer_flag(
-    name = "renderer",
-    build_setting_default = "software",
-    visibility = ["//visibility:public"],
-)
-
-[
-    config_setting(
-        name = "renderer_" + name,
-        flag_values = {":renderer": name},
-        visibility = ["//visibility:public"],
-    )
-    for name in RENDERERS
-]
 
 rust_library(
     name = "gallery",
@@ -77,11 +59,7 @@ rust_test(
     name = "gallery_test",
     size = "small",
     crate = ":gallery",
-    # The benchmarks in perf/, which `save_report` must name and write
-    # as they were written.
-    data = ["//perf:measurements"],
     edition = "2024",
-    env = {"MEASUREMENTS": "$(rootpaths //perf:measurements)"},
 )
 
 # Writes a scene's record from its counts and the benchmarks in //perf.
@@ -103,12 +81,11 @@ rust_binary(
 # directory. About two minutes.
 browser_test(
     name = "bench_test",
-    gpu_mib = 1216,
+    tags = NEEDS_GPU,
     srcs = ["bench_test.rs"],
     data = ["//server:stage_bench"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:stage_bench)"},
-    tags = ["cpu:4"],
     deps = [
         ":gallery",
         "//browser",
@@ -116,19 +93,7 @@ browser_test(
     ],
 )
 
-exports_files(["deck.json", "sf-vegetation.json"])
-
-browser_test(
-    name = "sf_vegetation_test",
-    pool = "bench",
-    size = "large",
-    srcs = ["sf_vegetation_test.rs"],
-    data = ["//server"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    tags = ["cpu:4", "manual"],
-    deps = [":gallery", "//browser", "//perf"],
-)
+exports_files(["deck.json"])
 
 browser_test(
     name = "sf_trees_view_test",
@@ -202,75 +167,6 @@ browser_test(
     ],
 )
 
-# The benchmark of /bench on the bench worker's RTX 3060, alone
-# (--config=bench), of the page as shipped and of the same built with
-# -c opt; bench_worker_test.rs says how to choose. In no suite: run it
-# with `bazelisk run //gallery:bench_worker`, which puts its report in
-# perf/ (README, Performance).
-#
-# A shard is one scene at one size of `PAIRS`, which bench_worker.rs
-# gives all at once, one round: one page load, within the 45 s a test
-# may take (tools/agents/budget.json); at two sizes to a shard San
-# Francisco's final took 48 s. Bazel allows a test 50 shards, so each
-# build has five tests, `PART` 0 to 4 of the pairs, each of 50 shards:
-# room for 250 pairs, 125 scenes at both sizes; a shard given two fails
-# and says to add a part. One Bazel run of all of them, one action at a
-# time on the bench worker.
-[
-    browser_test(
-        name = "bench_worker%s_%d_test" % (suffix, part),
-        srcs = ["bench_worker_test.rs"],
-        crate_root = "bench_worker_test.rs",
-        data = ["//server:" + server],
-        edition = "2024",
-        env = {
-            "BUILD": build,
-            "PART": str(part),
-            "PARTS": "5",
-            "SERVER": "$(rootpath //server:%s)" % server,
-        },
-        pool = "bench",
-        shard_count = 50,
-        size = "large",
-        tags = [
-            "cpu:4",
-            "manual",
-        ],
-        deps = [
-            ":gallery",
-            "//browser",
-            "//perf",
-            "@crates//:serde_json",
-        ],
-    )
-    for suffix, server, build in [
-        ("", "server", "own"),
-        ("_opt", "opt", "opt"),
-    ]
-    for part in range(5)
-]
-
-# /bench on the user's Mac, at its window at two pixels a point and at
-# one (README, "The Mac worker"): `bazelisk run //gallery:mac -- bench
-# --scenes ...`, which says which scenes (SCENES). Manual.
-browser_test(
-    name = "bench_mac_test",
-    apart = 2,
-    srcs = ["bench_mac_test.rs"],
-    crate_root = "bench_mac_test.rs",
-    data = ["//server"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    pool = "mac",
-    size = "large",
-    deps = [
-        ":gallery",
-        "//browser",
-        "//perf",
-        "@crates//:serde_json",
-    ],
-)
-
 # The timing switches (README, "Timing switches"), each drawn at six of
 # the scoreboard's views, as the user flies them, at the gallery's size,
 # and set against the scene without it: `bazelisk run
@@ -324,134 +220,11 @@ switched(
     },
 )
 
-# The scoreboard: the views of scoreboard.json, as the user flies them,
-# at the user's canvas on the user's Mac (README, "The Mac worker"):
-# `bazelisk run //gallery:mac -- scoreboard`. Seven shards of three or
-# four views, and one for each view marked alone, each a few minutes on
-# the Mac. Manual.
+# The scoreboard: the views of scoreboard.json, at the canvas of a 14-inch
+# MacBook Pro (`/bench?set=scoreboard`).
 exports_files(
     ["scoreboard.json"],
     visibility = ["//web:__pkg__"],
-)
-
-# The gpu references the native program's pictures are held to
-# (//native:drawn_test); one is the Steam artwork's picture (//brand).
-exports_files(
-    glob(["reference/gpu/*.png"]),
-    visibility = [
-        "//brand:__pkg__",
-        "//native:__pkg__",
-    ],
-)
-
-# The records of the gpu references: the keeper rents the driver that
-# drew them (//tools/keeper:keeper_test).
-filegroup(
-    name = "reference_records",
-    srcs = glob(["reference/gpu/*.json"]),
-    visibility = ["//tools/keeper:__pkg__"],
-)
-
-browser_test(
-    name = "scoreboard_mac_test",
-    srcs = ["scoreboard_mac_test.rs"],
-    crate_root = "scoreboard_mac_test.rs",
-    data = ["//server"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    pool = "mac",
-    # Seven of three or four views, and one for each view marked alone.
-    shard_count = 10,
-    size = "large",
-    deps = [
-        ":gallery",
-        "//browser",
-        "//perf",
-        "@crates//:serde_json",
-    ],
-)
-
-# A few views of the board, for `bazelisk run //gallery:mac -- time
-# <view>...`: what a change bought, quickly (README, "The Mac worker").
-browser_test(
-    name = "time_mac_test",
-    srcs = ["scoreboard_mac_test.rs"],
-    crate_root = "scoreboard_mac_test.rs",
-    data = ["//server"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    pool = "mac",
-    size = "large",
-    deps = [
-        ":gallery",
-        "//browser",
-        "//perf",
-        "@crates//:serde_json",
-    ],
-)
-
-# A view's picture as the Mac draws it, for `bazelisk run //gallery:mac
-# -- shot <view>` (README, "The Mac worker").
-browser_test(
-    name = "shot_mac_test",
-    srcs = ["shot_mac_test.rs"],
-    crate_root = "shot_mac_test.rs",
-    data = ["//server"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server)"},
-    pool = "mac",
-    size = "large",
-    deps = [
-        ":gallery",
-        "//browser",
-        "@crates//:serde_json",
-    ],
-)
-
-# Times the page on the user's Mac and prints the results (README, "The
-# Mac worker"): `bazelisk run //gallery:mac -- survey`, or `-- bench`.
-rust_binary(
-    name = "mac",
-    srcs = [
-        "src/mac.rs",
-        "src/scoreboard.rs",
-    ],
-    crate_root = "src/mac.rs",
-    data = ["//tools/telemetry"],
-    edition = "2024",
-    rustc_env = {"TELEMETRY": "$(rlocationpath //tools/telemetry)"},
-    deps = [
-        "//browser",
-        "//perf",
-        "@crates//:clap",
-        "@crates//:png",
-        "@crates//:serde",
-        "@crates//:serde_json",
-        "@rules_rust//rust/runfiles",
-    ],
-)
-
-rust_test(
-    name = "mac_runner_test",
-    size = "small",
-    crate = ":mac",
-    edition = "2024",
-)
-
-rust_binary(
-    name = "bench_worker",
-    srcs = ["src/bench_worker.rs"],
-    # It builds the scenes there are, gallery/scenes.json, and the id of
-    # the build of the page, web/build.txt, which its parts are kept by,
-    # with the tests, and reads them from bazel-bin: built once, it
-    # serves round after round.
-    edition = "2024",
-    deps = [
-        "//perf",
-        "@crates//:clap",
-        "@crates//:serde",
-        "@crates//:serde_json",
-    ],
 )
 
 # Draws one scene. The rules in defs.bzl run it; by hand, against the
@@ -529,7 +302,7 @@ rust_binary(
 # (the Marin headlands' coast at the Golden Gate) and wires (Sutro
 # Tower's lattice), where the hybrid was hardest won; and with its far
 # buildings drawn with four samples (`farthin`), to hold apart what they
-# change. Held under the gpu renderer, whose pictures these are.
+# change. Manual: minutes of the CPU.
 HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisco", "golden-gate", "sutro-tower"]
 
 gallery(
@@ -599,7 +372,7 @@ gallery(
         scene(
             name = "user-1",
             title = "The user's climb: on the runway",
-            about = "The PC-21 in chase view on Palo Alto's runway 31, where the user's flights start, 15:57 UTC on 2026-11-29: the place the frame rate is measured from (README, The Mac worker).",
+            about = "The PC-21 in chase view on Palo Alto's runway 31, where the user's flights start, 15:57 UTC on 2026-11-29: the place the frame rate is measured from.",
             lat = 37.4589,
             lon = -122.1128,
             agl = 3,
@@ -2860,10 +2633,8 @@ rust_test(
     data = [":sequence_batch7_night"],
     edition = "2024",
     env = {"PICTURES": "$(rootpaths :sequence_batch7_night)"},
-    target_compatible_with = select({
-        ":renderer_gpu": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
+    # Drawing the pictures is minutes of the CPU.
+    tags = ["manual"],
     deps = [":gallery"],
 )
 
@@ -2887,10 +2658,8 @@ rust_test(
     edition = "2024",
     env = {"PICTURES": ";".join(["$(rootpath :%s.png)@%s" % (s, p) for s, ps in SEA_PATCHES.items() for p in ps])},
     rustc_flags = ["-Copt-level=3"],
-    target_compatible_with = select({
-        ":renderer_gpu": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
+    # Drawing the pictures is minutes of the CPU.
+    tags = ["manual"],
     deps = [":gallery"],
 )
 
@@ -2901,10 +2670,8 @@ rust_test(
     data = [":tested%s/%s.%s" % (samples, s, kind) for s in HYBRID_TESTED for samples in ["4", "farthin", "hybrid"] for kind in ["png", "counts.json"]],
     edition = "2024",
     env = {"SCENES": ",".join(HYBRID_TESTED)},
-    target_compatible_with = select({
-        ":renderer_gpu": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
+    # Drawing the pictures is minutes of the CPU.
+    tags = ["manual"],
     deps = [
         ":gallery",
         "@crates//:serde_json",
@@ -2933,15 +2700,15 @@ rust_test(
     srcs = ["accept_test.rs"],
     data = [
         ":accept_alone",
-        "reference/gpu/alcatraz.json",
-        "reference/gpu/alcatraz.png",
-        "reference/gpu/bay-noon.json",
-        "reference/gpu/bay-noon.png",
+        "testdata/alcatraz.json",
+        "testdata/alcatraz.png",
+        "testdata/bay-noon.json",
+        "testdata/bay-noon.png",
     ],
     edition = "2024",
     env = {
         "ACCEPT": "$(rootpath :accept_alone)",
-        "PICTURES": "$(rootpaths reference/gpu/alcatraz.json) $(rootpaths reference/gpu/alcatraz.png) $(rootpaths reference/gpu/bay-noon.json) $(rootpaths reference/gpu/bay-noon.png)",
+        "PICTURES": "$(rootpaths testdata/alcatraz.json) $(rootpaths testdata/alcatraz.png) $(rootpaths testdata/bay-noon.json) $(rootpaths testdata/bay-noon.png)",
     },
 )
 

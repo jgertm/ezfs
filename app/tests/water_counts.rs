@@ -22,7 +22,7 @@ fn count() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let (w, h) = (3024u32, 1724u32);
-    let chrome = &mut Chrome::launch(w, h, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(w, h)?;
     let points: Vec<String> = (0..h / 32).flat_map(|y| (0..w / 32).map(move |x| format!("{},{}", 16 + 32 * x, 16 + 32 * y))).collect();
     for (name, query, which) in VIEWS.iter().flat_map(|&(n, q)| [(n, q, "counts"), (n, q, "counts2")]) {
         let search = format!("?paused&bare&still&hide-aircraft&water={which}&pixels={w}x{h}&{query}&probe={}", points.join(";"));

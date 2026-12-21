@@ -1,6 +1,6 @@
 # Cirrus light samples
 
-Run `bazelisk run -c opt --renderer=software //clouds:cirrus_sampling` for the CPU comparison.
+Run `bazelisk run -c opt //clouds:cirrus_sampling` for the CPU comparison.
 The experiment compares direct transmission along the same rays with two light-sample patterns.
 
 The shorter cone applies to one scattered cirrus layer at or above 6 km.

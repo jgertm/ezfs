@@ -1,8 +1,7 @@
-//! How a test of the native program starts it (`program`): on the GPU
-//! worker's own Vulkan driver, or on SwiftShader with
-//! `--renderer=software`; the libraries the program and the driver
-//! load that a bare container may lack, each from Chrome's pinned ones
-//! and only where the system has none. As tests/drawn.rs starts it.
+//! How a test of the native program starts it (`program`): on
+//! SwiftShader, with the libraries the program loads that the system may
+//! lack, each from Chrome's pinned ones and only where the system has
+//! none.
 
 use std::env;
 use std::fs;
@@ -27,23 +26,20 @@ pub fn system_has(soname: &str) -> bool {
     ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib"].iter().any(|dir| Path::new(dir).join(soname).exists())
 }
 
-/// The program, with what it needs to find the GPU: on SwiftShader,
-/// SwiftShader's ICD and Chrome's loader; on the worker, the loader
-/// and libudev only where the system lacks them.
+/// The program, with what it needs to find SwiftShader: its ICD and
+/// Chrome's Vulkan loader.
 pub fn program() -> Command {
-    let mut command = Command::new(runfile("NATIVE"));
-    command.current_dir(runfile("SITE"));
-    let mut libraries = Vec::new();
-    let renderer = env::var("RENDERER").unwrap_or_default();
-    if renderer == "software" {
-        // Chrome's files, where the loader is: SwiftShader and its ICD.
-        let chrome = runfile("VULKAN_LOADER").parent().unwrap().to_path_buf();
-        command.env("VK_ICD_FILENAMES", fs::canonicalize(chrome.join("vk_swiftshader_icd.json")).unwrap());
-        libraries.push(fs::canonicalize(&chrome).unwrap());
-    } else {
-        assert!(env::var_os("EZFS_GPU_WORKER").is_some(), "the gpu renderer draws only on the GPU worker: build through bazelisk, or add --renderer=software");
-        assert_eq!(env::var("EZFS_POOL").as_deref().unwrap_or("shared"), "shared", "the native program's test runs on the shared worker only");
-    }
+    started(&runfile("NATIVE"), &runfile("SITE"))
+}
+
+/// The program `file`, run in `dir`.
+pub fn started(file: &Path, dir: &Path) -> Command {
+    let mut command = Command::new(file);
+    command.current_dir(dir);
+    // Chrome's files, where the loader is: SwiftShader and its ICD.
+    let chrome = fs::canonicalize(runfile("VULKAN_LOADER").parent().unwrap()).unwrap();
+    command.env("VK_ICD_FILENAMES", fs::canonicalize(chrome.join("vk_swiftshader_icd.json")).unwrap());
+    let mut libraries = vec![chrome];
     // Each by its soname, which its file may not be called.
     let dir = env::var_os("TEST_TMPDIR").map_or_else(env::temp_dir, PathBuf::from).join("lib");
     fs::create_dir_all(&dir).unwrap();
@@ -60,10 +56,8 @@ pub fn program() -> Command {
         }
     }
     libraries.push(dir);
-    if !libraries.is_empty() {
-        let paths: Vec<String> = libraries.iter().map(|p| p.display().to_string()).collect();
-        command.env("LD_LIBRARY_PATH", paths.join(":"));
-    }
+    let paths: Vec<String> = libraries.iter().map(|p| p.display().to_string()).collect();
+    command.env("LD_LIBRARY_PATH", paths.join(":"));
     command
 }
 

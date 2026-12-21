@@ -1,6 +1,5 @@
 //! A recorded flight replays to the same pictures (record/README.md,
-//! "Replay"), on the GPU worker's NVIDIA card and Vulkan driver, or on
-//! SwiftShader with `--renderer=software`.
+//! "Replay"), on SwiftShader.
 //!
 //! 1. The program flies a scene with no window for 10 s at 60 Hz,
 //!    recording, and writes the pictures of two frames, each more than

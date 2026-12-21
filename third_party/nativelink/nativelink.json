@@ -1,8 +1,0 @@
-{
-  "//": "NativeLink, pinned, for the machines that run it outside Bazel: the Mac worker (tools/mac_worker/mac_worker.py fetches the darwin build and checks it). The keeper's Linux pin is tools/keeper/src/worker.rs, of the same release; its test holds the two to one version. https://github.com/TraceMachina/nativelink/releases/tag/v1.9.0, checksums as GitHub lists them for the release's assets.",
-  "version": "1.9.0",
-  "aarch64-apple-darwin": {
-    "url": "https://github.com/TraceMachina/nativelink/releases/download/v1.9.0/nativelink-1.9.0-aarch64-apple-darwin.tar.gz",
-    "sha256": "aea932b6c524adfd850726bea152f55e636a6b4387153500e1119a1b4f68f51c"
-  }
-}

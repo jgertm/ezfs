@@ -51,32 +51,20 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 Bazelisk uses `tools/bazel`. The queue permits two concurrent local builds across all checkouts.
 It queues build, test, coverage, and the build phase of run in request order.
 A build that starts beside another build uses half of the cores.
-A build can release its place while it waits for the remote worker. It requests a new place when local work resumes.
+A build can release its place while it waits for remote actions. It requests a new place when local work resumes.
 
 - Submit one Bazel command at a time per checkout. Allow time for the queue when you set a timeout.
-- Use `EZFS_NO_QUEUE=1` only for a GPU gallery or browser action after a queued build of its targets in the same checkout.
-- Never compile or build data locally outside the queue. Dedicated timing runs use `--config=bench` and bypass the queue automatically.
-- Use the default `gpu` renderer for normal tests. Accept only its references. Each renderer has separate files under `gallery/reference/<renderer>/`.
-- The GPU renderer uses Chrome on a rented RTX 30-series worker. The keeper rents it on demand and releases it after a day idle.
-- The keeper reads `~/.config/ezfs/vast_api_key`. See the [GPU worker guide](tools/keeper/README.md) for status and logs.
-- If the worker stalls, let the keeper replace it. Never stop the keeper or run `keeper down` while another agent builds.
-- Use `--renderer=software` only as a fallback without worker access or when offline. The software renderer uses local SwiftShader.
-- Do not accept software references. Reduce local concurrency with `--local_resources=cpu=16` if necessary.
+- Never compile or build data locally outside the queue.
+- Chrome draws with SwiftShader, a software Vulkan, on this machine. Do not use it for timing.
+- Reduce local concurrency with `--local_resources=cpu=16` if necessary.
 - Use `bazelisk run //browser:capture -- <url> <out.png>` for a local SwiftShader screenshot. Do not use it for timing.
-- Increase `GENERATION` in `tools/keeper/src/main.rs` if a change must replace the running keeper.
-- Merge that change only when no agent has a run in progress. The successor rents a new worker.
 
 ## Remote actions
 
-- Send only `GallerySceneGpu`, `browser_test`, and `native_test` actions to the rented worker. Chrome produces stills and encodes clips there.
-- Use `browser_test` for a new Chrome test. Use `native_test` for a test of the native program with the worker's Vulkan driver.
-- Send only the native program, the site, and required driver files for a native test.
-- Use `--no-sandbox` only for Chrome in the rented container on the project page. Keep Chrome sandboxed on the local host.
-- Reserve the `bench` pool for dedicated timing tests. Run one `browser_test(pool = "bench")` at a time with `--config=bench`.
-- Send only manual `browser_test(pool = "mac")` tests to the Mac with `--config=mac`. See the [benchmark commands](gallery/README.md#performance).
-- If the Mac is off or asleep, report the failure. Do not retry. Never start, stop, or change anything on the Mac yourself.
-- Report a refused timing if battery power, Low Power Mode, display sleep, or user activity prevents the measurement.
-- Use `--anyway` only at the user's request. Report its use.
+- Use `--config=rbe` to run actions on BuildBuddy. See the [BuildBuddy guide](tools/buildbuddy/README.md).
+- Use `browser_test` for a new Chrome test. The rule keeps the test on this machine.
+- Give a test that starts the simulator in Chrome `tags = NEEDS_GPU`. Tell the user that no machine runs it. See the [browser tests](browser/README.md).
+- Keep Chrome sandboxed. Do not use `--no-sandbox`.
 
 ## Server and gallery
 
@@ -85,12 +73,12 @@ A build can release its place while it waits for the remote worker. It requests 
 - Gallery actions use `//server:stage`, the [scene page](app/src/stage/README.md) without menus or touch controls.
 - Add each new shader to `render::SHADERS` and the list in `app/src/assets.rs`.
 - Use the [gallery procedures](gallery/README.md) to build, test, compare, and film scenes. Inspect the pictures after each rendering change.
-- Use `bazelisk test //gallery/...` to compare with references. Use `bazelisk run //gallery:accept` to accept changed references.
+- The gallery targets are `manual`, because a software drawing takes minutes. Use `bazelisk test //gallery:<scene>_test` for a scene. Use `bazelisk run //gallery:accept` to accept changed references.
 - Gallery actions draw eight scenes in sequence in one loaded page in pinned headless Chrome.
-- After a rendering change, run `bazelisk run //gallery:compare -- --out <dir>`. Use `--against software` for a comparison with SwiftShader.
+- After a rendering change, run `bazelisk run //gallery:compare -- --out <dir>`.
 - Use manual clips to inspect shimmer, flicker, and sudden changes in detail. A clip covers three seconds of simulation time.
 - Use hybrid sampling by default for the page, gallery, references, clips, benchmarks, and scoreboard. Request `samples=4` explicitly for full four-sample operation.
 - Omit the camera aircraft from gallery stills, references, comparisons, and clips. Use `draw_aircraft = True` only for a scene about the aircraft.
 - The scene tests compare scene counts with the accepted records. See the [cost checks](gallery/README.md#costs).
 - Accept a cost increase only after you examine the scene. Use a device GPU and `/bench` for timings.
-- Save the benchmark report in `perf/`. Timing tests save their own reports. Never write a report in `perf/*.json` by hand.
+- Save the benchmark report in `perf/`. Never write a report in `perf/*.json` by hand.

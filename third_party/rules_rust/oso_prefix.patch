@@ -7,8 +7,8 @@
 -    return True
 +    # ezfs: links for macOS with zig (hermetic_cc_toolchain), whose
 +    # Mach-O linker does not take -oso_prefix ("unsupported linker arg").
-+    # What is linked for macOS runs on the Mac worker, where the paths in
-+    # its debug map do not matter (README, "The Mac worker").
++    # The paths in the debug map of what is linked for macOS do not
++    # matter.
 +    return False
  
  def _extract_allowed_unstable_features_from_flags(rust_flags, all_allowed_unstable_features):

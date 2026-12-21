@@ -47,7 +47,7 @@ The program writes each item into a buffer of 256 kB that it does not resize. It
 When the buffer holds 192 kB, the frame thread gives it to a writer thread and takes an empty buffer.
 The writer thread compresses the items with zlib and writes them. The frame thread does not write to a file and does not wait.
 The program logs the cost at its stop: `record: N frames, X us a frame on average, Y us the longest, Z buffers late`.
-On the GPU worker the cost was 3.4 to 3.5 us a frame on average and 34 us at most. A frame at 60 Hz has 16 700 us.
+On an RTX 3060 the cost was 3.4 to 3.5 us a frame on average and 34 us at most. A frame at 60 Hz has 16 700 us.
 A buffer is late when the writer did not give one back in time. The program then allocates a new buffer.
 
 ## Files
@@ -151,14 +151,14 @@ The time is local unless it has a zone: `2026-12-13T14:05:30`, `14:05:30` (today
 ```sh
 bazelisk run //deck/flights:replay -- 14:05:30 --window 10s --on summary
 bazelisk run //deck/flights:replay -- 14:05:30 --fetch --stills 14:05:31,14:05:35 --clip-every 6
-bazelisk run //deck/flights:replay -- 14:05:30 --on worker --level 0.75,2,60,3 --query '&shadows=off&buildings=none'
+bazelisk run //deck/flights:replay -- 14:05:30 --on software --level 0.75,2,60,3 --query '&shadows=off&buildings=none'
 ```
 
 | Option | Effect |
 |---|---|
 | `--window`, `--before`, `--after` | The window around the time: `10s` (the default), `1m` |
 | `--on deck` | The default. Replays on the Deck with the session's build in `~/Games/ezfs-replays` |
-| `--on worker`, `--on software` | Replays with this checkout's build on the GPU worker, or on SwiftShader |
+| `--on software` | Replays with this checkout's build on SwiftShader |
 | `--on summary` | Prints the summary and cuts the record only |
 | `--fetch` | Copies the Deck's records to `~/.local/state/ezfs/deck-records/` first. It reads only on the Deck |
 | `--stills`, `--clip-every` | Writes stills at these times, and each Nth frame of the window as a clip |
@@ -174,7 +174,7 @@ The command cuts the chunks of the window to `<out>/record/`. The default `<out>
 On the Deck, the replay first shows the window in a window at the recorded pace. It records its own frame times.
 When stills or a clip are requested, a second pass without a window writes them. The command copies the results to `<out>/deck/`.
 The replay does not run when the Deck is unfit for a measurement (`deck/flights/README.md`).
-On the worker, the command copies the record to `native/replays/window/` and prints the `bazelisk test //native:replay_window` command.
+With `--on software`, the command copies the record to `native/replays/window/` and prints the `bazelisk test //native:replay_window` command.
 The results are then in `bazel-testlogs/native/replay_window/test.outputs/`.
 
 The native program replays with `--replay <dir> --from <time> --to <time>`. With `--headless`, it writes the stills and the clip.
@@ -203,7 +203,7 @@ The replay draws frames from the first 5 s but does not report them. The shadow 
 |---|---|---|
 | The aircraft in each replayed frame | 0 m, and at most 8e-8 rad, the f32 attitude | `//app:headless_replay_test`, in the suite |
 | The flight at the end | The same JSON | `//app:headless_replay_test` |
-| Two replays of a record | The same pixels | `//native:replay_test`, manual, on the GPU worker |
+| Two replays of a record | The same pixels | `//native:replay_test`, manual |
 | A replay and the flight | At most 0.03 % of pixels, about 40 single pixels on facades | `//native:replay_test` |
 
 The pictures of a replay and of its flight are not the same within `gallery::SAME`. The test holds them within five times that limit.

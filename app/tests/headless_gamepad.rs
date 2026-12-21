@@ -4,16 +4,37 @@
 //! after that is the simulator's own: the setup, the bindings, the
 //! controls, the readouts.
 
-use headless::{frames, json, menu, press, until};
+use app::native::skip_clock;
+use headless::{json, menu, press};
 use input::Pad;
 use serde_json::Value;
 
 const QUERY: &str = "?still&date=2026-04-20&time=17:30";
 const ODD: &str = "Odd Pad (Vendor: 1234 Product: abcd)";
 
+/// A frame, a sixtieth of a second or more after the one before: a fast
+/// machine draws many in less, and the controls move with the time.
+fn frames(sim: &mut headless::Sim, n: usize) {
+    for _ in 0..n {
+        skip_clock(1000.0 / 60.0);
+        sim.fly();
+    }
+}
+
+/// Such frames until `done` says so; panics after `most` of them.
+fn until(sim: &mut headless::Sim, most: usize, what: &str, done: impl Fn(&headless::Sim) -> bool) {
+    for _ in 0..most {
+        if done(sim) {
+            return;
+        }
+        frames(sim, 1);
+    }
+    panic!("{what}: not after {most} frames");
+}
+
 fn open(query: &str) -> headless::Sim {
     let mut sim = headless::start(query, headless::SMALL);
-    until(&mut sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    headless::until(&mut sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim
 }
 
@@ -169,7 +190,7 @@ fn a_gamepad_flies_the_simulator() {
     // With the address opened again the layout is still there, and
     // `?pad` shows the pad as it is reported.
     sim.set_scene(&format!("{QUERY}&{}&pad", headless::PLAIN)).expect("the scene");
-    until(sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
+    headless::until(sim, 600, "a complete picture", |sim| sim.body("data-settled").as_deref() == Some("true"));
     sim.set_layout(ODD, &saved);
     let pad = &mut odd();
     pad.axes[5] = 0.126;

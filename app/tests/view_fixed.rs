@@ -108,7 +108,7 @@ fn spread(values: &[f64]) -> f64 {
 fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1)?;
     let mut table = String::from("view,attitude,azimuth,elevation,level,attitude_mean,ratio,pixels\n");
     let mut worst = (0.0f64, String::new());
     for (view, heading) in [("santa-cruz", 225), ("diablo", 60)] {
@@ -146,7 +146,7 @@ fn the_distant_scene_is_the_same_whatever_the_attitude() -> io::Result<()> {
     }
     println!("the most: {:.2}%, {}", 100.0 * worst.0, worst.1);
     // Every bin compared, for whoever looks into a failure: 9 MB, which
-    // a test that passes does not send from the worker.
+    // a test that passes does not keep.
     if worst.0 > TOLERANCE
         && let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR")
     {

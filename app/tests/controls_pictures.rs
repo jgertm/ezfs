@@ -221,7 +221,7 @@ fn serve() -> io::Result<(gallery::Server, String)> {
 fn run(size: Size, pad: bool) -> io::Result<()> {
     let (_server, base) = serve()?;
     let shots = &mut Shots::new(size)?;
-    let chrome = &mut Chrome::launch(size.width, size.height, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(size.width, size.height)?;
     emulate(chrome, size)?;
     let first = scene(if pad { "&pad" } else { "" });
     page::fixed(&first);

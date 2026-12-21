@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n $BUILDBUDDY_API_KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
-          script='bazel build --config=rbe --config=ci --renderer=software //deploy'
+          script='bazel build --config=rbe --config=ci //deploy'
           headers=()
           # TODO: temporary: the test branch publishes too, until it is merged.
           if [[ $GITHUB_REF == refs/heads/main || $GITHUB_REF == refs/heads/t3/cache-main-deploy-builds ]]; then
@@ -65,7 +65,7 @@ jobs:
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides-base64=$token"
             )
-            script+=' && bazel run --config=rbe --config=ci --renderer=software //deploy -- publish'
+            script+=' && bazel run --config=rbe --config=ci //deploy -- publish'
           fi
           bb remote \
             --run_from_commit="$GITHUB_SHA" \

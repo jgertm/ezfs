@@ -1,7 +1,11 @@
 # Gallery
 
 The gallery opens a fixed scene in Chrome. Each scene has a name, a date, a time, and a camera position.
-The test compares its image with the reference for the selected renderer. It also checks the [costs](#costs) of the scene.
+Chrome draws it on SwiftShader, a software Vulkan. This takes 1 to 4 minutes for each scene.
+The test compares its image with the accepted reference. It also checks the [costs](#costs) of the scene.
+
+The gallery targets are `manual`. `bazelisk test //...` does not draw a scene.
+The references are in `gallery/reference/`. The directory has no references now.
 
 ## Inspect a scene
 
@@ -31,15 +35,7 @@ Use `bazelisk run //gallery:accept -- --scenes kpao-runway` to accept references
 Each reference record gives the GPU and the driver that drew the picture in `drawn_on`.
 A different driver can change the settled exposure of a still by up to 0.02 EV. The other pixels stay the same.
 The test does not compare a picture from a different driver. It fails with `DRIVER MISMATCH`.
-The keeper rents only hosts with the reference driver (`DRIVER` in [the keeper](../tools/keeper/src/main.rs)).
-`//tools/keeper:keeper_test` makes sure that `DRIVER` agrees with the records.
-
-To move the references to a different driver:
-
-1. Get the user's approval.
-2. Accept all scenes on a worker with that driver.
-3. Set `DRIVER` to that driver.
-4. Increase `GENERATION` in the same file.
+To move the references to a different driver, get the user's approval and accept all scenes on that driver.
 
 ## Clips
 
@@ -56,7 +52,7 @@ Most scenes omit the aircraft that carries the camera. Set `draw_aircraft = True
 ## Costs
 
 The record of a scene is `<scene>.json`. It gives the counts of the scene, such as triangles and draw calls.
-The accepted record is `reference/<renderer>/<scene>.json`. The scene test makes these checks:
+The accepted record is `reference/<scene>.json`. The scene test makes these checks:
 
 | Check | Limit | Source |
 |---|---|---|
@@ -86,14 +82,10 @@ A benchmark measures time on a device. If perf/ has no benchmark of the Steam De
 
 | Task | Command |
 |---|---|
-| Measure an optimized build on the dedicated GPU worker | `bazelisk run //gallery:bench_worker -- --opt` |
-| Measure selected scenes on the Mac | `bazelisk run //gallery:mac -- bench --scenes kpao-runway` |
+| Measure an optimized build in a browser | `bazelisk run //server:opt`, then open `/bench?opt` |
 | Compare two reports | `bazelisk run //perf:ratio -- perf/a.json perf/b.json` |
 | Fly the timed routes on the Steam Deck | `bazelisk run //deck/flights:run` |
 | Draw the trends by commit | `bazelisk run //perf:trends` |
 
-The benchmark writes its report to [perf](../perf/).
-See the [worker rules](../CLAUDE.md#running) before you use a worker.
+Save the report of the benchmark page in [perf](../perf/).
 See the [scene definitions](BUILD.bazel) for scene names and budgets.
-
-See the [GPU worker guide](../tools/keeper/README.md) for keeper status and the [Mac worker guide](../tools/mac_worker/README.md) for owner controls.

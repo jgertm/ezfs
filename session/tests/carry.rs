@@ -60,8 +60,11 @@ fn a_carried_flight_goes_straight_on_at_its_height_and_attitude() {
         // Three seconds at 60 m/s.
         let gone = (end.state.pos - start.state.pos).length();
         assert!((gone - 180.0).abs() < 0.01, "pitch {pitch}: went {gone} m");
-        let (before, after) = (telemetry(&ac, EARTH, &start.state), telemetry(&ac, EARTH, &end.state));
-        assert!((after.pitch - before.pitch).abs() < 1e-9 && (after.roll - before.roll).abs() < 1e-9, "pitch {pitch}: the attitude moved");
+        // About its own local axes. Not by pitch and roll, which straight
+        // down are not defined.
+        let turned = |state: &State| local(state.pos).frame.conjugate() * state.att;
+        let moved = 2.0 * (turned(&start.state).conjugate() * turned(&end.state)).xyz().length();
+        assert!(moved < 1e-9, "pitch {pitch}: the attitude moved by {moved} rad");
         // North-west of where it was, on its heading.
         assert!(to.lat > from.lat && to.lon < from.lon, "pitch {pitch}: not to the north-west");
         let bearing = ((to.lon - from.lon) * from.lat.cos()).atan2(to.lat - from.lat).to_degrees().rem_euclid(360.0);

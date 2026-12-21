@@ -70,7 +70,7 @@ fn survey(part: usize) -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-    let chrome = &mut Chrome::launch(640, 360, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(640, 360)?;
     let query = format!("telemetry&survey=quick:{part}/2&{}", page::DAY);
     page::fixed(&query);
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;

@@ -2,7 +2,7 @@
 
 The page reads only files that tools write:
 
-- the gallery's scene records, gallery/reference/gpu/<scene>.json, in every commit that changed them;
+- the gallery's scene records, gallery/reference/<scene>.json, in every commit that changed them;
 - the device benchmark reports, perf/*.json, in every commit that changed them;
 - the cost map's aggregates, perf/costmap/trend.jsonl;
 - the timed Deck flights, perf/deck-flights/trend.jsonl, and the Deck's cost model, perf/deck-flights/model.json.
@@ -24,7 +24,7 @@ BASELINE = 5
 COUNT_LIMIT = 0.02
 # Timings are flagged above this many times their run-to-run noise.
 NOISE_TIMES = 2.0
-RECORDS = "gallery/reference/gpu"
+RECORDS = "gallery/reference"
 RECORD_MEASURES = ["triangles", "draw_calls", "memory_mib", "fragment_operations", "shadow_triangles", "shadow_draw_calls"]
 
 
@@ -79,7 +79,7 @@ def deck_gpu_ms(model, record):
 
 def gallery(checkout, model):
     """Each commit that changed a record: the records as they then were, summed, by median and by the worst scene."""
-    commits = history(checkout, f"{RECORDS}/*.json")
+    commits = history(checkout, f":(glob){RECORDS}/*.json")
     wanted = [(c, f) for c, _, _, files in commits for f in files if f.startswith(RECORDS) and f.endswith(".json")]
     texts = dict(zip(wanted, blobs(checkout, wanted)))
     state, points = {}, []

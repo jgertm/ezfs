@@ -19,7 +19,7 @@ Raw frame logs and maps stay outside the repository, in `~/.local/state/ezfs/`.
 Run `bazelisk run //perf:trends` to draw the trends as one static page. The default page is `~/.local/state/ezfs/cost-map/trends.html`.
 The page shows each measure commit by commit, in commit-date order:
 
-- the gallery's scene records, from each commit that changed `gallery/reference/gpu/*.json`,
+- the gallery's scene records, from each commit that changed `gallery/reference/*.json`,
 - the cost map's aggregates,
 - the timed Deck flights, route by route,
 - and the device benchmark reports, from each commit that changed them.

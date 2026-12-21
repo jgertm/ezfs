@@ -32,9 +32,7 @@ For a list of server options, run `bazelisk run //server -- --help`.
 | Run the automated tests | `bazelisk test //...` |
 | Measure the flight model | `bazelisk run -c opt //flightlab:bench` |
 
-The browser tests and the gallery use a remote GPU by default.
-See the [build rules](CLAUDE.md#running) for worker access and the software renderer.
-See the [browser tests](browser/README.md) for the smoke tests in Chrome and Firefox, and their limits.
+The [browser tests](browser/README.md) and the [gallery](gallery/README.md) draw in software. They need no GPU.
 
 ## Flight controls
 
@@ -61,15 +59,13 @@ See the [Steam Deck guide](deck/README.txt) for installation.
 
 ## Development
 
-- For image tests, clips, or GPU benchmarks, see the [gallery guide](gallery/README.md).
-- For scene costs, device memory, and landmark budgets, see the [cost checks](gallery/README.md#costs).
+- For image tests, clips, benchmarks, and scene costs, see the [gallery guide](gallery/README.md).
 - For the cost of a frame over the whole region, see the [cost map](costmap/README.md). For Deck timings, see the [timed Deck flights](deck/flights/README.md).
-- For performance trends by commit, see the [performance data](perf/README.md).
-- For the build queue and worker rules, see the [project rules](CLAUDE.md).
-- For build profiles, see the [profile tools](tools/agents/README.md).
+- For trends by commit, see the [performance data](perf/README.md).
+- For build and test rules, see the [project rules](CLAUDE.md) and the [profile tools](tools/agents/README.md).
 - For releases and telemetry, see the [deployment guide](deploy/README.md).
 - To replay a flight of the native program, see the [session records](record/README.md).
-- For the world seed and noise streams, see the [randomness guide](noise/README.md).
+- For random values, see the [noise guide](noise/README.md).
 
 ## World
 

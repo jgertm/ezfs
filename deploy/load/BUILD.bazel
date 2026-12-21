@@ -8,7 +8,7 @@
 #   bazelisk run //deploy:load -- clean
 
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:browser.bzl", "browser_test")
 
 package(default_visibility = ["//deploy:__subpackages__"])
 

@@ -100,7 +100,7 @@ fn case(n: u32) -> [u32; IN] {
 fn the_shader_is_the_crate() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(320, 240)?;
     chrome.open(&format!("http://localhost:{}/render/wgsl/traffic.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
     let noise = include_str!(concat!(env!("SHADERS"), "/noise.wgsl"));

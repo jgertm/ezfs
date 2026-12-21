@@ -20,16 +20,17 @@ The helper uses `$BUILDBUDDY_API_KEY` first, which a BuildBuddy remote runner se
 
 Bazel reads `user.bazelrc` in the root of the checkout, if the file exists. Git ignores this file.
 
-1. To use the remote cache for each build, write `common --config=buildbuddy` in the file.
+Write one of these lines in the file:
 
-Do not write `common --config=rbe` in the file if you use the gpu renderer.
-`rbe` disables the disk cache, and the gpu renderer does not read the remote cache. Such a build has no cache.
+| Line | Effect |
+|---|---|
+| `common --config=buildbuddy` | Each build uses the remote cache and this machine. |
+| `common --config=rbe` | Each build also uses BuildBuddy machines. The disk cache is not used. |
 
 ## Remote execution
 
-1. Run `bazelisk build --renderer=software --config=rbe //deploy`.
+1. Run `bazelisk build --config=rbe //deploy`.
 
-Give `--renderer=software` with `--config=rbe`. The gpu renderer uses the keeper as its remote executor, and Bazel accepts one remote executor.
 The remote machines run the actions in the `ubuntu:24.04` image, which is also the image of the GitHub Actions runner.
 The platform is `//tools/buildbuddy:linux`.
 
@@ -44,5 +45,5 @@ If BuildBuddy cannot get a file, Bazel downloads it directly.
 The remote executor cannot get the listing of a directory larger than approximately 4 MB, the gRPC message limit.
 This is approximately 40,000 files in one tree artifact. An action with such an input fails with "could not get input tree".
 Write a large tree artifact in subdirectories, as `landmark/vegetation/regional.rs` does.
-The actions in the `ubuntu:24.04` image run as root. Tests that start Chrome fail remotely, because Chrome refuses to run as root without `--no-sandbox`.
-Run these tests without `--config=rbe`.
+The actions in the `ubuntu:24.04` image run as root. Chrome refuses to run as root without `--no-sandbox`.
+Actions that start Chrome thus have the `no-remote-exec` requirement, and run on this machine (`gallery/browser.bzl`, `gallery/defs.bzl`).

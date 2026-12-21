@@ -1,6 +1,6 @@
 //! The Steam Deck bundle's server, started by its launcher out of the
-//! bundle's own layout, serves a page that draws with WebGPU on the GPU
-//! worker, and a gamepad as Steam presents the Deck's controls flies it.
+//! bundle's own layout, serves a page that draws with WebGPU,
+//! and a gamepad as Steam presents the Deck's controls flies it.
 //!
 //! The layout is the bundle's without Chrome or its libraries
 //! (`//deck:served_layout`): the gallery's headless Chrome draws here
@@ -150,7 +150,7 @@ fn the_bundles_server_draws_and_a_deck_flies_it() -> io::Result<()> {
     let launched = launch(&root, &data)?;
     assert!(launched.url.ends_with("/?opt"), "{}", launched.url);
 
-    let (mut chrome, gpu) = gallery::launch(640, 400, browser::Renderer::of_test()?)?;
+    let (mut chrome, gpu) = gallery::launch(640, 400)?;
     println!("drawing on {} ({})", gpu.device, gpu.driver);
     let chrome = &mut chrome;
     // `still`: no frame is drawn until the picture is complete, which the

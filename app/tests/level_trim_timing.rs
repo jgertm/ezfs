@@ -1,5 +1,5 @@
 //! How long one press of trim for level flight (L3) takes in the page as
-//! it ships (`//server:opt`, `?opt`), in the worker's Chrome: the page
+//! it ships (`//server:opt`, `?opt`), in Chrome: the page
 //! driven a frame at a time (`driven`), a made-up pad's L3 pressed for
 //! one frame, and the time of each frame (in `ezfsFrame`) from then
 //! until the trim is set, the solve spread over them
@@ -60,7 +60,7 @@ fn a_press_of_level_trim_takes() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     for (aircraft, speed) in [("c172sp", 46.0), ("pc21", 60.0)] {
-        let chrome = &mut Chrome::launch(480, 270, browser::Renderer::of_test()?)?;
+        let chrome = &mut Chrome::launch(480, 270)?;
         let query = format!("opt&driven&aircraft={aircraft}&agl=1500&speed={speed}&heading=300&{}", page::DAY);
         page::fixed(&query);
         chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;

@@ -4,7 +4,7 @@
 //! A clip is a scene in motion, for judging by eye what a still cannot
 //! show: shimmer, crawling edges, detail that swims or pops. Clips are
 //! not built by `//...` and no test looks at them, so this builds what
-//! is asked for, with the Bazel that ran it and the same renderer.
+//! is asked for, with the Bazel that ran it.
 //!
 //! With `--frames <count>` or `--at <seconds>,...` it also writes those
 //! frames of each clip as pictures beside it, `<scene>.clip.<n>.png`,
@@ -21,10 +21,6 @@ use clap::Parser;
 /// most flicker first. Run with `bazel run`.
 #[derive(Parser)]
 struct Cli {
-    /// The renderer that draws the frames. The build gives it.
-    #[arg(long, hide = true)]
-    renderer: String,
-
     /// The target that is every scene's clip. The build gives it.
     #[arg(long, hide = true)]
     all: String,
@@ -112,10 +108,9 @@ fn main() -> io::Result<()> {
         .current_dir(&workspace)
         // Bazelisk tells what it runs not to run tools/bazel again, and
         // this program was run by what it ran. This is a build of its
-        // own, which needs tools/bazel for the GPU worker.
+        // own, which needs tools/bazel for its place in the queue.
         .env_remove("BAZELISK_SKIP_WRAPPER")
         .arg("build")
-        .arg(format!("--//gallery:renderer={}", cli.renderer))
         .arg(format!("--//gallery:clip_timing={seconds},{rate}"))
         .args(if stills.is_empty() {
             vec![]

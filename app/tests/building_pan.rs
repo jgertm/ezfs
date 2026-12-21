@@ -96,7 +96,7 @@ fn house_tiles_survive_the_pan_from_a_moving_aircraft() -> io::Result<()> {
 
 fn panned(states: &[&str]) -> io::Result<()> {
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[])?;
-    let chrome = &mut Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 800)?;
     let stationary = format!("?lat=37.46&lon=-122.16&agl=609.6&heading=0&pitch=-15&camera=cockpit&carried&speed=0&trace-buildings&{}", page::DAY);
     chrome.open(&format!("http://localhost:{}/{stationary}", server.port))?;
     // Start while buildings are streaming, after the terrain-first gate
@@ -142,7 +142,7 @@ fn panned(states: &[&str]) -> io::Result<()> {
         if let Ok(out) = env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
             std::fs::write(Path::new(&out).join(format!("{state}.png")), chrome.screenshot()?)?;
             // The frames are evidence of a failure, and 20 to 40 MB a
-            // state as JSON: Bazel carries every output from the worker,
+            // state as JSON: Bazel keeps every output,
             // so they are kept only for a state that fails, gzipped.
             if !fallback.is_empty() || !missing.is_empty() {
                 let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());

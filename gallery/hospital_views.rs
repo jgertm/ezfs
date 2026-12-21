@@ -19,7 +19,7 @@ fn draw_campuses() {
     let out = env::var("TEST_UNDECLARED_OUTPUTS_DIR").unwrap();
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[]).unwrap();
     let mut chrome =
-        browser::Chrome::launch(960, 640, browser::Renderer::of_test().unwrap()).unwrap();
+        browser::Chrome::launch(960, 640).unwrap();
     let shard: usize = env::var("TEST_SHARD_INDEX")
         .unwrap_or_else(|_| "0".into())
         .parse()

@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "HOST_VISIBLE_MIB", "browser_test")
+load("//gallery:browser.bzl", "NEEDS_GPU", "browser_test")
 load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
@@ -429,15 +429,15 @@ server(
     ],
 )
 
-# The tests below drive the page in the pinned headless Chrome, with the
-# renderer of --//gallery:renderer: `browser_test`, which under `gpu`
-# runs them on the GPU worker.
+# The tests below drive the page in the pinned headless Chrome
+# (`browser_test`, gallery/browser.bzl).
 
 # The picture after a change made in a menu, of the time or of the
 # aircraft: settled again, at the exposure of a page opened so. One
 # action, a page to each case and a second to `weather` after its first.
 browser_test(
     name = "settles_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/aircraft.rs",
         "tests/page.rs",
@@ -448,7 +448,6 @@ browser_test(
     data = [":test_server"],
     edition = "2024",
     env = {"SERVER": "$(rootpath :test_server)"},
-    gpu_mib = 1920,
     deps = [
         "//browser",
         "//gallery",
@@ -480,16 +479,11 @@ browser_test(
 # (tests/switches.rs; README, "Timing switches"), a phone's canvas
 # within a phone's budget (tests/memory.rs; README, "Memory"), house
 # tiles kept through a pan (tests/building_pan.rs), and the ground
-# fetched first (tests/fetching.rs). Three actions on the GPU worker for
-# the eight cases. An action's cases
-# run together, each with its own Chrome.
+# fetched first (tests/fetching.rs). An action's cases run together, each with its own Chrome.
 browser_test(
     name = "drawing_test",
-    gpu_mib = 2880,
-    # Four actions (gallery/renderer.bzl), each with about a quarter of
-    # the GPU memory of the cases' pages together, which run side by
-    # side in an action: `gpu_mib` is the largest action's. `switches`
-    # is the longest case.
+    tags = NEEDS_GPU,
+    # `switches` is the longest case.
     apart = [
         ["building_pan::house_tiles_survive_live", "propeller::"],
         ["building_pan::house_tiles_survive_the_pan", "switches::"],
@@ -524,6 +518,7 @@ browser_test(
 # rendering offline at the levels of the `sound` crate's model.
 browser_test(
     name = "sound_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/sound.rs",
@@ -545,6 +540,7 @@ browser_test(
 # list instead; the stick disconnects it.
 browser_test(
     name = "autopilot_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/autopilot.rs",
         "tests/page.rs",
@@ -565,6 +561,7 @@ browser_test(
 # (tests/headless_tuning.rs).
 browser_test(
     name = "tuning_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/tuning.rs",
@@ -585,7 +582,7 @@ browser_test(
 # The other sizes are headless_menu_fit_test's.
 browser_test(
     name = "menu_fit_test",
-    gpu_mib = 2944,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/menu_fit.rs",
         "tests/page.rs",
@@ -610,15 +607,13 @@ browser_test(
 # light in a world direction under several camera attitudes against the
 # level view's (tests/view_fixed.rs), and the haze over distant land
 # against the haze marched at each pixel (tests/haze.rs), and a far
-# edge's shadow against the sun's disc (tests/penumbra.rs). Three actions on
-# the GPU worker for the seven. An action's cases run together, each
+# edge's shadow against the sun's disc (tests/penumbra.rs). An action's cases run together, each
 # with its own Chrome.
 browser_test(
     name = "probes_test",
-    gpu_mib = 2048,
-    # Three actions (gallery/renderer.bzl), each with about a third of
-    # the time of the cases run one after another, and of the GPU
-    # memory of their pages together.
+    tags = NEEDS_GPU,
+    # Each action with about a third of the time of the cases run one
+    # after another.
     apart = [
         ["sky::", "water::"],
         ["view_fixed::", "sky_view_kept::", "penumbra::"],
@@ -680,7 +675,7 @@ browser_test(
 # build stamp and the browser's cache, on the lifecycle page.
 browser_test(
     name = "kept_test",
-    gpu_mib = 1344,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/kept.rs",
         "tests/page.rs",
@@ -707,7 +702,7 @@ browser_test(
 # browser (tests/headless_start.rs).
 browser_test(
     name = "start_test",
-    gpu_mib = 1344,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/runway.rs",
@@ -736,7 +731,7 @@ browser_test(
 # and a Chrome of its own.
 browser_test(
     name = "touch_test",
-    gpu_mib = 1344,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/touch.rs",
@@ -825,7 +820,6 @@ browser_test(
     env = {"SERVER": "$(rootpath //server:packed)"},
     # The largest case holds 1.7 GiB of the GPU: a retina desktop at two
     # device pixels a CSS pixel.
-    gpu_mib = 2300,
     tags = ["manual"],
     deps = [
         "//browser",
@@ -838,7 +832,8 @@ browser_test(
 # labelled in the server's file.
 browser_test(
     name = "survey_test",
-    # Each half of the survey a case apart: gallery/renderer.bzl.
+    tags = NEEDS_GPU,
+    # Each half of the survey a case apart.
     apart = 2,
     srcs = [
         "tests/page.rs",
@@ -856,34 +851,12 @@ browser_test(
     ],
 )
 
-# The survey in full on the user's Mac, at its canvas and at half of it
-# (README, "The Mac worker"): `bazelisk run //gallery:mac -- survey`.
-# Manual, as every test for the Mac is.
-browser_test(
-    name = "survey_mac_test",
-    apart = 2,
-    srcs = [
-        "tests/page.rs",
-        "tests/survey_mac.rs",
-    ],
-    crate_root = "tests/survey_mac.rs",
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    pool = "mac",
-    size = "large",
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
 # Telemetry from the page to the server, end to end: nothing posted
 # without the setting; with it, the server's file has the start, naming
 # the adapter, and seconds that agree with what the page shows.
 browser_test(
     name = "telemetry_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/telemetry.rs",
@@ -904,6 +877,7 @@ browser_test(
 # worker, and to have gone on again.
 browser_test(
     name = "watchdog_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/watchdog.rs",
@@ -925,7 +899,7 @@ browser_test(
 # that stopped drawing (web/page.html).
 browser_test(
     name = "ready_test",
-    gpu_mib = 1792,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/ready.rs",
@@ -946,7 +920,7 @@ browser_test(
 # shown as the fatal status.
 browser_test(
     name = "starting_test",
-    gpu_mib = 1088,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/starting.rs",
@@ -968,6 +942,7 @@ browser_test(
 # the flight kept, and draws; lost again, it ends in its message.
 browser_test(
     name = "recover_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/recover.rs",
@@ -991,7 +966,7 @@ browser_test(
 # another build of the site resumes it too.
 browser_test(
     name = "resume_test",
-    gpu_mib = 1152,
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/resume.rs",
@@ -1012,6 +987,7 @@ browser_test(
 # GPU pixels, and a picture at a render scale against the full size's.
 browser_test(
     name = "scenes_test",
+    tags = NEEDS_GPU,
     size = "large",
     srcs = [
         "tests/clouds.rs",
@@ -1020,7 +996,7 @@ browser_test(
         "tests/scale.rs",
         "tests/scenes.rs",
     ],
-    # Two actions (gallery/renderer.bzl): the longest case, and the
+    # Two actions: the longest case, and the
     # three others, each a page, side by side.
     apart = [
         ["instruments::"],
@@ -1030,7 +1006,6 @@ browser_test(
     data = ["//server:lifecycle"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:lifecycle)"},
-    gpu_mib = 2432,
     deps = [
         "//browser",
         "//gallery",
@@ -1039,7 +1014,7 @@ browser_test(
 )
 
 # Manual diagnostic: gaps in the PC-21's attitude face as Chrome draws
-# it on the GPU worker (tests/pfd_gaps.rs). //native:panel_test holds
+# it (tests/pfd_gaps.rs). //native:panel_test holds
 # the property.
 browser_test(
     name = "pfd_gaps_test",
@@ -1084,6 +1059,7 @@ exports_files(["src/native/audio.rs"], visibility = ["//native:__pkg__"])
 # touch, a gamepad, a click, a link, the address, a reload, the storage.
 browser_test(
     name = "smoke_test",
+    tags = NEEDS_GPU,
     srcs = [
         "tests/page.rs",
         "tests/smoke.rs",
@@ -1092,39 +1068,6 @@ browser_test(
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
-# The smoke test's checks of the page's start (tests/page.rs, `starts`)
-# in Firefox on the GPU worker: Firefox's WebGPU, and its compiler of
-# the page's shaders, naga. Only this test carries Firefox.
-browser_test(
-    name = "firefox_smoke_test",
-    srcs = [
-        "tests/engines.rs",
-        "tests/page.rs",
-    ],
-    crate_root = "tests/engines.rs",
-    data = [
-        "//server:packed",
-        "@firefox//:files",
-        "@firefox//:firefox",
-        "@firefox//:libs",
-        "@firefox//:libs_root",
-    ],
-    edition = "2024",
-    env = {
-        "FIREFOX": "$(rlocationpath @firefox//:firefox)",
-        "FIREFOX_LIBS_ROOT": "$(rlocationpath @firefox//:libs_root)",
-        "SERVER": "$(rootpath //server:packed)",
-    },
-    # Firefox's processes held 839 MiB of the GPU's memory. The figure
-    # is for the host-visible memory that Firefox needs free.
-    gpu_mib = HOST_VISIBLE_MIB,
     deps = [
         "//browser",
         "//gallery",
@@ -1225,57 +1168,8 @@ rust_test(
     deps = ["//terrain", "//sim", "//clouds", "//site", "//render:render_lean", "@crates//:glam"],
 )
 
-# Traces of the page's fidelity (render::scale, README "Render scale") on
-# the bench worker at the user's canvas: a clear, an urban and a cloudy
-# view, with the GPU as it is and as one 3.5 times slower, and each
-# rung's GPU time. A timing, which nothing is built from: manual, with
-# --config=bench. Its outputs are trace-*.json and rungs-*.json.
-browser_test(
-    name = "fidelity_trace_test",
-    srcs = ["tests/fidelity_trace.rs"],
-    apart = 9,
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    pool = "bench",
-    size = "large",
-    tags = [
-        "cpu:4",
-        "manual",
-    ],
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
-# Frame times of a live flight near Byron and over San Francisco on the
-# bench worker at a Steam Deck's 1280 by 720, with the buildings' reach
-# held at today's and as the page chooses it (render::scale, "Reach"). A
-# timing, which nothing is built from: manual, with --config=bench. Its
-# outputs are reach-*.json.
-browser_test(
-    name = "reach_flight_test",
-    srcs = ["tests/reach_flight.rs"],
-    data = ["//server:packed"],
-    edition = "2024",
-    env = {"SERVER": "$(rootpath //server:packed)"},
-    pool = "bench",
-    size = "large",
-    tags = [
-        "cpu:4",
-        "manual",
-    ],
-    deps = [
-        "//browser",
-        "//gallery",
-        "@crates//:serde_json",
-    ],
-)
-
 # How long one press of trim for level flight takes in the page as it
-# ships (the opt build), in the worker's Chrome: a number to read.
+# ships (the opt build), in Chrome: a number to read.
 browser_test(
     name = "level_trim_timing_test",
     srcs = [

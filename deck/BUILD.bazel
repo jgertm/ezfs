@@ -9,7 +9,7 @@ load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 load("//deck:bundle.bzl", "deck_download", "deck_layout", "deck_tar")
 load("//native:defs.bzl", "native_layout")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:browser.bzl", "browser_test")
 
 rust_binary(
     name = "launcher",
@@ -116,7 +116,7 @@ rust_test(
 )
 
 # The bundle's server, started by its launcher out of the bundle's
-# layout, draws with WebGPU on the GPU worker, and a Deck flies it.
+# layout, draws with WebGPU, and a Deck flies it.
 browser_test(
     name = "served_test",
     srcs = ["tests/served.rs"],

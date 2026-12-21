@@ -1,11 +1,11 @@
 //! Manual diagnostic: the PC-21's attitude display as Chrome's WebGPU
-//! draws it on the GPU worker, at six banks, at the Deck's screen
+//! draws it, at six banks, at the Deck's screen
 //! size and at 1080p and 4K. It counts the pixels inside the display's
 //! round face that show the dark screen behind it: gaps.
 //!
-//! Why a browser test: `//native:panel_test` holds the faces on the
-//! worker's own Vulkan driver, and `//app:instruments_unit_test` in
-//! software. Only this one shows Chrome's path (Dawn) to the same GPU.
+//! Why a browser test: `//native:panel_test` holds the faces as the
+//! native program draws them, and `//app:instruments_unit_test` with a
+//! rasteriser of its own. Only this one shows Chrome's path (Dawn).
 //! The face of each size, at its bank with the most gaps, is kept with
 //! the test's outputs, its gaps magenta.
 
@@ -47,7 +47,7 @@ fn gaps(png: &[u8], size: (u32, u32)) -> Vec<usize> {
 #[test]
 fn the_pfd_face_has_no_gap_in_chrome() -> io::Result<()> {
     let server = gallery::serve(Path::new(&std::env::var("SERVER").unwrap()), &[])?;
-    let (mut chrome, gpu) = gallery::launch(SIZES[0].0, SIZES[0].1, browser::Renderer::of_test()?)?;
+    let (mut chrome, gpu) = gallery::launch(SIZES[0].0, SIZES[0].1)?;
     eprintln!("{} ({})", gpu.device, gpu.driver);
     let out = std::env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
     let mut found = Vec::new();

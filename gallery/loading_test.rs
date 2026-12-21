@@ -31,7 +31,7 @@ fn what_each_scene_fetches() {
     let scenes: serde_json::Value = serde_json::from_str(&fs::read_to_string(input("SCENES_JSON")).expect("the scenes")).expect("JSON");
     let wanted: Vec<String> = input("SCENES").split(',').map(String::from).collect();
     let server = gallery::serve(Path::new(&input("SERVER")), &[]).expect("the server");
-    let (mut chrome, _) = gallery::launch(1280, 720, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
+    let (mut chrome, _) = gallery::launch(1280, 720).expect("Chrome");
     // Room to note every file: the browser notes 250 by default.
     chrome.before_every_page("performance.setResourceTimingBufferSize(100000);").expect("the script");
     for name in &wanted {

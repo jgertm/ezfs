@@ -38,8 +38,7 @@ struct Cli {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    // By hand, on this machine: the GPU renderer is only for the GPU worker.
-    let mut chrome = browser::Chrome::launch(cli.width, cli.height, browser::Renderer::Software)?;
+    let mut chrome = browser::Chrome::launch(cli.width, cli.height)?;
     chrome.open(&cli.url)?;
     let waited = chrome.wait_for(&cli.until, Duration::from_secs(cli.limit));
     for line in &chrome.console {

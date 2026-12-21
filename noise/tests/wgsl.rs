@@ -194,7 +194,7 @@ fn expected(words: &[u32; IN]) -> ([u32; 4], [f64; 12], [u32; 12]) {
 fn the_shader_is_the_crate() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(320, 240)?;
     // Any page of the server will do: WebGPU wants a secure context,
     // which localhost is. The shader file itself is one.
     chrome.open(&format!("http://localhost:{}/render/wgsl/noise.wgsl", server.port))?;

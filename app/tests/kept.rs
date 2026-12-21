@@ -65,7 +65,7 @@ fn a_page_of_the_next_build_flies_with_the_tiles_the_browser_kept() -> io::Resul
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let first = gallery::serve(Path::new(&server), &[])?;
     let port = first.port;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1)?;
     chrome.before_every_page("sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));")?;
     let address = format!("http://localhost:{port}/?{}&{}", page::COARSE, page::DAY);
     chrome.open(&address)?;

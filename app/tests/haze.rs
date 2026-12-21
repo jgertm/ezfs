@@ -37,7 +37,7 @@ const ROW: usize = 8;
 fn the_haze_over_distant_land_is_the_marched_haze() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1)?;
     let mut worst = (0.0f64, String::new());
     for (view, place) in [
         ("over the Bay", "lat=37.62&lon=-122.30&agl=300&heading=225"),

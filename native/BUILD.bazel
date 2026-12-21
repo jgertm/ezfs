@@ -1,6 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
 load(":defs.bzl", "macos_sdk_link", "native_layout", "pick", "runtime_library", "shipped", "with_site")
 
@@ -146,8 +145,7 @@ rust_test(
 )
 
 # The Vulkan loader Chrome ships, and SwiftShader with its ICD: what
-# :drawn_test draws with here, and the loader, where a worker's
-# container has none, there.
+# :drawn_test draws with.
 [
     pick(
         name = basename,
@@ -161,65 +159,34 @@ rust_test(
     ]
 ]
 
-# What a worker's bare container may lack, from Chrome's pinned
-# libraries, each used only where the system has none: libudev for the
-# gamepads, and the X libraries that NVIDIA's Vulkan driver loads
-# (libGLX_nvidia.so.0 needs libXext.so.6; Chrome brings its own there).
-_X_LIBRARIES = [
-    "libX11.so.6",
-    "libXau.so.6",
-    "libXdmcp.so.6",
-    "libXext.so.6",
-    "libbsd.so.0",
-    "libmd.so.0",
-    "libxcb.so.1",
-]
-
-[
-    pick(
-        name = basename,
-        srcs = ["@chrome//:libs"],
-        basename = basename,
-    )
-    for basename in _X_LIBRARIES
-]
-
-_DRAWN = [
-    "kpao-runway",
-    "bay-north",
-    "downtown-san-francisco-night",
-    "south-bay-cumulus",
-]
-
-# The program draws gallery scenes as Chrome does, held to the gpu
-# references, and its bench reports: on the GPU worker's NVIDIA Vulkan
-# driver, or with --renderer=software on SwiftShader here. Manual: the
-# gallery's own tests hold the pictures; this holds the native path.
-native_test(
+# The program draws a gallery scene as Chrome does, and its bench
+# reports (tests/drawn.rs). Manual: it carries the site.
+rust_test(
     name = "drawn_test",
-    srcs = ["tests/drawn.rs"],
+    srcs = [
+        "tests/drawn.rs",
+        "tests/launch.rs",
+    ],
+    crate_root = "tests/drawn.rs",
     data = [
         ":libudev",
         ":libasound",
         ":libvulkan.so.1",
         ":native",
-    ] + [":" + library for library in _X_LIBRARIES] + ["//gallery:reference/gpu/%s.png" % scene for scene in _DRAWN] + select({
-        "//gallery:renderer_software": [
-            ":libvk_swiftshader.so",
-            ":vk_swiftshader_icd.json",
-        ],
-        "//conditions:default": [],
-    }),
+        ":libvk_swiftshader.so",
+        ":vk_swiftshader_icd.json",
+        "testdata/kpao-runway.png",
+    ],
     edition = "2024",
     env = {
         # Each used only where the system has none of that name.
-        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"]]),
         "NATIVE": "$(rootpath :native)",
-        "REFERENCES": "gallery/reference/gpu",
-        # One program on the GPU at a time.
+        "REFERENCE": "$(rootpath testdata/kpao-runway.png)",
+        # One program at a time.
         "RUST_TEST_THREADS": "1",
         "SITE": ".",
-        # SwiftShader's ICD is beside it, with --renderer=software.
+        # SwiftShader's ICD is beside it.
         "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
     },
     size = "large",
@@ -231,11 +198,10 @@ native_test(
     ],
 )
 
-# A recorded flight replays to the same pictures (tests/replay.rs), on
-# the GPU worker's Vulkan driver, or with --renderer=software on
-# SwiftShader here. Manual: it carries the site, as :drawn_test does;
+# A recorded flight replays to the same pictures (tests/replay.rs).
+# Manual: it carries the site, as :drawn_test does;
 # app:headless_replay_test holds the replayed flight in the suite.
-native_test(
+rust_test(
     name = "replay_test",
     srcs = [
         "tests/launch.rs",
@@ -247,16 +213,12 @@ native_test(
         ":libasound",
         ":libvulkan.so.1",
         ":native",
-    ] + [":" + library for library in _X_LIBRARIES] + select({
-        "//gallery:renderer_software": [
-            ":libvk_swiftshader.so",
-            ":vk_swiftshader_icd.json",
-        ],
-        "//conditions:default": [],
-    }),
+        ":libvk_swiftshader.so",
+        ":vk_swiftshader_icd.json",
+    ],
     edition = "2024",
     env = {
-        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"]]),
         "NATIVE": "$(rootpath :native)",
         "RUST_TEST_THREADS": "1",
         "SITE": ".",
@@ -272,10 +234,9 @@ native_test(
     ],
 )
 
-# Replays a window of a session record on the GPU worker, or with
-# --renderer=software here (tests/replay_window.rs): deck/flights/replay.py
-# cuts the record to replays/window/, which Git ignores. Manual: a tool.
-native_test(
+# Replays a window of a session record (tests/replay_window.rs):
+# deck/flights/replay.py cuts the record to replays/window/, which Git ignores. Manual: a tool.
+rust_test(
     name = "replay_window",
     srcs = [
         "tests/launch.rs",
@@ -287,16 +248,12 @@ native_test(
         ":libasound",
         ":libvulkan.so.1",
         ":native",
-    ] + [":" + library for library in _X_LIBRARIES] + glob(["replays/window/**"], allow_empty = True) + select({
-        "//gallery:renderer_software": [
-            ":libvk_swiftshader.so",
-            ":vk_swiftshader_icd.json",
-        ],
-        "//conditions:default": [],
-    }),
+        ":libvk_swiftshader.so",
+        ":vk_swiftshader_icd.json",
+    ] + glob(["replays/window/**"], allow_empty = True),
     edition = "2024",
     env = {
-        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"]]),
         "NATIVE": "$(rootpath :native)",
         "RUST_TEST_THREADS": "1",
         "SITE": ".",
@@ -310,32 +267,32 @@ native_test(
     ],
 )
 
-# The attitude faces' fills cover them at every bank on the GPU
-# worker's own rasteriser, at the Deck's size and a television's
-# (tests/panel.rs). Carries the program without the site, and the
-# libraries the driver loads.
-native_test(
+# The attitude faces' fills cover them at every bank, at the Deck's size
+# and a television's (tests/panel.rs). Carries the program without the site.
+rust_test(
     name = "panel_test",
-    srcs = ["tests/panel.rs"],
+    srcs = [
+        "tests/launch.rs",
+        "tests/panel.rs",
+    ],
+    crate_root = "tests/panel.rs",
     data = [
         ":libudev",
         ":libasound",
         ":libvulkan.so.1",
         ":program",
-    ] + [":" + library for library in _X_LIBRARIES] + select({
-        "//gallery:renderer_software": [
-            ":libvk_swiftshader.so",
-            ":vk_swiftshader_icd.json",
-        ],
-        "//conditions:default": [],
-    }),
+        ":libvk_swiftshader.so",
+        ":vk_swiftshader_icd.json",
+    ],
     edition = "2024",
     env = {
-        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"]]),
         "PROGRAM": "$(rootpath :program)",
         "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
     },
     size = "medium",
+    shard_count = 4,
+    tags = ["cpu:4"],
     deps = [
         "@crates//:goblin",
         "@crates//:serde_json",

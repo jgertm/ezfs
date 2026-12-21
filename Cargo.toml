@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "landmark/turbines/rotors", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/keeper", "tools/rust", "brand", "deploy", "deploy/load", "chart"]
+members = ["app", "browser", "building", "clouds", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "landmark/turbines/rotors", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/rust", "brand", "deploy", "deploy/load", "chart"]
 
 [workspace.package]
 # The project's own crates: LICENSE-MIT, LICENSE-APACHE, CONTRIBUTING.md.
@@ -34,16 +34,16 @@ futures-executor = { version = "0.3.34", default-features = false, features = ["
 # layout. On Linux it links libudev. Its Windows backend is one it
 # refuses to build without, whatever the target.
 gilrs = { version = "0.11.2", default-features = false, features = ["xinput"] }
-# Pins Chrome to the CPUs it may use on the GPU worker (browser/).
+# Chrome's process group (browser/), and the Deck's launcher (deck/).
 libc = "0.2"
 # The C maths functions of every program and test (tools/rust/): the
 # same results on every machine, and as in the browser.
 libm = "0.2.16"
 glam = { version = "0.34", features = ["bytemuck", "serde"] }
 # Without `import`: models arrive as bytes, and nothing is read from disk.
-# The keeper's gRPC proxy: HTTP/2 without TLS, on the loopback interface.
+# The deploy tools' requests (deploy/).
 http-body-util = "0.1"
-hyper = { version = "1", features = ["http2", "server", "client"] }
+hyper = { version = "1", features = ["http2", "client"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
 # The load test's HTTPS (deploy/load/): HTTP/2 over TLS as a browser
 # speaks it, with ring, which builds with the hermetic C toolchain, and

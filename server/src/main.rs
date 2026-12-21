@@ -179,9 +179,7 @@ struct Telemetry {
 const TARS_INDEX: Option<&str> = option_env!("SITE_TARS_INDEX");
 
 /// The files in tars: by `TARS_INDEX` as built, or for a server built
-/// without it, the Mac worker's (`//server:portable`, built for the Mac
-/// while the site is built here: tools/mac_worker/defs.bzl), from the
-/// tars `SITE_TARS` in its environment names, which its test sets.
+/// without it, from the tars `SITE_TARS` in its environment names.
 fn tars(root: &Path) -> io::Result<Tarred> {
     match TARS_INDEX {
         Some(index) => site::indexed(root, &std::fs::read_to_string(root.join(index)).map_err(|e| io::Error::new(e.kind(), format!("{index}: {e}")))?),
@@ -475,9 +473,7 @@ async fn receive_telemetry(State(site): State<Site>, body: Bytes) -> Response {
 
 /// The runtime's threads, fixed rather than one for each core as tokio
 /// has them by default: the server answers one browser on this machine,
-/// at most 24 requests at once (README, "Terrain in the simulator"), and
-/// on the GPU worker, a container with a limit on its threads, every
-/// action runs one (tools/keeper/src/setup.sh).
+/// at most 24 requests at once (README, "Terrain in the simulator").
 const WORKER_THREADS: usize = 4;
 /// Threads for reading files, which tokio does off its workers, at most;
 /// tokio's default is 512.

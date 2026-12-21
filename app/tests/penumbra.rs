@@ -149,7 +149,7 @@ fn mean_within(profile: &[(f64, f64)], from: f64, to: f64) -> f64 {
 fn a_far_edge_s_shadow_has_the_sun_s_penumbra() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1)?;
     let query = format!("camera=cockpit&lat={LAT}&lon={LON}&agl={HEIGHT}&heading=248&pitch=-90&{}", page::SUNRISE);
     let (shaded, sun) = probe(chrome, server.port, &query, "penumbra")?;
     let (unshaded, _) = probe(chrome, server.port, &format!("{query}&shadow=no-landmarks"), "penumbra-unshaded")?;

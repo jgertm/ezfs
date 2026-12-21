@@ -29,7 +29,7 @@ use runway::{WINDOW, assert_at_the_start, builds, loaded};
 fn a_page_of_another_build_reloads_into_the_one_served() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(WINDOW.0, WINDOW.1)?;
     // Counts the page's loads in the tab, and has the first one think
     // itself of an old build.
     chrome.before_every_page(

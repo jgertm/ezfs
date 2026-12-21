@@ -89,7 +89,7 @@ fn ending(chrome: &mut Chrome, case: &str, family: &str, press: fn(&mut Chrome) 
 fn open(width: u32, height: u32) -> io::Result<(gallery::Server, Chrome)> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = Chrome::launch(width, height, browser::Renderer::of_test()?)?;
+    let chrome = Chrome::launch(width, height)?;
     Ok((server, chrome))
 }
 

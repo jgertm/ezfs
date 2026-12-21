@@ -8,8 +8,7 @@ exports_files(["src/main.rs"])
 # a tar for each tile set (//web:packed_site), and the scenes /bench goes
 # through (//web:bench_scenes). `bazelisk run //server`, or `tools/ibazel
 # run //server`, which builds it again and starts it again after each
-# save. What //gallery:bench_test and the bench worker's tests of the
-# build's own page start.
+# save. What //gallery:arenas_test starts.
 server(
     name = "server",
     data = [
@@ -24,9 +23,7 @@ server(
 
 # The server without /bench's scenes: what the gallery's draws and most
 # browser tests start. A scene added changes //web:bench_scenes, and
-# would change every draw's inputs with it (web/BUILD.bazel). An action
-# with it as input has a few hundred files, which matters most when the
-# action runs on the GPU worker, where each file is a call.
+# would change every draw's inputs with it (web/BUILD.bazel).
 server(
     name = "packed",
     data = ["//web:packed_site"],
@@ -47,7 +44,6 @@ server(
     visibility = [
         "//app:__pkg__",
         "//gallery:__pkg__",
-        "//tools/keeper:__pkg__",
     ],
 )
 
@@ -92,8 +88,7 @@ server(
 
 # //server with the page built with -c opt as well, at /?opt and
 # /bench?opt: `bazelisk run //server:opt`, to fly or benchmark the
-# optimised page (README, Performance), what
-# //gallery:bench_worker_opt_test starts, and the Steam Deck bundle's
+# optimised page (README, Performance), and the Steam Deck bundle's
 # server (//deck:bundle).
 server(
     name = "opt",
@@ -113,25 +108,13 @@ server(
     ],
 )
 
-# The server alone, without the site or the tars' paths: built for the
-# Mac worker (tools/mac_worker/defs.bzl), where the site comes beside it,
-# built here, and its test says where the tars are (SITE_TARS, at run
-# time).
+# The server alone, without the site.
 rust_binary(
     name = "portable",
     srcs = ["src/main.rs"],
     crate_root = "src/main.rs",
     edition = "2024",
-    visibility = [
-        "//app:__pkg__",
-        "//gallery:__pkg__",
-        # The keeper's kit carries it.
-        "//tools/keeper:__pkg__",
-    ],
-    deps = DEPS + select({
-        "@platforms//os:macos": ["//tools/mac_worker/sdk:stubs"],
-        "//conditions:default": [],
-    }),
+    deps = DEPS,
 )
 
 rust_test(

@@ -9,8 +9,7 @@ def _files_impl(ctx):
         # terrain's or the roads' index, //web:packed_site) has that group
         # alone. With its files as runfiles too, every block of tiles
         # went into every action that served the packed site, 56,127
-        # files beside the tars that serve them, on the GPU workers and
-        # the Mac (2026-11-30).
+        # files beside the tars that serve them.
         runfiles = ctx.runfiles(),
     )]
     if OutputGroupInfo in src:

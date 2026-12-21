@@ -1,5 +1,5 @@
 load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:browser.bzl", "browser_test")
 load("//tools:rust.bzl", "DEVELOPMENT")
 
 # What a page's renderer calls of the browser itself: the pipelines it
@@ -212,10 +212,9 @@ rust_binary(
 )
 
 # render/shaders/waves.wgsl against render/src/waves.rs, from two origins:
-# a compute pass in the pinned headless Chrome, on the renderer of
-# --//gallery:renderer.
+# a compute pass in the pinned headless Chrome.
 # The land's lights seen as points (roads.wgsl's `land_octave`) as a
-# compute pass draws them on the renderer of --//gallery:renderer: their
+# compute pass draws them there: their
 # mean and spread at places all over the earth, from two origins.
 browser_test(
     name = "land_points_wgsl_test",
