@@ -16,6 +16,15 @@ The free plan gives 100 GB of cache transfer each month and up to 80 cores.
 `credentials.py` gives the key to Bazel as a header. The key is not on the command line.
 The helper uses `$BUILDBUDDY_API_KEY` first, which a BuildBuddy remote runner sets.
 
+## Set a default
+
+Bazel reads `user.bazelrc` in the root of the checkout, if the file exists. Git ignores this file.
+
+1. To use the remote cache for each build, write `common --config=buildbuddy` in the file.
+
+Do not write `common --config=rbe` in the file if you use the gpu renderer.
+`rbe` disables the disk cache, and the gpu renderer does not read the remote cache. Such a build has no cache.
+
 ## Remote execution
 
 1. Run `bazelisk build --renderer=software --config=rbe //deploy`.

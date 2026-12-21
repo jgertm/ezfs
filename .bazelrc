@@ -107,3 +107,7 @@ build:rbe --jobs=80
 # No local disk cache: a hit there gives Bazel an output that BuildBuddy
 # does not have, and a remote action that needs it fails.
 build:rbe --disk_cache=
+
+# This machine's own options, such as a default --config=buildbuddy
+# (tools/buildbuddy/README.md). Not in Git. Last, so that they win.
+try-import %workspace%/user.bazelrc
