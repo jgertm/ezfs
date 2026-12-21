@@ -39,11 +39,17 @@ rust_library(
     ],
 )
 
+# The pinned curl that src/curl.rs runs (third_party/multitool), by
+# $CURL, for each program and test that makes requests.
+CURL = "@multitool//tools/curl"
+
 rust_test(
     name = "lib_test",
     size = "small",
     crate = ":lib",
+    data = [CURL],
     edition = "2024",
+    env = {"CURL": "$(rootpath %s)" % CURL},
 )
 
 # The tool alone: what lays the release out (release.bzl).
@@ -99,10 +105,12 @@ rust_binary(
         ":release",
         "//app:asked_addresses",
         "//server:opt",
+        CURL,
     ],
     edition = "2024",
     env = {
         "ASKED": "app/asked_addresses.txt",
+        "CURL": "$(rootpath %s)" % CURL,
         "RELEASE": "deploy/release/release.json",
         "WORKER": "$(rootpath worker/worker.js)",
     },
@@ -144,9 +152,15 @@ rust_test(
     name = "publish_test",
     size = "small",
     srcs = ["tests/publish.rs"],
-    data = [":lay_out"],
+    data = [
+        ":lay_out",
+        CURL,
+    ],
     edition = "2024",
-    env = {"LAY_OUT": "$(rootpath :lay_out)"},
+    env = {
+        "CURL": "$(rootpath %s)" % CURL,
+        "LAY_OUT": "$(rootpath :lay_out)",
+    },
     deps = [
         ":lib",
         "//telemetry",

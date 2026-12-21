@@ -35,5 +35,5 @@ If BuildBuddy cannot get a file, Bazel downloads it directly.
 The remote executor cannot get the listing of a directory larger than approximately 4 MB, the gRPC message limit.
 This is approximately 40,000 files in one tree artifact. An action with such an input fails with "could not get input tree".
 Write a large tree artifact in subdirectories, as `landmark/vegetation/regional.rs` does.
-The `ubuntu:24.04` image has no `curl`, and its actions run as root. Tests that run the deploy tool, which calls `curl`, fail remotely.
-Tests that start Chrome also fail remotely, because Chrome refuses to run as root without `--no-sandbox`. Run these tests without `--config=rbe`.
+The actions in the `ubuntu:24.04` image run as root. Tests that start Chrome fail remotely, because Chrome refuses to run as root without `--no-sandbox`.
+Run these tests without `--config=rbe`.

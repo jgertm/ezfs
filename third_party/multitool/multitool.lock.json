@@ -1,5 +1,33 @@
 {
   "$schema": "https://raw.githubusercontent.com/theoremlp/rules_multitool/main/lockfile.schema.json",
+  "curl": {
+    "binaries": [
+      {
+        "kind": "archive",
+        "url": "https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-linux-x86_64-musl-8.24.0.tar.xz",
+        "file": "curl",
+        "sha256": "baedef270fcafd7aa5cbf45a53848ac50d8ad26478a205bc1eb5c0c79155b7a6",
+        "os": "linux",
+        "cpu": "x86_64"
+      },
+      {
+        "kind": "archive",
+        "url": "https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-macos-arm64-8.24.0.tar.xz",
+        "file": "curl",
+        "sha256": "b717e1d59d015e8345356223b08b2ddb83efcc06598d7a51ed3b3918c43b4a6c",
+        "os": "macos",
+        "cpu": "arm64"
+      },
+      {
+        "kind": "archive",
+        "url": "https://github.com/stunnel/static-curl/releases/download/8.24.0/curl-macos-x86_64-8.24.0.tar.xz",
+        "file": "curl",
+        "sha256": "a203956475a94e4ab1147bde874902268a35f5d34a511f3ae02e98d594461b12",
+        "os": "macos",
+        "cpu": "x86_64"
+      }
+    ]
+  },
   "samply": {
     "binaries": [
       {

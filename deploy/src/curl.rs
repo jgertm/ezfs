@@ -73,7 +73,10 @@ pub fn run(transfers: &[Transfer]) -> Result<Vec<u16>, String> {
     if transfers.is_empty() {
         return Ok(vec![]);
     }
-    let mut child = Command::new("curl")
+    // The pinned curl that Bazel gives (deploy/BUILD.bazel), not the
+    // host's: an older curl lacks the --write-out variables used here.
+    let program = std::env::var_os("CURL").unwrap_or_else(|| "curl".into());
+    let mut child = Command::new(program)
         .args(["--config", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
