@@ -99,6 +99,15 @@ jobs:
           path: ~/.local/state/ezfs/deploy
           key: deploy-state-${{ github.run_id }}-${{ github.run_attempt }}
 
+      # TODO: temporary, to compare the F4U's flight with a local build.
+      - name: Upload the F4U flight
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: f4u-flight
+          path: bazel-out/k8-fastbuild/bin/assets/aircraft/f4u/flight.json
+          if-no-files-found: warn
+
       # What takes the space of the disk cache, and what the build read,
       # wrote, and did not use (tools/ci/README.md).
       - name: Draw the disk cache
