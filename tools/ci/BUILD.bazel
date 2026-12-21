@@ -1,0 +1,9 @@
+load("@rules_python//python:defs.bzl", "py_test")
+
+# The treemap of a made-up disk cache and execution log.
+py_test(
+    name = "cache_treemap_test",
+    size = "small",
+    srcs = ["cache_treemap_test.py"],
+    data = ["cache_treemap.py"],
+)
