@@ -60,13 +60,17 @@ A 4xx answer or a fourth failure stops publish. The error gives the key, the sta
 A retry is safe because the key of an object identifies its content.
 Publish uses the manifests for retained builds without a bucket listing. Run `sweep` to find missing or unreferenced objects, then use `publish --list` to restore missing release objects.
 It verifies the served build, content, CORS response, and policy headers.
-It reads every object of the release from the public site.
+It reads from the public site each file that no verified deployment served. These are the objects that publish put and the assets that changed.
+An object key names its content, and the bucket keeps each object that a kept build lists. Thus an object that a verified deployment read stays correct.
+A deployment that `--check-objects` sampled does not count as verified for this purpose.
+Use `--check-all` to read every file. `sweep` finds an object that the bucket lost after a check.
 If a part of the site differs from the release, publish checks that part again for one minute.
 If a request fails, publish sends that request again in the same minute. A failed request is not evidence about the release.
 A difference that stays restores the previous Worker deployment. A successful release removes objects outside the retained builds.
 
 If the site stays out of reach, the new version stays live. Publish records the deployment as not verified and exits with an error.
 The record lists each part that publish did not check. Run `bazelisk run //deploy -- verify` to check the site again.
+`verify` reads the files that publish had to read. Use `--check-all` to read every file.
 A complete check clears the list. A difference makes `verify` fail. Then use `rollback`.
 The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
 

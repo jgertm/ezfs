@@ -2,7 +2,8 @@
 //! by the release step itself, published, published again with a tile
 //! changed (only that tile goes up; the build before keeps its objects),
 //! and again (the oldest build's objects go), rolled back, and checked
-//! when the bucket has lost an object; publishes that end early, and
+//! when the bucket has lost an object; the check of only what no
+//! verified deployment served; publishes that end early, and
 //! the sweep after them; a site that takes a moment to serve the
 //! release; puts that R2 answers with a 5xx, sent again; and telemetry
 //! pulled down into the server's files.
@@ -177,6 +178,7 @@ fn publishing<'a>(site: &'a Path, release: &'a Release, apex: &'a Path, state: &
         dirty: false,
         keep: 2,
         check_objects: None,
+        check_all: false,
         list: false,
         // A site that differs is looked at again at once here, for a
         // third of a second at most.
@@ -279,18 +281,77 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     let looked = publish::check(&StandIn { host: &host, bucket: &bucket }, &two, None);
     assert_eq!(looked, publish::Looked { wrong: vec![format!("object {lost}: missing")], unreached: vec![] });
     assert_eq!(swept(&bucket, &state).missing, [lost.clone()]);
-    // A publish goes by the lists, which name it: it is not put again,
-    // the check of every object finds the site without it, and the
+    // A publish goes by the lists, which name it: it is not put again.
+    // Told to check every file, it finds the site without it, and the
     // version before goes back.
     let (two, apex) = release(&site, 2);
     let live = host.live().unwrap();
-    let failed = publish::publish(&publishing(&site, &two, &apex, &state), &Watched::whole(&bucket), &host, &StandIn { host: &host, bucket: &bucket }).unwrap_err();
+    let all = Publishing { check_all: true, ..publishing(&site, &two, &apex, &state) };
+    let failed = publish::publish(&all, &Watched::whole(&bucket), &host, &StandIn { host: &host, bucket: &bucket }).unwrap_err();
     assert!(failed.contains(&format!("object {lost}: missing")) && failed.contains("rolled back"), "{failed}");
     assert_eq!(host.live().unwrap(), live);
     // Told to list the bucket, it puts what is not there.
     let listing = Publishing { list: true, ..publishing(&site, &two, &apex, &state) };
     publish::publish(&listing, &bucket, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
     assert_eq!(swept(&bucket, &state).missing, [""; 0]);
+}
+
+/// A publish checks on the live site only the files that no verified
+/// deployment served: the objects it put and the assets that changed.
+/// One served before and lost since is the sweep's, or `check_all`'s.
+#[test]
+fn a_publish_checks_only_what_no_verified_deployment_served() {
+    let site = tmp().join("fresh/site");
+    let stand_in = tmp().join("fresh/stand-in");
+    let bucket = DirBucket { root: stand_in.join("r2/data") };
+    let host = DirHost { root: stand_in.join("worker") };
+    let state = stand_in.join("state");
+    let (one, apex) = release(&site, 1);
+    let first = publish(&site, &one, &apex, &bucket, &host, &state);
+    let all = |r: &Release| publish::Fresh { assets: r.assets.iter().map(|a| a.path.clone()).collect(), objects: r.objects.iter().map(|o| o.path.clone()).collect() };
+    assert_eq!(first.fresh, Some(all(&one)), "the first checks every file");
+
+    let (two, apex) = release(&site, 2);
+    let changed = |a: &[deploy::release::Entry], b: &[deploy::release::Entry]| -> Vec<String> {
+        b.iter().filter(|e| !a.iter().any(|f| f.path == e.path && f.sha256 == e.sha256)).map(|e| e.path.clone()).collect()
+    };
+    let second = publish(&site, &two, &apex, &bucket, &host, &state);
+    let fresh = second.fresh.clone().unwrap();
+    assert_eq!(fresh, publish::Fresh { assets: changed(&one.assets, &two.assets), objects: changed(&one.objects, &two.objects) });
+    assert!(!fresh.objects.is_empty() && fresh.objects.len() < two.objects.len(), "{fresh:?}");
+    assert!(fresh.assets.contains(&"web/build.txt".to_string()) && fresh.assets.len() < two.assets.len(), "{fresh:?}");
+
+    // An object served before and lost since is not looked at again.
+    let (three, apex) = release(&site, 3);
+    let old = three.objects.iter().find(|o| two.objects.iter().any(|t| t.path == o.path)).unwrap().path.clone();
+    bucket.delete(&[old.clone()]).unwrap();
+    let third = publish(&site, &three, &apex, &bucket, &host, &state);
+    assert!(!third.fresh.unwrap().objects.contains(&old));
+    // Told to check every file, it finds it, and the version before
+    // goes back.
+    let (three, apex) = release(&site, 3);
+    let live = host.live().unwrap();
+    let everything = Publishing { check_all: true, ..publishing(&site, &three, &apex, &state) };
+    let failed = publish::publish(&everything, &Watched::whole(&bucket), &host, &StandIn { host: &host, bucket: &bucket }).unwrap_err();
+    assert!(failed.contains(&format!("object {old}: missing")) && failed.contains("rolled back"), "{failed}");
+    assert_eq!(host.live().unwrap(), live);
+    // Told to list the bucket, it puts the object again, and looks at it.
+    let listing = Publishing { list: true, ..publishing(&site, &three, &apex, &state) };
+    let again = publish::publish(&listing, &bucket, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
+    assert!(again.fresh.unwrap().objects.contains(&old));
+
+    // A deployment checked by a sample, or not reached, vouches for
+    // nothing: the next publish looks at its files again.
+    let (four, apex) = release(&site, 4);
+    let sampled = Publishing { check_objects: Some(1), ..publishing(&site, &four, &apex, &state) };
+    publish::publish(&sampled, &Watched::whole(&bucket), &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
+    let again = publish(&site, &four, &apex, &bucket, &host, &state);
+    let four_new = changed(&three.objects, &four.objects);
+    assert!(!four_new.is_empty() && four_new.iter().all(|k| again.fresh.as_ref().unwrap().objects.contains(k)), "{:?}", again.fresh);
+    // Checked whole, it does: the same build published once more
+    // looks at nothing new.
+    let once_more = publish(&site, &four, &apex, &bucket, &host, &state);
+    assert_eq!(once_more.fresh.unwrap().objects, [""; 0]);
 }
 
 /// Publishes that end early leave the bucket with everything the kept
@@ -415,18 +476,19 @@ fn a_site_that_is_not_reached_is_asked_again_and_is_not_rolled_back() {
     // A check that finds another release does not touch the record.
     let settle = publishing(&site, &three, &apex, &state).settle;
     let reached = StandIn { host: &host, bucket: &bucket };
-    assert!(publish::verify(&state, &reached, &two, None, settle).unwrap_err().contains("recorded last"));
+    assert!(publish::verify(&state, &reached, &two, None, false, settle).unwrap_err().contains("recorded last"));
     // A site still not reached stays not verified.
-    assert_eq!(publish::verify(&state, &never, &three, None, settle).unwrap().unverified, third.unverified);
+    assert_eq!(publish::verify(&state, &never, &three, None, false, settle).unwrap().unverified, third.unverified);
     // Reached, it is verified, and the record says so.
-    assert_eq!(publish::verify(&state, &reached, &three, None, settle).unwrap().unverified, [""; 0]);
+    assert_eq!(publish::verify(&state, &reached, &three, None, false, settle).unwrap().unverified, [""; 0]);
     assert_eq!(publish::deployments(&state).last().unwrap().1.unverified, [""; 0]);
     assert_eq!(publish::deployments(&state).len(), 3);
 
-    // Reached and found to differ, the check says what differs.
-    let lost = three.objects[0].path.clone();
+    // Reached and found to differ in what the publish was to check, the
+    // check says what differs.
+    let lost = third.fresh.as_ref().unwrap().objects[0].clone();
     bucket.delete(&[lost]).unwrap();
-    assert!(publish::verify(&state, &reached, &three, None, settle).unwrap_err().contains("missing"));
+    assert!(publish::verify(&state, &reached, &three, None, false, settle).unwrap_err().contains("missing"));
 }
 
 #[test]

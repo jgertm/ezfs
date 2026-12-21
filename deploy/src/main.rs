@@ -171,6 +171,10 @@ struct PublishArgs {
     /// rather than every one
     #[arg(long)]
     check_objects: Option<usize>,
+    /// Check every file of the live site, not only those no verified
+    /// deployment served
+    #[arg(long)]
+    check_all: bool,
     /// Publish from a tree with changes not committed
     #[arg(long)]
     allow_dirty: bool,
@@ -191,6 +195,10 @@ struct VerifyArgs {
     /// Check this many objects of the live site, as for `publish`
     #[arg(long)]
     check_objects: Option<usize>,
+    /// Check every file of the live site, not only those the publish
+    /// was to check
+    #[arg(long)]
+    check_all: bool,
 }
 
 #[derive(Args)]
@@ -506,6 +514,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 dirty,
                 keep: a.keep,
                 check_objects: a.check_objects,
+                check_all: a.check_all,
                 list: a.list,
                 settle: publish::Settle::default(),
                 state: &state,
@@ -527,10 +536,10 @@ fn run(cli: Cli) -> Result<(), String> {
             let (release, _) = built_release(a.release.as_deref())?;
             let deployment = if a.target.dry_run {
                 let (bucket, host) = stand_in(&a.target, &a.target.data_bucket);
-                publish::verify(&home(&a.target.stand_in).join("state"), &StandIn { host: &host, bucket: &bucket }, &release, a.check_objects, publish::Settle::default())?
+                publish::verify(&home(&a.target.stand_in).join("state"), &StandIn { host: &host, bucket: &bucket }, &release, a.check_objects, a.check_all, publish::Settle::default())?
             } else {
                 let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
-                publish::verify(&home(&a.target.state), &live, &release, a.check_objects, publish::Settle::default())?
+                publish::verify(&home(&a.target.state), &live, &release, a.check_objects, a.check_all, publish::Settle::default())?
             };
             verified(&deployment)?;
             println!("{} serves build {}, whole", a.target.site_origin, deployment.build);

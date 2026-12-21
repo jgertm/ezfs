@@ -90,6 +90,62 @@ pub struct Deployment {
     /// deployment that is verified.
     #[serde(default)]
     pub unverified: Vec<String>,
+    /// What its check looked at: the files no deployment before was
+    /// verified serving (`Fresh`). None: every file, as records from
+    /// before this field have it.
+    #[serde(default)]
+    pub fresh: Option<Fresh>,
+    /// Its check looked at a sample of the objects (`--check-objects`),
+    /// so it does not vouch for those it did not look at.
+    #[serde(default)]
+    pub sampled: bool,
+}
+
+/// The files of a release that a check looks at: those that no verified
+/// deployment has been checked serving. An object is named by its bytes
+/// and does not change in the bucket. One that a verified deployment's
+/// kept list names was checked on the live site then, and is still
+/// there: a manifest is written once its objects are all put, and an
+/// object goes only once no kept list names it (`collect`). An asset the
+/// version before served with the same bytes, Cloudflare serves from
+/// the same upload. Anything put again is looked at again.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct Fresh {
+    /// Asset paths and object keys.
+    pub assets: Vec<String>,
+    pub objects: Vec<String>,
+}
+
+impl Fresh {
+    /// The release with only these files.
+    pub fn of(&self, release: &Release) -> Release {
+        let only = |entries: &[Entry], paths: &[String]| {
+            let paths: BTreeSet<&str> = paths.iter().map(String::as_str).collect();
+            entries.iter().filter(|e| paths.contains(e.path.as_str())).cloned().collect()
+        };
+        Release { assets: only(&release.assets, &self.assets), objects: only(&release.objects, &self.objects), ..release.clone() }
+    }
+}
+
+/// The files of `release` that a check after this publish looks at:
+/// those not served by a verified deployment, as `Fresh` says, and
+/// those this publish `put`. `kept` are the bucket's kept lists, and
+/// `previous` the Worker version live before.
+fn fresh(state: &Path, bucket: &dyn Bucket, kept: &[String], put: &BTreeSet<&str>, previous: Option<&str>, release: &Release) -> Result<Fresh, String> {
+    let recorded = deployments(state);
+    let vouches = |d: &Deployment| d.unverified.is_empty() && !d.sampled;
+    let lists: Vec<String> = kept.iter().filter(|m| recorded.iter().any(|(_, d)| &d.manifest == *m && vouches(d))).cloned().collect();
+    let checked: BTreeSet<String> = named_by(bucket, state, &lists)?.into_iter().flatten().collect();
+    let served: BTreeSet<(&str, &str)> = recorded
+        .iter()
+        .rev()
+        .find(|(_, d)| previous == Some(d.version.as_str()) && vouches(d))
+        .map(|(_, d)| d.assets.iter().map(|(path, sha)| (path.as_str(), sha.as_str())).collect())
+        .unwrap_or_default();
+    Ok(Fresh {
+        assets: release.assets.iter().filter(|a| !served.contains(&(a.path.as_str(), a.sha256.as_str()))).map(|a| a.path.clone()).collect(),
+        objects: release.objects.iter().filter(|o| put.contains(o.path.as_str()) || !checked.contains(&o.path)).map(|o| o.path.clone()).collect(),
+    })
 }
 
 pub fn now() -> u64 {
@@ -110,6 +166,9 @@ pub struct Publishing<'a> {
     pub keep: usize,
     /// Every object's bytes checked, or this many of them.
     pub check_objects: Option<usize>,
+    /// Every file checked, not only those no verified deployment served
+    /// (`Fresh`).
+    pub check_all: bool,
     /// What the bucket has is taken from a listing of it, not from the
     /// kept builds' lists: for a bucket that has lost objects they name
     /// (`sweep` says so).
@@ -282,8 +341,8 @@ fn look(served: &dyn Served, release: &Release, parts: &[&Part]) -> Vec<Result<V
 /// before, an asset can be the version before's, and an object just put
 /// can be absent, for some seconds. A request can fail between here
 /// and the site. Neither is the release's fault until it lasts.
-fn settled(served: &dyn Served, release: &Release, check_objects: Option<usize>, settle: Settle) -> Looked {
-    let parts = parts(release, check_objects);
+fn settled(served: &dyn Served, release: &Release, checked: &Release, check_objects: Option<usize>, settle: Settle) -> Looked {
+    let parts = parts(checked, check_objects);
     let mut left: Vec<&Part> = parts.iter().collect();
     let mut first = None;
     loop {
@@ -312,7 +371,7 @@ fn settled(served: &dyn Served, release: &Release, check_objects: Option<usize>,
 /// Compares what is served with the release, once: every asset, and
 /// every object or `check_objects` of them chosen across the list.
 pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize>) -> Looked {
-    settled(served, release, check_objects, Settle { wait: Duration::ZERO, ..Settle::default() })
+    settled(served, release, release, check_objects, Settle { wait: Duration::ZERO, ..Settle::default() })
 }
 
 /// How far a long step is, said every few seconds: how many of its
@@ -390,17 +449,20 @@ fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
 }
 
 /// Checks the live site against the release of the deployment recorded
-/// last, and records it as verified if the site serves it whole.
-pub fn verify(state: &Path, served: &dyn Served, release: &Release, check_objects: Option<usize>, settle: Settle) -> Result<Deployment, String> {
+/// last, and records it as verified if the site serves it whole: the
+/// files its publish was to check (`Deployment::fresh`), or every one
+/// with `all`.
+pub fn verify(state: &Path, served: &dyn Served, release: &Release, check_objects: Option<usize>, all: bool, settle: Settle) -> Result<Deployment, String> {
     let (path, deployment) = deployments(state).pop().ok_or("no deployment is recorded")?;
     if deployment.build != release.build {
         return Err(format!("the deployment recorded last is of build {}, the release is {}", deployment.build, release.build));
     }
-    let looked = settled(served, release, check_objects, settle);
+    let fresh = if all { None } else { deployment.fresh.as_ref().map(|f| f.of(release)) };
+    let looked = settled(served, release, fresh.as_ref().unwrap_or(release), check_objects, settle);
     if !looked.wrong.is_empty() {
         return Err(format!("{} does not serve the release (`rollback` puts back the version before):\n  {}", served.describe(), looked.wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
     }
-    let deployment = Deployment { unverified: looked.unreached, ..deployment };
+    let deployment = Deployment { unverified: looked.unreached, sampled: check_objects.is_some(), fresh: if all { None } else { deployment.fresh }, ..deployment };
     fs::write(&path, serde_json::to_vec_pretty(&deployment).expect("plain data")).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(deployment)
 }
@@ -418,12 +480,12 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // named and is put again, the same bytes at the same key.
     // Each step says how long it took.
     let step = Instant::now();
-    let before = kept(bucket, p.state, p.keep)?;
+    let mut before = kept(bucket, p.state, p.keep)?;
     let present: BTreeSet<String> = if p.list {
         println!("listing {}", bucket.describe());
         bucket.list_all()?.into_iter().map(|o| o.key).collect()
     } else {
-        before.named
+        std::mem::take(&mut before.named)
     };
     println!("{} has {} objects, by {}, in {:.0} s", bucket.describe(), present.len(), if p.list { "its listing".to_string() } else { format!("the lists of its {} kept builds", before.builds.len()) }, step.elapsed().as_secs_f64());
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
@@ -465,6 +527,12 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
     println!("{} is live: version {version}, after {:.0} s", host.describe(), step.elapsed().as_secs_f64());
 
+    // What the check looks at: what no verified deployment served.
+    let put: BTreeSet<&str> = missing.iter().map(|o| o.path.as_str()).collect();
+    let fresh = if p.check_all { None } else { Some(fresh(p.state, bucket, &before.manifests, &put, previous.as_deref(), release)?) };
+    let scoped = fresh.as_ref().map(|f| f.of(release));
+    let checked = scoped.as_ref().unwrap_or(release);
+
     // 3. What is served is the release, or the version before goes back.
     // A new version takes a moment to be what every edge serves, and
     // the Worker says its build before the assets are the new ones
@@ -472,12 +540,12 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // one): the site is checked once it says this build and
     // serves its assets, or as it is after a minute of not.
     let began = Instant::now();
-    let arrived = || served.build().ok().flatten().as_deref() == Some(release.build.as_str()) && assets_wrong(served, release).is_ok_and(|wrong| wrong.is_empty());
+    let arrived = || served.build().ok().flatten().as_deref() == Some(release.build.as_str()) && assets_wrong(served, checked).is_ok_and(|wrong| wrong.is_empty());
     while !arrived() && began.elapsed() < p.settle.wait {
         std::thread::sleep(p.settle.poll);
     }
     println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
-    let looked = settled(served, release, p.check_objects, p.settle);
+    let looked = settled(served, release, checked, p.check_objects, p.settle);
     // What still differs is wrong, and the version before goes back.
     if !looked.wrong.is_empty() {
         let back = match &previous {
@@ -492,7 +560,9 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // What was not reached is not known to be wrong: the version stays
     // live, and the deployment is recorded as not verified (`verify`).
     if looked.unreached.is_empty() {
-        println!("{} serves the release: {} assets and {} objects checked, the Deck's download's among them", served.describe(), release.assets.len(), p.check_objects.unwrap_or(release.objects.len()).min(release.objects.len()));
+        let objects = p.check_objects.unwrap_or(checked.objects.len()).min(checked.objects.len());
+        let which = if fresh.is_some() { ", the files no verified deployment served" } else { ", the Deck's download's among them" };
+        println!("{} serves the release: {} of {} assets and {objects} of {} objects checked{which}", served.describe(), checked.assets.len(), release.assets.len(), release.objects.len());
     } else {
         println!("{} was not reached for {} parts of the check, and differs in none it was reached for", served.describe(), looked.unreached.len());
     }
@@ -514,6 +584,8 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         assets: release.assets.iter().map(|a| (a.path.clone(), a.sha256.clone())).collect(),
         objects: release.objects.len(),
         unverified: looked.unreached,
+        fresh,
+        sampled: p.check_objects.is_some(),
     };
     let path = record(p.state, &deployment)?;
     println!("recorded in {}", path.display());

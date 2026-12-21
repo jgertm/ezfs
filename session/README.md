@@ -43,6 +43,7 @@ The instrument line shows `AP` in green while the autopilot is engaged.
 
 The autopilot has no autothrottle. Engagement does not change the throttle.
 The pilot sets the throttle while the autopilot is engaged. Throttle input does not disconnect it.
+At idle, or slow at the throttle setting for level flight, the aircraft cannot climb back to the altitude. Then the autopilot descends just above the stall margin. Add power to recover.
 
 ### Control law
 

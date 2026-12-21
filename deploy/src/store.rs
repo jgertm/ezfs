@@ -84,7 +84,10 @@ impl Bucket for DirBucket {
     fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
         let objects = self.root.join("objects");
         let mut keys = vec![];
-        let mut stack = vec![objects.clone()];
+        // From the directory the prefix names, not the whole bucket: a
+        // list of `_manifests/` is not a walk of every object.
+        let under = prefix.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let mut stack = vec![objects.join(under)];
         while let Some(dir) = stack.pop() {
             let Ok(entries) = fs::read_dir(&dir) else { continue };
             for entry in entries.flatten() {

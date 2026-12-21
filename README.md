@@ -86,7 +86,7 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 
 | Area | Limit | Details |
 |---|---|---|
-| Aircraft | The aerodynamic model applies to subsonic flight. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline, so the model has no lateral imbalance. | [Flight model](sim/README.md) |
+| Aircraft | The aerodynamic model applies to subsonic flight. Fuel use does not reduce the aircraft mass. All loads and fuel are on the centreline, so the model has no lateral imbalance. The 172S, trimmed slow at part throttle, rolls hands off: 11° in 20 s at 93 kt and throttle 0.65. | [Flight model](sim/README.md) |
 | Weather | Wind is uniform. Clouds do not cause turbulence, icing, or precipitation. | [Air and aerodynamics](sim/README.md#air-and-aerodynamics), [sky and clouds](render/README.md#sky-and-clouds) |
 | Water | Waves change reflected light on a flat surface. Sea level has no tide. | [Water and ground](render/README.md#water-and-ground), [terrain](assets/README.md#terrain-and-airports) |
 | Terrain and airports | Data resolution varies by region. Runway starts cover the conterminous United States. | [Scene data](assets/README.md) |
