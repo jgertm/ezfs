@@ -12,7 +12,8 @@ the smallest there is: California's has 25,975 bridges in 11 MB.
 
 A year's file is published once, the June after. To move to a later
 year, change the year and take the checksum Bazel reports on the first
-download.
+download. Then upload the new file to the release `mirror`, under the
+name the second address gives.
 """
 
 module(name = "fhwa_nbi")
@@ -26,7 +27,13 @@ _YEAR = 2025
         name = state.lower(),
         downloaded_file_path = "{}{}.txt".format(state, _YEAR % 100),
         integrity = integrity,
-        url = "https://www.fhwa.dot.gov/bridge/nbi/{}/delimited/{}{}.txt".format(_YEAR, state, _YEAR % 100),
+        urls = [
+            "https://www.fhwa.dot.gov/bridge/nbi/{}/delimited/{}{}.txt".format(_YEAR, state, _YEAR % 100),
+            # A copy, for when FHWA's site is out of reach: an asset of the
+            # release `mirror` of jgertm/ezfs, named for the address above,
+            # percent-encoded with `+` for `%` (`+` is `%2B` in the address).
+            "https://github.com/jgertm/ezfs/releases/download/mirror/https%2B3A%2B2F%2B2Fwww.fhwa.dot.gov%2B2Fbridge%2B2Fnbi%2B2F{}%2B2Fdelimited%2B2F{}{}.txt".format(_YEAR, state, _YEAR % 100),
+        ],
     )
     for state, integrity in [
         ("CA", "sha256-b5z2ks2C/5rVdXnj90a9/FUSaIKTOz0OKBXavmy0ZfU="),
