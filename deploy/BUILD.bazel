@@ -15,8 +15,8 @@ rust_library(
     name = "lib",
     visibility = ["//deploy:__subpackages__"],
     srcs = [
-        "src/curl.rs",
         "src/host.rs",
+        "src/http.rs",
         "src/lib.rs",
         "src/publish.rs",
         "src/release.rs",
@@ -32,24 +32,27 @@ rust_library(
         "//telemetry",
         "//terrain:format",
         "@crates//:base64",
+        "@crates//:bytes",
         "@crates//:flate2",
+        "@crates//:futures-util",
+        "@crates//:http-body-util",
+        "@crates//:hyper",
+        "@crates//:hyper-rustls",
+        "@crates//:hyper-util",
+        "@crates//:rustls",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:sha2",
+        "@crates//:tokio",
+        "@crates//:webpki-roots",
     ],
 )
-
-# The pinned curl that src/curl.rs runs (third_party/multitool), by
-# $CURL, for each program and test that makes requests.
-CURL = "@multitool//tools/curl"
 
 rust_test(
     name = "lib_test",
     size = "small",
     crate = ":lib",
-    data = [CURL],
     edition = "2024",
-    env = {"CURL": "$(rootpath %s)" % CURL},
 )
 
 # The tool alone: what lays the release out (release.bzl).
@@ -105,12 +108,10 @@ rust_binary(
         ":release",
         "//app:asked_addresses",
         "//server:opt",
-        CURL,
     ],
     edition = "2024",
     env = {
         "ASKED": "app/asked_addresses.txt",
-        "CURL": "$(rootpath %s)" % CURL,
         "RELEASE": "deploy/release/release.json",
         "WORKER": "$(rootpath worker/worker.js)",
     },
@@ -152,13 +153,9 @@ rust_test(
     name = "publish_test",
     size = "small",
     srcs = ["tests/publish.rs"],
-    data = [
-        ":lay_out",
-        CURL,
-    ],
+    data = [":lay_out"],
     edition = "2024",
     env = {
-        "CURL": "$(rootpath %s)" % CURL,
         "LAY_OUT": "$(rootpath :lay_out)",
     },
     deps = [

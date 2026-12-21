@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use serde_json::{Value, json};
 
-use crate::curl::{self, Transfer};
+use crate::http::{self, Body, Part, Request};
 use crate::release::{Release, sha256_hex};
 
 /// What goes up: the release's assets (read from `apex`), its script,
@@ -119,31 +119,26 @@ pub struct Cloudflare {
     pub account: String,
     pub token: String,
     pub script: String,
-    pub scratch: PathBuf,
 }
 
 impl Cloudflare {
-    fn scratch(&self, name: &str) -> PathBuf {
-        let _ = fs::create_dir_all(&self.scratch);
-        self.scratch.join(name)
-    }
 
     /// A call to the API: its JSON answer, or why it failed.
-    pub fn call(&self, method: &str, path: &str, body: Option<&Value>, form: Vec<String>, bearer: Option<&str>) -> Result<Value, String> {
-        let output = self.scratch("answer.json");
+    /// `form` is sent when there is no `body`, and if it has parts.
+    pub fn call(&self, method: &str, path: &str, body: Option<&Value>, form: Vec<Part>, bearer: Option<&str>) -> Result<Value, String> {
         let mut headers = vec![("Authorization".to_string(), format!("Bearer {}", bearer.unwrap_or(&self.token)))];
-        let body_file = match body {
+        let body = match body {
             Some(body) => {
-                let file = self.scratch("body.json");
-                fs::write(&file, body.to_string()).map_err(|e| e.to_string())?;
                 headers.push(("Content-Type".into(), "application/json".into()));
-                Some(file)
+                Body::Bytes(body.to_string().into_bytes())
             }
-            None => None,
+            None if form.is_empty() => Body::Empty,
+            None => Body::Form(form),
         };
         let url = if path.starts_with("https://") { path.to_string() } else { format!("{API}{path}") };
-        let status = curl::run(&[Transfer { method: method.into(), url, headers, body: body_file, form, output: output.clone() }])?[0];
-        let answer: Value = serde_json::from_slice(&fs::read(&output).unwrap_or_default()).unwrap_or(Value::Null);
+        let got = http::run(&[Request { method: method.into(), url, headers, body }]).remove(0);
+        let status = got.status;
+        let answer: Value = serde_json::from_slice(&got.body).unwrap_or(Value::Null);
         if !(200..300).contains(&status) || answer["success"] == json!(false) {
             return Err(format!("{method} {path}: HTTP {status}: {}", answer["errors"]));
         }
@@ -175,14 +170,13 @@ impl Host for Cloudflare {
         let mut jwt = session["result"]["jwt"].as_str().ok_or("no upload token")?.to_string();
         // Only what Cloudflare lacks, in the batches it asks for.
         let buckets: Vec<Vec<String>> = serde_json::from_value(session["result"]["buckets"].clone()).unwrap_or_default();
-        for (n, bucket) in buckets.iter().enumerate() {
+        for bucket in &buckets {
             let mut form = vec![];
-            for (m, hash) in bucket.iter().enumerate() {
+            for hash in bucket {
                 let (file, content_type) = by_hash.get(hash).ok_or_else(|| format!("Cloudflare asks for {hash}, which is not in the manifest"))?;
-                let encoded = self.scratch(&format!("asset-{n}-{m}.b64"));
-                let content = fs::read(file).map_err(|e| e.to_string())?;
-                fs::write(&encoded, base64::engine::general_purpose::STANDARD.encode(content)).map_err(|e| e.to_string())?;
-                form.push(format!("{hash}=<{};type={content_type}", encoded.display()));
+                let content = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                let bytes = base64::engine::general_purpose::STANDARD.encode(content).into_bytes();
+                form.push(Part { name: hash.clone(), filename: None, content_type: content_type.clone(), bytes });
             }
             let answer = self.call("POST", &format!("/accounts/{}/workers/assets/upload?base64=true", self.account), None, form, Some(&jwt.clone()))?;
             if let Some(done) = answer["result"]["jwt"].as_str() {
@@ -197,17 +191,13 @@ impl Host for Cloudflare {
             "bindings": version.bindings,
             "assets": {"jwt": jwt, "config": version.assets_config},
         });
-        let meta_file = self.scratch("metadata.json");
-        fs::write(&meta_file, metadata.to_string()).map_err(|e| e.to_string())?;
-        let script_file = self.scratch("worker.js");
-        fs::write(&script_file, version.script).map_err(|e| e.to_string())?;
         self.call(
             "PUT",
             &self.scripts(),
             None,
             vec![
-                format!("metadata=<{};type=application/json", meta_file.display()),
-                format!("worker.js=@{};type=application/javascript+module;filename=worker.js", script_file.display()),
+                Part { name: "metadata".into(), filename: None, content_type: "application/json".into(), bytes: metadata.to_string().into_bytes() },
+                Part { name: "worker.js".into(), filename: Some("worker.js".into()), content_type: "application/javascript+module".into(), bytes: version.script.as_bytes().to_vec() },
             ],
             None,
         )?;

@@ -622,13 +622,12 @@ struct Through<'a> {
 }
 
 impl<'a> Through<'a> {
-    fn new(s3: &S3, bucket: &'a DirBucket, scratch: PathBuf) -> Through<'a> {
+    fn new(s3: &S3, bucket: &'a DirBucket) -> Through<'a> {
         let r2 = R2Bucket {
             endpoint: format!("http://127.0.0.1:{}", s3.port),
             bucket: "data".into(),
             access_key: "key".into(),
             secret: "secret".into(),
-            scratch,
             serial: false,
             // As `store::PAUSES` grows, in a test's time.
             pauses: vec![Duration::from_millis(10), Duration::from_millis(40), Duration::from_millis(160)],
@@ -680,7 +679,7 @@ fn a_put_that_r2_answers_with_a_5xx_is_sent_again_three_times() {
         let host = DirHost { root: root.join("stand-in/worker") };
         let (one, apex) = release(&root.join("site"), 1);
         let s3 = S3::start(DirBucket { root: bucket.root.clone() }, faults);
-        let through = Through::new(&s3, &bucket, root.join("scratch"));
+        let through = Through::new(&s3, &bucket);
         let state = root.join("stand-in/state");
         let published = publish::publish(&publishing(&root.join("site"), &one, &apex, &state), &through, &host, &StandIn { host: &host, bucket: &bucket });
         (published, through.retries(), s3, bucket)

@@ -466,13 +466,7 @@ fn credentials(config: &str) -> Result<Credentials, String> {
 }
 
 fn api(c: &Credentials) -> deploy::host::Cloudflare {
-    deploy::host::Cloudflare { account: c.account.clone(), token: c.token.clone(), script: String::new(), scratch: scratch() }
-}
-
-fn scratch() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ezfs-load-{}", std::process::id()));
-    let _ = std::fs::create_dir_all(&dir);
-    dir
+    deploy::host::Cloudflare { account: c.account.clone(), token: c.token.clone(), script: String::new() }
 }
 
 /// A bucket of the account, through R2's S3 API with the token's key
@@ -480,7 +474,7 @@ fn scratch() -> PathBuf {
 fn bucket(c: &Credentials, name: &str) -> Result<deploy::store::R2Bucket, String> {
     let verified = api(c).call("GET", &format!("/accounts/{}/tokens/verify", c.account), None, vec![], None)?;
     let id = verified["result"]["id"].as_str().ok_or("the token has no id")?.to_string();
-    Ok(deploy::store::R2Bucket::new(&c.account, name, id, deploy::release::sha256_hex(c.token.as_bytes()), scratch()))
+    Ok(deploy::store::R2Bucket::new(&c.account, name, id, deploy::release::sha256_hex(c.token.as_bytes())))
 }
 
 /// The telemetry bucket's sessions: those of load tests, and the rest.

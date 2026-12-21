@@ -3,8 +3,8 @@
 //! checking, rolling back and pulling telemetry (`publish`).
 //! deploy/README.md says what goes where and why.
 
-pub mod curl;
 pub mod host;
+pub mod http;
 pub mod publish;
 pub mod release;
 pub mod sigv4;

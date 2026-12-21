@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use clap::{Args, Parser, Subcommand};
-use deploy::curl::{self, Transfer};
+use deploy::http::{self, Body, Request};
 use deploy::host::{Cloudflare, DirHost};
 use deploy::publish::{self, Publishing, Served, StandIn};
 use deploy::release::{self, Release, sha256_hex};
@@ -277,19 +277,13 @@ const NEEDED: [(&str, &str); 2] = [
     ("Workers R2 Storage Write", "the buckets' objects, through R2's S3 API"),
 ];
 
-fn scratch() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("ezfs-deploy-{}", std::process::id()));
-    let _ = fs::create_dir_all(&dir);
-    dir
-}
-
 /// Checks the token, and says what it lacks: its own permissions where
 /// it may read them (`Account API Tokens Read`), and otherwise a call
 /// each of the needed ones allows. Its id, which with the SHA-256 of
 /// the token is its S3 key pair
 /// (https://developers.cloudflare.com/r2/api/tokens/).
 fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
-    let api = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: String::new(), scratch: scratch() };
+    let api = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: String::new() };
     let verified = api.call("GET", &format!("/accounts/{}/tokens/verify", c.account), None, vec![], None)?;
     let id = verified["result"]["id"].as_str().ok_or("the token has no id")?.to_string();
     if verified["result"]["status"] != "active" {
@@ -333,7 +327,7 @@ fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
 }
 
 fn r2(c: &Credentials, token_id: &str, bucket: &str) -> R2Bucket {
-    R2Bucket::new(&c.account, bucket, token_id.into(), sha256_hex(c.token.as_bytes()), scratch())
+    R2Bucket::new(&c.account, bucket, token_id.into(), sha256_hex(c.token.as_bytes()))
 }
 
 /// The stand-in's bucket and Worker.
@@ -350,50 +344,34 @@ struct Live {
 
 impl Live {
     fn get(&self, urls: &[(String, Vec<(String, String)>)]) -> Result<Vec<(u16, Option<Vec<u8>>)>, String> {
-        // A directory of this call's own: the objects are checked on
-        // many threads at once.
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let dir = scratch().join(format!("live-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        let transfers: Vec<Transfer> = urls
-            .iter()
-            .enumerate()
-            .map(|(n, (url, headers))| Transfer { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: None, form: vec![], output: dir.join(format!("got-{n}")) })
-            .collect();
-        // A transfer with no answer says nothing of the release: it is
-        // asked again, and a site that still does not answer is an error,
-        // not a missing file.
-        let mut statuses = curl::run(&transfers);
+        let requests: Vec<Request> = urls.iter().map(|(url, headers)| Request { method: "GET".into(), url: url.clone(), headers: headers.clone(), body: Body::Empty }).collect();
+        Ok(Self::asked(&requests)?.into_iter().map(|a| (a.status, (a.status == 200).then_some(a.body))).collect())
+    }
+
+    /// The answers. A request with no answer says nothing of the
+    /// release: it is asked again, and a site that still does not
+    /// answer is an error, not a missing file.
+    fn asked(requests: &[Request]) -> Result<Vec<http::Answer>, String> {
+        let mut answers = http::run(requests);
         for _ in 0..3 {
-            let Ok(now) = statuses.as_mut() else { break };
-            let again: Vec<usize> = (0..now.len()).filter(|&n| now[n] == 0).collect();
+            let again: Vec<usize> = (0..answers.len()).filter(|&n| answers[n].status == 0).collect();
             if again.is_empty() {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_secs(5));
-            match curl::run(&again.iter().map(|&n| transfers[n].clone()).collect::<Vec<_>>()) {
-                Ok(retried) => again.iter().zip(retried).for_each(|(&n, s)| now[n] = s),
-                Err(e) => statuses = Err(e),
-            }
+            let retried = http::run(&again.iter().map(|&n| requests[n].clone()).collect::<Vec<_>>());
+            again.iter().zip(retried).for_each(|(&n, a)| answers[n] = a);
         }
-        let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| (s, if s == 200 { fs::read(&t.output).ok() } else { None })).collect::<Vec<_>>());
-        let _ = fs::remove_dir_all(&dir);
-        let statuses = statuses?;
-        if let Some(n) = statuses.iter().position(|&s| s == 0) {
-            return Err(format!("{} gave no answer, asked four times: the site cannot be checked from here", transfers[n].url));
+        if let Some(n) = answers.iter().position(|a| a.status == 0) {
+            return Err(format!("{} gave no answer, asked four times: the site cannot be checked from here", requests[n].url));
         }
-        Ok(got.expect("the statuses were"))
+        Ok(answers)
     }
 
-    fn header(&self, url: &str, name: &str, headers: &[&str]) -> Result<Option<String>, String> {
-        let mut command = Command::new("curl");
-        command.args(["--silent", "--show-error", "--head", url]);
-        for h in headers {
-            command.args(["--header", h]);
-        }
-        let out = command.output().map_err(|e| format!("curl: {e}"))?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        Ok(text.lines().find_map(|l| l.split_once(':').filter(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.trim().to_string())))
+    fn header(&self, url: &str, name: &str, headers: &[(&str, &str)]) -> Result<Option<String>, String> {
+        let headers = headers.iter().map(|(n, v)| (n.to_string(), v.to_string())).collect();
+        let answer = Self::asked(&[Request { method: "HEAD".into(), url: url.into(), headers, body: Body::Empty }])?.remove(0);
+        Ok(answer.header(name).map(str::to_string))
     }
 }
 
@@ -443,23 +421,18 @@ impl Served for Live {
             wrong.push(format!("/ has another Content-Security-Policy: {csp:?}"));
         }
         if let Some(object) = release.objects.iter().find(|o| o.path.ends_with(".ter")) {
-            let origin = format!("Origin: {}", self.site);
-            let allowed = self.header(&format!("{}/{}", self.data, object.path), "access-control-allow-origin", &[&origin])?;
+            let allowed = self.header(&format!("{}/{}", self.data, object.path), "access-control-allow-origin", &[("Origin", &self.site)])?;
             if allowed.as_deref() != Some(self.site.as_str()) && allowed.as_deref() != Some("*") {
                 wrong.push(format!("the data origin does not allow the site's (CORS): {allowed:?}"));
             }
         }
-        let dir = scratch();
-        let body = dir.join("not-a-record.json");
-        fs::write(&body, "{}").map_err(|e| e.to_string())?;
-        let status = curl::run(&[Transfer {
+        let status = Self::asked(&[Request {
             method: "POST".into(),
             url: format!("{}/telemetry", self.site),
             headers: vec![("Content-Type".into(), "application/json".into())],
-            body: Some(body),
-            form: vec![],
-            output: dir.join("telemetry-answer"),
-        }])?[0];
+            body: Body::Bytes(b"{}".to_vec()),
+        }])?[0]
+            .status;
         if status != 400 {
             wrong.push(format!("telemetry took what is not a record: HTTP {status}, not 400"));
         }
@@ -542,7 +515,7 @@ fn run(cli: Cli) -> Result<(), String> {
             } else {
                 let c = credentials(&home(&a.target.config))?;
                 let id = check_token(&c, &a.target.data_bucket)?;
-                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: a.target.worker.clone(), scratch: scratch() };
+                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: a.target.worker.clone() };
                 let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
                 let bucket = r2(&c, &id, &a.target.data_bucket);
                 import_records(&state, &bucket)?;
@@ -578,7 +551,7 @@ fn run(cli: Cli) -> Result<(), String> {
             } else {
                 let c = credentials(&home(&t.config))?;
                 let id = check_token(&c, &t.data_bucket)?;
-                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: t.worker.clone(), scratch: scratch() };
+                let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: t.worker.clone() };
                 let bucket = r2(&c, &id, &t.data_bucket);
                 import_records(&home(&t.state), &bucket)?;
                 publish::roll_back(&bucket, &host, &Live { site: t.site_origin.clone(), data: String::new() })?
