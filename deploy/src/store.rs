@@ -180,15 +180,17 @@ impl R2Bucket {
     }
 }
 
-/// Whether a put that answered `status` is sent again: a 5xx, or no
-/// answer at all (0: the connection failed or dropped, or the transfer
-/// ended in a curl error). R2's error codes say of HTTP 500
+/// Whether a put that answered `status` is sent again: a 5xx, a 429,
+/// or no answer at all (0: the connection failed or dropped, or the
+/// transfer ended in a curl error). R2's error codes say of HTTP 500
 /// InternalError "Retry the request" and of HTTP 503 ServiceUnavailable
 /// "Retry with exponential backoff"
-/// (https://developers.cloudflare.com/r2/api/error-codes/). A 4xx is
-/// the request's own fault and is not sent again.
+/// (https://developers.cloudflare.com/r2/api/error-codes/). R2 answered
+/// one put of a new key with HTTP 429 "Reduce your concurrent request
+/// rate for the same object". Another 4xx is the request's own fault
+/// and is not sent again.
 pub fn retryable(status: u16) -> bool {
-    status == 0 || (500..600).contains(&status)
+    status == 0 || status == 429 || (500..600).contains(&status)
 }
 
 fn said(status: u16) -> String {

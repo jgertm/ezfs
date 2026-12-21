@@ -8,8 +8,15 @@
 //! processes; a curl runs up to `PARALLEL` of its transfers at a time,
 //! because small objects are held up by each request's round trip, not
 //! by the line.
+//!
+//! Each host is looked up once, by the system's resolver, and curl is
+//! given its addresses (`resolve`). A curl's own lookups failed at once
+//! ("Could not resolve host") for 898 of 114,768 puts on a BuildBuddy
+//! runner, where about 100 transfers ran at a time.
 
+use std::collections::BTreeMap;
 use std::io::Write;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -33,8 +40,51 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The config file for `transfers`: what curl reads on its standard input.
-pub fn config(transfers: &[Transfer]) -> String {
+/// A URL's host and port, for `resolve`: none for an address, which
+/// needs no lookup.
+fn host_port(url: &str) -> Option<(String, u16)> {
+    let (scheme, rest) = url.split_once("://")?;
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    let default = match scheme {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((host, port)) => (host, port.parse().ok()?),
+        _ => (authority, default),
+    };
+    if host.is_empty() || host.starts_with('[') || host.parse::<IpAddr>().is_ok() {
+        return None;
+    }
+    Some((host.to_string(), port))
+}
+
+/// The addresses of each host the transfers go to, as `resolve` takes
+/// them (`a,b,[c]`). Each host is looked up once in the process. A
+/// host that the lookup fails for is left to curl, whose error the put
+/// then retries.
+fn addresses(transfers: &[Transfer]) -> BTreeMap<(String, u16), String> {
+    static KNOWN: std::sync::Mutex<BTreeMap<(String, u16), String>> = std::sync::Mutex::new(BTreeMap::new());
+    let mut known = KNOWN.lock().expect("not poisoned");
+    for key in transfers.iter().filter_map(|t| host_port(&t.url)) {
+        if known.contains_key(&key) {
+            continue;
+        }
+        let Ok(found) = (key.0.as_str(), key.1).to_socket_addrs() else { continue };
+        let mut ips: Vec<String> = found.map(|a| if a.is_ipv6() { format!("[{}]", a.ip()) } else { a.ip().to_string() }).collect();
+        ips.dedup();
+        if !ips.is_empty() {
+            known.insert(key, ips.join(","));
+        }
+    }
+    known.clone()
+}
+
+/// The config file for `transfers`: what curl reads on its standard
+/// input. `addresses` are those of the hosts (`addresses`).
+pub fn config(transfers: &[Transfer], addresses: &BTreeMap<(String, u16), String>) -> String {
     let mut config = String::new();
     if transfers.len() > 1 {
         // Global: holds across every `next`. `parallel-immediate`: each
@@ -53,6 +103,10 @@ pub fn config(transfers: &[Transfer]) -> String {
             config += "next\n";
         }
         config += &format!("url = {}\nrequest = {}\noutput = {}\n", quoted(&t.url), quoted(&t.method), quoted(&t.output.to_string_lossy()));
+        if let Some(ips) = host_port(&t.url).and_then(|key| addresses.get(&key).map(|ips| (key, ips))) {
+            let ((host, port), ips) = ips;
+            config += &format!("resolve = {}\n", quoted(&format!("{host}:{port}:{ips}")));
+        }
         config += "silent\nshow-error\nwrite-out = \"%{urlnum} %{http_code} connected=%{time_connect} tls=%{time_appconnect} first-byte=%{time_starttransfer} total=%{time_total} ip=%{remote_ip} http=%{http_version} exit=%{exitcode}\\n\"\nconnect-timeout = 20\nmax-time = 600\n";
         for (name, value) in &t.headers {
             config += &format!("header = {}\n", quoted(&format!("{name}: {value}")));
@@ -83,7 +137,7 @@ pub fn run(transfers: &[Transfer]) -> Result<Vec<u16>, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("curl: {e}"))?;
-    child.stdin.take().expect("piped").write_all(config(transfers).as_bytes()).map_err(|e| format!("curl: {e}"))?;
+    child.stdin.take().expect("piped").write_all(config(transfers, &addresses(transfers)).as_bytes()).map_err(|e| format!("curl: {e}"))?;
     let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -138,8 +192,10 @@ mod tests {
             form: vec![],
             output: "/tmp/out".into(),
         };
-        let config = config(&[t("https://a/1"), t("https://a/2")]);
+        let addresses = BTreeMap::from([(("a".to_string(), 443), "192.0.2.1,[2001:db8::1]".to_string())]);
+        let config = config(&[t("https://a/1"), t("https://a/2")], &addresses);
         assert_eq!(config.matches("next\n").count(), 1);
+        assert_eq!(config.matches("resolve = \"a:443:192.0.2.1,[2001:db8::1]\"\n").count(), 2);
         assert!(config.contains("header = \"Authorization: Bearer a\\\"b\"\n"));
         assert!(config.contains("data-binary = \"@/tmp/x\"\n"));
         assert!(config.starts_with("parallel\nparallel-immediate\n"));
@@ -191,6 +247,15 @@ mod tests {
         let together: Vec<String> = transfers.iter().map(|t| std::fs::read_to_string(&t.output).unwrap()).collect();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(together, ["3", "3", "3"], "how many transfers were connected when each was answered");
+    }
+
+    #[test]
+    fn hosts_are_named_with_their_ports_and_addresses_are_not() {
+        assert_eq!(host_port("https://x.r2.cloudflarestorage.com/b/k?x=1"), Some(("x.r2.cloudflarestorage.com".into(), 443)));
+        assert_eq!(host_port("http://localhost:8765/"), Some(("localhost".into(), 8765)));
+        assert_eq!(host_port("http://127.0.0.1:8765/"), None);
+        assert_eq!(host_port("http://[::1]:8765/"), None);
+        assert_eq!(host_port("https://a"), Some(("a".into(), 443)));
     }
 
     #[test]
