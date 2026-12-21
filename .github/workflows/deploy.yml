@@ -56,9 +56,11 @@ jobs:
           if [[ $GITHUB_REF == refs/heads/main || $GITHUB_REF == refs/heads/t3/cache-main-deploy-builds ]]; then
             [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
               { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
-            # The header separates variables with commas.
-            [[ $CLOUDFLARE_ACCOUNT_ID$CLOUDFLARE_API_TOKEN != *,* ]] || { echo "a Cloudflare secret has a comma" >&2; exit 1; }
-            headers+=("--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN")
+            # A header for each: one header's value is one variable.
+            headers+=(
+              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
+              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN"
+            )
             script+=' && bazel run --config=rbe --config=ci --renderer=software //deploy -- publish'
           fi
           bb remote \
