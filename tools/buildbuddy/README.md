@@ -14,6 +14,7 @@ The free plan gives 100 GB of cache transfer each month and up to 80 cores.
 2. Write the key to `~/.config/ezfs/buildbuddy_api_key` with mode 600.
 
 `credentials.py` gives the key to Bazel as a header. The key is not on the command line.
+The helper uses `$BUILDBUDDY_API_KEY` first, which a BuildBuddy remote runner sets.
 
 ## Remote execution
 
