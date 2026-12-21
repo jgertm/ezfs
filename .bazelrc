@@ -79,4 +79,6 @@ common:ci --repository_cache=/mnt/ezfs/repos
 # workflow keeps the downloads alone.
 common:ci --repo_contents_cache=
 build:ci --disk_cache=/mnt/ezfs/disk
+# Build all that can be built, for the cache, and report every failure.
+build:ci --keep_going
 common:ci --color=yes --curses=no --show_progress_rate_limit=30
