@@ -143,11 +143,13 @@ struct Target {
     /// The bucket telemetry is kept in
     #[arg(long, default_value = "ezfs-telemetry")]
     telemetry_bucket: String,
-    /// Where the account's id and API token are: `cloudflare_account_id`,
+    /// Where the account's id and API token are, when CLOUDFLARE_ACCOUNT_ID
+    /// and CLOUDFLARE_API_TOKEN are not set: `cloudflare_account_id`,
     /// `cloudflare_api_token`
     #[arg(long, default_value = "~/.config/ezfs")]
     config: String,
-    /// Where deployments are recorded
+    /// Where this machine keeps copies of the manifests. The deployments
+    /// are recorded in the data bucket.
     #[arg(long, default_value = "~/.local/state/ezfs/deploy")]
     state: String,
 }
@@ -245,12 +247,26 @@ struct Credentials {
     token: String,
 }
 
+/// Each from its environment variable, as a CI runner gives it, or
+/// else from its file in `config`.
 fn credentials(config: &Path) -> Result<Credentials, String> {
-    let read = |name: &str| {
+    let read = |variable: &str, name: &str| {
+        if let Some(value) = std::env::var(variable).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+            return Ok(value);
+        }
         let path = config.join(name);
-        fs::read_to_string(&path).map(|s| s.trim().to_string()).map_err(|e| format!("{}: {e} (deploy/README.md, Credentials)", path.display()))
+        fs::read_to_string(&path).map(|s| s.trim().to_string()).map_err(|e| format!("no {variable}, and {}: {e} (deploy/README.md, Credentials)", path.display()))
     };
-    Ok(Credentials { account: read("cloudflare_account_id")?, token: read("cloudflare_api_token")? })
+    Ok(Credentials { account: read("CLOUDFLARE_ACCOUNT_ID", "cloudflare_account_id")?, token: read("CLOUDFLARE_API_TOKEN", "cloudflare_api_token")? })
+}
+
+/// Moves the records this machine kept before they went to the bucket.
+fn import_records(state: &Path, bucket: &dyn Bucket) -> Result<(), String> {
+    let moved = publish::import_records(state, bucket)?;
+    if moved > 0 {
+        println!("moved {moved} deployment records from {} to {}", state.join("deployments").display(), bucket.describe());
+    }
+    Ok(())
 }
 
 /// The permission groups publishing needs, by the API's names
@@ -521,13 +537,16 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             let deployment = if a.target.dry_run {
                 let (bucket, host) = stand_in(&a.target, &a.target.data_bucket);
+                import_records(&state, &bucket)?;
                 publish::publish(&publishing, &bucket, &host, &StandIn { host: &host, bucket: &bucket })?
             } else {
                 let c = credentials(&home(&a.target.config))?;
                 let id = check_token(&c, &a.target.data_bucket)?;
                 let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: a.target.worker.clone(), scratch: scratch() };
                 let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
-                publish::publish(&publishing, &r2(&c, &id, &a.target.data_bucket), &host, &live)?
+                let bucket = r2(&c, &id, &a.target.data_bucket);
+                import_records(&state, &bucket)?;
+                publish::publish(&publishing, &bucket, &host, &live)?
             };
             tag(&checkout, &deployment, a.target.dry_run)?;
             verified(&deployment)
@@ -536,10 +555,15 @@ fn run(cli: Cli) -> Result<(), String> {
             let (release, _) = built_release(a.release.as_deref())?;
             let deployment = if a.target.dry_run {
                 let (bucket, host) = stand_in(&a.target, &a.target.data_bucket);
-                publish::verify(&home(&a.target.stand_in).join("state"), &StandIn { host: &host, bucket: &bucket }, &release, a.check_objects, a.check_all, publish::Settle::default())?
+                import_records(&home(&a.target.stand_in).join("state"), &bucket)?;
+                publish::verify(&bucket, &StandIn { host: &host, bucket: &bucket }, &release, a.check_objects, a.check_all, publish::Settle::default())?
             } else {
+                let c = credentials(&home(&a.target.config))?;
+                let id = check_token(&c, &a.target.data_bucket)?;
+                let bucket = r2(&c, &id, &a.target.data_bucket);
+                import_records(&home(&a.target.state), &bucket)?;
                 let live = Live { site: a.target.site_origin.clone(), data: release.data_origin.clone() };
-                publish::verify(&home(&a.target.state), &live, &release, a.check_objects, a.check_all, publish::Settle::default())?
+                publish::verify(&bucket, &live, &release, a.check_objects, a.check_all, publish::Settle::default())?
             };
             verified(&deployment)?;
             println!("{} serves build {}, whole", a.target.site_origin, deployment.build);
@@ -549,12 +573,15 @@ fn run(cli: Cli) -> Result<(), String> {
             let (checkout, _, _) = commit()?;
             let deployment = if t.dry_run {
                 let (bucket, host) = stand_in(&t, &t.data_bucket);
-                publish::roll_back(&home(&t.stand_in).join("state"), &host, &StandIn { host: &host, bucket: &bucket })?
+                import_records(&home(&t.stand_in).join("state"), &bucket)?;
+                publish::roll_back(&bucket, &host, &StandIn { host: &host, bucket: &bucket })?
             } else {
                 let c = credentials(&home(&t.config))?;
-                check_token(&c, &t.data_bucket)?;
+                let id = check_token(&c, &t.data_bucket)?;
                 let host = Cloudflare { account: c.account.clone(), token: c.token.clone(), script: t.worker.clone(), scratch: scratch() };
-                publish::roll_back(&home(&t.state), &host, &Live { site: t.site_origin.clone(), data: String::new() })?
+                let bucket = r2(&c, &id, &t.data_bucket);
+                import_records(&home(&t.state), &bucket)?;
+                publish::roll_back(&bucket, &host, &Live { site: t.site_origin.clone(), data: String::new() })?
             };
             tag(&checkout, &deployment, t.dry_run)?;
             verified(&deployment)

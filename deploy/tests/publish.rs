@@ -106,7 +106,8 @@ impl Bucket for Watched<'_> {
     }
 
     fn list(&self, prefix: &str) -> Result<Vec<String>, String> {
-        if prefix != publish::MANIFESTS {
+        // The builds' lists and the deployments' records: a few keys each.
+        if prefix != publish::MANIFESTS && prefix != publish::DEPLOYMENTS {
             return Err(format!("a publish listed the bucket under {prefix:?}"));
         }
         self.bucket.list(prefix)
@@ -233,9 +234,10 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert_ne!(first.version, second.version);
     let after_two = bucket.list("").unwrap();
     let added: Vec<&String> = after_two.iter().filter(|k| !after_one.contains(k)).collect();
-    // The tile, the index and the build's manifest; the page's code is
-    // the same bytes, the same object.
-    assert_eq!(added.len(), 3, "{added:?}");
+    // The tile, the index, the build's manifest and the record of its
+    // deployment; the page's code is the same bytes, the same object.
+    assert_eq!(added.len(), 4, "{added:?}");
+    assert_eq!(added.iter().filter(|k| k.starts_with(publish::DEPLOYMENTS)).count(), 1, "{added:?}");
     assert!(after_two.contains(&tile), "the first build's tile is kept");
 
     // A third: the first build's objects go, the second's stay.
@@ -259,7 +261,7 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     assert!(after_again.contains(&again) && !after_again.contains(&third), "{after_again:?}");
 
     // Rolled back: the second build is live.
-    let back = publish::roll_back(&state, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
+    let back = publish::roll_back(&bucket, &host, &StandIn { host: &host, bucket: &bucket }).unwrap();
     assert_eq!(back.build, "build00000000002");
     assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
     assert_eq!(fs::read_to_string(DirHost::live_assets(&host.root).unwrap().join("web/build.txt")).unwrap(), "build00000000002\n");
@@ -274,8 +276,8 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
 
     // A bucket that has lost an object is found out: by the check of
     // what is served, and by the sweep, which compares the bucket with
-    // the lists a publish goes by.
-    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_again.len(), ..Default::default() });
+    // the lists a publish goes by. The roll back added its record.
+    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_again.len() + 1, ..Default::default() });
     let lost = two.objects[0].path.clone();
     bucket.delete(&[lost.clone()]).unwrap();
     let looked = publish::check(&StandIn { host: &host, bucket: &bucket }, &two, None);
@@ -383,9 +385,9 @@ fn a_publish_that_ends_early_loses_nothing_and_its_leavings_are_swept() {
     // and a sweep that spares the young leaves them.
     let sparing = publish::sweep(&bucket, &state, 2, Duration::from_secs(3600), true).unwrap();
     assert_eq!((sparing.strays.len(), sparing.young, sparing.removed), (0, 2, 0));
-    // Made again, it puts them again and names them.
+    // Made again, it puts them again, names them and records itself.
     publish(&site, &two, &apex, &bucket, &host, &state);
-    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_one.len() + 3, ..Default::default() });
+    assert_eq!(swept(&bucket, &state), publish::Swept { listed: after_one.len() + 4, ..Default::default() });
 
     // The third ends while it removes the first build's objects: the
     // first's list went before them, so no list names what is gone.
@@ -439,7 +441,7 @@ fn a_site_that_differs_for_a_moment_is_looked_at_again_before_it_is_rolled_back(
     assert!(never.asked.load(Ordering::Relaxed) > 2, "it was looked at again");
     assert_eq!(host.live().unwrap().as_deref(), Some(second.version.as_str()));
     assert_ne!(first.version, second.version);
-    assert_eq!(publish::deployments(&state).len(), 2);
+    assert_eq!(publish::deployments(&bucket).unwrap().len(), 2);
 }
 
 /// A request that fails says nothing of the release. A site not reached
@@ -471,24 +473,50 @@ fn a_site_that_is_not_reached_is_asked_again_and_is_not_rolled_back() {
     assert_eq!(host.live().unwrap().as_deref(), Some(third.version.as_str()));
     assert_eq!(third.unverified.len(), 1, "{:?}", third.unverified);
     assert!(third.unverified[0].contains("objects") && third.unverified[0].contains("timed out"), "{:?}", third.unverified);
-    assert_eq!(publish::deployments(&state).last().unwrap().1.unverified, third.unverified);
+    assert_eq!(publish::deployments(&bucket).unwrap().last().unwrap().1.unverified, third.unverified);
 
     // A check that finds another release does not touch the record.
     let settle = publishing(&site, &three, &apex, &state).settle;
     let reached = StandIn { host: &host, bucket: &bucket };
-    assert!(publish::verify(&state, &reached, &two, None, false, settle).unwrap_err().contains("recorded last"));
+    assert!(publish::verify(&bucket, &reached, &two, None, false, settle).unwrap_err().contains("recorded last"));
     // A site still not reached stays not verified.
-    assert_eq!(publish::verify(&state, &never, &three, None, false, settle).unwrap().unverified, third.unverified);
+    assert_eq!(publish::verify(&bucket, &never, &three, None, false, settle).unwrap().unverified, third.unverified);
     // Reached, it is verified, and the record says so.
-    assert_eq!(publish::verify(&state, &reached, &three, None, false, settle).unwrap().unverified, [""; 0]);
-    assert_eq!(publish::deployments(&state).last().unwrap().1.unverified, [""; 0]);
-    assert_eq!(publish::deployments(&state).len(), 3);
+    assert_eq!(publish::verify(&bucket, &reached, &three, None, false, settle).unwrap().unverified, [""; 0]);
+    assert_eq!(publish::deployments(&bucket).unwrap().last().unwrap().1.unverified, [""; 0]);
+    assert_eq!(publish::deployments(&bucket).unwrap().len(), 3);
 
     // Reached and found to differ in what the publish was to check, the
     // check says what differs.
     let lost = third.fresh.as_ref().unwrap().objects[0].clone();
     bucket.delete(&[lost]).unwrap();
-    assert!(publish::verify(&state, &reached, &three, None, false, settle).unwrap_err().contains("missing"));
+    assert!(publish::verify(&bucket, &reached, &three, None, false, settle).unwrap_err().contains("missing"));
+}
+
+/// Records a machine kept before they went to the bucket move there
+/// once, oldest first, without those the bucket already has.
+#[test]
+fn records_kept_on_a_machine_move_to_the_bucket() {
+    let site = tmp().join("import/site");
+    let stand_in = tmp().join("import/stand-in");
+    let bucket = DirBucket { root: stand_in.join("r2/data") };
+    let host = DirHost { root: stand_in.join("worker") };
+    let state = stand_in.join("state");
+    let (one, apex) = release(&site, 1);
+    let published = publish(&site, &one, &apex, &bucket, &host, &state);
+
+    // The same deployment, and one older, as files of the old place.
+    let old = state.join("deployments");
+    fs::create_dir_all(&old).unwrap();
+    let older = publish::Deployment { time: published.time - 100, build: "build00000000000".into(), version: "v0".into(), ..published.clone() };
+    fs::write(old.join("00000-1-build00000000000.json"), serde_json::to_vec(&older).unwrap()).unwrap();
+    fs::write(old.join("00001-2-build00000000001.json"), serde_json::to_vec(&published).unwrap()).unwrap();
+
+    assert_eq!(publish::import_records(&state, &bucket), Ok(1));
+    assert!(!old.exists(), "the old place is empty and gone");
+    let builds: Vec<String> = publish::deployments(&bucket).unwrap().into_iter().map(|(_, d)| d.build).collect();
+    assert_eq!(builds, ["build00000000000", "build00000000001"]);
+    assert_eq!(publish::import_records(&state, &bucket), Ok(0));
 }
 
 #[test]

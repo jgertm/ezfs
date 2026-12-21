@@ -24,6 +24,9 @@ use crate::store::{Bucket, DirBucket, Meta, Put};
 pub const RUN_FIRST: [&str; 4] = ["/telemetry", "/app/*", "/web/*", "/sound/*"];
 /// Where the bucket keeps each deployed build's list of objects.
 pub const MANIFESTS: &str = "_manifests/";
+/// Where the bucket keeps the record of each deployment, so that every
+/// machine that publishes, verifies or rolls back reads the same ones.
+pub const DEPLOYMENTS: &str = "_deployments/";
 /// An object is the same bytes for good: it is named by them.
 pub const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
@@ -66,7 +69,7 @@ pub fn bytes(entry: &Entry, site: &Path, apex: &Path) -> Result<Vec<u8>, String>
     }
 }
 
-/// One deployment, as recorded here (`<state>/deployments/`) and named
+/// One deployment, as recorded in the bucket (`DEPLOYMENTS`) and named
 /// by the tag `web-deployed`.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Deployment {
@@ -132,7 +135,7 @@ impl Fresh {
 /// those this publish `put`. `kept` are the bucket's kept lists, and
 /// `previous` the Worker version live before.
 fn fresh(state: &Path, bucket: &dyn Bucket, kept: &[String], put: &BTreeSet<&str>, previous: Option<&str>, release: &Release) -> Result<Fresh, String> {
-    let recorded = deployments(state);
+    let recorded = deployments(bucket)?;
     let vouches = |d: &Deployment| d.unverified.is_empty() && !d.sampled;
     let lists: Vec<String> = kept.iter().filter(|m| recorded.iter().any(|(_, d)| &d.manifest == *m && vouches(d))).cloned().collect();
     let checked: BTreeSet<String> = named_by(bucket, state, &lists)?.into_iter().flatten().collect();
@@ -174,6 +177,7 @@ pub struct Publishing<'a> {
     /// (`sweep` says so).
     pub list: bool,
     pub settle: Settle,
+    /// Where this machine keeps copies of the manifests it read.
     pub state: &'a Path,
 }
 
@@ -423,37 +427,66 @@ fn line(what: &str, done: u64, things: u64, done_bytes: u64, bytes: u64, seconds
     format!("{what}: {done} of {things}{size}, {rate:.0} a second, {left}")
 }
 
-/// The deployments recorded, oldest first.
-pub fn deployments(state: &Path) -> Vec<(PathBuf, Deployment)> {
-    let mut found: Vec<(PathBuf, Deployment)> = fs::read_dir(state.join("deployments"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let path = e.path();
-            let deployment = serde_json::from_slice(&fs::read(&path).ok()?).ok()?;
-            Some((path, deployment))
-        })
-        .collect();
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    found
+/// The key of a new record: by its time, then by the number of records
+/// before it, so that the keys sort oldest first also within a second.
+fn new_key(bucket: &dyn Bucket, deployment: &Deployment) -> Result<String, String> {
+    let n = bucket.list(DEPLOYMENTS)?.len();
+    Ok(format!("{DEPLOYMENTS}{:012}-{n:06}-{}.json", deployment.time, deployment.build))
 }
 
-fn record(state: &Path, deployment: &Deployment) -> Result<PathBuf, String> {
+/// Records a new deployment and returns its key.
+fn record_new(bucket: &dyn Bucket, deployment: &Deployment) -> Result<String, String> {
+    let key = new_key(bucket, deployment)?;
+    record(bucket, &key, deployment)?;
+    Ok(key)
+}
+
+/// The deployments recorded, oldest first, with their keys.
+pub fn deployments(bucket: &dyn Bucket) -> Result<Vec<(String, Deployment)>, String> {
+    let mut keys = bucket.list(DEPLOYMENTS)?;
+    keys.sort();
+    let bytes = bucket.get(&keys)?;
+    keys.into_iter()
+        .zip(bytes)
+        .filter_map(|(key, bytes)| Some((key, bytes?)))
+        .map(|(key, bytes)| serde_json::from_slice(&bytes).map(|d| (key.clone(), d)).map_err(|e| format!("{key}: {e}")))
+        .collect()
+}
+
+fn record(bucket: &dyn Bucket, key: &str, deployment: &Deployment) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(deployment).expect("plain data");
+    bucket.put(&[Put { key: key.to_string(), bytes, meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() } }])
+}
+
+/// Moves the records this machine kept in `<state>/deployments/`, before
+/// they were kept in the bucket, to the bucket. Returns how many.
+pub fn import_records(state: &Path, bucket: &dyn Bucket) -> Result<usize, String> {
     let dir = state.join("deployments");
-    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let n = deployments(state).len();
-    let path = dir.join(format!("{n:05}-{}-{}.json", deployment.time, deployment.build));
-    fs::write(&path, serde_json::to_vec_pretty(deployment).expect("plain data")).map_err(|e| e.to_string())?;
-    Ok(path)
+    let Ok(entries) = fs::read_dir(&dir) else { return Ok(0) };
+    // Oldest first: the files are named `<n>-<time>-<build>.json`.
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    let recorded: Vec<(String, Deployment)> = deployments(bucket)?;
+    let mut moved = 0;
+    for path in paths {
+        let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let deployment: Deployment = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !recorded.iter().any(|(_, d)| d.time == deployment.time && d.build == deployment.build && d.version == deployment.version) {
+            record_new(bucket, &deployment)?;
+            moved += 1;
+        }
+        fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    let _ = fs::remove_dir(&dir);
+    Ok(moved)
 }
 
 /// Checks the live site against the release of the deployment recorded
 /// last, and records it as verified if the site serves it whole: the
 /// files its publish was to check (`Deployment::fresh`), or every one
 /// with `all`.
-pub fn verify(state: &Path, served: &dyn Served, release: &Release, check_objects: Option<usize>, all: bool, settle: Settle) -> Result<Deployment, String> {
-    let (path, deployment) = deployments(state).pop().ok_or("no deployment is recorded")?;
+pub fn verify(bucket: &dyn Bucket, served: &dyn Served, release: &Release, check_objects: Option<usize>, all: bool, settle: Settle) -> Result<Deployment, String> {
+    let (key, deployment) = deployments(bucket)?.pop().ok_or("no deployment is recorded")?;
     if deployment.build != release.build {
         return Err(format!("the deployment recorded last is of build {}, the release is {}", deployment.build, release.build));
     }
@@ -463,7 +496,7 @@ pub fn verify(state: &Path, served: &dyn Served, release: &Release, check_object
         return Err(format!("{} does not serve the release (`rollback` puts back the version before):\n  {}", served.describe(), looked.wrong.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")));
     }
     let deployment = Deployment { unverified: looked.unreached, sampled: check_objects.is_some(), fresh: if all { None } else { deployment.fresh }, ..deployment };
-    fs::write(&path, serde_json::to_vec_pretty(&deployment).expect("plain data")).map_err(|e| format!("{}: {e}", path.display()))?;
+    record(bucket, &key, &deployment)?;
     Ok(deployment)
 }
 
@@ -587,8 +620,8 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         fresh,
         sampled: p.check_objects.is_some(),
     };
-    let path = record(p.state, &deployment)?;
-    println!("recorded in {}", path.display());
+    let key = record_new(bucket, &deployment)?;
+    println!("recorded at {key} in {}", bucket.describe());
     let retries = bucket.retries().len();
     if retries > 0 {
         println!("{retries} puts were sent again after a 5xx or no answer, and then succeeded");
@@ -780,7 +813,11 @@ pub fn sweep(bucket: &dyn Bucket, state: &Path, keep: usize, spare: Duration, re
     let mut has: BTreeSet<&str> = BTreeSet::new();
     for object in &listed {
         has.insert(&object.key);
-        let stays = if object.key.starts_with(MANIFESTS) { kept.manifests.contains(&object.key) } else { kept.named.contains(&object.key) };
+        let stays = if object.key.starts_with(MANIFESTS) {
+            kept.manifests.contains(&object.key)
+        } else {
+            object.key.starts_with(DEPLOYMENTS) || kept.named.contains(&object.key)
+        };
         if stays {
         } else if object.modified > young {
             swept.young += 1;
@@ -805,10 +842,10 @@ pub fn sweep(bucket: &dyn Bucket, state: &Path, keep: usize, spare: Duration, re
 /// Makes the deployment before the last one live again, checks that the
 /// site says its build, and records the roll back. Its objects are still
 /// in the bucket while `keep` is 2 or more.
-pub fn roll_back(state: &Path, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
-    let all = deployments(state);
+pub fn roll_back(bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
+    let all = deployments(bucket)?;
     let live = host.live()?.ok_or("nothing is deployed")?;
-    let current = all.iter().rev().find(|(_, d)| d.version == live).ok_or_else(|| format!("version {live} is live, and no deployment recorded here made it"))?;
+    let current = all.iter().rev().find(|(_, d)| d.version == live).ok_or_else(|| format!("version {live} is live, and no deployment recorded made it"))?;
     let before = all
         .iter()
         .rev()
@@ -821,9 +858,9 @@ pub fn roll_back(state: &Path, host: &dyn Host, served: &dyn Served) -> Result<D
         Ok(other) => return Err(format!("rolled back to version {}, and / says build {other:?}, not {}", before.1.version, before.1.build)),
         Err(e) => vec![format!("{}: {e}", Part::Build.what())],
     };
-    let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.display().to_string()), unverified, ..before.1.clone() };
-    record(state, &deployment)?;
-    println!("rolled back to build {} (version {}), from {}", deployment.build, deployment.version, before.0.display());
+    let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.clone()), unverified, ..before.1.clone() };
+    record_new(bucket, &deployment)?;
+    println!("rolled back to build {} (version {}), from {}", deployment.build, deployment.version, before.0);
     Ok(deployment)
 }
 

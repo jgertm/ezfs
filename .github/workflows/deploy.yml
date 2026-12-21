@@ -16,102 +16,54 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # The BuildBuddy CLI (https://github.com/buildbuddy-io/bazel/releases).
+  BB_VERSION: 5.0.518
+  BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
+
 jobs:
   publish:
     if: github.repository == 'jgertm/ezfs'
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: 240
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Prepare the runner
+      - name: Install the BuildBuddy CLI
         run: |
           set -euo pipefail
-          # Bazel's sandbox needs user namespaces, which Ubuntu 24.04 restricts.
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          # The downloads go under /mnt (.bazelrc, config ci). The runner
-          # has over 100 GB free, so nothing needs to be removed.
-          sudo install -d -o "$USER" /mnt/ezfs /mnt/ezfs/repos
-          df -h / /mnt
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
+          echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
+          sudo chmod +x /usr/local/bin/bb
 
-      # The source data downloads, by the files that pin them.
-      - name: Restore the downloads
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /mnt/ezfs/repos
-          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-
-
-      # The deployment records (deploy/README.md, "Publish a release").
-      - name: Restore the deployment records
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/state/ezfs/deploy
-          key: deploy-state-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: deploy-state-
-
-      # tools/buildbuddy/credentials.py gives it to Bazel.
-      - name: Write the BuildBuddy API key
+      # Remote Bazel: the commit is built, and on main published, on a
+      # BuildBuddy runner, and its actions run on BuildBuddy's machines
+      # (tools/buildbuddy/README.md). The Cloudflare secrets go to the
+      # runner as secret environment variables, which BuildBuddy keeps
+      # out of its logs and caches.
+      - name: Build and publish on BuildBuddy
         env:
-          KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          [[ -n $KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
-          install -d -m 700 ~/.config/ezfs
-          umask 077
-          printf '%s\n' "$KEY" >~/.config/ezfs/buildbuddy_api_key
-
-      - name: Write the credentials
-        if: false # TODO: temporary, for a test of the build and the caches alone.
-        env:
-          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          set -euo pipefail
-          [[ -n $ACCOUNT && -n $TOKEN ]] || { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
-          install -d -m 700 ~/.config/ezfs
-          umask 077
-          printf '%s\n' "$ACCOUNT" >~/.config/ezfs/cloudflare_account_id
-          printf '%s\n' "$TOKEN" >~/.config/ezfs/cloudflare_api_token
-
-      - name: Count the downloads
-        run: find /mnt/ezfs/repos -type f | wc -l >/mnt/ezfs/downloads-before
-
-      # On BuildBuddy's machines (tools/buildbuddy/README.md). Ends before
-      # the job does, so that the downloads are saved for the next run.
-      - name: Build
-        id: build
-        timeout-minutes: 300
-        run: bazelisk build --config=rbe --config=ci --renderer=software //deploy
-
-      - name: Publish
-        id: publish
-        if: false # TODO: temporary, for a test of the build and the caches alone.
-        run: bazelisk run --config=rbe --config=ci --renderer=software //deploy -- publish
-
-      - name: Save the deployment records
-        if: always() && steps.publish.outcome != 'skipped'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/state/ezfs/deploy
-          key: deploy-state-${{ github.run_id }}-${{ github.run_attempt }}
-
-      # Only when the build downloaded something new, complete or not:
-      # the next run then fetches only what is still missing.
-      - name: Count the new downloads
-        id: downloads
-        if: always() && steps.build.outcome != 'skipped'
-        run: |
-          before=$(cat /mnt/ezfs/downloads-before)
-          after=$(find /mnt/ezfs/repos -type f | wc -l)
-          echo "$before files before the build, $after after"
-          echo "new=$(( after > before ))" >>"$GITHUB_OUTPUT"
-
-      - name: Save the downloads
-        if: always() && steps.downloads.outputs.new == '1'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: /mnt/ezfs/repos
-          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          [[ -n $BUILDBUDDY_API_KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
+          script='bazel build --config=rbe --config=ci --renderer=software //deploy'
+          headers=()
+          # TODO: temporary, for a test of the build alone: publish from main only.
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
+              { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
+            # The header separates variables with commas.
+            [[ $CLOUDFLARE_ACCOUNT_ID$CLOUDFLARE_API_TOKEN != *,* ]] || { echo "a Cloudflare secret has a comma" >&2; exit 1; }
+            headers+=("--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN")
+            script+=' && bazel run --config=rbe --config=ci --renderer=software //deploy -- publish'
+          fi
+          bb remote \
+            --run_from_commit="$GITHUB_SHA" \
+            --disable_retry \
+            --timeout=3h \
+            --runner_exec_properties=EstimatedCPU=8 \
+            --runner_exec_properties=EstimatedMemory=16GB \
+            --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
+            "${headers[@]}" \
+            --script="$script"
