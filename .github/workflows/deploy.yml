@@ -56,10 +56,14 @@ jobs:
           if [[ $GITHUB_REF == refs/heads/main || $GITHUB_REF == refs/heads/t3/cache-main-deploy-builds ]]; then
             [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
               { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
-            # A header for each: one header's value is one variable.
+            # bb splits a header at its commas, and a header that comes twice
+            # keeps its last value: so one variable in each of the two
+            # properties, the second base64-encoded, which has no comma.
+            token=$(printf 'CLOUDFLARE_API_TOKEN=%s' "$CLOUDFLARE_API_TOKEN" | base64 -w0)
+            echo "::add-mask::$token"
             headers+=(
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
-              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_API_TOKEN=$CLOUDFLARE_API_TOKEN"
+              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides-base64=$token"
             )
             script+=' && bazel run --config=rbe --config=ci --renderer=software //deploy -- publish'
           fi
