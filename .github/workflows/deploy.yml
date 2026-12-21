@@ -4,7 +4,8 @@ name: deploy
 
 on:
   push:
-    branches: [main]
+    # TODO: remove t3/cache-main-deploy-builds after the first test run.
+    branches: [main, t3/cache-main-deploy-builds]
   workflow_dispatch:
 
 # One publish at a time. A push waits for the publish before it.
