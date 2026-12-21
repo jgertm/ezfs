@@ -61,6 +61,7 @@ jobs:
           restore-keys: deploy-state-
 
       - name: Write the credentials
+        if: false # TODO: temporary, for a test of the build and the caches alone.
         env:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -86,6 +87,7 @@ jobs:
 
       - name: Publish
         id: publish
+        if: false # TODO: temporary, for a test of the build and the caches alone.
         run: bazelisk run --config=ci --renderer=software //deploy -- publish
 
       - name: Save the deployment records
