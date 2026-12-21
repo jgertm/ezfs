@@ -1,0 +1,9 @@
+[values.f4u]
+citation = { document = "massey", page = "Specifications", pdf_page = 1 }
+span_ft = 41
+empty_lb = 9014
+fuel_us_gal = 237
+propeller_in = 158
+blades = 3
+power_hp = 2000
+rpm = 2700

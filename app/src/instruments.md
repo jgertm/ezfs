@@ -25,6 +25,13 @@ Two inactive multifunction displays flank the primary display. The bezel keys an
 The model omits the secondary display, up-front controller, and optical head-up display.
 Dimensions, lettering, and scale limits use estimates.
 
+## F4U-1D Corsair
+
+The Corsair has six analogue instruments with a central attitude indicator. The airspeed scale has labels at 50-knot intervals up to 400 knots.
+The vertical speed indicator shows up to 5,000 feet per minute in each direction.
+The turn indicator uses a needle and a slip ball. The directional gyro shows heading on a horizontal drum.
+The layout is an estimate. The panel omits engine instruments and armament controls.
+
 ## Drawing
 
 Each round face is one polygon. Its sides are within 0.01 panel pixels of the circle.

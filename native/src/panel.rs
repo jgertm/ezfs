@@ -17,7 +17,7 @@ const PITCHES: [f64; 4] = [0., 7.3, -45., 89.];
 /// bank with the most gaps, the face cut out and its gaps magenta, as
 /// <aircraft>-<width>x<height>.png.
 pub fn sweep(aircraft: &str, size: (u32, u32), step: f64, out: Option<&Path>) -> Result<(), String> {
-    let face = FACES.iter().find(|f| f.aircraft == aircraft).ok_or_else(|| format!("--panel-sweep {aircraft}: pc21 or c172sp"))?;
+    let face = FACES.iter().find(|f| f.aircraft == aircraft).ok_or_else(|| format!("--panel-sweep {aircraft}: pc21, f4u or c172sp"))?;
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::PRIMARY, ..wgpu::InstanceDescriptor::new_without_display_handle_from_env() });
     let adapter = app::native::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }))
         .map_err(|e| e.to_string())?;

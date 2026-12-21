@@ -86,13 +86,13 @@ fn dial(
     label: &str,
 ) {
     let angle = |fraction: f32| {
-        if label == "KNOTS" {
+        if label == "KNOTS" && max == 200. {
             airspeed_angle(fraction * max)
         } else {
             start + fraction * sweep
         }
     };
-    let first = if label == "KNOTS" { 4 } else { 0 };
+    let first = if label == "KNOTS" && max == 200. { 4 } else { 0 };
     for i in first * 5..steps * 5 {
         if i % 5 != 0 {
             radial(
@@ -111,12 +111,16 @@ fn dial(
         let k = i as f32 / steps as f32;
         let a = angle(k);
         radial(f, x, y, a, 43., 48., 2., WHITE);
-        if (steps == 10 || i % 2 == 0) && !(i == steps && sweep == 360.) {
+        if (steps <= 10 || i % 2 == 0) && !(i == steps && sweep == 360.) {
             let [tx, ty] = polar(x, y, 34., a);
-            Face::Dial.centered(f, tx, ty - 4., 8.5, &format!("{:.0}", k * max), WHITE);
+            Face::Dial.centered(f, tx, ty - 4., if max == 400. { 7.5 } else { 8.5 }, &format!("{:.0}", k * max), WHITE);
         }
     }
-    Face::Dial.centered(f, x, y - 16., 7., label, WHITE);
+    if max == 400. {
+        Face::Dial.centered(f, x, y + 13., 6., label, WHITE);
+    } else {
+        Face::Dial.centered(f, x, y - 16., 7., label, WHITE);
+    }
     pointer(f, x, y, angle(value / max), 39.);
 }
 
@@ -275,7 +279,7 @@ fn analogue_attitude(f: &mut Frame, t: &Telemetry) {
         f.line([x - 2., y + dy], [x + 2., y + dy], 2., color);
     }
     f.rect(x - 9., y + 28., 18., 13., FACE);
-    Face::Dial.centered(f, x, y + 30., 3.5, "VACUUM", [0.35, 0.37, 0.35, 1.]);
+    Face::Dial.centered(f, x, y + 26., 3.5, "VACUUM", [0.35, 0.37, 0.35, 1.]);
 }
 
 fn slip_glass(f: &mut Frame, beta: f32) {
@@ -379,48 +383,90 @@ fn heading_card(f: &mut Frame, heading: f32) {
     f.line([171., 126.], [168., 121.], 1.4, GOLD);
 }
 
-fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
+/// Needle and ball turn indicator and a directional gyro with a horizontal drum.
+fn corsair_gyros(f: &mut Frame, turn: f32, heading: f32) {
+    for (angle, mark) in [(-20., "L"), (0., ""), (20., "R")] {
+        radial(f, 60., 174., angle, 33., 41., 2., WHITE);
+        let [x, y] = polar(60., 174., 41., angle * 2.);
+        Face::Dial.centered(f, x, y - 4., 8., mark, WHITE);
+    }
+    radial(f, 60., 174., turn, -4., 38., 2.6, WHITE);
+    disc(f, 60., 174., 4., 0., 0., [WHITE; 2]);
+    Face::Dial.centered(f, 42., 159., 6., "2", WHITE);
+    Face::Dial.centered(f, 78., 159., 6., "MIN", WHITE);
+
+    Face::Dial.centered(f, 168., 139., 6., "DIRECTION", WHITE);
+    f.rect(129., 153., 78., 30., [0.055, 0.055, 0.048, 1.]);
+    // Work in unwrapped five-degree divisions to scroll smoothly through north.
+    let centre = heading / 5.;
+    for i in centre.floor() as i32 - 6..=centre.ceil() as i32 + 6 {
+        let x = 168. + (i as f32 - centre) * 6.;
+        if (x - 168.).abs() > 38. {
+            continue;
+        }
+        let major = i % 6 == 0;
+        f.line([x, 154.], [x, if major { 163. } else { 159. }], 1., WHITE);
+        if major && (x - 168.).abs() < 32. {
+            let label = match i.rem_euclid(72) {
+                0 => "N".into(),
+                18 => "E".into(),
+                36 => "S".into(),
+                54 => "W".into(),
+                n => (n / 2).to_string(),
+            };
+            Face::Dial.centered(f, x, 166., 10., &label, WHITE);
+        }
+    }
+    f.polygon(&[[164., 149.], [172., 149.], [168., 158.]], GOLD);
+    knob(f, 168., 196.);
+}
+
+fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
     for y in [60., 168.] {
         for x in [60., 168., 276.] {
             disc(f, x, y, 52., 0., 0., [FACE; 2]);
         }
     }
-    dial(
-        f,
-        60.,
-        60.,
-        -25.,
-        350.,
-        200.,
-        20,
-        (t.ias * 1.943844).clamp(0., 200.) as f32,
-        "KNOTS",
-    );
-    let speed_angle = airspeed_angle;
-    for (low, high, r, color) in [
-        (40, 85, 42., WHITE),
-        (48, 129, 45., [0.16, 0.72, 0.34, 1.]),
-        (129, 163, 45., GOLD),
-    ] {
-        for k in low..high {
-            f.line(
-                polar(60., 60., r, speed_angle(k as f32)),
-                polar(60., 60., r, speed_angle((k + 1) as f32)),
-                2.,
-                color,
-            );
+    if corsair {
+        dial(f, 60., 60., -150., 300., 400., 8, (t.ias * 1.943844).clamp(0., 400.) as f32, "KNOTS");
+    } else {
+        dial(
+            f,
+            60.,
+            60.,
+            -25.,
+            350.,
+            200.,
+            20,
+            (t.ias * 1.943844).clamp(0., 200.) as f32,
+            "KNOTS",
+        );
+        let speed_angle = airspeed_angle;
+        for (low, high, r, color) in [
+            (40, 85, 42., WHITE),
+            (48, 129, 45., [0.16, 0.72, 0.34, 1.]),
+            (129, 163, 45., GOLD),
+        ] {
+            for k in low..high {
+                f.line(
+                    polar(60., 60., r, speed_angle(k as f32)),
+                    polar(60., 60., r, speed_angle((k + 1) as f32)),
+                    2.,
+                    color,
+                );
+            }
         }
+        radial(
+            f,
+            60.,
+            60.,
+            speed_angle(163.),
+            42.,
+            47.,
+            3.,
+            [0.95, 0.16, 0.12, 1.],
+        );
     }
-    radial(
-        f,
-        60.,
-        60.,
-        speed_angle(163.),
-        42.,
-        47.,
-        3.,
-        [0.95, 0.16, 0.12, 1.],
-    );
     analogue_attitude(f, t);
     let feet = (t.altitude * 3.28084) as f32;
     for n in 0..50 {
@@ -442,9 +488,10 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     Face::Dial.centered(f, 265., 48., 6., "ALT", WHITE);
     Face::Dial.centered(f, 276., 77., 5., "FEET", WHITE);
     // Recessed standard-pressure reference, not an adjustable pressure control.
-    f.rect(293., 57., 19., 12., [0.003, 0.004, 0.004, 1.]);
-    Face::Dial.centered(f, 302.5, 60., 4.5, "29.92", WHITE);
-    f.line([293., 57.], [312., 57.], 1., [0.09, 0.10, 0.10, 1.]);
+    let left = if corsair { 284. } else { 293. };
+    f.rect(left, 57., 19., 12., [0.003, 0.004, 0.004, 1.]);
+    Face::Dial.centered(f, left + 9.5, 60., 4.5, "29.92", WHITE);
+    f.line([left, 57.], [left + 19., 57.], 1., [0.09, 0.10, 0.10, 1.]);
     for (offset, color) in [(1., [0., 0., 0., 1.]), (0., WHITE)] {
         let (x, y, a) = (276. + offset, 60. + offset, feet * 0.036);
         radial(f, x, y, a, 0., 13., 2., color);
@@ -462,33 +509,44 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3) {
     pointer(f, 276., 60., feet * 0.36, 38.);
     let rate = (omega.y * t.roll.sin() + omega.z * t.roll.cos()) / t.pitch.cos().abs().max(0.01);
     let bank = (rate.to_degrees() as f32 / 3.).clamp(-2., 2.) * 20.;
-    for a in [-110., -90., 90., 110.] {
-        radial(f, 60., 158., a, 34., 43., 2., WHITE);
+    if corsair {
+        corsair_gyros(f, bank, t.heading.to_degrees() as f32);
+    } else {
+        for a in [-110., -90., 90., 110.] {
+            radial(f, 60., 158., a, 34., 43., 2., WHITE);
+        }
+        radial(f, 60., 158., 90. + bank, -30., 30., 2.7, WHITE);
+        radial(f, 60., 158., bank, 0., 10., 2., WHITE);
+        radial(f, 60., 158., 90. + bank, -6., 6., 4., WHITE);
+        Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
+        Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
+        heading_card(f, t.heading.to_degrees() as f32);
     }
-    radial(f, 60., 158., 90. + bank, -30., 30., 2.7, WHITE);
-    radial(f, 60., 158., bank, 0., 10., 2., WHITE);
-    radial(f, 60., 158., 90. + bank, -6., 6., 4., WHITE);
-    Face::Dial.centered(f, 60., 137., 6., "TURN", WHITE);
-    Face::Dial.centered(f, 60., 173., 7., "2 MIN", WHITE);
     slip_glass(f, t.beta as f32);
-    heading_card(f, t.heading.to_degrees() as f32);
     let vsi = (t.vertical_speed * 196.8504 / 1000.) as f32;
-    for n in -4_i32..=4 {
-        let a = -90. + n as f32 * 40.;
+    // Give the Corsair room for its full-power climb.
+    let (limit, increment, unit, full_scale) = if corsair {
+        (5_i32, 1, "1000 FPM", 5.)
+    } else {
+        (4, 5, "100 FPM", 2.)
+    };
+    let step = 160. / limit as f32;
+    for n in -limit..=limit {
+        let a = -90. + n as f32 * step;
         radial(f, 276., 168., a, 42., 46., 1.5, WHITE);
         let [x, y] = polar(276., 168., 32., a);
-        Face::Dial.centered(f, x, y - 4., 8., &format!("{}", n.abs() * 5), WHITE);
+        Face::Dial.centered(f, x, y - 4., 8., &format!("{}", n.abs() * increment), WHITE);
     }
     Face::Dial.centered(f, 276., 151., 6., "VSI", WHITE);
-    Face::Dial.centered(f, 276., 184., 5.5, "100 FPM", WHITE);
-    Face::Dial.centered(f, 245., 157., 4.5, "UP", WHITE);
-    Face::Dial.centered(f, 245., 178., 4.5, "DN", WHITE);
-    for n in -20..=20 {
+    Face::Dial.centered(f, 276., 184., 5.5, unit, WHITE);
+    Face::Dial.centered(f, if corsair { 256. } else { 245. }, 157., 4.5, "UP", WHITE);
+    Face::Dial.centered(f, if corsair { 256. } else { 245. }, 178., 4.5, "DN", WHITE);
+    for n in -5 * limit..=5 * limit {
         if n % 5 != 0 {
-            radial(f, 276., 168., -90. + n as f32 * 8., 44., 46., 0.7, WHITE);
+            radial(f, 276., 168., -90. + n as f32 * (step / 5.), 44., 46., 0.7, WHITE);
         }
     }
-    pointer(f, 276., 168., -90. + vsi.clamp(-2., 2.) * 80., 39.);
+    pointer(f, 276., 168., -90. + (vsi / full_scale).clamp(-1., 1.) * 160., 39.);
     for y in [60., 168.] {
         for x in [60., 168., 276.] {
             instrument_mount(f, x, y);
@@ -508,6 +566,7 @@ mod pc21;
 fn placement(id: &str) -> Option<((u32, u32), glam::Vec3, f32)> {
     match id {
         "c172sp" => Some(((336, 228), glam::vec3(-9.47, 4.85, 13.57) * 0.0254, 0.00118)),
+        "f4u" => Some(((336, 228), glam::vec3(0., 0.91, 4.10), 0.00137)),
         "pc21" => Some(((226, 300), glam::vec3(0., 1.005, 3.670), 0.00102)),
         _ => None,
     }
@@ -526,8 +585,18 @@ pub fn draw(
         return;
     };
     let mut panel = Frame::new(size, false);
-    if id == "c172sp" {
-        six_pack(&mut panel, t, omega);
+    if matches!(id, "c172sp" | "f4u") {
+        if id == "f4u" {
+            let rim = [[-8., 66.], [0., 33.], [13., 14.], [34., 4.], [82., 0.],
+                       [254., 0.], [302., 4.], [323., 14.], [336., 33.], [344., 66.]];
+            let mut outline = rim.to_vec();
+            outline.extend([[344., 262.], [-8., 262.]]);
+            panel.polygon(&outline, [0.011, 0.015, 0.013, 1.]);
+            for edge in rim.windows(2) {
+                panel.line(edge[0], edge[1], 4., [0.044, 0.049, 0.041, 1.]);
+            }
+        }
+        six_pack(&mut panel, t, omega, id == "f4u");
     } else {
         // The rounded shroud in the tandem cockpit sits behind all three bezels.
         let (cx, half) = (113., 400.);
@@ -560,7 +629,8 @@ pub struct AttitudeFace {
     pub colors: [Color; 2],
 }
 
-pub const FACES: [AttitudeFace; 2] = [
+pub const FACES: [AttitudeFace; 3] = [
+    AttitudeFace { aircraft: "f4u", eye: [0., 1.18, 4.72], centre: [168., 60.], radius: 38., colors: [DRUM_SKY, DRUM_GROUND] },
     AttitudeFace { aircraft: "pc21", eye: [0., 1.25, 4.3], centre: [113., 80.], radius: 52., colors: [SKY, pc21::GROUND] },
     AttitudeFace {
         aircraft: "c172sp",

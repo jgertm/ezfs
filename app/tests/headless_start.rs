@@ -106,7 +106,7 @@ fn the_flight_starts_on_the_centreline_of_runway_31() {
     assert_at_the_start(sim, "after a restart on the runway");
 
     // Each other aircraft starts where the first did.
-    for (id, name) in [("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
+    for (id, name) in [("f4u", "Vought F4U-1D Corsair"), ("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
         choose_aircraft(sim, id, name);
         run_for(sim, 3.0);
         assert_at_the_start(sim, &format!("switched to {id}"));

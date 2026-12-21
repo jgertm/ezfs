@@ -90,7 +90,7 @@ The encoded RGB mean is not physical luminance. Offscreen output excludes the di
 Check the cockpit panels
 ------------------------
 
-Use --panel-sweep with pc21 or c172sp to draw only that cockpit panel on this GPU.
+Use --panel-sweep with pc21, f4u or c172sp to draw only that cockpit panel on this GPU.
 The program does not need the site. It sweeps bank each --bank-step degrees at four pitches.
 It counts the pixels of the attitude face that its fills leave uncovered. It prints a JSON report.
 

@@ -45,7 +45,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() {
     press(sim, "KeyL", "l");
     assert_eq!(menu(sim), "Aircraft");
     let listed = manifest("assets/aircraft.json");
-    assert_eq!(listed, json!([["c172sp", "Cessna 172S Skyhawk SP"], ["pc21", "Pilatus PC-21"]]));
+    assert_eq!(listed, json!([["c172sp", "Cessna 172S Skyhawk SP"], ["pc21", "Pilatus PC-21"], ["f4u", "Vought F4U-1D Corsair"]]));
     assert_eq!(offered(sim), listed);
     // The picture is fetched once the menu is open.
     until(sim, 900, "the first aircraft's picture", |sim| !pause(sim)["previews"]["0"].is_null());

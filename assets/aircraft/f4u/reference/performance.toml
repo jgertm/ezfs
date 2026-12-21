@@ -1,0 +1,39 @@
+[values.stall]
+citation = { document = "poh", page = "39–40", pdf_page = 46 }
+note = "Section II, 16.a(3), fighter, closed throttle. Weight on preceding page."
+weight_lb = 11300
+clean_kias = 87
+flaps20_kias = 79
+flaps30_kias = 77
+flaps50_kias = 75
+
+[[table]]
+id = "airspeed_calibration"
+title = "Air speed correction table"
+citation = { document = "poh", page = "45", pdf_page = 51 }
+conditions = { scale_error = "zero" }
+notes = ["Flaps down represented by 50 degrees. No clean points below 90 KIAS."]
+keys = ["static_source", "flaps_deg", "kias"]
+columns = ["static_source", "flaps_deg", "kias", "kcas"]
+checks = [{ column = "kcas", increases_with = "kias" }]
+rows = [
+  ["normal", 0, 90, 88], ["normal", 0, 100, 99], ["normal", 0, 110, 110],
+  ["normal", 0, 120, 122], ["normal", 0, 130, 132], ["normal", 0, 140, 143],
+  ["normal", 0, 150, 153], ["normal", 0, 160, 163], ["normal", 0, 170, 174],
+  ["normal", 0, 180, 184], ["normal", 0, 190, 194], ["normal", 0, 200, 205],
+  ["normal", 0, 220, 225], ["normal", 0, 240, 246], ["normal", 0, 260, 266],
+  ["normal", 0, 280, 287], ["normal", 0, 300, 308],
+  ["normal", 50, 70, 67], ["normal", 50, 80, 78], ["normal", 50, 90, 89],
+  ["normal", 50, 100, 100], ["normal", 50, 110, 111],
+]
+
+[values.climb]
+citation = { document = "poh", page = "35", pdf_page = 41 }
+best_kias = 125
+
+[values.military]
+citation = { document = "navy", page = "1", pdf_page = 1 }
+note = "Column 2, combat loading with capped pylons and rack, military power at sea level. The middle digit of the climb rate is partially obscured by a stamp."
+weight_lb = 12175
+level_mph = 343
+climb_fpm = 2930

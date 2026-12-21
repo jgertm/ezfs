@@ -1,7 +1,7 @@
 # Aircraft
 
 Each directory defines one aircraft. Bazel builds its geometry, flight model, previews, and validation tests from the files below.
-See the [Cessna 172S](c172sp/README.md) and [Pilatus PC-21](pc21/README.md) for examples.
+See the [Cessna 172S](c172sp/README.md), [Pilatus PC-21](pc21/README.md), and [Vought F4U-1D Corsair](f4u/README.md) for examples.
 
 | File | Contents |
 |---|---|

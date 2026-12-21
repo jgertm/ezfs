@@ -1,0 +1,271 @@
+# SI and body axes at the reference load. Fitted values are listed in fit.record.
+# Section, hinge and piston loss models start from the 172S defaults.
+name = "Vought F4U-1D Corsair"
+mass = 4800
+wing_area = 29.17
+wing_span = 12.4968
+chord = 2.53
+flap_time = 5
+gear_time = 6
+
+# Radii of gyration about 13% span, 17% length and 20% span.
+
+[inertia]
+xx = 12670
+yy = 14000
+zz = 30000
+xz = 0
+
+[sections.wing]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = -0.035
+stall_alpha = 0.3276
+negative_stall_alpha = -0.26
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.0065
+drag_min_lift = 0.2
+drag_rise = 0.055
+moment = -0.047
+drag_broadside = 1.4
+critical_mach = 0.7
+
+[sections.tail]
+model = "subsonic"
+lift_slope = 6.0
+zero_lift_alpha = 0.0
+stall_alpha = 0.26
+negative_stall_alpha = -0.26
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.006
+drag_min_lift = 0.0
+drag_rise = 0.008
+moment = 0.0
+drag_broadside = 1.4
+critical_mach = 0.7
+
+[sections.propeller]
+model = "subsonic"
+lift_slope = 5.9
+zero_lift_alpha = 0.0
+stall_alpha = 0.3
+negative_stall_alpha = -0.16
+stall_sharpness = 45.0
+separation_lag = 3.0
+drag_min = 0.019
+drag_min_lift = 0.4
+drag_rise = 0.012
+moment = -0.07
+drag_broadside = 1.6
+critical_mach = 0.7
+
+[flaps.flap]
+effectiveness = 0.9
+saturation = 0.6
+stall_shift = 0.2492
+drag = 0.55
+
+[flaps.aileron]
+effectiveness = 0.6
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.elevator]
+effectiveness = 0.877
+saturation = 0.6
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.rudder]
+effectiveness = 0.897
+saturation = 0.5
+stall_shift = 0.5
+drag = 1.7
+
+[flaps.elevator_trim]
+effectiveness = 0.7
+saturation = 0.4
+stall_shift = 0.5
+drag = 1.7
+
+[aero]
+circulation_lag = 3.0
+parasite_scale = 1.208
+profile_scale = 1.1
+
+[bodies.fuselage]
+drag = [0.085, 1.0, 1.0]
+munk_factor = 0.85
+
+[bodies.gear]
+drag = [0.8,1,1]
+
+[propeller]
+section = "propeller"
+pitch_offset = 0.16
+chord_scale = 1
+inertia = 95
+swirl = 0.5
+
+# Massey: 2000 hp at 2700 crank rpm. Refer torque and speed to
+# the propeller shaft with an estimated 0.45 reduction ratio.
+
+[propeller.governor]
+rpm = 1215
+travel = 0.9
+gain = 8
+rate = 0.35
+
+[engine]
+model = "piston"
+rated_power = 1491400.0
+rated_rpm = 1215.0
+friction = 0.08
+temperature_exponent = 0.6772
+closed_throttle = 0.07
+ram_recovery = 0.2
+pumping = 0.055
+indicated_fuel = 0.00000006979
+
+[controls.pitch]
+controller = "stick"
+travel = [0.149, 0.181]
+
+[controls.pitch.hinge]
+alpha = -0.295
+delta = -0.59
+tab = -1.19
+
+[controls.roll]
+controller = "stick"
+travel = [0.13, 0.13]
+
+[controls.roll.hinge]
+alpha = -0.05
+delta = -0.1
+
+[controls.yaw]
+controller = "pedals"
+travel = [0.09, 0.09]
+
+[controls.yaw.hinge]
+alpha = -0.15
+delta = -0.35
+
+[lateral_trim.rudder]
+gearing = 1
+rig = 0
+travel = [-0.3, 0.3]
+
+[lateral_trim.aileron]
+gearing = 1
+rig = 0
+travel = [-0.15, 0.15]
+
+# Tailwheel steering has the opposite sign to nosewheel steering.
+[[contacts]]
+name = "tail"
+pos = [-5.45, 0, 0.79]
+stiffness = 72000
+damping = 5300
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0
+steer_max = -0.35
+max_compression = 0.35
+retracts = true
+
+[[contacts]]
+name = "left main"
+pos = [0.7, -2.07, 2.11]
+stiffness = 220000
+damping = 21000
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.32
+steer_max = 0
+max_compression = 0.35
+retracts = true
+
+[[contacts]]
+name = "right main"
+pos = [0.7, 2.07, 2.11]
+stiffness = 220000
+damping = 21000
+mu_roll = 0.02
+mu_side = 0.8
+mu_brake = 0.32
+steer_max = 0
+max_compression = 0.35
+retracts = true
+
+[hull]
+points = [
+  [3.35,0,0], [2.8,0,0.85], [0,0,0.94],
+  [0,-2,1], [0,2,1], [-0.7,-6.2484,0.04], [-0.7,6.2484,0.04],
+  [-1.4,0,-1.35], [-5.8,0,-2.05], [-6.73,0,0],
+  [-5.5,-2.56,-0.38], [-5.5,2.56,-0.38],
+]
+
+# R-2800 Double Wasp, 18 cylinders and 2800 cubic inches.
+
+[sound]
+thickness = [0.14, 0.06]
+canopy_density = 6.0
+canopy_run = 1.8
+canopy_area = 4.0
+structure_transfer = 0.0126
+wall_transfer = 0.545
+
+[sound.exhaust]
+position = [-1.2, 0.3, 0.6]
+
+[sound.exhaust.piston]
+cylinders = 18
+displacement = 0.04588
+exhaust_temperature = 1000.0
+pulse = 0.3
+muffler = 2.0
+
+[[fit.parameter]]
+path = "sections.wing.stall_alpha"
+start = 0.29
+range = [0.24, 0.36]
+
+[[fit.parameter]]
+path = "flaps.flap.stall_shift"
+start = 0.2
+range = [0.1, 0.6]
+
+[[fit.parameter]]
+path = "aero.parasite_scale"
+start = 1.05
+range = [0.65, 1.7]
+
+[[fit.parameter]]
+path = "sections.wing.drag_rise"
+start = 0.009
+range = [0.004, 0.055]
+
+[fit.record]
+sum_of_squares_start = 13.29
+sum_of_squares_fitted = 5.097
+checks_fitted = 4
+checks_outside_tolerance = 1
+parameters = [
+  { path = "sections.wing.stall_alpha", start = 0.29, fitted = 0.3276 },
+  { path = "flaps.flap.stall_shift", start = 0.2, fitted = 0.2492 },
+  { path = "aero.parasite_scale", start = 1.05, fitted = 1.208 },
+  { path = "sections.wing.drag_rise", start = 0.009, fitted = 0.055 },
+]
+checks = [
+  { check = "idle stall, 0 deg flap [KCAS]", handbook = 85.0, simulated = 80.86, tolerance = 4.25 },
+  { check = "idle stall, 20 deg flap [KCAS]", handbook = 76.9, simulated = 78.63, tolerance = 3.845 },
+  { check = "idle stall, 30 deg flap [KCAS]", handbook = 74.7, simulated = 78.03, tolerance = 3.735 },
+  { check = "idle stall, 50 deg flap [KCAS]", handbook = 72.5, simulated = 77.34, tolerance = 3.625 },
+  { check = "military level, SL [KTAS]", handbook = 298.1, simulated = 297.1, tolerance = 11.92 },
+  { check = "military climb, SL [ft/min]", handbook = 2930.0, simulated = 3064.0, tolerance = 293.0 },
+]

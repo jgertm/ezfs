@@ -1,0 +1,24 @@
+[massey]
+revision = "Web page as retrieved 21 December 2026"
+title = "F4U-1D / FG-1D Corsair"
+publisher = "Massey Air Museum"
+retrieved_from = "https://www.masseyaero.org/projects/corsair/"
+retrieved_on = "2026-12-21"
+sha256 = "ec9d1e88afebd2046dba7704919fa00587fe5fc84046e22b58174ae6315a4e4a"
+
+[poh]
+title = "Pilot’s Handbook of Flight Operating Instructions, F4U-1, F4U-1C, F4U-1D and related models"
+number = "AN 01-45HA-1"
+revision = "15 March 1945"
+publisher = "US Navy"
+retrieved_from = "https://www.vmfa251.org/pdffiles/Corsair%20Manual.pdf"
+retrieved_on = "2026-12-21"
+sha256 = "178c44c51a2f258661196b30382be68146cdd931c9f50af17cd2c3a17899ccb6"
+
+[navy]
+title = "Airplane Characteristics & Performance, F4U-1D-1C, also FG-1D"
+revision = "1 August 1945"
+publisher = "Bureau of Aeronautics, Navy Department"
+retrieved_from = "https://www.wwiiaircraftperformance.org/f4u/f4u-1d-acp.pdf"
+retrieved_on = "2026-12-21"
+sha256 = "46cd5adb3d58f1b47bc04c905cae0032fa99a176817102c8b819f5dd424e81a2"
