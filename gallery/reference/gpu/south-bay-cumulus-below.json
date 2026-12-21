@@ -2,19 +2,19 @@
   "backend": "WebGPU",
   "drawn_on": {
     "renderer": "gpu",
-    "device": "ANGLE (NVIDIA, Vulkan 1.4.329 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002503)), NVIDIA-595.84.0.0)",
-    "driver": "NVIDIA 595.84.0.0"
+    "device": "ANGLE (NVIDIA, Vulkan 1.4.351 (NVIDIA NVIDIA GeForce RTX 3060 (0x00002504)), NVIDIA-615.71.9.0)",
+    "driver": "NVIDIA 615.71.9.0"
   },
   "width": 1280,
   "height": 720,
-  "triangles": 1495985,
-  "draw_calls": 213,
-  "memory_mib": 412,
+  "triangles": 940099,
+  "draw_calls": 222,
+  "memory_mib": 391,
   "bytes_written": 246830600,
-  "overdraw": 1.242,
-  "fragment_operations": 3223238861,
-  "shadow_triangles": 71144,
-  "shadow_draw_calls": 9,
+  "overdraw": 1.232,
+  "fragment_operations": 3384059048,
+  "shadow_triangles": 34435,
+  "shadow_draw_calls": 10,
   "passes": [
     {
       "name": "sky view",
@@ -59,15 +59,15 @@
     {
       "name": "shadow cascade 0",
       "draw_calls": 1,
-      "triangles": 3340,
+      "triangles": 50,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 1",
-      "draw_calls": 2,
-      "triangles": 6359,
+      "draw_calls": 1,
+      "triangles": 50,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -75,23 +75,23 @@
     {
       "name": "shadow cascade 2",
       "draw_calls": 2,
-      "triangles": 49984,
+      "triangles": 20192,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 3",
-      "draw_calls": 2,
-      "triangles": 2852,
+      "draw_calls": 3,
+      "triangles": 4334,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
     },
     {
       "name": "shadow cascade 4",
-      "draw_calls": 2,
-      "triangles": 8609,
+      "draw_calls": 3,
+      "triangles": 9809,
       "pixels": 4194304,
       "samples": 1,
       "bytes_written": 12582912
@@ -106,16 +106,16 @@
     },
     {
       "name": "scene solid",
-      "draw_calls": 130,
-      "triangles": 224646,
+      "draw_calls": 131,
+      "triangles": 449320,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
     },
     {
       "name": "scene thin",
-      "draw_calls": 48,
-      "triangles": 1179890,
+      "draw_calls": 55,
+      "triangles": 453517,
       "pixels": 921600,
       "samples": 4,
       "bytes_written": 88473600
@@ -139,7 +139,7 @@
     {
       "name": "scene lights",
       "draw_calls": 1,
-      "triangles": 17938,
+      "triangles": 460,
       "pixels": 921600,
       "samples": 1,
       "bytes_written": 18432000
@@ -238,7 +238,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3340
+      "triangles": 50
     },
     {
       "name": "landmark shadow, faint parts",
@@ -252,8 +252,7 @@
       "pass": "shadow cascade 1",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null,
-      "triangles": 192
+      "coverage": null
     },
     {
       "name": "bridges shadow",
@@ -261,7 +260,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 6167
+      "triangles": 50
     },
     {
       "name": "landmark shadow, faint parts",
@@ -276,7 +275,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 4992
+      "triangles": 5736
     },
     {
       "name": "bridges shadow",
@@ -284,7 +283,7 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 44992
+      "triangles": 14456
     },
     {
       "name": "landmark shadow, faint parts",
@@ -306,7 +305,8 @@
       "pass": "shadow cascade 3",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 1482
     },
     {
       "name": "landmark shadow, faint parts",
@@ -322,14 +322,15 @@
       "operations": 1,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 3382
+      "triangles": 3879
     },
     {
       "name": "bridges shadow",
       "pass": "shadow cascade 4",
       "operations": 1,
       "texture_reads": 0,
-      "coverage": null
+      "coverage": null,
+      "triangles": 290
     },
     {
       "name": "landmark shadow, faint parts",
@@ -337,7 +338,7 @@
       "operations": 2,
       "texture_reads": 0,
       "coverage": null,
-      "triangles": 5227
+      "triangles": 5640
     },
     {
       "name": "sea state",
@@ -350,10 +351,10 @@
     {
       "name": "buildings large",
       "pass": "scene solid",
-      "operations": 2897,
-      "texture_reads": 14,
+      "operations": 3012,
+      "texture_reads": 15,
       "coverage": 0.0,
-      "work": 2232.0
+      "work": 2189.0
     },
     {
       "name": "pavement depth",
@@ -374,46 +375,38 @@
     {
       "name": "terrain",
       "pass": "scene solid",
-      "operations": 2871,
-      "texture_reads": 16,
+      "operations": 3612,
+      "texture_reads": 17,
       "coverage": 0.282,
-      "work": 3641.0,
+      "work": 3897.0,
       "triangles": 184614
     },
     {
       "name": "open water",
       "pass": "scene solid",
-      "operations": 1449,
-      "texture_reads": 25,
+      "operations": 1564,
+      "texture_reads": 26,
       "coverage": 0.016,
-      "work": 4999.0,
+      "work": 5138.0,
       "triangles": 2356
     },
     {
       "name": "shore",
       "pass": "scene solid",
-      "operations": 4227,
-      "texture_reads": 28,
+      "operations": 4968,
+      "texture_reads": 29,
       "coverage": 0.076,
-      "work": 4598.0,
+      "work": 4777.0,
       "triangles": 8358
     },
     {
       "name": "pavement",
       "pass": "scene solid",
-      "operations": 3778,
-      "texture_reads": 13,
-      "coverage": 0.001,
-      "work": 3610.0,
-      "triangles": 11125
-    },
-    {
-      "name": "buildings solid",
-      "pass": "scene solid",
-      "operations": 2898,
+      "operations": 3893,
       "texture_reads": 14,
-      "coverage": 0.0,
-      "work": 2233.0
+      "coverage": 0.001,
+      "work": 3763.0,
+      "triangles": 11125
     },
     {
       "name": "sky",
@@ -423,6 +416,15 @@
       "coverage": 0.689,
       "work": 191.0,
       "triangles": 1
+    },
+    {
+      "name": "buildings solid",
+      "pass": "scene solid",
+      "operations": 3014,
+      "texture_reads": 15,
+      "coverage": 0.082,
+      "work": 2791.0,
+      "triangles": 224674
     },
     {
       "name": "stars",
@@ -445,72 +447,72 @@
     {
       "name": "buildings opaque",
       "pass": "scene thin",
-      "operations": 2898,
-      "texture_reads": 14,
-      "coverage": 0.001,
-      "work": 2716.0,
-      "triangles": 8601
+      "operations": 3013,
+      "texture_reads": 15,
+      "coverage": 0.0,
+      "work": 2930.0,
+      "triangles": 6262
     },
     {
       "name": "buildings",
       "pass": "scene thin",
-      "operations": 2912,
-      "texture_reads": 14,
-      "coverage": 0.01,
-      "work": 2769.0,
-      "triangles": 21165
+      "operations": 3027,
+      "texture_reads": 15,
+      "coverage": 0.0,
+      "work": 2873.0,
+      "triangles": 56
     },
     {
       "name": "buildings cheap",
       "pass": "scene thin",
-      "operations": 1223,
-      "texture_reads": 13,
-      "coverage": 0.104,
-      "work": 1331.0,
-      "triangles": 286056
+      "operations": 1338,
+      "texture_reads": 14,
+      "coverage": 0.032,
+      "work": 1478.0,
+      "triangles": 80885
     },
     {
       "name": "aircraft",
       "pass": "scene thin",
-      "operations": 1045,
-      "texture_reads": 20,
+      "operations": 1164,
+      "texture_reads": 21,
       "coverage": 0.0,
-      "work": 861.0
+      "work": 822.0
     },
     {
       "name": "landmark",
       "pass": "scene thin",
-      "operations": 2093,
-      "texture_reads": 15,
+      "operations": 2222,
+      "texture_reads": 16,
       "coverage": 0.0,
-      "work": 2161.0,
-      "triangles": 6047
+      "work": 2327.0,
+      "triangles": 9449
     },
     {
       "name": "placed landmarks",
       "pass": "scene thin",
-      "operations": 3407,
-      "texture_reads": 14,
-      "coverage": 0.029,
-      "work": 3133.0,
-      "triangles": 725806
+      "operations": 3536,
+      "texture_reads": 15,
+      "coverage": 0.021,
+      "work": 3300.0,
+      "triangles": 244920
     },
     {
       "name": "bridges",
       "pass": "scene thin",
-      "operations": 2902,
-      "texture_reads": 14,
+      "operations": 3017,
+      "texture_reads": 15,
       "coverage": 0.005,
-      "work": 2628.0,
-      "triangles": 132214
+      "work": 2774.0,
+      "triangles": 111944
     },
     {
       "name": "blades",
       "pass": "scene thin",
-      "operations": 1024,
-      "texture_reads": 19,
+      "operations": 1139,
+      "texture_reads": 20,
       "coverage": 0.0,
-      "work": 840.0
+      "work": 797.0
     },
     {
       "name": "edges",
@@ -523,8 +525,8 @@
     {
       "name": "rotor decal",
       "pass": "scene edges",
-      "operations": 745,
-      "texture_reads": 17,
+      "operations": 864,
+      "texture_reads": 18,
       "coverage": null
     },
     {
@@ -540,9 +542,9 @@
       "pass": "scene lights",
       "operations": 113,
       "texture_reads": 2,
-      "coverage": 0.006,
+      "coverage": 0.005,
       "work": 173.0,
-      "triangles": 17938
+      "triangles": 460
     },
     {
       "name": "clouds",
@@ -573,8 +575,8 @@
     {
       "name": "meter",
       "pass": "meter",
-      "operations": 672,
-      "texture_reads": 14,
+      "operations": 705,
+      "texture_reads": 28,
       "coverage": 1.0,
       "triangles": 1
     },
@@ -591,8 +593,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-fastbuild",
       "measured": "2026-11-28T08:06:23.337Z",
-      "gpu_ms": 5.31,
-      "screen_gpu_ms": 9.18,
+      "gpu_ms": 3.71,
+      "screen_gpu_ms": 6.42,
       "screen": [
         1920,
         1080
@@ -602,8 +604,8 @@
     {
       "device": "rented-gpu-worker-vast-ai-nvidia-ampere-0x2503-nvidia-geforce-rtx-3060-opt",
       "measured": "2026-11-28T08:34:11.498Z",
-      "gpu_ms": 5.31,
-      "screen_gpu_ms": 9.17,
+      "gpu_ms": 3.72,
+      "screen_gpu_ms": 6.42,
       "screen": [
         1920,
         1080
@@ -613,11 +615,11 @@
   ],
   "buildings": {
     "10": 1989,
-    "11": 2564,
-    "12": 4698,
-    "13": 64749,
-    "14": 207295,
-    "15": 34527
+    "11": 2554,
+    "12": 4568,
+    "13": 63579,
+    "14": 207118,
+    "15": 32069
   },
   "terrain": {
     "L07 s08": 7680,

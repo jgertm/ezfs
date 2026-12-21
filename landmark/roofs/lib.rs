@@ -2,6 +2,8 @@
 //! Sample a triangular lattice at each level. Every panel and the top of
 //! every adjoining wall use the same plane. Glazing replaces roof material
 //! within its measured outline without a second coplanar surface.
+mod google;
+mod meta;
 use building::shape;
 use glam::{DVec2, DVec3};
 use landmark_format::{
@@ -24,6 +26,9 @@ pub struct Survey {
     pub attribution: Vec<String>,
     pub plan: Plan,
     roofs: Vec<Roof>,
+    campus: Option<meta::Campus>,
+    courtyard: Option<google::Courtyard>,
+    pub shadow_level: Option<usize>,
     #[serde(default)]
     shells: Vec<Shell>,
 }
@@ -31,7 +36,13 @@ pub struct Survey {
 #[serde(rename_all = "snake_case")]
 enum Kind {
     Facets,
+    Googleplex,
+    Dragonscale,
+    Terraces,
     Park,
+    Tower,
+    Garage,
+    Classic,
     Membrane,
     Intake,
     MetalShell,
@@ -45,7 +56,12 @@ struct Hall {
 }
 #[derive(Deserialize)]
 struct Roof {
+    way: Option<i64>,
+    storeys: Option<u8>,
     hall: Option<Hall>,
+    /// Direction from the hall towards a glazed street frontage, east and north.
+    glazed_front: Option<DVec2>,
+    window_spacing: Option<DVec2>,
     outline: Vec<[f64; 2]>,
     garden: Vec<[f64; 2]>,
     #[serde(default)]
@@ -73,6 +89,16 @@ struct Skin {
     plan: Plan,
 }
 impl Skin {
+    /// The number of a facade's first storey: whole, so the panes stay
+    /// where they are, and from `noise` of the face's corner, in
+    /// decimetres of ECEF, so that each face has its own lit windows
+    /// (`OCCUPIED`, landmark.wgsl, hashes the bay and the storey).
+    fn first_storey(&self, corner: DVec3) -> f32 {
+        let at = (self.plan.position(corner) * 10.).round().as_i64vec3();
+        let words = [at.x, at.y, at.z].map(|v| v as u32);
+        (noise::xxh32(noise::BUILDING_WINDOWS.key().0, &words) % 4096) as f32
+    }
+
     fn face(&mut self, points: [DVec3; 4], mat: u8, extent: f64) {
         self.face_with_tip(points, mat, extent, false);
     }
@@ -147,6 +173,15 @@ impl Skin {
             rings: vec![ring(a, b, floors[0]), end],
         });
     }
+    fn windows(&mut self, points: [DVec3; 4], finish: u8, spacing: DVec2) {
+        let length = points[0].distance(points[1]);
+        let height = (points[2].z + points[3].z - points[0].z - points[1].z) / 2.;
+        self.textured_face(
+            points, finish, length * 0.5, false,
+            [0., (length / spacing.x).round().max(1.) as f32],
+            [0., (height / spacing.y).round().max(1.) as f32],
+        );
+    }
     fn polygon(
         &mut self,
         rings: &[Vec<DVec2>],
@@ -172,7 +207,7 @@ impl Skin {
 fn edges<T>(v: &[T]) -> impl Iterator<Item = (&T, &T)> {
     v.iter().zip(v.iter().cycle().skip(1))
 }
-fn clipped(poly: &[DVec2], tri: &[DVec2; 3]) -> Vec<DVec2> {
+fn clipped(poly: &[DVec2], tri: &[DVec2]) -> Vec<DVec2> {
     let mut out = poly.to_vec();
     for (&a, &b) in edges(tri) {
         let old = std::mem::take(&mut out);
@@ -378,6 +413,15 @@ impl Roof {
                     a,
                     b,
                 ];
+                if let Some(front) = self.glazed_front {
+                    let edge = (b - a).truncate();
+                    if (-edge.perp()).dot(front) > 0.4 * edge.length() {
+                        // Representative bays and two tall tiers in the public lobby.
+                        let bays = (edge.length() / 3.).round().max(1.) as f32;
+                        out.textured_face(points, material::CURTAIN_WALL, edge.length() * 0.5, false, [0., bays], [0., 2.]);
+                        continue;
+                    }
+                }
                 if let Some(hall) = &self.hall {
                     let [lo, hi] = hall.ends;
                     let along = [a, b].map(|p| p.truncate().dot(hall.axis));
@@ -402,7 +446,11 @@ impl Roof {
                         continue;
                     }
                 }
-                out.face(points, wall, a.distance(b) * 0.5);
+                if let Some(spacing) = self.window_spacing {
+                    out.windows(points, wall, spacing);
+                } else {
+                    out.face(points, wall, a.distance(b) * 0.5);
+                }
             }
         }
         Ok(())
@@ -515,6 +563,12 @@ impl Roof {
         if field.samples.is_empty() {
             return Err("roof has no elevations".into());
         }
+        if self.kind == Kind::Googleplex {
+            return google::deck(self, out, &ring, tol);
+        }
+        if matches!(self.kind, Kind::Dragonscale | Kind::Terraces) {
+            return google::draw(self, out, &ring, &field, tol);
+        }
         if fitted_depot {
             return self.depot(out, &ring, &field, tol);
         }
@@ -594,11 +648,11 @@ impl Roof {
                         Self::planted_panel(out, &poly, &garden, &holes, &z, extent)?;
                     } else {
                         let sheet = match self.kind {
-                            Kind::Facets => PALE_SHEET,
+                            Kind::Facets => self.roof_material.unwrap_or(PALE_SHEET),
                             Kind::Membrane => material::LIGHT_MEMBRANE,
                             Kind::MetalShell | Kind::Intake => material::ARENA_CLADDING,
                             Kind::Depot => self.roof_material.unwrap_or(material::CANOPY_METAL),
-                            Kind::Living => unreachable!("living roof has its own partitions"),
+                            Kind::Googleplex | Kind::Dragonscale | Kind::Terraces | Kind::Living | Kind::Tower | Kind::Garage | Kind::Classic => unreachable!("separate roof model"),
                             Kind::Park if inside(&self.garden, centre) => PLANTED_ROOF,
                             Kind::Park => material::PALE_MASONRY,
                         };
@@ -647,16 +701,15 @@ impl Roof {
                             } else if exterior == material::GLAZING {
                                 self.office_wall(out, e, f, p, q, &z, tol);
                             } else {
-                                out.face(
-                                    [
-                                        p.extend(self.base),
-                                        q.extend(self.base),
-                                        p.extend(z(p)),
-                                        q.extend(z(q)),
-                                    ],
-                                    exterior,
-                                    extent,
-                                );
+                                let points = [p.extend(self.base), q.extend(self.base), p.extend(z(p)), q.extend(z(q))];
+                                if let Some(spacing) = self.window_spacing {
+                                    let axis = (f - e).normalize();
+                                    let bays = [p, q].map(|x| ((x - e).dot(axis) / spacing.x) as f32);
+                                    let floors = ((z(p) + z(q)) * 0.5 - self.base) / spacing.y;
+                                    out.textured_face(points, exterior, extent, false, bays, [0., floors as f32]);
+                                } else {
+                                    out.face(points, exterior, extent);
+                                }
                             }
                         }
                     }
@@ -671,7 +724,7 @@ impl Roof {
                 extent,
             )?;
         }
-        self.details(out, &field, tol);
+        self.details(out, |p| field.at(p), tol);
         Ok(())
     }
     /// A representative occupied office floor below the roof. The regional
@@ -837,7 +890,7 @@ impl Roof {
         }
         Ok(())
     }
-    fn details(&self, out: &mut Skin, heights: &Heights, tol: f64) {
+    fn details(&self, out: &mut Skin, height: impl Fn(DVec2) -> f64, tol: f64) {
         // Locate each crown at its local maximum and constrain its diameter
         // by the connected half-height foliage on the four cardinal rays.
         let mut canopy: BTreeMap<_, _> = self
@@ -864,7 +917,7 @@ impl Roof {
             if canopy.remove(&(x, y)).is_none() {
                 continue;
             }
-            let base = heights.at(p);
+            let base = height(p);
             let h = z - base;
             if h < self.cell {
                 continue;
@@ -892,16 +945,41 @@ impl Roof {
             if r < self.cell || r < tol {
                 continue;
             }
-            let mut rim = vec![];
-            for i in 0..6 {
-                rim.push(
-                    (p + r * DVec2::from_angle(std::f64::consts::TAU * i as f64 / 6.))
-                        .extend(base + h * 0.5),
-                )
+            // Keep the crown clear of the path. A smaller upper ring
+            // rounds the canopy without changing its measured peak.
+            let rim = std::array::from_fn::<_, 6, _>(|i| {
+                let angle = std::f64::consts::TAU * i as f64 / 6.;
+                (p + 0.9 * r * DVec2::from_angle(angle)).extend(base + h * 0.53)
+            });
+            if tol > 4. {
+                // Only the upper silhouette remains visible from this range.
+                let top = p.extend(z);
+                for (&a, &b) in edges(&[rim[0], rim[2], rim[4]]) {
+                    out.face_with_tip([a, b, top, top], material::FOLIAGE, r, true);
+                }
+                continue;
             }
+            let bottom = p.extend(base + h * 0.22);
             for (&a, &b) in edges(&rim) {
-                out.face([a, b, p.extend(z), p.extend(z)], material::FOLIAGE, r);
-                out.face([b, a, p.extend(base), p.extend(base)], material::FOLIAGE, r);
+                let top = p.extend(z);
+                if tol < 1. {
+                    let c = a.lerp(top, 0.52);
+                    let d = b.lerp(top, 0.52);
+                    let lift = DVec3::Z * h * 0.12;
+                    out.face([a, b, c + lift, d + lift], material::FOLIAGE, r);
+                    out.face_with_tip([c + lift, d + lift, top, top], material::FOLIAGE, r, true);
+                } else {
+                    out.face_with_tip([a, b, top, top], material::FOLIAGE, r, true);
+                }
+                out.face_with_tip([b, a, bottom, bottom], material::FOLIAGE, r, true);
+            }
+            if tol >= 1. {
+                continue;
+            }
+            for axis in [DVec3::X, DVec3::Y] {
+                let foot = p.extend(base);
+                let side = axis * 0.18;
+                out.face([foot-side, foot+side, bottom-side, bottom+side], material::BALLAST, r);
             }
         }
         for (p, profile) in &self.collars {
@@ -953,8 +1031,15 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
             sweeps: vec![],
         },
     };
-    for roof in &s.roofs {
-        roof.draw(&mut out, tol)?;
+    if let Some(campus) = &s.campus {
+        campus.draw(&mut out, &s.roofs, tol)?;
+    } else {
+        for roof in &s.roofs {
+            roof.draw(&mut out, tol)?;
+        }
+    }
+    if let Some(court) = &s.courtyard {
+        court.draw(&mut out, s.roofs[0].base, tol)?;
     }
     for shell in &s.shells {
         shell.draw(&mut out, tol)?;
@@ -967,6 +1052,16 @@ pub fn model(s: &Survey, tol: f64) -> Result<Model, String> {
 // in the survey's tangent frame. The optional cap uses the upper vertices.
 #[derive(Deserialize)]
 struct Shell {
+    min_tolerance: Option<f64>,
+    glazed_front: Option<DVec2>,
+    #[serde(default)]
+    window_spacing: Option<DVec2>,
+    #[serde(default)]
+    upright: bool,
+    /// Normal, station and change of slope at a measured roof ridge.
+    fold: Option<[f64;4]>,
+    #[serde(default)]
+    facade: bool,
     lower: Vec<Vec<DVec3>>,
     upper: Vec<Vec<DVec3>>,
     wall: u8,
@@ -979,8 +1074,19 @@ struct Shell {
     preserve_small_faces: bool,
 }
 impl Shell {
+    fn ridge_cut(&self,a:DVec3,b:DVec3)->Option<(f64,DVec3)> {
+        let [x,y,station,slope]=self.fold?;
+        let side=|p:DVec3|x*p.x+y*p.y-station;
+        let (da,db)=(side(a),side(b));
+        if da*db>=0. || da.abs().min(db.abs())<1e-7{return None;}
+        let t=da/(da-db);
+        let mut cut=a.lerp(b,t);
+        cut.z-=slope*((1.-t)*da.abs()+t*db.abs());
+        Some((t,cut))
+    }
+
     fn draw(&self, out: &mut Skin, tol: f64) -> Result<(), String> {
-        if self.max_tolerance.is_some_and(|limit| tol > limit) {
+        if self.max_tolerance.is_some_and(|limit| tol > limit) || self.min_tolerance.is_some_and(|limit| tol < limit) {
             return Ok(());
         }
         if self.lower.is_empty() || self.upper.len() != self.lower.len() {
@@ -991,6 +1097,12 @@ impl Shell {
         for (bottom, top) in self.lower.iter().zip(&self.upper) {
             if bottom.len() < 3 || bottom.len() != top.len() {
                 return Err("unmatched shell vertices".into());
+            }
+            if self.upright && (self.fold.is_some() || bottom.iter().zip(top).any(|(a, b)| {
+                !a.is_finite() || !b.is_finite() || a.truncate() != b.truncate()
+                    || a.z != self.lower[0][0].z || b.z != self.upper[0][0].z || b.z <= a.z
+            })) {
+                return Err("roof region needs vertical walls and horizontal decks".into());
             }
             let xy: Vec<_> = top.iter().map(|v| v.truncate().to_array()).collect();
             let outline_tol = self
@@ -1011,11 +1123,26 @@ impl Shell {
                     continue;
                 }
 
-                out.face(
-                    [bottom[i], bottom[j], top[i], top[j]],
-                    self.wall,
-                    bottom[i].distance(bottom[j]) * 0.5,
-                );
+                let mut wall = |a:DVec3,b:DVec3,c:DVec3,d:DVec3|{
+                    let points=[a,b,c,d];
+                    let length=a.distance(b);
+                    if let Some(spacing) = self.window_spacing {
+                        let edge = (b - a).truncate();
+                        let glass = self.glazed_front.is_some_and(|front| -edge.perp().normalize().dot(front) > 0.3);
+                        out.windows(points, if glass { material::CURTAIN_WALL } else { self.wall }, spacing);
+                    } else if self.facade {
+                        let bays=(length/3.).round().max(1.) as f32;
+                        let floors=(c.distance(a)/3.5).round().max(1.) as f32;
+                        let first=out.first_storey(a);
+                        out.textured_face(points,self.wall,length*0.5,false,[0.,bays],[first,first+floors]);
+                    }else{out.face(points,self.wall,length*0.5);}
+                };
+                if let Some((t,cut))=self.ridge_cut(top[i],top[j]){
+                    let foot=bottom[i].lerp(bottom[j],t);
+                    wall(bottom[i],foot,top[i],cut);
+                    wall(foot,bottom[j],cut,top[j]);
+                }else{wall(bottom[i],bottom[j],top[i],top[j]);}
+
             }
             rings.push(indices.iter().map(|&i| xy[i]).collect());
             vertices.extend(indices.into_iter().map(|i| top[i]));
@@ -1023,12 +1150,20 @@ impl Shell {
         if let Some(mat) = self.cap {
             for t in shape::triangulate(&rings)?.chunks_exact(3) {
                 let [a, b, c] = [t[0], t[1], t[2]].map(|i| vertices[i as usize]);
-                out.face_with_tip(
-                    [a, b, c, c],
-                    mat,
-                    a.distance(b) * 0.5,
-                    self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some(),
-                );
+                let mut triangle=|p:DVec3,q:DVec3,r:DVec3|{
+                    out.face_with_tip([p,q,r,r],mat,p.distance(q)*0.5,self.max_tolerance.is_some() || self.outline_tolerance_limit.is_some());
+                };
+                if let Some([x,y,station,_])=self.fold{
+                    let vertices=[a,b,c];
+                    for sign in [-1.,1.]{
+                        let mut side=vec![];
+                        for (&p,&q) in edges(&vertices){
+                            if sign*(p.x*x+p.y*y-station)>=-1e-8{side.push(p);}
+                            if let Some((_,cut))=self.ridge_cut(p,q){side.push(cut);}
+                        }
+                        for t in side.get(1..).unwrap_or_default().windows(2){triangle(side[0],t[0],t[1]);}
+                    }
+                }else{triangle(a,b,c);}
             }
         }
         Ok(())

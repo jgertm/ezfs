@@ -7,9 +7,14 @@
 //! directory, as `bazel run` starts it.
 
 mod bench;
+#[cfg(target_os = "linux")]
+mod gamescope;
+mod heaps;
 mod log;
 mod pads;
 mod panel;
+mod record;
+mod replay;
 mod scenes;
 mod watchdog;
 mod window;
@@ -117,6 +122,84 @@ pub struct Cli {
     /// and stop
     #[arg(long)]
     adapters: bool,
+
+    /// Print the memory heaps of each GPU as its Vulkan driver gives
+    /// them, with the budget it gives this process, as they change, for
+    /// this many seconds, and stop (`heaps.rs`)
+    #[arg(long, value_name = "SECONDS")]
+    vulkan_memory: Option<f64>,
+
+    /// While flying, write a CSV line to this file for each frame drawn:
+    /// seconds since the first, milliseconds since the frame before, the
+    /// fidelity's level and load as it last said them, and where the
+    /// aircraft was
+    #[arg(long)]
+    frame_log: Option<PathBuf>,
+
+    /// While flying, stop after this many seconds from the start: for a
+    /// timed flight that runs unattended (deck/flights)
+    #[arg(long, value_name = "SECONDS")]
+    stop_after: Option<f64>,
+
+    /// Fly without the session record (record/README.md), which a
+    /// flight otherwise always keeps
+    #[arg(long)]
+    no_record: bool,
+
+    /// Keep the session record on this machine: send it to no server,
+    /// whatever record.toml says (a timed flight that records)
+    #[arg(long)]
+    no_upload: bool,
+
+    /// Where the session records go; by default
+    /// ~/.local/share/ezfs/records/ (or $XDG_DATA_HOME's)
+    #[arg(long)]
+    record_dir: Option<PathBuf>,
+
+    /// Replay a session record: a session's directory, or a directory
+    /// of sessions with --from to pick one. Writes frames.csv and
+    /// replay.json to --out, and with --headless the --stills and the
+    /// clip (native/src/replay.rs)
+    #[arg(long)]
+    replay: Option<PathBuf>,
+
+    /// With --replay, the window's start and end: ISO 8601 times, as
+    /// 2026-12-13T10:15:00Z, or POSIX ms; the whole session by default
+    #[arg(long)]
+    from: Option<String>,
+    #[arg(long)]
+    to: Option<String>,
+
+    /// With --replay --headless, the times to write a still at,
+    /// separated by commas
+    #[arg(long, value_delimiter = ',')]
+    stills: Vec<String>,
+
+    /// With --replay --headless, write each Nth frame of the window to
+    /// clip/ in --out as a PNG
+    #[arg(long, value_name = "N")]
+    clip_every: Option<u32>,
+
+    /// With --headless and --query or --scene: fly this many frames at
+    /// 60 Hz on a held clock, recording, and stop (the replay's picture
+    /// test)
+    #[arg(long)]
+    fly_frames: Option<u32>,
+
+    /// With --replay, hold this level in place of the recorded ones:
+    /// render scale, detail rung, frame rate and reach, as 0.75,2,60,3
+    #[arg(long, value_name = "SCALE,RUNG,RATE,REACH")]
+    replay_level: Option<String>,
+
+    /// With --replay, add these words to the recorded address, as
+    /// `&clouds=off` for a debug view
+    #[arg(long, value_name = "QUERY")]
+    replay_query: Option<String>,
+
+    /// With --fly-frames, the frames to write a picture of to --out, by
+    /// number from 0, separated by commas
+    #[arg(long, value_delimiter = ',')]
+    pictures_at: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -213,6 +296,9 @@ fn run(cli: Cli) -> Result<(), String> {
     if cli.adapters {
         return adapters();
     }
+    if let Some(seconds) = cli.vulkan_memory {
+        return heaps::watch(seconds);
+    }
     if let Some(aircraft) = &cli.panel_sweep {
         return panel::sweep(aircraft, cli.size.unwrap_or((1280, 720)), cli.bank_step, cli.out.as_deref());
     }
@@ -223,6 +309,15 @@ fn run(cli: Cli) -> Result<(), String> {
         let (elapsed_ms, longest_turn_ms, counts) = app::native::profile_stream(open_site(&root)?, &paths)?;
         println!("{}", serde_json::json!({"elapsed_ms": elapsed_ms, "longest_turn_ms": longest_turn_ms, "counts": counts}));
         return Ok(());
+    }
+    if let Some(path) = cli.replay.clone() {
+        if cli.bench || cli.picture.is_some() {
+            return Err("--replay draws the record's frames: no --bench or --picture".into());
+        }
+        return match cli.headless {
+            true => replay::headless(&cli, &root, &path),
+            false => window::replay(cli, root, path),
+        };
     }
     let set = scenes::read(&root, &cli.set)?;
     if let Some(dir) = &cli.pictures {
@@ -248,6 +343,12 @@ fn run(cli: Cli) -> Result<(), String> {
         (None, Some(query)) => query.clone(),
         (None, None) => "?".into(),
     };
+    if let Some(frames) = cli.fly_frames {
+        if !cli.headless {
+            return Err("--fly-frames needs --headless".into());
+        }
+        return replay::fly(&cli, &root, &query, frames);
+    }
     if let Some(frames) = cli.trace_frames {
         if !cli.headless || cli.picture.is_some() || frames == 0 {
             return Err("--trace-frames needs --headless, a positive count, and no --picture".into());
@@ -292,5 +393,7 @@ mod tests {
         assert_eq!(cli.size, Some((3024, 1724)));
         assert_eq!(cli.present_mode, Some(Present::Immediate));
         assert!(Cli::try_parse_from(["ezfs", "--present-mode", "vsync"]).is_err());
+        let timed = Cli::try_parse_from(["ezfs", "--no-upload", "--record-dir", "records"]).unwrap();
+        assert!(timed.no_upload && !timed.no_record);
     }
 }

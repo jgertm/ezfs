@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
 load("//gallery:renderer.bzl", "native_test")
 load("//deck:bundle.bzl", "deck_tar")
@@ -35,16 +35,21 @@ genrule(
 _DEPS = [
     "//app:app_native",
     "//input",
+    "//noise",
     "//perf",
+    "//record",
     "//render:render_lean",
     "//site",
+    "@crates//:ash",
     "@crates//:clap",
     "@crates//:gilrs",
     "@crates//:png",
     "@crates//:serde",
     "@crates//:serde_json",
+    "@crates//:toml",
     "@crates//:wgpu",
     "@crates//:winit",
+    "@crates//:x11rb",
 ]
 
 # libudev, which the gamepads read on Linux (gilrs): linked by its
@@ -69,6 +74,7 @@ pick(
     # (//app:headless).
     visibility = [
         "//app:__pkg__",
+        "//costmap:__pkg__",
         "//deck:__pkg__",
     ],
 )
@@ -225,6 +231,85 @@ native_test(
     ],
 )
 
+# A recorded flight replays to the same pictures (tests/replay.rs), on
+# the GPU worker's Vulkan driver, or with --renderer=software on
+# SwiftShader here. Manual: it carries the site, as :drawn_test does;
+# app:headless_replay_test holds the replayed flight in the suite.
+native_test(
+    name = "replay_test",
+    srcs = [
+        "tests/launch.rs",
+        "tests/replay.rs",
+    ],
+    crate_root = "tests/replay.rs",
+    data = [
+        ":libudev",
+        ":libasound",
+        ":libvulkan.so.1",
+        ":native",
+    ] + [":" + library for library in _X_LIBRARIES] + select({
+        "//gallery:renderer_software": [
+            ":libvk_swiftshader.so",
+            ":vk_swiftshader_icd.json",
+        ],
+        "//conditions:default": [],
+    }),
+    edition = "2024",
+    env = {
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "NATIVE": "$(rootpath :native)",
+        "RUST_TEST_THREADS": "1",
+        "SITE": ".",
+        "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
+    },
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "//gallery",
+        "@crates//:goblin",
+        "@crates//:png",
+        "@crates//:serde_json",
+    ],
+)
+
+# Replays a window of a session record on the GPU worker, or with
+# --renderer=software here (tests/replay_window.rs): deck/flights/replay.py
+# cuts the record to replays/window/, which Git ignores. Manual: a tool.
+native_test(
+    name = "replay_window",
+    srcs = [
+        "tests/launch.rs",
+        "tests/replay_window.rs",
+    ],
+    crate_root = "tests/replay_window.rs",
+    data = [
+        ":libudev",
+        ":libasound",
+        ":libvulkan.so.1",
+        ":native",
+    ] + [":" + library for library in _X_LIBRARIES] + glob(["replays/window/**"], allow_empty = True) + select({
+        "//gallery:renderer_software": [
+            ":libvk_swiftshader.so",
+            ":vk_swiftshader_icd.json",
+        ],
+        "//conditions:default": [],
+    }),
+    edition = "2024",
+    env = {
+        "LIBRARIES": " ".join(["$(rootpath :%s)" % library for library in ["libudev", "libasound", "libvulkan.so.1"] + _X_LIBRARIES]),
+        "NATIVE": "$(rootpath :native)",
+        "RUST_TEST_THREADS": "1",
+        "SITE": ".",
+        "VULKAN_LOADER": "$(rootpath :libvulkan.so.1)",
+    },
+    size = "large",
+    tags = ["manual"],
+    deps = [
+        "@crates//:goblin",
+        "@crates//:serde_json",
+    ],
+)
+
 # The attitude faces' fills cover them at every bank on the GPU
 # worker's own rasteriser, at the Deck's size and a television's
 # (tests/panel.rs). Carries the program without the site, and the
@@ -284,8 +369,11 @@ native_layout(
     site = _DATA,
     tags = ["manual"],
     top = "ezfs-native",
-    # And the Deck's download (//deck:download).
-    visibility = ["//deck:__pkg__"],
+    # And the Deck's download (//deck:download) and its timed flights.
+    visibility = [
+        "//deck:__pkg__",
+        "//deck/flights:__pkg__",
+    ],
 )
 
 deck_tar(
@@ -301,6 +389,13 @@ py_binary(
     data = [":deck_layout"],
     legacy_create_init = 0,
     tags = ["manual"],
+)
+
+# The same copy for the timed Deck flights (//deck/flights).
+py_library(
+    name = "deploy_lib",
+    srcs = ["deploy.py"],
+    visibility = ["//deck/flights:__pkg__"],
 )
 
 # The archive for the Mac: ezfs-native-mac/, the same site.

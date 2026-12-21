@@ -2,13 +2,15 @@
 //! `road` says what a tile is and what the rules are; `road/defs.bzl`
 //! runs this.
 
+mod flow;
 mod land;
 mod network;
 mod osm;
 mod report;
+mod routes;
 mod work;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -189,11 +191,12 @@ fn run(cli: Cli) -> Result<(), String> {
     };
     match cli.phase {
         Phase::Map => {
-            let (ways, spans, counts, outlines) = osm::ways(&cli.osm, jurisdiction, &region)?;
+            let (ways, spans, counts, outlines, tunnels) = osm::ways(&cli.osm, jurisdiction, &region)?;
             store(
                 &path("ways"),
                 &(ways, spans, counts, mapfile::snapshot(&cli.osm)?),
             )?;
+            store(&path("tunnels"), &tunnels)?;
             store(&path("outlines"), &outlines)
         }
         Phase::Land => {
@@ -210,6 +213,14 @@ fn run(cli: Cli) -> Result<(), String> {
             };
             let mut flags = classify(&ways);
             flags.extend(classify(&bridges));
+            // Whether the ways with traffic are urban: their volume
+            // (`routes`).
+            let built = |list: &[osm::Way]| {
+                laps::parallel::map(list, |_, way| road::traffic::carries(way.described.class) && land.urban(way))
+            };
+            let mut urban = built(&ways);
+            urban.extend(built(&bridges));
+            store(&path("urban"), &urban)?;
             let rates = land.illuminate(&ways, &bridges, &flags, jurisdiction);
             store(&path("lit"), &flags)?;
             for g in groups.iter().filter(|g| g.level == cli.partition_level) {
@@ -241,6 +252,45 @@ fn run(cli: Cli) -> Result<(), String> {
             for (way, lit) in ways.iter_mut().chain(&mut spans).zip(flags) {
                 way.lit = lit;
             }
+            let urban: Vec<bool> = load(&path("urban"))?;
+            for (way, urban) in ways.iter_mut().chain(&mut spans).zip(urban) {
+                way.tags.urban = urban;
+            }
+            // Routes over the whole network, its bridges and tunnels
+            // included, before the bridges are taken off the ground.
+            let mut tunnels: Vec<osm::Way> = load(&path("tunnels"))?;
+            // A tunnel is in built-up land where a way on the ground at
+            // either of its ends is: its volume is then the same.
+            let urban_at: HashSet<i64> = ways
+                .iter()
+                .chain(&spans)
+                .filter(|way| way.tags.urban)
+                .flat_map(|way| [way.nodes.first(), way.nodes.last()].into_iter().flatten().copied())
+                .collect();
+            for tunnel in &mut tunnels {
+                tunnel.tags.urban = [tunnel.nodes.first(), tunnel.nodes.last()].into_iter().flatten().any(|node| urban_at.contains(node));
+            }
+            let mapped: Vec<osm::Way> = ways
+                .iter()
+                .chain(&spans)
+                .chain(&tunnels)
+                .filter(|way| road::traffic::carries(way.described.class))
+                .cloned()
+                .collect();
+            let mapped: Vec<&osm::Way> = mapped.iter().collect();
+            let routes = routes::build(&mapped, jurisdiction);
+            laps::lap("the routes made");
+            // How many of all the mapped ways, of any class, have each
+            // node: where a way of the network begins at no other.
+            let mut ways_at: std::collections::HashMap<i64, usize> = std::collections::HashMap::new();
+            for way in ways.iter().chain(&spans).chain(&tunnels) {
+                let nodes: BTreeSet<i64> = way.nodes.iter().copied().collect();
+                for node in nodes {
+                    *ways_at.entry(node).or_default() += 1;
+                }
+            }
+            let (shares, flow) = flow::share(&mapped, &ways_at);
+            laps::lap("the flow shared");
             let bridges = cli
                 .bridge
                 .iter()
@@ -272,6 +322,8 @@ fn run(cli: Cli) -> Result<(), String> {
             laps::lap("the bridges joined");
             network::chain(&mut ways);
             laps::lap("the ways chained");
+            routes::assign(&mut ways, &routes, &mapped, &shares);
+            laps::lap("the routes assigned");
             for way in &mut ways {
                 way.nodes.clear();
             }
@@ -279,7 +331,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 &path("network"),
                 &ways.iter().filter(|w| w.lit).collect::<Vec<_>>(),
             )?;
-            let rep = report::Report::network(jurisdiction, snapshot, counts, &ways);
+            let rep = report::Report::network(jurisdiction, snapshot, counts, &ways, flow);
             write(
                 &path("network.json"),
                 &serde_json::to_vec(&rep).map_err(|e| e.to_string())?,

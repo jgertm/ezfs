@@ -35,8 +35,8 @@
 //! the body alone, worked out when the tile is written, because it
 //! takes a browser a third of a second a tile to work out, and a scene
 //! has a dozen tiles. Each field's nonzero byte planes are grouped
-//! before deflating (see `packing` for the layout). Version 6 is
-//! version 5 without its areas of pavement and marks of paint.
+//! before deflating (see `packing` for the layout). Version 7 is
+//! version 6 with the routes.
 //!
 //! The body is two lists; whole numbers are LEB128 varints, signed
 //! ones zigzagged first. First the number of descriptions and each
@@ -53,6 +53,15 @@
 //! | 1, 1   | shoulders left and right, units of 0.05 m                  |
 //! | varint | width, shoulders included, units of 0.05 m                 |
 //!
+//! Then the number of routes and each route, in the order the lines
+//! first name them:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | 4      | the route's key, little endian                             |
+//! | 1      | its class of speed (`traffic::speed`)                      |
+//! | 1      | its vehicles a lane a day, as `traffic::volume_byte`       |
+//!
 //! Then the number of lines and each line:
 //!
 //! | size   | content                                                    |
@@ -62,6 +71,14 @@
 //! | varint | distance along the way at the line's first point, 0.1 m    |
 //! | varint | number of points                                           |
 //! | varints| each point's east and north, as differences from the point before; the first from the last point of the line before, or from 0, 0 |
+//! | varint | 0 if the line is on no route; else 1 + 4 × its route's number + 1 if its distance falls along its points + 2 if it begins where a line before it on the route begins or ends, with the distance there (`Route`) |
+//!
+//! A line on a route then has:
+//!
+//! | size   | content                                                    |
+//! |--------|------------------------------------------------------------|
+//! | varint | unless it begins where a line before it does: the distance along the route at the first point, in steps of the level's (`route_shift`), zigzagged |
+//! | varints| at each other point, the distance along the route less that at the point before, less the length from that point (`chord`), or plus it where the distance falls; in steps, zigzagged |
 //!
 //! The light of the land under the tile is not in the body: it is in
 //! the table of cells (`grid::GLOW_WORD`), which `decode` reads it back
@@ -73,6 +90,13 @@
 //! road ends and the next begins. The distance along the way is what
 //! keeps a broken line's stripes in step from tile to tile.
 //!
+//! A route (`paver`'s routes) is a road followed through its
+//! junctions, with traffic on it (`traffic`). Its key and its distances
+//! are the same in every tile and at every level: a distance belongs to
+//! a point of the way, measured along the way's whole geometry, not
+//! along a level's simplified line. So a vehicle keeps its place across
+//! a tile's edge and from one level to the next.
+//!
 //! A tile is a database derived from OpenStreetMap, under the Open
 //! Database License; `ATTRIBUTION` is its notice. README, Roads.
 
@@ -82,7 +106,7 @@ use crate::class::{Class, Surface};
 use crate::rules::{Jurisdiction, Style};
 
 const MAGIC: &[u8; 4] = b"FSRD";
-const VERSION: u8 = 6;
+const VERSION: u8 = 8;
 
 /// Cells along a side of a tile's grid of the land's light.
 pub const GLOW: usize = 64;
@@ -132,6 +156,56 @@ pub struct Line {
     pub start: f32,
     /// East and north on the tile's lattice.
     pub points: Vec<[i32; 2]>,
+    /// The route it is on, if its class has traffic.
+    pub route: Option<Route>,
+}
+
+/// A line's place on a route (`traffic`).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Route {
+    /// The route's key: the same in every tile and level.
+    pub key: u32,
+    /// Its class of speed (`traffic::speed`) and its vehicles a lane a
+    /// day (`traffic::volume_byte`).
+    pub speed: u8,
+    pub volume: u8,
+    /// The distance along the route at each of the line's points, units
+    /// of `ROUTE_UNIT`.
+    pub along: Vec<i64>,
+}
+
+/// The units of a distance along a route, to a metre.
+pub const ROUTE_UNIT: f64 = 256.0;
+
+/// log2 of the step a level's tiles round a route's distances to, in
+/// units of `ROUTE_UNIT`: the power of two nearest under a quarter of
+/// the level's `tolerance`. A vehicle is then as far from its place as
+/// a line is from its way, a sixteenth of a pixel where the level is
+/// drawn; 1/8 m at level 13, 8 m at level 7. Every tile of a level
+/// rounds a point's distance alike, so a vehicle keeps its place across
+/// a tile's edge.
+pub fn route_shift(level: u8) -> u32 {
+    (tolerance(level) / 4.0 * ROUTE_UNIT).log2().floor().max(0.0) as u32
+}
+
+/// A distance along a route, m, as a level's tiles hold it: units of
+/// `ROUTE_UNIT`, rounded to the level's step.
+pub fn route_units(level: u8, metres: f64) -> i64 {
+    let step = (1i64 << route_shift(level)) as f64;
+    ((metres * ROUTE_UNIT / step).round() * step) as i64
+}
+
+impl RoadTile {
+    /// The length from one point of the tile's lattice to another, units
+    /// of `ROUTE_UNIT`, on the scale of the tile's middle: what a route's
+    /// distance grows by between them, near enough that the file keeps
+    /// only the difference.
+    /// In steps of the level's (`route_shift`).
+    pub fn chord(&self, a: [i32; 2], b: [i32; 2]) -> i64 {
+        let metres = self.metres(self.id.south() + self.id.size() / 2.0);
+        let step = (1i64 << route_shift(self.id.level)) as f64;
+        (((b[0] - a[0]) as f64 * metres[0]).hypot((b[1] - a[1]) as f64 * metres[1]) * ROUTE_UNIT / step).round() as i64
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -260,8 +334,8 @@ impl RoadTile {
         self.encode_with_table().0
     }
 
-    /// `encode`, and the table it worked out for the file: for whoever
-    /// writes tiles to hold it to what the shader can take.
+    /// `encode`, and the table as `cells` reads it from the file: for
+    /// whoever writes tiles to hold it to what the shader can take.
     pub fn encode_with_table(&self) -> (Vec<u8>, crate::grid::Table) {
         let twentieth = |m: f32| (m * 20.0).round();
         let description = |line: &Line| {
@@ -287,6 +361,20 @@ impl RoadTile {
         let mut body = Vec::new();
         varint(&mut body, descriptions.len() as u64);
         body.extend(descriptions.iter().flatten());
+        // The routes, in the order they first appear.
+        let mut routes: Vec<(u32, u8, u8)> = Vec::new();
+        for route in self.lines.iter().filter_map(|line| line.route.as_ref()) {
+            if !routes.contains(&(route.key, route.speed, route.volume)) {
+                routes.push((route.key, route.speed, route.volume));
+            }
+        }
+        varint(&mut body, routes.len() as u64);
+        for &(key, speed, volume) in &routes {
+            body.extend(key.to_le_bytes());
+            body.extend([speed, volume]);
+        }
+        // Where lines on each route begin and end, and the distance there.
+        let mut ends: std::collections::HashMap<(usize, [i32; 2]), i64> = std::collections::HashMap::new();
         varint(&mut body, self.lines.len() as u64);
         let mut last = [0i32; 2];
         for (line, which) in self.lines.iter().zip(which) {
@@ -300,6 +388,32 @@ impl RoadTile {
                 }
                 last = *point;
             }
+            match &line.route {
+                None => body.push(0),
+                Some(route) => {
+                    assert_eq!(route.along.len(), line.points.len(), "a route's distance at every point");
+                    let falls = route.along.last() < route.along.first();
+                    let number = routes.iter().position(|&r| r == (route.key, route.speed, route.volume)).expect("every route is listed");
+                    let first = (number, line.points[0]);
+                    let continues = ends.get(&first) == Some(&route.along[0]);
+                    varint(&mut body, 1 + 4 * number as u64 + falls as u64 + 2 * continues as u64);
+                    let shift = route_shift(self.id.level);
+                    let steps = |units: i64| {
+                        assert_eq!(units & ((1 << shift) - 1), 0, "a route's distances are rounded to the level's step");
+                        units >> shift
+                    };
+                    if !continues {
+                        varint(&mut body, zigzag(steps(route.along[0])));
+                    }
+                    ends.insert(first, route.along[0]);
+                    ends.insert((number, *line.points.last().expect("a line has points")), *route.along.last().expect("a route has distances"));
+                    for n in 1..route.along.len() {
+                        let chord = self.chord(line.points[n - 1], line.points[n]);
+                        let step = steps(route.along[n]) - steps(route.along[n - 1]);
+                        varint(&mut body, zigzag(if falls { step + chord } else { step - chord }));
+                    }
+                }
+            }
         }
         if let Some(glow) = &self.glow {
             assert_eq!(glow.len(), GLOW * GLOW, "a grid of the land's light is GLOW by GLOW");
@@ -311,7 +425,7 @@ impl RoadTile {
         file.extend(self.id.y.to_le_bytes());
         file.extend((body.len() as u32).to_le_bytes());
         let deflated = miniz_oxide::deflate::compress_to_vec(&body, 9);
-        let table = crate::grid::build(self);
+        let mut table = crate::grid::build(self);
         let words = &table.words;
         file.extend((deflated.len() as u32).to_le_bytes());
         file.extend((words.len() as u32).to_le_bytes());
@@ -320,6 +434,7 @@ impl RoadTile {
         file.extend((cells.len() as u32).to_le_bytes());
         file.extend(deflated);
         file.extend(cells);
+        crate::grid::add_vehicles(&mut table.words, self.id);
         (file, table)
     }
 
@@ -348,13 +463,16 @@ impl RoadTile {
     }
 
     /// The tile's table of cells, as the shader reads it, without the
-    /// rest of the tile: what `grid::build` makes of the tile.
+    /// rest of the tile: what `grid::build` makes of the tile, with the
+    /// far field's vehicles (`grid::add_vehicles`).
     pub fn cells(file: &[u8]) -> Result<(TileId, Vec<u32>), String> {
         let (id, _, deflated, words) = RoadTile::header(file)?;
         let size = words.checked_mul(4).filter(|&size| size <= crate::grid::MOST_BYTES).ok_or("corrupt: shader table exceeds its budget")?;
         let bytes = miniz_oxide::inflate::decompress_to_vec_with_limit(&file[HEADER + deflated..], size + crate::packing::OVERHEAD)
             .map_err(|e| format!("inflating the cells: {e}"))?;
-        crate::packing::unpack(&bytes, words).map(|table| (id, table)).ok_or_else(|| "corrupt: invalid shader table columns".into())
+        let mut table = crate::packing::unpack(&bytes, words).ok_or("corrupt: invalid shader table columns")?;
+        crate::grid::add_vehicles(&mut table, id);
+        Ok((id, table))
     }
 
     pub fn decode(file: &[u8]) -> Result<RoadTile, String> {
@@ -385,8 +503,18 @@ impl RoadTile {
                 chain: 0,
                 start: 0.0,
                 points: Vec::new(),
+                route: None,
             });
         }
+        let count = read.varint()? as usize;
+        let mut routes = Vec::with_capacity(count.min(1 << 16));
+        for _ in 0..count {
+            let key = u32::from_le_bytes(read.take::<4>()?);
+            let [speed, volume] = read.take::<2>()?;
+            routes.push((key, speed, volume));
+        }
+        let mut ends: std::collections::HashMap<(usize, [i32; 2]), i64> = std::collections::HashMap::new();
+        let ruler = RoadTile { id, jurisdiction, lines: Vec::new(), glow: None };
         let count = read.varint()? as usize;
         let mut lines = Vec::with_capacity(count.min(1 << 16));
         let mut last = [0i64; 2];
@@ -407,7 +535,29 @@ impl RoadTile {
                     _ => return Err("corrupt: a point is off the lattice".into()),
                 }
             }
-            lines.push(Line { chain, start, points, ..description.clone() });
+            let route = match read.varint()? {
+                0 => None,
+                word => {
+                    let (number, falls, continues) = ((word - 1) as usize / 4, (word - 1) & 1 == 1, (word - 1) & 2 == 2);
+                    let &(key, speed, volume) = routes.get(number).ok_or("corrupt: a line of no route")?;
+                    let first = (number, *points.first().ok_or("corrupt: a line of no points")?);
+                    let mut along = Vec::with_capacity(points.len());
+                    let shift = route_shift(id.level);
+                    along.push(match continues {
+                        true => *ends.get(&first).ok_or("corrupt: a line begins where no line on its route does")?,
+                        false => unzigzag(read.varint()?) << shift,
+                    });
+                    for n in 1..points.len() {
+                        let chord = ruler.chord(points[n - 1], points[n]);
+                        let step = unzigzag(read.varint()?);
+                        along.push(along[n - 1] + (if falls { step - chord } else { step + chord } << shift));
+                    }
+                    ends.insert(first, along[0]);
+                    ends.insert((number, points[points.len() - 1]), along[points.len() - 1]);
+                    Some(Route { key, speed, volume, along })
+                }
+            };
+            lines.push(Line { chain, start, points, route, ..description.clone() });
         }
         if read.at != body.len() {
             return Err("corrupt: bytes after the last line".into());
@@ -489,6 +639,7 @@ pub(crate) mod tests {
             lit: false,
             start: 0.0,
             points: points.to_vec(),
+            route: None,
         }
     }
 
@@ -504,12 +655,17 @@ pub(crate) mod tests {
         motorway.one_way = true;
         motorway.basis = Basis { width: false, lanes: true, surface: true };
         motorway.shoulders = [3.05, 3.05];
-        // Under 2^31: the table's bit 31 says a segment is lit (`grid`).
-        motorway.chain = 0x5ead_beef;
+        // Under 2^16: the table's bits 16-31 say more (`grid`).
+        motorway.chain = 0xbeef;
         motorway.start = 1234.5;
+        motorway.route = Some(Route { key: 0xfeed_f00d, speed: 21, volume: 219, along: vec![-32, 1_000_000, 3_000_000] });
         let mut street = line(Class::Street, 10.4, &[[0, 0], [100, 50]]);
         street.lit = true;
-        let mut tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]]), street]);
+        // On the same route, on from where the first ends, the other way.
+        let mut on = motorway.clone();
+        on.points = vec![[20000, 16384], [20400, 17000], [20100, 18000]];
+        on.route = Some(Route { key: 0xfeed_f00d, speed: 21, volume: 219, along: vec![3_000_000, 2_990_016, 2_700_000] });
+        let mut tile = tile(vec![motorway, line(Class::Path, 1.5, &[[0, 0], [1, -1]]), street, on]);
         assert_eq!(RoadTile::decode(&tile.encode()), Ok(tile.clone()));
         assert_eq!(RoadTile::jurisdiction(&tile.encode()), Ok(Jurisdiction::UsCa));
         tile.glow = Some((0..GLOW * GLOW).map(|n| [(n % 251) as u8, (n % 7) as u8, (n % 5) as u8, (n % 3) as u8]).collect());
@@ -524,7 +680,7 @@ pub(crate) mod tests {
         assert!(RoadTile::decode(b"not a tile of roads at all").is_err());
         let mut file = tile(vec![line(Class::Street, 10.0, &[[0, 0], [100, 100]])]).encode();
         let whole = file.clone();
-        file[4] = 9;
+        file[4] = VERSION + 1;
         assert!(RoadTile::decode(&file).is_err());
         assert!(RoadTile::decode(&whole[..whole.len() - 3]).is_err());
         assert!(RoadTile::cells(&whole[..whole.len() - 3]).is_err());

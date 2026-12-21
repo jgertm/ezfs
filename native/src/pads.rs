@@ -73,6 +73,11 @@ pub struct Pads {
 }
 
 impl Pads {
+    /// No pads: a replay's inputs are the record's.
+    pub fn none() -> Pads {
+        Pads { gilrs: None, ignored: Vec::new() }
+    }
+
     /// Pads, or none where the system gives none (no udev, say).
     pub fn new() -> Pads {
         let gilrs = Gilrs::new().map_err(|e| crate::log::line(&format!("no gamepads: {e}"))).ok();

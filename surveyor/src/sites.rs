@@ -7,6 +7,7 @@ mod museums;
 mod nadcon;
 mod platforms;
 mod rings;
+mod sf_civic;
 mod skylights;
 mod stations;
 
@@ -40,6 +41,20 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Site {
+    CivicHall {
+        building: i64,
+        #[arg(long)]
+        glass: bool,
+    },
+    CityHall {
+        outer: i64,
+        outline: i64,
+        group: i64,
+        #[arg(long)]
+        pavement: PathBuf,
+        #[arg(long)]
+        lights: PathBuf,
+    },
     /// Outline of the building and relation of its planted roof.
     Living { building: i64, garden: i64 },
     /// Museum multipolygon and way mapped at the foot of the twisting shaft.
@@ -134,6 +149,18 @@ impl Survey<'_> {
         self.ring(&w.nodes, true)
     }
     fn relation(&mut self, id: i64) -> Result<Vec<Ring>, String> {
+        let rings = self.mapped_relation(id)?;
+        let rel = self.map.relations.iter().find(|r| r.id == id).unwrap();
+        self.relations.insert(id);
+        self.ways.extend(
+            rel.members
+                .iter()
+                .filter(|m| m.role == "inner" || m.role == "outer")
+                .map(|m| m.id),
+        );
+        Ok(rings)
+    }
+    fn mapped_relation(&self, id: i64) -> Result<Vec<Ring>, String> {
         let rel = self
             .map
             .relations
@@ -141,11 +168,9 @@ impl Survey<'_> {
             .find(|r| r.id == id)
             .ok_or("missing relation")?;
         let mut out = vec![];
-        self.relations.insert(id);
         for role in ["outer", "inner"] {
             let mut ways = vec![];
             for m in rel.members.iter().filter(|m| m.role == role) {
-                self.ways.insert(m.id);
                 ways.push(
                     self.map
                         .way(m.id)
@@ -274,7 +299,11 @@ fn main() -> Result<(), String> {
                 .ok_or("missing station node")?;
             ((n.lat, n.lon), r.tags.get("name"))
         }
-        Site::Living { building, .. }
+        Site::CivicHall { building, .. }
+        | Site::CityHall {
+            outer: building, ..
+        }
+        | Site::Living { building, .. }
         | Site::TowerHall {
             shaft: building, ..
         } => {
@@ -284,7 +313,11 @@ fn main() -> Result<(), String> {
                 .iter()
                 .fold((0., 0.), |(x, y), (a, b)| (x + a, y + b));
             let count = (line.len() - 1) as f64;
-            let name = if let Site::TowerHall { building, .. } = a.site {
+            let name = if let Site::TowerHall { building, .. }
+            | Site::CityHall {
+                outline: building, ..
+            } = a.site
+            {
                 map.relations
                     .iter()
                     .find(|r| r.id == building)
@@ -308,6 +341,17 @@ fn main() -> Result<(), String> {
         measurements: json!({}),
     };
     match a.site {
+        Site::CivicHall { building, glass } => sf_civic::hall(&mut s, building, glass)?,
+        Site::CityHall {
+            outline,
+            group,
+            ref pavement,
+            ref lights,
+            ..
+        } => {
+            sf_civic::city_hall(&mut s, outline, group)?;
+            sf_civic::plazas(&s, pavement, lights)?;
+        }
         Site::Living { building, garden } => museums::living(&mut s, building, garden)?,
         Site::TowerHall { building, shaft } => museums::tower(&mut s, building, shaft)?,
         Site::Station {

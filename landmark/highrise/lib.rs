@@ -1,4 +1,5 @@
 //! A loft through radial sections measured at successive elevations.
+pub mod district;
 pub mod rectangular;
 
 use glam::DVec3;

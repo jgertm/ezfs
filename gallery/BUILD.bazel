@@ -1,5 +1,5 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load(":defs.bzl", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
+load(":defs.bzl", "DATE", "TIME", "budget", "clip_frames_flag", "clip_timing_flag", "gallery", "scene", "switched")
 load(":renderer.bzl", "RENDERERS", "browser_test", "renderer_flag")
 
 # The gallery: fixed views of the world, drawn the same way every time.
@@ -56,8 +56,12 @@ rust_library(
         # The public site's tests: what a flight fetches, and the site
         # laid out for Cloudflare flown from a plain file server.
         "//deploy:__pkg__",
+        # The native program's replay test holds its stills to the same limit.
+        "//native:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
+        # The shader twin of the roads' traffic.
+        "//road:__pkg__",
     ],
     deps = [
         "//browser",
@@ -295,6 +299,31 @@ switched(
     },
 )
 
+# How far the houses reach (render::scale, "Reach"): the views near
+# Byron where the user found the houses short, the farms of the
+# valley, Palo Alto and the middle of San Francisco, without the reach
+# and at its second, fourth and last steps, at the gallery's 1280 by
+# 720, a Steam Deck's picture in Gaming Mode.
+# `bazelisk build //gallery:reach_reach2_drawn`, then
+# `bazel-bin/gallery/reach/<switch>/<view>.png`. Manual.
+switched(
+    prefix = "reach",
+    switches = {
+        "reach1_4": "&reach=1.4427",
+        "reach2": "&reach=2.0814",
+        "reach2_5": "&reach=2.5",
+    },
+    views = {
+        "byron-brentwood-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=300&heading=330&pitch=-3&date=2026-11-29&time=20:00",
+        "byron-brentwood-1200": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=1200&heading=330&pitch=-6&date=2026-11-29&time=20:00",
+        "byron-tracy-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.8284&lon=-121.6258&agl=300&heading=120&pitch=-3&date=2026-11-29&time=20:00",
+        "byron-discovery-bay-600": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.80&lon=-121.61&agl=600&heading=0&pitch=-4&date=2026-11-29&time=20:00",
+        "palo-alto-450": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.4743&lon=-122.1389&agl=450&heading=300&pitch=-3&date=2026-11-29&time=20:00",
+        "valley-300": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.7900&lon=-121.5200&agl=300&heading=90&pitch=-3&date=2026-11-29&time=20:00",
+        "san-francisco-450": "?paused&bare&camera=cockpit&hide-aircraft&lat=37.7700&lon=-122.4050&agl=450&heading=20&pitch=-5&date=2026-11-29&time=20:00",
+    },
+)
+
 # The scoreboard: the views of scoreboard.json, as the user flies them,
 # at the user's canvas on the user's Mac (README, "The Mac worker"):
 # `bazelisk run //gallery:mac -- scoreboard`. Seven shards of three or
@@ -313,6 +342,14 @@ exports_files(
         "//brand:__pkg__",
         "//native:__pkg__",
     ],
+)
+
+# The records of the gpu references: the keeper rents the driver that
+# drew them (//tools/keeper:keeper_test).
+filegroup(
+    name = "reference_records",
+    srcs = glob(["reference/gpu/*.json"]),
+    visibility = ["//tools/keeper:__pkg__"],
 )
 
 browser_test(
@@ -436,6 +473,20 @@ rust_binary(
     ],
 )
 
+# Compares pairs of pictures as the gallery does: for pictures made
+# outside it, as a replay's stills on the Deck (record/README.md).
+#   bazelisk run //gallery:difference -- a.png b.png
+rust_binary(
+    name = "difference",
+    srcs = ["src/difference.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":gallery",
+        "@crates//:clap",
+    ],
+)
+
 # The frames of a clip also written as pictures, and the sheet they are
 # put on: none unless asked for. `bazelisk run //gallery:clips --
 # --frames 6 <scene>` sets it.
@@ -476,8 +527,9 @@ rust_binary(
 # drawn at the user's canvas each way (gallery/hybrid_test.rs): at night,
 # a skyline (downtown's towers against the sky and each other), a shore
 # (the Marin headlands' coast at the Golden Gate) and wires (Sutro
-# Tower's lattice), where the hybrid was hardest won. Held under the gpu
-# renderer, whose pictures these are.
+# Tower's lattice), where the hybrid was hardest won; and with its far
+# buildings drawn with four samples (`farthin`), to hold apart what they
+# change. Held under the gpu renderer, whose pictures these are.
 HYBRID_TESTED = ["kpao-runway-night", "ksfo-final-night", "downtown-san-francisco", "golden-gate", "sutro-tower"]
 
 gallery(
@@ -488,10 +540,15 @@ gallery(
     hybrid_steps = {
         "onesample8": "buildings=onesample:8",
         "onesample4": "buildings=onesample:4",
+        # The far buildings with four samples, as `samples=4` draws them
+        # (`buildings=farthin`, gallery/hybrid_test.rs).
+        "farthin": "buildings=farthin",
     },
     # The cumulus in motion against the truth: marched by brute force,
     # one turn's rays alone (`cloud-truth`, `cloud-history`, app/src/start.rs).
     clip_steps = {
+        # Cover 3 km in the manual three-second clip. The wing stays level.
+        "sf-civic-center": {"approach": "lat=37.77926&lon=-122.38533&heading=270&pitch=-5&agl=140&speed=1020"},
         "south-bay-cumulus": {"truth": "cloud-truth=on&cloud-history=off"},
         # The buildings' one-sample cutoff at 8 pixels, for flicker.
         "user-3": {"onesample8": "buildings=onesample:8"},
@@ -506,16 +563,9 @@ gallery(
     },
     # The scenes drawn at the user's canvas, 3024 by 1724 (`scene(native
     # = True)`): what the passes write grows with the pixels, 199 bytes a
-    # pixel as the gallery's budget has it; and the memory with the
-    # targets, 984 MiB for kpao-final-5km-night (2026-12-01).
+    # pixel as the gallery's budget has it.
     native_budget = {
         "bytes_written": 199 * 3024 * 1724 + 2787336 + 48 * 28 * 8 + 512 * 512 * 8 + 5 * 2048 * 2048 * 3 + 2048 * 2048,
-        "memory_mib": 1100,
-        # The terrain chosen finer for the smaller pixels: 346 draws for
-        # kpao-final-5km-night, of the gallery's 340; 409 since the open
-        # water's tiles are drawn twice, for its sea state and shaded
-        # (2026-12-01, `render::Tuning::sea_split`).
-        "draw_calls": 420,
     },
     # What four samples a pixel buy at the user's 220 pixels an inch,
     # against one: the runway, downtown low, the Golden Gate and two
@@ -1037,11 +1087,6 @@ gallery(
             gear = "up",
             native = True,
             # An artwork scene, drawn at 3024 x 1724 with a long lens and never in play.
-            # Measured: 1,235 MiB, 4.65 M triangles, 465 draws, 20.0e9 fragment operations, 452,000 shadow triangles, 47 shadow draws.
-            cost_limits = {
-                "triangles": 4800000, "draw_calls": 480, "memory_mib": 1260, "fragment_operations": 21000000000,
-                "shadow_triangles": 480000, "shadow_draw_calls": 50,
-            },
         ),
         scene(
             name = "sea-down-300",
@@ -1235,9 +1280,6 @@ gallery(
             time = "07:00",
             camera = "cockpit",
             native = True,
-            # The terrain and the sea draw more tiles at this canvas at
-            # night than the native budget allows for.
-            cost_limits = {"draw_calls": 460, "memory_mib": 1120},
         ),
         scene(
             name = "kpao-runway-night",
@@ -1399,8 +1441,6 @@ name = "golden-gate-marine",
             time = "23:30",
             wind = "285,15",
             marine = "250,200",
-            # Open sea to the horizon: the water's tiles are drawn twice.
-            cost_limits = {"draw_calls": 400},
         ),
         scene(
             name = "south-bay-cumulus",
@@ -1598,6 +1638,30 @@ name = "golden-gate-marine",
             agl = 225,
             heading = 285,
             pitch = -5,
+            date = "2026-06-15",
+            time = "07:00",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "ucsf-helipad",
+            title = "The UCSF Mission Bay roof helipad",
+            about = "Mid-morning, 100 m out on the primary approach to the heliport 18CN on the hospital roof, 18 degrees above the deck: the deck at its lidar height, the white TLOF edge and cross, the yellow touchdown circle and the red H of the FAA hospital marking.",
+            lat = 37.766700,
+            lon = -122.389226,
+            agl = 76,
+            heading = 265,
+            pitch = -18,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "ucsf-helipad-night",
+            title = "The UCSF Mission Bay roof helipad at night",
+            about = "The same approach at midnight after the new moon of 2026 June 15: the 16 green perimeter lights of the TLOF on the dark roof, the city's lights beyond.",
+            lat = 37.766700,
+            lon = -122.389226,
+            agl = 76,
+            heading = 265,
+            pitch = -18,
             date = "2026-06-15",
             time = "07:00",
             camera = "cockpit",
@@ -1923,6 +1987,114 @@ name = "golden-gate-marine",
             heading = 53,
             pitch = -23,
             time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "meta-low-pass",
+            title = "MPK 20 from the south",
+            about = "The office floor above the car park at MPK 20.",
+            lat = 37.47996,
+            lon = -122.15595,
+            agl = 32,
+            heading = 66,
+            pitch = -7,
+            time = "20:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "meta-classic",
+            title = "Meta Classic Campus",
+            about = "The offices around Hacker Square from the south.",
+            lat = 37.48178,
+            lon = -122.14986,
+            agl = 165,
+            heading = 24,
+            pitch = -29,
+            time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "meta-west-night",
+            title = "Meta West Campus at night",
+            about = "The garage, MPK 22 and the bridge to MPK 21.",
+            lat = 37.48051,
+            lon = -122.16665,
+            agl = 105,
+            heading = 65,
+            pitch = -18,
+            time = "05:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "googleplex",
+            title = "Googleplex",
+            about = "The four offices around the central courtyard.",
+            lat = 37.41972,
+            lon = -122.08665,
+            agl = 195,
+            heading = 34,
+            pitch = -32,
+            time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "google-charleston",
+            title = "Charleston East",
+            about = "The solar canopy beside Charleston Park.",
+            lat = 37.42031,
+            lon = -122.0816,
+            agl = 157,
+            heading = 44,
+            pitch = -30,
+            time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "google-bay-view",
+            title = "Bay View",
+            about = "The two offices and the event centre beside the pond.",
+            lat = 37.42011,
+            lon = -122.06327,
+            agl = 235,
+            heading = 318,
+            pitch = -29,
+            time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "google-caribbean",
+            title = "Caribbean Drive",
+            about = "The planted terraces from the north.",
+            lat = 37.41986,
+            lon = -122.01816,
+            agl = 245,
+            heading = 197,
+            pitch = -29,
+            time = "18:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "google-low-pass",
+            title = "Charleston East from the south",
+            about = "The curved roof and the windows between the solar panels.",
+            lat = 37.42011,
+            lon = -122.08027,
+            agl = 52,
+            heading = 17,
+            pitch = -10,
+            time = "20:30",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "google-night",
+            title = "Bay View at night",
+            about = "The offices and the paths beside the creek.",
+            lat = 37.42102,
+            lon = -122.0692,
+            agl = 92,
+            heading = 53,
+            pitch = -16,
+            time = "05:30",
             camera = "cockpit",
         ),
         scene(
@@ -2320,21 +2492,18 @@ name = "golden-gate-marine",
             about = "Turning Mitsubishi and Siemens rotors on the ridges southwest of Byron.",
             lat = 37.7977, lon = -121.6494, agl = 110, heading = 107, pitch = -7,
             time = "20:00", wind = "290,18", camera = "cockpit",
-            # Measured at 1280 x 720, including all visible turbines.
-            cost_limits = {
-                "triangles": 390000, "draw_calls": 138, "memory_mib": 300,
-                "shadow_triangles": 54000, "shadow_draw_calls": 12,
-            },
         ),
         scene(
             name = "byron-wind-farm-night", title = "Vasco Road wind farm by night",
             about = "The red nacelle lights across the Vasco Road projects, seen from the north.",
             lat = 37.825, lon = -121.659, agl = 350, heading = 161, pitch = -5,
             time = "07:00", wind = "290,18", camera = "cockpit",
-            cost_limits = {
-                "triangles": 495000, "draw_calls": 185, "memory_mib": 325,
-                "shadow_triangles": 24500, "shadow_draw_calls": 7,
-            },
+        ),
+        scene(
+            name = "kpao-east-night", title = "East from above Palo Alto by night",
+            about = "The far wind farms past the East Bay hills, 50 to 60 km off: their red lights are below what the eye sees.",
+            lat = 37.461, lon = -122.115, agl = 1000, heading = 52, pitch = -3,
+            time = "07:00", wind = "290,18", camera = "cockpit",
         ),
         scene(
             name = "slac-tunnel-entrance",
@@ -2399,41 +2568,168 @@ name = "golden-gate-marine",
             time = "02:40",
             camera = "cockpit",
         ),
+        scene(
+            name = "sf-civic-center",
+            title = "San Francisco Civic Center Plaza",
+            date = DATE,
+            time = TIME,
+            about = "City Hall faces the plaza. The library and the Asian Art Museum frame the view from Fulton Street.",
+            lat = 37.77927,
+            lon = -122.41448,
+            agl = 138,
+            heading = 277,
+            pitch = -15,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "refinery-low",
+            title = "The Richmond refinery from a low pass",
+            about = "300 m over the bay beside the Long Wharf, 3 km from the site, looking north east across the hillside tank farm to the stacks.",
+            lat = 37.9265,
+            lon = -122.4185,
+            agl = 300,
+            heading = 48,
+            pitch = -13,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "refinery-low-night",
+            title = "The Richmond refinery from a low pass at night",
+            about = "300 m over the bay beside the Long Wharf, 3 km from the site, looking north east across the hillside tank farm to the stacks. Midnight after the new moon: the site lights and the red obstruction lights.",
+            lat = 37.9265,
+            lon = -122.4185,
+            agl = 300,
+            heading = 48,
+            pitch = -13,
+            date = "2026-06-15",
+            time = "07:00",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "refinery-5km-night",
+            title = "The Richmond refinery from 5 km at night",
+            about = "600 m over the bay 5 km south west of the refinery, looking north east over the site to Richmond. Midnight after the new moon: the site lamps beside the city's lights.",
+            lat = 37.9112,
+            lon = -122.4352,
+            agl = 600,
+            heading = 44,
+            pitch = -7,
+            date = "2026-06-15",
+            time = "07:00",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "refinery-15km-night",
+            title = "The Richmond refinery from 15 km at night",
+            about = "1500 m over the bay 15 km south of the refinery, near Angel Island, looking north north east. Midnight after the new moon: the site lights and the red obstruction lights.",
+            lat = 37.816,
+            lon = -122.454,
+            agl = 1500,
+            heading = 19,
+            pitch = -5,
+            date = "2026-06-15",
+            time = "07:00",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "soma-noon",
+            title = "SoMa at noon in December, heading 084",
+            about = "Where the user saw the shadows of the large buildings come in late: 750 ft over SoMa at noon on 10 December, heading 084 towards Rincon Hill and the Bay Bridge, downtown's towers ahead on the left; its clip flies 900 m in three seconds, for each tower's shadow to be seen there from the start.",
+            lat = 37.7800,
+            lon = -122.4100,
+            agl = 220,
+            heading = 84,
+            pitch = -8,
+            speed = 300,
+            date = "2026-12-10",
+            time = "20:02",
+            camera = "cockpit",
+        ),
+        scene(
+            name = "traffic-101-day",
+            title = "Traffic on US 101 by day",
+            about = "200 ft over Palo Alto beside US 101 at 10:30 on a spring morning, looking up the freeway to the north-west; its clip holds the camera still: cars, vans, trucks and buses in their lanes, each way on its own side, spaced by the hour's volume.",
+            lat = 37.4420,
+            lon = -122.1140,
+            agl = 60,
+            heading = 306,
+            pitch = -8,
+            speed = 0,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "traffic-101-night",
+            title = "Traffic on US 101 at night",
+            about = "The same place and view at 22:00 on a June night; its clip holds the camera still: white head lamps coming towards the camera on the left carriageway, red tail lamps going away on the right, the road dark between them.",
+            lat = 37.4420,
+            lon = -122.1140,
+            agl = 60,
+            heading = 306,
+            pitch = -8,
+            speed = 0,
+            camera = "cockpit",
+            date = "2026-06-15",
+            time = "05:00",
+        ),
+        scene(
+            name = "traffic-interchange",
+            title = "Traffic at the US 101 and State Route 85 interchange",
+            about = "1,000 ft over the interchange in Mountain View at 10:30, looking down and north: vehicles on the carriageways and on the ramps between them, fewer on the ramps; none on the decks, which hold no traffic.",
+            lat = 37.3990,
+            lon = -122.0700,
+            agl = 300,
+            heading = 0,
+            pitch = -40,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "downtown-from-bay-bridge",
+            title = "Downtown San Francisco from the Bay Bridge",
+            about = "The bridge leads to Rincon Hill and the towers at Transbay.",
+            lat = 37.7861,
+            lon = -122.3765,
+            agl = 300,
+            heading = 288,
+            pitch = -7,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "downtown-from-twin-peaks",
+            title = "Downtown San Francisco from Twin Peaks",
+            about = "The towers stand between Market Street and the bay.",
+            lat = 37.7544,
+            lon = -122.4477,
+            agl = 35,
+            heading = 47,
+            pitch = -2,
+            camera = "cockpit",
+        ),
+        scene(
+            name = "downtown-from-overhead",
+            title = "Downtown San Francisco from above",
+            about = "The roofs and the setbacks show the plans of the towers.",
+            lat = 37.7905,
+            lon = -122.3978,
+            agl = 1500,
+            heading = 0,
+            pitch = -90,
+            camera = "cockpit",
+        ),
     ],
-    # The most any scene may take. The numbers are today's largest with
-    # about a sixth to spare, so that a scene which grows by more than
-    # that fails its test, `:<scene>_test`, and somebody decides whether
-    # it should.
+    # What every scene may take, whatever it draws. A scene's counts are
+    # held to its accepted record (`gallery::GROWTH`), and its memory to
+    # its device class (`scene(device = ...)`, render/src/memory.rs):
+    # see gallery/README.md, "Costs".
     #
-    # To raise one on purpose: build the scene, read the new value in
-    # bazel-bin/gallery/<scene>.json (the test's failure prints it too),
-    # set the limit a little above the largest scene's, and say in the
-    # commit what the extra buys. Then `bazelisk run //gallery:accept`,
-    # so that the committed records show the new cost. If the limit that
-    # failed is gpu_ms, the scene is predicted to miss its frame on a
-    # device benchmarked in perf/: make it cheaper, or decide that the
-    # device is no longer one to fly on and remove its file.
+    # To raise a limit here on purpose: build the scene, read the new
+    # value in bazel-bin/gallery/<scene>.json (the test's failure prints
+    # it too), set the limit a little above the largest scene's, and say
+    # in the commit what the extra buys. If the limit that failed is
+    # gpu_ms, the scene is predicted to miss its frame on a device
+    # benchmarked in perf/, the Steam Deck first: make it cheaper, or
+    # decide that the device is no longer one to fly on and remove its
+    # file.
     budget = budget(
-        # 3.3 million since the map's bridges are drawn (README,
-        # "Bridges"): up to a third of a million triangles where a view
-        # takes in a city's decks, golden-gate's San Francisco the most,
-        # 2.85 million in all.
-        triangles = 3300000,
-        # 296 in the runway scenes, which draw the airport's landmark into
-        # all five cascades of its shadow maps, 13 draws in all: 283
-        # before them.
-        draw_calls = 340,
-        # The landmarks, trees and buildings drawn into their shadow maps
-        # (render/src/shadow.rs): 492,220 triangles at music-concourse,
-        # the most, and 37 draws there, the most.
-        shadow_triangles = 600000,
-        shadow_draw_calls = 48,
-        # 433 with the shadow maps, five layers of 2048 by 2048 at 3
-        # bytes, 60 MiB; 373 before them. 560 since the map's bridges
-        # cast shadows and run on fill: the arenas that hold their tiles
-        # (render/src/bridges.rs) come to 516 in golden-gate-marine, the
-        # most, with the clouds' tables.
-        memory_mib = 560,
         # Exactly what the passes write today at the pictures' size: four
         # samples of 16-bit float colour and of depth, the colour
         # resolved, 56 bytes a pixel, and 4 for the canvas; since the
@@ -2498,20 +2794,6 @@ name = "golden-gate-marine",
         # prime shades every sample once, a frame's cost like the tone
         # map's, counted in fragment_operations.
         overdraw = 3.2,
-        # 24.3 billion over the Dumbarton Bridge from above
-        # (dumbarton-above), where the water's loops run eleven octaves of
-        # waves for most of the picture; 7.3 billion at the start on the
-        # runway. Since every trip of every loop of the scene's pass is
-        # counted (`shader::instrument`); before that a loop's body was
-        # counted once, and the same view of the bridge came to 5.5
-        # billion, the most of any scene 9.1 (roads-page-mill).
-        # It was 900 million until the shadow maps, and was never held
-        # to: a draw whose shading is not counted, the aircraft's shadow
-        # map's, made every scene's count absent (`perf::Counts::
-        # fragment_operations`, which now leaves such draws out). The
-        # clouds' march, a ray for 16 pixels, is counted at its
-        # size, its samples held by march_steps and light_steps.
-        fragment_operations = 26000 * 1000 * 1000,
         # The terrain's: 1,229 since water is drawn as a rough sea (the
         # sky from the water mirrored by eight facets of the waves for
         # the sun and the moon, their glitter, the light from below), and
@@ -2560,7 +2842,10 @@ name = "golden-gate-marine",
         # Dumbarton Bridge (dumbarton-above), where the waves' loops run
         # for most of the picture; 4,842 at the start on the runway.
         fragment_work = 26000,
-        # A frame at 60 a second, on every device with a benchmark.
+        # A frame at 60 a second, on every device with a benchmark: the
+        # Steam Deck's LCD shows 60 frames a second (Valve, Steam Deck
+        # technical specifications). A scene names the Deck's benchmark
+        # first, and notes it when perf/ has none.
         gpu_ms = 16.6,
     ),
 )
@@ -2613,14 +2898,17 @@ rust_test(
     name = "hybrid_test",
     size = "small",
     srcs = ["hybrid_test.rs"],
-    data = [":tested%s/%s.png" % (samples, s) for s in HYBRID_TESTED for samples in ["4", "hybrid"]],
+    data = [":tested%s/%s.%s" % (samples, s, kind) for s in HYBRID_TESTED for samples in ["4", "farthin", "hybrid"] for kind in ["png", "counts.json"]],
     edition = "2024",
-    env = {"PAIRS": ";".join(["$(rootpath :tested4/%s.png),$(rootpath :testedhybrid/%s.png)" % (s, s) for s in HYBRID_TESTED])},
+    env = {"SCENES": ",".join(HYBRID_TESTED)},
     target_compatible_with = select({
         ":renderer_gpu": [],
         "//conditions:default": ["@platforms//:incompatible"],
     }),
-    deps = [":gallery"],
+    deps = [
+        ":gallery",
+        "@crates//:serde_json",
+    ],
 )
 
 # `:accept` takes only the scenes it is given (`-- --scenes a,b`) and
@@ -2655,4 +2943,32 @@ rust_test(
         "ACCEPT": "$(rootpath :accept_alone)",
         "PICTURES": "$(rootpaths reference/gpu/alcatraz.json) $(rootpaths reference/gpu/alcatraz.png) $(rootpaths reference/gpu/bay-noon.json) $(rootpaths reference/gpu/bay-noon.png)",
     },
+)
+
+browser_test(
+    name = "hospital_views",
+    shard_count = 4,
+    srcs = ["hospital_views.rs"],
+    data = ["//server:stage", "//assets/landmarks:hospital_footprints"],
+    env = {
+        "SERVER": "$(rootpath //server:stage)",
+        "CAMPUSES": "$(rootpath //assets/landmarks:hospital_footprints)",
+    },
+    edition = "2024",
+    size = "large",
+    tags = ["cpu:4", "manual"],
+    deps = [":gallery", "//browser", "//building", "//geodesy", "@crates//:serde", "@crates//:serde_json"],
+)
+
+# A hospital's lit windows against the regional buildings' in one picture,
+# read before the tone curve (hospital_windows.rs). A browser test: the
+# luminance is what the GPU draws.
+browser_test(
+    name = "hospital_windows",
+    srcs = ["hospital_windows.rs"],
+    data = ["//server:stage"],
+    env = {"SERVER": "$(rootpath //server:stage)"},
+    edition = "2024",
+    tags = ["manual"],
+    deps = [":gallery", "//browser", "@crates//:serde_json"],
 )

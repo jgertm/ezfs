@@ -20,9 +20,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use geodesy::Geodetic;
+use glam::DVec2;
 use landmark_ground::Ground;
 use landmark::nbi::Record;
-use landmark::span::{Crossing, End, Matched, Span, Spans, Under, Way, FORMAT};
+use landmark::span::{Branch, Crossing, End, Matched, Span, Spans, Under, Way, FORMAT};
 use osmpbf::Element;
 use road::rules::{self, Described, Omitted};
 use road::{Class, Jurisdiction};
@@ -35,7 +36,132 @@ use crate::lidar;
 /// m: as far as a deck may have to be carried on to come down to it at
 /// a grade of 6 % from the clearance over a freeway and the girders,
 /// about 7 m.
-const APPROACH: f64 = 120.0;
+const APPROACH: f64 = 400.0;
+
+/// How near to a node a deck or its approaches share a way meets them
+/// for the way to join there and not pass under, m: chosen, about the
+/// map's precision.
+const JOINED: f64 = 1.0;
+
+/// How far a road that joins an approach is followed away from it, m:
+/// chosen, as far as a ramp needs to come down at 8 % with its curves
+/// from the height an approach is at where roads join it.
+const BRANCH: f64 = 300.0;
+
+/// How far from a deck's end a junction on its approach has its
+/// branches followed, m: chosen, as far as an approach stands above its
+/// ground by more than a few decimetres at the grades and curves of
+/// `landmark::grade`.
+const JOINS: f64 = 250.0;
+
+/// How far from a deck's axis, approaches and all, the roads on the
+/// ground beside it are listed, m: chosen, as far as the side of an
+/// embankment ten metres high reaches at 1:2, and the road's width.
+const BESIDE: f64 = 60.0;
+
+/// The coarse cells the roads near decks are found by, degrees: about
+/// 550 m, so that two either side of a deck's cell hold every road an
+/// approach and a branch reach.
+const NEAR_CELL: f64 = 0.005;
+
+/// A road followed on the ground from a node (`follow`).
+#[derive(Default)]
+struct Followed {
+    /// Its points after the node it starts at, latitude and longitude.
+    points: Vec<(f64, f64)>,
+    ways: Vec<i64>,
+    /// The `surface` tag of its first way, empty where it has none.
+    surface: Option<String>,
+    nodes: HashSet<i64>,
+    /// Where other roads leave it: the distance from its start, m, the
+    /// node's point, and each other road as (way, its node's index, the
+    /// way along it, -1 or 1).
+    junctions: Vec<(f64, i64, (f64, f64), Vec<(usize, usize, isize)>)>,
+}
+
+/// Metres east and north from `from` to `to`, degrees.
+fn offset(from: (f64, f64), to: (f64, f64)) -> (f64, f64) {
+    let scale = road::dimensions::metres_per_degree(from.0);
+    ((to.1 - from.1) * scale[0], (to.0 - from.0) * scale[1])
+}
+
+/// Follows the road on the ground from `node`, at `point`, as straight
+/// on as it runs from `heading` (east and north): at each node, the way
+/// that turns least from the way so far, if it turns by less than 45°;
+/// as far as `limit` m, the terrain's edge, or a node of a bridge. The
+/// other roads at each node it passes are its junctions. `first`, if
+/// given, is the way and direction to set out on.
+fn follow(ways: &[Mapped], node_ways: &HashMap<i64, Vec<(usize, usize)>>, ground: &Ground, node: i64, point: (f64, f64), heading: (f64, f64), first: Option<(usize, usize, isize)>, limit: f64) -> Followed {
+    let mut out = Followed::default();
+    let (mut node, mut here, mut heading) = (node, point, heading);
+    let mut came: Option<(usize, usize)> = None;
+    let mut back: Option<(f64, f64)> = None;
+    let mut travelled = 0.0;
+    let mut first = first;
+    loop {
+        let touching = node_ways.get(&node).map(|v| v.as_slice()).unwrap_or(&[]);
+        // Another deck's node: the road goes onto a bridge here.
+        if travelled > 0.0 && touching.iter().any(|&(w, _)| ways[w].is_bridge()) {
+            break;
+        }
+        let options: Vec<(usize, usize, isize)> = touching
+            .iter()
+            .filter(|&&(w, _)| !ways[w].is_bridge())
+            .flat_map(|&(w, k)| [-1isize, 1].into_iter().map(move |d| (w, k, d)))
+            .filter(|&(w, k, d)| {
+                let next = k as isize + d;
+                next >= 0 && (next as usize) < ways[w].points.len() && came != Some((w, next as usize)) && ways[w].points[next as usize] != here && Some(ways[w].points[next as usize]) != back
+            })
+            .collect();
+        let turn = |&(w, k, d): &(usize, usize, isize)| {
+            let (x, y) = offset(here, ways[w].points[(k as isize + d) as usize]);
+            let l = x.hypot(y).max(1e-9);
+            (x / l) * heading.0 + (y / l) * heading.1
+        };
+        let pick = match first.take() {
+            Some(f) => Some(f),
+            None => options.iter().copied().filter(|o| turn(o) > 45f64.to_radians().cos()).max_by(|a, b| turn(a).total_cmp(&turn(b))),
+        };
+        let others: Vec<(usize, usize, isize)> = options.iter().copied().filter(|o| Some(*o) != pick).collect();
+        if !others.is_empty() {
+            out.junctions.push((travelled, node, here, others));
+        }
+        let Some((w, k, d)) = pick else { break };
+        let way = &ways[w];
+        if out.ways.last() != Some(&way.id) {
+            if out.ways.is_empty() {
+                out.surface = Some(match &way.kind {
+                    Kind::Road { tags, .. } => tags.get("surface").cloned().unwrap_or_default(),
+                    _ => String::new(),
+                });
+            }
+            out.ways.push(way.id);
+        }
+        let next = (k as isize + d) as usize;
+        let p = way.points[next];
+        if !ground.covers(p.0, p.1) {
+            break;
+        }
+        let (x, y) = offset(here, p);
+        let step = x.hypot(y);
+        if travelled + step >= limit {
+            let t = (limit - travelled) / step.max(1e-9);
+            out.points.push((here.0 + (p.0 - here.0) * t, here.1 + (p.1 - here.1) * t));
+            break;
+        }
+        travelled += step;
+        if step > 1e-6 {
+            heading = (x / step, y / step);
+        }
+        came = Some((w, k));
+        back = Some(here);
+        here = p;
+        node = way.nodes[next];
+        out.points.push(p);
+        out.nodes.insert(node);
+    }
+    out
+}
 
 /// The tags kept of a way on a bridge: what `road::rules::describe`
 /// reads, and the names.
@@ -100,7 +226,8 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
         kind: Kind,
         name: String,
     }
-    let raw: Vec<Raw> = mapfile::gather(path, |element, out| out.extend((|element| {
+    let map = mapfile::Map::open(path)?;
+    let raw: Vec<Raw> = map.gather(mapfile::WAYS, |element, out| out.extend((|element| {
                 let Element::Way(way) = element else { return Vec::new() };
                 let tags: Vec<(&str, &str)> = way.tags().collect();
                 let tag = |key: &str| tags.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
@@ -136,10 +263,10 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
             })(element)))?;
     laps::lap("  the map's ways");
     let mut wanted: Vec<i64> = raw.iter().flat_map(|w| w.nodes.iter().copied()).collect();
-    wanted.sort_unstable();
+    laps::parallel::sort_by(&mut wanted, i64::cmp);
     wanted.dedup();
     laps::lap("  their nodes' numbers sorted");
-    let mut places: Vec<(i64, f64, f64)> = mapfile::gather(path, |element, out| out.extend((|element| {
+    let mut places: Vec<(i64, f64, f64)> = map.gather(mapfile::NODES, |element, out| out.extend((|element| {
                 let (id, lat, lon) = match element {
                     Element::Node(n) => (n.id(), n.lat(), n.lon()),
                     Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
@@ -148,7 +275,10 @@ fn read(path: &Path, jurisdiction: Jurisdiction, region: Bounds) -> Result<Vec<M
                 if wanted.binary_search(&id).is_ok() { vec![(id, lat, lon)] } else { Vec::new() }
             })(element)))?;
     laps::lap("  the map's nodes");
-    places.sort_unstable_by_key(|p| p.0);
+    // A sorted map gives them in order.
+    if !places.is_sorted_by_key(|p| p.0) {
+        places.sort_unstable_by_key(|p| p.0);
+    }
     drop(wanted);
     let place = |id: i64| places.binary_search_by_key(&id, |p| p.0).ok().map(|n| (places[n].1, places[n].2));
     let inside = |&(lat, lon): &(f64, f64)| lat >= region.south && lat <= region.north && lon >= region.west && lon <= region.east;
@@ -189,6 +319,18 @@ fn heading(points: &[(f64, f64)], at_end: bool) -> (f64, f64) {
     (x / l, y / l)
 }
 
+/// How much a change of `layer` counts against a pair of bridge ways
+/// that run on into each other where three or more meet, as an angle,
+/// radians: chosen, more than any pair that runs on is apart (35°). The
+/// map's layer orders crossings; it does not divide a structure.
+const STRUCTURE: f64 = 1.0;
+
+/// The `layer` of a way of a deck: its tag, or 1, as the map has a
+/// bridge without one.
+pub fn way_layer(way: &Way) -> i8 {
+    way.tags.get("layer").and_then(|l| l.trim().parse::<i8>().ok()).unwrap_or(1)
+}
+
 /// Joins the bridge ways into decks. Returns the chains and, for each
 /// end of each chain, the chain it ends on in the air, if it does.
 fn chains(ways: &[Mapped]) -> Vec<Chain> {
@@ -223,13 +365,18 @@ fn chains(ways: &[Mapped]) -> Vec<Chain> {
             continue;
         }
         let layer = |w: usize| ways[w].road().map(|r| r.2);
-        // The straightest pair of the same layer whose traffic can run
-        // through: for two one-way ways, one ending and one beginning.
+        // Where two bridge ways alone meet end to end, the road runs on
+        // in the air: one structure, whatever the layers and the angle
+        // (`STRUCTURE`). Where more meet, the straightest pair whose
+        // traffic can run through runs on, a pair of one layer before
+        // one that changes layer: for two one-way ways, one ending and
+        // one beginning.
+        let alone = here.len() == 2 && ends.len() == 2;
         let mut best: Option<(f64, (usize, u8), (usize, u8))> = None;
         for i in 0..ends.len() {
             for j in i + 1..ends.len() {
                 let ((a, ea), (b, eb)) = (ends[i], ends[j]);
-                if a == b || layer(a) != layer(b) {
+                if a == b {
                     continue;
                 }
                 let one_way = |w: usize| ways[w].road().is_some_and(|r| r.0.one_way);
@@ -240,8 +387,9 @@ fn chains(ways: &[Mapped]) -> Vec<Chain> {
                 let hb = heading(&ways[b].points, eb == 1);
                 // Pointing out of each end: straight through is opposite.
                 let deflection = (-(ha.0 * hb.0 + ha.1 * hb.1)).clamp(-1.0, 1.0).acos();
-                if deflection < 35f64.to_radians() && best.is_none_or(|b| deflection < b.0) {
-                    best = Some((deflection, (a, ea), (b, eb)));
+                let score = deflection + if layer(a) == layer(b) { 0.0 } else { STRUCTURE };
+                if (alone || deflection < 35f64.to_radians()) && best.is_none_or(|b| score < b.0) {
+                    best = Some((score, (a, ea), (b, eb)));
                 }
             }
         }
@@ -740,11 +888,17 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
 
     // The roads on the ground near decks: which ways touch each of
     // their nodes, to follow a road on from a deck's end.
+    // Coarse cells of `NEAR_CELL` degrees, as far about each deck as an
+    // approach and a branch off it reach.
+    let near_cell = |lat: f64, lon: f64| ((lat / NEAR_CELL).floor() as i32, (lon / NEAR_CELL).floor() as i32);
     let mut near_cells: HashSet<(i32, i32)> = HashSet::new();
-    for &(i, j) in &wanted {
-        for di in -4..=4 {
-            for dj in -4..=4 {
-                near_cells.insert((i + di, j + dj));
+    for deck in &decks {
+        for &(lat, lon) in &deck.points {
+            let (i, j) = near_cell(lat, lon);
+            for di in -2..=2 {
+                for dj in -2..=2 {
+                    near_cells.insert((i + di, j + dj));
+                }
             }
         }
     }
@@ -754,8 +908,26 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             continue;
         }
         for (k, (node, p)) in way.nodes.iter().zip(&way.points).enumerate() {
-            if near_cells.contains(&seg_cell(p.0, p.1)) {
+            if near_cells.contains(&near_cell(p.0, p.1)) {
                 node_ways.entry(*node).or_default().push((w, k));
+            }
+        }
+    }
+
+    // The segments of the roads on the ground in those cells, by cell.
+    let mut beside_cells: HashMap<(i32, i32), Vec<(u32, u32)>> = HashMap::new();
+    for (w, way) in ways.iter().enumerate() {
+        if way.road().is_none_or(|r| r.1) {
+            continue;
+        }
+        for (s, pair) in way.points.windows(2).enumerate() {
+            let (a, b) = (near_cell(pair[0].0, pair[0].1), near_cell(pair[1].0, pair[1].1));
+            for i in a.0.min(b.0)..=a.0.max(b.0) {
+                for j in a.1.min(b.1)..=a.1.max(b.1) {
+                    if near_cells.contains(&(i, j)) {
+                        beside_cells.entry((i, j)).or_default().push((w as u32, s as u32));
+                    }
+                }
             }
         }
     }
@@ -765,93 +937,27 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
     let measured: Vec<Result<Span, String>> = laps::parallel::map(&decks, |n, deck| {
         let mapped_length = length(deck);
         // The road on the ground the deck's ends run on into, followed
-        // as far as `APPROACH` or the first junction: the deck may be
-        // carried on over it where it must rise to clear what it crosses.
-        let approach = |end: usize| -> (Vec<(f64, f64)>, Vec<i64>, HashSet<i64>) {
-            let node = if end == 0 { deck.nodes[0] } else { deck.nodes[deck.nodes.len() - 1] };
-            let mut points = Vec::new();
-            let mut taken = Vec::new();
-            let mut nodes = HashSet::new();
-            let ground_here: Vec<(usize, usize)> = node_ways.get(&node).map(|v| v.iter().copied().filter(|&(w, _)| !ways[w].is_bridge()).collect()).unwrap_or_default();
-            // Only where one road runs on: anything more is a junction.
-            if ground_here.len() != 1 || (0..decks.len()).any(|m| m != n && deck_nodes[m].contains(&node)) {
-                return (points, taken, nodes);
+        // as far as `APPROACH`, straight on through junctions: the road
+        // comes down to the ground over it (`landmark::grade`). The
+        // roads that join it there are its branches.
+        let end_node = |end: usize| if end == 0 { deck.nodes[0] } else { deck.nodes[deck.nodes.len() - 1] };
+        let approach = |end: usize| -> Followed {
+            let node = end_node(end);
+            if (0..decks.len()).any(|m| m != n && deck_nodes[m].contains(&node)) {
+                return Followed::default();
             }
-            let mut heading = heading(&deck.points, end == 1);
-            let (mut way, mut at) = ground_here[0];
-            let mut travelled = 0.0;
-            let mut here = ways[way].points[at];
-            loop {
-                let w = &ways[way];
-                // Which way along it runs on straightest.
-                let options: Vec<isize> = [-1isize, 1].into_iter().filter(|d| (at as isize + d) >= 0 && ((at as isize + d) as usize) < w.points.len()).collect();
-                let pick = options.into_iter().map(|d| {
-                    let next = w.points[(at as isize + d) as usize];
-                    let scale = road::dimensions::metres_per_degree(here.0);
-                    let (x, y) = ((next.1 - here.1) * scale[0], (next.0 - here.0) * scale[1]);
-                    let l = x.hypot(y).max(1e-9);
-                    (d, (x / l) * heading.0 + (y / l) * heading.1)
-                }).max_by(|a, b| a.1.total_cmp(&b.1));
-                let Some((dir, cosine)) = pick.filter(|p| p.1 > 45f64.to_radians().cos()) else { break };
-                let _ = cosine;
-                taken.push(w.id);
-                let mut k = at;
-                loop {
-                    let next = (k as isize + dir) as usize;
-                    let p = w.points[next];
-                    let scale = road::dimensions::metres_per_degree(here.0);
-                    let (x, y) = ((p.1 - here.1) * scale[0], (p.0 - here.0) * scale[1]);
-                    let d = x.hypot(y);
-                    // Not beyond the terrain's ground.
-                    if !given.ground.covers(p.0, p.1) {
-                        return (points, taken, nodes);
-                    }
-                    if travelled + d >= APPROACH {
-                        let t = (APPROACH - travelled) / d.max(1e-9);
-                        points.push((here.0 + (p.0 - here.0) * t, here.1 + (p.1 - here.1) * t));
-                        return (points, taken, nodes);
-                    }
-                    travelled += d;
-                    if d > 1e-6 {
-                        heading = (x / d, y / d);
-                    }
-                    here = p;
-                    points.push(p);
-                    nodes.insert(w.nodes[next]);
-                    let touching = node_ways.get(&w.nodes[next]).map_or(0, |v| v.len());
-                    let at_end = next == 0 || next + 1 == w.points.len();
-                    if touching > 2 || (touching == 2 && !at_end) {
-                        // A junction: the road on is at grade here.
-                        return (points, taken, nodes);
-                    }
-                    if at_end {
-                        // On into the one other way that ends here, if any.
-                        let others: Vec<(usize, usize)> = node_ways[&w.nodes[next]].iter().copied().filter(|&(o, _)| o != way).collect();
-                        match others.as_slice() {
-                            [(o, k2)] if !ways[*o].is_bridge() && !taken.contains(&ways[*o].id) => {
-                                way = *o;
-                                at = *k2;
-                                break;
-                            }
-                            _ => return (points, taken, nodes),
-                        }
-                    }
-                    k = next;
-                    if k == 0 || k + 1 == w.points.len() {
-                        break;
-                    }
-                }
-            }
-            (points, taken, nodes)
+            let p = if end == 0 { deck.points[0] } else { deck.points[deck.points.len() - 1] };
+            follow(&ways, &node_ways, &given.ground, node, p, heading(&deck.points, end == 1), None, APPROACH)
         };
-        let (before, before_ways, before_nodes) = approach(0);
-        let (after, after_ways, after_nodes) = approach(1);
+        let followed = [approach(0), approach(1)];
+        let (before, before_ways, before_nodes) = (&followed[0].points, &followed[0].ways, &followed[0].nodes);
+        let (after, after_ways, after_nodes) = (&followed[1].points, &followed[1].ways, &followed[1].nodes);
         let full: Vec<(f64, f64)> = before.iter().rev().copied().chain(deck.points.iter().copied()).chain(after.iter().copied()).collect();
         let axis = axis_of(&full);
         let lead = {
             let mut l = 0.0;
             let mut last = deck.points[0];
-            for &p in &before {
+            for &p in before {
                 let (a, b) = (Geodetic::from_degrees(last.0, last.1, 0.0), Geodetic::from_degrees(p.0, p.1, 0.0));
                 l += geodesy::to_ecef(a).distance(geodesy::to_ecef(b));
                 last = p;
@@ -860,8 +966,8 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         };
         let length = axis.last();
         let mapped = [lead, lead + mapped_length];
-        let connected: HashSet<i64> = deck_nodes[n].iter().chain(&before_nodes).chain(&after_nodes).copied().collect();
-        let approach_ids: HashSet<i64> = before_ways.iter().chain(&after_ways).copied().collect();
+        let connected: HashSet<i64> = deck_nodes[n].iter().chain(before_nodes).chain(after_nodes).copied().collect();
+        let approach_ids: HashSet<i64> = before_ways.iter().chain(after_ways).copied().collect();
         let at = |s: f64| {
             let g = axis.position(s, 0.0);
             (g.lat.to_degrees(), g.lon.to_degrees())
@@ -875,6 +981,84 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         }
         let (lat, lon) = at(length);
         ground.push(height(lat, lon)?);
+        // The roads that join the approaches, each followed away from it.
+        let mut branches = Vec::new();
+        for (end, f) in followed.iter().enumerate() {
+            for (distance, node, point, others) in f.junctions.iter().filter(|j| j.0 <= JOINS) {
+                for &(w, k, d) in others {
+                    let Kind::Road { described, .. } = &ways[w].kind else { continue };
+                    let branch = follow(&ways, &node_ways, &given.ground, *node, *point, (0.0, 0.0), Some((w, k, d)), BRANCH);
+                    if branch.points.is_empty() {
+                        continue;
+                    }
+                    let line: Vec<(f64, f64)> = std::iter::once(*point).chain(branch.points.iter().copied()).collect();
+                    branches.push(Branch {
+                        station: if end == 0 { mapped[0] - distance } else { mapped[1] + distance },
+                        way: ways[w].id,
+                        class: described.class.name().to_string(),
+                        width: described.width,
+                        axis: line.iter().map(|&(lat, lon)| [lat, lon]).collect(),
+                    });
+                }
+            }
+        }
+        // The other roads on the ground beside the axis.
+        let beside = {
+            let own: HashSet<i64> = approach_ids.iter().copied().chain(deck.chain.ways.iter().map(|&(w, _)| ways[w].id)).chain(deck.absorbed.iter().copied()).collect();
+            let (lat0, lon0) = full[full.len() / 2];
+            let scale = road::dimensions::metres_per_degree(lat0);
+            let plane = |(lat, lon): (f64, f64)| DVec2::new((lon - lon0) * scale[0], (lat - lat0) * scale[1]);
+            let line: Vec<DVec2> = full.iter().map(|&p| plane(p)).collect();
+            let (low, high) = line.iter().fold((DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)), |(l, h), p| (l.min(*p), h.max(*p)));
+            let (low, high) = (low - DVec2::splat(BESIDE), high + DVec2::splat(BESIDE));
+            let near_axis = |q: DVec2| {
+                q.cmpge(low).all()
+                    && q.cmple(high).all()
+                    && line.windows(2).any(|w| {
+                        let ab = w[1] - w[0];
+                        let t = ((q - w[0]).dot(ab) / ab.length_squared().max(1e-12)).clamp(0.0, 1.0);
+                        (w[0] + ab * t).distance(q) <= BESIDE
+                    })
+            };
+            let mut cells: HashSet<(i32, i32)> = HashSet::new();
+            for &(lat, lon) in &full {
+                let (i, j) = near_cell(lat, lon);
+                for di in -1..=1 {
+                    for dj in -1..=1 {
+                        cells.insert((i + di, j + dj));
+                    }
+                }
+            }
+            let mut segments: Vec<(u32, u32)> = cells.iter().filter_map(|c| beside_cells.get(c)).flatten().copied().collect();
+            segments.sort_unstable();
+            segments.dedup();
+            let mut out: Vec<Branch> = Vec::new();
+            let mut last: Option<(u32, u32)> = None;
+            for (w, s) in segments {
+                let way = &ways[w as usize];
+                if own.contains(&way.id) {
+                    continue;
+                }
+                let Kind::Road { described, .. } = &way.kind else { continue };
+                let (a, b) = (way.points[s as usize], way.points[s as usize + 1]);
+                let (pa, pb) = (plane(a), plane(b));
+                if !(near_axis(pa) || near_axis(pb) || near_axis((pa + pb) / 2.0)) {
+                    continue;
+                }
+                match (last, out.last_mut()) {
+                    (Some((lw, ls)), Some(piece)) if lw == w && ls + 1 == s => piece.axis.push([b.0, b.1]),
+                    _ => out.push(Branch {
+                        station: axis.locate(a.0.to_radians(), a.1.to_radians()).0,
+                        way: way.id,
+                        class: described.class.name().to_string(),
+                        width: described.width,
+                        axis: vec![[a.0, a.1], [b.0, b.1]],
+                    }),
+                }
+                last = Some((w, s));
+            }
+            out
+        };
         // The ground under each way at the mapped ends, at its offset.
         let mut deck_ways = deck.ways.clone();
         for way in &mut deck_ways {
@@ -910,23 +1094,28 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
         let plane = |(lat, lon): (f64, f64)| [(lon - lon0) * scale[0], (lat - lat0) * scale[1]];
         let mine: Vec<[f64; 2]> = full.iter().map(|&p| plane(p)).collect();
         let mut crossings = Vec::new();
-        let crossed = |line: &[(f64, f64)], segment: usize, width: f64| -> Option<(f64, f64, (f64, f64))> {
+        // Every place a segment crosses the axis: an axis that runs on
+        // past junctions may pass under the same road twice.
+        let crossed = |line: &[(f64, f64)], segment: usize, width: f64| -> Vec<(f64, f64, (f64, f64))> {
             let (c, d) = (plane(line[segment]), plane(line[segment + 1]));
-            for pair in mine.windows(2) {
-                if let Some((_, u)) = intersect(pair[0], pair[1], c, d) {
+            let mut out = Vec::new();
+            for (k, pair) in mine.windows(2).enumerate() {
+                if let Some((t, u)) = intersect(pair[0], pair[1], c, d) {
                     let p = (line[segment].0 + (line[segment + 1].0 - line[segment].0) * u, line[segment].1 + (line[segment + 1].1 - line[segment].1) * u);
-                    let (station, _) = axis.locate(p.0.to_radians(), p.1.to_radians());
+                    // On the segment of the axis crossed, not the nearest:
+                    // an axis may pass near the same place twice.
+                    let station = axis.along(k, t);
                     let along = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
                     let across = [d[0] - c[0], d[1] - c[1]];
                     let sine = ((along[0] * across[1] - along[1] * across[0]) / (along[0].hypot(along[1]) * across[0].hypot(across[1])).max(1e-9)).abs();
-                    return Some((station, (width / 2.0) / sine.max(0.2), p));
+                    out.push((station, (width / 2.0) / sine.max(0.2), p));
                 }
             }
-            None
+            out
         };
         for (l, s) in on_ground.near(&full) {
             let way = &ways[ground_ways[l as usize]];
-            if approach_ids.contains(&way.id) || way.nodes.iter().any(|node| connected.contains(node)) {
+            if approach_ids.contains(&way.id) {
                 continue;
             }
             let (what, width) = match &way.kind {
@@ -934,24 +1123,33 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
                 Kind::Water { what, width } => (what.clone(), *width),
                 Kind::Buried | Kind::Support | Kind::CableDeck => continue,
             };
-            if let Some((station, reach, p)) = crossed(&way.points, s as usize, width)
-                && station > 0.5
-                && station < length - 0.5
-            {
-                crossings.push(Crossing { station, reach, way: way.id, what, under: Under::Ground { height: height(p.0, p.1)? } });
+            // A way that meets the deck or its approaches at a node there
+            // joins it, and does not pass under; elsewhere it may.
+            let s = s as usize;
+            let joins = |p: (f64, f64)| {
+                [s, s + 1].iter().any(|&k| {
+                    let (a, b) = (plane(p), plane(way.points[k]));
+                    connected.contains(&way.nodes[k]) && (a[0] - b[0]).hypot(a[1] - b[1]) < JOINED
+                })
+            };
+            for (station, reach, p) in crossed(&way.points, s, width).into_iter().filter(|c| c.0 > 0.5 && c.0 < length - 0.5 && !joins(c.2)) {
+                crossings.push(Crossing { station, reach, way: way.id, what: what.clone(), under: Under::Ground { height: height(p.0, p.1)? } });
             }
         }
         for (m, s) in on_decks.near(&full) {
             let m = m as usize;
-            if m == n || decks[m].layer >= deck.layer || decks[m].nodes.iter().any(|node| connected.contains(node)) {
+            if m == n || decks[m].nodes.iter().any(|node| connected.contains(node)) {
                 continue;
             }
             let other = &decks[m];
-            if let Some((station, reach, p)) = crossed(&other.points, s as usize, other.described.width)
-                && station > 0.5
-                && station < length - 0.5
-            {
+            for (station, reach, p) in crossed(&other.points, s as usize, other.described.width).into_iter().filter(|c| c.0 > 0.5 && c.0 < length - 0.5) {
                 let (there, _) = other.axis.locate(p.0.to_radians(), p.1.to_radians());
+                // The layers of the two ways that cross there: a deck of
+                // several ways may change layer along its length.
+                let layer_at = |deck: &Deck, at: f64| deck.ways.iter().find(|w| w.stations[0] - 0.5 <= at && at <= w.stations[1] + 0.5).map_or(deck.layer, way_layer);
+                if layer_at(other, there) >= layer_at(deck, station - lead) {
+                    continue;
+                }
                 crossings.push(Crossing {
                     station,
                     reach,
@@ -994,7 +1192,10 @@ pub fn measure(given: Given) -> Result<(Spans, Vec<String>), String> {
             axis: full.iter().map(|&(lat, lon)| [lat, lon]).collect(),
             length,
             mapped,
-            approaches: [before_ways, after_ways],
+            approaches: [before_ways.clone(), after_ways.clone()],
+            surfaces: [followed[0].surface.clone(), followed[1].surface.clone()],
+            branches,
+            beside,
             ends,
             ground,
             crossings,

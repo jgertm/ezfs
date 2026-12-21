@@ -19,6 +19,9 @@ struct Region {
     street_density: Option<PathBuf>,
     #[arg(long)]
     street_roots: Option<PathBuf>,
+    /// Where no tree stands: `clear.rs`.
+    #[arg(long)]
+    clear: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,12 +103,9 @@ fn scatter(area: &map_areas::Area, roots: &mut Vec<Root>) {
 
 pub fn run() -> Result<(), String> {
     let args = Region::parse_from(std::env::args().skip(1));
-    let mut roots = mapfile::gather(&args.map, |e, out| match e {
-        Element::DenseNode(n) => tree(n.lat(), n.lon(), n.tags(), out),
-        Element::Node(n) => tree(n.lat(), n.lon(), n.tags(), out),
-        _ => (),
-    })?;
-    let [woods, mut exclusions] = map_areas::read_groups(&args.map, |tags| {
+    laps::lap("regional trees: begin");
+    let map = mapfile::Map::open(&args.map)?;
+    let outlines = map_areas::outlines(&map, |tags| {
         let exclusion = args.street_density.is_some() && street::exclusion(tags.clone());
         let mut wood = false;
         let mut class = 0;
@@ -119,20 +119,53 @@ pub fn run() -> Result<(), String> {
         }
         [wood.then_some(class), exclusion.then_some(0)]
     })?;
+    // One pass over the map's nodes, which are most of it: for the mapped
+    // trees, for the nodes of the woods' and the exclusions' outlines,
+    // and for those the street trees' roads and buildings are made of.
+    let projection = args.street_density.as_ref().map(|_| street::Projection::new());
+    let (mut roots, corners, nodes) = map.fold(
+        mapfile::NODES,
+        || (Vec::new(), Vec::new(), Vec::new()),
+        |e, (roots, corners, nodes)| {
+            let (id, lat, lon) = match e {
+                Element::DenseNode(n) => {
+                    tree(n.lat(), n.lon(), n.tags(), roots);
+                    (n.id(), n.lat(), n.lon())
+                }
+                Element::Node(n) => {
+                    tree(n.lat(), n.lon(), n.tags(), roots);
+                    (n.id(), n.lat(), n.lon())
+                }
+                _ => return,
+            };
+            corners.extend(outlines.node(id, lat, lon));
+            nodes.extend(projection.as_ref().and_then(|p| p.node(lat, lon)).map(|at| (id, at)));
+        },
+        |mut all, mut block| {
+            all.0.append(&mut block.0);
+            all.1.append(&mut block.1);
+            all.2.append(&mut block.2);
+            all
+        },
+    )?;
+    laps::lap("regional trees: the map's nodes");
+    let [woods, mut exclusions] = outlines.areas(corners);
+    laps::lap("regional trees: woods and exclusions");
     for area in &woods {
         scatter(area, &mut roots);
     }
+    laps::lap("regional trees: woodland scatter");
     let order = |a: &Root, b: &Root| {
         a.0.total_cmp(&b.0)
             .then(a.1.total_cmp(&b.1))
             .then(a.2.cmp(&b.2))
     };
-    roots.sort_by(order);
+    laps::parallel::sort_by(&mut roots, order);
     roots.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
     let original = roots.len();
     if let Some(density) = &args.street_density {
         exclusions.extend(woods);
-        let added = street::infer(&args.map, density, &exclusions, &mut roots)?;
+        let added = street::infer(&map, density, &exclusions, nodes, &mut roots)?;
         eprintln!("Street tree density: {added} roots before terrain clipping");
         if let Some(path) = &args.street_roots {
             let mut out = csv::Writer::from_path(path).map_err(|e| e.to_string())?;
@@ -143,12 +176,16 @@ pub fn run() -> Result<(), String> {
             }
             out.flush().map_err(|e| e.to_string())?;
         }
-        roots.sort_by(order);
+        laps::lap("regional trees: street trees done");
+        laps::parallel::sort_by(&mut roots, order);
     }
     // Each latitude row has a bounded decoded terrain cache. Rows and the
     // mesh compression they feed can run concurrently, with results in row order.
     let rows: Vec<_> = roots.chunk_by(|a, b| row(a.0) == row(b.0)).collect();
-    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, roots));
+    laps::lap("regional trees: order");
+    let clear = args.clear.as_deref().map_or(Ok(crate::clear::Clear::none()), crate::clear::Clear::read)?;
+    let built = laps::parallel::map(&rows, |_, roots| build_row(&args, &clear, roots));
+    laps::lap("regional trees: rows");
     let mut entries = Vec::new();
     let mut count = 0;
     for result in built {
@@ -166,11 +203,15 @@ pub fn run() -> Result<(), String> {
     fs::write(args.entry, serde_json::to_vec(&entries).unwrap()).map_err(|e| e.to_string())
 }
 
+/// Rows of work per degree of latitude: each row keeps one decoded
+/// terrain cache, and the rows run in parallel.
+const ROWS: f64 = 32.;
+
 fn row(lat: f64) -> i32 {
-    (lat * 32.).floor() as i32
+    (lat * ROWS).floor() as i32
 }
 
-fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
+fn build_row(args: &Region, clear: &crate::clear::Clear, roots: &[Root]) -> Result<(Vec<serde_json::Value>, usize), String> {
     let ground = Ground::new(&args.terrain, 13)?;
     let mut cells = BTreeMap::new();
     for &(lat, lon, ref species, source) in roots {
@@ -180,19 +221,19 @@ fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, u
         if !ground.covers(lat, lon) {
             continue;
         }
-        let Some(z) = ground.height(lat, lon) else {
+        let Some((z, water)) = ground.height_and_water(lat, lon) else {
             continue;
         };
-        if ground.water(lat, lon).unwrap_or(1.) > 0.5 {
+        if water > 0.5 {
             continue;
         }
-        let y = row(lat);
+        let y = tile(lat);
         let (group, h, r, base) = form(species, 0);
-        let x = (lon * 32.).floor() as i32;
+        let x = tile(lon);
         let (_, origin, trees) = cells.entry((y, x, group)).or_insert_with(|| {
             let plan = Plan::at(geodesy::Geodetic::from_degrees(
-                (y as f64 + 0.5) / 32.,
-                (x as f64 + 0.5) / 32.,
+                (y as f64 + 0.5) / TILES,
+                (x as f64 + 0.5) / TILES,
                 0.,
             ));
             (plan, plan.on_ellipsoid(DVec2::ZERO, 0.), Vec::new())
@@ -205,10 +246,14 @@ fn build_row(args: &Region, roots: &[Root]) -> Result<(Vec<serde_json::Value>, u
             ],
         );
         let height = h * (0.65 + 0.55 * f64::from(seed & 255) / 255.);
+        let radius = height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.);
+        if clear.blocks(lat, lon, z, height, radius) {
+            continue;
+        }
         trees.push(Crown {
             root: geodesy::to_ecef(geodesy::Geodetic::from_degrees(lat, lon, z)) - *origin,
             height,
-            radius: height * r * (0.82 + 0.36 * f64::from((seed >> 16) & 255) / 255.),
+            radius,
             base,
             seed,
             inferred: source == Source::Woodland,

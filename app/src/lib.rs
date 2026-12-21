@@ -51,10 +51,16 @@ mod pause;
 #[cfg(stage)]
 #[path = "stage/pause.rs"]
 mod pause;
+#[cfg(not(stage))]
+mod map;
+#[cfg(stage)]
+#[path = "stage/map.rs"]
+mod map;
 mod readout;
 mod tune;
 mod bridges;
 mod buildings;
+mod reach;
 mod casters;
 mod glowfield;
 mod landmarks;
@@ -176,11 +182,29 @@ fn sea_level_there(app: &mut App) -> bool {
     }
 }
 
+/// Whether a frame now would fly the flight on the ground a frame then
+/// had: sea level there, and the finest terrain under an aircraft below
+/// `TERRAIN_NEEDED_BELOW` (`frame`'s `waiting`), with a margin. A
+/// replay waits for it before a recorded frame that flew
+/// (`native::Sim::replay`).
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn ground_ready(app: &mut App) -> bool {
+    if !sea_level_there(app) {
+        return false;
+    }
+    let at = sim::geodesy::from_ecef(app.flight.state.pos);
+    let (lat, lon) = (at.lat.to_degrees(), at.lon.to_degrees());
+    let cache = app.terrain.borrow();
+    cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
+}
+
 struct App {
     /// The geoid's tiles on their way (`sea_level_there`), and how many
     /// it had when `data-geoid-tiles` last said.
     sea: sea::Sea,
     sea_tiles: usize,
+    /// The pause menu's map's tiles (`map`).
+    map: map::Map,
     /// No cloud is drawn or read before the noise is there, and a flight
     /// with cloud in its weather waits for it (`cloud_noise`).
     noise: Noise,
@@ -360,6 +384,15 @@ struct App {
     /// once it is settled, only one frame in `UNSEEN_EVERY` is drawn,
     /// and the others fly, as a frame the display is behind with does.
     unseen: bool,
+    /// The frames given stay on the GPU, done or not, for a test of a
+    /// GPU behind the display (`native::Sim::hold_frames`).
+    frames_held: bool,
+    /// The display's rate, Hz, where the program knows it
+    /// (`fidelity::Fidelity::display`).
+    display: Option<f64>,
+    /// The display rates the program can set, Hz (`render::scale::Input::Modes`):
+    /// none where it cannot.
+    modes: Vec<f64>,
     /// Where the heightfield for the terrain's shadows was made around,
     /// whether the terrain was complete then, and the wind its fetch was
     /// worked out for.
@@ -391,12 +424,33 @@ struct App {
     /// The flight moves only when asked, by this many seconds a step:
     /// see `steps_left`.
     stepped: Option<f64>,
+    /// Whether the last frame held the flight: ground not yet there, a
+    /// place being found, or clouds without their noise. A session
+    /// record keeps it (`native::Sim::record_frame`).
+    waited: bool,
+    /// A replay's frame holds the flight as the recorded frame did,
+    /// whatever is loaded (`native::Sim::replay`).
+    replay_waiting: Option<bool>,
+    /// A replay holds the flight while the page loads, between recorded
+    /// frames: as a pause does, and without the ground's wait.
+    replay_hold: bool,
+    /// A replay for pictures draws a frame where the recorded frame gave
+    /// one, and no other: whether this one did (`native::Sim::replay_frame`).
+    /// Which frames a flight draws follows the GPU's pace, not the record.
+    replay_gave: Option<bool>,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
     hold_exposure: bool,
     /// `Start::detail`.
     detail: f64,
+    /// The factor the buildings are chosen by past `detail`: the
+    /// address's, else the fidelity's (`render::scale`, "Reach"), as it
+    /// eases to `reach_to`.
+    reach: f64,
+    reach_to: f64,
+    /// The cost of each step of the reach, as measured so far.
+    gauge: reach::Gauge,
     exposure_held: bool,
     /// `Start::freeze`, until done.
     freeze: Option<f64>,
@@ -412,6 +466,9 @@ struct App {
     /// The triangles of the buildings the last frame selected, by level
     /// (`perf::Counts::buildings`).
     buildings_drawn: std::collections::BTreeMap<u8, u64>,
+    /// How many landmarks of the list have been given the window
+    /// luminance of the buildings about them (`set_landmark_window`).
+    windows_told: usize,
     /// Where the terrain's triangles the last frame drew are
     /// (`terrain_view::tally`).
     terrain_drawn: std::collections::BTreeMap<String, u64>,
@@ -425,6 +482,13 @@ struct App {
     pixels: Option<(u32, u32)>,
     /// The GPU time shown on the HUD, ms.
     gpu_ms: Option<f64>,
+    /// The GPU time of each pass of the latest frame timed, ms, by the
+    /// pass's name: for a native frame log (`native::Sim::pass_gpu_ms`).
+    pass_gpu_ms: Vec<(&'static str, f64)>,
+    /// The page's own time for the last frame drawn and the GPU's time
+    /// of the latest frame timed, ms: for a native frame log where no
+    /// fidelity measures them (`native::Sim::frame_ms`).
+    frame_ms: (f64, Option<f64>),
     /// What the page tells the tools that measure it: see `measure.rs`.
     measuring: Measuring,
 }
@@ -719,10 +783,14 @@ struct InFlight {
 
 /// The page's fidelity for a flight started with `start` on `renderer`:
 /// none for a still picture, a page whose frames are asked for, a
-/// survey, or a scale the address holds.
+/// survey, or a scale the address holds. Its buildings reach out past
+/// full detail only with the GPU's time measured (`render::scale`,
+/// "Reach"); on a device with a memory budget too, since their cost
+/// is held to what a city's is (`reach`).
 fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), ratio: f64, now: f64, most: f32) -> Option<fidelity::Fidelity> {
+    let far = renderer.times_passes() && start.reach.is_none();
     chooses_fidelity(start)
-        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most))
+        .then(|| fidelity::Fidelity::new(now, size, ratio, &adapter_name(renderer), start.detail, start.slow, start.fed, most, far))
 }
 
 /// The scale a flight is first drawn at, its targets made at it: the
@@ -731,7 +799,7 @@ fn fidelity_for(start: &start::Start, renderer: &Renderer, size: (u32, u32), rat
 /// first frame); else the most the plan allows, the full size where
 /// there is no budget.
 fn first_scale(start: &start::Start, size: (u32, u32), ratio: f64, most: f32) -> f32 {
-    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most).start } else { most })
+    start.scale.unwrap_or(if chooses_fidelity(start) { fidelity::capped(render::scale::bounds(size, ratio), most, false).start } else { most })
 }
 
 /// The most canvas pixels to a CSS pixel on a device with a memory
@@ -806,12 +874,15 @@ fn frame(app: &mut App, now: f64) -> bool {
         recover::stopped(app, failure);
         return false;
     }
+    // Held until the flight is flown below.
+    app.waited = true;
     // Sea level is not there where this frame would ask for it: its
     // tiles are asked for, and nothing is flown or drawn without them.
     if !sea_level_there(app) {
         app.last_frame = Some(now);
         return false;
     }
+    map::want(app);
     // A test's lost device (`lose`): once three frames are drawn.
     if app.renderer.frame() == 3 && app.start.lose.is_some_and(|lose| lose.now(app.recovery.is_some())) {
         app.renderer.lose_device();
@@ -860,11 +931,15 @@ fn frame(app: &mut App, now: f64) -> bool {
     if app.fidelity.is_some() {
         let (ratio, adapter, measuring) = (platform::pixel_ratio(&app.window), adapter_name(&app.renderer), app.completed);
         let fidelity = app.fidelity.as_mut().expect("checked above");
+        fidelity.display = app.display;
+        fidelity.modes(&app.modes);
         fidelity.tick(now, size, ratio, &adapter, measuring);
         if let Some(level) = fidelity.changed(now) {
             app.renderer.set_scale(level.scale);
             app.detail = fidelity.detail(&level);
+            app.reach_to = app.start.reach.unwrap_or(1.0) * level.reach();
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
+            set_body(&app.window, "data-level", Some(&fidelity.line()));
             let (width, height) = app.renderer.picture_size();
             set_body(&app.window, "data-picture", Some(&format!("{width}x{height}")));
         }
@@ -959,16 +1034,17 @@ fn frame(app: &mut App, now: f64) -> bool {
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
         let complete = cache.tiles.is_complete(before.lat.to_degrees(), before.lon.to_degrees());
         let waiting = (!complete && before.height < TERRAIN_NEEDED_BELOW) || app.placing.is_some() || (noiseless && app.flight.weather.clouds.any());
+        let waiting = app.replay_waiting.unwrap_or(waiting);
         // An open menu holds the flight, as a pause does. A tutorial
         // flies the frame itself (`session::tutorial::frame`).
         let (flight, run) = match app.tutorial {
-            Some(run) if !waiting => {
+            Some(run) if !waiting && !app.replay_hold => {
                 let world = session::pilot::World { aircraft: &app.aircraft, earth, site: &app.site };
                 let run = session::tutorial::Run { family, ..run };
                 let (run, flight) = session::tutorial::frame(&world, session::tutorial::field(&world), &run, &app.flight, &inputs, &asked, dt);
                 (flight, Some(run))
             }
-            run if waiting || app.pause.is_some() => (app.flight, run),
+            run if waiting || app.pause.is_some() || app.replay_hold => (app.flight, run),
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         laps.lap("flight: tick");
@@ -1003,6 +1079,24 @@ fn frame(app: &mut App, now: f64) -> bool {
                 }
             }
         }
+        // Each landmark's lit ward window luminance, the ward's light
+        // shared out as the block under it shares its own (`window_scale`),
+        // once its page of the list has come. Its hospital walls use it
+        // (landmark.wgsl).
+        {
+            let landmarks = app.landmarks.borrow();
+            let entries = &landmarks.index.landmarks;
+            if app.windows_told < entries.len() {
+                let buildings = app.buildings.borrow();
+                for (n, entry) in entries.iter().enumerate().skip(app.windows_told) {
+                    let at = sim::geodesy::from_ecef(glam::DVec3::from_array(entry.centre));
+                    if let Some(scale) = buildings.root.window_scale_at(at.lat.to_degrees(), at.lon.to_degrees()) {
+                        app.renderer.set_landmark_window(n as u64, scale * building::rules::WARD_LUMINANCE);
+                    }
+                }
+                app.windows_told = entries.len();
+            }
+        }
         // How high the airframe's datum is above the ground, for tests:
         // the centre of gravity moves with the loading, the datum not.
         let datum = sim::geodesy::from_ecef(flight.state.pos + flight.state.att * app.aircraft.description.datum);
@@ -1013,6 +1107,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         let heard = session::sound::inputs(&app.aircraft, earth, &flight.state, view.camera_pos, flight.camera == flight::Camera::Cockpit);
         (flight, view, sim::telemetry(&app.aircraft, earth, &flight.state), load_factor, waiting, datum_height, heard, run)
     });
+    app.waited = waiting;
     app.audio.frame(&heard, flight.paused || app.pause.is_some());
     // Where the propeller's blades are drawn, for tests: `data-flight`.
     let propeller_marks = scene::blade_marks(&app.visual, &view, flight.state.propeller_speed(), app.renderer.size());
@@ -1122,15 +1217,17 @@ fn frame(app: &mut App, now: f64) -> bool {
     // What can cast a shadow into each cascade of the shadow maps.
     let cascade_size = app.renderer.tuning().cascade_size;
     let casting = casters::views(&eye, view.sun.direction, cascade_size);
+    let texels = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size).map(|cascade| cascade.texel);
     // The landmarks in sight, each at the level its distance asks for,
     // and the pavement of the airports drawn, chunk by chunk, each at
     // the level its own distance asks for and lit from the tile of roads
     // the terrain under it is drawn with.
+    // Over the horizon the ground drawn makes: hidden by it, for the
+    // landmarks, the bridges and the buildings.
+    let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
     let (standing, paving) = {
         let mut landmarks = app.landmarks.borrow_mut();
         let cascades = render::shadow::cascades_of(eye.position, view.sun.direction, cascade_size);
-        // Over the horizon the ground drawn makes: hidden by it.
-        let ground = std::sync::Arc::new(terrain_view::ground(&selection.draws, &app.meshes, eye.position));
         let standing = landmarks.select(&eye, &ground, &casting, &cascades);
         let paving = landmarks.pavement(&standing.draws, &eye.view(), app.start.paving, !app.start.no_far);
         app.pavement_drawn = landmarks.pavement_tally(&paving);
@@ -1147,7 +1244,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The bridges in sight, each tile as fine as its distance asks.
     let spanning = {
         let mut bridges = app.bridges.borrow_mut();
-        let spanning = bridges.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        let spanning = bridges.select(&eye, &ground, &casting, texels);
         bridges.settle(&mut app.renderer, &spanning, app.frame);
         spanning
     };
@@ -1155,12 +1252,48 @@ fn frame(app: &mut App, now: f64) -> bool {
     // The buildings in sight, likewise.
     let built = {
         let mut buildings = app.buildings.borrow_mut();
-        let built = buildings.select(&eye, &casting[..render::bridges::SHADOW_CASCADES as usize]);
+        // The reach eases to its level's, as a fade.
+        app.reach = if app.fidelity.is_some() { reach::ease(app.reach, app.reach_to, elapsed) } else { app.reach_to };
+        // What each step of it would cost, one step a frame
+        // (`reach`).
+        if let Some(fidelity) = app.fidelity.as_mut().filter(|f| f.reaches()) {
+            let (step, ahead) = app.gauge.due();
+            let position = if ahead { eye.position + app.flight.state.vel * reach::LOOK_AHEAD } else { eye.position };
+            let at = terrain_view::Eye { position, pixels: eye.pixels * render::scale::REACH[step], ..eye.clone() };
+            let aerosol = &app.flight.weather.aerosol;
+            let seen = reach::seen(eye.pixels, eye.fov_y, aerosol.visibility, aerosol.scale_height, telemetry.height);
+            let share = if render::scale::REACH[step] > seen { f64::INFINITY } else { reach::share(&buildings.cost(&at), &reach::budget(eye.pixels)) };
+            if let Some(shares) = app.gauge.record(share) {
+                fidelity.cost(now, shares);
+            }
+        }
+        laps.lap("buildings: reach");
+        // What each step would cost from here, for a test to read.
+        if app.start.trace_buildings {
+            let budget = reach::budget(eye.pixels);
+            let aerosol = &app.flight.weather.aerosol;
+            let seen = reach::seen(eye.pixels, eye.fov_y, aerosol.visibility, aerosol.scale_height, telemetry.height);
+            let steps: Vec<_> = render::scale::REACH
+                .iter()
+                .map(|&r| {
+                    let cost = buildings.cost(&terrain_view::Eye { pixels: eye.pixels * r, ..eye.clone() });
+                    serde_json::json!({"reach": r, "tiles": cost.tiles, "triangles": cost.triangles, "bytes": cost.bytes, "share": reach::share(&cost, &budget)})
+                })
+                .collect();
+            set_body(&app.window, "data-buildings-cost", Some(&serde_json::json!({"pixels": eye.pixels, "fov_y": eye.fov_y, "seen": seen, "steps": steps}).to_string()));
+        }
+        // Chosen as for a picture `reach` times as tall, and faded so.
+        let eye = terrain_view::Eye { pixels: eye.pixels * app.reach, ..eye };
+        app.renderer.set_buildings_detail((app.detail * app.reach) as f32);
+        let built = buildings.select(&eye, &ground, &casting, texels);
         laps.lap("buildings: select");
         buildings.settle(&mut app.renderer, &built, app.frame);
         app.buildings_drawn = buildings.triangles_by_level(&built.draws);
         if app.start.trace_buildings {
             set_body(&app.window, "data-buildings-trace", Some(&buildings.trace(&app.renderer, &eye, &built, app.frame)));
+        }
+        if let Some(fidelity) = app.fidelity.as_mut() {
+            fidelity.buildings(now, built.complete && buildings.is_idle());
         }
         built
     };
@@ -1588,11 +1721,15 @@ fn frame(app: &mut App, now: f64) -> bool {
             set_body(&app.window, "data-fidelity", Some(&fidelity.describe()));
         }
     }
-    app.drawing.retain(|frame| frame.done().is_none());
+    let held = app.frames_held;
+    app.drawing.retain(|frame| held || frame.done().is_none());
     app.finished += (before - app.drawing.len()) as u32;
     // And none sooner than the fidelity's rate allows.
     let paced = app.fidelity.as_ref().is_some_and(|f| !f.due(now, app.given));
-    let behind = !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app));
+    let behind = match app.replay_gave {
+        Some(gave) => !gave,
+        None => !app.driven && (!hud::draw_now(app.drawing.len(), app.still, now - app.given) || paced || unseen_now(app)),
+    };
     app.rendered = false;
     laps.lap("the rest");
     // A still picture that waits for pipelines made aside is drawn on:
@@ -1658,7 +1795,8 @@ fn frame(app: &mut App, now: f64) -> bool {
             casters: standing.casters.iter().map(|&level| landmarks::key(level)).collect(),
             cascaded: standing.cascaded.clone().map(|levels| levels.into_iter().map(landmarks::key).collect()),
             bridges: spanning.draws.iter().map(|&id| bridges::key(id)).chain(built.draws.iter().map(|&id| buildings::key(id))).collect(),
-            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).collect(),
+            bridge_casters: spanning.casters.iter().map(|&id| bridges::key(id)).chain(built.casters.iter().map(|&id| buildings::key(id))).chain(built.far.iter().map(|&id| buildings::far_key(id))).collect(),
+            bridge_cascaded: std::array::from_fn(|k| spanning.cascaded[k].iter().map(|&id| bridges::key(id)).chain(built.cascaded[k].iter().map(|&id| buildings::cast_key(id, k))).collect()),
             pavement,
             ev100: app.exposure.ev100,
             aircraft_drawn: !app.hide_aircraft,
@@ -1693,7 +1831,12 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         laps.lap("render: view");
         let drawn = laps.took.iter().chain(&stats.cpu_laps).copied().collect::<Vec<_>>();
-        let cpu: f64 = drawn.iter().map(|(_, ms)| ms).sum();
+        // The frame's CPU time: the page's laps, whose "render: view"
+        // holds the renderer's own (`drawn` lists both, for the
+        // telemetry), less the wait for the surface's texture, which is
+        // the display's (`render::ACQUIRE`).
+        let acquire: f64 = stats.cpu_laps.iter().filter(|(lap, _)| *lap == render::ACQUIRE).map(|(_, ms)| ms).sum();
+        let cpu = laps.took.iter().map(|(_, ms)| ms).sum::<f64>() - acquire;
         if let Some(sender) = app.telemetry.as_mut().filter(|_| !stats.passes.is_empty()) {
             if !sender.first_frame {
                 sender.first_frame = true;
@@ -1735,6 +1878,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         if !stats.passes.is_empty() {
             app.cpu_laps = drawn;
+            app.frame_ms.0 = cpu;
         }
         // Nothing was drawn if the surface was not ready.
         if !stats.passes.is_empty() && !app.driven {
@@ -1843,6 +1987,8 @@ fn frame(app: &mut App, now: f64) -> bool {
                 if let Some(fidelity) = app.fidelity.as_mut() {
                     fidelity.gpu_timed = Some(ms);
                 }
+                app.pass_gpu_ms = stats.passes.iter().filter_map(|p| Some((p.name, p.gpu_ms?))).collect();
+                app.frame_ms.1 = Some(ms);
                 let shown = hud::smooth(app.gpu_ms, ms);
                 app.gpu_ms = Some(shown);
                 app.hud.set("gpu-ms", &format!("{shown:.1}"));
@@ -3070,6 +3216,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         noise,
         sea: sea::Sea::of(geoid_digest),
         sea_tiles: 0,
+        map: map::Map::default(),
         window,
         canvas,
         aircraft,
@@ -3152,6 +3299,9 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         finished: 0,
         rendered: false,
         unseen: false,
+        frames_held: false,
+        display: None,
+        modes: Vec::new(),
         exposure: render::metering::Exposure::default(),
         picture_from: 0,
         field: None,
@@ -3164,21 +3314,31 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         field_whole: false,
         still: start.still,
         stepped: start.stepped,
+        waited: false,
+        replay_waiting: None,
+        replay_hold: false,
+        replay_gave: None,
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
         detail: start.detail,
+        reach: start.reach.unwrap_or(1.0),
+        reach_to: start.reach.unwrap_or(1.0),
+        gauge: reach::Gauge::default(),
         exposure_held: false,
         freeze: start.freeze,
         hide_aircraft: start.hide_aircraft,
         cpu_laps: Vec::new(),
         telemetry,
         buildings_drawn: Default::default(),
+        windows_told: 0,
         terrain_drawn: Default::default(),
         pavement_drawn: Default::default(),
         driven: start.driven,
         pixels: start.pixels,
         gpu_ms: None,
+        pass_gpu_ms: Vec::new(),
+        frame_ms: (0.0, None),
         measuring: Measuring {
             overdraw: start.overdraw,
             probe: start.probe.clone(),
@@ -3365,6 +3525,9 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.shutter = start.shutter;
     app.hold_exposure = start.hold_exposure;
     app.detail = start.detail;
+    app.reach = start.reach.unwrap_or(1.0);
+    app.reach_to = app.reach;
+    app.gauge = reach::Gauge::default();
     app.hide_aircraft = start.hide_aircraft;
     app.pixels = start.pixels;
     app.pad_readout = start.pad;

@@ -214,6 +214,17 @@ impl Landmarks {
         self.in_flight.is_empty() && self.paving_in_flight.is_empty() && self.arrived.is_empty() && self.arrived_far.is_empty() && self.pages_in_flight.is_empty()
     }
 
+    /// Whether landmark `n` casts into cascade `k`, of texels `texel` m
+    /// wide, at all: not ground vegetation; trees only into the three
+    /// finest, to 900 m; and not into a cascade whose texel is wider
+    /// than its list allows (`Index::shadow_max_texel`).
+    pub fn casts_in(&self, n: usize, k: usize, texel: f64) -> bool {
+        let entry = &self.index.landmarks[n];
+        !entry.is_ground_vegetation()
+            && (k < 3 || !Entry::is_vegetation(entry))
+            && self.index.shadow_max_texel.get(&entry.levels[0].path).is_none_or(|&limit| texel <= limit)
+    }
+
     /// What to draw from `eye`, and what casts a shadow into the
     /// cascades seen from `casting` (`casters::views`), which are
     /// `cascades`.
@@ -272,9 +283,7 @@ impl Landmarks {
             };
             let mut levels: Vec<Level> = casters
                 .iter()
-                .filter(|&&(n, _)| !self.index.landmarks[n].is_ground_vegetation())
-                .filter(|&&(n, _)| k < 3 || !Entry::is_vegetation(&self.index.landmarks[n]))
-                .filter(|&&(n, _)| self.index.shadow_max_texel.get(&self.index.landmarks[n].levels[0].path).is_none_or(|&limit| texel <= limit))
+                .filter(|&&(n, _)| self.casts_in(n, k, texel))
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
                     let aggregate = self.index.shadow_levels.get(&entry.levels[0].path).copied().unwrap_or(0);
@@ -519,7 +528,7 @@ impl Landmarks {
                 budget = budget.saturating_sub(bytes);
                 self.in_flight.remove(&level);
             }
-            renderer.upload_landmark(key(level), &mesh);
+            renderer.upload_landmark(key(level), &mesh, self.index.landmarks[level.0].levels[level.1].tolerance as f32);
             match pavement {
                 Some((pavement, chunks)) => {
                     renderer.upload_pavement(key(level), &pavement);

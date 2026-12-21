@@ -22,6 +22,7 @@ use winit::keyboard::NamedKey;
 use winit::window::{CursorGrabMode, Fullscreen, Window, WindowId};
 
 use crate::bench::{self, Bench, Step};
+use crate::replay::Replayer;
 use crate::pads::Pads;
 use crate::scenes::Scene;
 use crate::Cli;
@@ -29,6 +30,9 @@ use crate::Cli;
 enum Mode {
     Fly { query: String, pads: Pads },
     Bench { scenes: Vec<Scene>, out: PathBuf, bench: Option<Bench> },
+    /// A session record replayed at its own pace (`replay`): the
+    /// recorded frame times, from the real time of its first frame.
+    Replay { replayer: Box<Replayer>, paced: Option<(Instant, f64)> },
 }
 
 struct Program {
@@ -49,6 +53,77 @@ struct Program {
     /// What the surface last said, for the log, and the frames since the log's last report (`Tally`).
     said: &'static str,
     tally: Tally,
+    /// The fidelity's level as last written to the log (`data-level`).
+    level: Option<String>,
+    /// `--frame-log`'s file, the frames finished when it was last
+    /// written, and the fidelity as last read.
+    frame_log: Option<FrameLog>,
+    /// The display's rate as last told to the simulator, Hz (`tell_display`).
+    display: Option<f64>,
+    /// Gamescope's X server, which says the panel's rate (`gamescope`).
+    #[cfg(target_os = "linux")]
+    gamescope: Option<crate::gamescope::Gamescope>,
+    /// When the program started, for `Cli::stop_after`.
+    titled_from: Instant,
+    /// The session record, while flying (`record`).
+    recorder: Option<crate::record::Recorder>,
+}
+
+/// One line for each frame finished: when, the interval, and the
+/// fidelity (`Cli::frame_log`).
+struct FrameLog {
+    out: std::io::BufWriter<std::fs::File>,
+    first: Option<Instant>,
+    last: Option<Instant>,
+    drawn: u64,
+    read: Option<Instant>,
+    fidelity: String,
+    /// Whether the page has no fidelity: the address holds the level
+    /// (`scale=`, `detail=`, `reach=`). Each line then gives that
+    /// frame's own CPU and GPU times (`Sim::frame_ms`).
+    held: bool,
+    /// Where the aircraft was as last read: latitude and longitude,
+    /// degrees, height over the ground, ft, and heading, degrees.
+    place: String,
+}
+
+impl FrameLog {
+    fn open(path: &std::path::Path) -> Result<FrameLog, String> {
+        use std::io::Write;
+        let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let mut out = std::io::BufWriter::new(file);
+        writeln!(out, "seconds,interval_ms,frames,reach,rung,scale,rate,cpu_ms,gpu_ms,why,lat,lon,height_ft,heading,passes").map_err(|e| e.to_string())?;
+        Ok(FrameLog { out, first: None, last: None, drawn: 0, read: None, fidelity: ",,,,,,".into(), held: false, place: ",,,".into() })
+    }
+
+    fn frame(&mut self, sim: &Sim, now: Instant) {
+        use std::io::Write;
+        let drawn = sim.drawn();
+        if drawn == self.drawn {
+            return;
+        }
+        if self.read.is_none_or(|read| now - read >= Duration::from_secs(1)) {
+            self.read = Some(now);
+            let said = sim.body("data-fidelity");
+            self.held = said.is_none();
+            let f: serde_json::Value = said.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            let n = |v: &serde_json::Value| v.as_f64().map_or(String::new(), |x| format!("{x}"));
+            self.fidelity = format!("{},{},{},{},{},{},{}", n(&f["reach"]), n(&f["rung"]), n(&f["scale"]), n(&f["rate"]), n(&f["load"]["cpu"]), n(&f["load"]["gpu"]), f["why"].as_str().unwrap_or("").replace(',', ";"));
+            let p: serde_json::Value = sim.body("data-flight").and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+            self.place = format!("{},{},{},{}", n(&p["lat"]), n(&p["lon"]), n(&p["height"]), n(&p["heading"]));
+        }
+        // Each pass's GPU time in the latest frame timed: name:ms, by semicolons.
+        if self.held {
+            let (cpu, gpu) = sim.frame_ms();
+            self.fidelity = format!(",,,,{cpu:.3},{},", gpu.map_or(String::new(), |g| format!("{g:.3}")));
+        }
+        let passes = sim.pass_gpu_ms().iter().map(|(name, ms)| format!("{name}:{ms:.3}")).collect::<Vec<_>>().join(";");
+        let first = *self.first.get_or_insert(now);
+        let interval = self.last.map_or(0.0, |last| (now - last).as_secs_f64() * 1000.0);
+        let _ = writeln!(self.out, "{:.4},{interval:.2},{},{},{},{passes}", (now - first).as_secs_f64(), drawn - self.drawn, self.fidelity, self.place);
+        self.last = Some(now);
+        self.drawn = drawn;
+    }
 }
 
 /// The frames of a flight since the last report to the log: how many, how many had no picture, and the longest.
@@ -61,6 +136,8 @@ struct Tally {
     last: Option<Instant>,
     /// Changes of what the surface said since the report; more than `CHANGES` are counted, not written.
     changes: u32,
+    /// Changes of the fidelity's level since the report; more than `LEVELS` are counted, not written.
+    levels: u32,
 }
 
 /// The time between the log's reports of the frames.
@@ -68,6 +145,12 @@ const REPORT: Duration = Duration::from_secs(300);
 
 /// The changes of the surface written to the log between two reports.
 const CHANGES: u32 = 20;
+
+/// The changes of the fidelity's level written to the log between two reports.
+const LEVELS: u32 = 60;
+/// The display's rate where the monitor says none, Hz, and the slowest a monitor is believed to have.
+const ASSUMED: f64 = 60.0;
+const SLOWEST: f64 = 20.0;
 
 impl Tally {
     /// Counts a frame at `now`; returns a report when one is due.
@@ -84,12 +167,13 @@ impl Tally {
         }
         let seconds = (now - since).as_secs_f64();
         let report = format!(
-            "frames: {} in {seconds:.0} s ({:.1}/s), {} with no picture, longest {:.0} ms, {} surface changes",
+            "frames: {} in {seconds:.0} s ({:.1}/s), {} with no picture, longest {:.0} ms, {} surface changes, {} level changes",
             self.frames,
             f64::from(self.frames) / seconds,
             self.refused,
             self.longest.as_secs_f64() * 1000.0,
-            self.changes
+            self.changes,
+            self.levels
         );
         *self = Tally { since: Some(now), last: Some(now), ..Tally::default() };
         Some(report)
@@ -129,7 +213,7 @@ impl Program {
             // As fast as frames come: Immediate, or Mailbox, or Fifo
             // where neither is had.
             (None, Mode::Bench { .. }) => wgpu::PresentMode::AutoNoVsync,
-            (None, Mode::Fly { .. }) => wgpu::PresentMode::AutoVsync,
+            (None, Mode::Fly { .. } | Mode::Replay { .. }) => wgpu::PresentMode::AutoVsync,
         }
     }
 
@@ -159,6 +243,7 @@ impl Program {
         let query = match &self.mode {
             Mode::Fly { query, .. } => query.clone(),
             Mode::Bench { scenes, .. } => Bench::first_query(scenes, size),
+            Mode::Replay { replayer, .. } => replayer.query(),
         };
         let options = Options {
             target: render::NativeTarget::Window(wgpu::SurfaceTarget::from(window.clone())),
@@ -170,12 +255,66 @@ impl Program {
         let backend = sim.renderer().backend();
         let info = sim.renderer().adapter_info().clone();
         crate::log::line(&format!("gpu: {} on {backend}, {} {}, {}x{}, {:?}", info.name, info.driver, info.driver_info, size.0, size.1, sim.renderer().output().0));
-        if let Mode::Bench { scenes, bench, .. } = &mut self.mode {
-            *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout)));
+        let mut sim = sim;
+        match &mut self.mode {
+            Mode::Bench { scenes, bench, .. } => *bench = Some(Bench::new(scenes.clone(), size, self.cli.frames, Duration::from_secs(self.cli.timeout))),
+            Mode::Replay { replayer, .. } => {
+                app::native::hold_clock();
+                replayer.begin(&mut sim)?;
+            }
+            Mode::Fly { .. } if !self.cli.no_record => {
+                let records = self.cli.record_dir.clone().unwrap_or_else(crate::record::root);
+                let header = header(&sim, &self.cli, &query, size);
+                match crate::record::Recorder::start(&mut sim, &records, header) {
+                    Ok(recorder) => {
+                        crate::log::line(&format!("record: session {}", crate::record::session_name(app::native::utc_ms())));
+                        self.recorder = Some(recorder);
+                        if !self.cli.no_upload {
+                            crate::record::upload(records.clone());
+                        }
+                        crate::record::keep_build(records);
+                    }
+                    Err(e) => crate::log::line(&format!("record: none: {e}")),
+                }
+            }
+            Mode::Fly { .. } => {}
         }
         self.sim = Some(sim);
         self.window = Some(window);
+        #[cfg(target_os = "linux")]
+        {
+            self.gamescope = crate::gamescope::Gamescope::open();
+        }
+        self.tell_display();
         Ok(())
+    }
+
+    /// The panel's rate where gamescope says it (`gamescope`), Hz.
+    fn panel(&self) -> Option<f64> {
+        #[cfg(target_os = "linux")]
+        return self.gamescope.as_ref().and_then(|g| g.hz());
+        #[cfg(not(target_os = "linux"))]
+        None
+    }
+
+    /// Tells the simulator the display's rate: the panel's under gamescope, else the rate of the monitor the window
+    /// is on, or `ASSUMED` where the monitor says none. The fidelity's ticks and the wait of a call with no frame are
+    /// the display's (`Sim::wait`). The program sets no display rate: it tells the simulator no modes.
+    fn tell_display(&mut self) {
+        let panel = self.panel();
+        let (Some(sim), Some(window)) = (self.sim.as_mut(), &self.window) else { return };
+        let said = window.current_monitor().and_then(|monitor| monitor.refresh_rate_millihertz()).map(|mhz| f64::from(mhz) / 1000.0);
+        let hz = panel.filter(|hz| *hz >= SLOWEST).or(said.filter(|hz| *hz >= SLOWEST)).unwrap_or(ASSUMED);
+        if self.display != Some(hz) {
+            crate::log::line(&match (panel, said) {
+                (Some(panel), said) if panel == hz => format!("display: {hz:.2} Hz, the panel's as gamescope says; the monitor says {}", said.map_or("none".to_string(), |s| format!("{s:.2} Hz"))),
+                (_, Some(said)) if said == hz => format!("display: {hz:.2} Hz"),
+                (_, Some(said)) => format!("display: {hz:.0} Hz assumed; the monitor says {said:.2} Hz"),
+                (_, None) => format!("display: {hz:.0} Hz assumed; the monitor says none"),
+            });
+            self.display = Some(hz);
+            sim.set_display(hz);
+        }
     }
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, e: String) {
@@ -213,8 +352,27 @@ impl Program {
             }
             self.said = said;
         }
+        // The fidelity's level at each change: what the picture's size,
+        // its detail and the rate held were chosen from.
+        let level = sim.body("data-level");
+        if level != self.level {
+            self.tally.levels += 1;
+            if let (Some(level), true) = (&level, self.tally.levels <= LEVELS) {
+                crate::log::line(&format!("level: {level}"));
+            }
+            self.level = level;
+        }
+        if let Some(log) = self.frame_log.as_mut() {
+            log.frame(sim, now);
+        }
+        if let Some(recorder) = self.recorder.as_mut() {
+            recorder.after_frame(sim);
+        }
         if let Some(report) = self.tally.frame(now, sim.renderer().surface_gave()) {
-            crate::log::line(&report);
+            crate::log::line(&match sim.level() {
+                Some(level) => format!("{report}; {level}"),
+                None => report,
+            });
         }
         if sim.surface_lost() {
             crate::log::line("surface: lost; made again");
@@ -222,7 +380,8 @@ impl Program {
                 crate::log::line(&format!("surface: not made again: {e}"));
             }
         }
-        if self.titled.elapsed() > Duration::from_secs(1) {
+        let titles = self.titled.elapsed() > Duration::from_secs(1);
+        if titles {
             self.titled = now;
             let fps = sim.text("fps").unwrap_or_default();
             let gpu = sim.text("gpu-ms").map(|ms| format!(", GPU {ms} MS")).unwrap_or_default();
@@ -234,6 +393,10 @@ impl Program {
                 window.request_redraw();
             }
             wait => self.next = Some(now + wait),
+        }
+        // The window may be on another monitor now, or the monitor at another rate.
+        if titles {
+            self.tell_display();
         }
     }
 }
@@ -304,6 +467,30 @@ impl ApplicationHandler for Program {
                 }
             }
             WindowEvent::RedrawRequested => {
+                if let Mode::Replay { replayer, paced } = &mut self.mode {
+                    // The next recorded frame at its time after the first.
+                    if let (Some((began, first)), Some(next)) = (*paced, replayer.next_now()) {
+                        let due = began + Duration::from_secs_f64(((next - first) / 1000.0).max(0.0));
+                        if Instant::now() < due {
+                            self.next = Some(due);
+                            return;
+                        }
+                    }
+                    match replayer.step(sim) {
+                        crate::replay::Step::Done => event_loop.exit(),
+                        crate::replay::Step::Waited => {}
+                        crate::replay::Step::Flew => {
+                            if paced.is_none() {
+                                *paced = replayer.last_now().map(|now| (Instant::now(), now));
+                            }
+                        }
+                    }
+                    self.next = None;
+                    if let Some(window) = &self.window {
+                        window.request_redraw();
+                    }
+                    return;
+                }
                 if let Mode::Fly { pads, .. } = &mut self.mode {
                     render::stage("pads");
                     sim.set_pads(pads.read(app::native::now()));
@@ -319,6 +506,12 @@ impl ApplicationHandler for Program {
                     render::stage("after the frame");
                     self.after_frame();
                     render::stage("events");
+                    if let Some(seconds) = self.cli.stop_after
+                        && self.titled_from.elapsed().as_secs_f64() >= seconds
+                    {
+                        crate::log::line(&format!("stop: after {seconds} s"));
+                        event_loop.exit();
+                    }
                 }
             }
             _ => {}
@@ -337,7 +530,7 @@ impl ApplicationHandler for Program {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if let Mode::Fly { .. } = self.mode {
+        if let Mode::Fly { .. } | Mode::Replay { .. } = self.mode {
             // A frame that waits (`after_frame`): asked for when its time comes, and the loop sleeps until then.
             match self.next {
                 Some(next) if Instant::now() >= next => {
@@ -385,6 +578,16 @@ fn run(program: Program) -> Result<(), String> {
     event_loop.set_control_flow(ControlFlow::Poll);
     let mut program = program;
     let ran = event_loop.run_app(&mut program).map_err(|e| e.to_string());
+    if let (Some(recorder), Some(sim)) = (program.recorder.take(), program.sim.as_mut()) {
+        recorder.finish(sim);
+        if !program.cli.no_upload {
+            crate::record::send_at_end(&program.cli.record_dir.clone().unwrap_or_else(crate::record::root));
+        }
+    }
+    let ran = match (std::mem::replace(&mut program.mode, Mode::Fly { query: String::new(), pads: Pads::none() }), &program.sim) {
+        (Mode::Replay { replayer, .. }, Some(sim)) => ran.and_then(|()| replayer.finish(sim).map(|said| println!("{said}"))),
+        _ => ran,
+    };
     let result = ran.and(program.failed.map_or(Ok(()), Err));
     crate::log::line(&match &result {
         Ok(()) => "end".to_string(),
@@ -394,12 +597,47 @@ fn run(program: Program) -> Result<(), String> {
 }
 
 fn program(cli: Cli, root: PathBuf, mode: Mode) -> Program {
-    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default() }
+    Program { cli, root, mode, window: None, sim: None, failed: None, titled: Instant::now(), cursor: (0.0, 0.0), grabbed: false, next: None, said: "", tally: Tally::default(), level: None, frame_log: None, display: None, titled_from: Instant::now(), recorder: None, #[cfg(target_os = "linux")] gamescope: None }
 }
 
 /// Flies from the page's address's `query`.
 pub fn fly(cli: Cli, root: PathBuf, query: String) -> Result<(), String> {
-    run(program(cli, root, Mode::Fly { query, pads: Pads::new() }))
+    let frame_log = cli.frame_log.as_deref().map(FrameLog::open).transpose()?;
+    run(Program { frame_log, ..program(cli, root, Mode::Fly { query, pads: Pads::new() }) })
+}
+
+/// Replays a session record in a window at its recorded pace
+/// (`replay::Replayer`): for the frame times of this machine.
+pub fn replay(cli: Cli, root: PathBuf, path: PathBuf) -> Result<(), String> {
+    let out = cli.out.clone().unwrap_or_else(|| PathBuf::from("replay"));
+    let replayer = Box::new(Replayer::load(&cli, &path, &out)?);
+    if replayer.pictures() {
+        return Err("stills and clips need --headless: a window's picture is not read back".into());
+    }
+    run(program(cli, root, Mode::Replay { replayer, paced: None }))
+}
+
+/// What a session record's chunks say of the session (`record::Header`).
+pub fn header(sim: &Sim, cli: &Cli, query: &str, size: (u32, u32)) -> record::Header {
+    let utc = app::native::utc_ms();
+    let info = sim.renderer().adapter_info().clone();
+    record::Header {
+        format: record::FORMAT,
+        session: crate::record::session_name(utc),
+        chunk: 0,
+        started: utc,
+        from: utc,
+        build: sim.body("data-build").unwrap_or_default(),
+        release: crate::record::release().map(|(name, _)| name).unwrap_or_default(),
+        seed: noise::WORLD_SEED,
+        query: query.to_string(),
+        size: [size.0, size.1],
+        present: match cli.present_mode {
+            Some(present) => format!("{present:?}").to_lowercase(),
+            None => "fifo".into(),
+        },
+        gpu: format!("{} {} {}", info.name, info.driver, info.driver_info),
+    }
 }
 
 /// Times `scenes` in a window, and writes the report to `out`.

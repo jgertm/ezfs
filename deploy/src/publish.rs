@@ -517,6 +517,10 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     };
     let path = record(p.state, &deployment)?;
     println!("recorded in {}", path.display());
+    let retries = bucket.retries().len();
+    if retries > 0 {
+        println!("{retries} puts were sent again after a 5xx or no answer, and then succeeded");
+    }
     Ok(deployment)
 }
 

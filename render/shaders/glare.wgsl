@@ -17,6 +17,11 @@
 // The level before.
 @group(1) @binding(0) var source: texture_2d<f32>;
 #endif
+#if GLARE_FIRST
+// The first level is in 16-bit floats, which filter: its halving reads
+// two texels a fetch, clamped to its edges.
+@group(1) @binding(1) var halving_sampler: sampler;
+#endif
 
 fn clamped(t: texture_2d<f32>, at: vec2i) -> vec4f {
     return textureLoad(t, clamp(at, vec2i(0), vec2i(textureDimensions(t)) - 1), 0);
@@ -77,6 +82,30 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
 // The binomial of 8 a side, [1, 7, 21, 35, 35, 21, 7, 1] / 128, over
 // the 8 by 8 texels of the level before about this texel's centre:
 // `glare::HALVING`.
+#if GLARE_FIRST
+// The same weights, each pair of texels in one bilinear fetch at the
+// point between them that their weights give: 1 and 7 at 7/8 of the
+// way, 21 and 35 at 5/8, 35 and 21 at 3/8, 7 and 1 at 1/8. Those are
+// eighths, which a filter's weights hold exactly. 16 fetches, not 64.
+@fragment
+fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+    var pairs = array<f32, 4>(8.0, 56.0, 56.0, 8.0);
+    var offsets = array<f32, 4>(0.875, 0.625, 0.375, 0.125);
+    let size = vec2f(textureDimensions(source));
+    // The first texel's centre, as the loads below take them.
+    let first = 2.0 * floor(at.xy) - 3.0 + 0.5;
+    var sum = vec4f(0.0);
+    for (var b = 0; b < 4; b++) {
+        var row = vec4f(0.0);
+        for (var a = 0; a < 4; a++) {
+            let c = first + vec2f(f32(2 * a) + offsets[a], f32(2 * b) + offsets[b]);
+            row += pairs[a] * textureSampleLevel(source, halving_sampler, c / size, 0.0);
+        }
+        sum += pairs[b] * row;
+    }
+    return sum / (128.0 * 128.0);
+}
+#else
 @fragment
 fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     var weights = array<f32, 8>(1.0, 7.0, 21.0, 35.0, 35.0, 21.0, 7.0, 1.0);
@@ -91,4 +120,5 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
     }
     return sum / (128.0 * 128.0);
 }
+#endif
 #endif

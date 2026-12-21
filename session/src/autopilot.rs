@@ -1,9 +1,9 @@
 //! The autopilot: a wing leveller with an altitude hold. Engaged, it
-//! holds the wings level and the altitude, so that the aircraft flies
-//! straight and level. It does not hold a heading, and it has no
-//! autothrottle: the throttle stays the pilot's, as in the KAP 140 and
-//! the GFC 500 without one. The pitch attitude is what level flight at
-//! that speed and power needs.
+//! holds the wings level and the altitude it was engaged at, so that
+//! the aircraft flies straight and level. It does not hold a heading,
+//! and it has no autothrottle: the throttle stays the pilot's, as in
+//! the KAP 140 and the GFC 500 without one. The pitch attitude is what
+//! level flight at that speed and power needs.
 //!
 //! It flies as a pilot does, through the pilot's controls: its commands
 //! are forces on the stick and the pedals, a fraction of all a pilot has
@@ -33,23 +33,22 @@
 //!   `ROLL_RATE` either way, through the shortest way to level.
 //! - **Altitude**: the altitude the altimeter shows set to QNH, which in
 //!   this atmosphere is the height above sea level (`sim::atmosphere`).
-//!   Until it has one it holds the vertical speed at nothing; once the
-//!   wings are within `CAPTURE_BANK` of level and the vertical speed
-//!   within `CAPTURE_VS` of nothing, it takes the altitude there and
-//!   holds it. So engaged in level flight it holds the altitude it was
-//!   engaged at, and engaged in an upset, a climb or a dive, the one it
-//!   has brought the aircraft level at: going back to where an upset
-//!   began would be a second, steeper manoeuvre the pilot did not ask
-//!   for. Off the altitude it climbs or descends back at `K_ALT` times
-//!   the error, at most `CLIMB`.
+//!   It takes the altitude at the moment it engages and holds that one.
+//!   Engaged in a climb, a dive or an upset, it first stops the climb or
+//!   the descent, which carries it past that altitude, and then comes
+//!   back to it. Off the altitude it climbs or descends back at `K_ALT`
+//!   times the error, at most `CLIMB`. It gives no terrain protection.
 //! - **Pitch**: the flight path angle the vertical speed wanted needs;
 //!   the pitch attitude's rate is `K_PITCH` times what the flight path
-//!   lacks, at most `PITCH_RATE` (`HOLD_PITCH_RATE` once it holds an
-//!   altitude), and never a pull or a push outside `LOAD_FACTOR`
-//!   (`HOLD_LOAD_FACTOR` once it holds an altitude). Banked past 60
-//!   degrees it does not pull: it rolls first, as an upset is recovered
-//!   from (FAA, "Airplane Upset Recovery Training Aid", rev. 2, 2008,
-//!   2.6.3).
+//!   lacks, at most `PITCH_RATE`, and never a pull or a push outside
+//!   `LOAD_FACTOR`: firm limits, to recover from an upset. Once steady
+//!   (the wings within `STEADY_BANK` of level, the vertical speed within
+//!   `STEADY_VS` of what it wants and the load factor within
+//!   `HOLD_LOAD_FACTOR`) it keeps to `HOLD_PITCH_RATE` and
+//!   `HOLD_LOAD_FACTOR`, gentle limits, until it is upset again (past
+//!   `UPSET_BANK` or `UPSET_VS`). Banked past 60 degrees it does not
+//!   pull: it rolls first, as an upset is recovered from (FAA, "Airplane
+//!   Upset Recovery Training Aid", rev. 2, 2008, 2.6.3).
 //! - **Yaw**: the turn rate a coordinated turn at that bank has, and the
 //!   ball held in the middle: the lateral specific force taken out. Any
 //!   rudder of the pilot's own wins over it.
@@ -67,8 +66,9 @@
 //!   head for it at the angle of attack they meet, under `PROTECT`) it
 //!   lowers the nose, whatever the altitude wants, and its annunciation
 //!   shows amber: where the power set cannot hold the altitude (too
-//!   little throttle, or an aircraft or a height without the power) it holds the best it can above the
-//!   stall margin, sinking, rather than leave the pilot near a stall.
+//!   little throttle, or an aircraft or a height without the power) it
+//!   holds the best it can above the stall margin, sinking, rather than
+//!   leave the pilot near a stall.
 //!   Where that does not keep the flow on (under `FAIL` for `FAIL_TIME`,
 //!   or the wing stalled as the stall warning has it) it disconnects,
 //!   with the warning.
@@ -94,7 +94,7 @@ pub const ROLL_RATE: f64 = 10.0 * std::f64::consts::PI / 180.0;
 
 /// How fast the pitch attitude follows the flight path angle wanted,
 /// 1/s, and the most pitch rate it uses, rad/s: in a recovery, and once
-/// it holds an altitude.
+/// steady.
 pub const K_PITCH: f64 = 0.6;
 pub const PITCH_RATE: f64 = 4.0 * std::f64::consts::PI / 180.0;
 pub const HOLD_PITCH_RATE: f64 = 2.0 * std::f64::consts::PI / 180.0;
@@ -105,16 +105,20 @@ pub const HOLD_PITCH_RATE: f64 = 2.0 * std::f64::consts::PI / 180.0;
 pub const K_ALT: f64 = 0.2;
 pub const CLIMB: f64 = 500.0 * 0.3048 / 60.0;
 
-/// Level enough to take the altitude: bank, rad, and vertical speed,
-/// m/s (100 ft a minute).
-pub const CAPTURE_BANK: f64 = 10.0 * std::f64::consts::PI / 180.0;
-pub const CAPTURE_VS: f64 = 100.0 * 0.3048 / 60.0;
+/// Steady enough for the gentle limits: bank, rad, and vertical speed
+/// from what the altitude wants, m/s (100 ft a minute). And upset
+/// enough for the firm ones again: 30 degrees of bank, or 1,000 ft a
+/// minute, more than moderate turbulence gives.
+pub const STEADY_BANK: f64 = 10.0 * std::f64::consts::PI / 180.0;
+pub const STEADY_VS: f64 = 100.0 * 0.3048 / 60.0;
+pub const UPSET_BANK: f64 = 30.0 * std::f64::consts::PI / 180.0;
+pub const UPSET_VS: f64 = 1000.0 * 0.3048 / 60.0;
 
 /// The load factors it keeps within, g: half a g either way of level
 /// flight, as a passenger takes it, and enough to hold the nose up in a
 /// 45-degree bank (1.41 g) while it rolls out.
 pub const LOAD_FACTOR: (f64, f64) = (0.5, 1.5);
-/// Those it asks for once it holds an altitude, g: a fifth of a g
+/// Those it asks for once steady, g: a fifth of a g
 /// either way, which a passenger barely notices.
 pub const HOLD_LOAD_FACTOR: (f64, f64) = (0.8, 1.2);
 
@@ -217,9 +221,13 @@ pub struct Autopilot {
     pub failing: f64,
     /// Until when its annunciation shows amber, `State::time`.
     pub alert: Option<f64>,
-    /// The altitude it holds, m above sea level, once it has one.
+    /// The altitude it holds, m above sea level: the altimeter's as it
+    /// engaged.
     #[serde(default)]
     pub altitude: Option<f64>,
+    /// Steady (the gentle limits), not recovering (the firm ones).
+    #[serde(default)]
+    pub steady: bool,
 }
 
 /// Why it disconnected or did not engage.
@@ -265,9 +273,17 @@ fn wing_flow(ac: &Aircraft, e: &sim::aero::Evaluation) -> f64 {
     if area > 0.0 { sum / area } else { 1.0 }
 }
 
+/// The altitude the altimeter shows set to QNH, m: in this atmosphere
+/// the height above sea level.
+fn altitude(earth: &Earth, s: &State) -> f64 {
+    let g = sim::geodesy::local(s.pos).geodetic;
+    earth.altitude(g.lat, g.lon, g.height)
+}
+
 /// Engages it, if it can be: not on the ground, not crashed, not with
 /// the wing stalled. `controls` are the pilot's, whose forces it takes
-/// over from where they are, so that nothing jumps.
+/// over from where they are, so that nothing jumps. It holds the
+/// altitude there.
 pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> Result<Autopilot, Off> {
     let t = sim::telemetry(ac, earth, s);
     if s.crashed || t.on_ground {
@@ -283,6 +299,7 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
         trim: controls.trim,
         roll_trim: controls.roll_trim,
         yaw_trim: controls.yaw_trim,
+        altitude: Some(altitude(earth, s)),
         ..Autopilot::default()
     })
 }
@@ -368,7 +385,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let (_, pitch, bank) = (local.frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
     let air = sim::aero::air_at(earth, s, &local);
     let speed = air.tas.max(1.0);
-    let altitude = earth.altitude(local.geodetic.lat, local.geodetic.lon, local.geodetic.height);
+    let altitude = altitude(earth, s);
     let climb = -(local.frame.conjugate() * s.vel).z;
     let inertial = s.vel.length().max(1.0);
     let DVec3 { x: p, y: q, z: r_ } = s.omega;
@@ -379,10 +396,15 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let bank_rate = (-K_BANK * bank).clamp(-ROLL_RATE, ROLL_RATE);
     let p_wanted = bank_rate - (q * sin_bank + r_ * cos_bank) * pitch.clamp(-1.0, 1.0).tan();
 
-    // Altitude: taken once level, then held.
-    let held = ap.altitude.or_else(|| (bank.abs() < CAPTURE_BANK && climb.abs() < CAPTURE_VS).then_some(altitude));
-    let climb_wanted = held.map_or(0.0, |h| (K_ALT * (h - altitude)).clamp(-CLIMB, CLIMB));
-    let (rate_limit, loads) = if held.is_some() { (HOLD_PITCH_RATE, HOLD_LOAD_FACTOR) } else { (PITCH_RATE, LOAD_FACTOR) };
+    // Altitude: the one it engaged at. The gentle limits once steady,
+    // the firm ones while it recovers from an upset.
+    let held = ap.altitude.unwrap_or(altitude);
+    let climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
+    let off = (climb - climb_wanted).abs();
+    let n = r.load_factor();
+    let gentle = (HOLD_LOAD_FACTOR.0..=HOLD_LOAD_FACTOR.1).contains(&n);
+    let steady = if ap.steady { bank.abs() < UPSET_BANK && off < UPSET_VS } else { bank.abs() < STEADY_BANK && off < STEADY_VS && gentle };
+    let (rate_limit, loads) = if steady { (HOLD_PITCH_RATE, HOLD_LOAD_FACTOR) } else { (PITCH_RATE, LOAD_FACTOR) };
 
     // Pitch: the flight path that climb needs, at most `rate_limit`,
     // within the load factors; banked steeply, not at all until the
@@ -396,12 +418,11 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     q_wanted = q_wanted.clamp(G * (loads.0 - level) / speed, G * (loads.1 - level) / speed);
     // And as the load factor is, which the angle of attack builds
     // behind the pitch rate: no more pull once at the limit.
-    let n = r.load_factor();
     q_wanted = q_wanted.clamp(q + 2.0 * G * (LOAD_FACTOR.0 - n) / speed, q + 2.0 * G * (LOAD_FACTOR.1 - n) / speed);
     // Never into the stall: where the wing's flow begins to go, the nose
     // comes down.
     let flow = wing_flow(ac, &r.evaluation);
-    let mut ap = Autopilot { altitude: held, ..ap };
+    let mut ap = Autopilot { altitude: Some(held), steady, ..ap };
     if flow < PROTECT {
         q_wanted = q_wanted.min(-K_PROTECT * (PROTECT - flow));
         ap.alert = Some(s.time + LIMITED);

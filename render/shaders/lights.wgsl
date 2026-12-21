@@ -155,6 +155,33 @@ const GLARE_FIRST = 2.0;
 // What the splat is scaled by: glare.wgsl's GLARE_SPLAT_SCALE.
 const GLARE_SPLAT_SCALE = 16.0;
 
+// The least illuminance at the eye at which a light is seen, lx, against
+// a background of luminance `b`, cd/m²: ICAO Doc 9328 (Manual of Runway
+// Visual Range Observing and Reporting Practices, 3rd edition, 2005,
+// amendment 3 of 2018), paragraph 6.6.6, equation (6),
+//   log ET = 0.57 log B + 0.05 (log B)² - 6.66,
+// taken as no less than 8 × 10⁻⁷ lx, "because the cockpit is never
+// completely dark". The curve is fitted to the steps of table 6-4, from
+// night (B up to 50 cd/m²) to sunlit fog (above 12,000): B is held to
+// 10⁻⁴ to 10⁵ here, where the quadratic turns. Mirrored in
+// `render::seen_threshold`.
+fn seen_threshold(b: f32) -> f32 {
+    let l = clamp(log2(max(b, 1e-30)) * 0.30103, -4.0, 5.0);
+    return max(pow(10.0, 0.57 * l + 0.05 * l * l - 6.66), 8e-7);
+}
+
+// How much of a light the eye sees whose effective illuminance at the
+// eye is `e`, lx: none below half the threshold, all from twice it, and
+// between, in proportion to the logarithm. The fade is a rule: the
+// threshold is where a light is seen with some certainty, not a sharp
+// edge. The background is what the eye adapts to: the light meter's
+// average luminance, which sets the exposure (`render::exposure`): with
+// a meter's calibration of 12.5, B = 12.5 × 2^EV100 / 100.
+fn seen_share(e: f32) -> f32 {
+    let b = 0.125 / (1.2 * frame.exposure.x);
+    return clamp(0.5 + 0.5 * log2(max(e, 1e-30) / seen_threshold(b)), 0.0, 1.0);
+}
+
 fn luminance_of(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
@@ -208,7 +235,11 @@ fn vs(@builtin(vertex_index) index: u32, lamp: LampIn) -> VsOut {
     let ndc = clip.xy / clip.w;
     let pixel = (vec2f(ndc.x, -ndc.y) * 0.5 + 0.5) * frame.viewport.xy;
     let through = haze(dir, distance).transmittance;
-    let illuminance = intensity * through / (distance * distance);
+    // What reaches the eye, as much of it as the eye sees: a flash by
+    // its effective illuminance, what is drawn times its glare share
+    // (`lights::Fixture::glare`). What the meter counts is all of it.
+    let arrives = intensity * through / (distance * distance);
+    let illuminance = arrives * seen_share(luminance_of(arrives) * share);
     let mean_illuminance = mean * luminance_of(through) / (distance * distance);
 
     // A pixel's angle, rad, and the light's radius in pixels.

@@ -279,9 +279,9 @@ pub struct Plan {
     /// The heights the abutments at station 0 and at the deck's length
     /// go down to, above the ellipsoid, m.
     pub abutments: [f64; 2],
-    /// Where the roadway runs on earth fill rather than on girders: an
-    /// embankment the terrain's samples have smoothed away, from and to,
-    /// m, by station, outside the units. Empty for a deck all structure.
+    /// Where the roadway runs on earth fill rather than on girders, from
+    /// and to, m, by station, outside the units: an embankment, or a
+    /// walled ramp (`Fill::walled`). Empty for a deck all structure.
     #[serde(default)]
     pub fills: Vec<Fill>,
     /// The height the roadway on the axis meets at each end of the deck,
@@ -290,13 +290,37 @@ pub struct Plan {
     pub ends: [Sourced<f64>; 2],
 }
 
-/// A stretch of roadway on an embankment.
+/// A stretch of roadway on an embankment, or on a walled ramp.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Fill {
     /// From and to, m.
     pub stations: [f64; 2],
-    /// Its sides' slope, horizontal to vertical.
+    /// Its sides' slope, horizontal to vertical: 0 for a walled ramp.
     pub slope: Sourced<f64>,
+    /// A walled ramp: retaining walls stand at the edges of the road it
+    /// carries, down into the ground, with no piers and no open space
+    /// under it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub walled: Option<Walled>,
+}
+
+/// A walled ramp's road and walls.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Walled {
+    /// The edges of the road it carries, offsets from the axis, m: the
+    /// faces of its walls.
+    pub edges: [f64; 2],
+}
+
+/// Concrete receiving this deck's lane markings.
+const CONCRETE_ROAD: u8 = 60;
+
+/// The edges and crossfalls at a station, as `across` gives them, but
+/// a walled ramp's own edges where one is.
+pub fn across_plan(bridge: &Bridge, plan: &Plan, station: f64) -> ([f64; 2], [f64; 2]) {
+    let (edges, crossfall) = across(bridge, station);
+    let walled = plan.fills.iter().find(|f| f.stations[0] - 1e-6 <= station && station <= f.stations[1] + 1e-6).and_then(|f| f.walled);
+    (walled.map_or(edges, |w| w.edges), crossfall)
 }
 
 /// How far from each end of a deck its height is eased to what it
@@ -1283,7 +1307,6 @@ impl Maker<'_> {
             .map(|pair| {
                 let middle = (pair[0] + pair[1]) / 2.0;
                 let strip = barriers.iter().filter(|&&o| o < middle).count();
-                const CONCRETE_ROAD: u8 = 60; // Concrete receiving this deck’s lane markings.
                 let surface = match self.plan.strips.get(strip) {
                     Some(s) if s.concrete_road => CONCRETE_ROAD,
                     Some(s) if s.what == Use::Road => material::ROAD,
@@ -1628,7 +1651,9 @@ impl Maker<'_> {
 
     /// The embankments: the roadway's faces carried down each side at the
     /// fill's slope to `FILL_FOOT` below the ground beside, closed under it,
-    /// of grassed earth. The roadway is the deck's, lines and all.
+    /// of grassed earth. A walled ramp's sides are upright concrete walls
+    /// to the same depth, without a parapet. The roadway is the deck's, lines
+    /// and all; a walled ramp's is one face.
     fn fills(&mut self, stations: &[f64]) {
         let plan = self.plan;
         for fill in &plan.fills {
@@ -1637,12 +1662,25 @@ impl Maker<'_> {
                 continue;
             }
             let slope = fill.slope.value;
+            // A walled ramp no higher over the ground than the level
+            // leaves out is left out, the road on the ground in its
+            // place.
+            let rise_over = |station: f64| {
+                let deck = geodesy_height(self.bridge.frame(station).position);
+                let beside = self.bridge.sections.iter().min_by(|a, b| (a.station - station).abs().total_cmp(&(b.station - station).abs())).and_then(|s| s.beside).map_or(deck - 1.0, |b| b.height);
+                deck - beside
+            };
+            let highest = stations.iter().filter(|&&s| s >= from - 0.005 && s <= to + 0.005).map(|&s| rise_over(s)).fold(rise_over(from).max(rise_over(to)), f64::max);
+            if fill.walled.is_some() && self.left_out(highest) {
+                continue;
+            }
+            let surface = if plan.strips.iter().any(|s| s.concrete_road) { CONCRETE_ROAD } else { material::ROAD };
             let places: Vec<Place> = stations
                 .iter()
                 .filter(|&&s| s >= from - 0.005 && s <= to + 0.005)
                 .map(|&station| {
                     let (centre, _, right_axis, up) = self.deck(station);
-                    let ([left, right], crossfall) = across(self.bridge, station);
+                    let ([left, right], crossfall) = across_plan(self.bridge, plan, station);
                     let deck = geodesy_height(self.bridge.frame(station).position);
                     let beside = self.bridge.sections.iter().min_by(|a, b| (a.station - station).abs().total_cmp(&(b.station - station).abs())).and_then(|s| s.beside).map_or(deck - 1.0, |b| b.height);
                     // A metre into the ground the page draws at its finest:
@@ -1651,11 +1689,24 @@ impl Maker<'_> {
                     let bottom = (beside - FILL_FOOT - deck).min(-0.5);
                     let top = |x: f64| DVec2::new(x, rise(crossfall, x));
                     let (r, l) = (top(right), top(left));
-                    let toe_right = DVec2::new(right + slope * (r.y - bottom), bottom);
-                    let toe_left = DVec2::new(left - slope * (l.y - bottom), bottom);
-                    let mut faces = vec![flat(toe_left, toe_right, material::FILL), flat(toe_right, r, material::FILL)];
-                    faces.extend(self.roadway(station, [left, right], crossfall, false));
-                    faces.push(flat(l, toe_left, material::FILL));
+                    let faces = match fill.walled {
+                        // Upright walls and the roadway between, one face,
+                        // its lines painted on it. Nothing under them: they
+                        // stand in the ground.
+                        Some(_) => vec![
+                            flat(DVec2::new(right, bottom), r, material::CONCRETE),
+                            flat(r, l, surface),
+                            flat(l, DVec2::new(left, bottom), material::CONCRETE),
+                        ],
+                        None => {
+                            let toe_right = DVec2::new(right + slope * (r.y - bottom), bottom);
+                            let toe_left = DVec2::new(left - slope * (l.y - bottom), bottom);
+                            let mut faces = vec![flat(toe_left, toe_right, material::FILL), flat(toe_right, r, material::FILL)];
+                            faces.extend(self.roadway(station, [left, right], crossfall, false));
+                            faces.push(flat(l, toe_left, material::FILL));
+                            faces
+                        }
+                    };
                     Place { centre, right: right_axis, up, along: station, light: 1.0, faces }
                 })
                 .collect();
@@ -1670,7 +1721,8 @@ impl Maker<'_> {
     }
 
     /// The abutments: a block under each end of the deck, as wide as
-    /// it, from below the ground to just under the roadway.
+    /// it, from below the ground to just under the roadway; none where
+    /// a walled ramp goes on, whose end closes the deck's.
     fn abutments(&mut self) {
         const LENGTH: f64 = 3.0;
         // At the ends of the structure: the deck's, or where it meets the
@@ -1679,6 +1731,10 @@ impl Maker<'_> {
         let last = self.plan.units.iter().map(|u| u.stations[1]).fold(f64::NEG_INFINITY, f64::max);
         for (station, bottom, sign) in [(first, self.plan.abutments[0], -1.0), (last, self.plan.abutments[1], 1.0)] {
             if !(self.window[0] - 1e-6..=self.window[1] + 1e-6).contains(&station) {
+                continue;
+            }
+            // A walled ramp's end closes the deck's end: no abutment.
+            if self.plan.fills.iter().any(|f| f.walled.is_some() && f.stations.iter().any(|s| (s - station).abs() < 0.01)) {
                 continue;
             }
             let ([left, right], crossfall) = across(self.bridge, station);

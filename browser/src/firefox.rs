@@ -65,6 +65,87 @@ pub struct Firefox {
     /// What the page wrote to the console and the errors it threw,
     /// oldest first.
     pub console: Vec<String>,
+    /// Whether the test said that it passed (`passed`).
+    passed: bool,
+}
+
+/// What is held of the GPU's host-visible memory, and how much there
+/// is, MiB: the BAR1 window as `nvidia-smi -q` gives it. All processes
+/// on the GPU share it.
+pub fn bar1() -> io::Result<(u64, u64)> {
+    let said = Command::new("nvidia-smi").arg("-q").output()?;
+    let said = String::from_utf8_lossy(&said.stdout);
+    let section = said.split("BAR1 Memory Usage").nth(1).ok_or_else(|| other("nvidia-smi -q gives no BAR1 Memory Usage"))?;
+    let number = |name: &str| {
+        section
+            .lines()
+            .take(4)
+            .find(|line| line.trim_start().starts_with(name))
+            .and_then(|line| line.split(':').nth(1))
+            .and_then(|value| value.split_whitespace().next())
+            .and_then(|mib| mib.parse::<u64>().ok())
+            .ok_or_else(|| other(format!("nvidia-smi -q gives no BAR1 {name}")))
+    };
+    Ok((number("Used")?, number("Total")?))
+}
+
+/// The most of the BAR1 window that may be held for Firefox's WebGPU to
+/// give the page memory, MiB of 256.
+///
+/// Firefox (wgpu) refuses a resource when what is held of a Vulkan heap
+/// is 95 % or more of the budget that the driver gives for it, and takes
+/// its device as lost at 99 % (wgpu-hal, src/vulkan/device.rs,
+/// `error_if_would_oom_on_resource_allocation`, `check_if_oom`). For the
+/// heap of the BAR1 window, 246 MiB, an NVIDIA driver gives what all
+/// processes hold as held and the rest as the budget
+/// (`ezfs-native --vulkan-memory`, 2026-12-11: budget 154 with 91 held):
+/// held >= 0.95 * (246 - held) from 120 MiB. The page then says
+/// "OperationError: Not enough memory left", reports a buffer as
+/// invalid, or stops drawing.
+pub const BAR1_MOST: u64 = 120;
+
+/// What a Firefox with the page takes of the BAR1 window at most, MiB:
+/// 24 measured, and a third more.
+pub const BAR1_FIREFOX: u64 = 32;
+
+/// Says why Firefox cannot be given memory, if the BAR1 window has too
+/// little left for it: `when` is "before Firefox starts" or the like.
+pub fn bar1_fault(when: &str) -> Option<String> {
+    let (used, total) = bar1().ok()?;
+    let most = BAR1_MOST * total / 256;
+    (used + BAR1_FIREFOX > most).then(|| {
+        format!(
+            "{when}, other processes hold {used} MiB of the GPU's {total} MiB BAR1 window (host-visible memory); Firefox's WebGPU refuses memory from {most} MiB held and needs {BAR1_FIREFOX}. \
+             The cause is an action beside this one that holds much of the window, such as a native program with wgpu's 64 MiB blocks (render/src/gpu.rs, `memory_hints`); the worker: {}",
+            worker_state()
+        )
+    })
+}
+
+/// What the worker has of what a browser needs, in one line: the memory
+/// free and the container's, its threads, the load, and the GPU's
+/// memory in all and by process. For a test that fails.
+pub fn worker_state() -> String {
+    let read = |path: &str| fs::read_to_string(path).map(|text| text.trim().replace('\n', " ")).unwrap_or_else(|e| format!("({e})"));
+    let available = read("/proc/meminfo").split("MemAvailable:").nth(1).and_then(|rest| rest.split_whitespace().next().map(str::to_string)).unwrap_or_default();
+    let smi = |query: &str| match Command::new("nvidia-smi").args([query, "--format=csv,noheader"]).output() {
+        Ok(said) => String::from_utf8_lossy(&said.stdout).trim().replace('\n', "; "),
+        Err(e) => format!("nvidia-smi: {e}"),
+    };
+    format!(
+        "BAR1 {}; memory available {available} kB; the container's memory {} of {}, events {}; threads {} of {}, peak {}; load {}; CPU {}; the GPU's memory {}; by process: {}",
+        bar1().map_or_else(|e| e.to_string(), |(used, total)| format!("{used} of {total} MiB")),
+        read("/sys/fs/cgroup/memory.current"),
+        read("/sys/fs/cgroup/memory.max"),
+        read("/sys/fs/cgroup/memory.events"),
+        read("/sys/fs/cgroup/pids.current"),
+        read("/sys/fs/cgroup/pids.max"),
+        read("/sys/fs/cgroup/pids.peak"),
+        read("/proc/loadavg"),
+        read("/sys/fs/cgroup/cpu.stat").split("nr_periods").nth(1).map(|rest| format!("nr_periods{rest}")).unwrap_or_default(),
+        smi("--query-gpu=memory.used,memory.total,utilization.gpu"),
+        smi("--query-compute-apps=pid,used_memory,name"),
+    )
 }
 
 /// One line of a `log.entryAdded` event, as Chrome's console lines read:
@@ -143,6 +224,11 @@ impl Firefox {
             )));
         }
         check_pool(env::var(POOL).ok().as_deref(), env::var(crate::POOL_WANTED).ok().as_deref())?;
+        // Firefox would start, and the page fail in it with a word of
+        // memory that names no cause.
+        if let Some(fault) = bar1_fault("before Firefox starts") {
+            return Err(other(fault));
+        }
         let pool = env::var(POOL).unwrap_or_else(|_| "shared".into());
         let runfiles = runfiles::Runfiles::create().map_err(io::Error::other)?;
         let find = |path: &str| runfiles::rlocation!(runfiles, path).ok_or_else(|| other(format!("{path}: not in runfiles")));
@@ -232,7 +318,7 @@ impl Firefox {
         let stream = TcpStream::connect(&host)?;
         stream.set_read_timeout(Some(Duration::from_secs(300)))?;
         let (socket, _) = tungstenite::client(format!("ws://{host}/session"), stream).map_err(|e| other(format!("BiDi handshake: {e}")))?;
-        let mut firefox = Firefox { child, stderr: kept, socket, context: String::new(), sent: 0, scratch, console: Vec::new() };
+        let mut firefox = Firefox { child, stderr: kept, socket, context: String::new(), sent: 0, scratch, console: Vec::new(), passed: false };
         firefox.call("session.new", json!({"capabilities": {}}))?;
         firefox.call("session.subscribe", json!({"events": ["log.entryAdded"]}))?;
         let tree = firefox.call("browsingContext.getTree", json!({"maxDepth": 0}))?;
@@ -303,6 +389,13 @@ impl Firefox {
             .sum())
     }
 
+    /// The test has passed: without this, the end of this Firefox prints
+    /// what the page and Firefox wrote and what the worker had, whether
+    /// the test panicked or gave an error back.
+    pub fn passed(&mut self) {
+        self.passed = true;
+    }
+
     /// The last lines Firefox wrote to its standard error: its WebGPU
     /// log among them.
     pub fn stderr(&self) -> Vec<String> {
@@ -356,15 +449,15 @@ impl Page for Firefox {
 
 impl Drop for Firefox {
     fn drop(&mut self) {
-        if thread::panicking() {
+        if thread::panicking() || !self.passed {
+            match bar1_fault("as the test failed") {
+                Some(fault) => eprintln!("The cause, most likely: {fault}"),
+                None => eprintln!("The worker: {}", worker_state()),
+            }
             if !self.console.is_empty() {
                 eprintln!("The page's console:\n{}", self.console.join("\n"));
             }
             eprintln!("Firefox's standard error, last lines:\n{}", self.stderr().join("\n"));
-        }
-        match Command::new("nvidia-smi").args(["--query-compute-apps=pid,used_memory", "--format=csv,noheader"]).output() {
-            Ok(said) => eprintln!("The GPU's memory by process: {}", String::from_utf8_lossy(&said.stdout).trim().replace('\n', "; ")),
-            Err(e) => eprintln!("nvidia-smi: {e}"),
         }
         // SAFETY: a signal to this Firefox's own process group.
         unsafe {

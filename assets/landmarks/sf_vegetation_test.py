@@ -27,39 +27,50 @@ def main():
         name = report.name.split(".")[0]
         directory = report.parent
         coverage = json.loads(report.read_bytes())
-        entry = json.loads((directory / f"{name}.landmark.json").read_bytes())
+        # A band is cut into tiles of the grid, each a landmark.
+        entries = json.loads((directory / f"{name}.landmark.json").read_bytes())
         count = coverage["trees"]
         assert count > 0
         total += count
         inferred += coverage["inferred"]
-        positions = None
-        for lod, level in enumerate(entry["levels"]):
-            encoded = Path(level["path"]).read_bytes()
-            assert encoded[:4] == b"LMK2"
-            assert hashlib.sha256(encoded).hexdigest()[:16] == level["digest"]
-            body = zlib.decompress(encoded[8:], -15)
-            assert len(body) + 8 == level["inflated"]
-            n = struct.unpack_from("<I", body)[0]
-            assert n == (coverage["far_patches"] if lod == 2 else count)
-            assert 0 < n <= count
-            instances = body[4:4 + n * 40]
-            if positions is None:
-                positions = instances
-                origin = struct.unpack_from("<3d", body, 4 + n * 40)
-                for x, y, z, *_, width, depth, height in struct.iter_unpack("<10f", instances):
-                    root = (x, y, z)
-                    assert root not in roots
-                    roots.add(root)
-                    geocentric.append(tuple(a + b for a, b in zip(root, origin)))
-                    assert 0 < depth <= width < height <= 40
-            elif lod == 1:
-                assert positions == instances
-            # Instance buffer plus the small shared mesh, including index data.
-            upper = n * 44 + 16_384
-            assert upper < 256 * 1024
-            resident += upper
-        triangles = [level["triangles"] for level in entry["levels"]]
-        assert triangles[0] > triangles[1] > triangles[2]
+        finest = far = 0
+        for entry in entries:
+            positions = None
+            for lod, level in enumerate(entry["levels"]):
+                encoded = Path(level["path"]).read_bytes()
+                assert encoded[:4] == b"LMK2"
+                assert hashlib.sha256(encoded).hexdigest()[:16] == level["digest"]
+                body = zlib.decompress(encoded[8:], -15)
+                assert len(body) + 8 == level["inflated"]
+                n = struct.unpack_from("<I", body)[0]
+                assert 0 < n <= count
+                if lod == 0:
+                    finest += n
+                if lod == 2:
+                    far += n
+                instances = body[4:4 + n * 40]
+                if positions is None:
+                    positions = instances
+                    origin = struct.unpack_from("<3d", body, 4 + n * 40)
+                    for x, y, z, *_, width, depth, height in struct.iter_unpack("<10f", instances):
+                        root = (x, y, z)
+                        assert root not in roots
+                        roots.add(root)
+                        geocentric.append(tuple(a + b for a, b in zip(root, origin)))
+                        assert 0 < depth <= width < height <= 40
+                elif lod == 1:
+                    assert positions == instances
+                # Instance buffer plus the small mesh, including index data.
+                # The tiles of a band share each level's mesh (the renderer's
+                # prototype), so the band holds it once.
+                upper = n * 44 + 16_384
+                assert upper < 256 * 1024
+                resident += n * 44
+            triangles = [level["triangles"] for level in entry["levels"]]
+            assert triangles[0] > triangles[1] > triangles[2]
+        resident += len(entries[0]["levels"]) * 16_384
+        assert finest == count
+        assert far == coverage["far_patches"]
     assert len(roots) == total and total > 8000
     # Public Works records 3 (yew pine) and 4 (evergreen pear).
     for lat, lon in [(37.786528, -122.471140), (37.786301, -122.471304)]:

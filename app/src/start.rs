@@ -44,7 +44,8 @@
 //! | `budget` | MiB, as `256`: the memory the renderer keeps to at the start whatever the device, its picture's size and samples chosen to fit (`render::memory`; README, "Memory"); a recovery from a lost device halves it | the device's class's: none on a computer |
 //! | `lose` | `device`: the GPU device destroyed three frames into the flight, as a browser that takes it away would, on every start; `once`: on a start that is not the recovery from it: for tests of what the page does then (`recover`) | absent |
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
-//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting | on |
+//! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting; `near`: no far field, the segments walked at every distance, to measure the far field against | on |
+//! | `tone` | `linear`: the picture is an eighth of the scene's exposed light in sRGB, without the tone curve, to measure light from | the tone curve |
 //! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
@@ -54,6 +55,7 @@
 //! | `prepass` | `on`: the terrain's depth drawn first and the terrain shaded where its depth is equal, to time whether a GPU shades what is hidden | off |
 //! | `paving` | a level of the airports' pavement, the finest `0`: every chunk drawn at it, to look at what each level draws | each chunk's own |
 //! | `detail` | a share, as `0.25`: the terrain chosen as for a picture that share as tall, far fewer triangles at the same pixels, to time what they cost; not for looking at | 1 |
+//! | `reach` | a factor from 1 to 2.5, as `2`: the ordinary buildings chosen as for a picture that factor as tall, the houses drawn that much further out, and held there (`render::scale`, "Reach"). Without it a flight's reach is chosen as it flies where the GPU has room, and a still picture has none | chosen |
 //! | `narrow` | `colour`, `distance`, `depth`, `all`, `nodistance` (the distance target left out of the scene's pass): the scene's multisampled targets in narrower formats, to time their bytes a sample; repeatable; not for looking at | off |
 //! | `shadows` | `off`: no shadow looked up in the scene: the hills', the aircraft's, the landmarks', the clouds' | on |
 //! | `aerial` | `off`: no aerial perspective looked up | on |
@@ -135,6 +137,9 @@ pub struct Start {
     /// tiles and strides at the same pixels, to time what its triangles
     /// cost a GPU. 1 as drawn.
     pub detail: f64,
+    /// The buildings chosen as for a picture this factor as tall
+    /// (`render::scale::REACH`), held; `None` where the fidelity chooses.
+    pub reach: Option<f64>,
     /// The level every chunk of the airports' pavement is drawn at, the
     /// finest 0, in place of the one its footprint asks for: to look at
     /// what each level draws (`paving=2`).
@@ -241,6 +246,7 @@ impl Default for Start {
             sway: (0.0, 0.0),
             hold_exposure: false,
             detail: 1.0,
+            reach: None,
             slow: 1.0,
             fed: false,
             paving: None,
@@ -434,6 +440,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
             "buildings" if value == "solid" => start.tuning.solid_buildings = true,
             "buildings" if value == "full" => start.tuning.houses_full = true,
             "buildings" if value == "depthfirst" => start.tuning.depth_first = true,
+            "buildings" if value == "farthin" => start.tuning.far_thin = true,
             "buildings" if value.starts_with("onesample:") => {
                 let pixels = value.strip_prefix("onesample:").and_then(|n| n.parse::<u32>().ok()).filter(|n| (1..=64).contains(n));
                 start.tuning.large_pixels = pixels.ok_or_else(|| format!("buildings={value}: onesample:N, the pixels across a building is drawn with one sample from, 1 to 64 (16 the default's)"))?;
@@ -491,7 +498,15 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "roads" if value == "off" => start.tuning.roads_off = true,
             "roads" if value == "matt" => start.tuning.roads_matt = true,
-            "roads" => return Err(format!("roads={value}: far, skipempty, matt or off")),
+            "roads" if value == "no-traffic" => start.tuning.no_traffic = true,
+            "roads" if value == "near" => start.tuning.near_roads = true,
+            "tone" if value == "linear" => start.tuning.linear_picture = true,
+            "tone" => return Err(format!("tone={value}: linear")),
+            // A part of the vehicles' work left out, to time it: `TRAFFIC_*` in roads.wgsl.
+            "traffic" => {
+                start.tuning.traffic_part = ["walk", "drawing", "slots", "lamps", "mean"].iter().position(|&part| part == value).map(|n| n as u32 + 1).ok_or_else(|| format!("traffic={value}: walk, drawing, slots, lamps or mean"))?;
+            }
+            "roads" => return Err(format!("roads={value}: far, near, skipempty, matt, no-traffic or off")),
             "shadow" if value == "no-hills" => start.tuning.no_hill_shadow = true,
             "shadow" if value == "no-aircraft" => start.tuning.no_aircraft_shadow = true,
             "shadow" if value == "no-landmarks" => start.tuning.no_landmark_shadow = true,
@@ -559,6 +574,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 Ok(level) => start.paving = Some(level),
                 _ => return Err(format!("paving={value}: a level of the pavement, the finest 0")),
             },
+            "reach" => match value.parse::<f64>() {
+                Ok(factor) if (1.0..=render::scale::farthest()).contains(&factor) => start.reach = Some(factor),
+                _ => return Err(format!("reach={value}: a factor from 1 to {:.2}", render::scale::farthest())),
+            },
             "detail" => match value.parse::<f64>() {
                 Ok(share) if share > 0.0 && share <= 1.0 => start.detail = share,
                 _ => return Err(format!("detail={value}: a share above 0, at most 1")),
@@ -603,7 +622,7 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "survey" => return Err(format!("survey={value}: quick, quick:k/n or nothing")),
-            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded) or onesample:N (buildings N pixels across or more with one sample)")),
+            "buildings" => return Err(format!("buildings={value}: none, hidden, solid (in the hybrid scene's solid pass), full (every house with all its detail), depthfirst (the ground under what the thin pass covers whole not shaded), farthin (far buildings with four samples) or onesample:N (buildings N pixels across or more with one sample)")),
             "pixels" => {
                 let size = value.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)));
                 let fits = |(w, h): &(u32, u32)| (1..=MAX_PIXELS).contains(w) && (1..=MAX_PIXELS).contains(h);
@@ -722,10 +741,11 @@ pub fn place(start: &Start, site: &Site) -> (f64, f64) {
 
 /// The flight to start with, at `utc` (POSIX seconds).
 pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64) -> Flight {
-    let on_runway = Flight::on_runway(ac, earth, site);
     let heading = start.heading.map_or(site.heading, f64::to_radians);
     let (lat, lon) = place(start, site);
     let (lat, lon) = (lat.to_radians(), lon.to_radians());
+    // The start's own place: a start far from the site has no tiles there.
+    let on_runway = Flight::parked(ac, earth, lat, lon, heading);
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };

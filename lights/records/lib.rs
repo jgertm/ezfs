@@ -18,6 +18,52 @@ impl Flash {
     }
 }
 
+/// How the nacelle lights of a wind farm flash: `rate` times a minute.
+///
+/// FAA AC 70/7460-1L paragraph 13.5.3: the lights of a farm flash
+/// together, within 0.05 s. A farm with `scattered` zero does that, at
+/// the `phase` its lights share. A farm with a cycle does not: for
+/// `scattered` seconds each light flashes on its own slow clock, its own
+/// `phase` and its own period (`Farm::own_period`); then all are dark
+/// for `dark` seconds; then all are lit together for `together` seconds,
+/// one long flash; then all are dark for `rest` seconds; and again. The
+/// cycle is the farm's data, not a rule.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Farm {
+    pub rate: u8,
+    pub scattered: f32,
+    pub dark: f32,
+    pub together: f32,
+    pub rest: f32,
+    /// Where the farm is in its cycle at the epoch, s.
+    pub start: f32,
+    /// The middle period of a light's own clock in the scattered part, s.
+    pub period: f32,
+    /// How far a light's own period is from `period` at the most, s.
+    pub spread: f32,
+}
+
+impl Farm {
+    /// A farm whose lights always flash together.
+    pub const fn synchronised(rate: u8) -> Farm {
+        Farm { rate, scattered: 0.0, dark: 0.0, together: 0.0, rest: 0.0, start: 0.0, period: 0.0, spread: 0.0 }
+    }
+
+    /// The length of its cycle, s: zero for a farm always together.
+    pub fn cycle(&self) -> f64 {
+        f64::from(self.scattered) + f64::from(self.dark) + f64::from(self.together) + f64::from(self.rest)
+    }
+
+    /// The period of the own clock of the light at `phase` (its noise,
+    /// `phase`), s: from `period - spread` to `period + spread`, by a
+    /// second hash of the stream `LIGHT_PHASE`.
+    pub fn own_period(&self, phase: f32) -> f64 {
+        let hash = noise::xxh32(noise::LIGHT_PHASE.key().0, &[phase.to_bits(), 1]);
+        let share = (hash >> 8) as f64 / 16_777_216.0;
+        f64::from(self.period) + f64::from(self.spread) * (2.0 * share - 1.0)
+    }
+}
+
 /// Which way an aircraft's position light shows: 14 CFR 23.1387.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -45,6 +91,10 @@ pub enum Fixture {
     Threshold,
     /// L-861T, an elevated taxiway edge light: blue all round.
     TaxiwayEdge,
+    /// L-852H in-pavement or L-860H elevated heliport perimeter light:
+    /// green all round (FAA AC 150/5390-2D, paragraph 4.13 and
+    /// appendix G).
+    HeliportPerimeter,
     /// L-849 style E, a runway end identifier light: a white flash
     /// along its axis, which points 15 degrees outward from the runway
     /// and 10 degrees up (AC 150/5340-30J figure A-79).
@@ -66,8 +116,8 @@ pub enum Fixture {
     L810,
     L810Flashing,
     L864,
-    /// Nacelle-mounted L-864 on a project clock, in flashes per minute.
-    TurbineL864 { rate: u8 },
+    /// L-864 on a wind turbine's nacelle, on its farm's controller.
+    TurbineL864 { farm: Farm },
     L865,
     L864L865,
     L856,

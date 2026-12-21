@@ -27,7 +27,8 @@ spans(
     cable_spans = "cable_spans.json",
     profiles = [":richmond.upper.json", ":richmond.lower.json", ":golden_gate_profile", ":bay_west_profile", ":bay_east_profile", ":san_mateo_east.profile.json", ":san_mateo_west.profile.json"],
     survey = "sf_bay_2025",
-    terrain = "//assets/terrain:bay_area",
+    # The terrain as cut: the bridges' own carve shapes `bay_area`.
+    terrain = "//assets/terrain:bay_area_ground",
     year = 2025,
     visibility = ["//visibility:public"],
 )
@@ -38,6 +39,25 @@ bridge_tiles(
     name = "bridges",
     # The root is served beside the tiles' directory.
     spans = ":bay_area",
+    leaf_level = 13,
+    terrain = "//assets/terrain:bay_area_ground",
+    visibility = ["//visibility:public"],
+)
+
+# The terrain shaped to the approaches and kept under the decks, cut
+# into every block of `bay_area`.
+# Where no tree stands: the decks and the roads on embankments.
+filegroup(
+    name = "clear",
+    srcs = [":bridges"],
+    output_group = "clear",
+    visibility = ["//visibility:public"],
+)
+
+filegroup(
+    name = "carve",
+    srcs = [":bridges"],
+    output_group = "carve",
     visibility = ["//visibility:public"],
 )
 
@@ -90,6 +110,36 @@ rust_test(
         "//terrain",
         "//tiler:source",
         "@crates//:glam",
+        "@crates//:serde_json",
+    ],
+)
+
+# The faults of the decks as built, counted over the region: run by
+# hand to compare two builds. It prints the counts.
+rust_test(
+    name = "inventory_test",
+    size = "large",
+    tags = ["cpu:8", "manual"],
+    srcs = ["inventory_test.rs"],
+    aliases = {"//assets/roads:built": "roads_built"},
+    data = [
+        ":bay_area",
+        ":bridges",
+        ":summaries",
+        "//assets/roads",
+        "//assets/terrain",
+        "//assets/terrain:bay_area_ground",
+    ],
+    edition = "2024",
+    deps = [
+        "//assets/roads:built",
+        "//assets/terrain:built",
+        "//geodesy",
+        "//landmark",
+        "//road",
+        "//terrain",
+        "@crates//:glam",
+        "@crates//:serde",
         "@crates//:serde_json",
     ],
 )

@@ -8,6 +8,7 @@ rust_library(
         "src/firefox.rs",
         "src/lib.rs",
         "src/mac.rs",
+        "src/strain.rs",
     ],
     # Linux's Chrome brings its libraries and fonts; the Mac's uses the
     # system's (README, "The Mac worker").

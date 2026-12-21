@@ -35,6 +35,25 @@ const ROWS = 27u;
 // Samples a side within a cell for its mean.
 const CELL_SAMPLES = 8u;
 
+// The cells a read of the grid asks for at once, a divisor of
+// `COLUMNS`. One pixel reads the whole grid: read a cell at a time,
+// each read waits for the one before it.
+const BATCH = 8u;
+
+fn batch(i: u32, j: u32) -> array<vec4f, BATCH> {
+    let at = vec2i(i32(i), i32(j));
+    return array<vec4f, BATCH>(
+        textureLoad(meter_cells, at, 0),
+        textureLoad(meter_cells, at + vec2i(1, 0), 0),
+        textureLoad(meter_cells, at + vec2i(2, 0), 0),
+        textureLoad(meter_cells, at + vec2i(3, 0), 0),
+        textureLoad(meter_cells, at + vec2i(4, 0), 0),
+        textureLoad(meter_cells, at + vec2i(5, 0), 0),
+        textureLoad(meter_cells, at + vec2i(6, 0), 0),
+        textureLoad(meter_cells, at + vec2i(7, 0), 0),
+    );
+}
+
 // The range of log2 values a reading can have: from starlight to the
 // sun's disc.
 const LOWEST = -24.0;
@@ -122,8 +141,11 @@ fn fs(@builtin(position) at_pixel: vec4f) -> @location(0) vec4f {
     // The picture: the log-average over the grid's middles.
     var sum = 0.0;
     for (var j = 0u; j < ROWS; j++) {
-        for (var i = 0u; i < COLUMNS; i++) {
-            sum += log2(max(textureLoad(meter_cells, vec2i(i32(i), i32(j)), 0).g, 1e-12));
+        for (var i = 0u; i < COLUMNS; i += BATCH) {
+            let cells = batch(i, j);
+            for (var k = 0u; k < BATCH; k++) {
+                sum += log2(max(cells[k].g, 1e-12));
+            }
         }
     }
     let picture = sum / f32(COLUMNS * ROWS) - log2(frame.exposure.x);
@@ -158,22 +180,25 @@ fn highlight() -> vec4f {
     let rows = ROWS;
     // The brightest so far, brightest first.
     var top: array<f32, HIGHLIGHT_POINTS>;
+    let exposure = log2(frame.exposure.x);
     for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
         top[n] = LOWEST;
     }
     for (var j = 0u; j < rows; j++) {
-        for (var i = 0u; i < columns; i++) {
-            let without = textureLoad(meter_cells, vec2i(i32(i), i32(j)), 0).r;
-            var l = clamp(log2(max(without, 1e-12)) - log2(frame.exposure.x), LOWEST, LOWEST + RANGE);
-            if l <= top[HIGHLIGHT_POINTS - 1u] {
-                continue;
-            }
-            // Into its place, the rest moved down one.
-            for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
-                if l > top[n] {
+        for (var i = 0u; i < columns; i += BATCH) {
+            let cells = batch(i, j);
+            for (var k = 0u; k < BATCH; k++) {
+                var l = clamp(log2(max(cells[k].r, 1e-12)) - exposure, LOWEST, LOWEST + RANGE);
+                if l <= top[HIGHLIGHT_POINTS - 1u] {
+                    continue;
+                }
+                // Into its place, the rest moved down one: without a
+                // branch, so that the loop unrolls and `top` is held in
+                // registers, not in memory.
+                for (var n = 0u; n < HIGHLIGHT_POINTS; n++) {
                     let was = top[n];
-                    top[n] = l;
-                    l = was;
+                    top[n] = max(was, l);
+                    l = min(was, l);
                 }
             }
         }

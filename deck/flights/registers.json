@@ -1,0 +1,302 @@
+{
+ "aerial perspective | ": {
+  "vgprs": 256,
+  "pre_sched": 180,
+  "groups": 4
+ },
+ "aircraft | SELF_ROTOR_SHADOW": {
+  "vgprs": 64,
+  "pre_sched": 61,
+  "groups": 16
+ },
+ "blades | ": {
+  "vgprs": 64,
+  "pre_sched": 61,
+  "groups": 16
+ },
+ "bridges shadow | ": {
+  "vgprs": 8,
+  "pre_sched": 2,
+  "groups": 32
+ },
+ "bridges | ": {
+  "vgprs": 128,
+  "pre_sched": 98,
+  "groups": 8
+ },
+ "buildings cheap | SAMPLE_MASK": {
+  "vgprs": 112,
+  "pre_sched": 97,
+  "groups": 8
+ },
+ "buildings large | ": {
+  "vgprs": 128,
+  "pre_sched": 98,
+  "groups": 8
+ },
+ "buildings large | DAY": {
+  "vgprs": 96,
+  "pre_sched": 91,
+  "groups": 10
+ },
+ "buildings opaque | ": {
+  "vgprs": 128,
+  "pre_sched": 98,
+  "groups": 8
+ },
+ "buildings opaque | DAY": {
+  "vgprs": 96,
+  "pre_sched": 91,
+  "groups": 10
+ },
+ "buildings solid | ": {
+  "vgprs": 128,
+  "pre_sched": 99,
+  "groups": 8
+ },
+ "buildings solid | DAY": {
+  "vgprs": 96,
+  "pre_sched": 92,
+  "groups": 10
+ },
+ "buildings | DAY,SAMPLE_MASK": {
+  "vgprs": 96,
+  "pre_sched": 93,
+  "groups": 10
+ },
+ "buildings | SAMPLE_MASK": {
+  "vgprs": 128,
+  "pre_sched": 100,
+  "groups": 8
+ },
+ "cloud resolve | ": {
+  "vgprs": 56,
+  "pre_sched": 54,
+  "groups": 18
+ },
+ "cloud weather | ": {
+  "vgprs": 40,
+  "pre_sched": 36,
+  "groups": 24
+ },
+ "clouds | ": {
+  "vgprs": 128,
+  "pre_sched": 126,
+  "groups": 8
+ },
+ "compose | ": {
+  "vgprs": 8,
+  "pre_sched": 8,
+  "groups": 32
+ },
+ "depth prime | ": {
+  "vgprs": 16,
+  "pre_sched": 7,
+  "groups": 32
+ },
+ "edges | ": {
+  "vgprs": 40,
+  "pre_sched": 29,
+  "groups": 24
+ },
+ "glare 1 | ": {
+  "vgprs": 32,
+  "pre_sched": 19,
+  "groups": 32
+ },
+ "glare 2 | ": {
+  "vgprs": 24,
+  "pre_sched": 16,
+  "groups": 32
+ },
+ "glare 3 | ": {
+  "vgprs": 24,
+  "pre_sched": 16,
+  "groups": 32
+ },
+ "glare 4 | ": {
+  "vgprs": 24,
+  "pre_sched": 16,
+  "groups": 32
+ },
+ "glare 5 | ": {
+  "vgprs": 24,
+  "pre_sched": 16,
+  "groups": 32
+ },
+ "glare 6 | ": {
+  "vgprs": 24,
+  "pre_sched": 16,
+  "groups": 32
+ },
+ "glare splat | ": {
+  "vgprs": 16,
+  "pre_sched": 11,
+  "groups": 32
+ },
+ "glare sum | ": {
+  "vgprs": 40,
+  "pre_sched": 31,
+  "groups": 24
+ },
+ "irradiance slices | ": {
+  "vgprs": 136,
+  "pre_sched": 131,
+  "groups": 6
+ },
+ "irradiance | ": {
+  "vgprs": 32,
+  "pre_sched": 11,
+  "groups": 32
+ },
+ "landmark shadow | ": {
+  "vgprs": 8,
+  "pre_sched": 2,
+  "groups": 32
+ },
+ "landmark shadow, faint parts | ": {
+  "vgprs": 8,
+  "pre_sched": 2,
+  "groups": 32
+ },
+ "landmark | ": {
+  "vgprs": 128,
+  "pre_sched": 98,
+  "groups": 8
+ },
+ "lights | ": {
+  "vgprs": 32,
+  "pre_sched": 19,
+  "groups": 32
+ },
+ "meter cells | ": {
+  "vgprs": 40,
+  "pre_sched": 28,
+  "groups": 24
+ },
+ "meter | ": {
+  "vgprs": 40,
+  "pre_sched": 35,
+  "groups": 24
+ },
+ "multiple scattering slices | ": {
+  "vgprs": 120,
+  "pre_sched": 109,
+  "groups": 8
+ },
+ "multiple scattering | ": {
+  "vgprs": 32,
+  "pre_sched": 15,
+  "groups": 32
+ },
+ "open water | SEA_SHADE": {
+  "vgprs": 128,
+  "pre_sched": 108,
+  "groups": 8
+ },
+ "pavement depth | ": {
+  "vgprs": 32,
+  "pre_sched": 21,
+  "groups": 32
+ },
+ "pavement | ": {
+  "vgprs": 128,
+  "pre_sched": 98,
+  "groups": 8
+ },
+ "pavement | DAY": {
+  "vgprs": 96,
+  "pre_sched": 87,
+  "groups": 10
+ },
+ "placed landmarks | ": {
+  "vgprs": 128,
+  "pre_sched": 101,
+  "groups": 8
+ },
+ "rotor decal | ": {
+  "vgprs": 64,
+  "pre_sched": 59,
+  "groups": 16
+ },
+ "rotor shadow | ": {
+  "vgprs": 32,
+  "pre_sched": 19,
+  "groups": 32
+ },
+ "rotor | DISC_LAYER": {
+  "vgprs": 48,
+  "pre_sched": 44,
+  "groups": 20
+ },
+ "sea state | ": {
+  "vgprs": 72,
+  "pre_sched": 70,
+  "groups": 14
+ },
+ "shore | DAY,WET_ALPHA": {
+  "vgprs": 128,
+  "pre_sched": 119,
+  "groups": 8
+ },
+ "shore | WET_ALPHA": {
+  "vgprs": 128,
+  "pre_sched": 128,
+  "groups": 8
+ },
+ "sky view | ": {
+  "vgprs": 256,
+  "pre_sched": 181,
+  "groups": 4
+ },
+ "sky | ": {
+  "vgprs": 32,
+  "pre_sched": 19,
+  "groups": 32
+ },
+ "stars | ": {
+  "vgprs": 8,
+  "pre_sched": 5,
+  "groups": 32
+ },
+ "sun shadow | ": {
+  "vgprs": 56,
+  "pre_sched": 50,
+  "groups": 18
+ },
+ "terrain depth | ": {
+  "vgprs": 8,
+  "pre_sched": 1,
+  "groups": 32
+ },
+ "terrain | DAY,WET_ALPHA": {
+  "vgprs": 128,
+  "pre_sched": 100,
+  "groups": 8
+ },
+ "terrain | WET_ALPHA": {
+  "vgprs": 128,
+  "pre_sched": 119,
+  "groups": 8
+ },
+ "tonemap | ": {
+  "vgprs": 40,
+  "pre_sched": 30,
+  "groups": 24
+ },
+ "transmittance | ": {
+  "vgprs": 24,
+  "pre_sched": 18,
+  "groups": 32
+ },
+ "water reflectance | ": {
+  "vgprs": 24,
+  "pre_sched": 15,
+  "groups": 32
+ },
+ "water sky | ": {
+  "vgprs": 104,
+  "pre_sched": 104,
+  "groups": 8
+ }
+}

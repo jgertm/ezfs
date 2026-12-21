@@ -37,18 +37,50 @@ pub struct Mesh {
     /// The height of its tallest thing above the ground, m: how far its
     /// shadow is followed beyond a cascade's cube (`TALLEST` for decks).
     pub tallest: f32,
-    /// Whether it casts shadows: a tile of coarse blocks of buildings,
-    /// drawn only from further than shadows are followed, does not.
-    pub casts: bool,
     /// Whether it is a tile of buildings, drawn before the terrain
     /// (`gpu::Draw::Buildings`), rather than of decks, drawn over it.
     pub buildings: bool,
     /// How many of `indices` are in each cell of the tile, in order
     /// (`CELLS`): a tile of buildings is judged cell by cell for what of
     /// it is drawn opaque or large (`gpu::Renderer::opaque_buildings`).
-    /// Empty for decks: one cell of all.
+    /// Empty for decks: the renderer makes theirs as they arrive
+    /// (`deck_cells`), for the shadows' casters alone.
     pub cells: Vec<u32>,
 }
+
+/// The cascades of the shadow maps a cell's houses cast into, its
+/// buildings no thicker than `crate::HOUSE_THICKNESS`: the three finest, to
+/// 900 m. In a coarser map a house is less than two texels across, and
+/// only a coarse level's blocks would stand in for it there: a row of
+/// houses, their gardens and the street between them as one, its shadow
+/// a dark patch where the houses' own are a few dark texels apart. A
+/// tile of blocks casts into the coarser maps by its far casters, its
+/// buildings thicker than a house merged apart from the houses
+/// (`building::lod::far`), under a key of their own.
+pub const HOUSE_CASCADES: usize = 3;
+
+/// How many cells a tile of decks is cut into (`deck_cells`): 64, so
+/// that a long bridge in a coarse tile casts into a fine cascade only
+/// by the part of it near the camera.
+pub const DECK_CELLS: usize = 64;
+
+/// A tile of decks' `count` indices as cells: `DECK_CELLS` runs of
+/// whole triangles, in their order. A deck is made along its path, so
+/// a run of its triangles is a short length of it. The order is kept:
+/// decks drawn in another order resolve ties of depth otherwise, and
+/// pixels change. Returns each cell's count of indices: the decks'
+/// `Mesh::cells`, made as they arrive.
+pub fn deck_cells(count: usize) -> Vec<u32> {
+    let triangles = count / 3;
+    let per = triangles.div_ceil(DECK_CELLS).max(1) * 3;
+    (0..count).step_by(per).map(|start| (count - start).min(per) as u32).collect()
+}
+
+/// The least half thickness, in texels of each cascade, of a building
+/// drawn into the cascade (`Cell::bands`): half a texel in the three
+/// finest; twice that in the coarser, whose casters are within two
+/// texels of the buildings' shapes (`app::bridges::CAST_TEXELS`).
+pub const CUT_TEXELS: [f64; crate::shadow::CASCADES] = [0.5, 0.5, 0.5, 1.0, 1.0];
 
 /// Cells along a side of a tile of buildings: 4, so that a cell's
 /// farthest point from a camera a few kilometres off is within a third
@@ -225,9 +257,8 @@ pub(crate) struct Held {
     pub parts: (u32, u32),
     pub lines: (u32, u32),
     pub tile: u32,
-    /// `Mesh::tallest`, `Mesh::casts`, `Mesh::buildings`.
+    /// `Mesh::tallest`, `Mesh::buildings`.
     pub tallest: f32,
-    pub casts: bool,
     pub buildings: bool,
     /// Its cells (`Mesh::cells`), each judged apart.
     pub cells: Vec<Cell>,
@@ -349,15 +380,6 @@ fn bands_plainly(vertices: &[crate::landmark::Vertex], indices: &[u32], parts: &
     (triangles.concat(), bands)
 }
 
-/// The cascades of the shadow maps the bridges cast into: the three
-/// finest, to 900 m from the camera, where a texel is 0.88 m at most.
-/// Only the parts at least a texel thick cast there: the landmarks'
-/// thinner parts cast a shadow as much fainter, a second draw a cascade
-/// the frame's budget has no room for, and a barrier's is left out where
-/// a texel is wider than it. Beyond, a deck's shadow is a pixel or two
-/// from where it is seen.
-pub const SHADOW_CASCADES: u32 = 3;
-
 /// The height of the tallest deck whose shadow is followed beyond a
 /// cascade's cube, m: chosen, a viaduct over a freeway's ramps. Its
 /// shadow is at most 50 times as long, the sun a degree up.
@@ -408,8 +430,10 @@ pub(crate) struct Split {
     pub large: u32,
     pub opaque: u32,
     /// Where the rest ends and the houses drawn cheaply begin
-    /// (`gpu::Draw::BuildingsCheap`), to `count`.
+    /// (`gpu::Draw::BuildingsCheap`), to `far`; then the far cells drawn
+    /// with one sample (`gpu::Draw::BuildingsSolid`), to `count`.
     pub cheap: u32,
+    pub far: u32,
     pub count: u32,
     /// Each tile in it, and how many of its indices are large and how
     /// many opaque.
@@ -423,6 +447,7 @@ impl Split {
             large: 0,
             opaque: 0,
             cheap: 0,
+            far: 0,
             count: 0,
             tiles: Vec::new(),
         }
@@ -472,8 +497,14 @@ pub(crate) struct Bridges {
     /// those together, for the shadow maps; none without (`drawn` then
     /// serves).
     pub casting: Option<Run>,
-    /// For each cascade that bridges cast into, the tiles that cast there.
-    pub casters: [Casters; SHADOW_CASCADES as usize],
+    /// For each cascade, the tiles that cast there, of those chosen for
+    /// it (`View::bridge_cascaded`): a texel there is 2.4 cm to 23 m.
+    /// Only a part at least a texel thick casts into a cascade: the
+    /// landmarks' thinner parts cast a shadow as much fainter, a second
+    /// draw a cascade the frame's budget has no room for. So the shadow
+    /// of a building narrower than a texel fades out where the shader
+    /// blends to the coarser cascade (`landmark_shadow`, common.wgsl).
+    pub casters: [Casters; crate::shadow::CASCADES],
     pub bind_group: wgpu::BindGroup,
     pub ranges: [Ranges; 5],
     pub held: HashMap<u64, Held>,

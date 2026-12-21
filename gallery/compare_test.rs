@@ -1,5 +1,6 @@
 //! Checks one drawn scene: that it matches its reference picture, and
-//! that drawing it is within the gallery's budget.
+//! that drawing it is within the gallery's budget, its device's memory
+//! and the counts of its accepted record.
 //!
 //! The scene is drawn by a build action (`defs.bzl`); this only reads
 //! the result. A scene that no longer matches is either a bug or an
@@ -60,6 +61,22 @@ fn matches_its_reference() {
     )
     .expect("comparable pictures");
     println!("{difference}");
+    // A driver changes the settled exposure of a still by up to 0.02 EV
+    // in some scenes, and other pictures not at all. A picture of
+    // another driver is not compared, whether it agrees or not.
+    let reference_record = input("REFERENCE_RECORD");
+    if let (Some(now), Some(then)) = (record().drawn_on, (!reference_record.is_empty()).then(|| read_record(&reference_record).drawn_on).flatten()) {
+        assert!(
+            now.same_driver(&then),
+            "DRIVER MISMATCH, not a picture failure: this was drawn with driver {}, the references with driver {}.\n\
+             Do not accept this picture. The keeper rents only the references' driver (DRIVER in tools/keeper/src/main.rs). \
+             Find the worker's driver with `bazelisk run //tools/keeper -- status`.\n\
+             To move the references to a new driver: accept all scenes on it, then set DRIVER and raise GENERATION.\n\
+             For information only: {difference}.",
+            now.driver,
+            then.driver
+        );
+    }
     assert!(
         difference.same(),
         "{difference}, against {reference}.{} If the change is intended: bazelisk run //gallery:accept",
@@ -67,18 +84,25 @@ fn matches_its_reference() {
     );
 }
 
-/// The budget is the one of `gallery/BUILD.bazel`, where a comment says
-/// how to raise it.
+/// The budget is the one of `gallery/BUILD.bazel`. The counts are held
+/// to the record accepted with the reference (`gallery::GROWTH`), the
+/// memory to the scene's device class (`//render:devices`).
 #[test]
 fn within_budget() {
     let budget: gallery::Budget = serde_json::from_str(&input("BUDGET")).expect("a budget");
-    let check = gallery::check(&record(), &budget);
+    let devices: Vec<gallery::Device> = serde_json::from_str(&fs::read_to_string(input("DEVICES")).expect("the devices")).expect("devices");
+    // A new scene has no accepted record yet.
+    let reference = input("REFERENCE_RECORD");
+    let accepted = (!reference.is_empty()).then(|| read_record(&reference));
+    let check = gallery::check(&record(), &budget, accepted.as_ref(), &devices);
     for note in &check.notes {
         println!("note: {note}");
     }
     assert!(
         check.over.is_empty(),
-        "over budget:\n  {}\nIf the scene is meant to cost this, raise the budget in gallery/BUILD.bazel.",
+        "over budget:\n  {}\nIf the scene is meant to cost this: for a count, look at the picture and accept it with \
+         `bazelisk run //gallery:accept -- --scenes <scene>`, which records the new counts; for a limit, change it in \
+         gallery/BUILD.bazel, or render/src/memory.rs for a device's memory, and say in the commit what the extra buys.",
         check.over.join("\n  ")
     );
 }

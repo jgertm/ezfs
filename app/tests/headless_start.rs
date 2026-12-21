@@ -163,3 +163,21 @@ fn the_geoid_comes_in_tiles_about_the_start_and_the_rest_later() {
     assert_eq!(tiles(sim), 648, "the whole model");
     assert!(most <= 1, "{most} tiles taken in one frame of the flight");
 }
+
+/// What a steady light sends is kept between frames, and worked out
+/// again once the eye has moved enough to tell (`TURN` in
+/// `app/src/lights.rs`): flown at night past the lights of the
+/// Peninsula, a step a tenth of a second, nearly half the lights of a
+/// frame are kept ones, and every kept one sends within a fiftieth of
+/// what it would if it were worked out now.
+#[test]
+fn steady_lamps_are_kept_between_frames_and_send_what_they_would() {
+    let query = "?stepped&date=2026-06-22&time=06:00&lat=37.60&lon=-122.38&agl=300&heading=0&speed=60&detail=0.25&shadows=off&casters=off&buildings=none&roads=off";
+    let sim = &mut settled(query, (640, 400));
+    run_for(sim, 3.0);
+    let (all, held, other) = sim.lamps_kept();
+    println!("{all} steady lights, {held} kept, {other} that would send something else");
+    assert!(all > 200, "{all} steady lights: the scene has too few to tell");
+    assert!(held * 3 > all, "{held} of {all} steady lights were kept from an earlier frame");
+    assert_eq!(other, 0, "of {held} kept lights");
+}

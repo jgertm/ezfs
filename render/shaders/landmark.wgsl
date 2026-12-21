@@ -53,7 +53,23 @@ const TUNNEL_K = 0.1;
 const TUNNEL_NIGHT = 105.0;
 const TUNNEL_LAMP_GAIN = 8.0;
 
-#if BATCH
+// The share of a hospital's windows lit at night: the overnight lighting
+// fraction of the nurse floors and corridors of the DOE prototype
+// hospital, 0.5 from 16:00 to 08:00 every day (NREL openstudio-standards,
+// ashrae_90_1.schedules.json, "Hospital BLDG_LIGHT_NURSEFLR234_SCH" and
+// "Hospital BLDG_LIGHT_CORRIDOR_SCH"). The prototype large office has
+// 0.05 overnight. The fraction is of the lighting's full power, so it is
+// the share of windows lit at full light. Each lit window shows a ward at
+// its general light, 100 lx, as bright as a lit home's of the regional
+// layer about it and a fifth of a lit office's, in their 3,000 K white
+// (`landmark_window`, building::rules::WARD_LUMINANCE, `BUILDING_WARM`).
+const HOSPITAL_LIT = 0.5;
+// A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
+// street lights' is), linear sRGB of luminance 1.
+const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
+// A lit window of a placed landmark, cd/m² in linear sRGB: representative.
+const LANDMARK_WINDOW = vec3f(12.0, 9.5, 7.0);
+
 // Ordinary buildings (`building::mesh`, render/src/bridges.rs): their
 // walls and roofs of the albedo their part carries, by kind and look
 // (`building::rules::albedo`), with windows in bands on the walls.
@@ -63,9 +79,6 @@ const BUILDING_BAY = 3.0;
 // The share of a building's windows lit at night: a choice. The light
 // a lit window sends out is the part's `window`, worked out with it.
 const BUILDING_LIT = 0.35;
-// A lit window's white, 3,000 K (Kim et al.'s Planckian locus, as the
-// street lights' is), linear sRGB of luminance 1.
-const BUILDING_WARM = vec3f(1.7667, 0.8454, 0.2726);
 // How much of a storey and of a bay is window is the wall's
 // (`building::look::Wall`, the part's `lines.w`), by day and by night.
 
@@ -162,6 +175,7 @@ fn building_windows(resolved: f32, texture: vec2f, jacobian: mat2x2f, size: vec2
     return mix(resolved, points, clamp(wanted + 1.0, 0.0, 1.0));
 }
 
+#if BATCH
 struct BuildingLook {
     surface: Surface,
     // What its lit windows send out at night, cd/m², averaged over the
@@ -487,7 +501,10 @@ fn vs(in: VsIn) -> VsOut {
         // it can replace children from 6.4 m/pixel. Ease low roofs into
         // the terrain before that switch, using the existing coverage
         // mask. Use screen pixel size, as the LOD traversal does, rather
-        // than the grazing-angle ground footprint used by road decks.
+        // than the grazing-angle ground footprint used by road decks:
+        // the traversal's pixels, `viewport.w` (the buildings' detail)
+        // times the picture's, so that the fade moves out with the
+        // switch.
         // All low blocks finish fading; taper the effect on taller ones
         // to avoid a new boundary between houses and larger buildings.
         // The vertical reach includes the 4 m buried wall skirt
@@ -495,7 +512,7 @@ fn vs(in: VsIn) -> VsOut {
         // keeps a narrow tall building out of the suburb fade.
         let height = 2.0 * in.place.z - 4.0;
         let low = 1.0 - smoothstep(9.6, 19.2, height);
-        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel);
+        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
     }
 #endif
     position += moved;
@@ -671,9 +688,7 @@ fn fs(in: VsOut) -> FsOut {
 #else
     let footprint = fwidth(in.texture);
 #endif
-#if BATCH
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
-#endif
     let up = landmark_up(in.position);
     var normal = normalize(in.normal);
 #if BATCH
@@ -783,11 +798,27 @@ fn fs(in: VsOut) -> FsOut {
         // Salesforce's Day for Night crown and the occupied Palo Alto
         // panes are separate surfaces. Leave those lighting surveys intact.
         window_light *= pane;
-        if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
+        if dusk > 0.0 && (finish.light & WINDOW_POINTS) != 0u {
+            // Survey coordinates already count storeys and bays. Use the
+            // same cell, noise stream and energy filter as building_glow.
+            let cell = vec2u(vec2i(floor(tex)) + vec2i(1 << 20));
+            let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(material, cell));
+            let lit = f32(hash >> 8u) < BUILDING_LIT * 16777216.0;
+            window_light = building_windows(select(0.0, pane, lit), tex, jacobian,
+                vec2f(1.0), material, glass_width * glass_height, BUILDING_LIT);
+        } else if dusk > 0.0 && (finish.light & OCCUPIED) != 0u {
             let cell = vec2u(vec2i(floor(tex)));
             let hash = noise_hash3(NOISE_BUILDING_WINDOWS, vec3u(cell, material));
-            let occupied = select(0.0, 1.0, f32(hash >> 8u) < 0.35 * 16777216.0);
-            window_light = pane * mix(0.35, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
+            var fraction = select(0.35, 0.14, material == 99u || material == 101u);
+            if (finish.light & WARD) != 0u {
+                fraction = HOSPITAL_LIT;
+            }
+            // DOE large office overnight share (see HOSPITAL_LIT).
+            if (finish.light & OFFICE_NIGHT) != 0u {
+                fraction = 0.05;
+            }
+            let occupied = select(0.0, 1.0, f32(hash >> 8u) < fraction * 16777216.0);
+            window_light = pane * mix(fraction, occupied, material_visible(1.0, max(footprint.x, footprint.y)));
         }
     }
 #endif
@@ -888,7 +919,8 @@ fn fs(in: VsOut) -> FsOut {
 #if PLACED
     // Representative indirect sodium footlighting of the Palace's buff masonry.
     // Upward-facing roofs receive little of it. See README, Palace of Fine Arts.
-    luminance += vec3f(12.0, 9.5, 7.0) * dusk * window_light;
+    let window_white = select(LANDMARK_WINDOW, BUILDING_WARM * landmark_window(in.material >> 8u), (finish.light & (WARD | OFFICE_NIGHT | WINDOW_POINTS)) != 0u);
+    luminance += window_white * dusk * window_light;
     // Estimated warm light transmitted through the temple spire lattice.
     if material == 91u { luminance += vec3f(10.0, 5.0, 1.2) * dusk; }
     if material >= 19u && (finish.light & (FLOOD_WARM | FLOOD_WHITE)) != 0u {
@@ -932,6 +964,15 @@ fn fs(in: VsOut) -> FsOut {
     // The hybrid scene's solid pass: whole, and no water (`Draw::BuildingsLarge`).
     return FsOut(vec4f(compressed(seen), 0.0), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #else
+#if SOLID
+    // The far buildings in the hybrid scene's solid pass, one sample a
+    // pixel (`Draw::BuildingsSolid`): what covers too little of a pixel to
+    // be drawn with four samples is not drawn, so that it hides nothing
+    // behind it and sets no distance.
+    if cover < 1.0 / 16.0 {
+        discard;
+    }
+#endif
     return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
 #endif
 #endif
@@ -944,8 +985,20 @@ fn fs(in: VsOut) -> FsOut {
 // The large buildings' depth alone, in the depth-first hybrid scene's
 // "scene under" pass (`render::gpu::Draw::LargeUnder`): drawn with `vs`,
 // nothing written but the depth.
+#if SOLID
+// The far buildings' depth alone (`render::gpu::Draw::SolidUnder`), where
+// they cover enough of a pixel for `fs` to draw them.
+@fragment
+fn fs_under(in: VsOut) -> @location(0) vec4f {
+    if clamp(in.cover_light.x, 0.0, 1.0) < 1.0 / 16.0 {
+        discard;
+    }
+    return vec4f(0.0);
+}
+#else
 @fragment
 fn fs_under() -> @location(0) vec4f {
     return vec4f(0.0);
 }
+#endif
 #endif

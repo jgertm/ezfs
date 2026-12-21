@@ -15,7 +15,7 @@ fn sandy<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
 }
 
 pub fn read(path: &Path) -> Result<Beaches, String> {
-    map_areas::read(path, |tags| sandy(tags).then_some(0)).map(Beaches)
+    map_areas::read(&mapfile::Map::open(path)?, |tags| sandy(tags).then_some(0)).map(Beaches)
 }
 
 impl Beaches {

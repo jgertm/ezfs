@@ -1,0 +1,18 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+# How fast each kind of wind turbine turns: read by the turbine build and
+# by the renderer, which keeps one rotor clock for each kind.
+rust_library(
+    name = "rotors",
+    srcs = ["lib.rs"],
+    crate_name = "turbine_rotors",
+    edition = "2024",
+    visibility = ["//landmark/turbines:__pkg__", "//render:__pkg__"],
+)
+
+rust_test(
+    name = "rotors_test",
+    size = "small",
+    crate = ":rotors",
+    edition = "2024",
+)

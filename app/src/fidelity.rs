@@ -26,19 +26,29 @@
 //! level they lead to. The controller's dynamics are the unit tests'
 //! (`render::scale`); this holds the page's wiring to it.
 //!
+//! **Display modes.** Where the program can set the display's rate it
+//! tells the rates (`modes`); the controller may then choose a rate that
+//! only one of them paces, and `wanted` says the display to set.
+//!
 //! **Saved.** The level the page settles at is kept in local storage,
-//! `ezfs.fidelity.v1`, with the adapter and the canvas's size it
+//! `ezfs.fidelity.v2`, with the adapter and the canvas's size it
 //! was found for; a page on the same adapter at the same size starts
 //! there. Storage that cannot be read or written is as if empty.
 
 use render::scale::{self, Input, Level, Sample, State};
 
 /// Versioned: a level saved under another meaning is not read.
-pub const KEY: &str = "ezfs.fidelity.v1";
+pub const KEY: &str = "ezfs.fidelity.v2";
 
 /// After a level is applied, how long an incomplete picture is the
 /// change's loading, ms.
 pub const LOADING: f64 = 5000.0;
+
+/// How long the buildings' tiles may go without all those wanted drawn
+/// before they are behind the flight (`scale::Input::Behind`), ms: a
+/// few times what a tile takes to come and be meshed one piece a frame
+/// (`turn`).
+pub const BEHIND: f64 = 4000.0;
 
 pub struct Fidelity {
     pub state: State,
@@ -70,23 +80,50 @@ pub struct Fidelity {
     /// The most the picture may be, as a share of the canvas across: a
     /// device's memory's (`render::memory::plan`); 1 for none.
     most: f32,
+    /// Whether the buildings may reach out (`render::scale`, "Reach"):
+    /// the GPU's time measured, and no reach held by the address.
+    far: bool,
+    /// Since when the buildings have not had all their tiles drawn.
+    behind_since: Option<f64>,
+    /// The display's rate, Hz, where the program knows it: a window's
+    /// monitor's. The ticks told are then the display's own, each
+    /// `1000 / display` ms after the last, and not the calls for a
+    /// frame: a program's loop calls when it will, a browser at each
+    /// tick.
+    pub display: Option<f64>,
+    /// The rate the ticks told last were of, and the last one's number.
+    ticked: Option<(f64, f64)>,
 }
 
-/// The fidelity's bounds kept within `most` (`render::memory::Plan`).
-pub fn capped(bounds: scale::Bounds, most: f32) -> scale::Bounds {
+/// The fidelity's bounds kept within `most` (`render::memory::Plan`),
+/// with the reach only where it may go `far`.
+pub fn capped(bounds: scale::Bounds, most: f32, far: bool) -> scale::Bounds {
     let most = bounds.most.min(most);
-    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most) }
+    scale::Bounds { least: bounds.least.min(most), most, start: bounds.start.min(most), reach: if far { bounds.reach } else { 0 } }
 }
 
 /// An input as a test feeds it (`fidelity=fed`): `{"tick": ms}`,
-/// `{"interrupt": ms}`, or `{"frame": [done ms, interval ms, cpu ms,
-/// gpu ms]}`.
+/// `{"interrupt": ms}`, `{"frame": [done ms, interval ms, cpu ms,
+/// gpu ms]}`, `{"cost": [ms, share at each step of the reach]}`, or
+/// `{"modes": [Hz...]}`, the display rates the program can set.
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Fed {
     Tick(f64),
     Interrupt(f64),
     Frame([f64; 4]),
+    Cost(Vec<f64>),
+    Modes(Vec<f64>),
+}
+
+/// Display rates as the controller is told them: up to `scale::MODES`,
+/// 0 for none.
+fn modes_input(modes: &[f64]) -> Input {
+    let mut told = [0.0; scale::MODES];
+    for (t, m) in told.iter_mut().zip(modes) {
+        *t = *m;
+    }
+    Input::Modes(told)
 }
 
 /// The level saved, as stored.
@@ -96,6 +133,9 @@ struct Saved {
     scale: f32,
     rung: usize,
     rate: f64,
+    /// Absent from levels saved before the reach: none.
+    #[serde(default)]
+    reach: usize,
 }
 
 /// What a level is kept under: the adapter as WebGPU describes it, and
@@ -106,13 +146,13 @@ pub fn key(adapter: &str, (width, height): (u32, u32)) -> String {
 
 impl Fidelity {
     #[allow(clippy::too_many_arguments)]
-    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32) -> Fidelity {
+    pub fn new(now: f64, size: (u32, u32), ratio: f64, adapter: &str, base_detail: f64, slow: f64, fed: bool, most: f32, far: bool) -> Fidelity {
         let key = key(adapter, size);
         let saved = load(&key);
-        let bounds = capped(scale::bounds(size, ratio), most);
+        let bounds = capped(scale::bounds(size, ratio), most, far);
         let state = State::new(now, bounds, saved);
         let first = (state.level, saved.is_some());
-        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most }
+        Fidelity { state, applied: None, base_detail, key, saved, last_done: None, slow, size, gpu_timed: None, first, applied_at: now, incomplete: false, fed, most, far, behind_since: None, display: None, ticked: None }
     }
 
     /// A call for a frame at `now`; `measuring` false until the picture
@@ -122,17 +162,84 @@ impl Fidelity {
             self.size = size;
             self.key = key(adapter, size);
             self.saved = load(&self.key);
-            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most)));
+            self.step(Input::Resized(now, capped(scale::bounds(size, ratio), self.most, self.far)));
             self.last_done = None;
         }
         if self.fed {
             return;
         }
-        self.step(Input::Tick(now));
+        match self.display {
+            None => self.step(Input::Tick(now)),
+            Some(hz) => self.display_ticks(now, hz),
+        }
         let loading = self.incomplete && now - self.applied_at < LOADING;
         if !measuring || loading {
             self.step(Input::Interrupt(now));
             self.last_done = None;
+        }
+    }
+
+    /// Whether the buildings had every tile they want drawn at `now`:
+    /// where they have not for `BEHIND`, the controller is told, and
+    /// again each `BEHIND` after. Within `LOADING` of a level applied
+    /// the tiles it asks for are coming, and nothing is counted.
+    pub fn buildings(&mut self, now: f64, kept_up: bool) {
+        if self.fed || kept_up || now - self.applied_at < LOADING {
+            self.behind_since = None;
+            return;
+        }
+        let since = *self.behind_since.get_or_insert(now);
+        if now - since >= BEHIND {
+            self.step(Input::Behind(now));
+            self.behind_since = Some(now);
+        }
+    }
+
+    /// Tells the controller the display rates the program can set, where
+    /// they are not what it was told last. A fed flight's are the test's.
+    pub fn modes(&mut self, modes: &[f64]) {
+        let known: Vec<f64> = modes.iter().copied().filter(|m| m.is_finite() && *m >= 29.5).take(scale::MODES).collect();
+        if !self.fed && self.state.modes != known {
+            self.step(modes_input(&known));
+        }
+    }
+
+    /// The display rate the level asks for, Hz (`scale::State::wanted`).
+    pub fn wanted(&self) -> f64 {
+        self.state.wanted()
+    }
+
+    /// Whether the buildings may reach out: the page then measures what
+    /// each step would cost (`crate::reach`).
+    pub fn reaches(&self) -> bool {
+        self.state.bounds.reach > 0
+    }
+
+    /// The share of the budget each step of the reach would take at
+    /// `now` (`scale::Input::Cost`).
+    pub fn cost(&mut self, now: f64, shares: [f64; scale::REACH.len()]) {
+        if !self.fed {
+            self.step(Input::Cost(now, shares));
+        }
+    }
+
+    /// Tells the controller the ticks of a display of `hz` that have
+    /// come by `now` since the last call: every one, so that the gaps
+    /// it sees are the display's, however far apart the calls are. A
+    /// call after `scale::GAP` tells one tick, and the controller takes
+    /// the gap as its interruption.
+    fn display_ticks(&mut self, now: f64, hz: f64) {
+        let period = 1000.0 / hz;
+        let tick = (now / period).floor();
+        let from = match self.ticked {
+            Some((of, last)) if of == hz && (tick - last) * period <= scale::GAP => last + 1.0,
+            _ => tick,
+        };
+        self.ticked = Some((hz, tick));
+        let mut n = from;
+        while n <= tick {
+            self.step(Input::Tick(n * period));
+            n += 1.0;
         }
     }
 
@@ -144,6 +251,14 @@ impl Fidelity {
                 Fed::Tick(t) => Input::Tick(t),
                 Fed::Interrupt(t) => Input::Interrupt(t),
                 Fed::Frame([now, interval, cpu, gpu]) => Input::Frame(Sample { now, interval, cpu, gpu: Some(gpu) }),
+                Fed::Cost(ref fed) => {
+                    let mut shares = [f64::INFINITY; scale::REACH.len()];
+                    for (share, fed) in shares.iter_mut().zip(fed.iter().skip(1)) {
+                        *share = *fed;
+                    }
+                    Input::Cost(fed.first().copied().unwrap_or(0.0), shares)
+                }
+                Fed::Modes(ref modes) => modes_input(modes),
             });
         }
         self.save();
@@ -174,8 +289,13 @@ impl Fidelity {
     /// Whether a frame may be given at `now`, the last having been given
     /// at `given`: a frame of the rate after it, less half a tick.
     pub fn due(&self, now: f64, given: f64) -> bool {
+        now >= self.due_at(given)
+    }
+
+    /// When a frame is due after one given at `given`, ms (`due`).
+    pub fn due_at(&self, given: f64) -> f64 {
         let tick = 1000.0 / self.state.display;
-        now - given >= 1000.0 / self.state.level.rate - tick / 2.0
+        given + 1000.0 / self.state.level.rate - tick / 2.0
     }
 
     /// The level to draw at, if it is not what was last applied, at
@@ -201,7 +321,7 @@ impl Fidelity {
         }
         let level = self.state.level;
         self.saved = Some(level);
-        store(&Saved { key: self.key.clone(), scale: level.scale, rung: level.rung, rate: level.rate });
+        store(&Saved { key: self.key.clone(), scale: level.scale, rung: level.rung, rate: level.rate, reach: level.reach });
     }
 
     /// What `data-fidelity` says.
@@ -212,8 +332,14 @@ impl Fidelity {
             "scale": s.level.scale,
             "rung": s.level.rung,
             "rung_name": s.level.rung().name,
+            "reach": s.level.reach,
+            "most_reach": s.bounds.reach,
+            "reach_factor": round(s.level.reach()),
+            "reach_cost": s.cost.iter().map(|&c| if c.is_finite() { serde_json::json!(round(c)) } else { serde_json::Value::Null }).collect::<Vec<_>>(),
             "rate": s.level.rate,
             "display": s.display,
+            "modes": s.modes,
+            "wanted": s.wanted(),
             "least": s.bounds.least,
             "most": s.bounds.most,
             "share": round(s.share),
@@ -222,7 +348,7 @@ impl Fidelity {
             "short": s.short,
             "hold": s.hold,
             "load": load,
-            "saved": self.saved.map(|l| serde_json::json!({"scale": l.scale, "rung": l.rung, "rate": l.rate})),
+            "saved": self.saved.map(|l| serde_json::json!({"scale": l.scale, "rung": l.rung, "rate": l.rate, "reach": l.reach})),
             "slow": self.slow,
             "first": {"scale": self.first.0.scale, "rung": self.first.0.rung, "rate": self.first.0.rate, "saved": self.first.1},
         })
@@ -231,11 +357,31 @@ impl Fidelity {
 }
 
 impl Fidelity {
+    /// The level and what it was judged by, as a line for a log: the
+    /// native program writes it at each change (`data-level`).
+    pub fn line(&self) -> String {
+        let s = &self.state;
+        let load = s.load.map_or("not measured".to_string(), |l| format!("cpu {:.1} ms, gpu {:.1} ms, between frames {:.1} ms", l.cpu, l.gpu, l.interval));
+        format!(
+            "scale {:.4} of {:.4} to {:.4}, detail {}, {:.0} frames/s of {:.0} Hz, {load}, pixels' share {:.2}, {:?}{}",
+            s.level.scale,
+            s.bounds.least,
+            s.bounds.most,
+            s.level.rung().name,
+            s.level.rate,
+            s.display,
+            s.share,
+            s.why,
+            if s.short { ", short of the lowest rate" } else { "" }
+        )
+    }
+
     /// What telemetry sends of it.
     pub fn telemetry(&self) -> telemetry::Fidelity {
         let s = &self.state;
         telemetry::Fidelity {
             rung: s.level.rung().name.to_string(),
+            reach: s.level.reach(),
             rate: s.level.rate,
             display: s.display,
             cpu_ms: s.load.map(|l| round(l.cpu)),
@@ -263,7 +409,7 @@ fn storage() -> Option<web_sys::Storage> {
 fn load(key: &str) -> Option<Level> {
     let json = storage()?.get_item(KEY).ok()??;
     let saved: Saved = serde_json::from_str(&json).ok()?;
-    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate })
+    (saved.key == key && saved.scale.is_finite() && saved.rate.is_finite()).then_some(Level { scale: saved.scale, rung: saved.rung, rate: saved.rate, reach: saved.reach })
 }
 
 #[cfg(target_arch = "wasm32")]

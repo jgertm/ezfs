@@ -192,6 +192,7 @@ mod tests {
                     inherited: vec![None; parts.len()],
                     look_from: vec![tile::LookFrom::Held; parts.len()],
                     parts,
+                    far: vec![],
                 };
                 let read = tile::Tile::decode(&tile.encode(), id, None).unwrap();
                 let triangles: usize = read

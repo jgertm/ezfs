@@ -29,7 +29,9 @@ rust_library(
         "//land",
         "//model",
         "//noise",
+        "//road",
         "//sky",
+        "//landmark/turbines/rotors",
         "@crates//:bytemuck",
         "@crates//:glam",
         "@crates//:naga",
@@ -50,6 +52,7 @@ rust_library(
     edition = "2024",
     visibility = [
         "//app:__pkg__",
+        "//costmap:__pkg__",
         "//native:__pkg__",
     ],
     deps = [
@@ -57,7 +60,9 @@ rust_library(
         "//land",
         "//model",
         "//noise",
+        "//road",
         "//sky",
+        "//landmark/turbines/rotors",
         "@crates//:bytemuck",
         "@crates//:glam",
         "@crates//:png",
@@ -87,6 +92,28 @@ genrule(
         "//app:__pkg__",
         "//native:__pkg__",
     ],
+)
+
+# The device classes and their GPU memory (`memory::TARGETS`): what the
+# gallery's scene tests hold each scene's memory to.
+rust_binary(
+    name = "devices_tool",
+    srcs = ["devices.rs"],
+    crate_name = "devices",
+    edition = "2024",
+    deps = [
+        ":render",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+genrule(
+    name = "devices",
+    outs = ["devices.json"],
+    cmd = "$(execpath :devices_tool) --out $@",
+    tools = [":devices_tool"],
+    visibility = ["//gallery:__pkg__"],
 )
 
 filegroup(
@@ -167,6 +194,7 @@ rust_test(
         "//laps",
         "//sim",
         "//sky",
+        "//landmark/turbines/rotors",
         "@crates//:serde_json",
     ],
 )
@@ -237,7 +265,13 @@ browser_test(
 exports_files(["font/DepartureMono-Regular.woff", "font/LICENSE"], visibility = ["//web:__pkg__"])
 
 # The Steam artwork writes the name in the HUD's font (//brand).
-exports_files(["font/glyphs.bin"], visibility = ["//brand:__pkg__"])
+exports_files(
+    ["font/glyphs.bin"],
+    visibility = [
+        "//brand:__pkg__",
+        "//costmap:__pkg__",
+    ],
+)
 
 # Every string literal of the crates whose text the page draws, each
 # character in the menus' font, or the build fails naming the string:

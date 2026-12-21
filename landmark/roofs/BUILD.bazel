@@ -3,7 +3,7 @@ load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library")
 rust_library(
     name = "roofs",
     crate_name = "roofs",
-    srcs = ["lib.rs"],
+    srcs = ["lib.rs", "meta.rs", "google.rs"],
     crate_root = "lib.rs",
     edition = "2024",
     visibility = ["//visibility:public"],

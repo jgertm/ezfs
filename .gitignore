@@ -2,3 +2,5 @@
 /target
 /.playwright-mcp
 tools/agents/__pycache__/
+/native/replays/
+__pycache__/

@@ -294,6 +294,7 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
             footprints.entry(id).or_default().push(landmark::viaduct::Footprint::new(span, summary));
         }
     }
+    let surfaces = road_surfaces(decks, made);
     // A margin beyond the deck's edges: the road drawn on the ground
     // has the width of its own class, which may be more.
     const MARGIN: f64 = 1.0;
@@ -314,8 +315,12 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
         match footprints.get(&span.id) {
             Some(feet) => {
                 let on = |(lat, lon): (f64, f64)| feet.iter().any(|f| f.contains(lat, lon, MARGIN));
+                let mut described = span.described.clone();
+                if let Some(&surface) = surfaces.get(&span.id) {
+                    described.surface = surface;
+                }
                 for (nodes, points) in off(span, &on) {
-                    kept.push(Way { nodes, points, ..span.clone() });
+                    kept.push(Way { nodes, points, described: described.clone(), ..span.clone() });
                     taken += 1;
                 }
             }
@@ -328,6 +333,29 @@ pub fn carry(ways: &mut Vec<Way>, spans: &[Way], decks: &landmark::span::Spans, 
     kept.sort_by_key(|way| way.id);
     *ways = kept;
     taken
+}
+
+/// The surface of the road each deck's bridge ways carry on from, by
+/// way: what its ground pieces beyond the deck are drawn with, as the
+/// deck's roadway is (`landmark::viaduct::concrete_road`): the map's tag
+/// at the ends, concrete only where every tagged end is; where neither
+/// end is tagged, the deck's own.
+fn road_surfaces(decks: &landmark::span::Spans, made: &[landmark::viaduct::Summary]) -> std::collections::HashMap<i64, road::Surface> {
+    use std::collections::HashMap;
+    let index: HashMap<i64, usize> = decks.spans.iter().enumerate().map(|(n, s)| (s.id, n)).collect();
+    let mut out = HashMap::new();
+    for summary in made {
+        let Some(&n) = index.get(&summary.id) else { continue };
+        let span = &decks.spans[n];
+        // The map's surface tag at each end, where there is one; where
+        // neither end has one, the deck's own tag stands.
+        let either: Vec<road::Surface> = span.surfaces.iter().flatten().filter_map(|s| road::Surface::tagged(s)).collect();
+        let Some(&first) = either.iter().find(|&&s| s != road::Surface::Concrete).or(either.first()) else { continue };
+        for way in &span.ways {
+            out.insert(way.id, first);
+        }
+    }
+    out
 }
 
 /// Whether a segment comes within a box grown by a margin: the box
@@ -370,6 +398,23 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
         let plane: Vec<[f64; 2]> = way.points.iter().map(|&(lat, lon)| [lon * scale[0], lat * scale[1]]).collect();
         let kept = simplify::keep(&plane, tolerance(level));
         let mut points: Vec<[i64; 2]> = kept.iter().map(|&n| lattice(level, way.points[n].0, way.points[n].1)).collect();
+        // The route's distance at each kept point, the first of points
+        // that fall on one place of the lattice.
+        let mut on_route: Vec<i64> = match &way.route {
+            Some(route) => kept.iter().map(|&n| road::tile::route_units(level, route.along[n])).collect(),
+            None => Vec::new(),
+        };
+        if way.route.is_some() {
+            let mut n = 1;
+            while n < points.len() {
+                if points[n] == points[n - 1] {
+                    points.remove(n);
+                    on_route.remove(n);
+                } else {
+                    n += 1;
+                }
+            }
+        }
         points.dedup();
         if points.len() < 2 {
             continue;
@@ -414,6 +459,9 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
                     match open.get_mut(&id) {
                         Some((line, last)) if *last + 1 == n => {
                             lines[*line].points.push(local(b));
+                            if let Some(route) = &mut lines[*line].route {
+                                route.along.push(on_route[n + 1]);
+                            }
                             *last = n;
                         }
                         _ => {
@@ -431,6 +479,12 @@ pub fn cut_in(ways: &[Way], level: u8, region: &Region, block: Option<TileId>) -
                                 lit: way.lit,
                                 start: along[n] as f32,
                                 points: vec![local(a), local(b)],
+                                route: way.route.as_ref().map(|route| road::Route {
+                                    key: route.key,
+                                    speed: route.speed,
+                                    volume: route.volume,
+                                    along: vec![on_route[n], on_route[n + 1]],
+                                }),
                             });
                             open.insert(id, (lines.len() - 1, n));
                         }
@@ -468,7 +522,7 @@ mod tests {
 
     fn way(id: i64, highway: &'static str, nodes: &[i64], points: &[(f64, f64)]) -> Way {
         let described = describe(&|key| (key == "highway").then_some(highway), Jurisdiction::UsCa).unwrap().unwrap();
-        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false, mapped_lit:None }
+        Way { id, described, nodes: nodes.to_vec(), points: points.to_vec(), chain: 0, lit: false, mapped_lit: None, tags: Default::default(), route: None }
     }
 
     #[test]

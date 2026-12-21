@@ -43,10 +43,6 @@ pub const ROOT_LEVEL: u8 = 10;
 pub const LEAF_LEVEL: u8 = 16;
 /// The finest level at which buildings are merged into blocks.
 pub const BLOCKS: u8 = 14;
-/// The coarsest level whose buildings cast shadows (`render::bridges`,
-/// "casts"): it is drawn within 1.1 km, and the cascades the bridges and
-/// buildings cast into reach 900 m.
-pub const CASTS: u8 = 15;
 /// The coarsest level that draws pitched roofs: coarser, a pitched roof
 /// is flat, halfway up its rise.
 pub const ROOFS: u8 = 15;
@@ -185,11 +181,31 @@ impl Item {
         self.weighted / self.area
     }
 
+    /// The lesser of its height and the side of a square of its area,
+    /// m: as `Part::fade` measures a part.
+    pub fn thickness(&self) -> f64 {
+        (self.top() - self.base).min(self.area.sqrt())
+    }
+
     /// The kind that covers most of its ground.
     pub fn kind(&self) -> Kind {
         let n = (0..7).max_by(|&a, &b| self.kinds[a].total_cmp(&self.kinds[b]).then(b.cmp(&a))).unwrap_or(6);
         Kind::from_code(n as u8).unwrap_or(Kind::Other)
     }
+}
+
+/// The thickest a house is, m (`Item::thickness`): the renderer's
+/// `HOUSE_THICKNESS`. A building no thicker casts no far shadow (`far`).
+pub const HOUSE_THICKNESS: f64 = 8.0;
+
+/// Of a tile's buildings, those that cast into the coarse shadow maps:
+/// each thicker than a house. Their blocks (`blocks`, `parts`) are the
+/// tile's far casters (`tile::Tile::far`). A coarse level's blocks merge
+/// houses with their gardens and the streets between them: their shadow
+/// would be a dark patch where the houses' own are a few dark texels
+/// apart.
+pub fn far(items: &[Item]) -> Vec<Item> {
+    items.iter().filter(|i| i.thickness() > HOUSE_THICKNESS).cloned().collect()
 }
 
 /// The finest level whose blocks no taller than its tolerance are left

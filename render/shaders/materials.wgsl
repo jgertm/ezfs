@@ -172,11 +172,16 @@ const FLOOD_WINDOWS = FLOOD_WARM | OCCUPIED;
 const TUNNEL_LIT = 16u;
 // A tunnel lamp's face, brighter than what it lights (`TUNNEL_LAMP_GAIN`, landmark.wgsl).
 const TUNNEL_LAMP = 32u;
+// With OCCUPIED: a hospital's windows, lit in the share `HOSPITAL_LIT` (landmark.wgsl).
+const WARD = 64u;
+const OFFICE_NIGHT = 128u;
+// Use the regional window light and retain points of light at a distance.
+const WINDOW_POINTS = 256u;
 // The mesh reserves IDs 19..98 inclusive. Replace an unused row when a
 // generator first uses a finish. Older renderers with this reservation draw
 // an unfamiliar finish as neutral matte grey, including after dusk.
 const UNUSED = Finish(0, .85, 0, PLAIN, NONE, SURVEY, CLOSED, OFF, LOOK_WALLS[3]);
-const FINISHES = array<Finish, 80>(
+const FINISHES = array<Finish, 111>(
     Finish(0, .85, .18, PATCHES, vec4f(.085,0,0,0), METRIC, CLOSED, FLOOD_WARM, vec3f(.66,.48,.30)), // 19 Palace travertine
     Finish(0, .9, .15, PATCHES, vec4f(.07,0,0,0), METRIC, CLOSED, FLOOD_WHITE, vec3f(.73,.72,.69)), // 20 Floodlit concrete
     Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.43,.13,.055)), // 21 Terracotta
@@ -257,6 +262,47 @@ const FINISHES = array<Finish, 80>(
     Finish(0, .30, 0, PLAIN, NONE, METRIC, CLOSED, TUNNEL_LAMP, vec3f(.90,.90,.88)), // 96 Tunnel lamp
     Finish(0, .85, .15, PATCHES, vec4f(.06,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.55,.55,.53)), // 97 Tunnel concrete
     Finish(0, .60, .10, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, TUNNEL_LIT, vec3f(.62,.30,.06)), // 98 Tunnel bay paint
+    Finish(0, .85, .20, PLAIN, NONE, SURVEY, vec4f(.48,.82,GREY_GLASS,ARCH), OCCUPIED, vec3f(.45,.44,.42)), // 99 Granite arcade
+    Finish(0, .9, .24, COURSES, vec4f(.50,1.05,.025,.35), METRIC, CLOSED, OFF, vec3f(.40,.40,.38)), // 100 Rusticated granite
+    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED, vec3f(.59,.59,.56)), // 101 Pale granite casements
+    Finish(.24, .65, .18, PATCHES, vec4f(.14,0,0,0), METRIC, CLOSED, OFF, vec3f(.16,.20,.18)), // 102 Grey-green dome sheathing
+    // Regional roof choices, in building::look::ROOFS order.
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[0]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[1]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[2]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[3]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[4]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[5]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[6]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[7]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[8]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[9]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[10]),
+    Finish(0, .9, 0, PLAIN, NONE, METRIC, CLOSED, OFF, LOOK_ROOFS[11]),
+    // Airfield marking paint, FAA AC 150/5370-10H item P-620 table 1:
+    // FED-STD-595 37925 white, 31136 red and 33538 yellow. Colours are the
+    // standard's CIE XYZ under illuminant C (Jaffer's FED-STD-595C table,
+    // https://people.csail.mit.edu/jaffer/Color/FED-STD-595C.txt), scaled
+    // to the D65 white and converted to linear sRGB. Yellow's blue is clipped to 0.
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.914,.906,.874)), // 115 Marking white
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.338,.038,.038)), // 116 Marking red
+    Finish(0, .6, .12, PATCHES, vec4f(.05,0,0,0), METRIC, CLOSED, OFF, vec3f(.944,.420,0)), // 117 Marking yellow
+    // Hospital walls: finishes 29, 38 and 39 with the wards' lit windows.
+    Finish(0, .85, 0, PLAIN, NONE, SURVEY, vec4f(.97,10./14.75,OFFICE_GLASS,RECT), OCCUPIED | WARD, LOOK_WALLS[25]), // 118 Hospital curtain wall
+    Finish(0, .85, .55, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED | WARD, LOOK_WALLS[16]), // 119 Hospital casements
+    Finish(0, .85, 0, PLAIN, NONE, SURVEY, STANDARD, OCCUPIED | WARD, LOOK_WALLS[18]), // 120 Hospital concrete frame
+    // Staggered silver modules. Estimate the joints and pitch from the
+    // roof photographs at https://heatherwick.com/project/google-charleston-east/
+    Finish(.29, .46, .14, COURSES, vec4f(1.05,1.75,.062,.61), METRIC, CLOSED, OFF, vec3f(.13,.18,.22)), // 121 Dragonscale
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.95,.82,OFFICE_GLASS,RECT), OCCUPIED | OFFICE_NIGHT, LOOK_WALLS[25]), // 122 Campus curtain wall
+    // Facade proportions estimated from the photographs in assets/landmarks/README.md.
+    Finish(0, .68, 0, PLAIN, NONE, SURVEY, vec4f(.69,.96,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, vec3f(.19,.122,.092)), // 123 Bronze bays
+    Finish(0, .78, 0, PLAIN, NONE, SURVEY, vec4f(.70,.86,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, vec3f(.60,.56,.49)), // 124 Precast piers
+    Finish(0, .74, 0, PLAIN, NONE, SURVEY, vec4f(.85,.75,OFFICE_GLASS,RECT), OCCUPIED | WINDOW_POINTS, vec3f(.63,.61,.57)), // 125 Office grid
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.97,.87,LAGOON_GLASS,RECT), OCCUPIED | WINDOW_POINTS, LOOK_WALLS[25]), // 126 Blue-green highrise glass
+    Finish(0, .85, .18, PLAIN, NONE, SURVEY, vec4f(.44,.64,GREY_GLASS,RECT), OCCUPIED | WINDOW_POINTS, vec3f(.59,.59,.56)), // 127 Granite highrise casements
+    Finish(0, .5, 0, PLAIN, NONE, SURVEY, vec4f(.95,.82,OFFICE_GLASS,RECT), OCCUPIED | WINDOW_POINTS, LOOK_WALLS[25]), // 128 Highrise curtain wall
+    Finish(0, .74, .12, PLAIN, NONE, METRIC, CLOSED, OFF, vec3f(.35,.215,.164)), // 129 Rose granite
 );
 
 fn finish_of(id: u32) -> Finish {

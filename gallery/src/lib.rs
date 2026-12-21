@@ -12,7 +12,8 @@
 //! scene asked of the GPU. Everything in it is a count, the same on
 //! every machine, except `predicted`, which is what those counts come
 //! to on each device that has a benchmark in `perf/` (see the `perf`
-//! crate). `check` holds a record to a `Budget`.
+//! crate). `check` holds a record to a `Budget`, to the memory of the
+//! scene's device class and to the record accepted with its reference.
 
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -589,6 +590,18 @@ impl DrawnOn {
     }
 }
 
+impl DrawnOn {
+    /// Whether `other` was drawn with the same driver: the numbers of the
+    /// version, so that "NVIDIA 615.71.9.0" is "NVIDIA 615.71.09.0".
+    pub fn same_driver(&self, other: &DrawnOn) -> bool {
+        let numbers = |driver: &str| -> Option<Vec<u32>> { driver.split_whitespace().last()?.split('.').map(|n| n.parse().ok()).collect() };
+        match (numbers(&self.driver), numbers(&other.driver)) {
+            (Some(a), Some(b)) => a == b,
+            _ => self.driver == other.driver,
+        }
+    }
+}
+
 impl std::fmt::Display for DrawnOn {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         write!(f, "the {} renderer, {}, driver {}", self.renderer, self.device, self.driver)
@@ -767,20 +780,64 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
     }
 }
 
-/// The most a scene may take: declared once, in `gallery/BUILD.bazel`.
-/// Every limit is on the field of `Record` of the same name, except the
-/// last two.
+/// The most a count of a scene's record may grow over the accepted
+/// record, `reference/<renderer>/<scene>.json`, as a share of it: 10 %.
+/// A new landmark adds a draw or two and some thousands of triangles to
+/// the scenes that see it; that is less. A change that grows a scene by
+/// more is a change somebody looks at: the test fails, and accepting the
+/// references makes the new counts the scene's record. Growth is
+/// rounded up to a whole count, so that a count may always grow by one.
+pub const GROWTH: f64 = 0.10;
+
+/// The counts held to the accepted record, as they are named in it.
+pub const COUNTS: [&str; 6] = ["triangles", "draw_calls", "shadow_triangles", "shadow_draw_calls", "memory_mib", "fragment_operations"];
+
+/// A count of the record by its name in `COUNTS`. None where it was not
+/// counted.
+pub fn count(record: &Record, name: &str) -> Option<u64> {
+    match name {
+        "triangles" => Some(record.triangles),
+        "draw_calls" => Some(record.draw_calls as u64),
+        "shadow_triangles" => Some(record.shadow_triangles),
+        "shadow_draw_calls" => Some(record.shadow_draw_calls as u64),
+        "memory_mib" => Some(record.memory_mib),
+        "fragment_operations" => record.fragment_operations,
+        _ => panic!("no count {name}"),
+    }
+}
+
+/// The most `accepted` may grow to: `GROWTH`, rounded up.
+pub fn grown(accepted: u64) -> u64 {
+    (accepted as f64 * (1.0 + GROWTH)).ceil() as u64
+}
+
+/// A device class the game is made to run on: `render::memory::Target`,
+/// as `//render:devices` writes it.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Device {
+    pub name: String,
+    pub memory_mib: u64,
+    /// Words of its benchmark's file name in perf/.
+    pub adapters: Vec<String>,
+}
+
+/// The device a benchmark in perf/ is of, by the name of its file.
+pub fn device_of<'a>(benchmark: &str, devices: &'a [Device]) -> Option<&'a Device> {
+    devices.iter().find(|device| device.adapters.iter().any(|word| benchmark.contains(word.as_str())))
+}
+
+/// What every scene is held to, whatever it draws: declared once, in
+/// `gallery/BUILD.bazel`. Every limit is on the field of `Record` of the
+/// same name, except the last two. The counts are held to the scene's
+/// accepted record instead (`GROWTH`), and its memory to its device's.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
-    pub triangles: u64,
-    pub draw_calls: u32,
-    pub shadow_triangles: u64,
-    pub shadow_draw_calls: u32,
-    pub memory_mib: u64,
+    /// The device class the scene is made for, by name: its memory is
+    /// the most the scene may hold.
+    pub device: String,
     pub bytes_written: u64,
     pub overdraw: f64,
-    pub fragment_operations: u64,
     /// The largest fragment shader of any draw, in operations, a loop's
     /// body once.
     pub shader_operations: u32,
@@ -807,26 +864,24 @@ pub struct Check {
     pub notes: Vec<String>,
 }
 
-/// Holds a record to a budget.
-pub fn check(record: &Record, budget: &Budget) -> Check {
+/// Holds a record to a budget, to the memory of the scene's device and
+/// to the scene's accepted record, if it has one. The devices are those
+/// of `//render:devices`; the Steam Deck's benchmark is the first that
+/// the GPU time is held to.
+pub fn check(record: &Record, budget: &Budget, accepted: Option<&Record>, devices: &[Device]) -> Check {
     let mut check = Check::default();
     let mut limit = |name: &str, value: Option<f64>, most: f64| match value {
         Some(value) if value > most => check.over.push(format!("{name}: {value} is over the budget of {most}")),
         Some(_) => {}
         None => check.notes.push(format!("{name}: not counted, so not checked")),
     };
-    limit("triangles", Some(record.triangles as f64), budget.triangles as f64);
-    limit("draw_calls", Some(record.draw_calls as f64), budget.draw_calls as f64);
-    limit("shadow_triangles", Some(record.shadow_triangles as f64), budget.shadow_triangles as f64);
-    limit("shadow_draw_calls", Some(record.shadow_draw_calls as f64), budget.shadow_draw_calls as f64);
-    limit("memory_mib", Some(record.memory_mib as f64), budget.memory_mib as f64);
+    let device = devices.iter().find(|device| device.name == budget.device);
+    match device {
+        Some(device) => limit(&format!("memory_mib on the {}", device.name), Some(record.memory_mib as f64), device.memory_mib as f64),
+        None => panic!("no device class {} in //render:devices", budget.device),
+    }
     limit("bytes_written", Some(record.bytes_written as f64), budget.bytes_written as f64);
     limit("overdraw", record.overdraw, budget.overdraw);
-    limit(
-        "fragment_operations",
-        record.fragment_operations.map(|operations| operations as f64),
-        budget.fragment_operations as f64,
-    );
     for draw in &record.draws {
         let name = format!("shader_operations of {}", draw.name);
         limit(&name, Some(draw.operations as f64), budget.shader_operations as f64);
@@ -838,21 +893,69 @@ pub fn check(record: &Record, budget: &Budget) -> Check {
             limit(&format!("fragment_work of {}", draw.name), Some(work), budget.fragment_work);
         }
     }
-    for predicted in record.predicted.iter().filter(|predicted| predicted.budgeted) {
+    // The Steam Deck's benchmarks first, then the others in the order of
+    // their names.
+    let mut predicted: Vec<&Predicted> = record.predicted.iter().filter(|predicted| predicted.budgeted).collect();
+    predicted.sort_by_key(|predicted| device_of(&predicted.device, devices).is_none_or(|device| device.name != "steam-deck"));
+    for predicted in &predicted {
         let (ms, size) = match (predicted.screen_gpu_ms, predicted.screen) {
             (Some(ms), Some((width, height))) => (ms, format!("{width}x{height}")),
             _ => (predicted.gpu_ms, format!("{}x{}", record.width, record.height)),
         };
         limit(&format!("gpu_ms predicted for {} at {size}", predicted.device), Some(ms), budget.gpu_ms);
     }
-    if !record.predicted.iter().any(|predicted| predicted.budgeted) {
+    if !predicted.iter().any(|predicted| device_of(&predicted.device, devices).is_some_and(|device| device.name == "steam-deck")) {
         check.notes.push(
-            "gpu_ms: not checked. No benchmark of a device in perf/ predicts this scene's GPU time: \
-             open /bench from the device to budget for and save its report in perf/ (README, \"Performance\")."
+            "gpu_ms on the Steam Deck: not checked. perf/ has no benchmark of the Deck: \
+             open /bench on the Deck and save its report in perf/ (gallery/README.md, \"Performance\")."
                 .into(),
         );
     }
+    match accepted {
+        Some(accepted) => {
+            for name in COUNTS {
+                match (count(record, name), count(accepted, name)) {
+                    (Some(now), Some(then)) if now > grown(then) => check.over.push(format!(
+                        "{name}: {now} is {:+.1} % over the accepted record's {then}, more than {} %",
+                        100.0 * (now as f64 / then.max(1) as f64 - 1.0),
+                        100.0 * GROWTH
+                    )),
+                    (Some(_), Some(_)) => {}
+                    _ => check.notes.push(format!("{name}: not counted in this record or the accepted one, so not compared")),
+                }
+            }
+        }
+        None => check.notes.push("no accepted record: the counts are not compared".into()),
+    }
     check
+}
+
+/// A table of the scenes whose counts changed from the accepted record
+/// to the new one: a line a scene, `name: then -> now (share)` for each
+/// count that changed. Empty if none did. `scenes` holds each scene's
+/// name, accepted record (None for a new scene) and new record.
+pub fn cost_changes(scenes: &[(String, Option<Record>, Record)]) -> String {
+    let mut out = String::new();
+    for (scene, then, now) in scenes {
+        let Some(then) = then else {
+            out += &format!("{scene:<32} new: {} triangles, {} draws, {} MiB\n", now.triangles, now.draw_calls, now.memory_mib);
+            continue;
+        };
+        let changed: Vec<String> = COUNTS
+            .iter()
+            .filter_map(|name| match (count(then, name), count(now, name)) {
+                (Some(a), Some(b)) if a != b => {
+                    let share = if a == 0 { "new".to_string() } else { format!("{:+.1} %", 100.0 * (b as f64 / a as f64 - 1.0)) };
+                    Some(format!("{name} {a} -> {b} ({share})"))
+                }
+                _ => None,
+            })
+            .collect();
+        if !changed.is_empty() {
+            out += &format!("{scene:<32} {}\n", changed.join(", "));
+        }
+    }
+    out
 }
 
 /// The largest share of differing pixels (`CHANNEL_TOLERANCE`) that
@@ -1061,21 +1164,30 @@ mod tests {
         }
     }
 
-    const BUDGET: Budget = Budget {
-        triangles: 2_500_000,
-        draw_calls: 300,
-        shadow_triangles: 100,
-        shadow_draw_calls: 10,
-        memory_mib: 400,
-        bytes_written: 60_000,
-        overdraw: 2.0,
-        fragment_operations: 300_000,
-        shader_operations: 200,
-        march_steps: 40.0,
-        light_steps: 60.0,
-        fragment_work: 250.0,
-        gpu_ms: 16.6,
-    };
+    fn budget() -> Budget {
+        Budget {
+            device: "steam-deck".into(),
+            bytes_written: 60_000,
+            overdraw: 2.0,
+            shader_operations: 200,
+            march_steps: 40.0,
+            light_steps: 60.0,
+            fragment_work: 250.0,
+            gpu_ms: 16.6,
+        }
+    }
+
+    fn devices() -> Vec<Device> {
+        vec![
+            Device { name: "steam-deck".into(), memory_mib: 400, adapters: vec!["custom-gpu-0932".into()] },
+            Device { name: "laptop".into(), memory_mib: 4000, adapters: vec![] },
+        ]
+    }
+
+    /// Holds a record with no accepted record.
+    fn alone(record: &Record, budget: &Budget) -> Check {
+        check(record, budget, None, &devices())
+    }
 
     /// A benchmark of a device that takes `ms_per_triangle` a triangle
     /// and nothing else, and whose window makes for three times the
@@ -1128,40 +1240,80 @@ mod tests {
         // 30, and the shadow map nothing.
         assert_eq!(record.fragment_operations, Some(240_000 + 25_000 + 30_000));
         assert_eq!(record.predicted, []);
-        assert_eq!(check(&record, &BUDGET).over, [] as [String; 0]);
-        assert!(check(&record, &BUDGET).notes[0].contains("No benchmark"));
+        let check = alone(&record, &budget());
+        assert_eq!(check.over, [] as [String; 0]);
+        assert!(check.notes.iter().any(|note| note.contains("no benchmark of the Deck")), "{:?}", check.notes);
+        assert!(check.notes.iter().any(|note| note.contains("no accepted record")), "{:?}", check.notes);
     }
 
     #[test]
     fn each_limit_is_held() {
-        let mut record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
-        (record.shadow_triangles, record.shadow_draw_calls) = (42, 3);
-        let over = |budget: Budget| check(&record, &budget).over;
+        let record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        let over = |budget: Budget| alone(&record, &budget).over;
         let named = |budget: Budget, name: &str| {
             let over = over(budget);
             assert!(over.len() == 1 && over[0].starts_with(name), "{name}: {over:?}");
         };
-        named(Budget { triangles: 2_000_000, ..BUDGET }, "triangles");
-        named(Budget { draw_calls: 200, ..BUDGET }, "draw_calls");
-        named(Budget { shadow_triangles: 41, ..BUDGET }, "shadow_triangles");
-        named(Budget { shadow_draw_calls: 2, ..BUDGET }, "shadow_draw_calls");
-        named(Budget { memory_mib: 299, ..BUDGET }, "memory_mib");
-        named(Budget { bytes_written: 59_999, ..BUDGET }, "bytes_written");
-        named(Budget { overdraw: 1.6, ..BUDGET }, "overdraw");
-        named(Budget { fragment_operations: 294_999, ..BUDGET }, "fragment_operations");
-        named(Budget { shader_operations: 149, ..BUDGET }, "shader_operations of terrain");
-        named(Budget { fragment_work: 199.0, ..BUDGET }, "fragment_work of terrain");
+        named(Budget { bytes_written: 59_999, ..budget() }, "bytes_written");
+        named(Budget { overdraw: 1.6, ..budget() }, "overdraw");
+        named(Budget { shader_operations: 149, ..budget() }, "shader_operations of terrain");
+        named(Budget { fragment_work: 199.0, ..budget() }, "fragment_work of terrain");
         // At the limit is within it.
-        assert_eq!(over(Budget { triangles: 2_000_001, shader_operations: 150, fragment_work: 200.0, ..BUDGET }), [] as [String; 0]);
+        assert_eq!(over(Budget { shader_operations: 150, fragment_work: 200.0, ..budget() }), [] as [String; 0]);
+    }
+
+    #[test]
+    fn the_memory_is_held_to_the_scene_s_device() {
+        let mut record = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        record.memory_mib = 400;
+        assert_eq!(alone(&record, &budget()).over, [] as [String; 0]);
+        record.memory_mib = 401;
+        let over = alone(&record, &budget()).over;
+        assert!(over.len() == 1 && over[0].starts_with("memory_mib on the steam-deck: 401"), "{over:?}");
+        assert_eq!(alone(&record, &Budget { device: "laptop".into(), ..budget() }).over, [] as [String; 0]);
+    }
+
+    #[test]
+    fn a_count_may_grow_by_a_tenth_over_the_accepted_record() {
+        let accepted = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        let held = |change: &dyn Fn(&mut Record)| {
+            let mut now = accepted.clone();
+            change(&mut now);
+            check(&now, &budget(), Some(&accepted), &devices()).over
+        };
+        // Any reduction, and growth up to a tenth, pass.
+        assert_eq!(held(&|r| r.triangles = 1), [] as [String; 0]);
+        // 201 may grow to 221.1, rounded up to 222.
+        assert_eq!(held(&|r| r.draw_calls = 222), [] as [String; 0]);
+        let over = held(&|r| r.draw_calls = 223);
+        assert!(over.len() == 1 && over[0].starts_with("draw_calls: 223 is +10.9 % over the accepted record's 201"), "{over:?}");
+        // Growth is rounded up: a small count may grow by one.
+        assert_eq!(grown(5), 6);
+        assert_eq!(grown(0), 0);
+        let over = held(&|r| r.fragment_operations = Some(400_000));
+        assert!(over.len() == 1 && over[0].starts_with("fragment_operations"), "{over:?}");
+        let over = held(&|r| (r.shadow_triangles, r.shadow_draw_calls, r.memory_mib) = (1, 1, 340));
+        assert_eq!(over.len(), 3, "{over:?}");
+    }
+
+    #[test]
+    fn the_changes_list_each_count_that_changed() {
+        let then = record(&counts(Some(1.2)), &DrawnOn::default(), &[]);
+        let mut now = then.clone();
+        now.draw_calls = 211;
+        let table = cost_changes(&[("same".into(), Some(then.clone()), then.clone()), ("grown".into(), Some(then.clone()), now.clone()), ("fresh".into(), None, now)]);
+        assert!(!table.contains("same"), "{table}");
+        assert!(table.contains("grown") && table.contains("draw_calls 201 -> 211 (+5.0 %)"), "{table}");
+        assert!(table.contains("fresh") && table.contains("new: 2000001 triangles, 211 draws"), "{table}");
     }
 
     #[test]
     fn what_is_not_counted_is_noted_not_failed() {
         let record = record(&counts(None), &DrawnOn::default(), &[]);
         assert_eq!((record.overdraw, record.fragment_operations), (None, None));
-        let check = check(&record, &BUDGET);
+        let check = check(&record, &budget(), Some(&record), &devices());
         assert_eq!(check.over, [] as [String; 0]);
-        assert_eq!(check.notes.len(), 3, "{:?}", check.notes);
+        assert_eq!(check.notes.iter().filter(|note| note.contains("not counted")).count(), 2, "{:?}", check.notes);
     }
 
     #[test]
@@ -1173,20 +1325,27 @@ mod tests {
         let predicted = &fast.predicted[0];
         assert_eq!((predicted.device.as_str(), predicted.gpu_ms), ("laptop", 4.0));
         assert_eq!((predicted.screen_gpu_ms, predicted.screen), (Some(12.0), Some((40, 25))));
-        assert_eq!(check(&fast, &BUDGET), Check::default());
+        assert_eq!(alone(&fast, &budget()).over, [] as [String; 0]);
 
         // Three times slower: within a frame at the picture's size, but
         // not on the device's screen.
         let slow = record(&counts(Some(1.2)), &DrawnOn::default(), &[("laptop".to_string(), benchmark(6e-6))]);
         assert_eq!(slow.predicted[0].gpu_ms, 12.0);
-        let over = check(&slow, &BUDGET).over;
+        let over = alone(&slow, &budget()).over;
         assert!(over.len() == 1 && over[0].starts_with("gpu_ms predicted for laptop at 40x25: 36"), "{over:?}");
+
+        // The Steam Deck's benchmark is held first, and then there is no
+        // note of it missing.
+        let both = record(&counts(Some(1.2)), &DrawnOn::default(), &[("laptop".to_string(), benchmark(6e-6)), ("amd-custom-gpu-0932-opt".to_string(), benchmark(6e-6))]);
+        let held = alone(&both, &budget());
+        assert!(held.over.len() == 2 && held.over[0].contains("custom-gpu-0932"), "{:?}", held.over);
+        assert!(!held.notes.iter().any(|note| note.contains("Deck")), "{:?}", held.notes);
 
         // The rented worker is predicted for and not held to the budget.
         let mut rented = benchmark(6e-6);
         rented.host = Some(perf::Host { name: "worker".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "Chrome".into(), extra: String::new() });
         let worker = record(&counts(Some(1.2)), &DrawnOn::default(), &[("worker".to_string(), rented)]);
-        assert!(!worker.predicted[0].budgeted && check(&worker, &BUDGET).over.is_empty());
+        assert!(!worker.predicted[0].budgeted && alone(&worker, &budget()).over.is_empty());
 
         // A benchmark with no GPU times predicts nothing.
         let mut untimed = benchmark(2e-6);
@@ -1281,6 +1440,16 @@ mod tests {
         // A clip of one frame has nothing to compare.
         let one = Counted { frames: 1, change: vec![0; 256], flicker: vec![0; 511], means: vec![], flickering: 0, ..counted };
         assert_eq!((temporal(&one, 60).change, temporal(&one, 60).flickering, temporal(&one, 60).worst_frame), (Spread::default(), 0.0, 0));
+    }
+
+    /// Drivers are the same by the numbers of their versions.
+    #[test]
+    fn a_driver_is_its_version() {
+        let on = |driver: &str| DrawnOn { renderer: "gpu".into(), device: "a GPU".into(), driver: driver.into() };
+        assert!(on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.09.0")));
+        assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 580.178.4.0")));
+        assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.9")));
+        assert!(on("SwiftShader").same_driver(&on("SwiftShader")));
     }
 
     #[test]

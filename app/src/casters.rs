@@ -2,12 +2,14 @@
 //! (`render::shadow`): the views the scene's traversal is walked from to
 //! find the casters, one for each cascade.
 //!
-//! A cascade's view is its cube, swept towards the sun as far as a
-//! shadow can fall into it from outside: a caster whose top is `h` above
-//! the ellipsoid shades points no lower than `LOWEST` at most `(h -
-//! LOWEST) / sin(elevation)` from it along the sunlight
-//! (`scene::Sweep`). Sizes, and so levels, are the camera's, so that a
-//! caster is drawn into the map at the level it is drawn at in sight.
+//! A cascade's view is its cube and the camera's pyramid, both swept
+//! towards the sun as far as a shadow can fall into them from outside: a
+//! caster whose top is `h` above the ellipsoid shades points no lower
+//! than `LOWEST` at most `(h - LOWEST) / sin(elevation)` from it along
+//! the sunlight (`scene::Sweep`). So a caster is kept only where its
+//! shadow can be in the picture. Sizes, and so levels, are the camera's;
+//! a coarse cascade then takes a coarser level of a tree of bridges or
+//! buildings, as its texel asks (`bridges::cascaded`).
 //!
 //! The renderer keeps choosing, for each group of a caster's parts,
 //! whether it reaches the cube and whether its shadow can reach the
@@ -50,7 +52,7 @@ pub fn views(eye: &Eye, sun: Vec3, size: u32) -> [View; CASCADES] {
     let elevation = z.dot(up).clamp(-1.0, 1.0).asin() - TURN;
     let sweep = (elevation >= LOW_SUN).then(|| Sweep { floor: LOWEST, per_metre: 1.0 / elevation.sin() });
     cascades.map(|cascade| View {
-        cull: Cull::cascade(cascade.centre, x, y, z, cascade.reach + TEXELS * cascade.texel + SLACK, sweep),
+        cull: Cull::cascade_seen(cascade.centre, x, y, z, cascade.reach + TEXELS * cascade.texel + SLACK, sweep, eye.planes()),
         horizon: None,
         ground: None,
         eye: eye.position,

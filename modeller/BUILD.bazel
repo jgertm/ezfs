@@ -72,7 +72,7 @@ TOOL_DEPS = {
         visibility = ["//visibility:public"],
         # The ground, and the pavement laid on it, for the commands that
         # read it: girder-bridge, airport and pave.
-        deps = CORE + TOOL_DEPS[tool] + [LANDMARK[tool]] + (["//landmark:ground"] if tool in ["girders", "airports"] else []) + (["//landmark:paving"] if tool == "airports" else []),
+        deps = CORE + TOOL_DEPS[tool] + [LANDMARK[tool]] + (["//landmark:ground"] if tool in ["girders", "airports", "spans"] else []) + (["//landmark:paving"] if tool == "airports" else []),
     )
     for tool, files in TOOLS.items()
 ]

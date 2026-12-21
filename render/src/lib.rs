@@ -35,6 +35,7 @@ use std::collections::HashMap;
 
 use glam::{DVec2, DVec3, Mat3, Mat4, Quat, Vec3};
 
+pub use gpu::{ACQUIRE, WORKER_MARK, memory_hints};
 pub use gpu::{DAY_ELEVATION, Failure, FailureKind, FrameTime, Late, NO_WEBGPU, NativeTarget, OFFSCREEN_FORMAT, PaintShown, Renderer, SceneSamples, Tuning, account, scaled, tile_bytes, webgpu};
 #[cfg(feature = "naga")]
 pub use gpu::{Variant, prepare, prepare_variant, variants};
@@ -44,7 +45,7 @@ pub use gpu::{Variant, prepare, prepare_variant, variants};
 /// `lut` to those that fill a table. `noise` is the `noise` crate in
 /// WGSL, for the draws that list it. All of them go through
 /// `shader::preprocess`.
-pub const SHADERS: [&str; 37] = [
+pub const SHADERS: [&str; 38] = [
     "common",
     "clouds",
     "cloud_weather",
@@ -69,6 +70,7 @@ pub const SHADERS: [&str; 37] = [
     "aircraft_shadow",
     "rotor_decal",
     "world",
+    "traffic",
     "roads",
     "terrain",
     "pavement",
@@ -392,8 +394,13 @@ pub struct View {
     /// The chunks of airports' pavement to draw (`pavement`).
     pub pavement: Vec<pavement::Draw>,
     /// The tiles of bridges out of sight that can shade one of the
-    /// cascades the bridges cast into (`bridges::SHADOW_CASCADES`).
+    /// cascades.
     pub bridge_casters: Vec<u64>,
+    /// For each cascade of the shadow maps, the tiles of `bridges` and
+    /// `bridge_casters` that cast into it: a tile of buildings at the
+    /// level the cascade's texel asks for, where it has arrived
+    /// (app/src/buildings.rs).
+    pub bridge_cascaded: [Vec<u64>; shadow::CASCADES],
     /// The clouds as the camera sees them now, none for none.
     pub clouds: Option<::clouds::field::Setup>,
     /// How much of the sun's light the clouds let through to the
@@ -447,6 +454,21 @@ pub struct Ground {
 /// physically based camera.
 pub fn exposure(ev100: f32) -> f32 {
     1.0 / (1.2 * ev100.exp2())
+}
+
+/// The least illuminance at the eye at which a light is seen, lx, against
+/// a background of `b` cd/m²: ICAO Doc 9328, paragraph 6.6.6, equation
+/// (6), no less than 8 × 10⁻⁷ lx. The lights shader's `seen_threshold`
+/// (shaders/lights.wgsl), which says more.
+pub fn seen_threshold(b: f32) -> f32 {
+    let l = b.max(1e-30).log10().clamp(-4.0, 5.0);
+    10f32.powf(0.57 * l + 0.05 * l * l - 6.66).max(8e-7)
+}
+
+/// The background luminance the eye is adapted to at `exposure`, cd/m²:
+/// a reflected-light meter's, calibration 12.5, at the exposure's EV100.
+pub fn adapted(exposure: f32) -> f32 {
+    0.125 / (1.2 * exposure)
 }
 
 /// How much of the picture's white, exposed, an aircraft's light may add
@@ -648,6 +670,11 @@ impl<'c> Laps<'c> {
         Laps { clock, last: clock.map_or(0.0, |c| c()), took: Vec::new() }
     }
 
+    /// When the last lap ended, ms on the clock; 0 with no clock.
+    pub fn at(&self) -> f64 {
+        self.last
+    }
+
     /// The time since the last lap, as `name`'s. The lap is also the
     /// frame's last stage (`stage`), with or without a clock.
     pub fn lap(&mut self, name: &'static str) {
@@ -747,6 +774,28 @@ mod tests {
         let day = spot_reach_squared(peak, exposure(15.0)).sqrt();
         let night = spot_reach_squared(peak, exposure(-2.0)).sqrt();
         assert!(day < 100.0 && night > 3000.0, "{day} m by day, {night} m at night");
+    }
+
+    #[test]
+    fn the_threshold_follows_icao_doc_9328() {
+        // At night the floor; by day the curve, which crosses the steps
+        // of table 6-4 (10⁻⁴ lx for 1,000 to 12,000 cd/m²) in the middle.
+        assert_eq!(seen_threshold(0.01), 8e-7);
+        let day = seen_threshold(3500.0);
+        assert!((0.5e-4..2e-4).contains(&day), "{day}");
+        // The meter's background is the luminance metered at EV100.
+        let ev100 = 10.0f32;
+        assert!((adapted(exposure(ev100)) - 12.5 * ev100.exp2() / 100.0).abs() < 1e-3);
+    }
+
+    /// A wind turbine's L-864, 2,000 cd effective at night (AC
+    /// 150/5345-43J), is not seen from above Palo Alto at the Vasco Road
+    /// farms, 57 km away, in clear air: below the threshold before any
+    /// haze dims it.
+    #[test]
+    fn a_far_turbine_light_is_below_the_threshold() {
+        let e = 2000.0 / (57_000.0f32 * 57_000.0);
+        assert!(e < seen_threshold(0.001));
     }
 
     /// The sunny 16 rule: f/16 at 1/100 s and ISO 100 is EV 14.64, and a

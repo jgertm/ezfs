@@ -84,7 +84,7 @@ filegroup(
 
 filegroup(
     name = "format_sources",
-    srcs = ["src/index.rs"],
+    srcs = ["src/budget.rs", "src/index.rs"],
     visibility = ["//landmark/format:__pkg__"],
 )
 
@@ -96,7 +96,7 @@ filegroup(
 
 filegroup(
     name = "bridges_sources",
-    srcs = ["src/bridge.rs", "src/girder.rs", "src/profile.rs", "src/span.rs", "src/viaduct.rs"],
+    srcs = ["src/bridge.rs", "src/embankment.rs", "src/girder.rs", "src/grade.rs", "src/profile.rs", "src/span.rs", "src/viaduct.rs"],
     visibility = ["//landmark/bridges:__pkg__"],
 )
 

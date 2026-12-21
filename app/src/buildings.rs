@@ -15,6 +15,7 @@ use std::rc::Rc;
 
 use building::lod;
 use render::bridges::CELLS;
+use render::shadow::CASCADES;
 use building::tile::{Root, Tile};
 use glam::DVec3;
 use landmark::bridges::Node;
@@ -43,11 +44,30 @@ pub fn key(id: TileId) -> u64 {
     1 << 63 | crate::bridges::key(id)
 }
 
+/// The key of a tile's far casters (`Tile::far`) in the renderer: its
+/// `key` with the next bit set, which no level's has.
+pub fn far_key(id: TileId) -> u64 {
+    key(id) | 1 << 62
+}
+
+/// What casts for tile `id` into cascade `k` of the shadow maps: in the
+/// three finest, the tile; in the coarser, a tile of blocks' far
+/// casters, and a tile of buildings without its houses
+/// (`render::bridges::HOUSE_CASCADES`).
+pub fn cast_key(id: TileId, k: usize) -> u64 {
+    if k >= render::bridges::HOUSE_CASCADES && id.level <= lod::BLOCKS { far_key(id) } else { key(id) }
+}
+
 pub struct Buildings {
     pub root: Root,
     children: HashMap<TileId, Vec<Node>>,
     /// As `bridges::Bridges` keeps them.
     meshes: HashMap<TileId, (Rc<render::bridges::Mesh>, u64)>,
+    /// Each held tile's far casters (`Tile::far`), where it has any.
+    far: HashMap<TileId, Rc<render::bridges::Mesh>>,
+    /// Tiles whose far casters are in the renderer, and the frame each
+    /// was last cast in.
+    far_on_gpu: HashMap<TileId, u64>,
     /// Each tile that has arrived, as read: a child's buildings may be its
     /// parent's (`building::tile`), and the parent is kept while the child
     /// can still arrive, being on the way to it.
@@ -62,7 +82,7 @@ pub type Shared = Rc<RefCell<Buildings>>;
 pub async fn open() -> Result<Shared, Error> {
     let json = assets::load_text(ROOT).await?;
     let root = Root::from_json(&json).map_err(|e| Error::from(&format!("{ROOT}: {e}")))?;
-    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), read: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
+    Ok(Rc::new(RefCell::new(Buildings { root, children: HashMap::new(), meshes: HashMap::new(), far: HashMap::new(), far_on_gpu: HashMap::new(), read: HashMap::new(), on_gpu: HashMap::new(), in_flight: HashSet::new(), failed: HashSet::new() })))
 }
 
 pub use crate::bridges::Selection;
@@ -113,6 +133,38 @@ impl<'a> scene::Tree for Tree<'a> {
     }
 }
 
+/// The tree as far as it is known, every tile in it taken as here: the
+/// tiles a picture would draw once all had come, as far as the tiles
+/// read say what is under them (`Buildings::cost`).
+struct Known<'a> {
+    buildings: &'a Buildings,
+}
+
+impl<'a> scene::Tree for Known<'a> {
+    type Id = &'a Node;
+    type Draw = &'a Node;
+
+    fn roots(&self, out: &mut Vec<&'a Node>) {
+        Tree { buildings: self.buildings }.roots(out)
+    }
+
+    fn node(&self, node: &'a Node) -> scene::Node {
+        Tree { buildings: self.buildings }.node(node)
+    }
+
+    fn children(&self, node: &'a Node, out: &mut Vec<&'a Node>) {
+        Tree { buildings: self.buildings }.children(node, out)
+    }
+
+    fn status(&self, node: &'a Node, _level: usize) -> scene::Status {
+        if self.buildings.failed.contains(&node.id()) { scene::Status::Failed } else { scene::Status::Ready }
+    }
+
+    fn draw(&self, node: &'a Node, _level: usize, _parts: u64) -> Option<&'a Node> {
+        Some(node)
+    }
+}
+
 const KEEP_FRAMES: u64 = 600;
 const KEEP_ON_GPU: u64 = 60;
 
@@ -122,9 +174,18 @@ impl Buildings {
     }
 
     /// What to draw from `eye`, and what casts a shadow into the cascades
-    /// seen from `casting`, as `bridges::Bridges::select`.
-    pub fn select(&self, eye: &Eye, casting: &[scene::View]) -> Selection {
-        let camera = eye.view();
+    /// seen from `casting`, as `bridges::Bridges::select`; and, for each
+    /// cascade of texel `texels`, the tiles that cast into it
+    /// (`Selection::cascaded`).
+    ///
+    /// A cascade takes each tile chosen at the coarsest level whose
+    /// tolerance is within `bridges::CAST_TEXELS` of its texels
+    /// (`bridges::cascaded`): the blocks of a coarse level stand in for
+    /// the buildings in the coarse maps.
+    pub fn select(&self, eye: &Eye, ground: &std::sync::Arc<scene::Ground>, casting: &[scene::View], texels: [f64; CASCADES]) -> Selection {
+        // Over the horizon the ground drawn makes: hidden by it, as the
+        // landmarks are (`landmarks::Landmarks::select`).
+        let camera = scene::View { ground: Some(ground.clone()), ..eye.view() };
         let view = scene::View {
             cull: scene::Cull::Any(std::iter::once(camera.clone()).chain(casting.iter().cloned()).collect()),
             horizon: None,
@@ -132,22 +193,60 @@ impl Buildings {
         };
         let tree = Tree { buildings: self };
         let chosen = scene::traverse(&tree, &view, SHARP, scene::Limits::default());
-        let (mut draws, mut casters) = (Vec::new(), Vec::new());
+        let (mut draws, mut seen_casting) = (Vec::new(), Vec::new());
         for node in chosen.draws {
             let volume = scene::Tree::node(&tree, node).volume.expect("a tile's bounds");
             if camera.sees(&volume) {
                 draws.push(node.id());
-            } else if node.id().level >= lod::CASTS && casting.iter().any(|view| view.sees(&volume)) {
-                casters.push(node.id());
+            } else if casting.iter().any(|view| view.sees(&volume)) {
+                seen_casting.push(node.id());
             }
         }
+        // The root level leaves out the low blocks (`lod`): no coarser
+        // stands in for the buildings.
+        let levels = (self.root.root_level + 1, self.root.leaf_level);
+        let (cascaded, _) = crate::bridges::cascaded(&draws, &seen_casting, texels, levels, lod::tolerance, |id| self.meshes.contains_key(id), CASCADES);
+        // A tile of blocks casts into the coarse cascades by its far
+        // casters (`cast_key`), and only by them.
+        let far_cast = |k: usize, id: &TileId| cast_key(*id, k) != key(*id);
+        let mut far: Vec<TileId> = (0..CASCADES).flat_map(|k| cascaded[k].iter().filter(move |id| far_cast(k, id))).filter(|id| self.far.contains_key(id)).copied().collect();
+        far.sort_unstable();
+        far.dedup();
+        let drawn: HashSet<TileId> = draws.iter().copied().collect();
+        let mut casters: Vec<TileId> = (0..CASCADES).flat_map(|k| cascaded[k].iter().filter(move |id| !far_cast(k, id))).filter(|id| !drawn.contains(id)).copied().collect();
+        casters.sort_unstable();
+        casters.dedup();
         Selection {
             draws,
             casters,
+            cascaded,
+            far,
             used: chosen.kept.iter().map(|node| node.id()).collect(),
             fetch: chosen.fetch.into_iter().map(|want| want.id.clone()).collect(),
             complete: chosen.complete,
         }
+    }
+
+    /// What the tiles drawn from `eye` would cost once all had come
+    /// (`crate::reach`), from what the tree says of each: the tiles, as
+    /// far as the tiles read say what is under them. A tile whose
+    /// children are not known yet counts as itself, so the cost of a
+    /// picture far finer than the one drawn is under what it will be;
+    /// a step of the reach goes at most a level of tiles past what is
+    /// drawn.
+    pub fn cost(&self, eye: &Eye) -> crate::reach::Cost {
+        let camera = eye.view();
+        let chosen = scene::traverse(&Known { buildings: self }, &camera, SHARP, scene::Limits::default());
+        chosen.draws.iter().fold(crate::reach::Cost::default(), |cost, node| crate::reach::Cost {
+            tiles: cost.tiles + 1.0,
+            triangles: cost.triangles + node.triangles as f64,
+            bytes: cost.bytes + node.bytes as f64,
+        })
+    }
+
+    /// Whether the tile `id`, held, has far casters (`Tile::far`).
+    pub fn has_far(&self, id: TileId) -> bool {
+        self.far.contains_key(&id)
     }
 
     /// Opt-in diagnostics, after settling: CPU readiness, culling and actual
@@ -195,12 +294,20 @@ impl Buildings {
             }
             keep
         });
-        let (children, read) = (&mut self.children, &mut self.read);
+        self.far_on_gpu.retain(|&id, last| {
+            let keep = *last == frame;
+            if !keep {
+                renderer.drop_bridges(far_key(id));
+            }
+            keep
+        });
+        let (children, read, far) = (&mut self.children, &mut self.read, &mut self.far);
         self.meshes.retain(|&id, (_, last)| {
             let keep = *last == frame;
             if !keep {
                 children.remove(&id);
                 read.remove(&id);
+                far.remove(&id);
             }
             keep
         });
@@ -222,6 +329,14 @@ impl Buildings {
             }
             self.on_gpu.insert(*id, frame);
         }
+        for id in &selection.far {
+            if !self.far_on_gpu.contains_key(id)
+                && let Some(mesh) = self.far.get(id)
+            {
+                renderer.upload_bridges(far_key(*id), mesh);
+            }
+            self.far_on_gpu.insert(*id, frame);
+        }
         self.on_gpu.retain(|&id, last| {
             let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
             if !keep {
@@ -229,12 +344,20 @@ impl Buildings {
             }
             keep
         });
-        let (children, read) = (&mut self.children, &mut self.read);
+        self.far_on_gpu.retain(|&id, last| {
+            let keep = frame.saturating_sub(*last) <= KEEP_ON_GPU;
+            if !keep {
+                renderer.drop_bridges(far_key(id));
+            }
+            keep
+        });
+        let (children, read, far) = (&mut self.children, &mut self.read, &mut self.far);
         self.meshes.retain(|&id, (_, last)| {
             let keep = frame.saturating_sub(*last) <= KEEP_FRAMES;
             if !keep {
                 children.remove(&id);
                 read.remove(&id);
+                far.remove(&id);
             }
             keep
         });
@@ -244,9 +367,25 @@ impl Buildings {
 /// A tile as the renderer takes it: each vertex's building in the bits
 /// of its material above the eighth.
 pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
+    mesh_of(tile, &tile.parts)
+}
+
+/// A tile's far casters (`Tile::far`) as the renderer takes them, under
+/// `far_key`; None where it has none. Their walls alone, without their
+/// roofs: a shadow map draws every face, and a building has no floor, so
+/// sunlight that comes in at a roof goes out through a wall
+/// (`render::gpu`, `cull_mode`). What the walls enclose is the
+/// building's own, and its drawn roof is lit by the walls' tops.
+pub fn far_mesh(tile: &Tile) -> Option<render::bridges::Mesh> {
+    let walls: Vec<building::tile::Part> = tile.far.iter().map(|p| building::tile::Part { roof_triangles: Vec::new(), ..p.clone() }).collect();
+    (!walls.is_empty()).then(|| mesh_of(tile, &walls))
+}
+
+/// `parts` of `tile` as the renderer takes them.
+fn mesh_of(tile: &Tile, tile_parts: &[building::tile::Part]) -> render::bridges::Mesh {
     let mut vertices = Vec::new();
     let mut indices = Vec::new();
-    let mut parts = Vec::with_capacity(tile.parts.len());
+    let mut parts = Vec::with_capacity(tile_parts.len());
     let mut tallest = 0.0f32;
     // The parts cell by cell (`render::bridges::CELLS`), by where their
     // anchors are across the tile, each building in one; each cell's
@@ -261,11 +400,11 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         let house = part.fade[0] / 8.0 <= render::HOUSE_THICKNESS;
         (at(a.dot(north)) * CELLS + at(a.dot(east))) * 2 + usize::from(house)
     };
-    let mut order: Vec<usize> = (0..tile.parts.len()).collect();
-    order.sort_by_key(|&n| cell_of(&tile.parts[n]));
+    let mut order: Vec<usize> = (0..tile_parts.len()).collect();
+    order.sort_by_key(|&n| cell_of(&tile_parts[n]));
     let mut cells = vec![0u32; render::bridges::CELL_GROUPS];
     for n in order {
-        let part = &tile.parts[n];
+        let part = &tile_parts[n];
         let made = building::mesh::mesh(part, tile.origin);
         let first = vertices.len() as u32;
         // Its place among the parts as sent, which its vertices name.
@@ -287,7 +426,7 @@ pub fn mesh(tile: &Tile) -> render::bridges::Mesh {
         tallest = tallest.max(part.height + part.rise);
         parts.push(render::bridges::Part { lines: Vec::new(), fade: part.fade, building: look(part, tile.window_scale) });
     }
-    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, casts: tile.id.level >= lod::CASTS, buildings: true, cells }
+    render::bridges::Mesh { origin: tile.origin, vertices, indices, parts, tallest, buildings: true, cells }
 }
 
 /// How far a building's colours are varied from its material's, either
@@ -337,9 +476,13 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), Error> {
     }
     crate::turn::heavy().await;
     let made = mesh(&tile);
+    let far = far_mesh(&tile);
     let mut b = buildings.borrow_mut();
     b.children.insert(tile.id, tile.children.clone());
     b.meshes.insert(tile.id, (Rc::new(made), u64::MAX / 2));
+    if let Some(far) = far {
+        b.far.insert(tile.id, Rc::new(far));
+    }
     b.read.insert(tile.id, Rc::new(tile));
     Ok(())
 }

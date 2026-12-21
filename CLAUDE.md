@@ -50,6 +50,7 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 
 Bazelisk uses `tools/bazel`. The queue permits two concurrent local builds across all checkouts.
 It queues build, test, coverage, and the build phase of run in request order.
+A build that starts beside another build uses half of the cores.
 A build can release its place while it waits for the remote worker. It requests a new place when local work resumes.
 
 - Submit one Bazel command at a time per checkout. Allow time for the queue when you set a timeout.
@@ -90,5 +91,6 @@ A build can release its place while it waits for the remote worker. It requests 
 - Use manual clips to inspect shimmer, flicker, and sudden changes in detail. A clip covers three seconds of simulation time.
 - Use hybrid sampling by default for the page, gallery, references, clips, benchmarks, and scoreboard. Request `samples=4` explicitly for full four-sample operation.
 - Omit the camera aircraft from gallery stills, references, comparisons, and clips. Use `draw_aircraft = True` only for a scene about the aircraft.
-- Enforce scene cost budgets from `gallery/BUILD.bazel` with the scene tests. Use a device GPU and `/bench` for timings.
+- The scene tests compare scene counts with the accepted records. See the [cost checks](gallery/README.md#costs).
+- Accept a cost increase only after you examine the scene. Use a device GPU and `/bench` for timings.
 - Save the benchmark report in `perf/`. Timing tests save their own reports. Never write a report in `perf/*.json` by hand.

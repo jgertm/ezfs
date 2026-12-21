@@ -11,3 +11,17 @@ filegroup(
     ],
     visibility = ["//visibility:public"],
 )
+
+# The class airspace shapefile and the fixes' table, for the pause
+# menu's map (//assets/chart).
+alias(
+    name = "class_airspace",
+    actual = "@class_airspace",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "fixes",
+    actual = "@fix//:FIX_BASE.csv",
+    visibility = ["//visibility:public"],
+)

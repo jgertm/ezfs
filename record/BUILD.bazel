@@ -1,0 +1,40 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+
+# The session record (README.md): its format, chunk files, and summary,
+# for the native program (//native), the simulator (//app:app_native),
+# the server (//server) and the replay tool.
+rust_library(
+    name = "record",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//geodesy",
+        "@crates//:flate2",
+        "@crates//:glam",
+        "@crates//:serde",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "record_test",
+    size = "small",
+    crate = ":record",
+    edition = "2024",
+)
+
+# Finds the session of a window of time, summarises it, and cuts it out
+# for a replay (window.rs). deck/flights/replay.py runs it.
+rust_binary(
+    name = "window",
+    srcs = ["window.rs"],
+    edition = "2024",
+    tags = ["manual"],
+    visibility = ["//deck/flights:__pkg__"],
+    deps = [
+        ":record",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)

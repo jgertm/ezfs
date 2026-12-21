@@ -155,6 +155,7 @@ version = "0.1.0"
 dependencies = [
  "browser",
  "building",
+ "chart",
  "clouds",
  "console_error_panic_hook",
  "cpal",
@@ -479,6 +480,17 @@ name = "cfg_aliases"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
+
+[[package]]
+name = "chart"
+version = "0.1.0"
+dependencies = [
+ "geodesy",
+ "glam",
+ "miniz_oxide 0.9.1",
+ "postcard",
+ "serde",
+]
 
 [[package]]
 name = "chrono"
@@ -1440,6 +1452,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "highrise"
 version = "0.1.0"
 dependencies = [
+ "earcutr",
  "glam",
  "landmark_format",
  "serde",
@@ -2184,6 +2197,7 @@ name = "native"
 version = "0.1.0"
 dependencies = [
  "app",
+ "ash",
  "clap",
  "deck",
  "gilrs",
@@ -2199,6 +2213,7 @@ dependencies = [
  "tar",
  "wgpu",
  "winit",
+ "x11rb 0.14.0",
 ]
 
 [[package]]
@@ -3151,7 +3166,9 @@ dependencies = [
  "naga",
  "noise",
  "png",
+ "road",
  "sky",
+ "turbine_rotors",
  "wgpu",
 ]
 
@@ -3204,6 +3221,7 @@ name = "road"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide 0.9.1",
+ "noise",
  "road_design",
  "serde",
  "terrain",
@@ -4169,6 +4187,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "turbine_rotors"
+version = "0.1.0"
+
+[[package]]
 name = "typenum"
 version = "1.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4924,7 +4946,7 @@ dependencies = [
  "web-time",
  "windows-sys 0.52.0",
  "x11-dl",
- "x11rb",
+ "x11rb 0.13.2",
  "xkbcommon-dl",
 ]
 
@@ -4975,7 +4997,18 @@ dependencies = [
  "libloading",
  "once_cell",
  "rustix 1.1.6",
- "x11rb-protocol",
+ "x11rb-protocol 0.13.2",
+]
+
+[[package]]
+name = "x11rb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a8885a854a8bfdf87a301e53e41b17c5f8f33639903131338b997b1eb614f44"
+dependencies = [
+ "gethostname",
+ "rustix 1.1.6",
+ "x11rb-protocol 0.14.0",
 ]
 
 [[package]]
@@ -4983,6 +5016,12 @@ name = "x11rb-protocol"
 version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
+
+[[package]]
+name = "x11rb-protocol"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
 
 [[package]]
 name = "xcursor"

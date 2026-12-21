@@ -140,11 +140,38 @@ pub mod material {
     /// Earth under grass: an embankment's sides.
     pub const FILL: u8 = 9;
     /// Exclusive upper bound of a landmark material byte. The first 19 IDs
-    /// are the original surfaces; 19..99 index FINISHES in materials.wgsl.
+    /// are the original surfaces; IDs from 19 index FINISHES in materials.wgsl.
     /// A generator can assign a reserved row without changing this crate or
-    /// either wire layout. IDs at and above 99 are outside this format
+    /// either wire layout. IDs at and above COUNT are outside this format
     /// (the regional building draw uses 200).
-    pub const COUNT: u8 = 99;
+    pub const COUNT: u8 = ROSE_GRANITE + 1;
+    pub const ROSE_GRANITE: u8 = OFFICE_CURTAIN + 1;
+    pub const OFFICE_CURTAIN: u8 = OFFICE_STONE + 1;
+    pub const BRONZE_BAYS: u8 = CAMPUS_CURTAIN + 1;
+    pub const PRECAST_BAYS: u8 = CAMPUS_CURTAIN + 2;
+    pub const OFFICE_GRID: u8 = CAMPUS_CURTAIN + 3;
+    pub const OFFICE_LAGOON: u8 = CAMPUS_CURTAIN + 4;
+    pub const OFFICE_STONE: u8 = CAMPUS_CURTAIN + 5;
+    /// Staggered photovoltaic shingles on the Google canopies.
+    pub const DRAGONSCALE: u8 = HOSPITAL_FRAME + 1;
+    /// Glazed offices with the overnight lighting schedule.
+    pub const CAMPUS_CURTAIN: u8 = DRAGONSCALE + 1;
+    /// Hospital walls: CURTAIN_WALL, WING_WINDOWS and OFFICE_STRIP with
+    /// the windows lit as a hospital's at night (`HOSPITAL_LIT`, landmark.wgsl).
+    pub const HOSPITAL_CURTAIN: u8 = MARKING_YELLOW + 1;
+    pub const HOSPITAL_CASEMENT: u8 = MARKING_YELLOW + 2;
+    pub const HOSPITAL_FRAME: u8 = MARKING_YELLOW + 3;
+    /// Airfield marking paint after the regional roofs: P-620 white, red
+    /// and yellow (a heliport's TLOF marking).
+    pub const MARKING_WHITE: u8 = REGIONAL_ROOF + 12;
+    pub const MARKING_RED: u8 = MARKING_WHITE + 1;
+    pub const MARKING_YELLOW: u8 = MARKING_WHITE + 2;
+    /// First of the twelve ordinary building roof finishes, in building::look::ROOFS order.
+    pub const REGIONAL_ROOF: u8 = 103;
+    pub const CIVIC_COPPER: u8 = 102;
+    pub const CIVIC_ARCH: u8 = 99;
+    pub const CIVIC_GRANITE: u8 = 100;
+    pub const CIVIC_CASEMENT: u8 = 101;
     /// Pale ribbed roof sheets, used as siding.
     pub const PALE_ROOF_SHEETS: u8 = 58;
     /// A tunnel lamp's lit face, as bright by day as by night

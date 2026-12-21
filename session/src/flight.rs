@@ -133,8 +133,14 @@ impl Flight {
     /// brake.
     pub fn on_runway(ac: &Aircraft, earth: &Earth, site: &Site) -> Flight {
         let start = site.start();
+        Flight::parked(ac, earth, start.lat, start.lon, site.heading)
+    }
+
+    /// At rest on its parking brake at a place (radians) and a heading.
+    /// The earth must have the place's terrain and geoid.
+    pub fn parked(ac: &Aircraft, earth: &Earth, lat: f64, lon: f64, heading: f64) -> Flight {
         Flight {
-            state: State::at_rest(ac, earth, start.lat, start.lon, site.heading, &PARKED),
+            state: State::at_rest(ac, earth, lat, lon, heading, &PARKED),
             controls: Controls::default(),
             camera: Camera::Chase,
             look: Default::default(), actions: Default::default(), captured: 0,
@@ -142,7 +148,7 @@ impl Flight {
             trim_holds: Default::default(),
             leveling: None,
             paused: false,
-            chase_heading: site.heading,
+            chase_heading: heading,
             observer: None,
             leftover: 0.0,
             rolled: 0.0,

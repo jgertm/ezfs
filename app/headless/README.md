@@ -34,6 +34,7 @@ Run the test with `bazelisk test //app:headless_<name>_test`.
 A start takes approximately 3 seconds. The first settled picture takes approximately 3 seconds more.
 
 - Use `headless::SMALL` for the window. The terrain detail follows the window height. Use a larger window only for a pointer position.
+- Add `detail=0.01` after `headless::PLAIN` if the test uses large windows but not the ground. The last `detail` in a query applies.
 - Use one simulator for each test case. Set a subsequent scene with `sim.set_scene(query)`.
 - Use `headless::loaded` if the test needs the whole scene. Use `headless::settled` only if the test reads the settled state. The flight moves from the second frame.
 - Keep each test below 20 seconds when it runs alone.
@@ -41,6 +42,8 @@ A start takes approximately 3 seconds. The first settled picture takes approxima
 After the picture settles, the simulator draws one frame in 20. Each frame still moves the flight, the input, and the menus.
 Call `sim.draw_every_frame()` after the start if the test reads what a frame does with its surface.
 Each test thread has its own clock for `skip_clock`. Test cases can run in parallel.
+The clock also follows the real time. Call `hold_clock()` to stop the real part. Then only `skip_clock` moves the clock.
+Hold the clock if a test counts calls or waits per display tick. Machine load then cannot change the result.
 
 ## Limits
 

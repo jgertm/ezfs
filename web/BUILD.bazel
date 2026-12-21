@@ -20,6 +20,7 @@ load(":files.bzl", "files")
         "shipped_assets_airports_airports": "//assets/airports:airports",
         "shipped_assets_airports_kpao_runways": "//assets/airports:kpao_runways",
         "shipped_assets_bridges": "//assets/bridges",
+        "shipped_assets_chart": "//assets/chart",
         "shipped_assets_buildings_bay_area": "//assets/buildings:bay_area",
         "shipped_assets_clouds_noise": "//assets/clouds:noise_packed",
         "shipped_assets_geoid_egm2008": "//assets/geoid:shipped",
@@ -233,6 +234,8 @@ filegroup(
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        # The pause menu's map's tiles and their index (app/src/map.rs).
+        ":shipped_assets_chart",
         ":shipped_assets_clouds_noise",
         ":shipped_assets_waves_tiles",
         ":shipped_assets_geoid_egm2008",
@@ -340,6 +343,8 @@ filegroup(
         ":shipped_assets_aircraft_pc21_pc21_thumbnail",
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        # The pause menu's map's tiles and their index (app/src/map.rs).
+        ":shipped_assets_chart",
         ":shipped_assets_clouds_noise",
         ":shipped_assets_waves_tiles",
         ":shipped_assets_geoid_egm2008",
@@ -382,6 +387,8 @@ filegroup(
         # the index of every airport they can start at.
         ":shipped_assets_airports_airports",
         ":shipped_assets_airports_kpao_runways",
+        # The pause menu's map's tiles and their index (app/src/map.rs).
+        ":shipped_assets_chart",
         # The landmarks: the list of them and their meshes.
         ":shipped_assets_landmarks",
         ":shipped_assets_sky_atmosphere",

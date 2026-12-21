@@ -18,7 +18,9 @@
 //!   grade (`terrain::FINE_GRADE`), its edges to the unit.
 //! - *Its edges* with the set: a root is reached by the carve's shoulder
 //!   at most, and the samples of its edge that no carve reaches are on
-//!   the leaf's triangles, the line the leaf's own tile draws there.
+//!   the leaf's triangles, the line the leaf's own tile draws there. The
+//!   leaves are read with the carves of nodes cut into them, as `tiler
+//!   carve` cuts them (`Leaves`).
 //!
 //! A binary of its own: it reads the ground between samples as the page
 //! does (`//terrain`), which what cuts the set's blocks does not, so that
@@ -65,12 +67,52 @@ struct Cli {
     carves: Vec<PathBuf>,
 }
 
-/// The set's leaves of one block, read as they are asked about.
+/// The set's leaves of one block, read as they are asked about, with
+/// the carves of nodes cut into them as `tiler carve` cuts them: each
+/// sample a node names at its height, a sample of water only where the
+/// node raises it, and then dry; a leaf so changed held to the fine
+/// grade. The finer ground then meets the leaves as they are drawn.
 struct Leaves {
     dir: PathBuf,
     block: TileId,
     leaf: u8,
+    /// The nodes in each leaf: where in it, and the height in units.
+    nodes: HashMap<TileId, Vec<(usize, usize, i32)>>,
     loaded: std::cell::RefCell<HashMap<TileId, Option<std::rc::Rc<Tile>>>>,
+}
+
+/// The nodes of the carves of nodes at `leaf`, by the leaves that hold
+/// them: one, or two or four on an edge or a corner.
+fn nodes_by_leaf(carves: &[Carve], leaf: u8) -> HashMap<TileId, Vec<(usize, usize, i32)>> {
+    let cells = (GRID - 1) as i64;
+    let side = |v: i64| {
+        let t = v.div_euclid(cells);
+        let mut out = vec![(t, (v - t * cells) as usize)];
+        if v.rem_euclid(cells) == 0 {
+            out.push((t - 1, cells as usize));
+        }
+        out
+    };
+    let mut out: HashMap<TileId, Vec<(usize, usize, i32)>> = HashMap::new();
+    for carve in carves {
+        for area in &carve.areas {
+            let terrain::CarveSurface::Nodes { level, x, y, heights } = &area.surface else { continue };
+            if *level != leaf {
+                continue;
+            }
+            for ((&x, &y), &mm) in x.iter().zip(y).zip(heights) {
+                let units = (mm as f64 / 1000.0 / terrain::UNIT).round() as i32;
+                for (tx, i) in side(x) {
+                    for &(ty, j) in &side(y) {
+                        if tx >= 0 && ty >= 0 {
+                            out.entry(TileId { level: leaf, x: tx as u32, y: ty as u32 }).or_default().push((i, j, units));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 impl Leaves {
@@ -81,8 +123,23 @@ impl Leaves {
         let mut loaded = self.loaded.borrow_mut();
         if !loaded.contains_key(&id) {
             let path = self.dir.join(id.path());
-            let tile = fs::read(&path).ok().map(|bytes| terrain::decode(&bytes).map(std::rc::Rc::new).map_err(|e| format!("{}: {e}", path.display()))).transpose()?;
-            loaded.insert(id, tile);
+            let mut tile = fs::read(&path).ok().map(|bytes| terrain::decode(&bytes).map_err(|e| format!("{}: {e}", path.display()))).transpose()?;
+            if let (Some(tile), Some(nodes)) = (tile.as_mut(), self.nodes.get(&id)) {
+                let mut changed = false;
+                for &(i, j, after) in nodes {
+                    let n = j * GRID + i;
+                    if tile.water[n] > 0 && after <= tile.heights[n] {
+                        continue;
+                    }
+                    changed |= tile.water[n] != 0 || tile.heights[n] != after;
+                    tile.water[n] = 0;
+                    tile.heights[n] = after;
+                }
+                if changed {
+                    tile.quantise_to(terrain::FINE_GRADE);
+                }
+            }
+            loaded.insert(id, tile.map(std::rc::Rc::new));
         }
         loaded[&id].clone().ok_or(format!("{}: no tile {}", self.dir.display(), id.path()))
     }
@@ -129,7 +186,7 @@ fn run(cli: Cli) -> Result<(), String> {
         }
     }
     fs::create_dir_all(&cli.out).map_err(|e| format!("{}: {e}", cli.out.display()))?;
-    let leaves = Leaves { dir: cli.ground.clone(), block, leaf: cli.leaf, loaded: Default::default() };
+    let leaves = Leaves { dir: cli.ground.clone(), block, leaf: cli.leaf, nodes: nodes_by_leaf(&carves, cli.leaf), loaded: Default::default() };
     let paging = Paging { page_levels: &[root_level], leaf_level: FINEST, extension: "ter" };
     for (&root, &finest) in &roots {
         let mut raster = raster::sample(root, finest, &leaves, None)?;

@@ -24,25 +24,41 @@ struct Density {
 }
 
 type Cell = (i32, i32);
-struct Grid<T>(HashMap<Cell, Vec<T>>);
+/// What lies in each square of `size` metres.
+struct Grid<T> {
+    size: f64,
+    cells: laps::ids::CellMap<Vec<T>>,
+}
 
 impl<T: Copy> Grid<T> {
     fn new() -> Self {
-        Self(HashMap::new())
+        Self::of(GRID)
+    }
+
+    fn of(size: f64) -> Self {
+        Self {
+            size,
+            cells: Default::default(),
+        }
+    }
+
+    fn cell(&self, p: DVec2) -> Cell {
+        let ij = (p / self.size).floor().as_ivec2();
+        (ij.x, ij.y)
     }
 
     fn insert(&mut self, lo: DVec2, hi: DVec2, value: T) {
-        let (west, south) = cell(lo);
-        let (east, north) = cell(hi);
+        let (west, south) = self.cell(lo);
+        let (east, north) = self.cell(hi);
         for y in south..=north {
             for x in west..=east {
-                self.0.entry((x, y)).or_default().push(value);
+                self.cells.entry((x, y)).or_default().push(value);
             }
         }
     }
 
     fn at(&self, p: DVec2) -> impl Iterator<Item = T> + '_ {
-        self.0.get(&cell(p)).into_iter().flatten().copied()
+        self.cells.get(&self.cell(p)).into_iter().flatten().copied()
     }
 }
 
@@ -51,13 +67,23 @@ fn cell(p: DVec2) -> Cell {
     (ij.x, ij.y)
 }
 
-struct Projection(DVec2);
+pub struct Projection(DVec2);
 
 impl Projection {
-    fn new() -> Self {
+    pub fn new() -> Self {
         Self(DVec2::from_array(
             road_design::dimensions::metres_per_degree(37.8),
         ))
+    }
+
+    /// Where a node of the map is, if the street trees need it: the
+    /// caller gathers these in a pass over the map's nodes that it makes
+    /// in any case.
+    pub fn node(&self, lat: f64, lon: f64) -> Option<DVec2> {
+        // Retain a halo for roads and obstacles that cross the coverage boundary.
+        ((BOUNDS[0] - 0.02..=BOUNDS[2] + 0.02).contains(&lat)
+            && (BOUNDS[1] - 0.02..=BOUNDS[3] + 0.02).contains(&lon))
+        .then(|| self.xy(lat, lon))
     }
 
     fn xy(&self, lat: f64, lon: f64) -> DVec2 {
@@ -169,26 +195,20 @@ pub fn exclusion<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> bool {
     })
 }
 
-fn geometry(path: &Path, projection: &Projection) -> Result<Vec<Feature>, String> {
-    let nodes: HashMap<_, _> = mapfile::gather(path, |e, out| {
-        let (id, lat, lon) = match e {
-            Element::Node(n) => (n.id(), n.lat(), n.lon()),
-            Element::DenseNode(n) => (n.id(), n.lat(), n.lon()),
-            _ => return,
-        };
-        // Retain a halo for roads and obstacles that cross the coverage boundary.
-        if (BOUNDS[0] - 0.02..=BOUNDS[2] + 0.02).contains(&lat)
-            && (BOUNDS[1] - 0.02..=BOUNDS[3] + 0.02).contains(&lon)
-        {
-            out.push((id, projection.xy(lat, lon)));
-        }
-    })?
-    .into_iter()
-    .collect();
+/// The roads and building outlines among `nodes`, which are those
+/// `Projection::node` kept, each with its number.
+fn geometry(map: &mapfile::Map, mut nodes: Vec<(i64, DVec2)>) -> Result<Vec<Feature>, String> {
+    // A sorted list, searched: a hash map of these millions of nodes is
+    // filled on one core.
+    if !nodes.is_sorted_by_key(|node| node.0) {
+        laps::parallel::sort_by(&mut nodes, |a, b| a.0.cmp(&b.0));
+    }
+    let place = |id: i64| nodes.binary_search_by_key(&id, |node| node.0).ok().map(|n| nodes[n].1);
+    laps::lap("street trees: nodes");
 
-    mapfile::gather(path, |e, out| {
+    map.gather(mapfile::WAYS, |e, out| {
         let Element::Way(w) = e else { return };
-        if !w.refs().any(|id| nodes.contains_key(&id)) {
+        if !w.refs().any(|id| place(id).is_some()) {
             return;
         }
         let building = w
@@ -203,7 +223,7 @@ fn geometry(path: &Path, projection: &Projection) -> Result<Vec<Feature>, String
             && closed
             && let Some(points) = w
                 .refs()
-                .map(|id| nodes.get(&id).copied())
+                .map(place)
                 .collect::<Option<Vec<_>>>()
         {
             out.push(Feature::Mask(points));
@@ -237,8 +257,8 @@ fn geometry(path: &Path, projection: &Projection) -> Result<Vec<Feature>, String
                 points.clear();
             };
             for id in w.refs() {
-                match nodes.get(&id) {
-                    Some(&p) => points.push((id, p)),
+                match place(id) {
+                    Some(p) => points.push((id, p)),
                     None => push(&mut points),
                 }
             }
@@ -316,8 +336,36 @@ fn footprint_contains(line: &[DVec2], p: DVec2) -> bool {
     inside
 }
 
-fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>, Grid<usize>, Grid<usize>) {
-    let mut nodes = HashMap::<i64, (usize, f64)>::new();
+/// The segments near each point: those whose pavement, or whose median
+/// beside a road the other way, can reach it.
+fn pavement(roads: &[Road], segments: &[Segment]) -> Grid<usize> {
+    let mut nearby = Grid::new();
+    for (s, segment) in segments.iter().enumerate() {
+        let road = &roads[segment.road];
+        segment.edge.index(
+            &mut nearby,
+            (road.width + 17.).max(if road.one_way { 36. } else { 22. }),
+            s,
+        );
+    }
+    nearby
+}
+
+/// The residential segments within 160 m of each point, and more.
+fn residential(roads: &[Road], segments: &[Segment]) -> Grid<usize> {
+    // Each segment goes in with 160 m about it: in squares of twice that
+    // it lies in four or so, in the 64 m squares in forty.
+    let mut residential = Grid::of(320.);
+    for (s, segment) in segments.iter().enumerate() {
+        if roads[segment.road].density_class == Some(0) {
+            segment.edge.index(&mut residential, 160., s);
+        }
+    }
+    residential
+}
+
+fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>) {
+    let mut nodes = laps::ids::IdMap::<(usize, f64)>::default();
     for road in roads
         .iter()
         .filter(|r| !matches!(r.class, Class::Footway | Class::Path | Class::Cycleway))
@@ -331,8 +379,6 @@ fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>, Grid<usize>, Grid<u
 
     let mut segments = Vec::new();
     let mut runs = Vec::new();
-    let mut nearby = Grid::new();
-    let mut residential = Grid::new();
     for (r, road) in roads.iter().enumerate() {
         let mut ordinal = 0;
         let mut run = Block {
@@ -350,14 +396,6 @@ fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>, Grid<usize>, Grid<u
                 continue;
             }
             let s = segments.len();
-            edge.index(
-                &mut nearby,
-                (road.width + 17.).max(if road.one_way { 36. } else { 22. }),
-                s,
-            );
-            if road.density_class == Some(0) {
-                edge.index(&mut residential, 160., s);
-            }
             let mut segment = Segment {
                 road: r,
                 edge,
@@ -405,7 +443,7 @@ fn split_roads(roads: &[Road]) -> (Vec<Segment>, Vec<Block>, Grid<usize>, Grid<u
             runs.push(run);
         }
     }
-    (segments, runs, nearby, residential)
+    (segments, runs)
 }
 
 fn unit(seed: u32) -> f64 {
@@ -421,9 +459,10 @@ fn corridor_halo(lat: f64, lon: f64) -> bool {
 }
 
 pub fn infer(
-    path: &Path,
+    map: &mapfile::Map,
     density_path: &Path,
     areas: &[map_areas::Area],
+    nodes: Vec<(i64, DVec2)>,
     roots: &mut Vec<Root>,
 ) -> Result<usize, String> {
     let density: Density =
@@ -432,40 +471,60 @@ pub fn infer(
     let projection = Projection::new();
     laps::lap("street trees: begin");
     let (mut roads, mut masks) = (Vec::new(), Vec::new());
-    for feature in geometry(path, &projection)? {
+    for feature in geometry(map, nodes)? {
         match feature {
             Feature::Road(road) => roads.push(road),
             Feature::Mask(points) => masks.push(points),
         }
     }
     laps::lap("street trees: read roads and building footprints");
-    Ok(place(density, &projection, roads, &masks, areas, roots))
+    Ok(place(density, &projection, roads, masks, areas, roots))
 }
 
 fn place(
     density: Density,
     projection: &Projection,
     mut roads: Vec<Road>,
-    masks: &[Vec<DVec2>],
+    masks: Vec<Vec<DVec2>>,
     areas: &[map_areas::Area],
     roots: &mut Vec<Root>,
 ) -> usize {
     roads.sort_by_key(|road| road.id);
-    let (segments, runs, pavement, residential) = split_roads(&roads);
-    let mut footprints = Grid::new();
     let footprint_bounds: Vec<_> = masks.iter().map(|line| footprint_bounds(line)).collect();
-    for (i, &(lo, hi)) in footprint_bounds.iter().enumerate() {
-        footprints.insert(lo, hi, i);
-    }
-    let areas: Vec<_> = areas
+    let near: Vec<_> = areas
         .iter()
         .filter(|a| a.reaches(BOUNDS[0], BOUNDS[1], BOUNDS[2], BOUNDS[3]))
-        .map(|area| AreaMask::new(area, projection))
         .collect();
-    let mut exclusions = Grid::new();
-    for (i, area) in areas.iter().enumerate() {
-        exclusions.insert(area.lo, area.hi, i);
-    }
+    laps::lap("street trees: roads in order");
+    let areas = laps::parallel::map(&near, |_, area| AreaMask::new(area, projection));
+    laps::lap("street trees: exclusions in strips");
+    // The indices do not need one another: each is filled on one core,
+    // so each has its own.
+    let (segments, runs, pavement, residential, footprints, exclusions) = std::thread::scope(|scope| {
+        let footprints = scope.spawn(|| {
+            let mut footprints = Grid::new();
+            for (i, &(lo, hi)) in footprint_bounds.iter().enumerate() {
+                footprints.insert(lo, hi, i);
+            }
+            footprints
+        });
+        let exclusions = scope.spawn(|| {
+            let mut exclusions = Grid::new();
+            for (i, area) in areas.iter().enumerate() {
+                exclusions.insert(area.lo, area.hi, i);
+            }
+            exclusions
+        });
+        let join = "an index's thread ended";
+        let (segments, runs) = split_roads(&roads);
+        laps::lap("street trees: blocks");
+        let (nearby, residential) = std::thread::scope(|scope| {
+            let nearby = scope.spawn(|| pavement(&roads, &segments));
+            let residential = residential(&roads, &segments);
+            (nearby.join().expect(join), residential)
+        });
+        (segments, runs, nearby, residential, footprints.join().expect(join), exclusions.join().expect(join))
+    });
 
     laps::lap("street trees: index curbs and exclusions");
     let mut occupied = Grid::new();
@@ -634,6 +693,10 @@ fn place(
         }
     }
     laps::lap("street trees: accept planting sites");
+    // Millions of small lists to free, which another core does while
+    // this one goes on.
+    let held = (roads, masks, segments, runs, pavement, residential, footprints, exclusions, occupied, areas, footprint_bounds);
+    std::thread::spawn(move || drop(held));
     roots.len() - start
 }
 
@@ -675,7 +738,7 @@ mod tests {
                 roads.reverse();
             }
             let mut roots = vec![surveyed.clone()];
-            place(density, &projection, roads, &[], &[], &mut roots);
+            place(density, &projection, roads, Vec::new(), &[], &mut roots);
             roots
         };
         let roots = scenario(false);

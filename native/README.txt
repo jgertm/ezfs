@@ -30,7 +30,19 @@ Report a problem
 
 The program writes a log in ~/.local/share/ezfs/native.log.
 The log records the start, the GPU, the window, the surface, the gamepads, and a program that stops.
+A level line records each change of the render scale, the detail, and the frame rate, with the frame times.
+A display line records the refresh rate of the monitor. The program assumes 60 Hz if the monitor gives no rate.
+Under gamescope on the Steam Deck, the display line records the panel rate that gamescope gives.
+A frames line records the frame count and the current level at intervals of five minutes.
 A full log becomes native.log.1. Each file is at most 256 KB. The log holds no personal data.
+
+The program also keeps a session record of each flight in ~/.local/share/ezfs/records/.
+The record holds the inputs and the clock, not video. It takes approximately 13 MB for each hour and at most 1 GiB.
+A replay of the record shows the same flight again. Use --no-record to fly without a record.
+See record/README.md for the format, the upload, and the replay.
+
+Use --vulkan-memory with a duration in seconds to print the memory heaps of each GPU.
+Each line gives the size of a heap, the budget from the Vulkan driver, and the memory held.
 Send both files with a report of a hang or a failure.
 
 Measure performance
@@ -42,6 +54,12 @@ Measure performance
 The benchmark waits for each scene to load. It draws ten warm-up frames.
 The default measurement uses 300 frames. It writes the report in ~/.local/share/ezfs/benchmarks/.
 Use --out to select a different location. Use --help for all options.
+
+Use --frame-log FILE to record each displayed frame of a flight.
+Each line gives the time, the interval, the detail level, the position, and the GPU time of each pass.
+If the address holds the level (scale=, detail=, reach=), each line gives the CPU and GPU time of that frame.
+Use --stop-after SECONDS to end a flight without input.
+The timed Deck flights use both (deck/flights/README.md).
 
 The Deck scene list is gallery/deck.json. Select a route with this command.
 

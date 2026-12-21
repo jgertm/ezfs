@@ -272,16 +272,19 @@ impl Roads {
 async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), Error> {
     let address = fetch.address();
     let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
     match fetch.item {
         Item::Tile(id) => {
             // The table the shader reads was worked out when the tile
-            // was written: nothing to do here but take it.
-            let (held, words) = RoadTile::cells(&bytes).map_err(|e| error(&e))?;
+            // was written, all but the far field's vehicles, which
+            // `cells` adds: off the frame's thread where there is one.
+            let (held, words, jurisdiction) = assets::load_decoded(&address, |bytes| {
+                let (held, words) = RoadTile::cells(&bytes)?;
+                Ok((held, words, RoadTile::jurisdiction(&bytes)?))
+            })
+            .await?;
             if held != id {
                 return Err(error(&"holds another tile"));
             }
-            let jurisdiction = RoadTile::jurisdiction(&bytes).map_err(|e| error(&e))?;
             let mut r = roads.borrow_mut();
             r.jurisdiction = Some(jurisdiction);
             if id.level == GLOW_LEVEL {
@@ -291,6 +294,7 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), Error> {
             r.arrived.push((id, words));
         }
         Item::Page(root) => {
+            let bytes = assets::load_bytes(&address).await?;
             let page = Page::decode(&bytes).map_err(|e| error(&e))?;
             if page.root != root {
                 return Err(error(&"holds another page"));

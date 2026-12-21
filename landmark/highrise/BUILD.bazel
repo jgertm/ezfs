@@ -3,9 +3,9 @@ load("@rules_rust//rust:defs.bzl", "rust_library")
 rust_library(
     name = "highrise",
     crate_name = "highrise",
-    srcs = ["lib.rs", "rectangular.rs"],
+    srcs = ["district.rs", "lib.rs", "rectangular.rs"],
     crate_root = "lib.rs",
     edition = "2024",
     visibility = ["//visibility:public"],
-    deps = ["//landmark/format", "@crates//:glam", "@crates//:serde"],
+    deps = ["//landmark/format", "@crates//:earcutr", "@crates//:glam", "@crates//:serde"],
 )

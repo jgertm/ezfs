@@ -29,6 +29,25 @@ Add the simulator to Steam
 Use the left stick for pitch and roll. Use the right stick to move the camera.
 Press Menu to pause. Open Controls in the pause menu to check the gamepad layout.
 
+Set the refresh rate
+--------------------
+
+The Deck OLED panel runs at 90 Hz. The simulator then holds 90, 45, or 30 frames per second.
+Outside cities, the Deck needs approximately 16 ms for a frame. That is too slow for 90 and fast enough for 60.
+The simulator cannot set the panel rate itself. Use the Steam setting for the game.
+
+1. Start the simulator in Gaming Mode.
+2. Press the Quick Access button (...).
+3. Select Performance.
+4. Enable Use per-game profile.
+5. Set Refresh Rate to 60 Hz.
+
+Steam uses the setting only while this game has focus. Other games keep their rates.
+At 60 Hz, the simulator holds 60 or 30 frames per second.
+The Deck's cost model predicts 60 instead of 45 over sparse country and over the bay.
+It predicts 30 instead of 45 at low sun and at night. Cities stay at 30.
+To hold 45 again, set Refresh Rate to 90 Hz.
+
 Check a black screen
 --------------------
 

@@ -3,6 +3,7 @@
 load("@rules_rust//rust:defs.bzl", "rust_binary")
 
 DEPS = [
+    "//record",
     "//site",
     "//telemetry",
     "//terrain:format",

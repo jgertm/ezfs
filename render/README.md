@@ -2,12 +2,20 @@
 
 The hybrid renderer uses one sample per pixel for terrain, water, pavement, and sky.
 It smooths their edges before it draws buildings, landmarks, bridges, and aircraft with four samples.
+It draws far buildings with one sample: a cell where a pixel is 3.2 m or more at the buildings' detail. Their edges against each other can crawl.
+Thus the hybrid picture differs from the four-sample picture at the far buildings' edges. Elsewhere the two pictures are almost the same.
 It draws lights with one sample. The `samples` setting also accepts `1` or `4` for the whole scene.
 
 ## Light and exposure
 
 - Terrain detail below the heightfield resolution does not cast shadows. Distant terrain and the Moon do not cast shadows.
 - Shadow maps limit the sharpness and range of shadows. One thin member can darken another.
+- Buildings and landmarks cast shadows to 24 km from the camera. Each shadow map holds what can shade the picture.
+- The two coarsest maps get the buildings from a coarse level, within two texels of their shapes. A block top can be lower than its tallest building.
+- A building 8 m high or less, or 64 m² in plan or less, casts shadows to 900 m. Its shadow fades out between 720 m and 855 m.
+- A building narrower than half a map texel casts no shadow in that map. In the two coarsest maps, the limit is twice that. Its shadow fades out where the finer map ends.
+- Bridge and viaduct decks, trees, and the Oakland containers cast shadows to 900 m. Their shadows fade out between 720 m and 855 m.
+- Ground plants cast no shadows.
 - Landmark shadows get the solar penumbra from the mean distance of the nearby blockers. Coarse map texels limit its shape.
 - A blocker that a coarse map omits gets no penumbra. Terrain and aircraft shadows omit the solar penumbra.
 - Ambient light at a landmark depends on its own geometry. Nearby terrain and other landmarks do not screen the sky.
@@ -18,6 +26,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
 - The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
 - Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
+- A point light shows only above the pilot threshold of ICAO Doc 9328, adapted to the image. The fade near the threshold is a rule. Stars omit the threshold.
 - Aircraft lights use minimum regulatory intensities and representative beams. They cast no shadows. The landing light does not illuminate the aircraft itself.
 
 ## Sky and clouds
@@ -25,6 +34,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Haze has one aerosol type and one height profile for the scene. It omits humidity growth and high-altitude background aerosols.
 - The atmosphere follows a sphere fitted at the camera. It uses a fixed ground reflectance and an approximate ozone profile.
 - Haze between the camera and a surface uses a table of 32 by 32 directions fixed to the world. The directions are dense near the horizon and the Sun.
+- The haze table is kept with the sky-view table. A kept table can be up to 0.5% off the haze that it stands for.
 - Land reads the haze table at its vertices. Open water reads it at each pixel, because its triangles are kilometres wide.
 - The table's rays continue below sea level through air at sea-level density. Land beyond the sea-level point of a ray then gets smooth haze.
 - Away from the Sun, the table has steps of up to 22 degrees in azimuth. Haze that the Moon lights can show these steps.
@@ -56,6 +66,29 @@ The simulator shows visibility without a separate ceiling readout.
 - Seasonal ground colours use observations from 2004. The global images lack valley-scale detail. Three bands approximate the spectrum.
 - The land reflects light as a matt surface. Its correction for slope can remove differences in vegetation on opposing slopes.
 - Tidal flats and salt marshes lack distinct materials. The sky model uses constant ground reflectance, which can make haze too bright over dark land.
+
+## Reach
+
+The reach is the factor that moves the house fade and the building tile choice farther out. The controller in `render::scale` sets it in five steps from 1 to 2.5.
+
+- The upper limit is 2.5 for all picture sizes. At 2.5, an 8 m house is one pixel wide where its fade starts and half a pixel wide where the fade ends.
+- Haze can set a lower limit. The page does not use a step if its houses fade out beyond the meteorological visibility. The page corrects that range for the aircraft height.
+- The tile pyramid sets no limit. Level 13 and finer tiles hold all houses, and the root level covers all building data.
+- The cost limit is the cost of a dense city at reach 1 on the same picture height. The cost is the number of tiles, the triangles, and the bytes of the tiles. The page estimates the cost from the tile metadata for each step. It uses the larger cost from the camera and from a point 10 s ahead on the track.
+- The frame limit is the measured frame time. The page increases the reach only at full detail, at full picture size, and at the display rate.
+- The page increases the reach by one step when the next step costs less than 0.8 of the budget. It decreases the reach immediately when the current step costs more than the budget. After a decrease, it waits before the next increase. The wait doubles for each decrease within 64 s.
+- The drawn reach moves to a new step in approximately 1 s. The fade moves with it.
+
+## Frame rate
+
+The controller in `render::scale` holds the display rate or a whole fraction of it, down to 30 frames per second.
+A 90 Hz display thus gives 90, 45, or 30. A 60 Hz display gives 60 or 30.
+
+- The program can tell the controller the display rates that it can set (`Input::Modes`). The controller then also uses the fractions of each of these rates.
+- The controller uses one rule for all rates. It keeps the highest rate that a picture of at least 0.75 of full size holds.
+- `State::wanted` gives the display rate for the level. The program sets that rate.
+- No program sets a display rate at this time. The browser cannot. Gamescope on the Steam Deck has no request for the rate of one program ([Deck guide](../deck/README.txt)).
+- `//app:headless_fidelity_test` flies panels of 60, 90, 120, and 144 Hz with and without display modes.
 
 ## Aircraft image
 

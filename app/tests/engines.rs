@@ -27,6 +27,8 @@ fn the_page_starts_and_flies_in_firefox() -> io::Result<()> {
     assert!(held > 0, "Firefox holds none of the GPU's memory: it does not draw on it");
     let allowed: u64 = std::env::var(browser::GPU_MIB).ok().and_then(|mib| mib.parse().ok()).unwrap_or(u64::MAX);
     assert!(held <= allowed, "Firefox holds {held} MiB of the GPU's memory and the test said {allowed}: give its rule gpu_mib = {}", held * 13 / 10);
+    eprintln!("The worker: {}", browser::firefox::worker_state());
+    firefox.passed();
     let _ = server;
     Ok(())
 }

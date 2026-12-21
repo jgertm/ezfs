@@ -152,12 +152,11 @@ impl Class {
     }
 
     /// Initial GPU memory budget in bytes. Return `None` for an unlimited budget.
-    /// Phones use 320 MiB. Tablets use twice that amount. Halve the budget if `deviceMemory` reports less than 4 GB.
+    /// Phones use `PHONE.memory`. Tablets use `TABLET.memory`. Halve the budget if `deviceMemory` reports less than 4 GB.
     pub fn budget(self, device: &Device) -> Option<u64> {
-        let mib = |n: u64| n * 1024 * 1024;
         let base = match self {
-            Class::Phone => mib(320),
-            Class::Tablet => mib(640),
+            Class::Phone => PHONE.memory,
+            Class::Tablet => TABLET.memory,
             Class::Desktop => return None,
         };
         Some(if device.memory_gb.is_some_and(|gb| gb < 4.0) { base / 2 } else { base })
@@ -171,6 +170,62 @@ impl Class {
         }
     }
 }
+
+/// A device class the game is made to run on, and the GPU memory a
+/// page may hold there. The page holds a phone or a tablet to its
+/// memory at run time (`Class::budget`). The gallery holds each scene
+/// to the memory of the smallest device it is made for
+/// (`//render:devices`, gallery/README.md).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Target {
+    /// The name a gallery scene uses for it: `scene(device = ...)`.
+    pub name: &'static str,
+    /// Bytes.
+    pub memory: u64,
+    /// Words that name the device in the file name of its benchmark in
+    /// perf/ (`perf::slug`). Empty if no adapter name identifies it.
+    pub adapters: &'static [&'static str],
+}
+
+/// A phone: 320 MiB, a choice. No browser publishes what a page may
+/// hold on the GPU (see the top of this file).
+pub const PHONE: Target = Target { name: "phone", memory: 320 << 20, adapters: &[] };
+
+/// A tablet: twice a phone, a choice.
+pub const TABLET: Target = Target { name: "tablet", memory: 640 << 20, adapters: &[] };
+
+/// The Steam Deck, the first device the game is made for. Its GPU shares
+/// the 16 GB of memory, and the firmware reserves 1 GiB of it for the
+/// GPU (`STEAM_DECK_VRAM`). The rest of the system holds
+/// `STEAM_DECK_SYSTEM` of that. A page that keeps within what is left
+/// does not spill into memory the driver maps on demand (GTT).
+pub const STEAM_DECK: Target = Target {
+    name: "steam-deck",
+    memory: STEAM_DECK_VRAM - STEAM_DECK_SYSTEM,
+    // The GPU's names in libdrm's amdgpu.ids, as Chrome reports them in
+    // the adapter's description: 163F is the LCD model, 1435 the OLED.
+    adapters: &["custom-gpu-0405", "custom-gpu-0932"],
+};
+
+/// The Steam Deck's GPU memory: `mem_info_vram_total` of amdgpu in
+/// sysfs, 1,073,741,824 bytes, read on a Steam Deck OLED (BIOS F7G0114)
+/// on 2026-12-11. It is the firmware's default "UMA frame buffer size".
+pub const STEAM_DECK_VRAM: u64 = 1 << 30;
+
+/// What Gaming Mode holds of `STEAM_DECK_VRAM` with Steam open and no
+/// game: `mem_info_vram_used`, 261,132,288 bytes (249.0 MiB), read on
+/// the same Deck on the same day, rounded up to 250 MiB.
+pub const STEAM_DECK_SYSTEM: u64 = 250 << 20;
+
+/// The user's MacBook Pro (14-inch, M1 Pro, 16 GB), which draws the
+/// gallery's scenes at its canvas (`scene(native = True)`). Its GPU
+/// shares the 16 GB with the system (Apple, MacBook Pro 14-inch 2021
+/// technical specifications). A page may hold a quarter of that, a
+/// choice: macOS, the browser and other applications hold the rest.
+pub const MAC: Target = Target { name: "mac", memory: (16 << 30) / 4, adapters: &[] };
+
+/// Every device class, the smallest memory first.
+pub const TARGETS: [Target; 4] = [PHONE, TABLET, STEAM_DECK, MAC];
 
 /// What a page draws within a budget: the most its picture may be, as a
 /// share of the canvas across, and how many samples its scene has.
@@ -327,6 +382,12 @@ mod tests {
         assert_eq!(Class::Phone.budget(&phone()), Some(320 << 20));
         assert_eq!(Class::Phone.budget(&Device { memory_gb: Some(2.0), ..phone() }), Some(160 << 20));
         assert_eq!(Class::Tablet.budget(&phone()), Some(640 << 20));
+    }
+
+    #[test]
+    fn the_targets_go_from_the_least_memory_to_the_most() {
+        assert!(TARGETS.windows(2).all(|pair| pair[0].memory < pair[1].memory), "{TARGETS:?}");
+        assert_eq!(STEAM_DECK.memory, 774 << 20);
     }
 
     #[test]

@@ -16,6 +16,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 site = { path = "../site" }
 winit = { workspace = true }
+x11rb = { workspace = true }
+ash = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan", "metal"] }
 
 # For tests/, which run on the build machine or the GPU worker.

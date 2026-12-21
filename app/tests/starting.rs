@@ -176,10 +176,13 @@ fn bytes_share(chrome: &mut Chrome) -> io::Result<f64> {
 }
 
 /// What the page's loading bar showed, taken every 20 ms from before
-/// the page's own scripts ran: the bar, the word, the page's marks, and
-/// the files of the start come, by resource timing.
+/// the page's own scripts ran: the bar, its bytes' part
+/// (`data-bytes-come`, from the app's start), the word, the page's
+/// marks, and the files of the start come, by resource timing. The
+/// default resource timing buffer keeps only 250 files.
 const SAMPLER: &str = r#"
 window.__bar = [];
+performance.setResourceTimingBufferSize(100000);
 setInterval(() => {
     const loading = document.getElementById('loading');
     if (!loading) return;
@@ -188,6 +191,7 @@ setInterval(() => {
     window.__bar.push({
         t: performance.now(),
         p: Number(loading.dataset.progress ?? 0),
+        bytes: loading.dataset.bytesCome === undefined ? null : Number(loading.dataset.bytesCome),
         width: parseFloat(document.getElementById('loading-bar').style.width || '0'),
         word: document.getElementById('loading-stage').textContent,
         assets: marks.includes('ezfs:assets'),
@@ -241,34 +245,49 @@ fn the_loading_bar_runs_once_to_the_complete_picture() -> io::Result<()> {
     let last = samples.last().expect("a sample");
     assert_eq!(at(last, "p"), 1.0, "{last}");
     assert_eq!(last["word"], "Ready");
-    // While the files of the start come, the bar is their share of the
-    // bytes on the wire: no less than the files come in all, no more
-    // than those and as many of the largest of the rest as the page has
-    // on the wire at once (app/src/gate.rs, SLOTS) beside the code's.
+    // While the files of the start come, the bar's bytes' part is
+    // their share of the bytes on the wire: no less than the files come
+    // in all, no more than those and as many of the largest of the rest
+    // as the page has on the wire at once (app/src/gate.rs, SLOTS)
+    // beside the code's. The page's script shows the bytes alone; from
+    // the app's start the bar holds the bytes' part and more, because
+    // the shaders and the picture's files count while the files come
+    // and are read (app/src/loading.rs). The start's files are those
+    // come at the `assets` mark: a clear sky does not ask for the
+    // clouds' noise.
+    let come_of = |s: &serde_json::Value| -> Vec<String> {
+        s["come"].as_array().expect("come").iter().filter_map(|p| p.as_str()).filter(|p| sizes.get(*p).is_some()).map(String::from).collect()
+    };
+    let asked = come_of(samples.iter().find(|s| s["assets"] == true).expect("a sample after the assets mark"));
     let wire = |path: &str| sizes[path][1].as_f64().unwrap_or(0.0);
-    let paths: Vec<&String> = sizes.as_object().expect("sizes").keys().collect();
-    let total: f64 = paths.iter().map(|p| wire(p)).sum();
+    let total: f64 = asked.iter().map(|p| wire(p)).sum();
     let downloading: Vec<&serde_json::Value> = samples.iter().filter(|s| s["assets"] == false).collect();
+    let bytes_of = |s: &serde_json::Value| s["bytes"].as_f64().unwrap_or(at(s, "p") / share);
     let mut moves = 0;
     for pair in downloading.windows(2) {
-        moves += (at(pair[1], "p") > at(pair[0], "p")) as u32;
+        moves += (bytes_of(pair[1]) > bytes_of(pair[0])) as u32;
     }
+    // How far the whole bar went past the bytes' bound: the shaders'
+    // and the picture's parts, which the test says for its log.
+    let mut beyond: f64 = 0.0;
     for s in &downloading {
-        let come: Vec<&str> = s["come"].as_array().expect("come").iter().filter_map(|p| p.as_str()).filter(|p| sizes.get(*p).is_some()).collect();
-        let mut rest: Vec<f64> = paths.iter().filter(|p| !come.contains(&p.as_str())).map(|p| wire(p)).collect();
+        let come = come_of(s);
+        let mut rest: Vec<f64> = asked.iter().filter(|p| !come.contains(p)).map(|p| wire(p)).collect();
         rest.sort_by(|a, b| b.total_cmp(a));
         let on_wire: f64 = rest.iter().take(6).sum::<f64>() / total;
-        let come: f64 = come.iter().map(|p| wire(p)).sum::<f64>() / total;
-        let bar = at(s, "p") / share;
-        assert!(bar >= come - 0.02 && bar <= come + on_wire + 0.02, "the bar, {bar:.3} of the bytes' share, with {come:.3} of the bytes come and {on_wire:.3} at most on the wire: {s}");
+        let come: f64 = come.iter().filter(|p| asked.contains(p)).map(|p| wire(p)).sum::<f64>() / total;
+        let bytes = bytes_of(s);
+        assert!(at(s, "p") >= share * bytes - 1e-4, "the bar is less than its bytes' part, {bytes:.4} of {share}: {s}");
+        beyond = beyond.max(at(s, "p") / share - (come + on_wire + 0.02));
+        assert!(bytes >= come - 0.02 && bytes <= come + on_wire + 0.02, "the bytes' part of the bar, {bytes:.3}, with {come:.3} of the bytes come and {on_wire:.3} at most on the wire: {s}");
     }
-    assert!(moves >= 5, "the bar moved {moves} times while the start's files came");
+    assert!(moves >= 5, "the bytes' part of the bar moved {moves} times while the start's files came");
     // And it said what it did. The pipelines are made while the files
     // come, so on this link there may be no wait for them to name.
     let words: std::collections::BTreeSet<&str> = samples.iter().filter_map(|s| s["word"].as_str()).collect();
     for word in ["Downloading", "Ready"] {
         assert!(words.contains(word), "never said {word}: {words:?}");
     }
-    println!("{} samples, {moves} moves while downloading, words {words:?}", samples.len());
+    println!("{} samples, {moves} moves while downloading, words {words:?}, the whole bar at most {beyond:+.3} of the bytes' share past the bytes' bound", samples.len());
     Ok(())
 }

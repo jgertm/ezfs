@@ -1,7 +1,7 @@
 load("@rules_python//python:defs.bzl", "py_binary")
 load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load("@rules_rust_wasm_bindgen//:defs.bzl", "rust_wasm_bindgen")
-load("//gallery:renderer.bzl", "browser_test")
+load("//gallery:renderer.bzl", "HOST_VISIBLE_MIB", "browser_test")
 load(":asked.bzl", "asked")
 load(":optimised.bzl", "optimised")
 load("//about:defs.bzl", "REPOSITORY")
@@ -50,6 +50,7 @@ _SHARED_DEPS = [
     "@crates//:png",
     "@crates//:futures-util",
     "//building",
+    "//chart",
     "//clouds",
     "//input",
     "//land",
@@ -185,8 +186,12 @@ rust_library(
         "PREPARED_SHADERS": "$(execpath //render:prepared)",
         "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
-    visibility = ["//native:__pkg__"],
+    visibility = [
+        "//costmap:__pkg__",
+        "//native:__pkg__",
+    ],
     deps = _SHARED_DEPS + [
+        "//record",
         "//render:render_lean",
         "//site",
         "@crates//:futures-executor",
@@ -199,6 +204,7 @@ rust_library(
     name = "headless",
     testonly = True,
     srcs = ["headless/lib.rs"],
+    visibility = ["//costmap:__pkg__"],
     data = [
         "//web:packed_site",
         "//web:terrain_tars_index",
@@ -234,6 +240,17 @@ rust_binary(
         ":headless",
         "@crates//:clap",
     ],
+)
+
+# The flights of :asked_addresses in the ordinary suite: a flight that
+# cannot finish stops a publish, so it fails here first.
+rust_test(
+    name = "asked_test",
+    size = "small",
+    srcs = ["tests/asked.rs"],
+    data = [":asked_addresses"],
+    edition = "2024",
+    env = {"ASKED": "$(rootpath :asked_addresses)"},
 )
 
 asked(
@@ -280,8 +297,12 @@ asked(
             ":app_native",
             ":headless",
             "//input",
+            "//record",
+            "//render",
             "//session",
             "//sim",
+            "@crates//:glam",
+            "@crates//:png",
             "@crates//:serde_json",
         ],
     )
@@ -289,17 +310,25 @@ asked(
         "aircraft",
         "airport",
         "credits",
+        "draw_distance",
+        "fetches",
+        "fidelity",
         "flies",
         "frame_work",
         "gamepad",
+        "map",
         "menu_fit",
         "menu_touch",
         "mouse",
         "pause",
+        "reach",
+        "replay",
         "settings",
+        "shadow_pop",
         "stall",
         "start",
         "touch_strip",
+        "traffic",
         "tuning",
         "tutorial",
         "tutorial_menu",
@@ -1093,8 +1122,9 @@ browser_test(
         "FIREFOX_LIBS_ROOT": "$(rlocationpath @firefox//:libs_root)",
         "SERVER": "$(rootpath //server:packed)",
     },
-    # Firefox's processes held 839 MiB of the GPU's memory.
-    gpu_mib = 1100,
+    # Firefox's processes held 839 MiB of the GPU's memory. The figure
+    # is for the host-visible memory that Firefox needs free.
+    gpu_mib = HOST_VISIBLE_MIB,
     deps = [
         "//browser",
         "//gallery",
@@ -1141,6 +1171,17 @@ rust_test(
     edition = "2024",
     size = "small",
     deps = ["//clouds", "//input", "//session", "//sim", "//sky"],
+)
+
+# The reach's budget, the air's bound on it, its easing and its gauge,
+# alone.
+rust_test(
+    name = "reach_test",
+    srcs = ["src/reach.rs"],
+    crate_root = "src/reach.rs",
+    edition = "2024",
+    size = "small",
+    deps = ["//render:render_lean"],
 )
 
 # Every step's words, for every family, in two lines on every screen.
@@ -1193,6 +1234,30 @@ browser_test(
     name = "fidelity_trace_test",
     srcs = ["tests/fidelity_trace.rs"],
     apart = 9,
+    data = ["//server:packed"],
+    edition = "2024",
+    env = {"SERVER": "$(rootpath //server:packed)"},
+    pool = "bench",
+    size = "large",
+    tags = [
+        "cpu:4",
+        "manual",
+    ],
+    deps = [
+        "//browser",
+        "//gallery",
+        "@crates//:serde_json",
+    ],
+)
+
+# Frame times of a live flight near Byron and over San Francisco on the
+# bench worker at a Steam Deck's 1280 by 720, with the buildings' reach
+# held at today's and as the page chooses it (render::scale, "Reach"). A
+# timing, which nothing is built from: manual, with --config=bench. Its
+# outputs are reach-*.json.
+browser_test(
+    name = "reach_flight_test",
+    srcs = ["tests/reach_flight.rs"],
     data = ["//server:packed"],
     edition = "2024",
     env = {"SERVER": "$(rootpath //server:packed)"},

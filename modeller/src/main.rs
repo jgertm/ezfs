@@ -132,8 +132,9 @@ enum Command {
         /// at a time, its own tile from theirs (`buildings-top`).
         #[arg(long)]
         quarter: String,
-        /// Where to write the blocks of buildings the quarter's tile
-        /// holds, JSON, for the block's tile to be made from.
+        /// Where to write the blocks of buildings and of far casters the
+        /// quarter's tile holds (`buildings::Items`), JSON, for the
+        /// block's tile to be made from.
         #[arg(long)]
         items: PathBuf,
         /// Its buildings, from `surveyor building-heights`.
@@ -191,6 +192,9 @@ enum Command {
         /// Each block's nodes (`buildings`).
         #[arg(long)]
         nodes: Vec<PathBuf>,
+        /// Each block's report (`buildings::Report`), for its window scale.
+        #[arg(long)]
+        reports: Vec<PathBuf>,
         /// Where the blocks' directories are served, from the site's root.
         #[arg(long)]
         dir: String,
@@ -324,6 +328,21 @@ enum Command {
         /// Where to write what was made, JSON.
         #[arg(long)]
         report: PathBuf,
+        /// The block directories of the terrain as cut, before any carve,
+        /// and its finest level: the decks' profiles and the ground
+        /// shaped to their approaches are made from it.
+        #[arg(long, value_delimiter = ',', required = true)]
+        terrain: Vec<PathBuf>,
+        #[arg(long)]
+        leaf_level: u8,
+        /// Where to write the carve that shapes the terrain to the
+        /// approaches and keeps it under the decks.
+        #[arg(long)]
+        carve: PathBuf,
+        /// Where to write where no tree stands: the decks and the roads
+        /// on embankments (landmark/vegetation/clear.rs).
+        #[arg(long)]
+        clear: PathBuf,
     },
     #[cfg(tool_index)]
     /// The list of landmarks, from their entries.
@@ -351,6 +370,13 @@ enum Command {
         pages: PathBuf,
         #[arg(long)]
         pages_path: String,
+        /// An airport's pavement, a level's file, and where it is served
+        /// (`--pavement-path`), in the same order: the landmarks' budgets
+        /// count its chunks as draws (`landmark::budget`).
+        #[arg(long)]
+        pavement: Vec<PathBuf>,
+        #[arg(long)]
+        pavement_path: Vec<String>,
         #[arg(required = true)]
         entries: Vec<PathBuf>,
     },
@@ -613,7 +639,7 @@ fn run(command: Command) -> Result<(), String> {
             for ((items, nodes), report) in items.iter().zip(&quarter_nodes).zip(&quarter_report) {
                 let report: buildings::Report = serde_json::from_value(json(report)?).map_err(|e| format!("{}: {e}", report.display()))?;
                 let quarter = terrain::TileId { level: report.block[0] as u8, x: report.block[1], y: report.block[2] };
-                let found: Vec<building::lod::Item> = serde_json::from_value(json(items)?).map_err(|e| format!("{}: {e}", items.display()))?;
+                let found: buildings::Items = serde_json::from_value(json(items)?).map_err(|e| format!("{}: {e}", items.display()))?;
                 held.insert(quarter, found);
                 let roots: Vec<landmark::bridges::Node> = serde_json::from_value(json(nodes)?).map_err(|e| format!("{}: {e}", nodes.display()))?;
                 for node in roots {
@@ -653,13 +679,20 @@ fn run(command: Command) -> Result<(), String> {
             write(&report, &buildings::Report { block: [block.level as u32, block.x, block.y], buildings: list.len(), window_scale, land_light_lm: light.land, windows_lm: light.windows, levels })
         }
         #[cfg(tool_buildings)]
-        Command::BuildingsRoot { nodes, dir, block_level, out } => {
+        Command::BuildingsRoot { nodes, reports, dir, block_level, out } => {
             let blocks = nodes
                 .iter()
                 .map(|path| serde_json::from_str::<Vec<landmark::bridges::Node>>(&read(path)?).map_err(|e| format!("{}: {e}", path.display())))
                 .collect::<Result<Vec<_>, String>>()?;
             let attribution = vec![landmark::osm::ATTRIBUTION.to_string(), building::tile::MICROSOFT.to_string()];
-            write(&out, &buildings::root(blocks, &dir, block_level, attribution))
+            let window_scales = reports
+                .iter()
+                .map(|path| {
+                    let report: buildings::Report = serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok((report.block, report.window_scale))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            write(&out, &buildings::root(blocks, &dir, block_level, attribution, window_scales))
         }
         #[cfg(tool_airports)]
         Command::PaveLevel { pavement, terrain, leaf_level, tolerances, level, out, same } => {
@@ -788,13 +821,14 @@ fn run(command: Command) -> Result<(), String> {
             write(&out, &entry)
         }
         #[cfg(tool_spans)]
-        Command::Spans { spans: path, out, dir, root, summaries, report } => {
-            let made = spans::run(&path, &out, &root, &summaries, &dir)?;
+        Command::Spans { spans: path, out, dir, root, summaries, report, terrain, leaf_level, carve, clear } => {
+            let ground = landmark_ground::Ground::new(&landmark_ground::blocks(&terrain), leaf_level)?;
+            let made = spans::run(&path, &out, &root, &summaries, &dir, &ground, leaf_level, &carve, &clear)?;
             eprintln!("modeller spans: {} decks, {} planned, {} refused, {} pieces", made.decks, made.planned, made.refused.len(), made.pieces);
             write(&report, &made)
         }
         #[cfg(tool_index)]
-        Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path, root, pages, pages_path } => {
+        Command::Index { out, entries, lights, lights_path, light_cells, light_cells_path, root, pages, pages_path, pavement, pavement_path } => {
             let raw: Vec<serde_json::Value> = entries.iter().map(|path|
                 serde_json::from_str(&read(path)?).map_err(|e| format!("{}: {e}", path.display()))
             ).collect::<Result<_, String>>()?;
@@ -807,6 +841,16 @@ fn run(command: Command) -> Result<(), String> {
             if lights.len() != lights_path.len() {
                 return Err("as many --lights-path as --lights".into());
             }
+            if pavement.len() != pavement_path.len() {
+                return Err("as many --pavement-path as --pavement".into());
+            }
+            // Each landmark held to its budget, before anything is written.
+            let paved: std::collections::HashMap<&str, &PathBuf> = pavement_path.iter().map(String::as_str).zip(&pavement).collect();
+            landmark::budget::check(&landmarks, |served| {
+                let file = paved.get(served).ok_or_else(|| format!("{served}: a pavement the list names and the build did not give (--pavement)"))?;
+                let bytes = fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+                landmark::paving::Paving::chunks(&bytes).map(u64::from).map_err(|e| format!("{}: {e}", file.display()))
+            })?;
             // Each region's set cut into tiles, each written as a set of
             // its own under the directory of cells: `<set>/<level>/<x>/<y>.lights.json`.
             let mut cells = Vec::new();
@@ -844,7 +888,8 @@ fn run(command: Command) -> Result<(), String> {
             fs::create_dir_all(&pages).map_err(|e| format!("{}: {e}", pages.display()))?;
             fs::write(&root, serde_json::to_string(&paged_root).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", root.display()))?;
             eprintln!("modeller index: {} landmarks; a root of {} cells and {} pages", index.landmarks.len(), paged_root.cells.len(), paged.len());
-            write(&out, &index)
+            // Compact: the tests read the whole list, and spaces would add half again.
+            fs::write(&out, serde_json::to_string(&index).map_err(|e| e.to_string())? + "\n").map_err(|e| format!("{}: {e}", out.display()))
         }
     }
 }

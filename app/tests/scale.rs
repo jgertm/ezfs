@@ -177,9 +177,16 @@ mod fed {
         assert!(scale < 1.0 && scale >= 0.5, "{down}");
         assert_eq!(down["settled"], true, "{down}");
         assert_eq!(down["saved"]["scale"].as_f64(), Some(scale), "the level held is saved: {down}");
+        // The line the native program writes to its log at each change
+        // says the same level, and the times it was chosen from. The page
+        // writes it with its next frame, after the feed's answer.
+        chrome.wait_for(&format!("document.body.dataset.level?.startsWith('scale {scale:.4} of ')"), patience)?;
+        let line = chrome.evaluate("document.body.dataset.level")?;
+        let line = line.as_str().unwrap_or_default();
+        assert!(line.starts_with(&format!("scale {scale:.4} of ")) && line.contains(", detail ") && line.contains(", 30 frames/s of 60 Hz, cpu ") && line.contains(" ms, gpu "), "{line}");
         drawn_at(&mut chrome, scale)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
-        let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v1')")?;
+        let stored = chrome.evaluate("localStorage.getItem('ezfs.fidelity.v2')")?;
         let stored: Value = serde_json::from_str(stored.as_str().unwrap_or("null")).map_err(io::Error::other)?;
         println!("stored: {stored}");
         assert_eq!(stored["scale"].as_f64(), Some(scale), "{stored}");
@@ -199,6 +206,11 @@ mod fed {
         let up = fly(&mut chrome, &mut t, &light, 20)?;
         println!("light: {up}");
         assert_eq!((up["scale"].as_f64(), up["rung"].as_f64(), up["rate"].as_f64()), (Some(1.0), Some(0.0), Some(60.0)), "{up}");
+        // With room to spare, and the GPU's time measured, the buildings
+        // reach out past full detail (`render::scale`, "Reach").
+        if up["most_reach"].as_u64().is_some_and(|most| most > 0) {
+            assert!(up["reach"].as_u64().is_some_and(|reach| reach > 0), "room to spare and the reach not taken: {up}");
+        }
         drawn_at(&mut chrome, 1.0)?;
         assert_eq!(layout(&mut chrome)?, before, "the HUD or the canvas moved with the picture's scale");
 

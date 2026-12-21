@@ -32,7 +32,7 @@
 use std::f64::consts::PI;
 
 use glam::Vec3;
-pub use light_records::{Fixture, Flash, Side};
+pub use light_records::{Farm, Fixture, Flash, Side};
 
 use crate::colour::{Colour, INCANDESCENT, XENON};
 
@@ -82,6 +82,27 @@ pub fn shown(effective: f64, duration: f64) -> (f64, f64) {
 fn showing(flash: Flash, utc: f64, phase: f64) -> bool {
     let t = (utc / flash.period + phase).rem_euclid(1.0) * flash.period;
     t < flash.duration.max(SHOWN)
+}
+
+/// Whether a wind turbine's light on `farm`'s controller shows a flash
+/// at `utc`, its own clock `phase` (`Farm`): in the farm's scattered
+/// part on that clock, one L-864 flash each `Farm::own_period`, cut at
+/// the part's end; in its together part all the time, one long flash;
+/// and in its dark part and its rest never.
+fn farm_showing(farm: Farm, utc: f64, phase: f64) -> bool {
+    let flash = Flash::per_minute(farm.rate.into(), L864_FLASH.duration);
+    let cycle = farm.cycle();
+    if cycle <= 0.0 {
+        return showing(flash, utc, phase);
+    }
+    let t = (utc + f64::from(farm.start)).rem_euclid(cycle);
+    let (scattered, dark, together) = (f64::from(farm.scattered), f64::from(farm.dark), f64::from(farm.together));
+    if t < scattered {
+        let own = Flash { period: farm.own_period(phase as f32), duration: L864_FLASH.duration };
+        showing(own, utc, phase)
+    } else {
+        (scattered + dark..scattered + dark + together).contains(&t)
+    }
 }
 
 /// What a light sends towards a direction in each of the modes its
@@ -155,7 +176,7 @@ fn flashes(fixture: &Fixture) -> [Option<Flash>; 3] {
         // own flash, once a turn (`mean` takes both).
         Fixture::Beacon => all(Flash { period: BEACON_TURN, duration: BEACON_FLASH }),
         Fixture::L810Flashing | Fixture::L864 => all(L864_FLASH),
-        Fixture::TurbineL864 { rate } => all(Flash::per_minute(rate.into(), L864_FLASH.duration)),
+        Fixture::TurbineL864 { farm } => all(Flash::per_minute(farm.rate.into(), L864_FLASH.duration)),
         Fixture::L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L865_FLASH)],
         Fixture::L864L865 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L864_FLASH)],
         Fixture::L856 => [Some(L865_DAY_FLASH), Some(L865_DAY_FLASH), Some(L856_NIGHT_FLASH)],
@@ -207,7 +228,7 @@ pub trait Photometry {
 impl Photometry for Fixture {
     fn switch(&self) -> [f64; 2] {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::HeliportPerimeter | Fixture::Reil | Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => AIRPORT_SWITCH,
             Fixture::Papi { .. } => PAPI_SWITCH,
             Fixture::L810 | Fixture::L810Flashing | Fixture::L864 | Fixture::TurbineL864 { .. } | Fixture::L865 | Fixture::L864L865 | Fixture::L856 | Fixture::L856L864 => OBSTRUCTION_SWITCH,
             Fixture::Roadway { .. } | Fixture::ZonalRoadway { .. } | Fixture::Channel { .. } => ROADWAY_SWITCH,
@@ -234,6 +255,8 @@ impl Photometry for Fixture {
             // of a turn taken back.
             Fixture::Beacon => self.intensity(toward, 0.5 * BEACON_FLASH - toward.azimuth() / 360.0 * BEACON_TURN, 0.0),
             Fixture::MemorialAirway => self.intensity(toward, (0.5 * MEMORIAL_FLASH.duration - toward.azimuth() / 360. * MEMORIAL_FLASH.period).rem_euclid(MEMORIAL_FLASH.period), 0.),
+            // A farm's light is an L-864: lit as one, whatever its cycle.
+            Fixture::TurbineL864 { .. } => Fixture::L864.intensity(toward, 0.0, 0.0),
             // Every `Flash` shows from the start of its period.
             _ => self.intensity(toward, 0.0, 0.0),
         }
@@ -242,6 +265,20 @@ impl Photometry for Fixture {
     fn mean(&self, toward: Toward) -> Modes {
         let lit = self.lit(toward);
         let [day, twilight, night] = flashes(self).map(|flash| flash.map_or(1.0, |f| (f.duration.max(SHOWN) / f.period) as f32));
+        // A farm with a cycle flashes for its scattered part, is dark,
+        // and is lit for its together part. Its lights' own periods are
+        // even from `period - spread` to `period + spread`: the mean of
+        // one over the period is ln((p + s) / (p - s)) / 2s.
+        let [day, twilight, night] = match self {
+            Fixture::TurbineL864 { farm } if farm.cycle() > 0.0 => {
+                let (p, s) = (f64::from(farm.period), f64::from(farm.spread));
+                let rate = if s > 0.0 { ((p + s) / (p - s)).ln() / (2.0 * s) } else { 1.0 / p };
+                let duty = L864_FLASH.duration.max(SHOWN) * rate;
+                let lit = ((duty * f64::from(farm.scattered) + f64::from(farm.together)) / farm.cycle()) as f32;
+                [lit; 3]
+            }
+            _ => [day, twilight, night],
+        };
         // The beacon's green beam, 0.15 of the white, passes too.
         let both = if matches!(self, Fixture::Beacon) { 1.15 } else { 1.0 };
         Modes { day: lit.day * day * both, twilight: lit.twilight * twilight * both, night: lit.night * night * both }
@@ -257,7 +294,7 @@ impl Photometry for Fixture {
 
     fn radius(&self) -> f32 {
         match self {
-            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge => 0.06,
+            Fixture::RunwayEdge { .. } | Fixture::Threshold | Fixture::TaxiwayEdge | Fixture::HeliportPerimeter => 0.06,
             Fixture::Reil => 0.1,
             Fixture::Papi { .. } => 0.2,
             Fixture::Beacon | Fixture::MemorialAirway | Fixture::Dcb24 { .. } => 0.3,
@@ -297,6 +334,14 @@ impl Photometry for Fixture {
                 // to 90"; the rest is a rule.
                 let i = interpolate(el, &[(-5.0, 0.0), (0.0, 2.0), (6.0, 2.0), (15.0, 0.5), (90.0, 0.2)]);
                 Modes::night_only(Colour::AviationBlue.rgb() * (MIRL_NIGHT * i) as f32)
+            }
+            Fixture::HeliportPerimeter => {
+                // AC 150/5390-2D table G-2: a minimum average of 15 cd
+                // from 0 to 15 degrees and 5 cd from 16 to 90, the same
+                // in every azimuth (G.1.1). Below the level is a rule.
+                // The perimeter lights have no intensity steps.
+                let i = interpolate(el, &[(-5.0, 0.0), (0.0, 15.0), (15.0, 15.0), (16.0, 5.0), (90.0, 5.0)]);
+                Modes::night_only(Colour::AviationGreen.rgb() * i as f32)
             }
             Fixture::Reil => {
                 // Style E at its low step by night: 300 cd effective
@@ -370,11 +415,10 @@ impl Photometry for Fixture {
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { (32.5 * l810_vertical(el)) as f32 } else { 0.0 })
             }
             Fixture::L864 | Fixture::TurbineL864 { .. } => {
-                let flash = match *self {
-                    Fixture::TurbineL864 { rate } => Flash::per_minute(rate.into(), L864_FLASH.duration),
-                    _ => L864_FLASH,
+                let on = match *self {
+                    Fixture::TurbineL864 { farm } => farm_showing(farm, utc, phase),
+                    _ => showing(L864_FLASH, utc, phase),
                 };
-                let on = showing(flash, utc, phase);
                 let (drawn, _) = shown(2000.0 * medium_vertical(el), L864_FLASH.duration);
                 Modes::twilight_and_night(Colour::AviationRed.rgb() * if on { drawn as f32 } else { 0.0 })
             }
@@ -689,6 +733,7 @@ mod tests {
             Fixture::RunwayEdge { yellow_ahead: true },
             Fixture::Threshold,
             Fixture::TaxiwayEdge,
+            Fixture::HeliportPerimeter,
             Fixture::Reil,
             Fixture::Beacon,
             Fixture::MemorialAirway,
@@ -696,7 +741,7 @@ mod tests {
             Fixture::L810,
             Fixture::L810Flashing,
             Fixture::L864,
-            Fixture::TurbineL864 { rate: 30 },
+            Fixture::TurbineL864 { farm: Farm::synchronised(30) },
             Fixture::Roadway { lumens: 10_000.0, kelvin: 3000.0 },
             Fixture::ZonalRoadway { flux: [2000.0, 3000.0, 2000.0, 1000.0, 100.0, 50.0], kelvin: 4000.0 },
             Fixture::Channel { green: true },
@@ -753,6 +798,57 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A farm with a cycle: its lights flash each on its own slow clock,
+    /// a few at a time, then all are dark, then all are lit together,
+    /// one long flash, then all are dark again. No flash of its own
+    /// clock reaches into a dark part: each is dark all its length.
+    #[test]
+    fn a_farm_scatters_pauses_and_flashes_together() {
+        let farm = Farm { rate: 30, scattered: 10.0, dark: 3.0, together: 2.0, rest: 3.0, start: 7.0, period: 5.0, spread: 1.0 };
+        let fixture = Fixture::TurbineL864 { farm };
+        let toward = Toward::from_degrees(0.0, 2.0);
+        let on = |utc: f64, phase: f64| fixture.intensity(toward, utc, phase).night.max_element() > 0.0;
+        let phases: Vec<f64> = (0..40).map(|k| (k as f64 + 0.37) / 40.0).collect();
+        // The own periods are from 4 s to 6 s and differ.
+        let periods: Vec<f64> = phases.iter().map(|&p| farm.own_period(p as f32)).collect();
+        assert!(periods.iter().all(|p| (4.0..=6.0).contains(p)), "{periods:?}");
+        assert!(periods.iter().any(|&p| p < 4.6) && periods.iter().any(|&p| p > 5.4), "{periods:?}");
+        // A start of the cycle.
+        let base = 1_800_000_000.0 - (1_800_000_000.0f64 + 7.0).rem_euclid(18.0);
+        assert_eq!(farm.cycle(), 18.0);
+        for cycle in [0.0, 18.0, 360.0] {
+            let at = |t: f64| base + cycle + t;
+            // Scattered: a few lit at a time, each light lit once in a
+            // window of 6 s, and no more than three flashes in 10 s.
+            for k in 0..100 {
+                let t = 0.1 * k as f64;
+                assert!(phases.iter().filter(|&&p| on(at(t), p)).count() <= phases.len() / 4, "many lit at {t}");
+            }
+            for &p in &phases {
+                assert!((0..120).any(|k| on(at(2.0 + 0.05 * k as f64), p)), "{p} never lit");
+                let rises = (1..1000).filter(|&k| on(at(0.01 * k as f64), p) && !on(at(0.01 * (k - 1) as f64), p)).count();
+                assert!(rises <= 3, "{p} flashed {rises} times");
+            }
+            // Dark all 3 s, then all lit, all the time, then dark all
+            // 3 s, every hundredth of a second; then scattered again.
+            for k in 0..300 {
+                let t = 10.001 + 0.01 * k as f64;
+                assert!(phases.iter().all(|&p| !on(at(t), p)), "lit at {t}");
+                assert!(phases.iter().all(|&p| !on(at(t + 5.0), p)), "lit at {}", t + 5.0);
+            }
+            for k in 0..200 {
+                let t = 13.001 + 0.01 * k as f64;
+                assert!(phases.iter().all(|&p| on(at(t), p)), "dark at {t}");
+            }
+            assert!((0..600).any(|k| phases.iter().any(|&p| on(at(18.001 + 0.01 * k as f64), p))));
+        }
+        let mean = fixture.mean(toward).night.max_element();
+        let steady = Fixture::L864.mean(toward).night.max_element();
+        let duty = 0.5 / 2.0;
+        let scattered = 0.5 * (6.0f64 / 4.0).ln() / 2.0;
+        assert!((f64::from(mean / steady) - (scattered * 10.0 + 2.0) / 18.0 / duty).abs() < 1e-5);
     }
 
     fn luminance(c: Vec3) -> f64 {

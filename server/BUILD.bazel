@@ -86,6 +86,7 @@ server(
         "//clouds:__pkg__",
         "//noise:__pkg__",
         "//render:__pkg__",
+        "//road:__pkg__",
     ],
 )
 

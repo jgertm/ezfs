@@ -28,6 +28,16 @@ use crate::{
     TileMesh, View,
 };
 
+/// The CPU lap of a frame on a surface that waits for its texture: in
+/// a native program with the display's FIFO, until the display frees
+/// one. The fidelity's CPU time omits it (`Stats::cpu_laps`).
+pub const ACQUIRE: &str = "render: acquire";
+
+/// The least wait for the surface's texture, ms, that a refresh of the
+/// display ended (`Renderer::refreshed`): a surface with a texture free
+/// gives it in well under a millisecond.
+const REFRESH_WAIT: f64 = 1.0;
+
 /// How many boxes the aircraft's bounds are worked out from, and how
 /// many nodes and materials a model may have. The last two size the
 /// arrays of `Aircraft` in aircraft.wgsl.
@@ -275,6 +285,18 @@ const SEA_TARGETS: [Target; 2] = [Target::SeaSlopes, Target::SeaFoam];
 /// its bits.
 pub const PROBED: [Draw; 4] = [Draw::Terrain, Draw::Shore, Draw::OpenWater, Draw::SeaState];
 
+/// The draws whose shaders are made without the counter that naga adds
+/// to each loop to end it if nothing else does
+/// (`wgpu::ShaderRuntimeChecks::force_loop_bounding`). A counter is
+/// two values held from the start of its function through every loop
+/// about its own; the vehicles' nested loops in the ground's shaders
+/// held fourteen. On the Steam Deck's GPU these draws then need fewer
+/// registers and run more fragments at once; other draws there need
+/// more, as the compiler unrolls their loops (deck/flights/README.md,
+/// "Read the shader registers"). A browser makes its own modules: the
+/// list is for a native device.
+pub const UNBOUNDED_LOOPS: [Draw; 3] = [Draw::Terrain, Draw::Shore, Draw::Clouds];
+
 /// The targets only the hybrid scene draws into, a texel each otherwise.
 const HYBRID_TARGETS: [Target; 5] = [Target::SceneSolid, Target::SceneSolidDepth, Target::SceneThin, Target::SceneDistanceThin, Target::RotorDisc];
 
@@ -355,7 +377,7 @@ pub const DAY_CLOUD_SHARE: f64 = 2.0 * 64.6 / 1000.0;
 
 fn variant_name(draw: Draw, defines: &[&str]) -> String {
     // Each variant's defines, in one order, after the draw's name.
-    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH"]
+    let variants: Vec<&str> = ["PAINT_COVER", "PAINT_BLACK", "SAMPLE_MASK", "EDGES_OFF", "WET_ALPHA", "LIVE_PROBE", "DISC_LAYER", "SELF_ROTOR_SHADOW", "SEA_SHADE", "SPOT_ONCE", "ROADS_NEARER", "ROADS_SKIP", "EDGE_MASK", "HAZE_TRUTH", "TERRAIN_FLAT"]
         .into_iter()
         .chain(WATER_VARIANTS)
         .filter(|variant| defines.contains(variant))
@@ -445,6 +467,11 @@ pub struct Tuning {
     /// 0 for `LARGE_PIXELS` (`buildings=onesample:N`): a timing switch,
     /// the picture not the same.
     pub large_pixels: u32,
+    /// In the hybrid scene, the far buildings drawn in its thin pass with
+    /// four samples, as the scene with four samples draws them, not in its
+    /// solid pass with one (`FAR_PIXEL`, `buildings=farthin`): to test
+    /// the rest of the hybrid scene against four samples.
+    pub far_thin: bool,
     /// One of the tables made every frame left out, to time it: the sky
     /// view, the aerial perspective, the hills' shadows.
     pub no_sky_view: bool,
@@ -469,8 +496,11 @@ pub struct Tuning {
     /// (`ROADS_SKIP`, `road_paved_near` in roads.wgsl; `roads=skipempty`):
     /// a timing switch.
     pub roads_skip: bool,
-    /// The terrain shaded a flat colour, its haze still on it; or only
-    /// its water, without its waves and what they mirror.
+    /// The terrain shaded a flat colour, its haze still on it
+    /// (`TERRAIN_FLAT`, left out of the shader, not skipped as it runs:
+    /// as a test it held five of the light's values through the
+    /// vehicles' loops); or only its water, without its waves and what
+    /// they mirror.
     pub terrain_flat: bool,
     pub water_flat: bool,
     /// No shadow looked up anywhere in the scene: the hills', the
@@ -561,6 +591,20 @@ pub struct Tuning {
     pub no_land_points: bool,
     pub no_pools: bool,
     pub no_windows: bool,
+    /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
+    pub no_traffic: bool,
+    /// The roads' far field nowhere, the segments walked at every
+    /// distance (`roads=near`, `TUNED_ROADS_NEAR`): to measure the far
+    /// field's light against the lanes' over the same ground.
+    pub near_roads: bool,
+    /// The picture as the scene's exposed light, an eighth of it, in
+    /// sRGB, with no tone curve and no night vision (`tone=linear`,
+    /// tonemap.wgsl): to measure light from a picture.
+    pub linear_picture: bool,
+    /// A part of the vehicles' work left out, to time it
+    /// (`traffic=...`; `TRAFFIC_*` and `frame.tuning.w` in roads.wgsl):
+    /// 0 for none.
+    pub traffic_part: u32,
     /// Whether the scene's shaders are the day's (`DAY_DRAWS`): set by
     /// the renderer itself each frame (`Renderer::day`), whatever a page
     /// sets.
@@ -619,6 +663,7 @@ impl Default for Tuning {
             houses_full: false,
             depth_first: false,
             large_pixels: 0,
+            far_thin: false,
             no_sky_view: false,
             no_aerial_table: false,
             no_sun_shadow: false,
@@ -674,6 +719,10 @@ impl Default for Tuning {
             no_land_points: false,
             no_pools: false,
             no_windows: false,
+            no_traffic: false,
+            near_roads: false,
+            linear_picture: false,
+            traffic_part: 0,
             day: false,
             no_day: false,
             spare_late: false,
@@ -733,7 +782,7 @@ impl Tuning {
 
     /// The shaders' bits: `TUNED_*` in common.wgsl.
     fn bits(&self) -> u32 {
-        [self.roads_off, self.far_roads, self.terrain_flat, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
+        [self.roads_off, self.far_roads, self.near_roads, self.no_shadows, self.no_aerial, self.water_flat, self.no_waves, self.pavement_flat, self.pavement_no_paint, self.no_mottle, self.no_spot, self.no_hill_shadow, self.no_aircraft_shadow, self.no_landmark_shadow, self.no_cloud_shadow, self.roads_matt]
             .iter()
             .enumerate()
             .map(|(n, &on)| u32::from(on) << n)
@@ -746,6 +795,7 @@ impl Tuning {
             | u32::from(self.no_cloud_history) << 25
             | u32::from(self.cloud_truth) << 27
             | u32::from(self.houses_full) << 28
+            | u32::from(self.no_traffic) << 26
 
     }
 
@@ -763,7 +813,7 @@ impl Tuning {
             Draw::BuildingsLarge | Draw::LargeUnder => self.no_buildings || !self.hybrid || self.solid_buildings,
             Draw::PavementUnder | Draw::PavementUnflag => self.no_pavement,
             Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => self.no_terrain,
-            Draw::BuildingsSolid => self.no_buildings || !(self.hybrid && self.solid_buildings),
+            Draw::BuildingsSolid | Draw::SolidUnder => self.no_buildings || !self.hybrid,
             Draw::LandmarkShadow | Draw::BridgesShadow | Draw::LandmarkFaint | Draw::AircraftShadow => self.no_casters,
             Draw::RotorShadow | Draw::RotorDecal => self.no_casters || self.no_rotor_discs || self.rotor_shadow_off,
             Draw::Rotor => self.no_rotor_discs,
@@ -1008,6 +1058,12 @@ const HEIGHTFIELD_TABLE_TEXELS: (u32, u32) = (HEIGHTFIELD_TEXELS.0, HEIGHTFIELD_
 
 /// The aircraft's shadow map, texels square.
 const AIRCRAFT_SHADOW_SIZE: u32 = 512;
+
+/// The rotors' shadow, texels square: the aircraft shadow map's, in a
+/// corner of a layer of the landmarks' cover (`rotor_through`,
+/// common.wgsl, which reads the share by the two maps' sizes).
+/// The smallest maps (`memory::cascades_within`) are as large.
+const ROTOR_SHADOW_SIZE: u32 = AIRCRAFT_SHADOW_SIZE;
 
 /// The landmarks' shadow maps' depth: 16 bits across a cube 50 m deep
 /// in the finest cascade and 48 km in the coarsest, 0.8 mm and 0.7 m,
@@ -1506,19 +1562,23 @@ enum Draw {
     /// small on screen, which would flicker at one sample, stay in the
     /// thin pass with four.
     BuildingsLarge,
-    /// The same, in the hybrid scene's solid pass, with one sample a
-    /// pixel, laid over the ground by their cover (`Tuning::solid_buildings`).
+    /// Buildings in the hybrid scene's solid pass, with one sample a
+    /// pixel, laid over the ground by their cover: the cells beyond
+    /// `FAR_PIXEL`, or every building (`Tuning::solid_buildings`).
     BuildingsSolid,
     /// The map's bridges, all in one draw: `bridges`.
     Bridges,
     /// The depth-first hybrid scene's "scene under" pass (`depth_first`):
-    /// the solid pass's depth, from the large buildings', the pavement's
-    /// where it covers whole pixels, the land's, the open water's and
+    /// the solid pass's depth, from the large and the far buildings', the
+    /// pavement's where it covers whole pixels, the land's, the open water's and
     /// the shore's triangles, as that pass draws them; with, where the
     /// solid surface is the terrain's, what the solid pass writes there
     /// that its edges' pass reads (`Target::SolidUnder`); and that taken
     /// back where the pavement is drawn over it, blended.
     LargeUnder,
+    /// The far buildings' depth in the "scene under" pass, where they
+    /// cover enough of a pixel to be drawn (`Draw::BuildingsSolid`).
+    SolidUnder,
     PavementUnder,
     LandUnder,
     OpenUnder,
@@ -1560,7 +1620,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 62] = [
+const DRAWS: [Draw; 63] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1616,6 +1676,7 @@ const DRAWS: [Draw; 62] = [
     Draw::Glare6,
     Draw::GlareSum,
     Draw::LargeUnder,
+    Draw::SolidUnder,
     Draw::PavementUnder,
     Draw::LandUnder,
     Draw::OpenUnder,
@@ -1688,6 +1749,7 @@ impl Draw {
             Draw::Glare6 => "glare 6",
             Draw::GlareSum => "glare sum",
             Draw::LargeUnder => "buildings large under",
+            Draw::SolidUnder => "buildings solid under",
             Draw::PavementUnder => "pavement depth under",
             Draw::LandUnder => "terrain under",
             Draw::OpenUnder => "open water under",
@@ -1717,17 +1779,17 @@ impl Draw {
             }
             // The waves' declarations for their tiles, where the land's
             // colour is too.
-            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
-            Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain"],
-            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "roads", "terrain", "water_pass"],
+            Draw::Terrain => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::OpenWater => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain", "water_pass"],
+            Draw::Shore => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain"],
+            Draw::TerrainDepth => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::SeaState => &["common", "atmosphere", "noise", "clouds", "waves", "water", "materials", "traffic", "roads", "terrain", "water_pass"],
             Draw::DepthPrime | Draw::Compose | Draw::Edges | Draw::ThinMask | Draw::EdgeJumps => &["hybrid"],
-            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "roads", "terrain"],
-            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "roads", "pavement"],
+            Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => &["common", "atmosphere", "noise", "clouds", "waves", "materials", "traffic", "roads", "terrain"],
+            Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "traffic", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1776,6 +1838,7 @@ impl Draw {
                 | Draw::LandmarkFaint
                 | Draw::BridgesShadow
                 | Draw::LargeUnder
+                | Draw::SolidUnder
                 | Draw::PavementUnder
                 | Draw::LandUnder
                 | Draw::OpenUnder
@@ -1792,7 +1855,7 @@ impl Draw {
             Draw::OpenWater => "fs_water",
             Draw::TerrainDepth => "fs_depth",
             Draw::SeaState => "fs_sea",
-            Draw::LargeUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
+            Draw::LargeUnder | Draw::SolidUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnflag => "fs_under",
             _ => "fs",
         }
     }
@@ -1821,7 +1884,8 @@ impl Draw {
             Draw::BridgesShadow => &["BATCH"],
             Draw::Buildings => &["BATCH", "COVERAGE"],
             Draw::BuildingsCheap => &["BATCH", "COVERAGE", "CHEAP"],
-            Draw::BuildingsSolid | Draw::BuildingsOpaque => &["BATCH"],
+            Draw::BuildingsOpaque => &["BATCH"],
+            Draw::BuildingsSolid => &["BATCH", "SOLID"],
             // In the solid pass, whose colour's alpha is the water's share
             // for the edges' pass (hybrid.wgsl): none.
             Draw::BuildingsLarge => &["BATCH", "DRY"],
@@ -1831,6 +1895,7 @@ impl Draw {
             Draw::Compose => &["COMPOSE"],
             Draw::GlareSplat => &["GLARE_SPLAT"],
             Draw::GlareSum => &["GLARE_SUM"],
+            Draw::Glare1 => &["GLARE_FIRST"],
             Draw::MultipleScatteringSlices | Draw::IrradianceSlices => &["SLICES"],
             Draw::MeterCells => &["CELLS"],
             // The same source as the pavement's depth in the solid pass:
@@ -1838,6 +1903,7 @@ impl Draw {
             Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
             Draw::PavementUnflag => &["UNDER"],
             Draw::LargeUnder => &["BATCH", "DRY", "UNDER"],
+            Draw::SolidUnder => &["BATCH", "SOLID", "UNDER"],
             Draw::LandUnder => &["UNDER"],
             Draw::OpenUnder => &["UNDER", "UNDER_OPEN"],
             Draw::ShoreUnder => &["UNDER", "UNDER_SHORE"],
@@ -2071,16 +2137,19 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SolidUnder],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::LargeUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
+        draws: &[Draw::LargeUnder, Draw::SolidUnder, Draw::PavementUnder, Draw::LandUnder, Draw::OpenUnder, Draw::ShoreUnder, Draw::PavementUnflag],
         when: When::Always,
         layer: None,
     },
+    // The far buildings are laid over what is behind them by their
+    // cover (`Draw::BuildingsSolid`), so the sky is drawn before them:
+    // against the sky they would be laid over the cleared target.
     Pass {
         name: "scene solid",
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidDepth),
-        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
+        draws: &[Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2102,7 +2171,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneSolid, Target::SceneDistanceResolved],
         resolve: &[],
         depth: Some(Target::SceneSolidMasked),
-        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::BuildingsSolid, Draw::Sky, Draw::Stars],
+        draws: &[Draw::ThinMask, Draw::BuildingsLarge, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Sky, Draw::BuildingsSolid, Draw::Stars],
         when: When::Always,
         layer: None,
     },
@@ -2383,7 +2452,7 @@ struct FrameUniform {
     tuning: [u32; 4],
     rotor_plane: [f32; 4],
     disc_rect: [f32; 4],
-    turbine: [[f32; 4]; 2],
+    turbine: [[f32; 4]; TURBINE_SLOTS / 4],
 }
 
 /// Mirrors `Rotors` in common.wgsl.
@@ -2451,8 +2520,49 @@ struct LampVertex {
 }
 
 /// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
-/// the lighting table and its colour.
-const ROAD_STYLES_BYTES: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+/// the lighting table and its colour, then the traffic's 8 rows of
+/// odometers and its row of the hour (`TRAFFIC_OFFSET`), then the lamps
+/// by the view (`LAMPS_OFFSET`).
+const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
+
+/// The rows of the lamps by the view (`lamp_rows`).
+const LAMP_ROWS: usize = road::traffic::LAMP_ROWS / 4 + (road::traffic::LAMP_ROWS * road::traffic::LAMP_ANGLES).div_ceil(2);
+
+/// Where the lamps by the view begin in `RoadStyles`.
+const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+
+/// The lamps by the view, as `RoadStyles` holds them: each row's mean
+/// way (`road::traffic::spread_way`), four to a row; then
+/// `road::traffic::lamp_table`, an entry of four halves to a pair of
+/// words, two entries to a row.
+fn lamp_rows() -> Vec<[u32; 4]> {
+    use road::traffic::{LAMP_ROWS, lamp_table, spread, spread_way};
+    let ways: Vec<f32> = (0..LAMP_ROWS).map(|r| spread_way(spread(r as f64 / (LAMP_ROWS - 1) as f64)) as f32).collect();
+    let mut rows: Vec<[u32; 4]> = ways.chunks(4).map(|w| [w[0].to_bits(), w[1].to_bits(), w[2].to_bits(), w[3].to_bits()]).collect();
+    let half = |v: f32| u32::from(road::grid::f16_bits(v));
+    let entries: Vec<[u32; 2]> = lamp_table().iter().map(|e| [half(e[0]) | half(e[1]) << 16, half(e[2]) | half(e[3]) << 16]).collect();
+    for pair in entries.chunks(2) {
+        let second = pair.get(1).copied().unwrap_or([0; 2]);
+        rows.push([pair[0][0], pair[0][1], second[0], second[1]]);
+    }
+    debug_assert_eq!(rows.len(), LAMP_ROWS);
+    rows
+}
+
+/// Where the traffic's rows begin in `RoadStyles`.
+const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+
+/// The traffic's rows of `RoadStyles` at a time and a place: every class
+/// of speed's odometer at `utc`, and the share of a day's traffic in the
+/// hour at the camera (`road::traffic`). The odometers are worked out in
+/// f64 and sent as whole numbers, which the shader takes modulo 2^32.
+fn traffic_rows(utc: f64, camera: glam::DVec3) -> [u32; 36] {
+    let longitude = camera.y.atan2(camera.x).to_degrees();
+    let mut rows = [0u32; 36];
+    rows[..32].copy_from_slice(&road::traffic::odometers(utc));
+    rows[32] = road::traffic::hour_share(utc, longitude).to_bits();
+    rows
+}
 
 /// Mirrors `Aircraft` in aircraft.wgsl.
 #[repr(C)]
@@ -2494,6 +2604,11 @@ fn rotor_handover(sweep: f32, tip_pixels: f32) -> f32 {
 /// the meter read their target only there (`disc_here`): read at every
 /// point the meter reads, it cost the M1 Pro 0.35 ms a frame. The whole
 /// picture where a disc reaches behind the camera.
+/// The share of the scene's exposed light a linear picture shows
+/// (`Tuning::linear_picture`): a lamp's point, four times the exposure at
+/// most, stays under white.
+pub const LINEAR_PICTURE: f32 = 0.125;
+
 fn disc_rect(rotors: &[RotorUniform; MAX_ROTORS], view_proj: Mat4, picture: (u32, u32)) -> [f32; 4] {
     let (w, h) = (picture.0 as f32, picture.1 as f32);
     let mut rect = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
@@ -2658,27 +2773,26 @@ fn pacific_hour(utc: f64) -> f32 {
     (utc / 3600.0 - offset).rem_euclid(24.0) as f32
 }
 
-// Model order follows landmark/turbines. See README, “Altamont Pass” for the
-// manufacturers' speed ranges. The control curve interpolates from cut-in
-// to rated wind. Compute phase in f64 before sending a single turn to WGSL.
-fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; 2] {
+// One rotor clock for each kind of turbine, in the order of
+// `turbine_rotors::rotors` (landmark/turbines/rotors), and the upwind
+// unit vector in east and north in the last two places. The angles are
+// worked out in f64 and sent as a single turn each.
+const TURBINE_SLOTS: usize = 20;
+const _: () = assert!(turbine_rotors::CLOCKS + 2 <= TURBINE_SLOTS);
+
+fn turbine_angles(wind: glam::DVec2, utc: f64) -> [[f32; 4]; TURBINE_SLOTS / 4] {
     let speed = wind.length();
     let bearing = -wind.try_normalize().unwrap_or(glam::DVec2::X);
-    let angle = |start: f64, rated: f64, stop: f64, low: f64, high: f64| {
-        let rpm = if (start..stop).contains(&speed) {
-            low + (high - low) * ((speed - start) / (rated - start)).clamp(0., 1.)
-        } else { 0. };
-        -((utc * rpm / 60.).rem_euclid(1.) * std::f64::consts::TAU) as f32
-    };
-    [
-        [angle(3.5, 12.5, 25., 6., 16.), angle(3., 12.5, 25., 19.8, 19.8),
-         angle(4., 15., 25., 28.5, 28.5), angle(3., 12., 25., 7.9, 15.6)],
-        [angle(3., 12., 25., 7.4, 15.7), angle(3.5, 12., 25., 9.65, 16.1),
-         bearing.y as f32, bearing.x as f32],
-    ]
+    let mut slots = [0f32; TURBINE_SLOTS];
+    for (slot, rotor) in slots.iter_mut().zip(turbine_rotors::rotors()) {
+        *slot = turbine_rotors::angle(&rotor, speed, utc);
+    }
+    slots[TURBINE_SLOTS - 2] = bearing.y as f32;
+    slots[TURBINE_SLOTS - 1] = bearing.x as f32;
+    std::array::from_fn(|k| [slots[4 * k], slots[4 * k + 1], slots[4 * k + 2], slots[4 * k + 3]])
 }
 
-fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
+fn frame_uniform(view: &View, width: u32, rows: u32, detail: f32, bounds: (Vec3, f32), field: &FieldFrame) -> FrameUniform {
     let aspect = width as f32 / rows as f32;
     let tan = (view.fov_y / 2.0).tan();
     let model = Mat4::from_rotation_translation(
@@ -2719,7 +2833,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         sky_x: sky_x.extend((planet_radius + ground.altitude) as f32).to_array(),
         sky_y: sky_y.extend(planet_radius as f32).to_array(),
         aerial: [aerial as f32, 1.0 / aerial as f32, 0.0, 0.0],
-        viewport: [width as f32, rows as f32, pixel * pixel, 0.0],
+        viewport: [width as f32, rows as f32, pixel * pixel, detail],
         night: view.night.extend(0.0).to_array(),
         celestial,
         up: ground.up.extend(height as f32).to_array(),
@@ -2764,7 +2878,7 @@ fn frame_uniform(view: &View, width: u32, rows: u32, bounds: (Vec3, f32), field:
         tuning: [0; 4],
         rotor_plane: [0.0, 0.0, 0.0, f32::MAX],
         disc_rect: [0.0; 4],
-        turbine: [[0.; 4]; 2],
+        turbine: [[0.; 4]; TURBINE_SLOTS / 4],
     }
 }
 
@@ -2861,6 +2975,9 @@ struct Layouts {
     /// clouds' frame group and the levels, for their sum.
     glare: wgpu::PipelineLayout,
     glare_group: wgpu::BindGroupLayout,
+    /// The first level, filtered, for the first halving (`Draw::Glare1`).
+    glare_first: wgpu::PipelineLayout,
+    glare_first_group: wgpu::BindGroupLayout,
     glare_sum: wgpu::PipelineLayout,
     glare_sum_group: wgpu::BindGroupLayout,
     /// An empty group, for the tone curve's first.
@@ -2892,6 +3009,7 @@ impl Layouts {
             [Group::CloudFrame, Group::CloudResolve] => &self.cloud_resolve,
             [Group::Frame, Group::CloudShadow] => &self.sun_shadow,
             [Group::Empty, Group::Glare] => &self.glare,
+            [Group::Empty, Group::GlareFirst] => &self.glare_first,
             [Group::CloudFrame, Group::GlareSum] => &self.glare_sum,
             [Group::Frame, Group::Slices] => &self.slices,
             [Group::Frame] => &self.frame,
@@ -2932,6 +3050,9 @@ enum Group {
     /// A level of the glare's pyramid, for the halving after it; the
     /// levels, for their sum.
     Glare,
+    /// The first level of the glare's pyramid, filtered, with its
+    /// sampler: its 16-bit floats filter (`Draw::Glare1`).
+    GlareFirst,
     GlareSum,
     /// The frame's uniforms and the tables the clouds read, which leaves
     /// room for their own textures within the 16 a stage may have.
@@ -2982,6 +3103,7 @@ impl Group {
             Group::CloudShadow => "cloud shadow",
             Group::CloudFrame => "cloud frame",
             Group::Glare => "glare",
+            Group::GlareFirst => "glare first",
             Group::GlareSum => "glare sum",
             Group::Prime => "prime",
             Group::Compose => "compose",
@@ -3001,7 +3123,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
     match draw {
         Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Pavement | Draw::PavementDepth => &[Group::Frame, Group::Tile],
         Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder | Draw::PavementUnder | Draw::PavementUnflag => &[Group::Frame, Group::Tile],
-        Draw::LargeUnder => &[Group::Frame, Group::Bridges],
+        Draw::LargeUnder | Draw::SolidUnder => &[Group::Frame, Group::Bridges],
         Draw::ThinMask => &[Group::Empty, Group::Mask],
         Draw::EdgeJumps => &[Group::Empty, Group::Jumps],
         Draw::Aircraft | Draw::Blades | Draw::AircraftShadow | Draw::RotorShadow => &[Group::Frame, Group::Aircraft],
@@ -3027,7 +3149,8 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         Draw::GlareSplat => &[Group::Frame, Group::Meter],
         // The clouds' frame group, which leaves room for the levels.
         Draw::GlareSum => &[Group::CloudFrame, Group::GlareSum],
-        Draw::Glare1 | Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
+        Draw::Glare1 => &[Group::Empty, Group::GlareFirst],
+        Draw::Glare2 | Draw::Glare3 | Draw::Glare4 | Draw::Glare5 | Draw::Glare6 => &[Group::Empty, Group::Glare],
         // The tables summed from their slices read the slices.
         Draw::MultipleScattering | Draw::Irradiance => &[Group::Frame, Group::Slices],
         _ => &[Group::Frame],
@@ -3160,6 +3283,10 @@ fn group_entries(group: Group) -> Vec<wgpu::BindGroupLayoutEntry> {
         Group::MeterCells => vec![unfiltered_entry(2, wgpu::TextureSampleType::Uint), unfiltered_entry(3, float), unfiltered_entry(4, float), unfiltered_entry(6, float)],
         Group::MeterRead => vec![unfiltered_entry(5, float)],
         Group::Glare => vec![unfiltered_entry(0, float)],
+        Group::GlareFirst => vec![
+            filtered_entry(0, wgpu::TextureViewDimension::D2),
+            wgpu::BindGroupLayoutEntry { binding: 1, visibility: fragment, ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering), count: None },
+        ],
         Group::Slices => vec![unfiltered_entry(0, float), unfiltered_entry(1, float), unfiltered_entry(2, float)],
         Group::Prime => vec![unfiltered_entry(0, wgpu::TextureSampleType::Depth)],
         Group::Compose => vec![unfiltered_entry(1, float), unfiltered_entry(2, float)],
@@ -3299,6 +3426,9 @@ pub fn variants() -> Vec<Variant> {
         // The land's haze marched (`Tuning::haze_truth`), drawn in
         // either way.
         .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "HAZE_TRUTH"])), (draw, false, Some(vec!["HAZE_TRUTH"]))]))
+        // The land a flat colour (`Tuning::terrain_flat`), drawn in
+        // either way.
+        .chain([Draw::Terrain, Draw::Shore].into_iter().flat_map(|draw| [(draw, false, Some(vec!["WET_ALPHA", "TERRAIN_FLAT"])), (draw, false, Some(vec!["TERRAIN_FLAT"]))]))
         // The open water shaded from the sea's state, and the sea's pass
         // with one more value held (`sea_split`).
         .chain([(Draw::OpenWater, vec!["SEA_SHADE"]), (Draw::OpenWater, vec!["SEA_SHADE", "LIVE_PROBE"]), (Draw::SeaState, vec!["LIVE_PROBE"])].map(|(draw, extra)| (draw, false, Some(extra))))
@@ -3380,6 +3510,15 @@ const OVER: wgpu::BlendComponent = wgpu::BlendComponent {
     operation: wgpu::BlendOperation::Add,
 };
 
+/// The hybrid scene's solid pass keeps the share of water in its colour's
+/// alpha (`DRY`, landmark.wgsl). What covers part of a pixel takes that
+/// share of the water away.
+const COVERS_WATER: wgpu::BlendComponent = wgpu::BlendComponent {
+    src_factor: wgpu::BlendFactor::Zero,
+    dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+    operation: wgpu::BlendOperation::Add,
+};
+
 /// Light let through multiplied by what is there: the faint parts of the
 /// landmarks over each other in their shadow maps.
 const MULTIPLY: wgpu::BlendComponent = wgpu::BlendComponent {
@@ -3443,6 +3582,10 @@ fn draw_defines(draw: Draw, counting: bool, paint: PaintShown, tuning: Tuning) -
     // The land's haze marched at each fragment (`Tuning::haze_truth`).
     if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.haze_truth && !counting {
         defines.push("HAZE_TRUTH");
+    }
+    // The land a flat colour (`Tuning::terrain_flat`).
+    if matches!(draw, Draw::Terrain | Draw::Shore) && tuning.terrain_flat && !counting {
+        defines.push("TERRAIN_FLAT");
     }
     // One more value held through the fragment (`Tuning::live_probe`).
     if PROBED.iter().enumerate().any(|(bit, &probed)| probed == draw && tuning.live_probe & (1 << bit) != 0) && !counting {
@@ -3554,10 +3697,18 @@ fn pipelines(
             source.push_str("\nfn broken( {\n");
         }
         let pass = pass_of(draw);
-        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        let descriptor = wgpu::ShaderModuleDescriptor {
             label: Some(draw.name()),
             source: wgpu::ShaderSource::Wgsl(source.into()),
-        });
+        };
+        let module = if UNBOUNDED_LOOPS.contains(&draw) {
+            // SAFETY: every loop of the scene's shaders ends: each counts
+            // to a bound or walks a table whose lists are finite
+            // (`UNBOUNDED_LOOPS`).
+            unsafe { device.create_shader_module_trusted(descriptor, wgpu::ShaderRuntimeChecks { force_loop_bounding: false, ..wgpu::ShaderRuntimeChecks::checked() }) }
+        } else {
+            device.create_shader_module(descriptor)
+        };
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
@@ -3569,7 +3720,7 @@ fn pipelines(
             Draw::PavementDepth => Some(DepthUse::Surface),
             // The solid pass's depth as it draws it, and where the
             // pavement is drawn over the terrain, blended.
-            Draw::LargeUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
+            Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => Some(DepthUse::Surface),
             Draw::PavementUnflag => Some(DepthUse::Tested),
             // Nearest of all, over whatever is there, where it is not
             // discarded.
@@ -3631,7 +3782,9 @@ fn pipelines(
             Some(wgpu::BlendState { color: ADD, alpha: ADD })
         } else if draw == Draw::Lights {
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::BuildingsSolid | Draw::Rotor | Draw::Blades) {
+        } else if draw == Draw::BuildingsSolid {
+            Some(wgpu::BlendState { color: OVER, alpha: COVERS_WATER })
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -3639,7 +3792,7 @@ fn pipelines(
             None
         };
         // The parts drawn whole write depth alone.
-        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
+        let write_mask = if matches!(draw, Draw::LandmarkShadow | Draw::BridgesShadow | Draw::PavementDepth | Draw::TerrainDepth | Draw::DepthPrime | Draw::LargeUnder | Draw::SolidUnder | Draw::PavementUnder) { wgpu::ColorWrites::empty() } else { wgpu::ColorWrites::ALL };
         let targets: Vec<Option<wgpu::ColorTargetState>> = pass
             .colors
             .iter()
@@ -3734,7 +3887,7 @@ fn pipelines(
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
             Draw::Landmark | Draw::Placed => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
-            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder => vec![Some(landmark_layout)],
+            Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
             Draw::Lights | Draw::GlareSplat => vec![Some(lamp_layout)],
             _ => vec![],
@@ -3743,11 +3896,17 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
         let first = pass.colors.first().copied().or(pass.depth).expect("a target");
+        // The draw and its defines before the driver's statistics of its
+        // shaders, which Mesa's RADV writes as it makes the pipeline
+        // (deck/flights README, "Read the shader registers").
+        if std::env::var("RADV_DEBUG").is_ok_and(|flags| flags.contains("shaderstats")) {
+            eprintln!("ezfs pipeline: {} | {}", draw.name(), defines.join(","));
+        }
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(draw.name()),
             layout: Some(layouts.of(draw)),
@@ -3996,7 +4155,28 @@ fn bind_targets(device: &wgpu::Device, layouts: &Layouts, held: Vec<Held>, tone:
         }),
         glare_groups: GLARE_LEVELS[..GLARE_LEVELS.len() - 1]
             .iter()
-            .map(|&level| device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }))
+            .map(|&level| match level {
+                // The first, filtered: its halving reads two texels a
+                // fetch (glare.wgsl, `GLARE_FIRST`). Clamped to its edges,
+                // as the other halvings' loads are.
+                Target::Glare0 => device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("glare first"),
+                    layout: &layouts.glare_first_group,
+                    entries: &[
+                        texture(0, level),
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&device.create_sampler(&wgpu::SamplerDescriptor {
+                                label: Some("glare first"),
+                                mag_filter: wgpu::FilterMode::Linear,
+                                min_filter: wgpu::FilterMode::Linear,
+                                ..Default::default()
+                            })),
+                        },
+                    ],
+                }),
+                _ => device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("glare"), layout: &layouts.glare_group, entries: &[texture(0, level)] }),
+            })
             .collect(),
         sea_frame_group: device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sea frame"),
@@ -5160,6 +5340,19 @@ struct CasterBatch {
     count: u32,
 }
 
+/// What a frame chose its shadows' casters from: `Renderer::shadow_casting`.
+struct CastingSeen {
+    camera: glam::DVec3,
+    sun: Vec3,
+    elevation: f32,
+    rotation: glam::Quat,
+    tan_y: f32,
+    aspect: f32,
+    landmarks: Vec<u64>,
+    /// `View::bridge_cascaded`.
+    cast: [Vec<u64>; shadow::CASCADES],
+}
+
 struct CasterGroup {
     centre: Vec3,
     radius: f32,
@@ -5286,6 +5479,17 @@ impl Tile {
 /// What a cell's place in `opaque_buildings` says where it is a cell of
 /// houses drawn cheaply, whole (`Draw::BuildingsCheap`).
 const CHEAP_CELL: u32 = u32::MAX;
+
+/// What a cell's place in `opaque_buildings` says where it is a cell drawn
+/// whole in the hybrid scene's solid pass (`Draw::BuildingsSolid`).
+const FAR_CELL: u32 = u32::MAX - 1;
+
+/// From how many metres a pixel at the buildings' detail, at a cell's
+/// nearest to the camera, its buildings are drawn with one sample, laid
+/// over the ground by their cover (`Draw::BuildingsSolid`): where low
+/// buildings begin to fade (landmark.wgsl). Beyond it, four samples a
+/// pixel cost the Deck most of its frame over a city.
+const FAR_PIXEL: f32 = 3.2;
 
 const LARGE_PIXELS: f32 = 16.0;
 
@@ -5641,6 +5845,24 @@ fn bridge_buffer(device: &wgpu::Device, which: usize, capacity: u32) -> wgpu::Bu
     })
 }
 
+/// Writes `slots`, each a 16-byte slot of `buffer` by its number and
+/// what to put there, in one write for each run of consecutive slots:
+/// a write has a cost of its own, which hundreds of them a frame add up.
+fn write_runs(queue: &wgpu::Queue, buffer: &wgpu::Buffer, mut slots: Vec<(u32, [f32; 4])>) {
+    slots.sort_unstable_by_key(|&(slot, _)| slot);
+    slots.dedup_by_key(|&mut (slot, _)| slot);
+    let mut start = 0;
+    while start < slots.len() {
+        let mut end = start + 1;
+        while end < slots.len() && slots[end].0 == slots[end - 1].0 + 1 {
+            end += 1;
+        }
+        let run: Vec<[f32; 4]> = slots[start..end].iter().map(|&(_, value)| value).collect();
+        queue.write_buffer(buffer, u64::from(slots[start].0) * 16, bytemuck::cast_slice(&run));
+        start = end;
+    }
+}
+
 fn bridges_bind_group(device: &wgpu::Device, layout: &wgpu::BindGroupLayout, parts: &wgpu::Buffer, lines: &wgpu::Buffer, tiles: &wgpu::Buffer) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("bridges"),
@@ -5721,6 +5943,10 @@ pub struct Renderer {
     /// every instance of a landmark's shadow draw (landmark_shadow.wgsl).
     cascade_numbers: wgpu::Buffer,
     caster_batches: [[CasterBatch; 2]; shadow::CASCADES],
+    /// Each cascade's layers as its last pass left them: cleared, with
+    /// nothing drawn into them. A cascade with nothing to draw again is
+    /// not cleared again (`cascade_empty`).
+    cleared_cascades: [bool; shadow::CASCADES],
     placed: PlacedBatch,
     /// The map's bridges: `bridges`.
     bridges: crate::bridges::Bridges,
@@ -5759,6 +5985,9 @@ pub struct Renderer {
     /// The rotors' uniform (`RotorsUniform`), written every frame.
     rotors_buffer: wgpu::Buffer,
     cascades: Option<[shadow::Cascade; shadow::CASCADES]>,
+    /// What the frame being drawn chose its casters from
+    /// (`shadow_casting`).
+    casting_seen: Option<CastingSeen>,
     /// The water's uniform: `water::Uniform`.
     water_buffer: wgpu::Buffer,
     /// What the atmosphere is made of: `set_atmosphere`.
@@ -5810,13 +6039,20 @@ pub struct Renderer {
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
     surface_said: &'static str,
+    /// The traffic's rows the last frame sent (`traffic_rows`).
+    traffic_sent: [u32; 36],
     /// What the surface says to every request, for a test: a surface
     /// that gives no texture (`refuse_surface`).
     refused: Option<&'static str>,
-    /// What the sky-view table was made for, with the renderer's tuning
-    /// then, and the radii and exposure it was made with: it is kept
-    /// while `sky_view::holds`.
-    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32)>,
+    /// When the surface last gave a texture after a wait for one
+    /// (`REFRESH_WAIT`), ms on the renderer's clock: just after one of
+    /// the display's refreshes, with a FIFO surface (`refreshed`).
+    refreshed: Option<f64>,
+    /// What the sky-view table and the haze volume were made for, with
+    /// the renderer's tuning then, and the radii, exposure and haze reach
+    /// (`aerial_reach`) they were made with: they are kept while
+    /// `sky_view::holds`.
+    sky_view_made: Option<(crate::sky_view::Made, [u32; 4], [f32; 2], f32, [f32; 2])>,
     /// Pixels of the scene asked to be read, and those on their way back
     /// with the exposure they were drawn with: see `probe`.
     probe_asked: Option<Vec<(u32, u32)>>,
@@ -5831,6 +6067,9 @@ pub struct Renderer {
     /// to the canvas.
     picture: (u32, u32),
     scale: f32,
+    /// The factor the picture's height is taken by for the buildings'
+    /// tiles (`set_buildings_detail`).
+    buildings_detail: f32,
     tables: Tables,
     aircraft: Aircraft,
     /// How much of each rotor's blades its disc draws this frame
@@ -5842,6 +6081,8 @@ pub struct Renderer {
     /// The roadway lights of each landmark, by its number in the list of
     /// landmarks (a landmark's key is that times 256 and its level).
     landmark_lamps: HashMap<u64, crate::landmark::Lamps>,
+    /// Each landmark's lit window luminance, cd/m² (`Uniform::window`).
+    landmark_windows: HashMap<u64, f32>,
     /// One instance for each light drawn as a point this frame, in a
     /// buffer that grows as needed, and how many.
     lamps: wgpu::Buffer,
@@ -6022,6 +6263,27 @@ const MADE_KEPT: usize = 8;
 /// test's switch) is taken as lost, as one the browser takes away is.
 static LOSE_ON_DESTROY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The marker of the GPU worker in its actions' environment
+/// (tools/keeper/src/nativelink.json5, browser/src/lib.rs `WORKER_MARK`).
+pub const WORKER_MARK: &str = "EZFS_GPU_WORKER";
+
+/// How a device of the native program takes the GPU's memory: in wgpu's
+/// large blocks, but in its small ones on the GPU worker, where other
+/// processes draw on the same GPU.
+///
+/// wgpu takes host-visible memory 64 MiB at a time by default (wgpu-hal
+/// 30, `AllocationSizes::from_memory_hints`), and 4 MiB at a time with
+/// `MemoryUsage`. An NVIDIA driver gives host-visible memory of the GPU
+/// from a heap of 246 MiB (the BAR1 window, 256 MiB), which all
+/// processes on the GPU share. Firefox's WebGPU refuses a resource when
+/// what is held of a heap is 95 % of what the driver says is left
+/// (`VK_EXT_memory_budget`): with 120 MiB of that heap held it says
+/// "Not enough memory left". One program with a large block beside a
+/// Firefox and four Chromes held 115 MiB (browser/README.md, "Limits").
+pub fn memory_hints() -> wgpu::MemoryHints {
+    if cfg!(not(target_arch = "wasm32")) && std::env::var_os(WORKER_MARK).is_some() { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance }
+}
+
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -6146,6 +6408,7 @@ impl Renderer {
             .request_device(&wgpu::DeviceDescriptor {
                 required_features,
                 required_limits,
+                memory_hints: memory_hints(),
                 ..Default::default()
             })
             .await
@@ -6259,6 +6522,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        queue.write_buffer(&road_styles, LAMPS_OFFSET, bytemuck::cast_slice(&lamp_rows()));
         let wave_tiles = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("wave tiles"),
             // And the land's colour after them: `LandAtlas`.
@@ -6321,6 +6585,7 @@ impl Renderer {
         let cloud_resolve_group = group(Group::CloudResolve);
         let cloud_shadow_group = group(Group::CloudShadow);
         let glare_group = group(Group::Glare);
+        let glare_first_group = group(Group::GlareFirst);
         let glare_sum_group = group(Group::GlareSum);
         let slices_group = group(Group::Slices);
         let empty_group = group(Group::Empty);
@@ -6365,6 +6630,8 @@ impl Renderer {
             cloud_resolve: layout("cloud resolve", &[Some(&cloud_frame_group), Some(&cloud_resolve_group)]),
             sun_shadow: layout("sun shadow", &[Some(&frame_group), Some(&cloud_shadow_group)]),
             glare: layout("glare", &[Some(&empty_group), Some(&glare_group)]),
+            glare_first: layout("glare first", &[Some(&empty_group), Some(&glare_first_group)]),
+            glare_first_group,
             glare_sum: layout("glare sum", &[Some(&cloud_frame_group), Some(&glare_sum_group)]),
             glare_group,
             glare_sum_group,
@@ -6567,6 +6834,7 @@ impl Renderer {
             }),
             landmark_arena,
             caster_batches: Default::default(),
+            cleared_cascades: [false; shadow::CASCADES],
             placed: Default::default(),
             failure,
             scopes: Vec::new(),
@@ -6578,6 +6846,7 @@ impl Renderer {
             star_count: stars.len() as u32,
             lamps: lamp_buffer(&device, 256),
             landmark_lamps: HashMap::new(),
+            landmark_windows: HashMap::new(),
             lamp_count: 0,
             device,
             queue,
@@ -6608,6 +6877,7 @@ impl Renderer {
             cascades_buffer,
             rotors_buffer,
             cascades: None,
+            casting_seen: None,
             atmosphere_buffer,
             atmosphere: None,
             tone_buffer,
@@ -6622,11 +6892,14 @@ impl Renderer {
             clouds_kept_for: 0,
             clouds_still: false,
             surface_said: "",
+            traffic_sent: [0; 36],
             refused: None,
+            refreshed: None,
             sky_view_made: None,
             clouded: false,
             picture,
             scale,
+            buildings_detail: 1.0,
             probe_asked: None,
             probing: None,
             meter_failures: 0,
@@ -6846,6 +7119,15 @@ impl Renderer {
     /// picture up to the canvas: fewer pixels shaded where the GPU
     /// cannot keep up. Anything drawn over the canvas (the HUD) is the
     /// page's, at its own size.
+    /// The page chooses the buildings' tiles as for a picture `detail`
+    /// times as tall (the app's `Eye::pixels` for them: the rung's
+    /// detail and the reach, `scale::Level`), and the low buildings fade
+    /// before a coarser tile leaves them out (landmark.wgsl) at the same
+    /// pixels. 1 draws as the picture's pixels say.
+    pub fn set_buildings_detail(&mut self, detail: f32) {
+        self.buildings_detail = if detail.is_finite() && detail > 0.0 { detail } else { 1.0 };
+    }
+
     pub fn set_scale(&mut self, scale: f32) {
         self.scale = scale.clamp(crate::scale::STEP, 1.0);
         self.size_picture();
@@ -7004,9 +7286,23 @@ impl Renderer {
         self.metering.is_some()
     }
 
+    /// The traffic's rows the last frame sent to the shaders: every
+    /// class of speed's odometer, then the hour's share (`traffic_rows`).
+    pub fn traffic_sent(&self) -> [u32; 36] {
+        self.traffic_sent
+    }
+
     /// What the canvas last said when asked for a texture to draw into.
     pub fn surface_said(&self) -> &'static str {
         self.surface_said
+    }
+
+    /// When the surface last gave a texture after waiting for one, ms
+    /// on the renderer's clock (`set_clock`): just after a refresh of
+    /// the display, which a FIFO surface waits for. None with no
+    /// surface, or one that never made a frame wait.
+    pub fn refreshed(&self) -> Option<f64> {
+        self.refreshed
     }
 
     /// Whether the last frame had a texture to draw into: the surface
@@ -7044,6 +7340,8 @@ impl Renderer {
         // Include all shader variants and other pipeline settings in `pipeline_key`.
         let remake = resample || pipeline_key(tuning) != pipeline_key(self.tuning);
         let refilter = tuning.anisotropy != self.tuning.anisotropy;
+        // What a cascade leaves out can change with the tuning.
+        self.cleared_cascades.fill(false);
         self.tuning = tuning;
         if refilter {
             // Every tile's bind group made again with the new sampler.
@@ -7678,7 +7976,9 @@ impl Renderer {
     }
 
     /// Puts a landmark's mesh on the GPU under `key`.
-    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh) {
+    /// Takes a landmark's mesh at one level, whose geometric error is
+    /// at most `tolerance` m.
+    pub fn upload_landmark(&mut self, key: u64, mesh: &crate::landmark::Mesh, tolerance: f32) {
         self.note(format!("landmark {key:x}"));
         let turbine = !mesh.placements.is_empty() && mesh.vertices.iter().any(|vertex| vertex.material == 79);
         let buffer = |label, contents: &[u8], usage| {
@@ -7690,12 +7990,12 @@ impl Renderer {
         };
         let uniform = buffer(
             "landmark",
-            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, mesh.origin)),
+            bytemuck::bytes_of(&crate::landmark::uniform(&mesh.lines, None, 0.0, mesh.origin)),
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
         self.drop_landmark(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.landmark_arena,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, true, false, &[]);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &[crate::bridges::Part { lines: Vec::new(), fade: [0.; 2], building: Default::default() }], 0.0, false, &[]);
         // The landmark's one part's slot (`upload_parts`), for its shadows.
         let slot = self.landmark_arena.held.get(&key).map_or(0, |held| held.parts.0);
         let buffer = |label, contents: &[u8], usage| {
@@ -7706,7 +8006,7 @@ impl Renderer {
             })
         };
         let prototype = caster_groups(mesh);
-        let (placed, caster_groups) = if mesh.placements.is_empty() {
+        let (placed, mut caster_groups) = if mesh.placements.is_empty() {
             (None, prototype)
         } else {
             let mut table = vec![crate::landmark::Placement::zeroed(); INSTANCE_PREFIX];
@@ -7735,6 +8035,13 @@ impl Renderer {
             let groups = placed_caster_groups(&mesh.placements, &prototype);
             (Some(placed), groups)
         };
+        // A cascade can draw a coarser level in place of the level in
+        // sight. Each level is within its tolerance of the true shape, so
+        // bounds grown by it hold the true shape, and a coarser level is
+        // culled only where no finer level's shadow can reach the view.
+        for group in &mut caster_groups {
+            group.radius += tolerance;
+        }
         let landmark = Landmark {
             turbine,
             placed,
@@ -7764,12 +8071,12 @@ impl Renderer {
         self.note(format!("bridges {key:x}"));
         self.drop_bridges(key);
         Self::upload_parts(&self.device, &self.queue, &self.layouts.bridges_group, &mut self.bridges,
-            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.casts, mesh.buildings, &mesh.cells);
+            key, mesh.origin, &mesh.vertices, &mesh.indices, &mesh.parts, mesh.tallest, mesh.buildings, &mesh.cells);
     }
 
     fn upload_parts(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout,
         b: &mut crate::bridges::Bridges, key: u64, origin: glam::DVec3, vertices: &[crate::landmark::Vertex],
-        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, casts: bool, buildings: bool, cells: &[u32]) {
+        indices: &[u32], parts: &[crate::bridges::Part], tallest: f32, buildings: bool, cells: &[u32]) {
         use crate::bridges::{INDICES, LINES, PARTS, SLOT_BYTES, TILES, VERTICES};
         let line_count: u32 = parts.iter().map(|p| p.lines.len().min(crate::landmark::MAX_LINES) as u32).sum();
         let counts = [vertices.len() as u32, indices.len() as u32, parts.len() as u32, line_count, 1];
@@ -7807,9 +8114,10 @@ impl Renderer {
         // part of it begins to fade at (`Held::thinnest`, `fade_start`).
         // Each cell's triangles (`Mesh::cells`), the thickest buildings'
         // first, with its bands, sphere and highest point.
-        // Only a tile of buildings has cells; anything else is one, of the
-        // tile's own sphere, with no bands.
-        let cell_counts: Vec<u32> = if buildings && !cells.is_empty() { cells.to_vec() } else { Vec::new() };
+        // A tile of decks is given its cells here (`bridges::deck_cells`),
+        // with no bands. A tile with no cells is one cell, of the tile's
+        // own sphere.
+        let cell_counts = if buildings { cells.to_vec() } else { crate::bridges::deck_cells(indices.len()) };
         let mut sorted = Vec::with_capacity(indices.len());
         let mut held_cells = Vec::with_capacity(cell_counts.len());
         let mut at = 0usize;
@@ -7831,7 +8139,7 @@ impl Renderer {
                 sorted.extend_from_slice(slice);
                 Vec::new()
             };
-            let thickest = slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max);
+            let thickest = if !buildings { f32::INFINITY } else { slice.iter().map(|&i| parts.get(((vertices[(i - starts[VERTICES]) as usize].material >> 8) - starts[PARTS]) as usize).map_or(f32::INFINITY, |p| p.fade[0] / 8.0)).fold(0.0, f32::max) };
             held_cells.push(crate::bridges::Cell { offset, count: slice.len() as u32, centre: middle, radius, high, bands, thickest });
         }
         sorted.extend_from_slice(&indices[at..]);
@@ -7876,7 +8184,6 @@ impl Renderer {
                 centre,
                 radius,
                 tallest,
-                casts,
                 buildings,
                 cells: held_cells,
             },
@@ -7906,6 +8213,85 @@ impl Renderer {
                 b.split.tiles.clear();
             }
         }
+    }
+
+    /// What the last frame drew into the shadow maps, and what it drew
+    /// in sight: for a test that no shadow in the picture is missing
+    /// (app/tests/headless_shadow_pop.rs).
+    pub fn shadow_casting(&self) -> Option<shadow::Casting> {
+        let (seen, cascades) = (self.casting_seen.as_ref()?, self.cascades?);
+        let b = &self.bridges;
+        let run = b.casting.as_ref().unwrap_or(&b.drawn);
+        // Each cell of each tile with something in it, and whether the
+        // part of it each cascade takes (`prepare_bridge_casters`) was
+        // drawn there.
+        let covered = |layer: usize, range: std::ops::Range<u32>| range.is_empty() || b.casters[layer].ranges.iter().any(|r| r.start <= range.start && range.end <= r.end);
+        let mut tiles = Vec::new();
+        let mut start = 0;
+        for (key, &end) in run.keys.iter().zip(&run.ends) {
+            let (tile, held) = (start, &b.held[key]);
+            start = end;
+            if end == tile {
+                continue;
+            }
+            let offset = (held.origin - seen.camera).as_vec3();
+            let whole = held.cells.len() < 2;
+            let cells: Vec<(Vec3, f32, std::ops::Range<u32>, &[crate::bridges::Band], f32)> = if whole {
+                vec![(held.centre, held.radius, tile..end, &[], f32::INFINITY)]
+            } else {
+                held.cells.iter().filter(|c| c.count > 0).map(|c| (c.centre, c.radius, tile + c.offset..tile + c.offset + c.count, &c.bands[..], c.thickest)).collect()
+            };
+            for (centre, radius, range, bands, thickest) in cells {
+                let cascades = std::array::from_fn(|layer| {
+                    let half_texel = (cascades[layer].texel * crate::bridges::CUT_TEXELS[layer]) as f32;
+                    let count = bands.iter().find(|band| band.thinnest <= half_texel).map_or(range.len() as u32, |band| band.indices);
+                    covered(layer, range.start..range.start + count)
+                });
+                tiles.push(shadow::Caster {
+                    key: *key,
+                    centre: offset + centre,
+                    radius,
+                    tallest: held.tallest,
+                    widest: f32::INFINITY,
+                    thickest,
+                    buildings: held.buildings,
+                    drawn: b.drawn.keys.contains(key),
+                    cascades,
+                });
+            }
+        }
+        // Each group of each landmark drawn in sight; a cascade may draw
+        // the landmark at a coarser level (`View::cascaded`), whose key
+        // is the same above its level's eight bits.
+        let mut landmarks = Vec::new();
+        for key in &seen.landmarks {
+            let Some(landmark) = self.landmarks.get(key) else { continue };
+            let offset = (landmark.origin - seen.camera).as_vec3();
+            let same = |k: &u64| k >> 8 == key >> 8;
+            for (i, group) in landmark.caster_groups.iter().enumerate() {
+                let start = (i * PLACED_RUN) as u32;
+                let cascades = std::array::from_fn(|layer| {
+                    self.caster_batches[layer].iter().any(|batch| {
+                        // A run of another level holds other groups.
+                        batch.keys.iter().any(same) || batch.runs.iter().any(|(k, range)| same(k) && (k != key || landmark.turbine || range.contains(&start)))
+                    })
+                });
+                landmarks.push(shadow::Caster {
+                    key: *key,
+                    centre: offset + group.centre,
+                    radius: group.radius,
+                    // As tall as its sphere: how far its shadow is followed.
+                    tallest: 2.0 * group.radius,
+                    widest: group.widest,
+                    thickest: f32::INFINITY,
+                    buildings: false,
+                    drawn: true,
+                    cascades,
+                });
+            }
+        }
+        let triangles = std::array::from_fn(|layer| b.casters[layer].ranges.iter().map(|r| r.len() as u64).sum::<u64>() / 3);
+        Some(shadow::Casting { cascades, sun: seen.sun, elevation: seen.elevation, rotation: seen.rotation, tan_y: seen.tan_y, aspect: seen.aspect, tiles, landmarks, cast: seen.cast.clone(), triangles })
     }
 
     pub fn has_bridges(&self, key: u64) -> bool {
@@ -7942,7 +8328,8 @@ impl Renderer {
     /// changed, their indices copied together.
     fn prepare_bridges(&mut self, keys: &[u64], casters: &[u64], camera: glam::DVec3, pixel: f32) {
         let large = if self.tuning.large_pixels == 0 { LARGE_PIXELS } else { self.tuning.large_pixels as f32 };
-        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, (self.tuning.hybrid && !self.tuning.solid_buildings).then_some(large), !self.tuning.houses_full);
+        let hybrid = self.tuning.hybrid && !self.tuning.solid_buildings;
+        let opaque = Self::opaque_buildings(&self.bridges.held, keys, camera, pixel, self.buildings_detail, hybrid.then_some(large), !self.tuning.houses_full, hybrid && !self.tuning.far_thin);
         let b = &mut self.bridges;
         let keys: Vec<u64> = keys.iter().copied().filter(|k| b.held.contains_key(k)).collect();
         let extra: Vec<u64> = casters.iter().copied().filter(|k| b.held.contains_key(k) && !keys.contains(k)).collect();
@@ -8011,21 +8398,21 @@ impl Renderer {
         // each, however many cells.
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (large, _)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (large, _)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset, *large, &mut at);
             }
         }
         b.split.large = (at / SLOT_BYTES[INDICES]) as u32;
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (large, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (large, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset + large, prefix - large, &mut at);
             }
         }
         b.split.opaque = (at / SLOT_BYTES[INDICES]) as u32;
         for (key, cells) in &tiles {
             let h = &b.held[key];
-            for (cell, (_, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL) {
+            for (cell, (_, prefix)) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 != CHEAP_CELL && c.0 != FAR_CELL) {
                 copy(h.indices.0 + cell.offset + prefix, cell.count - prefix, &mut at);
             }
         }
@@ -8034,6 +8421,14 @@ impl Renderer {
         for (key, cells) in &tiles {
             let h = &b.held[key];
             for (cell, _) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 == CHEAP_CELL) {
+                copy(h.indices.0 + cell.offset, cell.count, &mut at);
+            }
+        }
+        // Then the far cells, drawn with one sample (`Draw::BuildingsSolid`).
+        b.split.far = (at / SLOT_BYTES[INDICES]) as u32;
+        for (key, cells) in &tiles {
+            let h = &b.held[key];
+            for (cell, _) in h.cells.iter().zip(cells).filter(|(_, c)| c.0 == FAR_CELL) {
                 copy(h.indices.0 + cell.offset, cell.count, &mut at);
             }
         }
@@ -8050,7 +8445,7 @@ impl Renderer {
     /// height, `Held::thinnest`), and none has begun to fade, by the
     /// pixel's size on the ground as the shader takes it, for a line of
     /// sight as shallow as any to the tile can be (`landmark_fade`).
-    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, large: Option<f32>, cheap: bool) -> HashMap<u64, Vec<(u32, u32)>> {
+    fn opaque_buildings(held: &HashMap<u64, crate::bridges::Held>, keys: &[u64], camera: glam::DVec3, pixel: f32, detail: f32, large: Option<f32>, cheap: bool, one_sample_far: bool) -> HashMap<u64, Vec<(u32, u32)>> {
         keys.iter()
             .filter_map(|&key| {
                 let h = held.get(&key).filter(|h| h.buildings)?;
@@ -8079,17 +8474,22 @@ impl Renderer {
                         // house (`crate::HOUSE`) is `crate::HOUSE_CHEAP`
                         // pixels or fewer: drawn cheaply, whole.
                         let near = ((middle - camera).length() - cell.radius as f64).max(1.0);
+                        if one_sample_far && (near * pixel as f64) as f32 >= FAR_PIXEL * detail {
+                            return (FAR_CELL, FAR_CELL);
+                        }
                         if cheap && cell.thickest <= crate::HOUSE_THICKNESS && crate::HOUSE <= crate::HOUSE_CHEAP * (near * pixel as f64) as f32 {
                             return (CHEAP_CELL, CHEAP_CELL);
                         }
-                        // Low buildings fade from 3.2 m/screen-pixel
-                        // (landmark.wgsl). They must use the coverage
-                        // pass then: the opaque pass ignores its mask.
+                        // Low buildings fade from 3.2 m/screen-pixel at
+                        // the buildings' pixels, `detail` times the
+                        // picture's (landmark.wgsl). They must use the
+                        // coverage pass then: the opaque pass ignores
+                        // its mask.
                         // A half thickness of at least (19.2 + SINK)/2
                         // guarantees the building is above the fade's
                         // height range, including its buried 4 m skirt.
                         let shown = |band: &&crate::bridges::Band| on_ground <= band.fade_start
-                            && (across <= 3.2 || band.thinnest >= (19.2 + 4.0) / 2.0);
+                            && (across <= 3.2 * detail || band.thinnest >= (19.2 + 4.0) / 2.0);
                         let prefix = cell.bands.iter().filter(shown).filter(|band| across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0);
                         let wide = match large {
                             Some(large) => cell.bands.iter().filter(shown).filter(|band| large * across <= 2.0 * band.thinnest).map(|band| band.indices).max().unwrap_or(0).min(prefix),
@@ -8098,7 +8498,7 @@ impl Renderer {
                         (wide, prefix)
                     })
                     .collect();
-                cells.iter().any(|c| c.1 > 0).then_some((key, cells))
+                cells.iter().any(|c| c.1 > 0 || c.0 == FAR_CELL).then_some((key, cells))
             })
             .collect()
     }
@@ -8120,15 +8520,14 @@ impl Renderer {
             let held = &held[key];
             ((held.origin - camera).length() - held.radius as f64).max(0.0)
         };
-        // The decks first, drawn over the terrain, then the buildings,
-        // drawn before it (`draw_bridges`), the nearest of them first.
-        // Those that cast shadows meet in the middle, the decks' the
-        // farthest first and the buildings' the nearest first, so that
-        // every cascade's draw is one range of them about where the two
-        // meet (`draw_bridge_casters`).
+        // The decks first, drawn over the terrain, the farthest first;
+        // then the buildings, drawn before it (`draw_bridges`), the
+        // nearest first. They meet in the middle, so that a cascade's
+        // draw is one range or a few about where the two meet
+        // (`draw_bridge_casters`).
         let order = |key: &u64| {
             let h = &held[key];
-            let side = if h.buildings { if h.casts { 2 } else { 3 } } else if h.casts { 1 } else { 0 };
+            let side = if h.buildings { 2 } else { 1 };
             let gap = gap(key);
             (side, if side == 1 { -gap } else { gap })
         };
@@ -8435,7 +8834,7 @@ impl Renderer {
     pub fn set_ui(&mut self, frame: Option<crate::ui::Frame>) {
         if let Some(frame) = frame {
             let ui = self.ui.get_or_insert_with(|| crate::ui::Overlay::new(&self.device, self.config.format));
-            ui.frame = frame;
+            ui.set_frame(frame);
         } else { self.ui = None; }
     }
 
@@ -8449,6 +8848,8 @@ impl Renderer {
         if self.failure().is_some() {
             return Stats::default();
         }
+        self.traffic_sent = traffic_rows(view.utc, view.camera_pos);
+        self.queue.write_buffer(&self.road_styles, TRAFFIC_OFFSET, bytemuck::cast_slice(&self.traffic_sent));
         let scoped = cfg!(target_arch = "wasm32") && self.frame < SCOPED_FRAMES;
         let scopes = scoped.then(|| crate::scopes::push(&self.device));
         self.note(format!("frame {} begun at {}x{}", self.frame + 1, self.picture.0, self.picture.1));
@@ -8551,6 +8952,11 @@ impl Renderer {
         let frame = match &self.output {
             Output::Surface(surface) => {
                 let current = surface.get_current_texture();
+                // A wait for the display, not work: out of the CPU's time (`ACQUIRE`).
+                laps.lap(ACQUIRE);
+                if laps.took.last().is_some_and(|(_, ms)| *ms >= REFRESH_WAIT) {
+                    self.refreshed = Some(laps.at());
+                }
                 self.surface_said = match &current {
                     wgpu::CurrentSurfaceTexture::Success(_) => "success",
                     wgpu::CurrentSurfaceTexture::Suboptimal(_) => "suboptimal",
@@ -8584,9 +8990,10 @@ impl Renderer {
         self.prepare_bridges(&view.bridges, &view.bridge_casters, view.camera_pos, pixel);
         laps.lap("render: bridges");
         self.write_lamps(&view.lamps);
-        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.aircraft.bounds, &self.field);
+        let mut uniform = frame_uniform(view, self.picture.0, self.picture.1, self.buildings_detail, self.aircraft.bounds, &self.field);
         uniform.tuning[0] = self.tuning.bits();
         uniform.tuning[2] = self.tuning.roads_far;
+        uniform.tuning[3] = self.tuning.traffic_part;
         let rotors = rotor_uniforms(&self.aircraft, view, Mat4::from_cols_array_2d(&uniform.model), pixel);
         self.rotor_turn = rotors.map(|r| if r.hub[3] > 0.0 { r.turn[0] } else { 0.0 });
         uniform.rotor_plane = rotor_plane(&rotors, view.sun.direction);
@@ -8609,12 +9016,15 @@ impl Renderer {
         };
         let sky_kept = self.sky_view_made.filter(|(made, tuning, ..)| *tuning == uniform.tuning && crate::sky_view::holds(made, &sky_now));
         match sky_kept {
-            Some((_, _, radii, exposure)) => {
+            Some((_, _, radii, exposure, aerial)) => {
                 uniform.sky_x[3] = radii[0];
                 uniform.sky_y[3] = radii[1];
                 uniform.exposure[1] = exposure;
+                uniform.aerial[..2].copy_from_slice(&aerial);
             }
-            None => self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1])),
+            None => {
+                self.sky_view_made = Some((sky_now, uniform.tuning, [uniform.sky_x[3], uniform.sky_y[3]], uniform.exposure[1], [uniform.aerial[0], uniform.aerial[1]]))
+            }
         }
         stats.sky_view_made = sky_kept.is_none();
         // After the sky-view table's tuning is compared: the discs are not
@@ -8644,7 +9054,7 @@ impl Renderer {
         let scaled = self.picture != (self.config.width, self.config.height);
         let tone = [
             [uniform.exposure[0], if clouded { 1.0 } else { 0.0 }, if glare_drawn { 1.0 } else { 0.0 }, if disc_drawn { 1.0 } else { 0.0 }],
-            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, 0.0],
+            [self.picture.0 as f32 / self.config.width as f32, self.picture.1 as f32 / self.config.height as f32, if scaled { 1.0 } else { 0.0 }, if self.tuning.linear_picture { LINEAR_PICTURE } else { 0.0 }],
             uniform.disc_rect,
         ];
         self.queue.write_buffer(&self.tone_buffer, 0, bytemuck::bytes_of(&tone));
@@ -8739,15 +9149,27 @@ impl Renderer {
         self.cascades = Some(cascades);
         let mut turn_turbines = false;
         let mut placed = std::collections::HashSet::new();
-        for key in view.landmarks.iter().chain(&view.casters) {
+        let mut offsets = Vec::with_capacity(view.landmarks.len() + view.casters.len());
+        for (n, key) in view.landmarks.iter().chain(&view.casters).enumerate() {
             let Some(landmark) = self.landmarks.get(key).filter(|_| placed.insert(*key)) else { continue };
             turn_turbines |= landmark.turbine;
-            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), landmark.origin);
+            let drawn = n < view.landmarks.len();
             let offset = (landmark.origin - view.camera_pos).as_vec3();
-            self.queue.write_buffer(&self.landmark_arena.tiles, self.landmark_arena.held[key].tile as u64 * 16, bytemuck::bytes_of(&offset.extend(0.).to_array()));
+            offsets.push((self.landmark_arena.held[key].tile, offset.extend(0.).to_array()));
+            // Only a landmark drawn by itself reads its uniform
+            // (`draw_landmarks`). The placed landmarks drawn together
+            // (`prepare_placed`) and the shadows' casters read the arena's
+            // tiles alone: a city's tiles of trees are hundreds of them.
+            let together = landmark.batched && !self.landmark_lamps.contains_key(&(key >> 8));
+            if together || !drawn {
+                continue;
+            }
+            let window = self.landmark_windows.get(&(key >> 8)).copied().unwrap_or(0.0);
+            let mut uniform = crate::landmark::uniform(&landmark.lines, self.landmark_lamps.get(&(key >> 8)), window, landmark.origin);
             uniform.offset[..3].copy_from_slice(&offset.to_array());
             self.queue.write_buffer(&landmark.uniform, 0, bytemuck::bytes_of(&uniform));
         }
+        write_runs(&self.queue, &self.landmark_arena.tiles, offsets);
 
         if turn_turbines { uniform.turbine = turbine_angles(view.wind, view.utc); }
         self.queue
@@ -8757,6 +9179,16 @@ impl Renderer {
         self.prepare_casters(view, &cascades);
         laps.lap("render: casters");
         self.prepare_bridge_casters(view, &cascades);
+        self.casting_seen = Some(CastingSeen {
+            camera: view.camera_pos,
+            sun: view.sun.direction,
+            elevation: view.sun.direction.dot(view.ground.up).asin(),
+            rotation: view.camera_rot,
+            tan_y: (view.fov_y * 0.5).tan(),
+            aspect: self.picture.0 as f32 / self.picture.1 as f32,
+            landmarks: view.landmarks.clone(),
+            cast: view.bridge_cascaded.clone(),
+        });
         laps.lap("render: bridge casters");
         // Single-caster batches read the mesh's existing index range.
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
@@ -8781,14 +9213,32 @@ impl Renderer {
         let scene_surface = self.ui.as_mut().map(|ui| ui.scene(&self.device, (self.config.width, self.config.height), self.config.format));
         let mut count_buffers: Option<Vec<wgpu::Buffer>> = None;
         let mut ran = vec![false; frame_passes().count()];
+        // The meter's pixel is copied out only when the last copy is back
+        // (`meter_buffer` below); in the other frames nothing reads it.
+        let metered_now = self.metering.is_none() && !self.tuning.no_meter;
         for (i, desc) in frame_passes().enumerate() {
+            // The meter's passes are not drawn in a frame whose reading
+            // is not read.
+            if !metered_now && desc.draws.iter().any(|d| matches!(d, Draw::Meter | Draw::MeterCells)) {
+                continue;
+            }
+            // A cascade with nothing to draw is not cleared again: its
+            // last pass left its layers as a clear makes them.
+            if let (Some(Target::Cascades), Some(layer)) = (desc.depth, desc.layer) {
+                let empty = self.cascade_empty(layer);
+                if empty && self.cleared_cascades[layer as usize] {
+                    continue;
+                }
+                self.cleared_cascades[layer as usize] = empty;
+            }
             // A clear sky draws no clouds: neither their weather map, nor
             // their march, nor what is kept of them.
             if !clouded && desc.draws.iter().any(|d| matches!(d, Draw::CloudWeather | Draw::Clouds | Draw::CloudResolve)) {
                 continue;
             }
-            // Nor the sky-view table, where it is kept.
-            if !stats.sky_view_made && desc.draws.contains(&Draw::SkyView) {
+            // Nor the sky-view table and the haze volume, where they are
+            // kept: they are made and kept together (`sky_view`).
+            if !stats.sky_view_made && desc.draws.iter().any(|d| matches!(d, Draw::SkyView | Draw::Aerial)) {
                 continue;
             }
             // Nor the discs' pass, where there is no disc.
@@ -8824,6 +9274,13 @@ impl Renderer {
                 }
             });
             let mut pass = self.begin_pass(&mut encoder, Some(scene_surface.as_ref().unwrap_or(&surface)), desc, wgpu::Color::BLACK, timestamps);
+            // The rotors' shadow is softened by a texel of the aircraft's
+            // shadow map, and drawn at its texels, in a corner of its layer
+            // (`rotor_through`, common.wgsl).
+            if desc.name == "rotor shadow" {
+                let size = ROTOR_SHADOW_SIZE.min(self.tuning.cascade_size) as f32;
+                pass.set_viewport(0.0, 0.0, size, size, 0.0, 1.0);
+            }
             let mut drawn = PassStats {
                 gpu_ms: times.as_ref().and_then(|(passes, _)| passes[i]),
                 ..if desc.colors.contains(&Target::Surface) {
@@ -8870,7 +9327,7 @@ impl Renderer {
         // The samples the clouds' march took, read with the counts.
         let march_buffer = count_buffers.as_ref().map(|_| self.copy_march(&mut encoder));
         // Skip readback when the exposure meter is off. Its empty target would drive exposure to the maximum.
-        let meter_buffer = (self.metering.is_none() && !self.tuning.no_meter).then(|| {
+        let meter_buffer = metered_now.then(|| {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("meter"),
                 size: wgpu::COPY_BYTES_PER_ROW_ALIGNMENT as u64,
@@ -9253,6 +9710,7 @@ impl Renderer {
             Draw::OpenUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Open),
             Draw::ShoreUnder => self.draw_terrain(pass, view.expect("a view"), Quadrants::Shore),
             Draw::LargeUnder => self.draw_buildings_large(pass),
+            Draw::SolidUnder => self.draw_buildings_solid(pass),
             // An aircraft that is not drawn casts no shadow: its shadow
             // map is cleared and left empty.
             Draw::Aircraft | Draw::AircraftShadow | Draw::Blades | Draw::Rotor | Draw::RotorShadow | Draw::RotorDecal if view.is_some_and(|view| !view.aircraft_drawn) => Drawn::default(),
@@ -9278,7 +9736,7 @@ impl Renderer {
             Draw::BuildingsCheap => self.draw_buildings_cheap(pass),
             Draw::BuildingsOpaque => self.draw_buildings(pass, true),
             Draw::BuildingsLarge => self.draw_buildings_large(pass),
-            Draw::BuildingsSolid => self.draw_bridges(pass, true),
+            Draw::BuildingsSolid => self.draw_buildings_solid(pass),
             Draw::Bridges => self.draw_bridges(pass, false),
             Draw::LandmarkShadow | Draw::LandmarkFaint => {
                 self.draw_casters(pass, layer.expect("a cascade"), draw == Draw::LandmarkFaint)
@@ -9740,6 +10198,15 @@ impl Renderer {
         }
     }
 
+    /// Whether a cascade's pass draws nothing (`draw_casters`,
+    /// `draw_bridge_casters`, `Tuning::leaves_out`).
+    fn cascade_empty(&self, layer: u32) -> bool {
+        let landmarks = self.caster_batches[layer as usize].iter().all(|batch| batch.count == 0 && batch.placed.is_empty());
+        let bridges = self.bridges.casters.get(layer as usize).is_none_or(|casters| casters.ranges.is_empty());
+        let left_out = [Draw::LandmarkShadow, Draw::LandmarkFaint, Draw::BridgesShadow].iter().all(|&d| self.tuning.leaves_out(d));
+        left_out || (landmarks && bridges)
+    }
+
     fn draw_casters(&self, pass: &mut wgpu::RenderPass, layer: u32, faint: bool) -> Drawn {
         let batch = &self.caster_batches[layer as usize][usize::from(faint)];
         if batch.count == 0 && batch.placed.is_empty() { return Drawn::default(); }
@@ -9781,31 +10248,64 @@ impl Renderer {
         for (layer, casters) in b.casters.iter_mut().enumerate() {
             let cascade = &cascades[layer];
             let mut ranges: Vec<std::ops::Range<u32>> = Vec::new();
+            // The tiles chosen for this cascade (`View::bridge_cascaded`).
+            let cast: std::collections::HashSet<u64> = view.bridge_cascaded[layer].iter().copied().collect();
             // With the sun down where the cascade shades, nothing casts.
             if shadow::sunlit(cascade, view.ground.up, view.ground.altitude, view.ground.radius + view.ground.height.max(MIN_HEIGHT), view.sun.direction, view.sun.radius) {
-                // A tile casts into the cascade if it is within the
-                // cascade's cube, or near enough for its shadow to reach
+                // Of the tiles chosen for the cascade
+                // (`View::bridge_cascaded`), a tile casts into it if it is
+                // within the cascade's cube, or near enough for its shadow to reach
                 // it: as far as its tallest thing (`Mesh::tallest`:
                 // `TALLEST` for decks, a tile of buildings its tallest's)
                 // throws a shadow at this sun. Of those, only the tiles
-                // whose shadows reach the view are drawn.
-                let reach = (cascade.reach * 3f64.sqrt()) as f32;
+                // whose shadows reach the view are drawn, and not those
+                // all where a finer cascade serves alone
+                // (`shadow::needs`). A tile of buildings is judged cell by
+                // cell, and of each cell only the buildings at least
+                // `CUT_TEXELS` across in every way are drawn
+                // (`Cell::bands`, thickest first): a part thinner than a
+                // texel across the sunlight is left out of the map's
+                // depth anyway (`widened` in parts.wgsl, `WHOLE` in
+                // landmark_shadow.wgsl).
+                let half_texel = (cascade.texel * crate::bridges::CUT_TEXELS[layer]) as f32;
                 let mut start = 0;
+                let mut add = |range: std::ops::Range<u32>| {
+                    if range.is_empty() {
+                        return;
+                    }
+                    match ranges.last_mut().filter(|r| r.end == range.start) {
+                        Some(last) => last.end = range.end,
+                        None => ranges.push(range),
+                    }
+                };
                 for (key, &end) in run.keys.iter().zip(&run.ends) {
                     let held = &b.held[key];
-                    let centre = (held.origin - view.camera_pos).as_vec3() + held.centre;
-                    let casts = held.casts
-                        && end > start
-                        && centre.length() - held.radius <= reach + held.tallest / elevation.tan().max(0.02)
-                        && shadow::casts_into(cascade, centre, held.radius)
-                        && shadow::shadow_in_view(cascade, centre, held.radius, view.sun.direction, view.camera_rot, tan_y, aspect);
-                    if casts {
-                        match ranges.last_mut().filter(|r| r.end == start) {
-                            Some(range) => range.end = end,
-                            None => ranges.push(start..end),
-                        }
-                    }
+                    let tile = start;
                     start = end;
+                    if end == tile || !cast.contains(key) {
+                        continue;
+                    }
+                    let offset = (held.origin - view.camera_pos).as_vec3();
+                    let length = shadow::shadow_length(held.tallest, elevation);
+                    let needs = |centre: Vec3, radius: f32| shadow::needs(cascades, layer, offset + centre, radius, length, view.sun.direction, view.camera_rot, tan_y, aspect);
+                    // The tile's sphere, grown to hold its cells' spheres.
+                    let radius = held.cells.iter().map(|c| (c.centre - held.centre).length() + c.radius).fold(held.radius, f32::max);
+                    if !needs(held.centre, radius) {
+                        continue;
+                    }
+                    if held.cells.len() < 2 {
+                        add(tile..end);
+                        continue;
+                    }
+                    for cell in &held.cells {
+                        // Houses cast only into the finer cascades
+                        // (`HOUSE_CASCADES`).
+                        if cell.count == 0 || (layer >= crate::bridges::HOUSE_CASCADES && cell.thickest <= crate::HOUSE_THICKNESS) || !needs(cell.centre, cell.radius) {
+                            continue;
+                        }
+                        let count = cell.bands.iter().find(|band| band.thinnest <= half_texel).map_or(cell.count, |band| band.indices);
+                        add(tile + cell.offset..tile + cell.offset + count);
+                    }
                 }
             }
             if casters.made == run.made && casters.ranges == ranges {
@@ -9901,14 +10401,35 @@ impl Renderer {
         let b = &self.bridges;
         pass.set_bind_group(1, &b.bind_group, &[]);
         pass.set_vertex_buffer(0, b.vertices.slice(..));
-        if b.split.cheap == b.split.count {
+        if b.split.cheap == b.split.far {
             pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..3, 0, 0..1);
             return Drawn { draw_calls: 1, triangles: 0 };
         }
         pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
-        pass.draw_indexed(b.split.cheap..b.split.count, 0, 0..1);
-        Drawn { draw_calls: 1, triangles: (b.split.count - b.split.cheap) as u64 / 3 }
+        pass.draw_indexed(b.split.cheap..b.split.far, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: (b.split.far - b.split.cheap) as u64 / 3 }
+    }
+
+    /// The buildings in the hybrid scene's solid pass with one sample
+    /// (`Draw::BuildingsSolid`): every one with `Tuning::solid_buildings`,
+    /// else the far cells (`FAR_CELL`); with none, a triangle that covers
+    /// nothing, as `draw_buildings_large`.
+    fn draw_buildings_solid(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+        if self.tuning.solid_buildings {
+            return self.draw_bridges(pass, true);
+        }
+        let b = &self.bridges;
+        pass.set_bind_group(1, &b.bind_group, &[]);
+        pass.set_vertex_buffer(0, b.vertices.slice(..));
+        if b.split.far == b.split.count {
+            pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
+            pass.draw_indexed(0..3, 0, 0..1);
+            return Drawn { draw_calls: 1, triangles: 0 };
+        }
+        pass.set_index_buffer(b.split.buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(b.split.far..b.split.count, 0, 0..1);
+        Drawn { draw_calls: 1, triangles: (b.split.count - b.split.far) as u64 / 3 }
     }
 
     /// The buildings large on screen, in the hybrid scene's solid pass
@@ -9957,6 +10478,13 @@ impl Renderer {
     /// of landmarks: they light its deck.
     pub fn set_landmark_lamps(&mut self, landmark: u64, lamps: crate::landmark::Lamps) {
         self.landmark_lamps.insert(landmark, lamps);
+    }
+
+    /// The luminance of a lit window, cd/m², in the regional buildings
+    /// about the landmark numbered `landmark` in the list of landmarks:
+    /// its hospital windows have it (`WARD`, landmark.wgsl).
+    pub fn set_landmark_window(&mut self, landmark: u64, luminance: f32) {
+        self.landmark_windows.insert(landmark, luminance);
     }
 
     /// Puts this frame's lights in their buffer, growing it if they do
@@ -10094,7 +10622,7 @@ mod tests {
     /// The shaders as they are in the repository.
     fn shaders() -> Shaders {
         let mut shaders = Shaders::default();
-        let files: [(&str, &str); 37] = [
+        let files: [(&str, &str); 38] = [
             ("common", include_str!("../shaders/common.wgsl")),
             ("clouds", include_str!("../shaders/clouds.wgsl")),
             ("cloud_weather", include_str!("../shaders/cloud_weather.wgsl")),
@@ -10119,6 +10647,7 @@ mod tests {
             ("aircraft_shadow", include_str!("../shaders/aircraft_shadow.wgsl")),
             ("rotor_decal", include_str!("../shaders/rotor_decal.wgsl")),
             ("world", include_str!("../shaders/world.wgsl")),
+            ("traffic", include_str!("../shaders/traffic.wgsl")),
             ("roads", include_str!("../shaders/roads.wgsl")),
             ("terrain", include_str!("../shaders/terrain.wgsl")),
             ("pavement", include_str!("../shaders/pavement.wgsl")),
@@ -10440,6 +10969,7 @@ mod tests {
             ("houses_full", Tuning { houses_full: !base.houses_full, ..base }),
             ("depth_first", Tuning { depth_first: !base.depth_first, ..base }),
             ("large_pixels", Tuning { large_pixels: 8, ..base }),
+            ("far_thin", Tuning { far_thin: !base.far_thin, ..base }),
             ("no_sky_view", Tuning { no_sky_view: !base.no_sky_view, ..base }),
             ("no_aerial_table", Tuning { no_aerial_table: !base.no_aerial_table, ..base }),
             ("no_sun_shadow", Tuning { no_sun_shadow: !base.no_sun_shadow, ..base }),
@@ -10489,6 +11019,10 @@ mod tests {
             ("no_land_points", Tuning { no_land_points: !base.no_land_points, ..base }),
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
+            ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
+            ("near_roads", Tuning { near_roads: !base.near_roads, ..base }),
+            ("linear_picture", Tuning { linear_picture: !base.linear_picture, ..base }),
+            ("traffic_part", Tuning { traffic_part: 1, ..base }),
             ("day", Tuning { day: !base.day, ..base }),
             ("no_day", Tuning { no_day: !base.no_day, ..base }),
             ("spare_late", Tuning { spare_late: !base.spare_late, ..base }),
@@ -10769,6 +11303,20 @@ mod tests {
         assert_eq!(half(0x0001), 2f32.powi(-24));
         assert_eq!(half(0x7c00), f32::INFINITY);
         assert!(half(0x7e00).is_nan());
+    }
+
+    /// Each pass that lays the far buildings over what is behind them by
+    /// their cover draws the sky first: a far building against the sky
+    /// laid over the cleared target came out as a dark streak on the
+    /// horizon.
+    #[test]
+    fn the_far_buildings_are_laid_over_the_sky() {
+        let passes: Vec<&Pass> = PASSES.iter().filter(|p| p.draws.contains(&Draw::BuildingsSolid)).collect();
+        assert_eq!(passes.len(), 2);
+        for pass in passes {
+            let at = |draw: Draw| pass.draws.iter().position(|d| *d == draw).unwrap_or_else(|| panic!("{} draws no {draw:?}", pass.name));
+            assert!(at(Draw::Sky) < at(Draw::BuildingsSolid), "{}: {:?}", pass.name, pass.draws);
+        }
     }
 
     /// The draws of the counted pass each have a channel, and its

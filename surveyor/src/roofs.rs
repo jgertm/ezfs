@@ -1,7 +1,9 @@
 //! Survey a roof in two-metre cells of the local tangent plane. Separate
 //! vegetation from the solid roof so a garden does not become a raised slab.
+mod campus;
 mod datum;
 mod lidar;
+mod meta;
 mod skylights;
 
 use clap::{Parser, ValueEnum};
@@ -18,7 +20,13 @@ use std::{collections::BTreeMap, fs, path::PathBuf};
 #[serde(rename_all = "snake_case")]
 enum Kind {
     Facets,
+    Googleplex,
+    Dragonscale,
+    Terraces,
     Park,
+    Classic,
+    Tower,
+    Garage,
     Membrane,
     Intake,
     MetalShell,
@@ -51,6 +59,10 @@ struct Args {
     geoid18: PathBuf,
     #[arg(long)]
     out: PathBuf,
+    #[arg(long)]
+    meta_lights: Option<PathBuf>,
+    #[arg(long)]
+    path_lights: Option<PathBuf>,
     #[arg(required = true)]
     lidar: Vec<PathBuf>,
 }
@@ -165,7 +177,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
             6 => cell.roof.push(p.z),
             15 if matches!(kind, Kind::Intake | Kind::MetalShell) => cell.roof.push(p.z),
             15 if matches!(kind, Kind::Membrane) => cell.steel.push(p.z),
-            5 if matches!(kind, Kind::Park) => cell.leaves.push(p.z),
+            5 if matches!(kind, Kind::Park | Kind::Terraces) => cell.leaves.push(p.z),
             _ => (),
         }
     }
@@ -181,7 +193,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
         if let Some(h) = quantile(&mut c.roof, 0.75) {
             surface.push(json!([x, y, (h * 100.).round() as i32]));
         }
-        if !garden.is_empty() && inside(&garden, xy) && c.leaves.len() >= 3 {
+        if (matches!(kind, Kind::Terraces) || inside(&garden, xy)) && c.leaves.len() >= 3 {
             canopy.push((xy, quantile(&mut c.leaves, 0.9).unwrap()));
         }
         if let Some(h) = quantile(&mut c.steel, 0.95) {
@@ -261,7 +273,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
         .collect::<Result<Vec<_>, _>>()?;
     let mut solar = vec![];
     let mut solar_ways = vec![];
-    if matches!(kind, Kind::Park) {
+    if matches!(kind, Kind::Park | Kind::Googleplex) {
         for w in &map.ways {
             if w.tags.get("generator:source").is_some_and(|t| t == "solar")
                 && w.nodes.first() == w.nodes.last()
@@ -280,7 +292,7 @@ fn measure(a: &Args, plan: Plan, map: &Extract, index: usize) -> Result<Value, S
     let park_area = building::shape::signed_area2(&garden).abs() * 0.5;
     let area = building::shape::signed_area2(&boundary).abs() * 0.5;
     Ok(
-        json!({"way":id,"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
+        json!({"way":id,"storeys":map.way(id).and_then(|w|w.tags.get("building:levels")).and_then(|n|n.parse::<u8>().ok()),"outline":boundary,"garden":garden,"area":area,"park_area":park_area,
         "base":base,"pitch":a.pitch,"kind":kind,"cell":CELL,"surface":surface,
         "solar":solar,"solar_ways":solar_ways,"inlet":a.inlet,"windows":windows,"canopy":canopy,"collars":collars,"seating":seating}),
     )
@@ -290,9 +302,18 @@ fn main() -> Result<(), String> {
     if !a.pitch.is_finite()
         || a.pitch <= 0.
         || (a.kind.len() != 1 && a.kind.len() != a.way.len())
-        || (!a.garden.is_empty() && a.garden.len() != a.way.len())
+        || a.garden.len() > a.way.len()
+        || (a.meta_lights.is_none() && !a.garden.is_empty() && a.garden.len() != a.way.len())
     {
         return Err("invalid pitch or unmatched roof gardens".into());
+    }
+    if a.meta_lights.is_some()
+        && (!a
+            .way
+            .starts_with(&[385196106, 601936948, 744433471, 744433472, 149388080])
+            || a.garden.len() != 2)
+    {
+        return Err("the Meta site needs MPK 20, 21, 22, the garage and MPK 10 in order".into());
     }
     if a.kind.iter().any(|kind| matches!(kind, Kind::Intake))
         && (a.inlet.len() != 3
@@ -314,6 +335,21 @@ fn main() -> Result<(), String> {
         .collect::<Result<Vec<_>, _>>()?;
     laps::lap("measure roof and vegetation cells");
     let mut owned = a.way.clone();
+    if let Some(file) = &a.path_lights {
+        campus::lamps(&a, &m, plan, &roofs, file)?;
+    }
+    let courtyard = if matches!(a.kind[0], Kind::Googleplex) {
+        owned.extend([24443262, 189864547]);
+        Some(campus::courtyard(&m, plan)?)
+    } else {
+        None
+    };
+    // OSM 1205387202 fills the gap between the three Bay View roofs.
+    // Only 13% of its cells have class 6 returns on 10539788. Keep the
+    // open plaza instead of a fourth building across the full area.
+    if a.way.contains(&821621412) {
+        owned.push(1205387202);
+    }
     owned.extend(&a.seats);
     owned.extend(&a.garden);
     for roof in &roofs {
@@ -325,10 +361,15 @@ fn main() -> Result<(), String> {
                 .filter_map(Value::as_i64),
         );
     }
+    let campus = if let Some(path) = &a.meta_lights {
+        Some(meta::site(&a, plan, &m, &roofs, &mut owned, path)?)
+    } else {
+        None
+    };
     fs::write(
         a.out,
         json!({"name":a.name,"plan":plan,"attribution":[m.attribution,a.attribution],
-        "osm_ways":owned,"osm_relations":[],"roofs":roofs})
+        "shadow_level":campus.as_ref().map(|_|2),"campus":campus,"courtyard":courtyard,"osm_ways":owned,"osm_relations":[],"roofs":roofs})
         .to_string(),
     )
     .map_err(|e| e.to_string())

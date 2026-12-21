@@ -1,6 +1,11 @@
 # One target per tile, named for its survey and the tile's own number,
 # and one per survey and place with all of its tiles there.
 SURVEYS = {
+    "sf_bay_2025_googleplex": ["09939788", "10139788"],
+    "sf_bay_2025_charleston": ["10139788"],
+    "sf_bay_2025_bay_view": ["10539788"],
+    "sf_bay_2025_caribbean": ["11939768"],
+    "golden_2010_sf_civic": ["0983", "1018"],
     "sf_bay_2025_rail": ["08930028", "09130048", "09330068", "09530068"],
     "sf_bay_2025_slough": ["10130128"],
     "sf_bay_2025_oracle_campus": ["04930188", "04930208"],
@@ -42,7 +47,7 @@ SURVEYS = {
     "sclara_2020_pa_towers": ["07509875", "07759875", "07759900", "08009900"],
     "sf_bay_2025_ames": ["10539768", "10739768"],
     "sf_bay_2025_shoreline": ["10139808"],
-    "sf_bay_2025_meta": ["08130008", "07930008"],
+    "sf_bay_2025_meta": ["07730008", "07930008", "08130008", "08130028", "08330008", "08330028"],
     "sclara_2020_nvidia": ["13509600"],
     "sclara_2020_umunhum": ["15258825"],
     "sclara_2020_lick": ["22759475", "23009475"],
@@ -101,6 +106,8 @@ SURVEYS = {
     "sf_bay_2025_palace": ["99731188", "99731208"],
     "sf_bay_2025_pyramid": ["01131168"],
     "sf_bay_2025_salesforce": ["01331148"],
+    "golden_2010_nob_hill": ["1019"],
+    "sf_bay_2025_financial": ["01131128", "01131148", "01131168", "01331128", "01331148", "01331168"],
     "sf_bay_2025_sfo": [
         "00930528",
         "00930548",
