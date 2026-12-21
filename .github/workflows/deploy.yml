@@ -40,11 +40,11 @@ jobs:
 
       # The source data downloads, by the files that pin them.
       - name: Restore the downloads
-        id: repos
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/ezfs/repos
-          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}
+          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-
 
       # The disk cache of the last run that saved one.
       - name: Restore the disk cache
@@ -78,7 +78,9 @@ jobs:
       # Bazel sets the time of each disk cache entry that it reads or
       # writes. Entries older than this mark are not part of this build.
       - name: Mark the start of the build
-        run: touch /mnt/ezfs/started
+        run: |
+          touch /mnt/ezfs/started
+          find /mnt/ezfs/repos -type f | wc -l >/mnt/ezfs/downloads-before
 
       # Ends before the job does, so that the cache steps can save the
       # work of a long first build for the next run.
@@ -156,10 +158,20 @@ jobs:
           path: /mnt/ezfs/disk
           key: disk-${{ github.run_id }}-${{ github.run_attempt }}
 
-      # Only complete: a key is saved once.
+      # Only when the build downloaded something new, complete or not:
+      # the next run then fetches only what is still missing.
+      - name: Count the downloads
+        id: downloads
+        if: always() && steps.build.outcome != 'skipped'
+        run: |
+          before=$(cat /mnt/ezfs/downloads-before)
+          after=$(find /mnt/ezfs/repos -type f | wc -l)
+          echo "$before files before the build, $after after"
+          echo "new=$(( after > before ))" >>"$GITHUB_OUTPUT"
+
       - name: Save the downloads
-        if: always() && steps.repos.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
+        if: always() && steps.downloads.outputs.new == '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /mnt/ezfs/repos
-          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}
+          key: repos-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'third_party/**') }}-${{ github.run_id }}-${{ github.run_attempt }}

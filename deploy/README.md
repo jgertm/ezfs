@@ -92,7 +92,7 @@ The workflow keeps three caches in the GitHub Actions cache:
 
 | Cache | Contents | Saved |
 |---|---|---|
-| `repos-<digest>` | The source data downloads | After a complete build, once for each set of pins |
+| `repos-<digest>-<run>` | The source data downloads | After each build that downloaded a new file. `<digest>` identifies the pins |
 | `disk-<run>` | The Bazel disk cache | After each build |
 | `deploy-state-<run>` | The deployment records | After each publish |
 
