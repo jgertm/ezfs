@@ -68,3 +68,15 @@ build:bench --remote_header=x-ezfs-pool=bench
 # tests that are built for it ask for it (tools/mac_worker/defs.bzl);
 # anything else under the flag fails there at once.
 build:mac --remote_header=x-ezfs-pool=mac
+
+# GitHub Actions (.github/workflows/deploy.yml, deploy/README.md):
+# a runner with its caches on the large disk at /mnt. The workflow saves
+# and restores both caches. It also gives --renderer=software on the
+# command line: tools/bazel reads that flag there, not in a config, to
+# know that no GPU worker is needed.
+common:ci --repository_cache=/mnt/ezfs/repos
+# The fetched repositories are made again from the downloads: the
+# workflow keeps the downloads alone.
+common:ci --repo_contents_cache=
+build:ci --disk_cache=/mnt/ezfs/disk
+common:ci --color=yes --curses=no --show_progress_rate_limit=30

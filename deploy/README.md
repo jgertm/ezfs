@@ -73,9 +73,35 @@ The record lists each part that publish did not check. Run `bazelisk run //deplo
 `verify` reads the files that publish had to read. Use `--check-all` to read every file.
 A complete check clears the list. A difference makes `verify` fail. Then use `rollback`.
 The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
+The tag stays in the checkout that published. The workflow does not push it.
 
 Use `bazelisk run //deploy -- rollback` to restore the previous deployment.
 Use `--dry-run` to exercise the procedure against local directories.
+
+## Publish from GitHub Actions
+
+The [deploy workflow](../.github/workflows/deploy.yml) publishes each push to `main` on GitHub.
+Start it by hand from the Actions tab with "Run workflow".
+It runs one publish at a time on a hosted Ubuntu runner without a GPU.
+
+1. Add the repository secret `CLOUDFLARE_ACCOUNT_ID` with the account identifier.
+2. Add the repository secret `CLOUDFLARE_API_TOKEN` with the account token.
+3. Set the Actions cache limit of the repository to 50 GB.
+
+The workflow keeps three caches in the GitHub Actions cache:
+
+| Cache | Contents | Saved |
+|---|---|---|
+| `repos-<digest>` | The source data downloads | After a complete build, once for each set of pins |
+| `disk-<run>` | The Bazel disk cache | After each build |
+| `deploy-state-<run>` | The deployment records | After each publish |
+
+A complete build keeps only the disk cache entries that it read or wrote. The working set of the release is approximately 15 GB.
+The free cache limit is 10 GB. A larger limit costs money. The Actions cache does not keep an entry above the limit.
+A build stops after five hours. The workflow saves the disk cache of an incomplete build, and the next run continues the build.
+Without deployment records, publish reads every file of the live site.
+The workflow and a local checkout keep separate deployment records. Publish from one place at a time.
+`rollback` and `verify` use the records of the place that published last.
 
 ## Build manifests
 
