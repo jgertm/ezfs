@@ -41,9 +41,8 @@ The instrument line shows `AP` in green while the autopilot is engaged.
 
 ### Throttle
 
-The autopilot sets the throttle to 100 % and holds it there.
-Throttle input from the pilot has no effect while the autopilot is engaged. The touch POWER slider returns to 100 %.
-After a disconnect, the throttle stays at 100 % until the pilot moves it. No device has a throttle lever with a fixed position, so nothing needs to be matched.
+The autopilot has no autothrottle. Engagement does not change the throttle.
+The pilot sets the throttle while the autopilot is engaged. Throttle input does not disconnect it.
 
 ### Control law
 
@@ -97,10 +96,10 @@ Aircraft Actions shows the aileron trim and the rudder trim as they move.
 The autopilot does not pull into a stall.
 It reads the attached flow fraction of the main wing that the section model calculates for the current angle of attack.
 Below 0.9, the autopilot lowers the nose, whatever the altitude command. `AP` then shows in amber, and the autopilot stays engaged.
-Thus, where full throttle cannot hold the altitude, the aircraft descends just above the stall margin.
+Thus, where the throttle setting cannot hold the altitude, the aircraft descends just above the stall margin.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
-The autopilot has no speed limit. In level flight at full throttle, neither aircraft reaches its never-exceed speed.
+The autopilot has no speed limit. In level flight at any throttle setting, neither aircraft reaches its never-exceed speed.
 `//assets/aircraft:speeds_test` checks this at sea level, where the level speed is highest.
 
 ### Scripts and start

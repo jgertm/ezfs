@@ -6,7 +6,7 @@
 //! moderate turbulence, for five minutes. Each settles to the wings
 //! within 2 degrees of level and the vertical speed within 100 ft a
 //! minute of nothing, takes the altitude there and holds it within
-//! 50 ft, at full throttle, under its never-exceed speed, never stalling
+//! 50 ft, at the pilot's throttle, under its never-exceed speed, never stalling
 //! and within its load factor's limits; on the ground it cannot be
 //! engaged, and a pilot's
 //! input on the stick or the trim disconnects it. The long and the short
@@ -93,6 +93,9 @@ struct Run {
     /// bank, deg, and how far the heading went, deg.
     after_bank: f64,
     after_heading: f64,
+    /// The same, of the aircraft trimmed level by the solver at the speed
+    /// it was disconnected at, without it: the airframe's own.
+    own: (f64, f64),
     /// What the Actions list showed of the aileron and rudder trims, as
     /// it engaged and as it was disconnected.
     rows: (Vec<String>, Vec<String>),
@@ -130,7 +133,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
         flow: 1.0,
         ball: 0.0,
         stalled: false,
-        throttle: 1.0,
+        throttle: f.controls.throttle,
         engaged: true,
         gust: 0.0,
         speed: (f64::MAX, f64::MIN),
@@ -138,6 +141,7 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
         held: [0.0; 3],
         after_bank: 0.0,
         after_heading: 0.0,
+        own: (0.0, 0.0),
         rows: (vec![], vec![]),
     };
     let mut gusts = 0.0;
@@ -163,7 +167,9 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
         out.roll_rate = out.roll_rate.max(f.state.omega.x.abs().to_degrees());
         out.flow = out.flow.min(t.attached);
         out.stalled |= t.stalled;
-        out.throttle = out.throttle.min(f.controls.throttle);
+        if f.controls.throttle != out.throttle {
+            out.throttle = f64::NAN;
+        }
         out.engaged &= f.autopilot.engaged;
         out.speed = (out.speed.0.min(t.ias / KNOT), out.speed.1.max(t.ias / KNOT));
         if i as f64 * FRAME > seconds / 2.0 {
@@ -174,20 +180,31 @@ fn run(ac: &Aircraft, f: Flight, seconds: f64, turbulent: bool, crosswind: f64) 
     out.held = f.autopilot.force;
     out.trims = (at_start.0, trims(&f.controls));
     out.rows = (at_start.1, trim_rows(ac, &f));
-    // Disconnected, and flown hands off.
+    // Disconnected, and flown hands off; and the same aircraft trimmed
+    // level where it was by the solver, without it, flown the same.
     f = flight::apply(ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
     assert!(!f.autopilot.engaged);
+    let t = sim::telemetry(ac, &Earth::SMOOTH, &f.state);
+    let own = flightlab::trim::trim(ac, &Earth::SMOOTH, &flightlab::trim::Problem::level(t.altitude, t.tas));
+    assert!(own.converged, "no level trim at {:.0} kt", t.tas / KNOT);
+    let own = Flight { state: own.state, controls: flightlab::measure::forces(ac, &own), ..Flight::in_air(ac, &Earth::SMOOTH, &site()) };
+    (out.after_bank, out.after_heading) = hands_off(ac, f, steady, turbulent);
+    out.own = hands_off(ac, own, steady, turbulent);
+    out
+}
+
+/// The most bank and heading change, deg, over 20 s hands off.
+fn hands_off(ac: &Aircraft, mut f: Flight, steady: DVec3, turbulent: bool) -> (f64, f64) {
+    let (keys, tracking) = (Keys::new(), Tracking::default());
     let from = sim::telemetry(ac, &Earth::SMOOTH, &f.state).heading;
-    for _ in 0..(20.0 / FRAME).round() as usize {
+    (0..(20.0 / FRAME).round() as usize).fold((0.0f64, 0.0f64), |(bank, heading), _| {
         let wind = steady + if turbulent { gust(f.state.pos) } else { DVec3::ZERO };
         let earth = Earth { weather: Weather { wind, ..Weather::STANDARD }, ..Earth::SMOOTH };
         f = flight::tick(ac, &earth, &f, &Inputs::new(&keys, &tracking), FRAME);
         let t = sim::telemetry(ac, &earth, &f.state);
-        out.after_bank = out.after_bank.max(t.roll.to_degrees().abs());
         let turned = (t.heading - from + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-        out.after_heading = out.after_heading.max(turned.to_degrees().abs());
-    }
-    out
+        (bank.max(t.roll.to_degrees().abs()), heading.max(turned.to_degrees().abs()))
+    })
 }
 
 /// When the bank had come within 2 degrees of level and the vertical
@@ -231,10 +248,11 @@ fn cases() -> Vec<Case> {
 }
 
 /// The most bank and heading change over 20 s hands off after it is
-/// disconnected, deg, in still air. With aileron and rudder trims (the
-/// PC-21) the aircraft is in trim, and what is left is its spiral mode.
-/// Without those trims (the 172S) the rudder force it held goes, and
-/// the aircraft rolls slowly.
+/// disconnected, deg, in still air, beyond the airframe's own (`Run::own`):
+/// the aircraft trimmed level by the solver at that speed and power, and
+/// flown the same. The 172S has no aileron or rudder trim, and slow, at
+/// part throttle, it rolls hands off by itself. With those trims (the
+/// PC-21) the aircraft is in trim. Without them the forces it held go.
 const AFTER: [(f64, f64); 2] = [(3.0, 3.0), (8.0, 12.0)];
 
 /// The altitude it holds after it takes it, ft either way: in still
@@ -279,7 +297,7 @@ fn it_holds_the_wings_level_and_the_altitude() {
             r.ball,
             r.flow,
         ) + &format!(
-            "\n{:<30} IAS {:.0}..{:.0} kt  gust {:.1} m/s  held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}°",
+            "\n{:<30} IAS {:.0}..{:.0} kt  gust {:.1} m/s  held {:+.3} {:+.3} {:+.3}  trims {:+.3} {:+.3} {:+.3} -> {:+.3} {:+.3} {:+.3}  list {:?} -> {:?}  20 s hands off: bank {:.1}°, heading {:.1}° (own {:.1}°, {:.1}°)",
             "",
             r.speed.0,
             r.speed.1,
@@ -289,6 +307,7 @@ fn it_holds_the_wings_level_and_the_altitude() {
             r.trims.1[0], r.trims.1[1], r.trims.1[2],
             r.rows.0, r.rows.1,
             r.after_bank, r.after_heading,
+            r.own.0, r.own.1,
         );
         let mut failures = vec![];
         if !r.engaged {
@@ -297,8 +316,8 @@ fn it_holds_the_wings_level_and_the_altitude() {
         if r.stalled {
             failures.push("stalled".into());
         }
-        if r.throttle < 1.0 {
-            failures.push(format!("throttle {}", r.throttle));
+        if r.throttle.is_nan() {
+            failures.push("the throttle moved".into());
         }
         // Gusts load the wing whatever it does: in turbulence the load
         // factor is the air's.
@@ -324,8 +343,8 @@ fn it_holds_the_wings_level_and_the_altitude() {
         // those forces, and the aircraft rolls when they go.
         let lateral = ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some());
         let (bank, heading) = AFTER[if lateral { 0 } else { 1 }];
-        if !case.turbulent && (r.after_bank > bank || r.after_heading > heading) {
-            failures.push(format!("drifts hands off: bank {:.1}, heading {:.1}", r.after_bank, r.after_heading));
+        if !case.turbulent && (r.after_bank > r.own.0 + bank || r.after_heading > r.own.1 + heading) {
+            failures.push(format!("drifts hands off: bank {:.1}, heading {:.1}, its own {:.1}, {:.1}", r.after_bank, r.after_heading, r.own.0, r.own.1));
         }
         // What it holds by force at the end is what it has no trim for.
         let untrimmed = if lateral { [true; 3] } else { [true, false, false] };
@@ -455,7 +474,7 @@ fn a_long_press_of_the_actions_button_toggles_it_and_a_short_one_opens_the_list(
         assert!(!f.actions.open && f.autopilot.engaged, "{id}: the long press opened the list");
         let when = when.expect("engaged");
         assert!((when - input::press::LONG).abs() <= 1.5 * FRAME, "{id}: engaged after {when} s");
-        assert_eq!(f.controls.throttle, 1.0, "{id}: full throttle");
+        assert_eq!(f.controls.throttle, 0.6, "{id}: the throttle stays where the pilot set it");
         // With the list open, a long press toggles it and leaves the list.
         f = frame(&ac, f, &mut tracking, &keys, pad(&[2], &[]));
         f = frame(&ac, f, &mut tracking, &keys, pad(&[], &[]));
@@ -521,11 +540,13 @@ fn the_pilot_s_input_disconnects_it() {
     f = frame(&ac, f, &mut tracking, &none, pad(&[13], &[]));
     assert!(!f.autopilot.engaged, "the pilot's trim");
 
-    // The throttle stays where it was held, full, on each device.
-    assert_eq!(f.controls.throttle, 1.0);
+    // Engaging it leaves the throttle where the pilot set it, and the
+    // pilot moves it while it flies without a disconnect.
     let mut tracking = Tracking::default();
     let mut f = start(&mut tracking);
+    assert_eq!(f.controls.throttle, 0.6, "engaging it moved the throttle");
     f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, Command::SetThrottle(0.3));
     f = frame(&ac, f, &mut tracking, &none, pad(&[], &[]));
-    assert!(f.autopilot.engaged && f.controls.throttle == 1.0, "the throttle is held");
+    assert!(f.autopilot.engaged && f.controls.throttle == 0.3, "the pilot's throttle");
 }
+

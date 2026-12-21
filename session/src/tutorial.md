@@ -110,7 +110,7 @@ keys: PRESS [\] FOR AUTOPILOT (AP). IT HOLDS ALT AND LEVELS WINGS. PITCH OR ROLL
 mouse: PRESS [\] FOR AUTOPILOT (AP). IT HOLDS ALT AND LEVELS WINGS. MOVE THE MOUSE TO STOP IT.
 pad: HOLD [X] FOR HALF A SECOND FOR AUTOPILOT (AP). IT HOLDS ALT AND LEVELS WINGS. MOVE [L STICK] TO STOP IT.
 touch: HOLD [MORE] FOR AUTOPILOT (AP). AP HOLDS ALT AND LEVELS WINGS.
-done (not shown): engage the autopilot (wings level, altitude hold, full power). AP, bracketed, lights green. Keys: a press of its key; pad: a press of X for 0.5 s (a shorter press opens the Aircraft Actions list, see 11b); touch: a press of MORE for 0.5 s. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
+done (not shown): engage the autopilot (wings level, altitude hold; the throttle stays where the learner set it). AP, bracketed, lights green. Keys: a press of its key; pad: a press of X for 0.5 s (a shorter press opens the Aircraft Actions list, see 11b); touch: a press of MORE for 0.5 s. A pilot's input on the stick or the trim disconnects it; it cannot engage on the ground.
 
 ## 11b hold longer
 keys: (not shown)
@@ -128,7 +128,7 @@ done (not shown): open the pause menu.
 
 ## 12b resume
 text: SELECT RESUME TO CONTINUE WITH THE AUTOPILOT ON.
-done (not shown): choose Resume in the pause menu. The tutorial ends and the normal game continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds full power, the wings level and the altitude at which it engaged.
+done (not shown): choose Resume in the pause menu. The tutorial ends and the normal game continues with the autopilot still on: pausing and resuming do not disconnect it (t3/wing-level-autopilot: the autopilot command is ignored while paused, and only stick or trim input disconnects it). It holds the wings level and the altitude at which it engaged. The throttle stays the learner's.
 
 ## panel
 text: FIRST FLIGHT

@@ -1,8 +1,9 @@
 //! The autopilot: a wing leveller with an altitude hold. Engaged, it
-//! holds the wings level, the altitude and the throttle at full, so that
-//! the aircraft flies straight and level. It does not hold a heading.
-//! The pitch attitude is what level flight at that speed needs: at full
-//! power a little nose down in the 172S.
+//! holds the wings level and the altitude, so that the aircraft flies
+//! straight and level. It does not hold a heading, and it has no
+//! autothrottle: the throttle stays the pilot's, as in the KAP 140 and
+//! the GFC 500 without one. The pitch attitude is what level flight at
+//! that speed and power needs.
 //!
 //! It flies as a pilot does, through the pilot's controls: its commands
 //! are forces on the stick and the pedals, a fraction of all a pilot has
@@ -65,8 +66,8 @@
 //!   begins to separate (its attached fraction, as the model's sections
 //!   head for it at the angle of attack they meet, under `PROTECT`) it
 //!   lowers the nose, whatever the altitude wants, and its annunciation
-//!   shows amber: where full power cannot hold the altitude (an aircraft
-//!   or a height without the power) it holds the best it can above the
+//!   shows amber: where the power set cannot hold the altitude (too
+//!   little throttle, or an aircraft or a height without the power) it holds the best it can above the
 //!   stall margin, sinking, rather than leave the pilot near a stall.
 //!   Where that does not keep the flow on (under `FAIL` for `FAIL_TIME`,
 //!   or the wing stalled as the stall warning has it) it disconnects,
@@ -287,21 +288,19 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
 }
 
 /// Engages it if it is off, disconnects it if it is on: the long press,
-/// the key and the list's row. Refused, it shows amber. Engaged, it
-/// opens the throttle at once; off, it leaves the controls as they are.
-pub fn toggle(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, controls: &Controls) -> (Autopilot, Controls) {
+/// the key and the list's row. Refused, it shows amber. Either way it
+/// leaves the pilot's controls, the throttle among them, as they are.
+pub fn toggle(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, controls: &Controls) -> Autopilot {
     if ap.engaged {
-        return (Autopilot::off(s.time), *controls);
+        return Autopilot::off(s.time);
     }
-    match engage(ac, earth, s, controls) {
-        Ok(ap) => (ap, Controls { throttle: 1.0, ..*controls }),
-        Err(_) => (Autopilot::off(s.time), *controls),
-    }
+    engage(ac, earth, s, controls).unwrap_or_else(|_| Autopilot::off(s.time))
 }
 
 /// What the pilot's hands did this frame, against what it holds: the
-/// autopilot as it goes on, and the pilot's controls with the throttle
-/// it holds. `pilot` are the pilot's controls as the inputs left them.
+/// autopilot as it goes on, and the pilot's controls with the trims it
+/// holds. The throttle is the pilot's, and moving it does not disconnect
+/// it. `pilot` are the pilot's controls as the inputs left them.
 pub fn hands(ap: &Autopilot, time: f64, pilot: Controls) -> (Autopilot, Controls) {
     if !ap.engaged {
         return (*ap, pilot);
@@ -312,12 +311,12 @@ pub fn hands(ap: &Autopilot, time: f64, pilot: Controls) -> (Autopilot, Controls
     if DISCONNECT_ON_INPUT && moved {
         return (Autopilot::off(time), pilot);
     }
-    let controls = Controls { throttle: 1.0, trim: ap.trim, roll_trim: ap.roll_trim, yaw_trim: ap.yaw_trim, ..pilot };
+    let controls = Controls { trim: ap.trim, roll_trim: ap.roll_trim, yaw_trim: ap.yaw_trim, ..pilot };
     (Autopilot { held, ..*ap }, controls)
 }
 
 /// The controls to fly the next step with, and the autopilot after it:
-/// `pilot` are the pilot's, whose throttle it has set (`hands`), and
+/// `pilot` are the pilot's, with the trims it holds (`hands`), and
 /// whose rudder wins over its own while the pilot pushes one.
 pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Controls, dt: f64) -> (Autopilot, Controls) {
     if !ap.engaged {

@@ -105,15 +105,16 @@ fn a_long_press_engages_it_on_touch_keys_and_a_pad() -> io::Result<()> {
     chrome.wait_for("document.body?.dataset.settled === 'true'", chrome.patience())?;
     until(chrome, "f.autopilot === false && f.actions === false")?;
 
-    // Touch: MORE held engages it, and the list stays shut; POWER at
-    // full. A tap's opening the list on release, and a long press's
+    // Touch: MORE held engages it, and the list stays shut; POWER
+    // where it was. A tap's opening the list on release, and a long press's
     // never opening it, are `input::press`'s (`//input:input_test`); MORE
     // on while it holds is `input::touch::view`'s.
+    let throttle = chrome.evaluate("JSON.parse(document.body.dataset.controls).throttle")?;
     hold_actions(chrome, 60)?;
     until(chrome, "f.autopilot === true")?;
     frames(chrome, 5)?;
     assert_eq!(flight(chrome)?["actions"], false, "the list opened on a long press");
-    chrome.wait_for("JSON.parse(document.body.dataset.controls).throttle === 1", chrome.patience())?;
+    assert_eq!(chrome.evaluate("JSON.parse(document.body.dataset.controls).throttle")?, throttle, "engaging it moved the throttle");
 
     // The keyboard: its key toggles it at once.
     chrome.key("Backslash", true)?;

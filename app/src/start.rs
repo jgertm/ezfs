@@ -767,8 +767,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         ..placed
     };
     let placed = if start.autopilot {
-        let (autopilot, controls) = session::autopilot::toggle(ac, earth, &placed.autopilot, &placed.state, &placed.controls);
-        Flight { autopilot, controls, ..placed }
+        Flight { autopilot: session::autopilot::toggle(ac, earth, &placed.autopilot, &placed.state, &placed.controls), ..placed }
     } else {
         placed
     };

@@ -217,8 +217,7 @@ pub fn apply(
         Command::RecenterLook => { let mut f = *flight; f.look.recenter(f.camera); f },
         Command::ToggleAutopilot if flight.paused => *flight,
         Command::ToggleAutopilot => {
-            let (autopilot, controls) = crate::autopilot::toggle(ac, earth, &flight.autopilot, &flight.state, &flight.controls);
-            Flight { autopilot, controls, ..*flight }
+            Flight { autopilot: crate::autopilot::toggle(ac, earth, &flight.autopilot, &flight.state, &flight.controls), ..*flight }
         }
         // Solved over the frames that follow, in `fly`.
         Command::LevelTrim => Flight {
@@ -359,14 +358,14 @@ fn fly(ac: &Aircraft, earth: &Earth, flight: &Flight, inputs: &Inputs, dt: f64) 
     }
     // Asked for from the long press or the list: as the command does.
     if std::mem::take(&mut next.actions.autopilot) {
-        (next.autopilot, next.controls) = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
+        next.autopilot = crate::autopilot::toggle(ac, earth, &next.autopilot, &next.state, &next.controls);
     }
     let inputs = &Inputs::new(inputs.keys, &filtered);
     next.look.advance(next.camera, inputs.pad, dt);
     let (mut controls, trim_holds) = input::controls(&next.controls, &next.trim_holds, inputs, dt);
     controls.throttle = next.throttle_gesture.advance(controls.throttle, inputs.pad, inputs.pad_before, dt);
     // The pilot's hands against the autopilot's: a deliberate input
-    // disconnects it; while it flies, it holds the throttle.
+    // disconnects it; the throttle stays the pilot's.
     let (autopilot, controls) = crate::autopilot::hands(&next.autopilot, next.state.time, controls);
     // The parking brake holds until the pilot opens the throttle or
     // touches the brakes, and is then off.
