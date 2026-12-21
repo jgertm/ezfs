@@ -82,3 +82,5 @@ build:ci --disk_cache=/mnt/ezfs/disk
 # Build all that can be built, for the cache, and report every failure.
 build:ci --keep_going
 common:ci --color=yes --curses=no --show_progress_rate_limit=30
+# Output of a successful action is hidden; a failed action's still shows.
+build:ci --auto_output_filter=all
