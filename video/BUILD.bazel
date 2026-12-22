@@ -1,0 +1,21 @@
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+
+# Videos of the simulator: README.md.
+rust_library(
+    name = "video",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:openh264",
+        "@crates//:sha2",
+    ],
+)
+
+rust_test(
+    name = "video_test",
+    size = "small",
+    crate = ":video",
+    edition = "2024",
+    tags = ["cpu:4"],
+)
