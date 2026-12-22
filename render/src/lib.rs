@@ -87,7 +87,7 @@ pub const SHADERS: [&str; 38] = [
 ];
 
 /// WGSL sources by name: each of `SHADERS`.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shaders {
     sources: HashMap<String, String>,
     /// What the build prepared of them, for a page built without naga:

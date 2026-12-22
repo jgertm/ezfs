@@ -187,6 +187,7 @@ rust_library(
         "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
     } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
     visibility = [
+        "//comparisons:__pkg__",
         "//costmap:__pkg__",
         "//native:__pkg__",
     ],
@@ -201,7 +202,9 @@ rust_library(
 
 # The scene page's code for a native program: no menus, touch controls,
 # keys or sound. What draws the pictures of the comparisons
-# (//comparisons).
+# (//comparisons). It reads the shaders from its site, so a change to one
+# compiles no Rust: //comparisons:shaders_test has them the same as those
+# in :app_native.
 rust_library(
     name = "stage_native",
     # What only a menu or a key calls is dead code here, not in :app_native.
@@ -219,17 +222,10 @@ rust_library(
         ],
     ),
     aliases = {"//landmark/format": "landmark"},
-    compile_data = [
-        "//render:prepared",
-        "//render:wgsl",
-    ],
     crate_name = "app",
     crate_root = "src/lib.rs",
     edition = "2024",
-    rustc_env = {
-        "PREPARED_SHADERS": "$(execpath //render:prepared)",
-        "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
-    } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
+    rustc_env = _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
     visibility = ["//comparisons:__pkg__"],
     deps = _SHARED_DEPS + [
         "//record",
