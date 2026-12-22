@@ -6,6 +6,7 @@ load(":defs.bzl", "drawer", "drawer_inputs_test")
 _REPORTER_DEPS = [
     "//gallery",
     "//laps",
+    "//sound:page",
     "@crates//:base64",
     "@crates//:clap",
     "@crates//:image-webp",
@@ -138,6 +139,7 @@ browser_test(
     },
     deps = [
         "//browser",
+        "//sound:page",
         "@crates//:png",
         "@crates//:serde_json",
     ],

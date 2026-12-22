@@ -151,8 +151,8 @@ fn main() {
             db(last.whine / 2f64.sqrt()),
         );
         let (wav_path, png_path) = (out.join(format!("{name}.wav")), out.join(format!("{name}.png")));
-        wav(&wav_path, &output).expect("the WAV");
-        spectrogram(&png_path, &pa, 2048).expect("the spectrogram");
+        wav(&wav_path, RATE as u32, &output.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()).collect::<Vec<u8>>()).expect("the WAV");
+        spectrogram(std::fs::File::create(&png_path).expect("the spectrogram's file"), &pa, 2048, 512, 600).expect("the spectrogram");
         // The level from 20 Hz up, as the output has it.
         let rms = {
             let mut hp = pa.clone();

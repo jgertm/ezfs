@@ -13,6 +13,7 @@ bazelisk query 'attr(tags, "\bcomparison\b", //...)'
 | Comparison | Files | Declared by |
 |---|---|---|
 | `//assets/aircraft/<id>:<id>_comparison` | The model of an aircraft, and its standard views | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
+| `//assets/aircraft/<id>:<id>_sound_comparison` | The [sound of an aircraft](../sound/README.md#compare-with-recordings) at idle and at full power | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
 | `//gallery:landmarks_comparison` | The scenes about a landmark | `compared` in a [scene](../gallery/BUILD.bazel) |
 | `//gallery:weather_comparison` | The scenes about weather | `compared` in a scene |
 | `//gallery:scenes_comparison` | All other scenes | `compared` in a scene |
@@ -57,6 +58,7 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 |---|---|
 | `.png` | Both pictures. Select a mode above them. |
 | `.glb` | The model in 3D, and the parts that changed. Drag to turn it. Scroll to zoom. |
+| `.sound.json` | Buttons that play the change in turn with a recording and with `main`, two seconds each. Spectrograms and the sound level around the aircraft. |
 | `.json` | A table of the values that changed |
 | Other text | The lines that changed |
 | Other files | The size and the checksum |
@@ -81,6 +83,7 @@ The largest difference comes first. The comment shows these statistics of the ch
 | Pixels changed | The part of the pixels that differ | The part of the values or lines that differ |
 | Difference | The mean distance between the pixels. 100 % is from black to white. | The same part |
 
+For a sound, the first statistic is the part of the cases that changed. The second is the mean difference in pressure.
 A new file, a removed file, and a picture with a new size have a difference of 100 %.
 
 ## What draws a picture again

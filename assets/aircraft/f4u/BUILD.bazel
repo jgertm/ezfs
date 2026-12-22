@@ -7,6 +7,13 @@ aircraft_model(
     airframe = "airframe.toml",
     flight = ":flight",
     recordings = "recordings.toml",
+    # The videos that recordings.toml names.
+    videos = [
+        "2ZkLQw3Rrg4",
+        "AEMvXnJsKV8",
+        "cOON6vXGREI",
+        "pnaWdO4lsyQ",
+    ],
     reference = ":reference",
     model = "model.py",
     visibility = ["//visibility:public"],

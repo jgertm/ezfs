@@ -1,6 +1,7 @@
-//! The page of a report: each way to look at a picture that changed.
+//! The page of a report: each way to look at a picture or a model that
+//! changed, and to hear a sound that did.
 //!
-//! A browser test: only a browser lays the page out.
+//! A browser test: only a browser lays the page out and plays it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -155,5 +156,47 @@ fn a_changed_model_keeps_its_view() -> io::Result<()> {
         assert_eq!(c.evaluate("camera()")?, turned);
         assert_eq!(c.evaluate("[...document.querySelectorAll('figcaption')].filter(n => !n.hidden).map(n => n.textContent).join()")?, ["main", "This change"][what.parse::<usize>().unwrap()]);
     }
+    Ok(())
+}
+
+/// An aircraft's sound of one case: a tone, at a level, dB(A).
+fn sound(name: &str, dba: f64) -> PathBuf {
+    const RATE: u32 = 16_000;
+    let clip = page::Clip::new(RATE, &(0..5 * RATE).map(|i| 0.1 * (i as f32 * 0.2).sin()).collect::<Vec<_>>());
+    let look = json!({"spectrogram": "", "seconds": 5.0, "bands": vec![0.0; page::BANDS]});
+    let case = json!({"power": "idle", "place": "chase", "rpm": 500.0, "dba": dba, "clip": clip, "look": look, "recorded": null, "round": null});
+    let path = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(name);
+    std::fs::write(&path, json!({"cases": [case]}).to_string()).unwrap();
+    path
+}
+
+#[test]
+fn a_changed_sound_plays_in_turn_with_main() -> io::Result<()> {
+    let (before, after) = (sound("before.sound.json", 80.0), sound("after.sound.json", 86.0));
+    let mut c = Chrome::launch(1000, 700)?;
+    c.open(&format!("file://{}", page("sounds", &[("a.sound.json", &before, &after)]).display()))?;
+    let limit = c.patience();
+    c.wait_for("document.readyState === 'complete'", limit)?;
+
+    // Two seconds each at the page's own rate. Each goes on where it was.
+    assert_eq!(
+        c.evaluate(
+            "{ const ramp = (from) => Float32Array.from({length: 5000}, (_, i) => from + i); \
+               const [out, turn] = switched(ramp(0), ramp(10000), 1000); \
+               [out.length, turn, ...[1000, 3000, 5000, 7000].map(i => out[i])] }"
+        )?,
+        json!([8000, 2000, 1000, 11000, 3000, 13000])
+    );
+
+    // A click plays them, and the page says which is heard. Another stops it.
+    let at = c.evaluate("{ const r = document.querySelector('.sound button').getBoundingClientRect(); [r.left + r.width / 2, r.top + r.height / 2] }")?;
+    let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    let told = |what: &str| format!("document.querySelector('output').textContent === '{what}'");
+    c.click(x, y)?;
+    for what in ["main", "This change", "main"] {
+        c.wait_for(&told(what), limit)?;
+    }
+    c.click(x, y)?;
+    assert_eq!(c.evaluate(&told(""))?, json!(true));
     Ok(())
 }

@@ -13,7 +13,8 @@ gives `:c172sp`, the aircraft: its file is `c172sp.glb`, and it carries
 and `:c172sp_speeds_test`, which holds its speeds for the pilot to its
 flight model (speeds_test.rs).
 `bazelisk run :c172sp_sound -- --out <dir>` compares its sound with the
-recordings that `recordings` names (sound/README.md).
+recordings that `recordings` names (sound/README.md), and
+`:c172sp_sound_comparison` with the sound on main in a pull request.
 `:c172sp_comparison` gives pictures of the aircraft in the simulator, which
 a pull request compares with main (comparisons/README.md). For what those
 do not show, `:c172sp_preview_deflected` is a rendering with the controls
@@ -65,7 +66,8 @@ A consumer that takes `:aircraft` needs no change when `srcs` grows.
 
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load("//comparisons:defs.bzl", "drawer", "drawer_inputs_test")
+load("//sound:defs.bzl", audio = "recordings")
+load("//comparisons:defs.bzl", "COMPARISON", "drawer", "drawer_inputs_test")
 load("//gallery:defs.bzl", "aircraft_comparison")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
@@ -115,7 +117,7 @@ _aircraft = rule(
     },
 )
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, recordings, deflected_pose, extra_poses, details, max_triangles):
+def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, recordings, videos, deflected_pose, extra_poses, details, max_triangles):
     glb = name + ".glb"
     blender_model(
         name = name + "_glb",
@@ -247,9 +249,15 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "@crates//:serde_json",
         ],
     )
+    if recordings:
+        audio(name = name + "_recordings", videos = videos)
+        beside = [recordings, name + "_recordings", "@multitool//tools/ffmpeg"]
+        beside_args = "--list $({0}path {1}) --recordings $({0}paths {2}) --ffmpeg $({0}path {3})"
+    else:
+        beside, beside_args = [], ""
     rust_binary(
         name = name + "_sound",
-        srcs = ["//sound:tools/compare.rs", "//sound:tools/flights.rs"],
+        srcs = ["//sound:tools/cases.rs", "//sound:tools/compare.rs", "//sound:tools/flights.rs"],
         crate_root = "//sound:tools/compare.rs",
         args = [
             "--name",
@@ -258,8 +266,9 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "$(rootpath {})".format(flight),
             "--model",
             "$(rootpath :{})".format(glb),
-        ] + (["--list", "$(rootpath {})".format(recordings)] if recordings else []),
-        data = [flight, glb] + ([recordings] if recordings else []),
+            beside_args.format("root", *beside),
+        ],
+        data = [flight, glb] + beside,
         edition = "2024",
         tags = ["manual"],
         visibility = visibility,
@@ -270,13 +279,26 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "//session",
             "//sim",
             "//sound",
+            "//sound:page",
             "@crates//:base64",
             "@crates//:clap",
             "@crates//:glam",
             "@crates//:png",
             "@crates//:serde",
+            "@crates//:serde_json",
             "@crates//:toml",
         ],
+    )
+    native.genrule(
+        name = name + "_sound_comparison",
+        srcs = [flight, glb] + beside,
+        outs = [name + ".sound.json"],
+        cmd = "$(execpath :{0}_sound) --name {0} --flight $(execpath {1}) --model $(execpath {2}) --data $@ ".format(name, flight, glb) +
+              beside_args.format("exec", *beside),
+        # The climb's trims are flown at once (laps::parallel).
+        tags = COMPARISON + ["cpu:4"],
+        tools = [name + "_sound"],
+        visibility = visibility,
     )
 
 aircraft_model = macro(
@@ -289,6 +311,7 @@ aircraft_model = macro(
         "flight": attr.label(mandatory = True, configurable = False, doc = "The aircraft_flight target. Its `_speeds` target gives the model speeds."),
         "reference": attr.label(configurable = False, doc = "The aircraft_reference target."),
         "recordings": attr.label(configurable = False, doc = "Where recordings of the aircraft's sound are: a TOML file (sound/README.md)."),
+        "videos": attr.string_list(default = [], configurable = False, doc = "The YouTube videos that `recordings` names."),
         "deflected_pose": attr.string_dict(
             default = {
                 "aileron": "1",

@@ -14,18 +14,31 @@ The synthesizer makes the sound of an aircraft from its state. It plays no recor
 
 Each aircraft has a comparison target. It uses idle and full power, and the chase and cockpit positions.
 The `recordings.toml` file of the aircraft gives the video and the times for each case.
-The machine must have `yt-dlp` and `ffmpeg`.
+The `videos` of the aircraft in its `BUILD.bazel` file list the same videos.
+The build gets the sound of each video from YouTube one time. After that, the sound comes from the cache.
 
-1. Run `bazelisk run //assets/aircraft/f4u:f4u_sound -- --recordings <dir> --out <dir>`.
+1. Run `bazelisk run --config=rbe //assets/aircraft/f4u:f4u_sound -- --out <dir>`.
 2. Open `index.html` in the output directory.
 3. Change the `[sound]` table in `flight.toml`.
 4. Run the target again with a new output directory. Add `--before <dir>` with the first output directory.
 
-The page plays the recording and the synthesizer at the same loudness. It also shows these plots:
+A button on the page plays two sounds in turn, two seconds each. The page shows the name of the sound that you hear.
+
+| Button | Loudness | Frequencies |
+|---|---|---|
+| Recording ⇄ This change | The same for both sounds | Below 5 kHz |
+| main ⇄ This change | As in the simulator | All |
+
+The page also shows these plots:
 
 - A spectrogram of each clip
 - The third-octave spectra
 - The sound level around the aircraft, for the propeller and the engine
+
+The output directory also has the clips as WAV files, and the data of the page in `<id>.sound.json`.
+A pull request compares this file with the file of `main`. See the [comparisons](../comparisons/README.md).
+
+If a video is not available and the cache does not have it, the build fails. Use a different video.
 
 The `speed` of a recording is its propeller speed as heard, in rev/min. The comparison uses this speed.
 In the simulator, the propeller speed can be different. Its pitch can thus be different from the comparison.
@@ -39,6 +52,29 @@ Use `colour` only for narrow resonances. Correct a broad difference in the `[sou
 
 A camera changes the level, the low frequencies, and the frequencies above approximately 5 kHz of a recording. Use a recording for the tones and the shape of the spectrum.
 Use published levels for the loudness. Do not add a recording to the repository, because its author owns it.
+
+## The rhythm of an idle
+
+At idle, the cylinders of a piston engine differ, and each cycle repeats the same pattern. The phases of the orders make this rhythm.
+An `[[sound.exhaust.piston.idle]]` table contains the pattern: first for the chase position, then for the cockpit.
+
+1. Build `//assets/aircraft/f4u:all` and `//assets/aircraft/f4u:f4u_recordings` with `--config=rbe`.
+2. Run this command.
+
+```sh
+bazelisk run --config=rbe //sound:rhythm -- --flight bazel-bin/assets/aircraft/f4u/flight.json \
+    --model bazel-bin/assets/aircraft/f4u/f4u.glb \
+    --list assets/aircraft/f4u/recordings.toml \
+    --recordings bazel-bin/assets/aircraft/f4u/f4u_recordings/*.audio
+```
+
+3. Check that the levels of the last round are less than 2 dB from the recording.
+4. Copy the tables that it prints into `flight.toml`.
+5. Listen to the comparison again.
+
+The tool starts from the idle tables of the aircraft, or from `orders` if it has none.
+The tool prints how much of the power is the same in every cycle. A low value shows an irregular engine or a bad recording.
+A recording of a different aircraft of the same type has a different pattern.
 
 ## Limits
 

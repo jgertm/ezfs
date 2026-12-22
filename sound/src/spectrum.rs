@@ -127,6 +127,11 @@ pub fn coloured(x: &[f32], rate: f64, resonances: &[[f64; 3]]) -> Vec<f32> {
     filtered(x, rate, |f| resonances.iter().map(|r| bell(f, *r)).sum())
 }
 
+/// `x` with only what is from `low` to `high`, Hz.
+pub fn between(x: &[f32], rate: f64, low: f64, high: f64) -> Vec<f32> {
+    filtered(x, rate, |f| if (low..=high).contains(&f) { 0.0 } else { -200.0 })
+}
+
 /// `x` with each frequency, Hz, changed by `gain`, dB.
 fn filtered(x: &[f32], rate: f64, gain: impl Fn(f64) -> f64) -> Vec<f32> {
     let n = x.len().next_power_of_two();

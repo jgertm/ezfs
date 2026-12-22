@@ -1,4 +1,4 @@
-//! What `listen` and `compare` share: where the listeners are, and samples
+//! What `listen`, `compare` and `rhythm` share: where the listeners are, and samples
 //! as a WAV file.
 
 use glam::{DQuat, DVec3};
@@ -44,8 +44,8 @@ impl Listeners {
     }
 }
 
-pub fn wav(path: &std::path::Path, samples: &[f32]) -> std::io::Result<()> {
-    let data: Vec<u8> = samples.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0).round() as i16).to_le_bytes()).collect();
+/// Samples of 16 bits, a rate of them a second.
+pub fn wav(path: &std::path::Path, rate: u32, data: &[u8]) -> std::io::Result<()> {
     let mut f = Vec::with_capacity(44 + data.len());
     f.extend_from_slice(b"RIFF");
     f.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
@@ -53,28 +53,26 @@ pub fn wav(path: &std::path::Path, samples: &[f32]) -> std::io::Result<()> {
     f.extend_from_slice(&16u32.to_le_bytes());
     f.extend_from_slice(&1u16.to_le_bytes()); // PCM
     f.extend_from_slice(&1u16.to_le_bytes()); // mono
-    f.extend_from_slice(&(RATE as u32).to_le_bytes());
-    f.extend_from_slice(&(RATE as u32 * 2).to_le_bytes());
+    f.extend_from_slice(&rate.to_le_bytes());
+    f.extend_from_slice(&(rate * 2).to_le_bytes());
     f.extend_from_slice(&2u16.to_le_bytes());
     f.extend_from_slice(&16u16.to_le_bytes());
     f.extend_from_slice(b"data");
     f.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    f.extend_from_slice(&data);
+    f.extend_from_slice(data);
     std::fs::write(path, f)
 }
 
 /// The spectrogram of sound pressure in Pa (before the output's scaling), `window` samples
-/// (a power of two) to a column.
-pub fn spectrogram(path: &std::path::Path, pa: &[f32], window: usize) -> std::io::Result<()> {
-    const HOP: usize = 512;
-    const HEIGHT: usize = 600;
-    let columns = (pa.len().saturating_sub(window)) / HOP;
+/// (a power of two) to a column and a column each `hop`: a PNG.
+pub fn spectrogram(out: impl std::io::Write, pa: &[f32], window: usize, hop: usize, height: usize) -> std::io::Result<()> {
+    let columns = (pa.len().saturating_sub(window)) / hop;
     let (low, high) = (20f64.ln(), 20_000f64.ln());
-    let mut image = vec![0u8; columns * HEIGHT * 3];
+    let mut image = vec![0u8; columns * height * 3];
     for c in 0..columns {
-        let p = sound::spectrum::power(&pa[c * HOP..c * HOP + window]);
-        for row in 0..HEIGHT {
-            let f = (low + (high - low) * (HEIGHT - 1 - row) as f64 / (HEIGHT - 1) as f64).exp();
+        let p = sound::spectrum::power(&pa[c * hop..c * hop + window]);
+        for row in 0..height {
+            let f = (low + (high - low) * (height - 1 - row) as f64 / (height - 1) as f64).exp();
             let k = ((f * window as f64 / RATE).round() as usize).min(p.len() - 1);
             let level = 10.0 * (p[k] / 4e-10).max(1e-30).log10();
             let v = (level / 110.0).clamp(0.0, 1.0);
@@ -85,14 +83,13 @@ pub fn spectrogram(path: &std::path::Path, pa: &[f32], window: usize) -> std::io
         }
     }
     for f in [100.0f64, 1000.0, 10_000.0] {
-        let row = HEIGHT - 1 - ((f.ln() - low) / (high - low) * (HEIGHT - 1) as f64).round() as usize;
+        let row = height - 1 - ((f.ln() - low) / (high - low) * (height - 1) as f64).round() as usize;
         for c in (0..columns).step_by(4) {
             let i = (row * columns + c) * 3;
             image[i..i + 3].copy_from_slice(&[200, 200, 200]);
         }
     }
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, columns as u32, HEIGHT as u32);
+    let mut encoder = png::Encoder::new(out, columns as u32, height as u32);
     encoder.set_color(png::ColorType::Rgb);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(&image)?;

@@ -72,15 +72,73 @@ rust_shared_library(
 # Each aircraft's sound comparison is built from these: aircraft_model
 # (assets/aircraft/aircraft.bzl).
 exports_files([
+    "tools/cases.rs",
     "tools/compare.rs",
     "tools/flights.rs",
 ])
+
+# How an aircraft's sound is shown beside recordings and beside main's:
+# `compare`'s page, and a report of //comparisons.
+rust_library(
+    name = "page",
+    srcs = ["page/page.rs"],
+    compile_data = [
+        "page/page.css",
+        "page/page.js",
+    ],
+    crate_root = "page/page.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:base64",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "page_test",
+    size = "small",
+    crate = ":page",
+    edition = "2024",
+)
 
 wasm_module(
     name = "wasm",
     out = "sound.wasm",
     library = ":sound_wasm",
     visibility = ["//visibility:public"],
+)
+
+# What an idling piston engine repeats every cycle, from a recording:
+# README.md, "The rhythm of an idle".
+rust_binary(
+    name = "rhythm",
+    srcs = [
+        "tools/cases.rs",
+        "tools/flights.rs",
+        "tools/rhythm.rs",
+    ],
+    args = [
+        "--ffmpeg",
+        "$(rootpath @multitool//tools/ffmpeg)",
+    ],
+    crate_root = "tools/rhythm.rs",
+    data = ["@multitool//tools/ffmpeg"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":sound",
+        "//flightlab",
+        "//laps",
+        "//model",
+        "//session",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:png",
+        "@crates//:serde",
+        "@crates//:toml",
+    ],
 )
 
 # WAV files and their spectrograms of the PC-21 flown through a scripted

@@ -1,5 +1,29 @@
 {
   "$schema": "https://raw.githubusercontent.com/theoremlp/rules_multitool/main/lockfile.schema.json",
+  "deno": {
+    "binaries": [
+      {
+        "kind": "archive",
+        "url": "https://github.com/denoland/deno/releases/download/v2.9.10/deno-x86_64-unknown-linux-gnu.zip",
+        "file": "deno",
+        "sha256": "8ce63c0f2940d01c56d01c24669876398f2308ace98791f0648e882e09cb2b63",
+        "os": "linux",
+        "cpu": "x86_64"
+      }
+    ]
+  },
+  "ffmpeg": {
+    "binaries": [
+      {
+        "kind": "archive",
+        "url": "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1.tar.xz",
+        "file": "ffmpeg-n9.1-7-gb19b76de55-linux64-lgpl-9.1/bin/ffmpeg",
+        "sha256": "bf268ec74d429d326b1aabcce78012d463f383ada0a2d1c438f9343a753cb1d6",
+        "os": "linux",
+        "cpu": "x86_64"
+      }
+    ]
+  },
   "samply": {
     "binaries": [
       {
@@ -36,6 +60,17 @@
         "file": "binaryen-version_134.a/bin/wasm-opt",
         "sha256": "d79456af91d338282f04bce729445c84da569442b91fb1f0eab2c94175ed99ac",
         "os": "macos",
+        "cpu": "x86_64"
+      }
+    ]
+  },
+  "yt-dlp": {
+    "binaries": [
+      {
+        "kind": "file",
+        "url": "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux",
+        "sha256": "57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a",
+        "os": "linux",
         "cpu": "x86_64"
       }
     ]

@@ -3,8 +3,9 @@
 //!
 //! Each kind of file has its own way to show a change: a picture has main
 //! and the change as the reader chooses (`MODES`), a model the same in 3D
-//! with the names of its parts that changed, JSON a table of the values that changed, text its lines, and
-//! any other file its size and checksum.
+//! with the names of its parts that changed, an aircraft's sound both to
+//! hear in turn (//sound:page), JSON a table of the values that changed,
+//! text its lines, and any other file its size and checksum.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -248,11 +249,18 @@ fn whole(name: &str, file: &[u8]) -> Result<String, String> {
         image("whole", file)?
     } else if name.ends_with(".glb") {
         models(&[("", file)])
+    } else if name.ends_with(page::SUFFIX) {
+        page::html(None, &sound(file)?)
     } else if let Some(text) = text(file) {
         limited("<pre>", &text.lines().map(|l| escape(l) + "\n").collect::<Vec<_>>(), "</pre>")
     } else {
         format!("<p>{}</p>", size_and_checksum(file))
     })
+}
+
+/// An aircraft's sound.
+fn sound(file: &[u8]) -> Result<page::Sound, String> {
+    serde_json::from_slice(file).map_err(|e| e.to_string())
 }
 
 fn section(name: &str, what: &str, html: &str) -> String {
@@ -301,6 +309,13 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         let html = models(&[("main", before), ("This change", after)]);
         return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), html: section(name, &what, &html) });
     }
+    if name.ends_with(page::SUFFIX) {
+        let [a, b] = [sound(before)?, sound(after)?];
+        return Ok(page::difference(&a, &b)?.map_or(Outcome::Same, |(part, difference)| {
+            let what = format!("{} of {} cases", (part * b.cases.len() as f64).round(), b.cases.len());
+            Outcome::Changed { amount: Amount { part, difference }, html: section(name, &what, &page::html(Some(&a), &b)) }
+        }));
+    }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
     {
@@ -335,6 +350,9 @@ const HEAD: &str = concat!(
     include_str!("report.js"),
     "</script>\n"
 );
+
+/// What a page with a sound needs besides, at its end.
+const SOUND: &str = "<div class='sound'>";
 
 /// What draws the models (models.js), with three.js: at the end of a page
 /// that has one.
@@ -387,6 +405,9 @@ fn pages(sections: &[String], limit: usize) -> Vec<String> {
     });
     for page in pages.iter_mut().filter(|page| page.contains(r#"<form class="models""#)) {
         page.push_str(MODELS);
+    }
+    for page in pages.iter_mut().filter(|page| page.contains(SOUND)) {
+        page.push_str(&format!("<style>{}</style><script>{}</script>", page::STYLE, page::SCRIPT));
     }
     pages
 }
@@ -559,6 +580,24 @@ mod tests {
         // The order of the parts and the program that wrote them do not count.
         let same = report(&before, &of(model("two", &[("wing", 0.0), ("fin", 0.0)]))).unwrap();
         assert_eq!((&same["same"], &same["pages"]), (&json!(1), &json!([])));
+    }
+
+    /// An aircraft's sound of one case, at a level, dB(A).
+    fn heard(dba: f64) -> Vec<u8> {
+        let look = json!({"spectrogram": "", "seconds": 1.0, "bands": vec![0.0; page::BANDS]});
+        let clip = page::Clip::new(100, &[0.5; 400]);
+        serde_json::to_vec(&json!({"cases": [{"power": "idle", "place": "chase", "rpm": 500.0, "dba": dba, "clip": clip, "look": look, "recorded": null, "round": null}]})).unwrap()
+    }
+
+    #[test]
+    fn a_changed_sound_plays_beside_main() {
+        let of = |dba| files(&[("a.sound.json", &heard(dba))]);
+        let changed = report(&of(80.0), &of(86.0)).unwrap();
+        let page = changed["pages"][0].as_str().unwrap();
+        assert!(page.contains("1 of 1 cases") && page.contains("main ⇄ This change") && page.contains(page::SCRIPT));
+        assert_eq!(report(&of(80.0), &of(80.0)).unwrap()["same"], 1);
+        // A new aircraft's plays alone.
+        assert!(report(&files(&[]), &of(80.0)).unwrap()["pages"][0].as_str().unwrap().contains("<button type='button'>This change<"));
     }
 
     #[test]
