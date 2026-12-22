@@ -5090,7 +5090,9 @@ const CLOUDS_SETTLE_FLOWN: u32 = CLOUD_BLOCK * CLOUD_BLOCK * 2;
 /// How many of the clouds' turns a still picture's frame marches, back
 /// to back: sixteen, a frame's work on the GPU as it was with blocks of
 /// 4 by 4, a quarter of a round of 8 by 8.
-const CLOUDS_BACK_TO_BACK: u32 = 16;
+/// A program that draws stills has no page to keep alive, and draws the
+/// scene behind them less often.
+const CLOUDS_BACK_TO_BACK: u32 = if cfg!(target_arch = "wasm32") { 16 } else { 128 };
 
 /// How far a still's exposure may be from the one its clouds were gathered
 /// at, as a ratio, for them to be brought to it: four stops. The clouds
