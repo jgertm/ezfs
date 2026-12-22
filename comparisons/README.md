@@ -12,7 +12,7 @@ bazelisk query 'attr(tags, "\bcomparison\b", //...)'
 
 | Comparison | Files | Declared by |
 |---|---|---|
-| `//assets/aircraft/<id>:<id>_comparison` | The standard views of an aircraft | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
+| `//assets/aircraft/<id>:<id>_comparison` | The model of an aircraft, and its standard views | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
 | `//gallery:landmarks_comparison` | The scenes about a landmark | `compared` in a [scene](../gallery/BUILD.bazel) |
 | `//gallery:weather_comparison` | The scenes about weather | `compared` in a scene |
 | `//gallery:scenes_comparison` | All other scenes | `compared` in a scene |
@@ -56,16 +56,19 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | File | The report shows |
 |---|---|
 | `.png` | Both pictures. Select a mode above them. |
+| `.glb` | The model in 3D, and the parts that changed. Drag to turn it. Scroll to zoom. |
 | `.json` | A table of the values that changed |
 | Other text | The lines that changed |
 | Other files | The size and the checksum |
 
-| Mode of a picture | Function |
+| Mode | Function |
 |---|---|
 | Slider | Shows `main` on the left of a line, and the change on the right. Drag the line. |
 | Side by side | Shows `main` beside the change. |
 | Highlight | Shows the change in dark grey, with each different pixel in color. Orange is brighter than `main`, blue is darker, and magenta has a different color only. A stronger color shows a larger difference. |
 | Blink | Shows `main` and the change in turn at the same place. |
+
+A model has the modes **Side by side** and **Blink**. Both models have the same view in each mode.
 
 Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.

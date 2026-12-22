@@ -123,6 +123,13 @@ local_path_override(
     path = "third_party/chrome",
 )
 
+# three.js, for the models in the reports of the comparisons, likewise.
+bazel_dep(name = "three")
+local_path_override(
+    module_name = "three",
+    path = "third_party/three",
+)
+
 # The macOS SDK's stubs, to link the native program for the Mac
 # (native/, README "Native").
 bazel_dep(name = "macos_sdk")

@@ -24,16 +24,15 @@ fn picture(path: &Path, at: (usize, usize)) {
     encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
 }
 
-/// The page of a report on two pictures that changed.
-fn page() -> PathBuf {
-    let dir = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap());
+/// The page of a report on files that changed: name, before, after.
+fn page(name: &str, files: &[(&str, &Path, &Path)]) -> PathBuf {
+    let dir = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(name);
+    std::fs::create_dir_all(&dir).unwrap();
     let file = |name: &str| dir.join(name);
-    picture(&file("before.png"), (40, 40));
-    picture(&file("after.png"), (200, 100));
     let mut reporter = Command::new(std::env::var("REPORTER").unwrap());
-    for name in ["a.png", "b.png"] {
-        reporter.arg("--before").arg(format!("{name}={}", file("before.png").display()));
-        reporter.arg("--after").arg(format!("{name}={}", file("after.png").display()));
+    for (name, before, after) in files {
+        reporter.arg("--before").arg(format!("{name}={}", before.display()));
+        reporter.arg("--after").arg(format!("{name}={}", after.display()));
     }
     assert!(reporter.arg("--out").arg(file("report.json")).status().unwrap().success());
     let report: Value = serde_json::from_slice(&std::fs::read(file("report.json")).unwrap()).unwrap();
@@ -41,7 +40,15 @@ fn page() -> PathBuf {
     file("page.html")
 }
 
-/// Selects a mode of the first picture, as a click on its name does.
+/// Two pictures that changed.
+fn pictures() -> PathBuf {
+    let [before, after] = ["before.png", "after.png"].map(|name| PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(name));
+    picture(&before, (40, 40));
+    picture(&after, (200, 100));
+    page("pictures", &[("a.png", &before, &after), ("b.png", &before, &after)])
+}
+
+/// Selects a mode of the first picture or model, as a click on its name does.
 fn select(c: &mut Chrome, mode: &str) -> io::Result<()> {
     c.evaluate(&format!("document.querySelector('[value={mode}]').parentNode.click()"))?;
     if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
@@ -53,7 +60,7 @@ fn select(c: &mut Chrome, mode: &str) -> io::Result<()> {
 #[test]
 fn a_changed_picture_has_modes() -> io::Result<()> {
     let mut c = Chrome::launch(1000, 700)?;
-    c.open(&format!("file://{}", page().display()))?;
+    c.open(&format!("file://{}", pictures().display()))?;
     let limit = c.patience();
     c.wait_for("document.images.length === 4 && [...document.images].every(i => i.complete && i.naturalWidth)", limit)?;
     c.evaluate(
@@ -105,5 +112,48 @@ fn a_changed_picture_has_modes() -> io::Result<()> {
 
     // Each picture has a mode of its own.
     assert_eq!(c.evaluate("document.querySelectorAll('.diff')[1].elements.mode.value")?, "slider");
+    Ok(())
+}
+
+/// Two aircraft stand for a model that changed very much.
+#[test]
+fn a_changed_model_keeps_its_view() -> io::Result<()> {
+    let [before, after] = ["BEFORE", "AFTER"].map(|name| PathBuf::from(std::env::var(name).unwrap()));
+    let mut c = Chrome::launch(1000, 700)?;
+    c.open(&format!("file://{}", page("models", &[("a.glb", &before, &after)]).display()))?;
+    let limit = c.patience();
+    let shows = |c: &mut Chrome, what: &str| c.wait_for(&format!("document.querySelector('.models')?.dataset.shown === '{what}'"), limit);
+    shows(&mut c, "0,1")?;
+    c.evaluate("window.camera = () => document.querySelector('.models').dataset.camera")?;
+    // The colours of the two halves, which show two aircraft.
+    c.evaluate(
+        "window.halves = async () => { \
+             const from = document.querySelector('canvas'); from.dispatchEvent(new WheelEvent('wheel', {deltaY: 0, cancelable: true})); \
+             document.querySelector('.models').dispatchEvent(new Event('change')); \
+             const to = new OffscreenCanvas(from.width, from.height).getContext('2d'); to.drawImage(from, 0, 0); \
+             const half = x => [...to.getImageData(x, 0, from.width / 2, from.height).data]; \
+             const [a, b] = [half(0), half(from.width / 2)]; \
+             return [new Set(a).size > 50, new Set(b).size > 50, a.some((v, i) => v !== b[i])] }",
+    )?;
+    assert_eq!(c.evaluate("halves()")?, json!([true, true, true]));
+    select(&mut c, "side")?;
+
+    // Turn and zoom as a hand does. Both follow.
+    let start = c.evaluate("camera()")?;
+    for (kind, x) in [("mousePressed", 300), ("mouseMoved", 380), ("mouseReleased", 380)] {
+        c.devtools("Input.dispatchMouseEvent", json!({"type": kind, "x": x, "y": 300, "button": "left", "buttons": 1, "clickCount": 1}))?;
+    }
+    c.devtools("Input.dispatchMouseEvent", json!({"type": "mouseWheel", "x": 300, "y": 300, "deltaX": 0, "deltaY": -200}))?;
+    c.wait_for(&format!("camera() !== {start}"), limit)?;
+    c.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")?;
+    let turned = c.evaluate("camera()")?;
+
+    // Blink: the two in turn, from where the reader left the camera.
+    select(&mut c, "blink")?;
+    for what in ["1", "0", "1"] {
+        shows(&mut c, what)?;
+        assert_eq!(c.evaluate("camera()")?, turned);
+        assert_eq!(c.evaluate("[...document.querySelectorAll('figcaption')].filter(n => !n.hidden).map(n => n.textContent).join()")?, ["main", "This change"][what.parse::<usize>().unwrap()]);
+    }
     Ok(())
 }

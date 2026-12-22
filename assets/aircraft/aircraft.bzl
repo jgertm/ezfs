@@ -218,6 +218,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
     aircraft_comparison(
         name = name + "_comparison",
         aircraft = name,
+        model = glb,
         visibility = visibility,
     )
     py_test(

@@ -45,3 +45,10 @@ canvas, .key { display: none }
 .diff:has([value=blink]:checked) figcaption { display: block }
 .diff:has([value=blink]:checked) figure { animation: blink 1.2s infinite }
 .diff:has([value=blink]:checked) .after { animation-delay: -.6s; inset: 0; position: absolute }
+
+/* Models: one canvas for both (models.js), the names over it. */
+.models canvas { aspect-ratio: 16 / 9; cursor: grab; display: block; touch-action: none }
+.models .pair { display: block }
+.models .names { color: #fff; display: flex; left: 0; pointer-events: none; position: absolute; right: 0; text-shadow: 0 0 3px #000; top: .4rem }
+.models figcaption { display: block; flex: 1; text-align: center }
+.models figcaption[hidden] { display: none }

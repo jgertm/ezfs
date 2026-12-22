@@ -78,6 +78,23 @@ drawer_inputs_test(
 
 exports_files(["inputs_test.py"])
 
+# The script that draws the models of a report, with three.js in it.
+genrule(
+    name = "models",
+    srcs = [
+        "src/models.js",
+        "@three//:main",
+        "@three//:modules",
+    ],
+    outs = ["models.js"],
+    cmd = """
+main=$$PWD/$(execpath @three//:main)
+$(execpath @three//:bundler) $(execpath src/models.js) --bundle --minify --format=iife --log-level=warning \\
+    --alias:three=$$main --alias:three/addons=$${main%/build/*}/examples/jsm --outfile=$@
+""",
+    tools = ["@three//:bundler"],
+)
+
 # Compares the files of a comparison with those of main: `report` in
 # defs.bzl, of which the presubmit (ci.py) makes one for each comparison
 # in the package main/, which Git ignores.
@@ -87,6 +104,7 @@ rust_binary(
     compile_data = [
         "src/report.css",
         "src/report.js",
+        ":models",
     ],
     edition = "2024",
     visibility = ["//comparisons:__subpackages__"],
@@ -106,9 +124,18 @@ browser_test(
     name = "report_page_test",
     size = "small",
     srcs = ["tests/report_page.rs"],
-    data = [":reporter"],
+    apart = 2,
+    data = [
+        ":reporter",
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/pc21",
+    ],
     edition = "2024",
-    env = {"REPORTER": "$(rootpath :reporter)"},
+    env = {
+        "AFTER": "$(rootpath //assets/aircraft/pc21)",
+        "BEFORE": "$(rootpath //assets/aircraft/c172sp)",
+        "REPORTER": "$(rootpath :reporter)",
+    },
     deps = [
         "//browser",
         "@crates//:png",

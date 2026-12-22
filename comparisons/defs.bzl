@@ -125,12 +125,13 @@ def picture(query, width, height, aircraft = None):
     """
     return struct(query = query, width = width, height = height, aircraft = aircraft)
 
-def picture_comparison(name, pictures, visibility = VISIBLE, **kwargs):
+def picture_comparison(name, pictures, files = [], visibility = VISIBLE, **kwargs):
     """A comparison of pictures: `:<name>`, with the files `<name>/<picture>.png`.
 
     Args:
       name: the comparison's name, the title of its report.
       pictures: {name: picture(...)}. Each is one action.
+      files: other files to compare with them.
       visibility: of the targets.
       **kwargs: other arguments of the targets.
     """
@@ -148,7 +149,7 @@ def picture_comparison(name, pictures, visibility = VISIBLE, **kwargs):
         )
     native.filegroup(
         name = name,
-        srcs = ["%s_%s" % (name, key) for key in pictures],
+        srcs = ["%s_%s" % (name, key) for key in pictures] + files,
         tags = COMPARISON,
         visibility = visibility,
         **kwargs
