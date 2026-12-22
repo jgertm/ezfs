@@ -143,6 +143,8 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Integrate the measured planform and compare its area with the published wing area.
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
+- Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
+- Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
 - Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
