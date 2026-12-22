@@ -35,6 +35,9 @@ has `flap`, the lever, 0 to 1. A speed may have `compare`: a figure from
 another source (`unit`, `value`, `source`, `tolerance`, a fraction) that
 //assets/aircraft:speeds_test holds it to, as a modelled Vy to a pilot
 report's climb speed.
+
+`panel` is the airframe file's `[panel]`, the cockpit panel that the
+overlay draws (assets/aircraft/README.md, "Cockpit panel"), or null.
 """
 
 import argparse
@@ -124,6 +127,40 @@ def speeds(airframe, modelled, where):
     return [speed(kind, tables[kind], modelled, "{}: speeds.{}".format(where, kind)) for kind in KINDS]
 
 
+def numbers(value, count, where):
+    """`count` numbers as they are; raises ValueError otherwise."""
+    if not isinstance(value, list) or len(value) != count or not all(isinstance(v, (int, float)) for v in value):
+        raise ValueError("{}: {} numbers are needed, not {!r}".format(where, count, value))
+    return value
+
+
+def panel(table, where):
+    """An airframe file's `[panel]` as `instruments::Panel` reads it (app/src/instruments.rs); raises ValueError if it is not well formed."""
+    missing = [k for k in ("kind", "size", "centre", "scale", "attitude") if k not in table]
+    if missing:
+        raise ValueError("{}: {} are missing".format(where, missing))
+    kind, size, face = table["kind"], table["size"], table["attitude"]
+    if not isinstance(kind, str) or not kind.replace("_", "").isalnum():
+        raise ValueError("{}.kind: {!r} is not a panel kind".format(where, kind))
+    if not isinstance(size, list) or len(size) != 2 or not all(isinstance(v, int) and v > 0 for v in size):
+        raise ValueError("{}.size: a width and a height in panel pixels, not {!r}".format(where, size))
+    if not isinstance(table["scale"], float) or table["scale"] <= 0:
+        raise ValueError("{}.scale: metres for each panel pixel, not {!r}".format(where, table["scale"]))
+    if not isinstance(face.get("radius"), (int, float)) or face["radius"] <= 0:
+        raise ValueError("{}.attitude.radius: panel pixels, not {!r}".format(where, face.get("radius")))
+    return {
+        "kind": kind,
+        "size": size,
+        "centre": numbers(table["centre"], 3, where + ".centre"),
+        "scale": table["scale"],
+        "face": {
+            "eye": numbers(face.get("eye"), 3, where + ".attitude.eye"),
+            "centre": numbers(face.get("centre"), 2, where + ".attitude.centre"),
+            "radius": face["radius"],
+        },
+    }
+
+
 def entry(id, airframe_path, model, flight, picture, model_speeds):
     with open(airframe_path, "rb") as f:
         airframe = tomllib.load(f)
@@ -139,6 +176,7 @@ def entry(id, airframe_path, model, flight, picture, model_speeds):
         "flight": flight,
         "preview": picture or None,
         "speeds": speeds(airframe, modelled, airframe_path),
+        "panel": panel(airframe["panel"], airframe_path + ": panel") if "panel" in airframe else None,
     }
 
 

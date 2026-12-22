@@ -329,6 +329,10 @@ pub struct Entry {
     /// them (tools/aircraft/manifest.py).
     #[serde(default)]
     pub speeds: Vec<Speed>,
+    /// Its cockpit panel. None for an aircraft whose cockpit has no drawn
+    /// panel.
+    #[serde(default)]
+    pub panel: Option<crate::instruments::Panel>,
 }
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,

@@ -55,11 +55,11 @@ The [speed checks](../../tools/aircraft/model_speeds.rs) compare the displayed v
 ## Cockpit panel
 
 The `[panel]` record of the airframe file places the cockpit panel that the [overlay](../../app/src/instruments.rs) draws.
-The build compiles these records into the [fleet table](table.rs). An aircraft without the record has no drawn panel.
+The build copies these records into the [list of aircraft](../../tools/aircraft/manifest.py). An aircraft without the record has no drawn panel.
 
 | Field | Contents |
 |---|---|
-| `kind` | A `PanelKind` of the fleet table in snake case. It selects the instruments. |
+| `kind` | A `PanelKind` of the overlay in snake case. It selects the instruments. |
 | `size` | Width and height in panel pixels |
 | `centre` | The panel centre in the model frame, in metres |
 | `scale` | Metres for each panel pixel |

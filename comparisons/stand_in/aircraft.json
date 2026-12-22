@@ -1,0 +1,10 @@
+[
+ {
+  "id": "stand-in",
+  "name": "Stand-in",
+  "icao_type": "C172",
+  "model": "comparisons/stand_in/model.glb",
+  "flight": "comparisons/stand_in/flight.json",
+  "preview": null
+ }
+]

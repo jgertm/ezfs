@@ -395,10 +395,10 @@ filegroup(
     ],
 )
 
-# The data that a scene draws, without a page: what a native program
-# without menus reads (//comparisons).
+# The data that a scene draws, without a page and without aircraft: what
+# a native program without menus reads (//comparisons).
 filegroup(
-    name = "scene_data",
+    name = "world_data",
     srcs = [
         ":bridges_root",
         ":buildings_root",
@@ -415,7 +415,6 @@ filegroup(
         ":shipped_credits",
         ":terrain_index",
         ":terrain_tars",
-        "//assets/aircraft:flight",
     ],
     visibility = ["//comparisons:__pkg__"],
 )
@@ -423,8 +422,9 @@ filegroup(
 filegroup(
     name = "stage_site",
     srcs = [
-        ":scene_data",
         ":stage_without_terrain",
+        ":world_data",
+        "//assets/aircraft:flight",
     ],
     visibility = ["//visibility:public"],
 )

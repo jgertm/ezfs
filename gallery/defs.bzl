@@ -226,7 +226,8 @@ def _drawn(s, added = ""):
     """A scene as a picture of a comparison: `added` is more of its query."""
     return picture(
         query = "?paused&bare&still" + _place(s) + added,
-        aircraft = s.aircraft,
+        # The page's default aircraft, if it is in the picture.
+        aircraft = s.aircraft or ("c172sp" if s.draw_aircraft else None),
         width = NATIVE_WIDTH if s.native else WIDTH,
         height = NATIVE_HEIGHT if s.native else HEIGHT,
     )

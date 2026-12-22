@@ -1,0 +1,172 @@
+{
+ "name": "Stand-in",
+ "icao_type": "C172",
+ "units": "metres, radians",
+ "axes": "x right, y up, z aft (the nose points along -z)",
+ "origin": "manufacturer's datum: front face of the firewall on the centreline, at waterline 0",
+ "reference_cg": [
+  0.0,
+  0.0,
+  1.1176
+ ],
+ "reference_weight_kg": 1156.6605435000001,
+ "ground_y": -1.25984,
+ "pilot_eye": [
+  -0.35559999999999997,
+  0.3302,
+  0.9398
+ ],
+ "ground_pitch": 0.0,
+ "controls": {},
+ "lights": [
+  {
+   "fixture": {
+    "kind": "position",
+    "side": "left"
+   },
+   "position": [
+    -5.499099999999999,
+    0.772076365795698,
+    0.8474516533993518
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "anticollision",
+    "white": true,
+    "rate": 50.0
+   },
+   "position": [
+    -5.499099999999999,
+    0.772076365795698,
+    0.8474516533993518
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "position",
+    "side": "right"
+   },
+   "position": [
+    5.499099999999999,
+    0.772076365795698,
+    0.8474516533993518
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "anticollision",
+    "white": true,
+    "rate": 50.0
+   },
+   "position": [
+    5.499099999999999,
+    0.772076365795698,
+    0.8474516533993518
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "position",
+    "side": "aft"
+   },
+   "position": [
+    0.0,
+    -0.6095999999999999,
+    6.984999999999999
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "anticollision",
+    "white": false,
+    "rate": 45.0
+   },
+   "position": [
+    0.0,
+    1.11506,
+    6.35
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    -1.0
+   ],
+   "switch": "exterior",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "beam",
+    "peak": 100000.0,
+    "half": 5.0
+   },
+   "position": [
+    -2.8447999999999998,
+    0.690231519854179,
+    0.6411432558139535
+   ],
+   "axis": [
+    0.0,
+    -0.052335956242943835,
+    -0.9986295347545738
+   ],
+   "switch": "landing",
+   "source": "rule"
+  },
+  {
+   "fixture": {
+    "kind": "beam",
+    "peak": 25000.0,
+    "half": 12.0
+   },
+   "position": [
+    -2.54,
+    0.6810079597925118,
+    0.6248400000000001
+   ],
+   "axis": [
+    0.0,
+    -0.12186934340514748,
+    -0.992546151641322
+   ],
+   "switch": "landing",
+   "source": "rule"
+  }
+ ]
+}

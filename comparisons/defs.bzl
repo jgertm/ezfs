@@ -1,5 +1,6 @@
 """Comparisons: what a build makes for people to compare with main (README.md)."""
 
+load("@rules_python//python:defs.bzl", "py_test")
 load("//deck/worker:defs.bzl", "ON_DECK", "run_on_deck")
 
 # The tags of a target whose files are compared. `comparison` is how the
@@ -18,38 +19,70 @@ _opt = transition(
     outputs = ["//command_line_option:compilation_mode"],
 )
 
+DrawerInfo = provider(doc = "What draws pictures.", fields = {
+    "tars": "The path of the index of the site's tars, from the site's root.",
+    "manifest": "The path of the list of aircraft, from the site's root.",
+})
+
 def _drawer_impl(ctx):
     executable = ctx.actions.declare_file(ctx.label.name)
-    program = ctx.executable.program
+    program = ctx.executable._program
     ctx.actions.symlink(output = executable, target_file = program, is_executable = True)
-    runfiles = ctx.runfiles(files = [program, ctx.file.tars], transitive_files = depset(transitive = [
-        data[DefaultInfo].files
-        for data in ctx.attr.site
+    runfiles = ctx.runfiles(files = [program, ctx.file._tars, ctx.file.manifest], transitive_files = depset(transitive = [
+        ctx.attr._world[DefaultInfo].files,
+        ctx.attr.aircraft[DefaultInfo].files,
     ]))
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
-        DrawerInfo(tars = ctx.file.tars.short_path),
+        DrawerInfo(tars = ctx.file._tars.short_path, manifest = ctx.file.manifest.short_path),
     ]
-
-DrawerInfo = provider(doc = "What draws pictures.", fields = {"tars": "The path of the index of the site's tars, from the site's root."})
 
 drawer = rule(
     implementation = _drawer_impl,
     executable = True,
-    doc = "The program that draws, built with -c opt, with the site's data as its runfiles.",
+    doc = """The program that draws, built with -c opt, with the data of the world and of one aircraft as its runfiles.
+
+    A picture is drawn again when anything here changes. Thus a drawer has one aircraft, and no list of the others.""",
     attrs = {
-        "program": attr.label(mandatory = True, executable = True, cfg = _opt),
-        "site": attr.label_list(mandatory = True, allow_files = True),
-        "tars": attr.label(mandatory = True, allow_single_file = True, doc = "The index of the site's tars."),
+        "aircraft": attr.label(mandatory = True, allow_files = True, doc = "The files of the aircraft that `manifest` names."),
+        "manifest": attr.label(mandatory = True, allow_single_file = True, doc = "The list of aircraft, with one (app/src/assets.rs)."),
+        "_program": attr.label(default = "//comparisons:draw", executable = True, cfg = _opt),
+        "_tars": attr.label(default = "//web:terrain_tars_index", allow_single_file = True),
+        "_world": attr.label(default = "//web:world_data"),
     },
 )
 
+def drawer_inputs_test(name, drawer, aircraft = None):
+    """Tests that a drawer reads no aircraft but its own (inputs_test.py).
+
+    Args:
+      name: the test's name.
+      drawer: the full label of the drawer, a string.
+      aircraft: the id of its aircraft, or None.
+    """
+    native.genquery(
+        name = name + "_labels",
+        expression = "filter('^//assets/aircraft/', deps(%s))" % drawer,
+        scope = [drawer],
+        tags = ["manual"],
+    )
+    py_test(
+        name = name,
+        size = "small",
+        srcs = [Label("//comparisons:inputs_test.py")],
+        main = Label("//comparisons:inputs_test.py"),
+        args = ["--labels=$(rootpath :%s_labels)" % name] + (["--aircraft=" + aircraft] if aircraft else []),
+        data = [":%s_labels" % name],
+        legacy_create_init = 0,
+    )
+
 def _picture_impl(ctx):
-    drawer = ctx.attr._drawer[DefaultInfo].files_to_run
+    drawer = ctx.attr.drawer[DefaultInfo].files_to_run
+    info = ctx.attr.drawer[DrawerInfo]
     program = drawer.executable
     out = ctx.outputs.out
     action = ctx.actions.args()
-    action.add("--query", ctx.attr.query)
+    action.add("--query", "%s&manifest=%s" % (ctx.attr.query, info.manifest))
     action.add("--width", ctx.attr.width)
     action.add("--height", ctx.attr.height)
     action.add("--out", out)
@@ -58,8 +91,7 @@ def _picture_impl(ctx):
         executable = drawer,
         arguments = [
             "--site=%s.runfiles/%s" % (program.path, ctx.workspace_name),
-            "--tars=" + ctx.attr._drawer[DrawerInfo].tars,
-            "--share=" + (ctx.attr.aircraft or "default"),
+            "--tars=" + info.tars,
         ],
         action = action,
         outputs = [out],
@@ -73,11 +105,10 @@ _picture = rule(
     doc = "One picture, drawn on the Deck by one action.",
     attrs = {
         "query": attr.string(mandatory = True),
-        "aircraft": attr.string(doc = "The simulator draws one aircraft: each has its own server."),
+        "drawer": attr.label(mandatory = True, executable = True, cfg = "target", doc = "The simulator draws one aircraft: each has its own server."),
         "width": attr.int(mandatory = True),
         "height": attr.int(mandatory = True),
         "out": attr.output(mandatory = True),
-        "_drawer": attr.label(default = "//comparisons:drawer", executable = True, cfg = "target"),
     },
     exec_compatible_with = ON_DECK,
 )
@@ -89,7 +120,8 @@ def picture(query, width, height, aircraft = None):
       query: the scene as a page's address has it (app/src/start.rs).
       width: pixels.
       height: pixels.
-      aircraft: the aircraft's id if the query has one.
+      aircraft: the id of the aircraft that the picture shows, or None:
+        a stand-in then has the pilot's eyes and the lights.
     """
     return struct(query = query, width = width, height = height, aircraft = aircraft)
 
@@ -108,7 +140,7 @@ def picture_comparison(name, pictures, visibility = VISIBLE, **kwargs):
             query = p.query,
             width = p.width,
             height = p.height,
-            aircraft = p.aircraft,
+            drawer = "//assets/aircraft/{0}:{0}_drawer".format(p.aircraft) if p.aircraft else "//comparisons:drawer",
             out = "%s/%s.png" % (name, key),
             tags = ["manual"],
             visibility = visibility,

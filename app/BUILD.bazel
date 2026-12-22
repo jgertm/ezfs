@@ -46,7 +46,6 @@ _BUILD_MODE = select({
 
 # What the page and the native program are both built from.
 _SHARED_DEPS = [
-    "//assets/aircraft:fleet",
     "@crates//:image-webp",
     "@crates//:png",
     "@crates//:futures-util",
@@ -1271,5 +1270,7 @@ rust_test(
     size = "medium",
     env = {"EZFS_THREADS": "8"},
     tags = ["cpu:8"],
-    deps = ["//assets/aircraft:fleet", "//laps", "//render:render_lean", "//sim", "@crates//:glam"],
+    # Its list of aircraft.
+    data = ["//assets/aircraft:manifest"],
+    deps = ["//laps", "//render:render_lean", "//sim", "@crates//:glam", "@crates//:serde", "@crates//:serde_json"],
 )

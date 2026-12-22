@@ -28,11 +28,6 @@ struct Cli {
     /// The index of the site's tars, relative to the site
     #[arg(long)]
     tars: PathBuf,
-
-    /// What this server's pictures share, such as the aircraft: BuildBuddy
-    /// keeps a server for each command line
-    #[arg(long)]
-    share: String,
 }
 
 /// An action's arguments.

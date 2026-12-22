@@ -1784,8 +1784,8 @@ fn frame(app: &mut App, now: f64) -> bool {
         let cockpit = app.flight.camera == flight::Camera::Cockpit && !app.hide_aircraft;
         let ui = (hud_visible || cockpit).then(|| {
             let mut frame = render::ui::Frame::new(app.renderer.size(), app.pause.is_some());
-            if cockpit && app.pause.is_none() {
-                instruments::draw(&mut frame, &app.entries[app.entry].id, &telemetry,
+            if cockpit && app.pause.is_none() && let Some(panel) = &app.entries[app.entry].panel {
+                instruments::draw(&mut frame, panel, &telemetry,
                     app.flight.state.omega, app.visual.model.aircraft.pilot_eye, view.camera_rot.conjugate() * view.aircraft_rot, view.fov_y);
             }
             if !hud_visible { return frame; }
