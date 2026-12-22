@@ -3565,6 +3565,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.exposure_held = false;
     app.picture_from = app.renderer.frame();
     app.renderer.drop_kept_clouds();
+    app.renderer.drop_drawing_order();
     app.measuring = Measuring {
         overdraw: start.overdraw,
         probe: start.probe.clone(),

@@ -16,14 +16,7 @@ const SAP_CENTER: &str = "lat=37.3319133&lon=-121.8996119&agl=121&heading=305&pi
 #[test]
 fn an_airport_in_sight_of_two_scenes_is_complete_in_both() {
     let mut sim = headless::settled(&format!("{SCENE}&{PAYPAL_PARK}"), DECK);
-    sim.set_scene(&format!("?{SCENE}&{SAP_CENTER}")).expect("the scene");
-    for _ in 0..900 {
-        headless::frames(&mut sim, 1);
-        if sim.body("data-settled").as_deref() == Some("true") {
-            return;
-        }
-    }
-    panic!("the second scene waits for {:?}", sim.unfinished());
+    then(&mut sim, &format!("{SCENE}&{SAP_CENTER}"));
 }
 
 /// The land's colour is that of the scene's own date. A flight blends it
@@ -40,31 +33,52 @@ fn the_land_is_blended_for_the_date_of_each_scene() {
     assert_eq!(blended(&sim), own);
 }
 
+/// The program at a second scene, complete.
+fn then(sim: &mut headless::Sim, scene: &str) {
+    sim.set_scene(&format!("?{scene}")).expect("the scene");
+    for _ in 0..900 {
+        headless::frames(sim, 1);
+        if sim.body("data-settled").as_deref() == Some("true") {
+            return;
+        }
+    }
+    panic!("the second scene waits for {:?}", sim.unfinished());
+}
+
+/// The landmarks and the tiles of buildings and bridges, as drawn.
+fn drawn(sim: &headless::Sim) -> (Vec<(Option<String>, u64)>, Vec<u64>) {
+    let casting = sim.renderer().shadow_casting().expect("a frame drawn");
+    let mut landmarks: Vec<_> = casting.landmarks.iter().map(|l| (sim.landmark_path((l.key >> 8) as usize), l.key & 0xff)).collect();
+    landmarks.dedup();
+    let mut tiles: Vec<u64> = casting.tiles.iter().map(|t| t.key).collect();
+    tiles.dedup();
+    (landmarks, tiles)
+}
+
 /// What a scene draws comes in the same order after another scene as in a
 /// program of its own: where two surfaces meet, the order says which one
 /// is seen. The list of landmarks comes in pages, in another order each
 /// time, and the first scene has the second's pages come late.
 #[test]
-fn a_scene_draws_in_the_same_order_after_another() {
-    let drawn = |sim: &headless::Sim| {
-        let casting = sim.renderer().shadow_casting().expect("a frame drawn");
-        let mut landmarks: Vec<(Option<String>, u64)> = casting.landmarks.iter().map(|l| (sim.landmark_path((l.key >> 8) as usize), l.key & 0xff)).collect();
-        landmarks.dedup();
-        let mut tiles: Vec<u64> = casting.tiles.iter().map(|t| t.key).collect();
-        tiles.dedup();
-        (landmarks, tiles)
-    };
-    let (own, own_tiles) = drawn(&headless::settled(&format!("{SCENE}&{SAP_CENTER}"), DECK));
+fn the_landmarks_are_drawn_in_the_same_order_after_another_scene() {
+    let scene = format!("{SCENE}&{SAP_CENTER}");
+    let (own, _) = drawn(&headless::settled(&scene, DECK));
     let mut sim = headless::settled(&format!("{SCENE}&lat=37.81&lon=-122.56&agl=450&heading=95"), DECK);
-    sim.set_scene(&format!("?{SCENE}&{SAP_CENTER}")).expect("the scene");
-    for _ in 0..900 {
-        headless::frames(&mut sim, 1);
-        if sim.body("data-settled").as_deref() == Some("true") {
-            break;
-        }
-    }
-    let (landmarks, tiles) = drawn(&sim);
-    assert!(own.len() > 20 && own_tiles.len() > 5, "{} landmarks, {} tiles", own.len(), own_tiles.len());
-    assert_eq!(landmarks, own);
-    assert_eq!(tiles, own_tiles);
+    then(&mut sim, &scene);
+    assert!(own.len() > 20, "{} landmarks", own.len());
+    assert_eq!(drawn(&sim).0, own);
+}
+
+/// The tiles of buildings are ordered from the camera. Two scenes that
+/// draw the same tiles have an order each.
+#[test]
+fn the_buildings_are_drawn_in_the_same_order_after_another_scene() {
+    let scene = |lat: f64| format!("{SCENE}&landmarks=off&lamps=off&roads=off&lat={lat}&lon=-121.89&agl=1500&heading=0&pitch=-89");
+    let (_, own) = drawn(&headless::settled(&scene(37.340), headless::SMALL));
+    let mut sim = headless::settled(&scene(37.336), headless::SMALL);
+    let (_, former) = drawn(&sim);
+    let sorted = |tiles: &[u64]| tiles.iter().copied().collect::<std::collections::BTreeSet<_>>();
+    assert!(sorted(&former) == sorted(&own) && former != own, "{former:x?} and {own:x?} are the same tiles in another order");
+    then(&mut sim, &scene(37.340));
+    assert_eq!(drawn(&sim).1, own);
 }

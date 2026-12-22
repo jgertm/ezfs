@@ -7233,6 +7233,18 @@ impl Renderer {
         self.sky_view_made = None;
     }
 
+    /// Forgets the order in which the buildings and bridges are drawn: a
+    /// new scene orders them from its own camera, though it draws the
+    /// tiles the scene before it drew.
+    pub fn drop_drawing_order(&mut self) {
+        let b = &mut self.bridges;
+        b.drawn.clear();
+        b.split.clear();
+        if let Some(run) = b.casting.as_mut() {
+            run.clear();
+        }
+    }
+
     /// Whether the clouds drawn are as fine as they get: every pixel's
     /// own rays have been marched eight times since the camera last
     /// jumped or the weather last changed (cloud_resolve.wgsl) in a
@@ -8350,7 +8362,7 @@ impl Renderer {
             let h = &b.held[key];
             ((h.origin + h.centre.as_dvec3() - camera).length() - h.radius as f64).max(0.0)
         };
-        tiles.sort_by(|x, y| gap(&x.0).total_cmp(&gap(&y.0)));
+        tiles.sort_by(|x, y| gap(&x.0).total_cmp(&gap(&y.0)).then(x.0.cmp(&y.0)));
         let mut same = tiles.clone();
         same.sort_unstable();
         if same == b.split.tiles {
@@ -8516,7 +8528,7 @@ impl Renderer {
         };
         keys.sort_by(|a, b| {
             let (oa, ob) = (order(a), order(b));
-            oa.0.cmp(&ob.0).then(oa.1.total_cmp(&ob.1))
+            oa.0.cmp(&ob.0).then(oa.1.total_cmp(&ob.1)).then(a.cmp(b))
         });
         let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
         if (total as u64 * 4) > run.buffer.size() {
