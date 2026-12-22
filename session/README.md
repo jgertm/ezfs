@@ -8,9 +8,19 @@ The build tools that write those files link `//session:airfield` only. A flight 
 
 ## Autopilot
 
-The autopilot is a wing leveller with an altitude hold (`src/autopilot.rs`).
-It holds the wings level and holds the altitude at engagement. The aircraft then flies straight and level. The pilot keeps the throttle.
-The autopilot does not hold a heading.
+The autopilot (`src/autopilot.rs`) holds the altitude at engagement. The pilot keeps the throttle.
+It has two modes for the bank:
+
+| Mode | Function |
+|---|---|
+| LVL | It holds the wings level. It does not hold a heading. |
+| HDG | It turns the short way to the selected true heading, and holds this heading. |
+
+It engages in LVL. The AP heading row in Aircraft Actions selects the mode:
+
+- Push A to start HDG at the present heading. This also engages the autopilot. Push A again to go back to LVL.
+- Push left or right to go to the next 10° of heading.
+
 
 | Device | Engage or disconnect |
 |---|---|
@@ -36,7 +46,7 @@ The autopilot also disconnects when:
 - The wing flow does not stay attached (see Limits).
 
 The autopilot does not engage on the ground, after a crash, or with the wing stalled.
-The instrument line shows `AP` in green while the autopilot is engaged.
+The instrument line shows `AP` in green while the autopilot is engaged. In HDG, it also shows `HDG` and the heading.
 `AP` shows in amber for 3 s after a disconnect or a refused engagement.
 
 ### Throttle
@@ -57,7 +67,8 @@ Control forces, trim, surface stops, and hinge moments apply to the autopilot as
 
 | Axis | Command | Limit |
 |---|---|---|
-| Roll | Bank rate = −1.0/s × bank | 10°/s |
+| Heading | Turn rate = 0.2/s × heading error. The bank is that of a coordinated turn at this rate and speed. In LVL, the bank is 0° | 30° of bank |
+| Roll | Bank rate = 1.0/s × (commanded bank − bank) | 10°/s |
 | Altitude | Vertical speed = −0.2/s × altitude error | 500 ft/min |
 | Pitch | Pitch rate = 0.6/s × flight path angle error | Recovery: 4°/s, load factor 0.5 g to 1.5 g. Steady: 2°/s, 0.8 g to 1.2 g |
 | Yaw | Turn rate of a coordinated turn, plus lateral specific force to zero (ball centred) | — |
@@ -76,11 +87,11 @@ If the aircraft climbs, descends, or banks at engagement, it moves past the targ
 The autopilot uses the recovery limits (see the table) until the aircraft is steady.
 The aircraft is steady when these three conditions are true:
 
-- The bank is less than 10°.
+- The bank is within 10° of the commanded bank.
 - The vertical speed is within 100 ft/min of the vertical speed for the altitude error.
-- The load factor is between 0.8 g and 1.2 g.
+- The load factor is between 0.8 and 1.2 times the load factor of a level turn at the commanded bank.
 
-The autopilot then uses the steady limits. It uses the recovery limits again if the bank is more than 30° or the vertical speed error is more than 1,000 ft/min.
+The autopilot then uses the steady limits. It uses the recovery limits again if the bank is more than 30° from the commanded bank or the vertical speed error is more than 1,000 ft/min.
 The target altitude gives no terrain protection.
 
 The aircraft goes to the level speed of the throttle setting. The pitch attitude is the attitude that level flight at that speed needs.

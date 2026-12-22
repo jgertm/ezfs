@@ -84,7 +84,7 @@
 //! | `manifest` | the list of aircraft to offer, a path on the server: for tests | `assets/aircraft/aircraft.json` |
 //! | `volume` | the sound's level, from 0 to 4: 1 maps 89 Pa (133 dB) to full scale (`sound::synth::FULL_SCALE`), 0.5 is 6 dB quieter | 1 |
 //! | `lights` | the aircraft's own lights' switches that are on, `exterior` and `landing` (Controls, N and H), comma separated; `off` for none | both |
-//! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground | off |
+//! | `autopilot` | present: the autopilot engages at the start, as its long press engages it (`session::autopilot`); it does not engage on the ground. As `autopilot=100`, in its HDG mode: it turns to that true heading, degrees, and holds it | off |
 //!
 //! Once the picture is complete the page says so, and what drawing it
 //! takes, in attributes of its `<body>` that tools read: `measure.rs`.
@@ -220,6 +220,8 @@ pub struct Start {
     pub lights: crate::flight::Switches,
     /// The autopilot engaged at the start, where it can be.
     pub autopilot: bool,
+    /// The true heading it then turns to, degrees: none is LVL.
+    pub autopilot_heading: Option<f64>,
     /// The engine's sound's level (README, "Sound").
     pub volume: f64,
     /// What the pause menu changes: the aircraft, where, when, the
@@ -283,6 +285,7 @@ impl Default for Start {
             manifest: crate::assets::MANIFEST.into(),
             lights: crate::flight::Switches::default(),
             autopilot: false,
+            autopilot_heading: None,
             volume: 1.0,
             settings: crate::settings::Settings::default(),
         }
@@ -389,7 +392,10 @@ pub fn parse(query: &str) -> Result<Start, String> {
                 }
             }
             "paused" => start.paused = true,
-            "autopilot" => start.autopilot = true,
+            "autopilot" => {
+                start.autopilot = true;
+                start.autopilot_heading = if value.is_empty() { None } else { Some(number(key, value)?) };
+            }
             "bare" => start.bare = true,
             "offer" => start.offer = true,
             "opt" => {}
@@ -800,7 +806,8 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         ..placed
     };
     let placed = if start.autopilot {
-        Flight { autopilot: session::autopilot::toggle(ac, earth, &placed.autopilot, &placed.state, &placed.controls), ..placed }
+        let off = session::autopilot::Autopilot { heading: start.autopilot_heading.map(|h| h.to_radians().rem_euclid(std::f64::consts::TAU)), ..placed.autopilot };
+        Flight { autopilot: session::autopilot::toggle(ac, earth, &off, &placed.state, &placed.controls), ..placed }
     } else {
         placed
     };
