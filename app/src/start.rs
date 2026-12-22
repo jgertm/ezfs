@@ -29,7 +29,7 @@
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
-//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. A distance as `4x` is in the camera's own, which grows with the aircraft | `0,0` |
+//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture | `0,0` |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -160,8 +160,8 @@ pub struct Start {
     /// and its distance, m, and vertical field of view, degrees.
     pub look: (f64, f64),
     pub lens: Option<(f64, f64)>,
-    /// Its distance is in the chase camera's own (`4x`).
-    pub lens_times: bool,
+    /// Its lens alone, degrees, where the aircraft is to fill the picture.
+    pub fit: Option<f64>,
     /// Each frame's exposure, s, where the page fixes it.
     pub shutter: Option<f64>,
     /// The ordinary buildings are drawn (`buildings=none`: not, for
@@ -260,7 +260,7 @@ impl Default for Start {
             gear_up: false,
             look: (0.0, 0.0),
             lens: None,
-            lens_times: false,
+            fit: None,
             shutter: None,
             buildings: true,
             vegetation: true,
@@ -423,15 +423,20 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "chase" => {
                 let parts: Vec<&str> = value.split(',').collect();
-                start.lens_times = parts.get(2).is_some_and(|distance| distance.ends_with('x'));
-                let numbers = parts.iter().enumerate().map(|(n, p)| number(key, if n == 2 { p.trim_end_matches('x') } else { p })).collect::<Result<Vec<f64>, _>>()?;
+                let fits = parts.len() == 4 && parts[2] == "fit";
+                let numbers = parts.iter().enumerate().filter(|&(n, _)| !(fits && n == 2)).map(|(_, p)| number(key, p)).collect::<Result<Vec<f64>, _>>()?;
+                (start.lens, start.fit) = (None, None);
                 match numbers[..] {
+                    [yaw, pitch, lens] if fits && lens > 0.0 && lens < 180.0 => {
+                        start.look = (yaw, pitch);
+                        start.fit = Some(lens);
+                    }
                     [yaw, pitch] => start.look = (yaw, pitch),
                     [yaw, pitch, distance, lens] if distance > 0.0 && lens > 0.0 && lens < 180.0 => {
                         start.look = (yaw, pitch);
                         start.lens = Some((distance, lens));
                     }
-                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m or as 4x,lens in degrees")),
+                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m or fit,lens in degrees")),
                 }
             }
             "shutter" => match number(key, value)? {
@@ -812,7 +817,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         look: session::look::Look {
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },
             chase_lens: start.lens.map(|(distance, lens)| (distance, lens.to_radians())),
-            chase_times: start.lens_times,
+            chase_fit: start.fit.map(f64::to_radians),
             ..placed.look
         },
         ..placed

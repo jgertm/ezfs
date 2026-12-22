@@ -36,10 +36,10 @@ pub struct Look {
     /// (`chase`): a long lens from far back. The chase's own without.
     #[serde(default)]
     pub chase_lens: Option<(f64, f64)>,
-    /// The distance of `chase_lens` is in the chase camera's own, which
-    /// grows with the aircraft, rather than in m.
+    /// The lens alone, radians, for a chase camera that stands where the
+    /// aircraft fills the picture (`chase=yaw,pitch,fit,lens`).
     #[serde(default)]
-    pub chase_times: bool,
+    pub chase_fit: Option<f64>,
 }
 impl Look {
     pub fn current(&self, camera: Camera) -> Offset {

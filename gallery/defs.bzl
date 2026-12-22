@@ -129,8 +129,8 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       gear: "up" for a scene in the air with the gear retracted. Down
         without it.
       chase: the chase camera's place, as "yaw,pitch" or
-        "yaw,pitch,distance,lens" (the page's `chase`). Straight behind
-        without it.
+        "yaw,pitch,distance,lens" (the page's `chase`), with "fit" as the
+        distance to fill the picture. Straight behind without it.
       compared: which comparison with main has the scene, a key of
         `COMPARISONS`: "landmarks" for a scene about a landmark, "weather"
         for one about the weather.
@@ -236,13 +236,13 @@ def _drawn(s, added = ""):
 # (`CHASE_ABOVE`, app/src/scene.rs).
 _FOUR_VIEWS = {
     "side": "90,-15.3",
-    "top": "90,74.7",
+    "top": "0,74.7",
     "front": "180,-15.3",
     "quarter": "140,0",
 }
 
-# From far back through a long lens, with room about the aircraft.
-_FOUR_VIEWS_LENS = ",4x,17"
+# The aircraft fills the picture, through a long lens from far back.
+_FOUR_VIEWS_LENS = ",fit,17"
 
 def aircraft_comparison(name, aircraft, **kwargs):
     """The same views of each aircraft: what aircraft_model compares.

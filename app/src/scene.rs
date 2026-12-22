@@ -137,8 +137,44 @@ const CHASE_BEHIND: f64 = 11.0 / 5.957;
 const CHASE_ABOVE: f64 = 3.5 / 5.957;
 const CHASE_AIM: f64 = 0.5 / 5.957;
 
-/// Where the camera is and which way it faces, in ECEF.
-fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DVec3, DQuat, f32) {
+/// How much of the picture an aircraft that is to fill it takes, across
+/// or up, whichever it fills first.
+const FILLED: f64 = 0.9;
+
+/// Every corner of the model with its nodes at `nodes`, in the model frame.
+fn corners<'a>(model: &'a Model, nodes: &'a [Mat4]) -> impl Iterator<Item = DVec3> + 'a {
+    (0..model.nodes.len()).flat_map(move |node| model::triangles(model, node).flatten().map(move |p| nodes[node].transform_point3(p).as_dvec3()))
+}
+
+/// Where a camera that faces along its -z axis stands for `points`, in
+/// its axes, to be in the middle of the picture and fill `FILLED` of it.
+/// `tan` is that of half its field of view, across and up.
+///
+/// A point is inside the picture's right edge if x - ex <= t (ez - z),
+/// so the edge holds t ez + ex >= x + t z of every point, and the left
+/// one t ez - ex >= -x + t z: the two greatest say where the eye is.
+fn filling(points: impl Iterator<Item = DVec3>, tan: DVec2) -> DVec3 {
+    let t = tan * FILLED;
+    let none = DVec2::splat(f64::NEG_INFINITY);
+    let (most, least) = points.fold((none, none), |(most, least), p| (most.max(p.truncate() + t * p.z), least.max(-p.truncate() + t * p.z)));
+    ((most - least) / 2.0).extend(((most + least) / (2.0 * t)).max_element())
+}
+
+/// The box about the aircraft in a picture of `size`: left, bottom,
+/// right and top, from -1 to 1 across and up it.
+pub fn bounds(visual: &Visual, view: &View, size: (u32, u32)) -> [f64; 4] {
+    let tan = (view.fov_y as f64 / 2.0).tan() * DVec2::new(size.0 as f64 / size.1 as f64, 1.0);
+    let (rot, axes) = (view.camera_rot.as_dquat().conjugate(), view.aircraft_rot.as_dquat());
+    let (low, high) = corners(&visual.model, &view.aircraft_nodes)
+        .map(|p| rot * (view.aircraft_pos + axes * p - view.camera_pos))
+        .map(|p| p.truncate() / (-p.z * tan))
+        .fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(low, high), p| (low.min(p), high.max(p)));
+    [low.x, low.y, high.x, high.y]
+}
+
+/// Where the camera is and which way it faces, in ECEF, for a picture of
+/// `size` of the aircraft with its nodes at `nodes`.
+fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight, nodes: &[Mat4], size: (u32, u32)) -> (DVec3, DQuat, f32) {
     let state = &flight.state;
     let aircraft = &visual.model.aircraft;
     let model_axes = state.att * model_to_body();
@@ -163,9 +199,8 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DV
             // A start's distance and lens (`look`), the framing kept.
             // One placed for a picture can look straight down.
             let (scale, fov, steepest) = match flight.look.chase_lens {
-                Some((times, fov)) if flight.look.chase_times => (times, fov as f32, 89.9f64),
-                Some((distance, fov)) => (distance / behind.hypot(above), fov as f32, 89.9),
-                None => (1.0, 55f32.to_radians(), 80.0),
+                Some((distance, fov)) => (distance / behind.hypot(above), fov as f32, 89.9f64),
+                None => (1.0, 55f32.to_radians(), if flight.look.chase_fit.is_some() { 89.9 } else { 80.0 }),
             };
             let orbit = flight.look.chase.orbit(flight.chase_heading, behind * scale, above * scale, steepest.to_radians());
             let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
@@ -175,7 +210,18 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DV
                 ..behind
             });
             let up = local.frame * DVec3::NEG_Z;
-            (eye, look_at(eye, state.pos + up * (CHASE_AIM * r), up), fov)
+            let rotation = look_at(eye, state.pos + up * (CHASE_AIM * r), up);
+            // One that the aircraft fills the picture of keeps the
+            // direction, and stands where it does.
+            match flight.look.chase_fit {
+                Some(fov) => {
+                    let tan = (fov / 2.0).tan() * DVec2::new(size.0 as f64 / size.1 as f64, 1.0);
+                    let seen = rotation.conjugate() * model_axes;
+                    let place = filling(corners(&visual.model, nodes).map(|p| seen * (p - visual.cg.as_dvec3())), tan);
+                    (state.pos + rotation * place, rotation, fov as f32)
+                }
+                None => (eye, rotation, fov),
+            }
         }
     }
 }
@@ -288,8 +334,9 @@ pub fn blade_marks(visual: &Visual, view: &View, speed: f64, size: (u32, u32)) -
     }))
 }
 
-pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3, exposure: f64) -> View {
-    let (camera_pos, camera_rot, fov_y) = camera(visual, ac, earth, flight);
+pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: &Flight, sun_illuminance: Vec3, exposure: f64, size: (u32, u32)) -> View {
+    let aircraft_nodes = pose(visual, ac, earth, flight);
+    let (camera_pos, camera_rot, fov_y) = camera(visual, ac, earth, flight, &aircraft_nodes, size);
     // The simulation's position is the centre of gravity; the model's
     // origin is wherever the model and the loading say that is from.
     let model_axes = flight.state.att * model_to_body();
@@ -314,7 +361,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         fov_y,
         aircraft_pos: model_origin,
         aircraft_rot: model_axes.as_quat(),
-        aircraft_nodes: pose(visual, ac, earth, flight),
+        aircraft_nodes,
         aircraft_sweep: sweep(visual, flight, exposure),
         // The page says otherwise when asked to: `hide-aircraft`.
         aircraft_drawn: true,
