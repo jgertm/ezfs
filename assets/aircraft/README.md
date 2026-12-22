@@ -133,6 +133,17 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
 
+### Smooth skin
+
+- Fit each long curve with a small number of knots. Record the error of the fit in each view.
+- Give the canopy and each fairing its own surface. One curve through the body and the canopy makes waves at the joint.
+- Make a fillet tangent to the wing and to the body. Close it smoothly at the leading and trailing edges.
+- Use the same points and the same normals on the two sides of a joint. Mirror the normals with the points.
+- Move each row of mesh points slowly around the body from station to station. Skewed faces show ripples on a smooth surface.
+- Count the changes of curvature sign along the skin in a test. See the [fuselage test](pc21/fuselage_test.py) of the PC-21.
+
+### Sources and estimates
+
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
 Check whether the drawing shows the wheels with the struts extended or under load. A trailing arm also moves the wheel aft under load.
@@ -141,7 +152,6 @@ The Blender renders show the aircraft on its wheels. Compare a drawing with a le
 Read each sheet of the drawing for frame sections, aerofoil sections, written angles and detail photographs before you estimate a shape.
 Find the point from which each dimension in a chain is measured.
 Add the extents of a propeller blade in two views to find its chord. One view shows only a part of it.
-Smooth each traced section before you use it. Then draw the skin at close range, because one false point makes a dent.
 Look for flight tests of related variants. They can give control travel, surface incidence, and stability.
 Look for articles by test pilots. They can give the power schedule, the stick forces, and the speeds of the take-off and approach.
 Use the power rating that the source or the type certificate gives for each condition. A climb rating can be below the maximum power.
@@ -155,6 +165,7 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
+- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. The fuselage test does not find skewed faces.
 - Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
 - Compare the retracted gear with the upper and the lower skins of the wing.
 - Compare the struts, links and doors of the gear with photographs. Check each part that moves with a strut at both ends of its travel.
