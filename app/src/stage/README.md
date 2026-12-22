@@ -22,7 +22,7 @@ A change to an omitted module does not change a test that uses this server.
 - Use `//server:shaders` for a test of one shader. That site holds only the shaders and the wave tiles.
 - Use `//server:lifecycle` for a test of the shipped page that reads no menu, touch control, or tutorial.
 - Use `//server:packed` only for a test that reads a menu, a touch control, the tutorial, or the About page.
-- Add a test of the scene page to `//app:drawing_test` or `//app:probes_test`. Each is three actions on the GPU worker.
+- Add a test of the scene page to `//app:drawing_test` or `//app:probes_test`.
 
 ## Add a function to an omitted module
 

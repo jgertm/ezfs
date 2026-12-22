@@ -1,5 +1,5 @@
-//! Films one scene in motion: run by the rules in `defs.bzl`, on the
-//! renderer the stills are drawn with, for `//gallery:<scene>.clip`.
+//! Films one scene in motion: run by the rules in `defs.bzl`,
+//! as the stills are drawn, for `//gallery:<scene>.clip`.
 //!
 //! The page does it all (`gallery::film`, `film.js`): it draws a frame
 //! when asked, its browser's own encoder takes each from the canvas,
@@ -12,12 +12,6 @@ use std::time::Instant;
 use std::{fs, io};
 
 use clap::{Parser, ValueEnum};
-
-#[derive(Clone, Copy, ValueEnum)]
-enum Renderer {
-    Software,
-    Gpu,
-}
 
 #[derive(Clone, Copy, ValueEnum)]
 enum Latency {
@@ -39,11 +33,6 @@ struct Cli {
     /// (`carried`): see app/src/start.rs.
     #[arg(long)]
     query: String,
-
-    /// What draws: SwiftShader on the CPU, here, or the GPU, which is
-    /// only on the GPU worker. The build gives `--//gallery:renderer`.
-    #[arg(long, value_enum, default_value = "software")]
-    renderer: Renderer,
 
     /// The frames' width, pixels.
     #[arg(long, default_value_t = 1280)]
@@ -104,10 +93,6 @@ fn still(given: &str) -> Result<(u32, PathBuf), String> {
 
 fn main() -> io::Result<()> {
     let cli = Cli::parse();
-    let renderer = match cli.renderer {
-        Renderer::Software => browser::Renderer::Software,
-        Renderer::Gpu => browser::Renderer::Gpu,
-    };
     let encoding = gallery::Encoding {
         codec: cli.codec,
         container: cli.container,
@@ -119,9 +104,9 @@ fn main() -> io::Result<()> {
     };
     let start = Instant::now();
     let server = gallery::serve(&cli.server, &[])?;
-    let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
+    let (mut chrome, gpu) = gallery::launch(cli.width, cli.height)?;
     let browser = chrome.version()?;
-    let drawn_on = gallery::DrawnOn::new(renderer, &gpu);
+    let drawn_on = gallery::DrawnOn::new(&gpu);
     let started = start.elapsed().as_secs_f64();
     let mut stills = cli.still.clone();
     stills.sort();

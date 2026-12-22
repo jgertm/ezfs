@@ -7,16 +7,16 @@
 #   bazelisk run //deploy -- check-token
 #   bazelisk run //deploy:load -- <scenario>    # the load test, deploy/load/
 
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
-load("//gallery:renderer.bzl", "browser_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//gallery:browser.bzl", "browser_test")
 load(":release.bzl", "release")
 
 rust_library(
     name = "lib",
     visibility = ["//deploy:__subpackages__"],
     srcs = [
-        "src/curl.rs",
         "src/host.rs",
+        "src/http.rs",
         "src/lib.rs",
         "src/publish.rs",
         "src/release.rs",
@@ -32,10 +32,19 @@ rust_library(
         "//telemetry",
         "//terrain:format",
         "@crates//:base64",
+        "@crates//:bytes",
         "@crates//:flate2",
+        "@crates//:futures-util",
+        "@crates//:http-body-util",
+        "@crates//:hyper",
+        "@crates//:hyper-rustls",
+        "@crates//:hyper-util",
+        "@crates//:rustls",
         "@crates//:serde",
         "@crates//:serde_json",
         "@crates//:sha2",
+        "@crates//:tokio",
+        "@crates//:webpki-roots",
     ],
 )
 
@@ -146,7 +155,9 @@ rust_test(
     srcs = ["tests/publish.rs"],
     data = [":lay_out"],
     edition = "2024",
-    env = {"LAY_OUT": "$(rootpath :lay_out)"},
+    env = {
+        "LAY_OUT": "$(rootpath :lay_out)",
+    },
     deps = [
         ":lib",
         "//telemetry",
@@ -204,10 +215,10 @@ browser_test(
 
 # What one player pulls, first load and ten minutes of flight, on a
 # desktop's screen and a phone's: the numbers deploy/README.md's design
-# is chosen by. A measurement, on the GPU worker.
+# is chosen by. A measurement.
 # The live site's start, in the pinned Chrome, unthrottled, to the first
 # complete picture: deploy/README.md, "On the live site". A measurement
-# of the public site, on the GPU worker; read-only.
+# of the public site; read-only.
 browser_test(
     name = "live_start_test",
     size = "large",
@@ -224,7 +235,7 @@ browser_test(
 
 # What a new player waits for, at the start airport, on a throttled
 # connection, to the first complete picture: deploy/README.md's "The
-# first load". A measurement, on the GPU worker.
+# first load". A measurement.
 browser_test(
     name = "first_load_test",
     size = "large",

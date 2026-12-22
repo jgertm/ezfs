@@ -5,7 +5,7 @@ fn crowns_from_above_and_below() {
     let out = env::var("TEST_UNDECLARED_OUTPUTS_DIR").unwrap();
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[]).unwrap();
     let mut chrome =
-        browser::Chrome::launch(640, 400, browser::Renderer::of_test().unwrap()).unwrap();
+        browser::Chrome::launch(640, 400).unwrap();
     let scene = "?paused&bare&hide-aircraft&lat=37.795&lon=-122.4715&date=2026-09-18&time=02:00&heading=180&camera=cockpit&still&pixels=640x400";
     for (i, (name, view)) in [
         ("presidio", "&agl=60&pitch=-14"),

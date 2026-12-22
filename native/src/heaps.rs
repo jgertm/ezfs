@@ -8,8 +8,8 @@
 //! `error_if_would_oom_on_resource_allocation` and `check_if_oom`). A
 //! budget is what the driver says is left for the process, and other
 //! processes on the GPU change it. `--vulkan-memory` prints the budgets
-//! as they change, for a worker on which Firefox says "Not enough
-//! memory left" (browser/README.md).
+//! as they change, for a machine on which Firefox says "Not enough
+//! memory left".
 
 use std::time::{Duration, Instant};
 

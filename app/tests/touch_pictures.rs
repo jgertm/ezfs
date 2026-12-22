@@ -178,7 +178,7 @@ fn case(when: &str, prefix: &str, bare: bool) -> io::Result<()> {
     page::fixed(&query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(std::path::Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(first.width, first.height, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(first.width, first.height)?;
     let chrome = &mut chrome;
     emulate(chrome, first)?;
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
@@ -228,7 +228,7 @@ fn desktop() -> io::Result<()> {
     page::fixed(&query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(std::path::Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1280, 800)?;
     let chrome = &mut chrome;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
@@ -259,7 +259,7 @@ fn views(touch: bool) -> io::Result<()> {
     page::fixed(&first);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(std::path::Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(device.width, device.height, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(device.width, device.height)?;
     let chrome = &mut chrome;
     if touch {
         emulate(chrome, device)?;

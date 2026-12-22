@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # The terrain's format: addresses, a tile and its file, the index, the
 # geoid. What the tiler (//tiler) and the other tools that cut along the

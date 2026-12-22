@@ -22,7 +22,7 @@ fn a_flight_of_several_places_keeps_its_arenas_within_webgpu_s_limits() {
         format!("{}&still", view["query"].as_str().expect("a query"))
     };
     let server = gallery::serve(Path::new(&std::env::var("SERVER").expect("SERVER")), &[]).expect("the server");
-    let (mut chrome, _) = gallery::launch(3024, 1724, browser::Renderer::of_test().expect("a renderer")).expect("Chrome");
+    let (mut chrome, _) = gallery::launch(3024, 1724).expect("Chrome");
     for (i, name) in views.split(',').enumerate() {
         let picture = if i == 0 { gallery::draw(&mut chrome, &server, &query(name)) } else { gallery::draw_next(&mut chrome, &server, &query(name)) };
         let problems = gallery::problems(&chrome);

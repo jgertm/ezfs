@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # Ordinary buildings: their rules, their levels of detail, the tiles
 # the page draws them from and the triangles it makes of them.

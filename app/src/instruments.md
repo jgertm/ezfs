@@ -37,7 +37,7 @@ The layout is an estimate. The panel omits engine instruments and armament contr
 Each round face is one polygon. Its sides are within 0.01 panel pixels of the circle.
 The attitude ground is that polygon. The attitude sky is the same polygon cut at the horizon, drawn over the ground.
 Thus the face has no gap at any bank. Bezel rings use sectors with shared corners.
-`//app:instruments_unit_test` rasterises the panels in software. `//native:panel_test` draws them on the GPU worker.
+`//app:instruments_unit_test` rasterises the panels in software. `//native:panel_test` draws them with the native program.
 Both sweep bank each half degree at 1280x800, 1920x1080, and 3840x2160.
 
 ## Indications

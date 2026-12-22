@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 load("//landmark:defs.bzl", "osm_extract")
 load("//road:defs.bzl", "road_tiles")
 

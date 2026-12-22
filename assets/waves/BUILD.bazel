@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 
 # The waves' tiles, made from the spectrum and `noise` when the simulator
 # is built: render/src/waves/tiles.rs says how, and what the file holds.

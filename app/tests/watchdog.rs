@@ -16,7 +16,7 @@ fn a_held_page_is_said_to_have_stopped() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let served = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 720)?;
     chrome.open(&format!("http://localhost:{}/?telemetry&freeze=7&{}&{}", served.port, page::COARSE, page::DAY))?;
     chrome.wait_for("performance.getEntriesByName('ezfs:complete').length > 0", chrome.patience())?;
     // Held 7 s from complete; the worker speaks after 5 s, then again

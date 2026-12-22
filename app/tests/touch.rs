@@ -59,7 +59,7 @@ fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
     page::fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(PHONE.0, PHONE.1, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(PHONE.0, PHONE.1)?;
     emulate(&mut chrome, PHONE)?;
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;

@@ -47,7 +47,7 @@ fn viewport(chrome: &mut Chrome, phone: bool) -> io::Result<()> {
 fn fly(phone: bool) -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1280, 720)?;
     viewport(&mut chrome, phone)?;
     chrome.before_every_page(KEEP)?;
     // A date and time: no test depends on when it is run. The page

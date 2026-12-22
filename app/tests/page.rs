@@ -8,7 +8,7 @@
 use std::io;
 use std::path::Path;
 
-use browser::{Chrome, Page};
+use browser::Chrome;
 use serde_json::Value;
 
 /// When the page a test opens is. Every test says, in each address it
@@ -34,7 +34,7 @@ pub fn dated(query: &str) {
 
 /// The render scale a test's page holds: the full size. Without it a
 /// flight's scale is chosen from how fast frames come (`render::scale`),
-/// which on a worker shared by eight Chromes is the worker's load, not
+/// which on a machine that also builds is the machine's load, not
 /// the page's: the telemetry test's page dropped to 0.75 (2026-11-30).
 pub const SCALE: &str = "scale=off";
 /// `SCALE`, with the ground chosen as for a picture a quarter as tall
@@ -57,35 +57,28 @@ pub fn fixed(query: &str) {
         ["scale", "still", "driven", "survey"]
             .iter()
             .any(|k| keys.contains(k)),
-        "{query:?} lets the page choose its render scale by the worker's load: add page::SCALE"
+        "{query:?} lets the page choose its render scale by the machine's load: add page::SCALE"
     );
 }
 
 /// Starts the server the build gave the test as `SERVER`, and opens the
 /// page with `query`, its picture complete.
 pub fn open(query: &str) -> io::Result<(gallery::Server, Chrome)> {
-    open_in(query, |width, height| Chrome::launch(width, height, browser::Renderer::of_test()?))
-}
-
-/// `open`, in the browser that `launch` starts at a size.
-pub fn open_in<P: Page>(query: &str, launch: impl FnOnce(u32, u32) -> io::Result<P>) -> io::Result<(gallery::Server, P)> {
     fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let mut page = launch(640, 480)?;
+    let mut page = Chrome::launch(640, 480)?;
     page.open(&format!("http://localhost:{}/?{query}", server.port))?;
     let patience = page.patience();
     page.wait_for("document.body?.dataset.settled === 'true'", patience)?;
     Ok((server, page))
 }
 
-/// The checks of the smoke test that each browser engine passes
-/// (app/tests/engines.rs): the page, opened with `open_in`, drew a
+/// The checks of the smoke test of a page opened with `open`: it drew a
 /// picture and flies, its pause menu opens and closes, and it logged no
 /// panic, uncaught error, or WebGPU validation error. The adapter the
 /// page sees is printed.
-pub fn starts<P: Page>(p: &mut P) -> io::Result<()> {
-    let name = p.browser();
+pub fn starts(p: &mut Chrome) -> io::Result<()> {
     let patience = p.patience();
     let agent = p.evaluate("navigator.userAgent")?;
     let adapter = p.evaluate(
@@ -93,21 +86,20 @@ pub fn starts<P: Page>(p: &mut P) -> io::Result<()> {
          {vendor: a.info.vendor, architecture: a.info.architecture, device: a.info.device, \
           description: a.info.description, fallback: a.info.isFallbackAdapter ?? a.isFallbackAdapter ?? null})",
     )?;
-    eprintln!("{name}: {agent}\n{name}'s adapter: {adapter}");
-    assert!(adapter.is_object(), "{name} gives the page no WebGPU adapter");
-    assert_ne!(adapter["fallback"], Value::Bool(true), "{name} gives the page a fallback adapter, a CPU's");
+    eprintln!("{agent}\nthe adapter: {adapter}");
+    assert!(adapter.is_object(), "Chrome gives the page no WebGPU adapter");
 
     // Nothing stopped the page, and its device was not lost.
     let fatal = p.evaluate("document.querySelector('#status.fatal')?.textContent ?? ''")?;
-    assert_eq!(fatal, "", "the page stopped in {name}");
+    assert_eq!(fatal, "", "the page stopped");
     let recovering = p.evaluate("document.body.classList.contains('recovering')")?;
-    assert_eq!(recovering, false, "the page lost its GPU device in {name}");
+    assert_eq!(recovering, false, "the page lost its GPU device");
 
     // The scene is drawn: the sky's and the ground's shades are many
     // colours, the page's own text and panels few.
     let (_, pixels) = gallery::pixels(&p.screenshot()?).map_err(io::Error::other)?;
     let colours = pixels.iter().collect::<std::collections::HashSet<_>>().len();
-    assert!(colours > 2000, "{name} shows a picture of {colours} colours: no scene");
+    assert!(colours > 2000, "the page shows a picture of {colours} colours: no scene");
 
     // The flight goes on, frame by frame.
     let clock = "JSON.parse(document.body.dataset.flight ?? '{}').utc ?? null";
@@ -124,8 +116,8 @@ pub fn starts<P: Page>(p: &mut P) -> io::Result<()> {
         p.wait_for(menu, patience)?;
     }
 
-    let problems = gallery::problems_in(p.console());
-    assert!(problems.is_empty(), "the page reported in {name}: {problems:#?}");
+    let problems = gallery::problems(p);
+    assert!(problems.is_empty(), "the page reported: {problems:#?}");
     Ok(())
 }
 

@@ -238,7 +238,7 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let small = (640, 360);
-    let mut first = Chrome::launch(small.0, small.1, browser::Renderer::of_test()?)?;
+    let mut first = Chrome::launch(small.0, small.1)?;
     let chrome = &mut first;
 
     // The clear day sky. 2026 April 20, 17:30 UTC: the sun about 46
@@ -292,11 +292,10 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     // Pacific 150 km off the coast: over the bay the towns' lights add
     // their glow to the moon's (README, Night), which Krisciunas and
     // Schaefer's model, of dark sites, does not have.
-    // One Chrome at a time: the worker allows an action one's GPU
-    // memory (tools/keeper/src/setup.sh).
+    // One Chrome at a time.
     drop(first);
     let size = (1280, 720);
-    let chrome = &mut Chrome::launch(size.0, size.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(size.0, size.1)?;
     let moonlit = probe(
         chrome,
         server.port,

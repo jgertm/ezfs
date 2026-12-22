@@ -32,7 +32,7 @@ struct Link(&'static str, f64, f64);
 fn start(phone: bool, link: &Link) -> io::Result<Value> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let mut chrome = Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1280, 720)?;
     if phone {
         chrome.devtools(
             "Emulation.setDeviceMetricsOverride",

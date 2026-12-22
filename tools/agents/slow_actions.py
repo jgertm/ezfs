@@ -45,7 +45,7 @@ def timed(path, omitted=None):
 
     Waiting is the time the action held a thread while Bazel kept it
     back for want of local CPUs or memory ("action resource lock"),
-    while it queued on the GPU worker, or while its new inputs were
+    while it queued on a remote machine, or while its new inputs were
     carried there: not the action's own slowness, but something else's.
     """
     try:
@@ -55,8 +55,8 @@ def timed(path, omitted=None):
         return
     succeeded = path.with_suffix(".ok").exists()
     completed = collections.defaultdict(list)
-    # Kept back by Bazel here, or in the GPU worker's queue: both are
-    # waiting for something else. So is carrying inputs the worker has
+    # Kept back by Bazel here, or in a remote queue: both are
+    # waiting for something else. So is carrying inputs the machine has
     # not seen to it, which is as long as what changed is large and
     # happens once for each change: a test's first run after a new
     # terrain or page took 53 s of fetching and 44 s of running.

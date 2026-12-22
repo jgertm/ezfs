@@ -50,7 +50,7 @@ py_test(
 )
 
 # Replays a window of a session record (replay.py): finds it, summarises it, and replays it on the
-# Deck, the GPU worker or SwiftShader.
+# Deck or SwiftShader.
 #   bazelisk run //deck/flights:replay -- 2026-12-13T14:05:30 --window 10s
 py_binary(
     name = "replay",

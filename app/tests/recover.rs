@@ -21,7 +21,7 @@ fn open(query: &str, dir: &Path) -> io::Result<(gallery::Server, Chrome)> {
     page::fixed(query);
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-    let mut chrome = Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1280, 720)?;
     chrome.before_every_page("sessionStorage.setItem('loads', String(Number(sessionStorage.getItem('loads') ?? 0) + 1));")?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;
     Ok((server, chrome))

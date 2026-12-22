@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
 
 # How fast each kind of wind turbine turns: read by the turbine build and
 # by the renderer, which keeps one rotor clock for each kind.

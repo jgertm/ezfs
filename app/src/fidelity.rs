@@ -18,7 +18,7 @@
 //! the buildings' and the landmarks' detail by the picture's pixels, and
 //! the tiles that then come and are meshed on the page's thread are the
 //! change's cost once, not the level's: judged as the level's, a step up
-//! on a loaded GPU worker was taken back again and again (2026-12-04).
+//! on a loaded GPU was taken back again and again (2026-12-04).
 //!
 //! **Fed** (`fidelity=fed`, for a test): the page's own ticks and frames
 //! are not given to the controller; `window.ezfsFidelityFeed(json)`

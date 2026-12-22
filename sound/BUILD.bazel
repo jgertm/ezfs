@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_shared_library", "rust_test")
 load(":defs.bzl", "wasm_module")
 
 # An aircraft's sound from its state: the model of what is heard and the

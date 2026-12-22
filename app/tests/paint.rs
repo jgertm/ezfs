@@ -166,7 +166,7 @@ fn thin_paint_covers_what_its_area_does() -> io::Result<()> {
 
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1)?;
     // The camera first.
     let (camera, _) = probe(chrome, server.port, "", &[(0, 0)], false)?;
     println!("camera {:?} rotation {:?} tan {:.9}", camera.position.to_array(), camera.rotation.to_array(), camera.tan);

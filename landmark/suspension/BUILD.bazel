@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//tools/rust:defs.bzl", "rust_binary")
 rust_binary(
     name = "suspension",
     srcs = ["main.rs", "braced.rs", "self_anchored.rs", "frame.rs"],

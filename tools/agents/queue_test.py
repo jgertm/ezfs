@@ -1,8 +1,8 @@
 """The machine's queue (`tools/bazel`), with a made-up Bazel.
 
 Two checkouts and one place. The Bazel here is a script that works
-(spins on some cores) and waits (sleeps, as a build does for the GPU
-worker) by a plan, and notes when it began and ended.
+(spins on some cores) and waits (sleeps, as a build does for remote
+actions) by a plan, and notes when it began and ended.
 """
 
 import concurrent.futures
@@ -60,7 +60,7 @@ class Queue(unittest.TestCase):
                    EZFS_QUEUE_IDLE="2", EZFS_QUEUE_QUIET="30", EZFS_QUEUE_BUSY="50", EZFS_QUEUE_HEAVY="150", EZFS_QUEUE_PATIENCE="2")
         env.update({"EZFS_BUILD_SLOTS": "1", **more})
         env.pop("EZFS_NO_QUEUE", None)
-        process = subprocess.Popen(["bash", str(tools / "bazel"), f"--output_base={self.dir / checkout / 'base'}", "build", "--renderer=software", *options, "//..."], env=env, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen(["bash", str(tools / "bazel"), f"--output_base={self.dir / checkout / 'base'}", "build", *options, "//..."], env=env, stderr=subprocess.PIPE, text=True)
         return process, notes
 
     def ended(self, build):

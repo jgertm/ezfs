@@ -84,7 +84,7 @@ fn the_hostile_cases_hold_against_the_script() -> io::Result<()> {
             }).collect::<Vec<_>>()})
         })
         .collect();
-    let mut chrome = Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(320, 240)?;
     chrome.open("about:blank")?;
     let out: Value = chrome.evaluate(&HARNESS.replace("SCRIPT", &format!("{url:?}")).replace("CASES", &Value::Array(plain).to_string()))?;
     let mut kept = 0;

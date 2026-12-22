@@ -39,7 +39,7 @@ fn the_release_flies_from_a_plain_file_server_on_a_phone() -> io::Result<()> {
         Path::new(&serve),
         &["--release", release.to_str().unwrap(), "--site", here.to_str().unwrap(), "--data-port", DATA_PORT],
     )?;
-    let mut chrome = Chrome::launch(PHONE.0, PHONE.1, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(PHONE.0, PHONE.1)?;
     let chrome = &mut chrome;
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",

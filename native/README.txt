@@ -117,4 +117,4 @@ Replay excludes GPU uploads and display timing. Disable tracing for measurements
 
 For regional vegetation tests in a checkout, use the profile_regional_vegetation and picture_regional_vegetation filters on //native:drawn_test.
 Run the ignored test with --test_arg=--ignored. Save its undeclared outputs.
-Compare the same site, scene, resolution, and frame count. A shared worker does not measure physical Deck performance.
+Compare the same site, scene, resolution, and frame count.

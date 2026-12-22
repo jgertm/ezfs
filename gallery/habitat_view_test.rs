@@ -6,7 +6,7 @@ fn hillside_marsh_and_urban_hedges() {
     let out = env::var("TEST_UNDECLARED_OUTPUTS_DIR").unwrap();
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[]).unwrap();
     let mut chrome =
-        browser::Chrome::launch(640, 400, browser::Renderer::of_test().unwrap()).unwrap();
+        browser::Chrome::launch(640, 400).unwrap();
     // Keep the index's offsets, the trees, and the baked land tiles intact.
     chrome.before_every_page(r#"
         if (location.hash === '#omit-habitat-clumps') {

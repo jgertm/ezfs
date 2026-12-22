@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 load("//landmark:defs.bzl", "bridge_tiles", "nbi_record", "osm_extract", "spans")
 
 # Every bridge of the map over the box of the `bay_area` terrain but the

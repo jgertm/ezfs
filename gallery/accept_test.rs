@@ -10,7 +10,6 @@ use std::{env, fs};
 fn accept(workspace: &Path, args: &[&str], files: &[PathBuf]) -> std::process::Output {
     Command::new(env::var("ACCEPT").expect("set by the build"))
         .env("BUILD_WORKSPACE_DIRECTORY", workspace)
-        .args(["--renderer", "gpu"])
         .args(args)
         .args(files)
         .output()
@@ -24,7 +23,7 @@ fn takes_only_the_scenes_named() {
         fs::read(drawn.iter().find(|p| p.ends_with(format!("{scene}.{ext}"))).expect("a drawn file")).unwrap()
     };
     let workspace = PathBuf::from(env::var("TEST_TMPDIR").expect("set by bazel")).join("workspace");
-    let reference = workspace.join("gallery/reference/gpu");
+    let reference = workspace.join("gallery/reference");
     fs::create_dir_all(&reference).unwrap();
     let swapped = [("alcatraz", "bay-noon"), ("bay-noon", "alcatraz")];
     for (scene, other) in swapped {

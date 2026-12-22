@@ -4,7 +4,6 @@ third_party/natural_earth
 third_party/noaa_etopo
 third_party/usgs_3dep
 third_party/chrome
-third_party/firefox
 third_party/sky_data
 third_party/openstreetmap
 third_party/noaa_enc

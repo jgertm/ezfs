@@ -131,7 +131,7 @@ fn axes(p: DVec3) -> (DVec3, DVec3, DVec3) {
 fn the_shader_draws_the_crates_waves_from_any_origin() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(320, 240)?;
     chrome.open(&format!("http://localhost:{}/render/wgsl/waves.wgsl", server.port))?;
     chrome.wait_for("document.readyState === 'complete' && !!navigator.gpu", std::time::Duration::from_secs(300))?;
 

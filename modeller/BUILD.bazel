@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//tools/rust:defs.bzl", "rust_binary")
 
 # Makes landmarks' shapes from their descriptions: a girder bridge's
 # or an airport's plan, its mesh at each level of detail, an airport's

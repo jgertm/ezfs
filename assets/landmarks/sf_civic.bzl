@@ -1,7 +1,7 @@
 """Exterior surveys and delivered models for San Francisco Civic Center."""
 
 load("//landmark:defs.bzl", "osm_extract", "paved", "roof_surfaces")
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 
 _SF_CIVIC = {
     "sf_city_hall": "city-hall 494810795 7261820 7262073 --pavement $(location sf_city_hall.pavement.json) --lights $(location sf_city_hall.lights.json)",

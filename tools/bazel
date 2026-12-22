@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # Bazelisk runs this instead of Bazel itself, with the real Bazel in
-# $BAZEL_REAL. For a build, test, run or coverage under the gpu renderer,
-# the default of --//gallery:renderer, it makes sure the keeper is running
-# (tools/keeper/: Bazel's remote executor here, renting a GPU worker when
-# there is work for it) and adds --config=gpu_worker, which points Bazel
-# at it. Anything else, and anything with --//gallery:renderer=software,
-# goes to Bazel unchanged: no keeper, no network.
-#
-# The keeper is built by Bazel, once for each version of its sources, and
-# kept in ~/.cache/ezfs/keeper/. It runs as a systemd user service of
-# its own (a transient unit, ezfs-keeper-*), so that it outlives the
-# session that started it: started from an agent's shell it would be in
-# that agent's cgroup, and stop when the agent's session does. Settings
-# for it, such as the GPU model or the idle time, go in
-# $EZFS_KEEPER_FLAGS: see `keeper --help`, or README, "The GPU worker".
+# $BAZEL_REAL. It gives each build, test and run a profile and a place in
+# the queue of this machine's builds.
 set -euo pipefail
 
 real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
@@ -27,9 +15,8 @@ need() {
     command -v "$tool" >/dev/null || { echo "tools/bazel: no $tool on the PATH" >&2; exit 1; }
   done
 }
-need basename cat cut date dirname find flock grep id install md5sum mkdir mv paste rm sed seq sha256sum sleep sort tail touch wc
+need basename cat cut date dirname find flock grep id md5sum mkdir paste rm sleep sort tail wc
 workspace=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-port=47811 # .bazelrc names the same port
 
 # Startup options come before the command.
 startup=()
@@ -65,20 +52,12 @@ esac
 # it runs and then runs it outside the queue: it may be a server that
 # never ends. Queries and everything else do not wait.
 # EZFS_NO_QUEUE=1 skips the queue: for a run whose work is on the
-# GPU worker and whose targets a queued build has already built here (a
-# gallery draw, a browser test), which would hold a place for minutes
-# while using none of the machine. So does a timing run
-# (`test --config=bench`, or `--config=mac` on the user's Mac): it goes
-# to a worker of its own, one at a time, and waits there.
+# another machine and whose targets a queued build has already built here,
+# which would hold a place for minutes while using none of this one.
 queued=0
 case $command in
   build | test | coverage | run) [[ -n ${EZFS_NO_QUEUE:-} ]] || queued=1 ;;
 esac
-if [[ $command == test ]]; then
-  for arg in "${rest[@]}"; do
-    [[ $arg == --config=bench || $arg == --config=mac ]] && queued=0
-  done
-fi
 slots=${EZFS_BUILD_SLOTS:-2}
 
 # Runs Bazel in the queue and returns its exit status.
@@ -174,7 +153,7 @@ in_queue() {
   fi
 
   # A place is for work on this machine. A build that only waits for
-  # the GPU worker does none, and others wait for the place it holds.
+  # remote machines does none, and others wait for the place it holds.
   # So the build is watched: the CPU time of Bazel's server, of this
   # client and of every process under them, a second at a time, and
   # the time their threads stood ready to run without a CPU (`wanted`):
@@ -190,7 +169,7 @@ in_queue() {
   #   in the queue's log.
   # - Over `HEAVY` cores for five seconds while it waits: the processes
   #   under the server (the actions; not the server, which goes on
-  #   talking to the worker) are stopped until it has its place, so
+  #   talking to them) are stopped until it has its place, so
   #   that no third build compiles beside two. Their timeouts go on.
   # What Bazel's server does itself (loading, analysis) cannot be
   # stopped and is not compiling.
@@ -355,7 +334,7 @@ in_queue() {
         holding=0
         gave=$((gave + 1))
         held=$((held + SECONDS - since))
-        echo "tools/bazel: nothing has run here for $idle s, the build waits for the GPU worker: its place goes to the next build" >&2
+        echo "tools/bazel: nothing has run here for $idle s, the build waits for remote actions: its place goes to the next build" >&2
       fi
     elif (( working >= 3 )); then
       ticket=$(printf '%s-%d' "$(date -u +%Y%m%dT%H%M%S%N)" $$)
@@ -364,7 +343,7 @@ in_queue() {
         proceed
         holding=1
         since=$SECONDS
-        # Stopped, it used nothing: that was not waiting for the worker.
+        # Stopped, it used nothing: that was not waiting for remote actions.
         calm=0
         (( waited - was < 2 )) || echo "tools/bazel: work here again: a place after $((waited - was)) s" >&2
       fi
@@ -459,119 +438,4 @@ run_bazel() {
   exec "$real" "$@"
 }
 
-gpu=0
-case $command in
-  build | test | run | coverage) gpu=1 ;;
-esac
-for arg in "${rest[@]}"; do
-  [[ $arg == -- ]] && break
-  case $arg in
-    --//gallery:renderer=gpu | --renderer=gpu) ;;
-    --//gallery:renderer=* | --renderer=*) gpu=0 ;;
-  esac
-done
-if (( ! gpu )); then
-  run_bazel "${startup[@]}" "$command" "${rest[@]}"
-fi
-
-cache=${XDG_CACHE_HOME:-$HOME/.cache}/ezfs/keeper
-state=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/keeper
-mkdir -p "$cache" "$state"
-
-# Two hashes and a number. The build's hash: everything the keeper is built
-# from, which names the binary in the cache. The keeper's own: its sources
-# alone, which is its version, for the log. And its generation, GENERATION in
-# tools/keeper/src/main.rs: a running keeper is replaced only by one of a
-# later generation. Checkouts whose keepers differ otherwise, a branch
-# changing it and another not, share the one that is running, whichever
-# started it, and one behind never replaces one ahead.
-# `sha256sum` is given `/dev/stdin` by name: not every `sha256sum` on a
-# PATH reads its standard input when it has no argument.
-generation=$(sed -n 's/^pub const GENERATION: u32 = \([0-9][0-9]*\);.*/\1/p' "$workspace/tools/keeper/src/main.rs")
-[[ -n $generation ]] || { echo "tools/bazel: no GENERATION in tools/keeper/src/main.rs" >&2; exit 1; }
-version=$(cd "$workspace" &&
-  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* tools/keeper/kit.bzl tools/keeper/kit/* |
-  sha256sum /dev/stdin | cut -c1-16)
-build=$(cd "$workspace" &&
-  cat tools/keeper/BUILD.bazel tools/keeper/Cargo.toml tools/keeper/src/* tools/keeper/kit.bzl tools/keeper/kit/* Cargo.lock MODULE.bazel |
-  sha256sum /dev/stdin | cut -c1-16)
-keeper=$cache/keeper-$build
-# What the keeper times the scene page on a rented machine with
-# (//tools/keeper:kit), made with it: the page as it was then, the same
-# for every machine this keeper rents.
-kit=$cache/kit-$build.tar.gz
-
-if [[ ! -x $keeper || ! -s $kit ]]; then
-  echo "tools/bazel: building the keeper and its kit (once for each version of what the keeper is built from)" >&2
-  # Without the remote executor, which is the keeper itself. In the
-  # queue, as the build it comes before: the kit is made from the scene
-  # site, and by a Chrome that draws on four CPUs.
-  if (( queued )); then
-    in_queue "${startup[@]}" build //tools/keeper:keeper //tools/keeper:kit >&2 || exit $?
-  else
-    "$real" "${startup[@]}" build //tools/keeper:keeper //tools/keeper:kit >&2
-  fi
-  install -m 644 "$workspace/bazel-bin/tools/keeper/kit.tar.gz" "$kit.tmp"
-  mv "$kit.tmp" "$kit"
-  install -m 755 "$workspace/bazel-bin/tools/keeper/keeper" "$keeper.tmp"
-  mv "$keeper.tmp" "$keeper"
-fi
-# Binaries and kits no checkout has used for a week go.
-touch "$keeper" "$kit"
-find "$cache" \( -name 'keeper-*' -o -name 'kit-*' \) -mtime +7 -delete
-
-answers() { (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; }
-
-# The keeper serving: `serving` says `version=... generation=... pid=...`.
-# Keepers before generation 1 wrote `running`, `<version> <pid>`.
-r_version= r_generation= r_pid=
-if [[ -r $state/serving ]]; then
-  read -r line <"$state/serving" || true
-  for word in ${line:-}; do
-    case $word in
-      version=*) r_version=${word#version=} ;;
-      generation=*) r_generation=${word#generation=} ;;
-      pid=*) r_pid=${word#pid=} ;;
-    esac
-  done
-elif [[ -r $state/running ]]; then
-  read -r r_version r_pid <"$state/running" || true
-  r_generation=0
-fi
-if [[ -n $r_pid ]] && answers; then
-  if (( ${r_generation:-0} < generation )); then
-    # It takes no new calls from now, finishes those in flight, and then
-    # gives its workers back; new calls come to the one started below.
-    # Before generation 1 a keeper destroyed its worker at once.
-    echo "tools/bazel: keeper $r_version (generation ${r_generation:-0}) gives way to $version (generation $generation)" >&2
-    kill "$r_pid" 2>/dev/null || true
-    # A keeper of generation 1 or later lets go of the port at once; one
-    # before destroys its instances first, which takes seconds.
-    for _ in $(seq 600); do answers || break; sleep 0.1; done
-  elif [[ $r_version != "$version" ]] && (( r_generation == generation )); then
-    echo "tools/bazel: keeper $r_version is serving; this checkout's keeper ($version) differs but is of the same generation, $generation, so it stays. To replace it, raise GENERATION in tools/keeper/src/main.rs" >&2
-  fi
-fi
-if ! answers; then
-  # shellcheck disable=SC2086 # the flags are words
-  serve=("$keeper" serve --version "$version" --port "$port" --state "$state" --kit "$kit" ${EZFS_KEEPER_FLAGS:-})
-  # A transient user service: its own cgroup, outside the session's. Only
-  # the keeper is told to stop (KillMode=mixed), so its SSH tunnels stay
-  # up while it finishes the calls in flight; systemd waits 30 minutes for
-  # that before it kills it. Where there is no user manager, a process of
-  # its own session, as before.
-  if ! command -v systemd-run >/dev/null 2>&1 ||
-    ! systemd-run --user --quiet --collect --unit="ezfs-keeper-$version-$$" \
-      --description="ezfs keeper $version (generation $generation)" \
-      --setenv=PATH="$PATH" --setenv=HOME="$HOME" \
-      -p KillMode=mixed -p TimeoutStopSec=30min \
-      -p StandardOutput=append:"$state/log" -p StandardError=append:"$state/log" \
-      -- "${serve[@]}" 2>/dev/null; then
-    setsid nohup "${serve[@]}" >>"$state/log" 2>&1 </dev/null &
-  fi
-  for _ in $(seq 100); do answers && break; sleep 0.05; done
-  answers || { echo "tools/bazel: the keeper did not start; see $state/log" >&2; exit 1; }
-fi
-
-# The checkout, for the keeper's journal: whose action waited and ran.
-run_bazel "${startup[@]}" "$command" --config=gpu_worker "--remote_header=x-ezfs-checkout=$(basename "$workspace")" "${rest[@]}"
+run_bazel "${startup[@]}" "$command" "${rest[@]}"

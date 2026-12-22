@@ -67,7 +67,7 @@ fn points(shot: &Shot, key: &str) -> Vec<Value> {
 fn the_propeller_is_drawn_where_the_state_says_and_blurs_into_a_disc() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let (mut chrome, _) = gallery::launch(640, 480, browser::Renderer::of_test()?)?;
+    let (mut chrome, _) = gallery::launch(640, 480)?;
     let chrome = &mut chrome;
     let rest = shot(gallery::draw(chrome, &server, &query(0.0, 0.0))?, chrome, "rest")?;
     let turned = shot(gallery::draw_next(chrome, &server, &query(0.0, 36.0))?, chrome, "turned")?;

@@ -9,7 +9,7 @@ Use the [local server](../README.md#run-a-local-flight) for development.
 | Location | Contents |
 |---|---|
 | Worker static assets | The page, scripts, WebAssembly program, and entry files for the build |
-| `ezfs-data` | Content-addressed scene data, download objects, and build manifests |
+| `ezfs-data` | Content-addressed scene data, download objects, build manifests, and deployment records |
 | `ezfs-telemetry` | Private telemetry records under `t/<session>/<n>` |
 
 The [release builder](src/release.rs) lays out the files and writes the manifest.
@@ -32,6 +32,7 @@ The page can reload to obtain a consistent build.
 11. Add Account API Tokens Read if the token must inspect its own permissions.
 12. Save the account identifier in `~/.config/ezfs/cloudflare_account_id`.
 13. Save the token in `~/.config/ezfs/cloudflare_api_token` with mode 0600.
+    The variables `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` replace these files when they are set.
 14. Run `bazelisk run //deploy -- check-token`.
 
 The deployment tool derives R2 credentials from the account token.
@@ -72,10 +73,27 @@ If the site stays out of reach, the new version stays live. Publish records the 
 The record lists each part that publish did not check. Run `bazelisk run //deploy -- verify` to check the site again.
 `verify` reads the files that publish had to read. Use `--check-all` to read every file.
 A complete check clears the list. A difference makes `verify` fail. Then use `rollback`.
-The tool records deployment state in `~/.local/state/ezfs/deploy/` and updates the `web-deployed` tag.
+The tool records each deployment in the data bucket under `_deployments/`, and updates the `web-deployed` tag.
+Each place that publishes, verifies, or rolls back reads the same records. The data origin serves them to the public, as it serves the manifests.
+The tool moves records from `~/.local/state/ezfs/deploy/deployments/`, where it kept them before, to the bucket.
+The tag stays in the checkout that published. The workflow does not push it.
 
 Use `bazelisk run //deploy -- rollback` to restore the previous deployment.
 Use `--dry-run` to exercise the procedure against local directories.
+
+## Publish from GitHub Actions
+
+The [deploy workflow](../.github/workflows/deploy.yml) publishes each push to `main` on GitHub.
+Start it by hand from the Actions tab with "Run workflow".
+It runs one publish at a time.
+The GitHub runner starts the build and the publish on a BuildBuddy remote runner with `bb remote`. The actions run on BuildBuddy machines ([BuildBuddy](../tools/buildbuddy/README.md)).
+The workflow gives the Cloudflare secrets to the remote runner as secret environment variables. BuildBuddy keeps them out of its logs and caches.
+
+1. Add the repository secret `BUILDBUDDY_API_KEY` with the BuildBuddy API key.
+2. Add the repository secret `CLOUDFLARE_ACCOUNT_ID` with the account identifier.
+3. Add the repository secret `CLOUDFLARE_API_TOKEN` with the account token.
+
+Publish from one place at a time.
 
 ## Build manifests
 

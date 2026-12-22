@@ -1,5 +1,5 @@
 load("//landmark:defs.bzl", "radome")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 rust_library(
     name = "radome",

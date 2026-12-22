@@ -13,7 +13,7 @@ use browser::Chrome;
 #[test]
 fn the_about_page_names_the_build_and_its_links() -> io::Result<()> {
     let server = gallery::serve(std::path::Path::new(&std::env::var("SERVER").unwrap()), &[])?;
-    let mut c = Chrome::launch(640, 480, browser::Renderer::of_test()?)?;
+    let mut c = Chrome::launch(640, 480)?;
     c.open(&format!("http://localhost:{}/about/", server.port))?;
     // Asked while the page is still loading too: until it has a body
     // every part may be missing, which must read as not yet, not throw

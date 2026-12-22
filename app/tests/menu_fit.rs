@@ -136,7 +136,7 @@ fn rows_fit_and_every_character_is_drawn() -> io::Result<()> {
     let query = format!("stepped&{}&{}", page::SCALE, page::DAY);
     page::fixed(&query);
     let server = gallery::serve(std::path::Path::new(&std::env::var("SERVER").expect("SERVER is set by the build")), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.width, SIZE.height, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.width, SIZE.height)?;
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     emulate(chrome, &SIZE)?;
     chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;

@@ -90,20 +90,10 @@ pub fn serve(executable: &Path, options: &[&str]) -> io::Result<Server> {
     Ok(server)
 }
 
-/// Starts Chrome drawing with `renderer`, and says what it draws on.
-/// Chrome falls back to a software Vulkan, quietly, when the GPU's
-/// driver does not load: a picture from that is not a GPU's, and asking
-/// for the GPU then fails here.
-pub fn launch(width: u32, height: u32, renderer: browser::Renderer) -> io::Result<(Chrome, browser::Gpu)> {
-    let mut chrome = Chrome::launch(width, height, renderer)?;
+/// Starts Chrome, and says what it draws on.
+pub fn launch(width: u32, height: u32) -> io::Result<(Chrome, browser::Gpu)> {
+    let mut chrome = Chrome::launch(width, height)?;
     let gpu = chrome.gpu()?;
-    let software = ["SwiftShader", "llvmpipe", "lavapipe"];
-    if renderer == browser::Renderer::Gpu && software.iter().any(|name| gpu.device.contains(name)) {
-        return Err(io::Error::other(format!(
-            "asked for the GPU, Chrome drew on {} ({}): the worker's Vulkan driver did not load",
-            gpu.device, gpu.driver
-        )));
-    }
     Ok((chrome, gpu))
 }
 
@@ -462,12 +452,8 @@ pub struct Filmed {
 /// or the browser does: it is what the frame rate would be if the GPU
 /// were all there was to it.
 ///
-/// It is of the machine that filmed, which for the `gpu` renderer is the
-/// rented GPU worker (an RTX 3060), not of any machine anyone flies on;
-/// those are measured by `/bench` into `perf/`, and these never go
-/// there. On the worker other clips or pictures may be drawn on the same
-/// GPU at the same time, by other Chromes, and a pass the GPU set aside
-/// for another's work is timed with that work in it.
+/// It is of the machine that filmed, not of any machine anyone flies on;
+/// those are measured by `/bench` into `perf/`, and these never go there.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Speed {
     /// What drew: the GPU and its driver as Chrome names them, and the
@@ -486,8 +472,7 @@ pub struct Speed {
     /// The GPU's time for a frame, ms, over the frames counted: median,
     /// 95th percentile, longest, and the number of the frame that took
     /// longest.
-    /// Chrome gives timestamps to 0.1 ms unless started with WebGPU's
-    /// developer features, as the gallery's Chrome on the GPU is.
+    /// Chrome gives timestamps to 0.1 ms.
     pub ms: perf::Distribution,
     pub slowest_frame: usize,
     /// The frames a second those come to, uncapped: 1000 / ms.
@@ -572,8 +557,6 @@ impl std::fmt::Display for Speed {
 /// What a scene was drawn on.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DrawnOn {
-    /// `--//gallery:renderer`: "gpu" or "software".
-    pub renderer: String,
     /// The GPU as Chrome names it, and its driver: `browser::Gpu`.
     /// Pictures differ between GPU models and between drivers.
     pub device: String,
@@ -581,9 +564,8 @@ pub struct DrawnOn {
 }
 
 impl DrawnOn {
-    pub fn new(renderer: browser::Renderer, gpu: &browser::Gpu) -> DrawnOn {
+    pub fn new(gpu: &browser::Gpu) -> DrawnOn {
         DrawnOn {
-            renderer: renderer.name().into(),
             device: gpu.device.clone(),
             driver: gpu.driver.clone(),
         }
@@ -604,7 +586,7 @@ impl DrawnOn {
 
 impl std::fmt::Display for DrawnOn {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "the {} renderer, {}, driver {}", self.renderer, self.device, self.driver)
+        write!(f, "{}, driver {}", self.device, self.driver)
     }
 }
 
@@ -643,12 +625,8 @@ pub fn save_report(dir: &Path, report: &Report) -> io::Result<std::path::PathBuf
 
 /// What the page logged that should never be logged.
 pub fn problems(chrome: &Chrome) -> Vec<&String> {
-    problems_in(&chrome.console)
-}
-
-/// `problems` among the console lines of any browser.
-pub fn problems_in(console: &[String]) -> Vec<&String> {
-    console
+    chrome
+        .console
         .iter()
         .filter(|line| {
             line.contains("panicked")
@@ -658,9 +636,6 @@ pub fn problems_in(console: &[String]) -> Vec<&String> {
                 // the frame drawn without it.
                 || line.contains("is invalid due to a previous error")
                 || line.contains("Error while parsing WGSL")
-                // And as Firefox logs them: wgpu's and naga's words.
-                || line.contains("Validation Error")
-                || line.contains("Shader module creation failed")
         })
         .collect()
 }
@@ -682,8 +657,8 @@ pub struct Predicted {
     /// Absent if the benchmark was not run at both sizes.
     pub screen_gpu_ms: Option<f64>,
     pub screen: Option<(u32, u32)>,
-    /// Whether the budget holds it: a device one flies on, not a machine
-    /// benchmarked from outside, the rented GPU worker (`perf::Host`).
+    /// Whether the budget holds it: a browser's benchmark (`/bench`), not
+    /// one that names its host, as the native program's (`perf::Host`).
     #[serde(default = "held")]
     pub budgeted: bool,
 }
@@ -697,9 +672,8 @@ fn held() -> bool {
 pub struct Record {
     /// The graphics API, as the page names it: "WebGPU".
     pub backend: String,
-    /// The renderer, the GPU and the driver that drew the picture. The
-    /// counts do not depend on them; the picture does. Absent from
-    /// records older than the GPU renderer.
+    /// The GPU and the driver that drew the picture. The counts do not
+    /// depend on them; the picture does. Absent from older records.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drawn_on: Option<DrawnOn>,
     /// The picture, pixels.
@@ -781,7 +755,7 @@ pub fn record(counts: &Counts, drawn_on: &DrawnOn, benchmarks: &[(String, Report
 }
 
 /// The most a count of a scene's record may grow over the accepted
-/// record, `reference/<renderer>/<scene>.json`, as a share of it: 10 %.
+/// record, `reference/<scene>.json`, as a share of it: 10 %.
 /// A new landmark adds a draw or two and some thousands of triangles to
 /// the scenes that see it; that is less. A change that grows a scene by
 /// more is a change somebody looks at: the test fails, and accepting the
@@ -1103,24 +1077,15 @@ pub fn side_by_side(left: &[u8], right: &[u8]) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
-    /// Each benchmark in perf/ reads, and is written back to the byte
-    /// as `bench_worker` wrote it; and a report saved as a timing test
-    /// saves one has the file's name and reads back as the same report.
-    /// The server wrote them so until 2026-12-04 (`save_benchmark`).
+    /// A report saved as a timing test saves one is named for its device
+    /// and build, and reads back as the same report.
     #[test]
-    fn a_saved_report_is_named_and_written_as_before() {
+    fn a_saved_report_is_named_and_reads_back() {
         let dir = std::path::PathBuf::from(std::env::var_os("TEST_TMPDIR").expect("run by bazel")).join("perf");
-        let files = std::env::var("MEASUREMENTS").expect("set by the build");
-        for file in files.split_whitespace() {
-            let bytes = std::fs::read(file).unwrap();
-            let report = perf::parse(&bytes).unwrap_or_else(|e| panic!("{file}: {e}"));
-            assert_eq!(format!("{}\n", serde_json::to_string(&report).unwrap()).as_bytes(), bytes, "{file}");
-            let saved = save_report(&dir, &report).unwrap();
-            assert_eq!(saved.file_name(), Path::new(file).file_name(), "{file}");
-            // Pretty, a whole report can be over `perf::MAX_BYTES`, as
-            // the server's could: read back without the limit.
-            assert_eq!(serde_json::from_slice::<Report>(&std::fs::read(&saved).unwrap()).unwrap(), report, "{file}");
-        }
+        let report = benchmark(6e-6);
+        let saved = save_report(&dir, &report).unwrap();
+        assert_eq!(saved.file_name().unwrap().to_str().unwrap(), format!("{}.json", perf::slug(&report)));
+        assert_eq!(perf::parse(&std::fs::read(&saved).unwrap()).unwrap(), report);
     }
 
     fn counts(coverage: Option<f64>) -> Counts {
@@ -1341,11 +1306,11 @@ mod tests {
         assert!(held.over.len() == 2 && held.over[0].contains("custom-gpu-0932"), "{:?}", held.over);
         assert!(!held.notes.iter().any(|note| note.contains("Deck")), "{:?}", held.notes);
 
-        // The rented worker is predicted for and not held to the budget.
-        let mut rented = benchmark(6e-6);
-        rented.host = Some(perf::Host { name: "worker".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "Chrome".into(), extra: String::new() });
-        let worker = record(&counts(Some(1.2)), &DrawnOn::default(), &[("worker".to_string(), rented)]);
-        assert!(!worker.predicted[0].budgeted && alone(&worker, &budget()).over.is_empty());
+        // The native program's is predicted for and not held to the budget.
+        let mut native = benchmark(6e-6);
+        native.host = Some(perf::Host { name: "native".into(), gpu: "a GPU".into(), driver: "1".into(), browser: "wgpu".into(), extra: String::new() });
+        let native = record(&counts(Some(1.2)), &DrawnOn::default(), &[("native".to_string(), native)]);
+        assert!(!native.predicted[0].budgeted && alone(&native, &budget()).over.is_empty());
 
         // A benchmark with no GPU times predicts nothing.
         let mut untimed = benchmark(2e-6);
@@ -1445,7 +1410,7 @@ mod tests {
     /// Drivers are the same by the numbers of their versions.
     #[test]
     fn a_driver_is_its_version() {
-        let on = |driver: &str| DrawnOn { renderer: "gpu".into(), device: "a GPU".into(), driver: driver.into() };
+        let on = |driver: &str| DrawnOn { device: "a GPU".into(), driver: driver.into() };
         assert!(on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.09.0")));
         assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 580.178.4.0")));
         assert!(!on("NVIDIA 615.71.9.0").same_driver(&on("NVIDIA 615.71.9")));
@@ -1454,7 +1419,7 @@ mod tests {
 
     #[test]
     fn a_clip_is_timed() {
-        let drawn_on = DrawnOn { renderer: "gpu".into(), device: "a GPU".into(), driver: "1.2".into() };
+        let drawn_on = DrawnOn { device: "a GPU".into(), driver: "1.2".into() };
         // Thirty-one frames: the warm-up, slow, and after it eighteen of
         // 2 ms, one of 20, frame 14, and one of 10; frame 13 was not timed.
         let mut times: Vec<(usize, f64)> = (0..31).filter(|n| *n != 13).map(|n| (n, if n < WARM_UP { 50.0 } else { 2.0 })).collect();

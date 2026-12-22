@@ -1,31 +1,11 @@
 {
-  "about": "How long an action of the build may run, seconds, not counting what it waits for (Bazel's own queue, the GPU worker's). tools/agents/slow_actions.py --budget holds the profiles to it. An entry is for an action that has been profiled and has a reason to take longer than the default; say the reason. README, 'Profiling the build'.",
+  "about": "How long an action of the build may run, seconds, not counting what it waits for (Bazel's own queue, a remote machine's). tools/agents/slow_actions.py --budget holds the profiles to it. An entry is for an action that has been profiled and has a reason to take longer than the default; say the reason. README, 'Profiling the build'.",
   "seconds": 45,
   "allowed": [
     {
       "match": "^Making the bridges",
       "seconds": 90,
       "why": "0.9 billion occlusion rays at 1 microsecond each over 6,061 decks, on every core; no exact shortcut found (2026-11-28)."
-    },
-    {
-      "match": "^Drawing //gallery:hybrid_tested_",
-      "seconds": 90,
-      "why": "Five scenes at the user's canvas in one page, for //gallery:hybrid_test: 68 to 74 s alone (2026-12-01). Split up, the pages at 3024 by 1724 hold 1.6 to 1.8 GiB of the GPU each, more than the worker's 1.25 GiB slot: ten of them beside the gallery's batches filled the rented card."
-    },
-    {
-      "match": "^Drawing //gallery:gallery_drawn",
-      "seconds": 90,
-      "why": "Eight scenes in one page on the GPU worker: a page load of 8 s, then 1 to 5 s a scene, twice that with twelve actions at once."
-    },
-    {
-      "match": "^Testing //app:start_test",
-      "seconds": 90,
-      "why": "Three real page loads and 11 s of flight in real time, in three Chromes at once: what it tests."
-    },
-    {
-      "match": "^Testing //app:|^Testing //gallery:bench_test",
-      "seconds": 60,
-      "why": "A page load is 8 s alone and up to twice that with twelve actions on the worker; these load two or three."
     },
     {
       "match": "^Filming |^Rendering ",
@@ -51,26 +31,6 @@
       "match": "^Compiling Rust",
       "seconds": 60,
       "why": "The landmark crate is 15 s alone (8.5 s in LLVM) and 30 s on a busy machine."
-    },
-    {
-      "match": "^Testing //gallery:time_mac_test",
-      "seconds": 120,
-      "why": "`//gallery:mac -- time`: a few views on the user's Mac, twice each. Measured 2026-11-30: 66 to 73 s for two views twice (Chrome 2-5 s, a new view 10-12 s to complete, 7-10 s timed), materialising 2-5 s. Approved for the 60 fps push by the orchestrator for the user."
-    },
-    {
-      "match": "^Testing //gallery:scoreboard_mac_test",
-      "seconds": 300,
-      "why": "A shard of the scoreboard on the user's Mac: three or four views, 58 to 241 s measured 2026-11-30 (a night view 52 s to complete). A view that hangs (broken cumulus) has a shard of its own and fails it."
-    },
-    {
-      "match": "^Testing //app:survey_mac_test|^Testing //gallery:bench_mac_test",
-      "seconds": 300,
-      "why": "A full survey (28 steps of 5 s) or /bench at one size on the user's Mac: 152 to 214 s measured 2026-11-30."
-    },
-    {
-      "match": "^Testing //tools/mac_worker:",
-      "seconds": 30,
-      "why": "The Mac worker's smallest test: 1 to 4 s on the Mac, a few s materialising."
     }
   ]
 }

@@ -3,8 +3,7 @@ native program for the user's Mac from Linux (native/, README
 "Native").
 
 Only the text-based stubs (`.tbd`) are used: what a framework exports
-and where it is installed, no code. zig's own libSystem stubs, which
-the Mac worker's programs link with (tools/mac_worker/), have no
+and where it is installed, no code. zig's own libSystem stubs, have no
 frameworks; Metal, QuartzCore, AppKit, Foundation, CoreGraphics and
 IOKit, which wgpu, winit and gilrs link, come from here.
 

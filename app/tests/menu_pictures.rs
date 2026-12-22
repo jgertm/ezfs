@@ -590,7 +590,7 @@ fn desktop() -> io::Result<()> {
     let (_server, base) = serve()?;
     let shots = &mut Shots::new();
     let start = Instant::now();
-    let chrome = &mut lap("launch", || Chrome::launch(DESKTOP.width, DESKTOP.height, browser::Renderer::of_test()?))?;
+    let chrome = &mut lap("launch", || Chrome::launch(DESKTOP.width, DESKTOP.height))?;
     emulate(chrome, DESKTOP)?;
 
     // The one load: its loading screen, line by line.
@@ -658,7 +658,7 @@ fn touch(size: Size) -> io::Result<()> {
     let (_server, base) = serve()?;
     let shots = &mut Shots::new();
     let start = Instant::now();
-    let chrome = &mut lap("launch", || Chrome::launch(size.width, size.height, browser::Renderer::of_test()?))?;
+    let chrome = &mut lap("launch", || Chrome::launch(size.width, size.height))?;
     emulate(chrome, size)?;
     chrome.devtools("Emulation.setTouchEmulationEnabled", json!({"enabled": true, "maxTouchPoints": 5}))?;
     let first = scene("c172sp", page::DAY);

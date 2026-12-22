@@ -389,23 +389,20 @@ pub struct Adapter {
     pub description: String,
 }
 
-/// Where the benchmark ran, as the tool that ran it there says, for a
-/// machine whose browser cannot say it of itself: the rented GPU worker
-/// (`gallery/bench_worker_test.rs`). Absent for a device whose own
-/// browser opened `/bench`.
+/// Where the benchmark ran, as the tool that ran it says: the native
+/// program's (native/src/bench.rs). Absent for a device whose browser
+/// opened `/bench`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Host {
-    /// What the machine is: "rented GPU worker (vast.ai)".
+    /// What drew: the program and its version.
     pub name: String,
     /// The GPU and its driver as Chrome names them (`chrome://gpu`).
     pub gpu: String,
     pub driver: String,
     /// The browser and its version, as it gives them over DevTools.
     pub browser: String,
-    /// The settings the tool added to every scene's own (`extra` of
-    /// `/bench`): what the parts of one timing run share, and parts of
-    /// another do not (`gallery/src/bench_worker.rs`). Empty for none.
+    /// How the frames were shown. Empty if not said.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub extra: String,
 }
@@ -480,32 +477,6 @@ pub fn parse(json: &[u8]) -> Result<Report, String> {
     Ok(report)
 }
 
-/// One report of the parts of one benchmark, each of other scenes of
-/// the same device, browser and build: the GPU worker's, timed in
-/// shards (`gallery/bench_worker_test.rs`). The runs in the order of
-/// the parts, the time the last part's, the timestamps' step the one
-/// they all had.
-pub fn join(parts: Vec<Report>) -> Result<Report, String> {
-    let mut parts = parts.into_iter();
-    let mut whole = parts.next().ok_or("no report to join")?;
-    for part in parts {
-        let same = (&part.user_agent, &part.browser, &part.adapter, &part.host, &part.build, part.device_pixel_ratio)
-            == (&whole.user_agent, &whole.browser, &whole.adapter, &whole.host, &whole.build, whole.device_pixel_ratio);
-        if !same {
-            return Err(format!("parts of different benchmarks: {} and {}", slug(&whole), slug(&part)));
-        }
-        if part.timestamp_quantum_ms != whole.timestamp_quantum_ms {
-            return Err("parts whose timestamps were rounded differently".into());
-        }
-        if part.runs.iter().any(|run| whole.runs.iter().any(|other| other.scene == run.scene && other.size == run.size)) {
-            return Err("parts that timed the same scene".into());
-        }
-        whole.time = whole.time.max(part.time);
-        whole.runs.extend(part.runs);
-    }
-    Ok(whole)
-}
-
 /// The longest name `slug` gives, characters.
 const SLUG_LENGTH: usize = 80;
 
@@ -514,7 +485,7 @@ const SLUG_LENGTH: usize = 80;
 /// so that it names a file in one directory whatever the browser sent.
 pub fn slug(report: &Report) -> String {
     // A host that is named is named first: its adapter is a GPU that a
-    // device of one's own may have too.
+    // browser on the same machine reports too.
     let adapter = report.adapter.iter().flat_map(|a| [&a.vendor, &a.architecture, &a.device, &a.description]);
     let fields: Vec<&String> = report.host.iter().map(|host| &host.name).chain(adapter).collect();
     let words: Vec<&str> = fields
@@ -715,23 +686,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn parts_of_one_benchmark_are_joined_and_others_are_not() {
-        let at = |scene: &str| run(scene, Size::Picture, counts(1, 1, 1, None), Some(1.0));
-        let first = report(None, vec![at("a"), at("b")]);
-        let second = Report { time: "2026-11-24T11:00:00.000Z".into(), ..report(None, vec![at("c")]) };
-        let whole = join(vec![first.clone(), second.clone()]).unwrap();
-        let scenes: Vec<&str> = whole.runs.iter().map(|run| run.scene.as_str()).collect();
-        assert_eq!(scenes, ["a", "b", "c"]);
-        assert_eq!(whole.time, "2026-11-24T11:00:00.000Z");
-        assert!(join(vec![first.clone(), first.clone()]).is_err());
-        let other = Report { build: build("fastbuild"), ..second.clone() };
-        assert!(join(vec![first.clone(), other]).is_err());
-        let rounded = Report { timestamp_quantum_ms: Some(0.1), ..second };
-        assert!(join(vec![first, rounded]).is_err());
-        assert!(join(vec![]).is_err());
-    }
-
-    #[test]
     fn a_slug_names_a_file_and_nothing_else() {
         let adapter = |vendor: &str, description: &str| {
             Some(Adapter {
@@ -755,14 +709,14 @@ pub(crate) mod tests {
         // A host is named by itself and its GPU, whatever the adapter.
         let hosted = Report {
             host: Some(Host {
-                name: "rented GPU worker (vast.ai)".into(),
-                gpu: "NVIDIA GeForce RTX 3060".into(),
-                driver: "NVIDIA 580.65.06".into(),
-                browser: "HeadlessChrome/143.0.7499.40".into(),
+                name: "ezfs-native 0.1.0".into(),
+                gpu: "AMD Custom GPU 0932".into(),
+                driver: "radv Mesa 25.2.6".into(),
+                browser: "wgpu 30 on Vulkan".into(),
                 extra: String::new(),
             }),
-            ..report(adapter("nvidia", "ampere"), vec![])
+            ..report(adapter("0x1002", "AMD Custom GPU 0932"), vec![])
         };
-        assert_eq!(slug(&hosted), "rented-gpu-worker-vast-ai-nvidia-ampere-opt");
+        assert_eq!(slug(&hosted), "ezfs-native-0-1-0-0x1002-amd-custom-gpu-0932-opt");
     }
 }

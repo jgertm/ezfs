@@ -1,0 +1,11 @@
+[package]
+name = "hermetic_math"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[lib]
+path = "hermetic_math.rs"
+
+[dependencies]
+libm = { workspace = true }

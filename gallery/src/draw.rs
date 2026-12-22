@@ -11,13 +11,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::{fs, io};
 
-use clap::{Parser, ValueEnum};
-
-#[derive(Clone, Copy, ValueEnum)]
-enum Renderer {
-    Software,
-    Gpu,
-}
+use clap::Parser;
 
 /// Draw scenes in headless Chrome and save their pictures.
 #[derive(Parser)]
@@ -30,11 +24,6 @@ struct Cli {
     /// app/src/start.rs). Once for each scene, with an `--out` each.
     #[arg(long, required = true)]
     query: Vec<String>,
-
-    /// What draws: SwiftShader on the CPU, here, or the GPU, which is
-    /// only on the GPU worker. The build gives `--//gallery:renderer`.
-    #[arg(long, value_enum, default_value = "software")]
-    renderer: Renderer,
 
     /// The picture's width, pixels. The gallery's is in defs.bzl.
     #[arg(long, default_value_t = 1280)]
@@ -70,14 +59,10 @@ fn main() -> io::Result<()> {
     if cli.out.len() != cli.query.len() || !(cli.counts.is_empty() || cli.counts.len() == cli.query.len()) {
         return Err(io::Error::other("an --out for each --query, and a --counts for each or for none"));
     }
-    let renderer = match cli.renderer {
-        Renderer::Software => browser::Renderer::Software,
-        Renderer::Gpu => browser::Renderer::Gpu,
-    };
     let start = Instant::now();
     let server = gallery::serve(&cli.server, &[])?;
     let served = start.elapsed().as_secs_f64();
-    let (mut chrome, gpu) = gallery::launch(cli.width, cli.height, renderer)?;
+    let (mut chrome, gpu) = gallery::launch(cli.width, cli.height)?;
     let launched = start.elapsed().as_secs_f64() - served;
     // Under the sampling profiler if asked: where a load's CPU time
     // goes, in a Chrome that has loaded nothing yet, as every scene's
@@ -108,7 +93,7 @@ fn main() -> io::Result<()> {
             eprintln!("  {hits:>6} ms {}", name.chars().take(110).collect::<String>());
         }
     }
-    let drawn_on = gallery::DrawnOn::new(renderer, &gpu);
+    let drawn_on = gallery::DrawnOn::new(&gpu);
     let first = [("server", served), ("Chrome until DevTools answers", launched)];
     save(&cli, 0, &picture, &chrome, &drawn_on, &first)?;
     for scene in 1..cli.query.len() {

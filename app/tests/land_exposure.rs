@@ -28,7 +28,7 @@ const KEY: f64 = 0.26;
 fn print_the_exposure_over_the_land() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(SIZE.0, SIZE.1)?;
     let points: Vec<String> = (0..12).flat_map(|i| (0..5).map(move |j| format!("{},{}", 40 + i * 100, 470 + j * 50))).collect();
     for (name, scene) in SCENES {
         let search = format!("?paused&bare&still&hide-aircraft&pixels={}x{}&{scene}&probe={}", SIZE.0, SIZE.1, points.join(";"));

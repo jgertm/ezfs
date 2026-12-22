@@ -174,7 +174,7 @@ fn holds(chrome: &mut Chrome, port: u16, wind: (f64, f64), places: &[f64], colum
 fn the_sea_mirrors_the_sky() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(640, 360, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(640, 360)?;
     // A calm: the statistics alone, pixel by pixel.
     holds(chrome, server.port, (0.0, 0.0), &[-123.3], &[40], (0.07, 0.07))?;
     // 20 kt: the waves drawn, their mean, either side of the middle.

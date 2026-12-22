@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//tools/rust:defs.bzl", "rust_binary")
 
 # Reads the telemetry the server kept from a page opened with
 # ?telemetry: `bazelisk run //tools/telemetry -- --last` or `--summary`

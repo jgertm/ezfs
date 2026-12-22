@@ -21,7 +21,7 @@ const LEVELS: u8 = 24;
 const PIXELS: f64 = 0.03;
 /// Detail comes in levels, each a quarter of the triangles of the one
 /// below, and at the test's 640 x 480 much of the view is already at
-/// its coarsest: 0.60 of them on the GPU worker, 2026-11-30 (the
+/// its coarsest: 0.60 of them, 2026-11-30 (the
 /// terrain 0.73, the buildings 0.49), and the full size's own detail
 /// would be 1. The rest of the frame's triangles, the shadows', the
 /// bridges', the stars', are not chosen by the picture's pixels: with
@@ -154,7 +154,7 @@ mod fed {
         page::dated(&query);
         let server = std::env::var("SERVER").expect("SERVER is set by the build");
         let server = gallery::serve(Path::new(&server), &[])?;
-        let mut chrome = browser::Chrome::launch(WIDTH, HEIGHT, browser::Renderer::of_test()?)?;
+        let mut chrome = browser::Chrome::launch(WIDTH, HEIGHT)?;
         let patience = chrome.patience();
         // Not waited for: the picture, which is not what is tested.
         chrome.open(&format!("http://localhost:{}/?{query}", server.port))?;

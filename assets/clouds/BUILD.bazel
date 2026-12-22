@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 
 # The clouds' noise textures, made from `noise` when the simulator is
 # built: clouds/src/tables.rs says how, and what the file holds.

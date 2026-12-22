@@ -7,8 +7,7 @@
 //! intended change. For an intended change, look at the new picture
 //! (`bazel-bin/gallery/<scene>.png`, or beside the old one with
 //! `bazelisk run //gallery:compare -- --out <dir>`) and accept it with
-//! `bazelisk run //gallery:accept`. Each renderer has references of its
-//! own, `gallery/reference/<renderer>/`.
+//! `bazelisk run //gallery:accept`.
 
 use std::{env, fs};
 
@@ -51,8 +50,7 @@ fn matches_its_reference() {
     let reference = input("REFERENCE");
     assert!(
         !reference.is_empty(),
-        "no reference picture of the {} renderer yet: look at {} and accept it with `bazelisk run //gallery:accept`",
-        input("RENDERER"),
+        "no reference picture yet: look at {} and accept it with `bazelisk run //gallery:accept`",
         input("PICTURE")
     );
     let difference = gallery::difference(
@@ -69,9 +67,7 @@ fn matches_its_reference() {
         assert!(
             now.same_driver(&then),
             "DRIVER MISMATCH, not a picture failure: this was drawn with driver {}, the references with driver {}.\n\
-             Do not accept this picture. The keeper rents only the references' driver (DRIVER in tools/keeper/src/main.rs). \
-             Find the worker's driver with `bazelisk run //tools/keeper -- status`.\n\
-             To move the references to a new driver: accept all scenes on it, then set DRIVER and raise GENERATION.\n\
+             Do not accept this picture. To move the references to a new driver, accept all scenes on it.\n\
              For information only: {difference}.",
             now.driver,
             then.driver

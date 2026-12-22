@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//tools/rust:defs.bzl", "rust_binary")
 
 # Writes the index of the airports flights can start at, from the FAA's
 # airport data: `//assets/airports:index`. Run by the build, not by hand.

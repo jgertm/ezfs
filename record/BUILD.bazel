@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_library", "rust_test")
 
 # The session record (README.md): its format, chunk files, and summary,
 # for the native program (//native), the simulator (//app:app_native),

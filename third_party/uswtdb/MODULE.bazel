@@ -7,6 +7,12 @@ http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_
 http_file(
     name = "turbines",
     downloaded_file_path = "uswtdb_V9_1_20260928.csv",
-    url = "https://www.sciencebase.gov/catalog/file/get/6001e327d34e592d8671fae0?f=__disk__25%2F10%2Fe3%2F2510e355d126095e7edd605009caf81c7918ece0",
+    urls = [
+        "https://www.sciencebase.gov/catalog/file/get/6001e327d34e592d8671fae0?f=__disk__25%2F10%2Fe3%2F2510e355d126095e7edd605009caf81c7918ece0",
+        # A copy, for when ScienceBase is out of reach: an asset of the
+        # release `mirror` of jgertm/ezfs, named for the address above,
+        # percent-encoded with `+` for `%` (`+` is `%2B` in the address).
+        "https://github.com/jgertm/ezfs/releases/download/mirror/https%2B3A%2B2F%2B2Fwww.sciencebase.gov%2B2Fcatalog%2B2Ffile%2B2Fget%2B2F6001e327d34e592d8671fae0%2B3Ff%2B3D__disk__25%2B252F10%2B252Fe3%2B252F2510e355d126095e7edd605009caf81c7918ece0",
+    ],
     sha256 = "a77c72ca94e3882bd6995d6bb5a933c3f39b776b4afb127d2cd9ca591964c0ac",
 )

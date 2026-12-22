@@ -26,7 +26,7 @@ fn coverage(picture: &gallery::Picture, pass: &str, name: &str) -> Option<f64> {
 fn each_switch_takes_effect() -> io::Result<()> {
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
-    let chrome = &mut Chrome::launch(960, 540, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(960, 540)?;
     page::fixed(&view());
     let off = gallery::draw(chrome, &server, &view())?;
     assert_eq!(coverage(&off, "scene solid", "thin mask"), None, "the mask is drawn without the switch");

@@ -90,7 +90,7 @@ const HARNESS: &str = r#"
 fn the_worker_keeps_records_refuses_the_rest_and_heads_every_answer() -> io::Result<()> {
     let script = std::fs::read(std::env::var("WORKER").expect("WORKER is set by the build"))?;
     let url = format!("data:text/javascript;base64,{}", base64::engine::general_purpose::STANDARD.encode(script));
-    let mut chrome = Chrome::launch(320, 240, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(320, 240)?;
     chrome.open("about:blank")?;
     let out: Value = chrome.evaluate(&HARNESS.replace("SCRIPT", &format!("{url:?}")))?;
     let status = |name: &str| out[name]["status"].as_u64().unwrap_or(0);

@@ -78,7 +78,7 @@ fn the_touch_stick_is_tried_and_sized_on_the_gamepad_screen() -> io::Result<()> 
     let server = env::var("SERVER").expect("SERVER is set by the build");
     let server = gallery::serve(Path::new(&server), &[])?;
     let (w, h) = (844u32, 390u32);
-    let chrome = &mut Chrome::launch(w, h, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(w, h)?;
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",
         serde_json::json!({"width": w, "height": h, "deviceScaleFactor": 1, "mobile": true, "screenWidth": w, "screenHeight": h,

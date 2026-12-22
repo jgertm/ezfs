@@ -16,7 +16,12 @@ BLENDER_VERSION = "4.5.16"
 # Keyed by "<os>-<arch>" as repo.bzl derives it from the host.
 BLENDER_ARCHIVES = {
     "linux-x86_64": {
-        "urls": ["https://download.blender.org/release/Blender4.5/blender-4.5.16-linux-x64.tar.xz"],
+        # The second address is the copy in the release mirror, named for
+        # the first. Upload the new archive there when the pin moves.
+        "urls": [
+            "https://download.blender.org/release/Blender4.5/blender-4.5.16-linux-x64.tar.xz",
+            "https://github.com/jgertm/ezfs/releases/download/mirror/https%2B3A%2B2F%2B2Fdownload.blender.org%2B2Frelease%2B2FBlender4.5%2B2Fblender-4.5.16-linux-x64.tar.xz",
+        ],
         "sha256": "23432b064977908beb1ab4b7f32f024e7331105c875c187dce002aff84b10c11",
         "strip_prefix": "blender-4.5.16-linux-x64",
         "executable": "blender",

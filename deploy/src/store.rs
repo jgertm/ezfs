@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::curl::{self, Transfer};
+use crate::http::{self, Answer, Body, Request};
 use crate::sigv4::{self, Credentials};
 
 /// How an object is served.
@@ -148,8 +148,6 @@ pub struct R2Bucket {
     pub bucket: String,
     pub access_key: String,
     pub secret: String,
-    /// Where curl's bodies and answers go meanwhile.
-    pub scratch: PathBuf,
     /// `list_all` reads one page after another: to compare with the
     /// parts side by side (`sweep --serial`).
     pub serial: bool,
@@ -166,13 +164,12 @@ pub const PAUSES: [Duration; 3] = [Duration::from_secs(1), Duration::from_secs(4
 impl R2Bucket {
     /// The account's bucket at R2's own endpoint, its puts sent again
     /// after `PAUSES`.
-    pub fn new(account: &str, bucket: &str, access_key: String, secret: String, scratch: PathBuf) -> R2Bucket {
+    pub fn new(account: &str, bucket: &str, access_key: String, secret: String) -> R2Bucket {
         R2Bucket {
             endpoint: format!("https://{account}.r2.cloudflarestorage.com"),
             bucket: bucket.into(),
             access_key,
             secret,
-            scratch,
             serial: false,
             pauses: PAUSES.to_vec(),
             retried: Mutex::default(),
@@ -180,15 +177,17 @@ impl R2Bucket {
     }
 }
 
-/// Whether a put that answered `status` is sent again: a 5xx, or no
-/// answer at all (0: the connection failed or dropped, or the transfer
-/// ended in a curl error). R2's error codes say of HTTP 500
+/// Whether a put that answered `status` is sent again: a 5xx, a 429,
+/// or no answer at all (0: the connection failed or dropped, or the
+/// answer was cut short). R2's error codes say of HTTP 500
 /// InternalError "Retry the request" and of HTTP 503 ServiceUnavailable
 /// "Retry with exponential backoff"
-/// (https://developers.cloudflare.com/r2/api/error-codes/). A 4xx is
-/// the request's own fault and is not sent again.
+/// (https://developers.cloudflare.com/r2/api/error-codes/). R2 answered
+/// one put of a new key with HTTP 429 "Reduce your concurrent request
+/// rate for the same object". Another 4xx is the request's own fault
+/// and is not sent again.
 pub fn retryable(status: u16) -> bool {
-    status == 0 || (500..600).contains(&status)
+    status == 0 || status == 429 || (500..600).contains(&status)
 }
 
 fn said(status: u16) -> String {
@@ -266,18 +265,15 @@ impl R2Bucket {
     /// under `prefix`, after the key `after` or from where `token` says
     /// the page before ended, and the token of the next.
     fn page(&self, prefix: &str, after: Option<&str>, token: Option<&str>) -> Result<(Vec<Listed>, Option<String>), String> {
-        let dir = self.fresh();
-        let output = dir.join("list.xml");
         let mut query = vec![("list-type", "2"), ("max-keys", "1000"), ("prefix", prefix)];
         if let Some(token) = token {
             query.push(("continuation-token", token));
         } else if let Some(after) = after {
             query.push(("start-after", after));
         }
-        let statuses = curl::run(&[self.transfer("GET", "", &query, &[], None, output.clone())]);
-        let xml = fs::read_to_string(&output).unwrap_or_default();
-        let _ = fs::remove_dir_all(&dir);
-        check(&statuses?, &format!("listing {}", self.bucket), &[200]).map_err(|e| format!("{e}: {}", xml.chars().take(300).collect::<String>()))?;
+        let answers = http::run(&[self.request("GET", "", &query, &[], None)]);
+        let xml = String::from_utf8_lossy(&answers[0].body).into_owned();
+        check(&answers, &format!("listing {}", self.bucket), &[200]).map_err(|e| format!("{e}: {}", xml.chars().take(300).collect::<String>()))?;
         let more = tags(&xml, "IsTruncated").first().map(String::as_str) == Some("true");
         Ok((contents(&xml)?, tags(&xml, "NextContinuationToken").into_iter().next().filter(|_| more)))
     }
@@ -286,10 +282,12 @@ impl R2Bucket {
         self.endpoint.split_once("://").map_or(&self.endpoint, |(_, host)| host)
     }
 
-    fn transfer(&self, method: &str, key: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: Option<(PathBuf, String)>, output: PathBuf) -> Transfer {
+    /// A request signed with the time it is made. `body` is the bytes
+    /// and their SHA-256.
+    fn request(&self, method: &str, key: &str, query: &[(&str, &str)], headers: &[(&str, &str)], body: Option<(&[u8], &str)>) -> Request {
         let path = format!("/{}/{}", self.bucket, sigv4::encode(key, true)).trim_end_matches('/').to_string();
         let path = if key.is_empty() { format!("/{}", self.bucket) } else { path };
-        let payload = body.as_ref().map_or(EMPTY_SHA256.to_string(), |(_, sha)| sha.clone());
+        let payload = body.map_or(EMPTY_SHA256, |(_, sha)| sha);
         let time = sigv4::amz_time(SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_secs());
         let host = self.host();
         let signed = sigv4::sign(
@@ -297,61 +295,45 @@ impl R2Bucket {
             &sigv4::Request { method, host, path: &path, query, headers, payload_sha256: &payload, time: &time },
         );
         let query: String = query.iter().map(|(k, v)| format!("{}={}", sigv4::encode(k, false), sigv4::encode(v, false))).collect::<Vec<_>>().join("&");
-        Transfer {
+        Request {
             method: method.into(),
             url: format!("{}{path}{}{query}", self.endpoint, if query.is_empty() { "" } else { "?" }),
             headers: signed.into_iter().filter(|(n, _)| n != "host").collect(),
-            body: body.map(|(path, _)| path),
-            form: vec![],
-            output,
+            body: body.map_or(Body::Empty, |(bytes, _)| Body::Bytes(bytes.to_vec())),
         }
-    }
-
-    /// A directory of this call's own for its bodies and answers: calls
-    /// run on many threads at once, and one's files must not be
-    /// another's. The caller removes it.
-    fn fresh(&self) -> PathBuf {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let dir = self.scratch.join(format!("call-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let _ = fs::create_dir_all(&dir);
-        dir
     }
 }
 
 impl R2Bucket {
-    /// `put`, its bodies and answers in `dir`. Each try signs its
-    /// requests again, with the time it is sent.
-    fn put_from(&self, dir: &Path, objects: &[Put]) -> Result<(), String> {
-        let mut shas = vec![];
-        for (n, object) in objects.iter().enumerate() {
-            fs::write(dir.join(format!("put-{n}")), &object.bytes).map_err(|e| e.to_string())?;
-            shas.push(crate::release::sha256_hex(&object.bytes));
-        }
+    /// `put`. Each try signs its requests again, with the time it is
+    /// sent.
+    fn put_signed(&self, objects: &[Put]) -> Result<(), String> {
+        let shas: Vec<String> = objects.iter().map(|o| crate::release::sha256_hex(&o.bytes)).collect();
         let mut pending: Vec<usize> = (0..objects.len()).collect();
         for retry in 0..=self.pauses.len() {
             if retry > 0 {
                 std::thread::sleep(self.pauses[retry - 1]);
             }
-            let transfers: Vec<Transfer> = pending
+            let requests: Vec<Request> = pending
                 .iter()
                 .map(|&n| {
                     let object = &objects[n];
                     let headers = [("Content-Type", object.meta.content_type.as_str()), ("Cache-Control", object.meta.cache_control.as_str())];
-                    self.transfer("PUT", &object.key, &[], &headers, Some((dir.join(format!("put-{n}")), shas[n].clone())), dir.join(format!("put-{n}.out")))
+                    self.request("PUT", &object.key, &[], &headers, Some((&object.bytes, &shas[n])))
                 })
                 .collect();
-            let statuses = curl::run(&transfers)?;
-            let failed: Vec<(usize, u16)> = pending.iter().zip(statuses).filter(|(_, s)| *s != 200).map(|(&n, s)| (n, s)).collect();
+            let answers = http::run(&requests);
+            let failed: Vec<(usize, &Answer)> = pending.iter().zip(&answers).filter(|(_, a)| a.status != 200).map(|(&n, a)| (n, a)).collect();
             // The first that is not sent again fails the put, with what
             // R2 said of it.
             let last = retry == self.pauses.len();
-            if let Some(&(n, status)) = failed.iter().find(|(_, s)| last || !retryable(*s)) {
-                let answer = fs::read_to_string(dir.join(format!("put-{n}.out"))).unwrap_or_default();
+            if let Some(&(n, answer)) = failed.iter().find(|(_, a)| last || !retryable(a.status)) {
+                let (status, answer) = (answer.status, String::from_utf8_lossy(&answer.body));
                 let tries = if retry > 0 { format!(" after {retry} retries") } else { String::new() };
                 return Err(format!("putting objects into {}: {} failed ({}: {}{tries}): {}", self.bucket, failed.len(), objects[n].key, said(status), answer.chars().take(300).collect::<String>()));
             }
-            for &(n, status) in &failed {
-                let line = format!("putting {} into {}: {}, retry {} of {}", objects[n].key, self.bucket, said(status), retry + 1, self.pauses.len());
+            for &(n, answer) in &failed {
+                let line = format!("putting {} into {}: {}, retry {} of {}", objects[n].key, self.bucket, said(answer.status), retry + 1, self.pauses.len());
                 eprintln!("{line}");
                 self.retried.lock().expect("not poisoned").push(line);
             }
@@ -374,8 +356,8 @@ fn tags<'a>(xml: &'a str, tag: &str) -> Vec<String> {
         .collect()
 }
 
-fn check(statuses: &[u16], what: &str, ok: &[u16]) -> Result<(), String> {
-    let bad: Vec<String> = statuses.iter().enumerate().filter(|(_, s)| !ok.contains(s)).map(|(n, s)| format!("#{n}: HTTP {s}")).collect();
+fn check(answers: &[Answer], what: &str, ok: &[u16]) -> Result<(), String> {
+    let bad: Vec<String> = answers.iter().enumerate().filter(|(_, a)| !ok.contains(&a.status)).map(|(n, a)| format!("#{n}: HTTP {}", a.status)).collect();
     if bad.is_empty() { Ok(()) } else { Err(format!("{what}: {} failed ({})", bad.len(), bad.iter().take(5).cloned().collect::<Vec<_>>().join(", "))) }
 }
 
@@ -409,10 +391,7 @@ impl Bucket for R2Bucket {
     /// second put writes the same bytes at the same key; a manifest is
     /// sent again with the same bytes too.
     fn put(&self, objects: &[Put]) -> Result<(), String> {
-        let dir = self.fresh();
-        let put = self.put_from(&dir, objects);
-        let _ = fs::remove_dir_all(&dir);
-        put
+        self.put_signed(objects)
     }
 
     fn retries(&self) -> Vec<String> {
@@ -420,21 +399,14 @@ impl Bucket for R2Bucket {
     }
 
     fn get(&self, keys: &[String]) -> Result<Vec<Option<Vec<u8>>>, String> {
-        let dir = self.fresh();
-        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("GET", key, &[], &[], None, dir.join(format!("get-{n}")))).collect();
-        let statuses = curl::run(&transfers);
-        let got = statuses.as_ref().ok().map(|statuses| statuses.iter().zip(&transfers).map(|(&s, t)| if s == 200 { fs::read(&t.output).ok() } else { None }).collect::<Vec<_>>());
-        let _ = fs::remove_dir_all(&dir);
-        check(&statuses?, &format!("getting objects of {}", self.bucket), &[200, 404])?;
-        Ok(got.expect("the statuses were"))
+        let answers = http::run(&keys.iter().map(|key| self.request("GET", key, &[], &[], None)).collect::<Vec<_>>());
+        check(&answers, &format!("getting objects of {}", self.bucket), &[200, 404])?;
+        Ok(answers.into_iter().map(|a| (a.status == 200).then_some(a.body)).collect())
     }
 
     fn delete(&self, keys: &[String]) -> Result<(), String> {
-        let dir = self.fresh();
-        let transfers: Vec<Transfer> = keys.iter().enumerate().map(|(n, key)| self.transfer("DELETE", key, &[], &[], None, dir.join(format!("delete-{n}")))).collect();
-        let statuses = curl::run(&transfers);
-        let _ = fs::remove_dir_all(&dir);
-        check(&statuses?, &format!("deleting objects of {}", self.bucket), &[204, 200])
+        let answers = http::run(&keys.iter().map(|key| self.request("DELETE", key, &[], &[], None)).collect::<Vec<_>>());
+        check(&answers, &format!("deleting objects of {}", self.bucket), &[204, 200])
     }
 }
 

@@ -103,9 +103,6 @@ struct Cli {
 ///   `ui/ozone/public/ozone_switches.cc`. Both of SteamOS's sessions
 ///   have X11: Desktop Mode's Plasma, and Gaming Mode's gamescope
 ///   through Xwayland.
-///
-/// The GPU worker's are the same but for the window (`browser/src/lib.rs`,
-/// `GPU_WEBGPU`).
 const WEBGPU: &[&str] = &[
     "--enable-unsafe-webgpu",
     "--ignore-gpu-blocklist",

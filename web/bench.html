@@ -50,7 +50,7 @@
     opt                   time the page built with -c opt (/?opt), which
                           //server:opt serves, not the build's own
     host={...}            what the machine is, for one whose browser cannot
-                          say: a `perf::Host` as JSON (the GPU worker's test)
+                          say: a `perf::Host` as JSON 
 -->
 <style>
   @font-face { font-family: "Departure Mono"; src: url("/render/font/DepartureMono-Regular.woff") format("woff"); font-display: swap; }
@@ -163,7 +163,7 @@
   // The same at the lowest priority, where the browser has priorities:
   // what the timed frames wait with. Waiting at the page's own priority,
   // task after task, holds back the browser's own work on the page's
-  // thread, the GPU's answers among it: on the worker, a frame's work
+  // thread, the GPU's answers among it: a frame's work
   // was then seen done up to 1.3 s late, now and then.
   const pass = globalThis.scheduler?.postTask ? () => scheduler.postTask(() => {}, { priority: "background" }) : turn;
 
@@ -285,8 +285,7 @@
       if (keep && body.dataset.stats) return kept;
       // At the lowest priority (`pass`): turn after turn at the page's
       // own, for as long as a scene settles, held back DevTools' every
-      // question to the page behind them, past the 20 s the Mac's runner
-      // gives one at 512 frames (2026-12-01).
+      // question to the page behind them, for over 20 s at 512 frames.
       do { await pass(); } while (page.ezfsBusy());
     }
   }
@@ -299,7 +298,7 @@
   // for long. A frame whose picture is not complete and settled means
   // the scene changed while it was timed, and the run fails.
   // Where each scene's seconds went, in `data-laps` for whoever drives
-  // the page (gallery/scoreboard_mac_test.rs): the page loaded until it
+  // the page: the page loaded until it
   // could be driven, the picture made complete (the pipelines, the
   // terrain), the frames timed.
   const laps = [];
@@ -373,7 +372,7 @@
     page.ezfsBusy();
     let warm = null, timedFrames = frames;
     // The warm-up: WARM_UP frames, or with `seconds` (a few seconds
-    // timed, the scoreboard's and `-- time`'s) no more than 1 s of them
+    // timed, the scoreboard's) no more than 1 s of them
     // and at least 2: on the Mac a heavy view's frame takes most of a
     // second, and ten of them were 8 to 10 s of every view.
     let warmUp = WARM_UP;

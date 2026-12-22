@@ -421,7 +421,7 @@ mod tests {
         // round, as kpao-short-final-night's went round six.
         let way = [0.2942f32, 0.3524, 0.3074];
         let read = |ev100: f32| {
-            let next = way.iter().position(|&w| w == ev100).map_or(way[0], |k| way[(k + 1) % way.len()]);
+            let next = way.iter().position(|&w| (w - ev100).abs() < 1e-4).map_or(way[0], |k| way[(k + 1) % way.len()]);
             // The picture whose reading asks for it, found by halving.
             let at = |picture: f64| Metered { picture, incident: -1.86, highlight: -24.0, lights: -24.0, ev100, frame: 0 };
             let (mut lo, mut hi) = (-30.0, 30.0);

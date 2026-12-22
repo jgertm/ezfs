@@ -6,7 +6,7 @@ use std::{io, path::Path};
 #[test]
 fn camera_round_trip() -> io::Result<()> {
     let server = gallery::serve(Path::new(&std::env::var("SERVER").unwrap()), &[])?;
-    let mut chrome = browser::Chrome::launch(1280, 800, browser::Renderer::of_test()?)?;
+    let mut chrome = browser::Chrome::launch(1280, 800)?;
     for (aircraft, pitch) in [("c172sp", 12), ("pc21", -8)] {
         chrome.open(&format!("http://localhost:{}/?paused&camera=cockpit&aircraft={aircraft}&agl=450&pitch={pitch}&scale=0.6&meter=off&{}", server.port, page::DAY))?;
         // The loading screen covers the picture until its first complete

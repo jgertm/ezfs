@@ -61,7 +61,6 @@ Set the limits with `EZFS_QUEUE_QUIET`, `EZFS_QUEUE_BUSY`, and `EZFS_QUEUE_HEAVY
 A flag that changes the configuration builds the full graph again and copies each output from the disk cache.
 
 - Do not use `-c opt` for an ordinary build or test. Use it only for a release or a timing run.
-- Do not use `--renderer=software` for an ordinary test. Use it only without worker access.
 - Use the same flags for each command in a work session.
 
 ## Tool profiles

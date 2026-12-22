@@ -1,0 +1,76 @@
+# Builds each push to main and publishes it to https://ezfs.fly.
+# See deploy/README.md, "Publish from GitHub Actions".
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One publish at a time. A push waits for the publish before it.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The BuildBuddy CLI (https://github.com/buildbuddy-io/bazel/releases).
+  BB_VERSION: 5.0.518
+  BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
+
+jobs:
+  publish:
+    if: github.repository == 'jgertm/ezfs'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      # bb takes the repository's address from the checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the BuildBuddy CLI
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
+          echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
+          sudo chmod +x /usr/local/bin/bb
+
+      # Remote Bazel: the commit is built, and on main published, on a
+      # BuildBuddy runner, and its actions run on BuildBuddy's machines
+      # (tools/buildbuddy/README.md). The Cloudflare secrets go to the
+      # runner as secret environment variables, which BuildBuddy keeps
+      # out of its logs and caches.
+      - name: Build and publish on BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ -n $BUILDBUDDY_API_KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
+          script='bazel build --config=rbe --config=ci //deploy'
+          headers=()
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
+            [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
+              { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
+            # bb splits a header at its commas, and a header that comes twice
+            # keeps its last value: so one variable in each of the two
+            # properties, the second base64-encoded, which has no comma.
+            token=$(printf 'CLOUDFLARE_API_TOKEN=%s' "$CLOUDFLARE_API_TOKEN" | base64 -w0)
+            echo "::add-mask::$token"
+            headers+=(
+              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
+              "--remote_run_header=x-buildbuddy-platform.secret-env-overrides-base64=$token"
+            )
+            script+=' && bazel run --config=rbe --config=ci //deploy -- publish'
+          fi
+          bb remote \
+            --run_from_commit="$GITHUB_SHA" \
+            --disable_retry \
+            --timeout=3h \
+            --runner_exec_properties=EstimatedCPU=8 \
+            --runner_exec_properties=EstimatedMemory=16GB \
+            --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
+            "${headers[@]}" \
+            --script="$script"

@@ -23,7 +23,7 @@ const MARKS: &str = "Object.fromEntries(performance.getEntriesByType('mark').fil
 const READ: &str = "performance.getEntriesByType('resource').map(e => [new URL(e.name).host, new URL(e.name).pathname, e.nextHopProtocol, e.startTime / 1000, e.responseEnd / 1000])";
 
 fn run(n: u32) -> io::Result<Value> {
-    let mut chrome = Chrome::launch(1512, 397, browser::Renderer::of_test()?)?;
+    let mut chrome = Chrome::launch(1512, 397)?;
     chrome.devtools(
         "Emulation.setDeviceMetricsOverride",
         json!({"width": 1512, "height": 397, "deviceScaleFactor": 2, "mobile": false}),

@@ -1,108 +1,27 @@
-//! The native program draws as the page does: on the GPU worker's
-//! NVIDIA card through its Vulkan driver (`--renderer=gpu`, the
-//! default), or on SwiftShader here (`--renderer=software`), with no
-//! window. Each scene's picture is held to the gallery's gpu reference,
-//! drawn by Chrome's WebGPU on the worker; and `--bench` writes a report
-//! that the tools read. README, "Native".
+//! The native program draws as the page does, on SwiftShader, with no
+//! window. The aircraft in the chase view is held to the picture Chrome's
+//! WebGPU drew of it (`testdata/kpao-runway.png`); and `--bench` writes a
+//! report that the tools read. README, "Native".
 //!
-//! Not a timing: the worker's times are indicative only, as the page's
-//! are there.
-//!
-//! What the action carries: the program, the site it reads (the
-//! gallery's scene list among it), the references of the scenes drawn,
-//! and the libraries the program and the GPU's driver load that a bare
-//! container may lack, from Chrome's pinned ones: the Vulkan loader,
-//! libudev, and the X libraries NVIDIA's driver loads; each used only
-//! where the system has none. Nothing else.
+//! Not a timing.
+
+#[path = "launch.rs"]
+mod launch;
 
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
 
-/// The scenes drawn: the aircraft by day in the chase view, the bay
-/// from the cockpit, the city at night, and cumulus. SwiftShader draws
-/// the first alone: a scene takes it a minute or two, and cumulus more
-/// than four.
-const SCENES: [&str; 4] = ["kpao-runway", "bay-north", "downtown-san-francisco-night", "south-bay-cumulus"];
+use launch::{outputs, program, run, runfile, system_has};
 
-fn scenes() -> &'static [&'static str] {
-    if env::var("RENDERER").as_deref() == Ok("software") { &SCENES[..1] } else { &SCENES }
-}
+/// The scene drawn: the aircraft by day in the chase view. It takes
+/// SwiftShader a minute or two.
+const SCENE: &str = "kpao-runway";
 
 /// Limits for the fraction of pixels with a channel difference above four levels and for the change in mean channel value.
-/// Use GPU references for both renderers. Channel values range from 0 to 255.
+/// Channel values range from 0 to 255.
 /// Allow a larger pixel fraction than `gallery::SAME` because naga and Tint can evaluate sums in different orders.
-fn bounds() -> (f64, f64) {
-    if env::var("RENDERER").as_deref() == Ok("software") { (0.02, 0.5) } else { (0.001, 0.1) }
-}
-
-fn runfile(var: &str) -> PathBuf {
-    let path = env::var(var).unwrap_or_else(|_| panic!("{var} is set by the build"));
-    PathBuf::from(path)
-}
-
-/// Where the test writes what it leaves behind.
-fn outputs() -> PathBuf {
-    let dir = env::var_os("TEST_UNDECLARED_OUTPUTS_DIR").map_or_else(env::temp_dir, PathBuf::from);
-    fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
-/// Whether the system has a library of that name where the dynamic
-/// loader looks.
-fn system_has(soname: &str) -> bool {
-    ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib"].iter().any(|dir| Path::new(dir).join(soname).exists())
-}
-
-/// The program, with what it needs to find the GPU: on SwiftShader,
-/// SwiftShader's ICD and Chrome's loader; on the worker, the loader
-/// and libudev only where the system lacks them.
-fn program() -> Command {
-    let mut command = Command::new(runfile("NATIVE"));
-    command.current_dir(runfile("SITE"));
-    let mut libraries = Vec::new();
-    let renderer = env::var("RENDERER").unwrap_or_default();
-    if renderer == "software" {
-        // Chrome's files, where the loader is: SwiftShader and its ICD.
-        let chrome = runfile("VULKAN_LOADER").parent().unwrap().to_path_buf();
-        command.env("VK_ICD_FILENAMES", fs::canonicalize(chrome.join("vk_swiftshader_icd.json")).unwrap());
-        libraries.push(fs::canonicalize(&chrome).unwrap());
-    } else {
-        assert!(env::var_os("EZFS_GPU_WORKER").is_some(), "the gpu renderer draws only on the GPU worker: build through bazelisk, or add --renderer=software");
-        assert_eq!(env::var("EZFS_POOL").as_deref().unwrap_or("shared"), "shared", "the native program's test runs on the shared worker only");
-    }
-    // Each by its soname, which its file may not be called.
-    let dir = env::var_os("TEST_TMPDIR").map_or_else(env::temp_dir, PathBuf::from).join("lib");
-    fs::create_dir_all(&dir).unwrap();
-    for shipped in env::var("LIBRARIES").unwrap().split_whitespace() {
-        let bytes = fs::read(shipped).unwrap();
-        let elf = goblin::elf::Elf::parse(&bytes).unwrap();
-        let soname = elf.soname.unwrap_or_else(|| panic!("{shipped}: no soname")).to_string();
-        if !system_has(&soname) {
-            // Not among the outputs, which are sent back: a link is
-            // not a file.
-            let _ = fs::remove_file(dir.join(&soname));
-            std::os::unix::fs::symlink(fs::canonicalize(shipped).unwrap(), dir.join(&soname)).unwrap();
-            eprintln!("{soname}: the system has none; the shipped one");
-        }
-    }
-    libraries.push(dir);
-    if !libraries.is_empty() {
-        let paths: Vec<String> = libraries.iter().map(|p| p.display().to_string()).collect();
-        command.env("LD_LIBRARY_PATH", paths.join(":"));
-    }
-    command
-}
-
-/// Runs the program, and its standard error if it fails.
-fn run(args: &[&str]) -> String {
-    let output = program().args(args).output().expect("the program starts");
-    let said = String::from_utf8_lossy(&output.stderr).lines().filter(|l| !l.contains("compiling shaders")).collect::<Vec<_>>().join("\n");
-    assert!(output.status.success(), "{args:?} failed: {}\n{said}", output.status);
-    eprintln!("{said}");
-    String::from_utf8_lossy(&output.stdout).into_owned()
-}
+const MOST_DIFFERING: f64 = 0.02;
+const MOST_SHIFT: f64 = 0.5;
 
 /// Decodes a PNG to RGB.
 fn rgb(file: &[u8]) -> (u32, Vec<[u8; 3]>) {
@@ -130,7 +49,7 @@ fn describe_machine() {
         let found: Vec<String> = fs::read_dir(dir).map(|d| d.filter_map(|e| Some(e.ok()?.file_name().to_string_lossy().into_owned())).collect()).unwrap_or_default();
         eprintln!("{dir}: {found:?}");
     }
-    for soname in ["libvulkan.so.1", "libudev.so.1", "libEGL.so.1", "libGLX_nvidia.so.0", "libnvidia-glcore.so.0"] {
+    for soname in ["libvulkan.so.1", "libudev.so.1", "libEGL.so.1"] {
         eprintln!("{soname}: {}", if system_has(soname) { "the system's" } else { "none" });
     }
     eprintln!("DISPLAY={:?} WAYLAND_DISPLAY={:?}", env::var_os("DISPLAY"), env::var_os("WAYLAND_DISPLAY"));
@@ -140,26 +59,15 @@ fn describe_machine() {
 }
 
 #[test]
-fn draws_the_gallery_s_scenes_as_chrome_does() {
+fn draws_the_scene_as_chrome_does() {
     describe_machine();
-    let references = runfile("REFERENCES");
-    let mut failures = Vec::new();
-    // Set one after another in one program, as the gallery sets them in
-    // one page.
     let out = outputs();
-    run(&["--headless", "--scenes", &scenes().join(","), "--pictures", out.to_str().unwrap(), "--timeout", "240"]);
-    for &scene in scenes() {
-        let drawn = fs::read(out.join(format!("{scene}.png"))).unwrap();
-        let reference = fs::read(references.join(format!("{scene}.png"))).unwrap();
-        let (share, shift) = difference(&reference, &drawn);
-        let said = format!("{scene}: {:.3}% of pixels differ, the mean moved {:+.3} {:+.3} {:+.3} levels", share * 100.0, shift[0], shift[1], shift[2]);
-        eprintln!("{said}");
-        let (most_differing, most_shift) = bounds();
-        if share > most_differing || shift.iter().any(|s| s.abs() > most_shift) {
-            failures.push(said);
-        }
-    }
-    assert!(failures.is_empty(), "not drawn as Chrome draws them:\n{}", failures.join("\n"));
+    run(&["--headless", "--scenes", SCENE, "--pictures", out.to_str().unwrap(), "--timeout", "240"]);
+    let drawn = fs::read(out.join(format!("{SCENE}.png"))).unwrap();
+    let (share, shift) = difference(&fs::read(runfile("REFERENCE")).unwrap(), &drawn);
+    let said = format!("{SCENE}: {:.3}% of pixels differ, the mean moved {:+.3} {:+.3} {:+.3} levels", share * 100.0, shift[0], shift[1], shift[2]);
+    eprintln!("{said}");
+    assert!(share <= MOST_DIFFERING && shift.iter().all(|s| s.abs() <= MOST_SHIFT), "not drawn as Chrome draws it: {said}");
 }
 
 #[test]
@@ -173,16 +81,12 @@ fn the_bench_reports() {
     assert_eq!((run.scene.as_str(), run.result.frames), ("kpao-runway", 30));
     assert!(run.result.counts.triangles() > 0);
     assert!(report.adapter.as_ref().is_some_and(|a| !a.description.is_empty()));
-    // A GPU with timestamp queries times each frame and each pass.
-    if env::var("RENDERER").as_deref() == Ok("gpu") {
-        let gpu = run.result.gpu_ms.expect("the GPU's times");
-        assert_eq!(gpu.count, 30);
-        assert!(run.result.pass_gpu_ms.as_ref().is_some_and(|p| !p.is_empty()));
-    }
 }
 
 /// Live, stationary night traces: the CSV is kept with the test log.
+/// Opt-in: 360 frames, which take SwiftShader over ten minutes.
 #[test]
+#[ignore]
 fn live_night_trace() {
     for (name, extra) in [("baseline", ""), ("held", "&hold-exposure"), ("lights-off", "&lights=off")] {
         let query = format!("?paused&bare&camera=chase&aircraft=pc21&lat=37.7974&lon=-122.3609&agl=225&heading=285&date=2026-06-15&time=07:00&scale=off{extra}");

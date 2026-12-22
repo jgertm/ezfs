@@ -43,7 +43,7 @@ fn lit(reading: &[Value]) -> Lit {
 #[test]
 fn hospital_windows_against_the_city() {
     let server = gallery::serve(Path::new(&env::var("SERVER").unwrap()), &[]).unwrap();
-    let mut chrome = browser::Chrome::launch(1280, 720, browser::Renderer::of_test().unwrap()).unwrap();
+    let mut chrome = browser::Chrome::launch(1280, 720).unwrap();
     let hospital = points(HOSPITAL);
     let neighbours = points(NEIGHBOURS);
     let probe = hospital.iter().chain(&neighbours).map(|(x, y)| format!("{x},{y}")).collect::<Vec<_>>().join(";");

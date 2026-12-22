@@ -2,7 +2,7 @@
 //! page writes a snapshot of it to the tab's session storage about once
 //! a second, when the tab is hidden and when it is left, and reads it
 //! as it starts. A page whose frames are asked for one by one (`driven`:
-//! the gallery's clips, `/bench`, the Mac's timings) or kept still
+//! the gallery's clips, `/bench`) or kept still
 //! (`still`: the gallery's stills) neither writes nor reads one.
 
 use wasm_bindgen::JsCast;

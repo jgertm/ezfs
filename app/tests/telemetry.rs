@@ -53,7 +53,7 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
     let dir = PathBuf::from(std::env::var("TEST_TMPDIR").expect("run by bazel")).join("telemetry");
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let _server = gallery::serve(Path::new(&server), &["--telemetry-dir", dir.to_str().expect("a path")])?;
-    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 720)?;
     let complete = "performance.getEntriesByName('ezfs:complete').length > 0";
 
     // Without the setting: nothing is posted, nothing is kept, and the
@@ -157,20 +157,19 @@ fn the_page_streams_telemetry_only_when_asked() -> io::Result<()> {
         assert!(s.sim_rate < 1.1 && (s.sim_rate > 0.0 || s.frames_rendered < 2), "{s:?}");
         assert!(s.messages.is_empty(), "{:?}", s.messages);
         // The delay from submission to work done, of a frame that was
-        // drawn; and on the worker's GPU, which draws this in a few
-        // milliseconds, the full scale.
+        // drawn; and the full scale, which the address holds.
         if let Some(done) = s.submit_to_done_ms {
             assert!(done.median > 0.0 && done.worst >= done.median, "{done:?}");
         }
         assert_eq!(s.scale, 1.0, "{s:?}");
     }
     assert!(seconds.iter().any(|s| s.submit_to_done_ms.is_some()), "no frame's work done timed: {seconds:?}");
-    // The GPU's time where the worker's Chrome measures it, by pass,
+    // The GPU's time where Chrome measures it, by pass,
     // once frames' times come back; and where it is not, why not.
     for s in &seconds {
         assert_eq!(s.gpu.is_none(), s.gpu_unmeasured.is_some(), "{s:?}");
     }
-    assert!(start.timestamp_query, "the worker's Chrome measures the GPU's time");
+    assert!(start.timestamp_query, "Chrome measures the GPU's time");
     let gpu = seconds.iter().rev().find_map(|s| s.gpu.as_ref()).expect("the GPU's time in a second");
     // The scene's passes: the hybrid's (`scene solid`, `scene thin`, ...),
     // or the one of `samples=4`.

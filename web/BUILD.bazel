@@ -51,14 +51,10 @@ filegroup(
     name = "bench_scenes",
     srcs = [
         ":shipped_gallery_gallery_scenes",
-        # The scoreboard's views, /bench?set=scoreboard (README, "The Mac
-        # worker").
+        # The scoreboard's views, /bench?set=scoreboard (gallery/README.md).
         "//gallery:deck.json",
         "//gallery:scoreboard.json",
-        "//gallery:sf-vegetation.json",
     ],
-    # And the Mac's bench, which takes it beside //server:portable
-    # (gallery/renderer.bzl, _MAC_SERVERS).
     visibility = [
         "//gallery:__pkg__",
         "//native:__pkg__",
@@ -298,7 +294,6 @@ genrule(
     cmd = "$(execpath :stamp) --page $(execpath page.html) --out $(execpath index.html) --build-out $(execpath build.txt) " +
           "--code app/app/app --sized $(execpaths :start_sized) --start app/app/app.js app/app/app_bg.wasm " + " ".join(START) + " -- $(execpaths :build_files)",
     tools = [":stamp"],
-    # build.txt: what //gallery:bench_worker keeps its parts by.
     visibility = ["//gallery:__pkg__"],
 )
 

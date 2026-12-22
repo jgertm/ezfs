@@ -1,5 +1,4 @@
-//! The tests of pictures of the lifecycle page, in one test program:
-//! two actions on the GPU worker, the cases of each side by side.
+//! The tests of pictures of the lifecycle page, in one test program.
 
 mod clouds;
 mod instruments;

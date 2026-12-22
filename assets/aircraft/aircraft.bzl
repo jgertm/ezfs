@@ -39,7 +39,7 @@ it also gives `:flight_rig`, the tool that rigs the trim tabs. See assets/aircra
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
 # Renders for looking at a model while working on it. Nothing is built

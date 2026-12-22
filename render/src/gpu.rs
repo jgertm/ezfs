@@ -6263,27 +6263,6 @@ const MADE_KEPT: usize = 8;
 /// test's switch) is taken as lost, as one the browser takes away is.
 static LOSE_ON_DESTROY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The marker of the GPU worker in its actions' environment
-/// (tools/keeper/src/nativelink.json5, browser/src/lib.rs `WORKER_MARK`).
-pub const WORKER_MARK: &str = "EZFS_GPU_WORKER";
-
-/// How a device of the native program takes the GPU's memory: in wgpu's
-/// large blocks, but in its small ones on the GPU worker, where other
-/// processes draw on the same GPU.
-///
-/// wgpu takes host-visible memory 64 MiB at a time by default (wgpu-hal
-/// 30, `AllocationSizes::from_memory_hints`), and 4 MiB at a time with
-/// `MemoryUsage`. An NVIDIA driver gives host-visible memory of the GPU
-/// from a heap of 246 MiB (the BAR1 window, 256 MiB), which all
-/// processes on the GPU share. Firefox's WebGPU refuses a resource when
-/// what is held of a heap is 95 % of what the driver says is left
-/// (`VK_EXT_memory_budget`): with 120 MiB of that heap held it says
-/// "Not enough memory left". One program with a large block beside a
-/// Firefox and four Chromes held 115 MiB (browser/README.md, "Limits").
-pub fn memory_hints() -> wgpu::MemoryHints {
-    if cfg!(not(target_arch = "wasm32")) && std::env::var_os(WORKER_MARK).is_some() { wgpu::MemoryHints::MemoryUsage } else { wgpu::MemoryHints::Performance }
-}
-
 impl Renderer {
     pub async fn new(
         target: wgpu::SurfaceTarget<'static>,
@@ -6408,7 +6387,7 @@ impl Renderer {
             .request_device(&wgpu::DeviceDescriptor {
                 required_features,
                 required_limits,
-                memory_hints: memory_hints(),
+                memory_hints: wgpu::MemoryHints::Performance,
                 ..Default::default()
             })
             .await
@@ -10440,7 +10419,7 @@ impl Renderer {
         pass.set_vertex_buffer(0, b.vertices.slice(..));
         // With none large, a triangle that covers nothing: the GPU's
         // driver finishes a pipeline the first time it draws with it,
-        // which in flight was a frame of 30 to 60 ms on the worker as the
+        // which in flight was a frame of 30 to 60 ms on an RTX 3060 as the
         // first building grew large; so it draws with it from the start.
         if b.split.large == 0 {
             pass.set_index_buffer(self.no_triangle.slice(..), wgpu::IndexFormat::Uint32);
@@ -10770,8 +10749,7 @@ mod tests {
     /// options of wgpu-hal's Metal device (`load_shader` in
     /// wgpu-hal/src/metal/device.rs at gfx-rs/wgpu 4fe54b02, which
     /// Firefox 162 builds), for each Metal language version of an Apple
-    /// silicon Mac. Chrome compiles the shaders with Tint instead, and
-    /// the Linux GPU worker's Firefox with naga's SPIR-V back end: no
+    /// silicon Mac. Chrome compiles the shaders with Tint instead: no
     /// browser test reaches this back end.
     ///
     /// Apple's Metal compiler, which reads the MSL text, is not on this

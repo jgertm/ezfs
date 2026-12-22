@@ -8,12 +8,12 @@
 //! `FIRST` of what the other kinds' files do, on the mean; and telemetry
 //! counts each kind's fetches.
 //!
-//! Measured on the GPU worker, 2026-11-30: the ground complete 4.9 s
+//! Measured on an RTX 3060, 2026-11-30: the ground complete 4.9 s
 //! after the renderer started, a terrain tile 342 ms on the mean from
 //! being asked for to coming, the other kinds' files 2,395; with every
 //! kind fetching as it pleased, as before the gate, 5.9 s, and 422 ms
 //! against 438. The longest of each, which the test held to before,
-//! was one tile's luck on a worker loaded with other tests. With the rest
+//! was one tile's luck on a GPU loaded with other tests. With the rest
 //! of the tests running beside it, the renderer starts later and the
 //! ground takes up to twice as long. How much else is still to come
 //! when the ground is complete says less: since the ground is drawn
@@ -34,14 +34,14 @@ use telemetry::{Body, Record};
 const LATENCY_MS: u64 = 40;
 
 /// How many of the page's frames the ground may take to reach its full
-/// detail from the renderer's start. Alone on the GPU worker it took 157
+/// detail from the renderer's start. Alone on an RTX 3060 it took 157
 /// (5.4 s, the page drawing 29 a second, 2026-12-01): 600 is 20 s at
 /// that rate, and a stall of the kind the gate is for, a minute and
 /// more, cannot meet it at 10 frames a second or more. Counted in
-/// frames, not seconds, so that the worker's load cannot move it: a
+/// frames, not seconds, so that the machine's load cannot move it: a
 /// loaded GPU draws fewer frames in the same time, never more. As
 /// seconds it failed at 22.0 s against 20 with nine processes on the
-/// worker's GPU (2026-12-01).
+/// GPU (2026-12-01).
 const TERRAIN_FRAMES: f64 = 600.0;
 
 /// Counts the frames the browser calls for, and notes the count when
@@ -60,7 +60,7 @@ fn the_ground_comes_first_and_every_kind_is_counted() -> io::Result<()> {
     let server = std::env::var("SERVER").expect("SERVER is set by the build");
     let latency = LATENCY_MS.to_string();
     let server = gallery::serve(Path::new(&server), &["--latency-ms", &latency, "--telemetry-dir", dir.to_str().expect("a path")])?;
-    let chrome = &mut Chrome::launch(1280, 720, browser::Renderer::of_test()?)?;
+    let chrome = &mut Chrome::launch(1280, 720)?;
     chrome.before_every_page(FRAMES)?;
     // Over the bay at San Francisco's waterfront, looking at the city:
     // the Bay Bridge, the Ferry Building, downtown's buildings, roads.

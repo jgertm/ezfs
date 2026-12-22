@@ -13,8 +13,7 @@ test --test_output=errors
 
 # Bazel's test wrapper needs coreutils, which NixOS keeps in
 # /run/current-system/sw/bin and everything else in /usr/bin or /bin.
-# Spelled out, not inherited: a test's PATH is part of its cache key, and
-# a test that runs on the GPU worker gets the same one.
+# Spelled out, not inherited: a test's PATH is part of its cache key.
 test --test_env=PATH=/run/current-system/sw/bin:/usr/bin:/bin
 
 # Share built outputs between checkouts of this repository. A new worktree
@@ -28,43 +27,44 @@ build --experimental_disk_cache_gc_max_size=100G
 # script, not through a `python3` found on the PATH: build actions have
 # no PATH to speak of, and NixOS has no system Python.
 common --@rules_python//python/config_settings:bootstrap_impl=script
+# Python programs get only the __init__.py files their sources have:
+# rules_python no longer makes them up, and says so for every program
+# that relies on it (https://github.com/bazel-contrib/rules_python/issues/2945).
+common --incompatible_default_to_explicit_init_py
 
-# What draws the gallery and the browser tests (gallery/renderer.bzl):
-# `gpu`, Chrome on a GPU worker rented from vast.ai, or `software`,
-# Chrome on SwiftShader here. --//gallery:renderer=software, or
-# --renderer=software, works offline and rents nothing.
-common --//gallery:renderer=gpu
-common --flag_alias=renderer=//gallery:renderer
+# The deploy workflow (.github/workflows/deploy.yml), with --config=rbe.
+# Build all that can be built, for the cache, and report every failure.
+build:ci --keep_going
+common:ci --color=yes --curses=no --show_progress_rate_limit=30
+# Output of a successful action is hidden; a failed action's still shows.
+build:ci --auto_output_filter=all
 
-# The GPU worker. tools/bazel adds --config=gpu_worker to every build,
-# test, run and coverage under the gpu renderer, once the keeper is
-# listening on this port (tools/keeper/). Only what draws with Chrome is
-# sent there: the GPU scenes by their mnemonic, and the tests that drive
-# Chrome, which `browser_test` marks as not to be sandboxed here
-# (gallery/renderer.bzl). Everything else runs here, and nothing else is
-# looked up in or stored to the worker's cache.
-build:gpu_worker --remote_executor=grpc://127.0.0.1:47811
-build:gpu_worker --spawn_strategy=worker,sandboxed,local
-build:gpu_worker --strategy=GallerySceneGpu=remote
-build:gpu_worker --strategy=TestRunner=sandboxed,remote
-build:gpu_worker --noremote_accept_cached
-build:gpu_worker --noremote_upload_local_results
-# Every output comes back: the worker and its cache are gone when it has
-# been idle for a day, or is replaced.
-build:gpu_worker --remote_download_outputs=all
-# Renting a worker can take minutes, and every call waits for it.
-build:gpu_worker --remote_timeout=1800
+# BuildBuddy (tools/buildbuddy/README.md). --config=buildbuddy: its
+# remote cache, and the build's page at app.buildbuddy.io. The API key
+# comes from tools/buildbuddy/credentials.py, never the command line.
+common:buildbuddy --bes_backend=grpcs://remote.buildbuddy.io
+common:buildbuddy --bes_results_url=https://app.buildbuddy.io/invocation/
+common:buildbuddy --remote_cache=grpcs://remote.buildbuddy.io
+common:buildbuddy --credential_helper=remote.buildbuddy.io=%workspace%/tools/buildbuddy/credentials.py
+common:buildbuddy --remote_timeout=10m
+# Compressed transfers.
+common:buildbuddy --remote_cache_compression
+# BuildBuddy downloads each pinned file once and keeps it by its hash.
+# If BuildBuddy cannot get a file, Bazel downloads it from here.
+common:buildbuddy --experimental_remote_downloader=grpcs://remote.buildbuddy.io
+common:buildbuddy --experimental_remote_downloader_local_fallback
+# Only the outputs of the requested targets come back.
+common:buildbuddy --remote_download_toplevel
+# --config=rbe: also its machines, for the actions that they can run.
+common:rbe --config=buildbuddy
+build:rbe --remote_executor=grpcs://remote.buildbuddy.io
+build:rbe --host_platform=//tools/buildbuddy:linux
+build:rbe --extra_execution_platforms=//tools/buildbuddy:linux
+build:rbe --jobs=80
+# No local disk cache: a hit there gives Bazel an output that BuildBuddy
+# does not have, and a remote action that needs it fails.
+build:rbe --disk_cache=
 
-# Timing runs: --config=bench sends this build's remote work to the bench
-# worker, a machine of its own that runs one action at a time, so that
-# what is timed is the GPU alone (tools/keeper/src/pool.rs). The keeper
-# routes by this header. Only `browser_test(pool = "bench")` targets may
-# run there; anything else fails at once, and so does a timing run
-# without this.
-build:bench --remote_header=x-ezfs-pool=bench
-
-# The Mac worker (README, "The Mac worker"): the user's MacBook, in the
-# keeper's pool `mac`, for timings that mean what the user sees. Only
-# tests that are built for it ask for it (tools/mac_worker/defs.bzl);
-# anything else under the flag fails there at once.
-build:mac --remote_header=x-ezfs-pool=mac
+# This machine's own options, such as a default --config=buildbuddy
+# (tools/buildbuddy/README.md). Not in Git. Last, so that they win.
+try-import %workspace%/user.bazelrc

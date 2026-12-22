@@ -6,23 +6,11 @@ use std::{env, fs, io};
 use clap::Parser;
 
 /// For every scene whose built picture differs from its reference in
-/// gallery/reference/<renderer>/, write one PNG with the reference on the left and
+/// gallery/reference/, write one PNG with the reference on the left and
 /// the new picture on the right, and print its path. A scene with no
 /// reference yet is written as it is. Run with `bazel run`.
 #[derive(Parser)]
 struct Cli {
-    /// The renderer that drew the pictures, whose references these are:
-    /// gallery/reference/<renderer>/. The build gives it.
-    #[arg(long)]
-    renderer: String,
-
-    /// Compare with another renderer's references instead of this
-    /// renderer's: `--against software` under the gpu renderer puts each
-    /// GPU picture beside SwiftShader's. Every scene is written then,
-    /// however little it differs.
-    #[arg(long)]
-    against: Option<String>,
-
     /// The directory to write the pictures into. Created if need be.
     #[arg(long)]
     out: PathBuf,
@@ -36,7 +24,7 @@ fn main() -> io::Result<()> {
     let from_bazel = |name: &str| {
         env::var_os(name).map(PathBuf::from).ok_or_else(|| io::Error::other("run this with `bazel run`"))
     };
-    let reference = from_bazel("BUILD_WORKSPACE_DIRECTORY")?.join("gallery/reference").join(cli.against.as_ref().unwrap_or(&cli.renderer));
+    let reference = from_bazel("BUILD_WORKSPACE_DIRECTORY")?.join("gallery/reference");
     // `bazel run` starts a program among its runfiles; a relative
     // directory is meant from where the command was typed.
     let out = from_bazel("BUILD_WORKING_DIRECTORY")?.join(&cli.out);
@@ -52,13 +40,12 @@ fn main() -> io::Result<()> {
                 // Pictures of different sizes cannot be compared, and
                 // are different.
                 let difference = gallery::difference(&old, &new);
-                if difference.as_ref().is_ok_and(gallery::Difference::same) && cli.against.is_none() {
+                if difference.as_ref().is_ok_and(gallery::Difference::same) {
                     continue;
                 }
                 let what = difference.map_or_else(|e| e, |d| d.to_string());
                 let both = gallery::side_by_side(&old, &new).map_err(io::Error::other)?;
-                let left = cli.against.as_ref().map_or("reference".to_string(), |other| format!("{other} reference"));
-                (format!("{what}; {left} left, new right"), both)
+                (format!("{what}; reference left, new right"), both)
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => ("new, no reference".to_string(), new),
             Err(e) => return Err(e),

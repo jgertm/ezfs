@@ -1,4 +1,4 @@
-load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_test")
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 rust_binary(
     name = "vegetation",
     srcs = ["clear.rs", "main.rs", "regional.rs", "street.rs"],
