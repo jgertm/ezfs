@@ -3,7 +3,9 @@
 # $BAZEL_REAL. Every build, test and run leaves its profile, Bazel's
 # JSON trace, in ~/.local/state/ezfs/profiles/, named for the time, the
 # checkout and the command: `tools/agents/slow_actions.py` holds the
-# actions in them to their budget. Profiles over a week old go.
+# actions in them to their budget. Beside it, under the same name, are
+# the execution log and the log of the calls to the remote cache and
+# machines. All of them go after a week.
 set -euo pipefail
 
 real=${BAZEL_REAL:?"tools/bazel: run this through bazelisk"}
@@ -23,9 +25,12 @@ esac
 
 profiles=${XDG_STATE_HOME:-$HOME/.local/state}/ezfs/profiles
 mkdir -p "$profiles"
-find "$profiles" \( -name '*.profile.gz' -o -name '*.profile.ok' \) -mtime +7 -delete 2>/dev/null || true
-profile=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$.profile
-line=("${startup[@]}" "$command" "--profile=$profile.gz" "$@")
+find "$profiles" \( -name '*.profile.gz' -o -name '*.profile.ok' \
+  -o -name '*.exec.binpb.zst' -o -name '*.grpc.log' \) -mtime +7 -delete 2>/dev/null || true
+name=$profiles/$(date -u +%Y%m%dT%H%M%S)-$(basename "$workspace")-$command-$$
+profile=$name.profile
+line=("${startup[@]}" "$command" "--profile=$profile.gz"
+  "--execution_log_compact_file=$name.exec.binpb.zst" "--remote_grpc_log=$name.grpc.log" "$@")
 
 # What is run may be a server that never ends, on this terminal.
 [[ $command != run ]] || exec "$real" "${line[@]}"
@@ -42,8 +47,8 @@ while :; do
 done
 
 # On success every action finished: Bazel closes an action's trace
-# interval even when interrupted, and its slim profile may merge short
-# completion events, so the fact is recorded beside the profile (zero
-# bytes).
+# interval even when interrupted, and a slim profile (--slim_profile) may
+# merge short completion events, so the fact is recorded beside the
+# profile (zero bytes).
 [[ $status != 0 || ! -f $profile.gz ]] || : >"$profile.ok"
 exit "$status"
