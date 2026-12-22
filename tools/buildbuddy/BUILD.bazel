@@ -32,5 +32,15 @@ platform(
         # site's 2.6 GB.
         "enable-vfs": "true",
         "input-prefetch-mode": "none",
+        # An action with a file of arguments goes to a persistent worker,
+        # which BuildBuddy keeps for the actions with the same other
+        # arguments (`run_on_deck`, deck/worker/defs.bzl).
+        "persistent-workers": "true",
+        "persistentWorkerProtocol": "json",
+        "recycle-runner": "true",
+        # Executor 2.330.0 loses the outputs of a runner's second action
+        # if it empties the FUSE file system between the two. The worker
+        # removes the inputs that are gone (when_idle.py).
+        "preserve-workspace": "true",
     },
 )

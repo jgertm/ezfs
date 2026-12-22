@@ -351,6 +351,8 @@ const TUNED_CLOUD_TRUTH = 27u;
 const TUNED_HOUSES_FULL = 28u;
 // The roads' vehicles left out (`Tuning::no_traffic`).
 const TUNED_NO_TRAFFIC = 26u;
+// Sky where the ground would be (`Tuning::sky_all_round`).
+const TUNED_SKY_ALL_ROUND = 30u;
 
 // Whether this is the day's variant of a scene's shader (`DAY`,
 // `render::gpu::DAY_DRAWS`): drawn only when the sky everywhere in

@@ -53,6 +53,20 @@ An action waits until the Deck is idle. If the Deck becomes busy, `when_idle.py`
 The command starts again from the beginning when the Deck is idle. Thus a command must not read its own outputs.
 One action runs at a time.
 
+## A server between actions
+
+`run_on_deck` with `action` starts a server that stays in memory for the subsequent actions. Actions with the same `arguments` share a server.
+The server reads one JSON list of arguments per line. It answers each line with an exit status.
+
+`when_idle.py` stops the server in these conditions:
+
+- The Deck becomes busy. The action starts again on a new server when the Deck is idle.
+- No action uses the server for 60 seconds.
+- An input of the action changed.
+
+BuildBuddy keeps the files of the last action in the directory (`preserve-workspace`). Without this property, it loses the outputs of a second action.
+`when_idle.py` removes each file that is not an input of the current action.
+
 If the Deck sleeps or is off, BuildBuddy has no worker for the action. The action fails with `No registered executors`.
 
 ## Sandbox

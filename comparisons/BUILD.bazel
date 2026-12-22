@@ -1,0 +1,34 @@
+load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
+load(":defs.bzl", "drawer")
+
+# Draws the pictures of the comparisons on the Steam Deck: README.md.
+rust_binary(
+    name = "draw",
+    srcs = ["src/draw.rs"],
+    edition = "2024",
+    deps = [
+        "//app:stage_native",
+        "//render:render_lean",
+        "//site",
+        "@crates//:clap",
+        "@crates//:png",
+        "@crates//:serde_json",
+        "@crates//:wgpu",
+    ],
+)
+
+rust_test(
+    name = "draw_test",
+    size = "small",
+    crate = ":draw",
+    edition = "2024",
+)
+
+drawer(
+    name = "drawer",
+    program = ":draw",
+    site = ["//web:scene_data"],
+    tags = ["manual"],
+    tars = "//web:terrain_tars_index",
+    visibility = ["//visibility:public"],
+)

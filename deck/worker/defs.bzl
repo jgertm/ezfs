@@ -7,7 +7,7 @@ ON_DECK = ["//platforms:steam_deck"]
 # In the worker's sandbox (worker.py).
 _WHEN_IDLE = "/home/worker/bin/when_idle.py"
 
-def run_on_deck(ctx, executable, arguments, outputs, inputs = [], env = {}, **kwargs):
+def run_on_deck(ctx, executable, arguments, outputs, action = None, inputs = [], env = {}, **kwargs):
     """Declares an action that runs on the Deck while nobody uses it.
 
     The command is killed when somebody uses the Deck, and starts again
@@ -15,20 +15,32 @@ def run_on_deck(ctx, executable, arguments, outputs, inputs = [], env = {}, **kw
 
     Args:
       ctx: the context of a rule with `exec_compatible_with = ON_DECK`.
-      executable: the program, a File, or the path of a program of SteamOS.
+      executable: the program, a File or a FilesToRunProvider, or the path
+        of a program of SteamOS.
       arguments: its arguments, a list of strings.
       outputs: the Files that it writes.
+      action: for a program that is a server, the `ctx.actions.args()` of
+        this action. Actions with the same `arguments` then share one
+        server, which gets these as a line of JSON (when_idle.py).
       inputs: the Files that it can read. A file is downloaded when the
         program first reads it.
       env: its environment.
       **kwargs: other arguments of `ctx.actions.run`, such as `mnemonic`.
     """
-    program = executable if type(executable) == "string" else executable.path
+    of_system = type(executable) == "string"
+    program = executable if of_system else getattr(executable, "executable", executable).path
+    arguments = ["--", program] + arguments
+    if action:
+        # BuildBuddy starts a persistent worker for an action with a file
+        # of arguments, and gives the worker what is in the file.
+        action.use_param_file("@%s", use_always = True)
+        action.set_param_file_format("multiline")
+        arguments = arguments + [action]
     ctx.actions.run(
         executable = _WHEN_IDLE,
-        arguments = ["--", program] + arguments,
+        arguments = arguments,
         inputs = inputs,
-        tools = [] if type(executable) == "string" else [executable],
+        tools = [] if of_system else [executable],
         outputs = outputs,
         # The driver keeps its compiled shaders between actions.
         env = {"MESA_SHADER_CACHE_DIR": "/home/worker/shaders"} | env,

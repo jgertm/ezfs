@@ -17,3 +17,7 @@ executor:
   enable_vfs: true
   # The GPU is for one action at a time.
   max_concurrent_tasks: 1
+  runner_pool:
+    # Persistent workers: one for each aircraft. An idle one holds no
+    # memory of the GPU for long (when_idle.py).
+    max_runner_count: 8

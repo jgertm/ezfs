@@ -134,6 +134,9 @@ fn chase_places_the_chase_camera() {
     let look = |n: usize| shown["look"][n].as_f64().unwrap();
     assert!((look(0) - 10f64.to_radians()).abs() < 1e-3 && (look(1) + 5f64.to_radians()).abs() < 1e-3, "{shown}");
     assert_eq!(shown["chase_lens"], serde_json::json!([80.0, 32.0]));
+    // Four times as far as the chase camera is, whatever the aircraft.
+    let times = &mut settled(&query.replace("80,32", "4x,17"), (640, 400));
+    assert_eq!(flight(times)["chase_lens"], serde_json::json!([4.0, 17.0]));
     let plain = &mut settled("?stepped&date=2026-04-20&time=17:30&camera=chase&chase=10,-5&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off", (640, 400));
     assert_eq!(flight(plain)["chase_lens"], serde_json::Value::Null);
 }

@@ -7,8 +7,11 @@
 mod assets;
 #[cfg(target_arch = "wasm32")]
 mod audio;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(stage)))]
 #[path = "native/audio.rs"]
+mod audio;
+#[cfg(all(not(target_arch = "wasm32"), stage))]
+#[path = "stage/audio.rs"]
 mod audio;
 #[cfg(target_arch = "wasm32")]
 mod beacon;
@@ -37,7 +40,7 @@ mod fullscreen;
 mod fullscreen;
 #[cfg(all(target_arch = "wasm32", not(stage)))]
 mod touch;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(stage)))]
 #[path = "native/touch.rs"]
 mod touch;
 #[cfg(stage)]

@@ -161,11 +161,13 @@ fn camera(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> (DV
             let r = visual.reach;
             let (behind, above) = (CHASE_BEHIND * r, (CHASE_ABOVE - CHASE_AIM) * r);
             // A start's distance and lens (`look`), the framing kept.
-            let (scale, fov) = match flight.look.chase_lens {
-                Some((distance, fov)) => (distance / behind.hypot(above), fov as f32),
-                None => (1.0, 55f32.to_radians()),
+            // One placed for a picture can look straight down.
+            let (scale, fov, steepest) = match flight.look.chase_lens {
+                Some((times, fov)) if flight.look.chase_times => (times, fov as f32, 89.9f64),
+                Some((distance, fov)) => (distance / behind.hypot(above), fov as f32, 89.9),
+                None => (1.0, 55f32.to_radians(), 80.0),
             };
-            let orbit = flight.look.chase.orbit(flight.chase_heading, behind * scale, above * scale);
+            let orbit = flight.look.chase.orbit(flight.chase_heading, behind * scale, above * scale, steepest.to_radians());
             let behind = local.offset(orbit + DVec3::new(0.0, 0.0, -CHASE_AIM * r));
             let floor = (earth.ground)(behind.lat, behind.lon) + 0.5;
             let eye = geodesy::to_ecef(geodesy::Geodetic {

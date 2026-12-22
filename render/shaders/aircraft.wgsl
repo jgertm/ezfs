@@ -211,6 +211,22 @@ fn vs(in: VsIn) -> VsOut {
     );
 }
 
+// The aircraft lit as a product is in a studio, where nothing but sky is
+// round it (`terrain=sky`): even white light from everywhere, less of it
+// from below, and a wide lamp over the camera's left shoulder that casts
+// no shadow. No side is then too bright or too dark to see its detail.
+// As much light in all as there is outdoors, for the exposure.
+fn studio(surface: Surface, outdoors: Lighting, normal: vec3f, to_eye: vec3f, up: vec3f) -> vec3f {
+    let e = dot(outdoors.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + outdoors.sky, vec3f(0.2126, 0.7152, 0.0722));
+    let dome = vec3f(0.5 * e);
+    let even = lit(surface, Lighting(vec3f(0.0), vec3f(0.0), dome, 0.6 * dome / PI), normal, to_eye, up, 0.0);
+    let lamp = normalize(0.6 * up - 0.6 * normalize(frame.cam_forward.xyz) - normalize(frame.cam_right.xyz));
+    let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);
+    // A lamp as wide as a softbox: its highlight is never sharp.
+    let a2 = pow(max(surface.roughness, 0.5), 4.0);
+    return even + direct(f0, surface.color * (1.0 - surface.metallic), a2, normal, to_eye, lamp, vec3f(0.6 * e));
+}
+
 fn shade(in: VsOut) -> FsOut {
     let surface = Surface(in.color, in.surface.x, in.surface.y, 0.04);
     let up = frame.up.xyz;
@@ -233,7 +249,12 @@ fn shade(in: VsOut) -> FsOut {
         // The clouds' shadow, worked out for the aircraft on the CPU.
         * clouds.aircraft.x;
     let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
-    let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    var luminance = vec3f(0.0);
+    if tuned(TUNED_SKY_ALL_ROUND) {
+        luminance = studio(surface, light, normal, normalize(-in.position), up);
+    } else {
+        luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    }
     let haze = haze(normalize(in.position), length(in.position));
     return fs_out(luminance * haze.transmittance + haze.added, in.distance);
 }

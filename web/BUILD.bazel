@@ -391,30 +391,40 @@ filegroup(
         "//app:stage",
         # The watchdog's worker (app/src/beacon.rs, `beat`).
         "watchdog.js",
-        "//assets/aircraft:flight",
-        ":shipped_assets_geoid_egm2008",
-        ":shipped_assets_airports_airports",
-        ":shipped_assets_airports_kpao_runways",
-        ":shipped_assets_landmarks",
-        ":shipped_assets_sky_atmosphere",
-        ":shipped_assets_sky_stars",
-        ":shipped_assets_clouds_noise",
-        ":shipped_assets_waves_tiles",
-        ":shipped_credits",
         ":shipped_render_shaders",
     ],
 )
 
+# The data that a scene draws, without a page: what a native program
+# without menus reads (//comparisons).
 filegroup(
-    name = "stage_site",
+    name = "scene_data",
     srcs = [
         ":bridges_root",
         ":buildings_root",
         ":land_index",
         ":roads_index",
-        ":stage_without_terrain",
+        ":shipped_assets_airports_airports",
+        ":shipped_assets_airports_kpao_runways",
+        ":shipped_assets_clouds_noise",
+        ":shipped_assets_geoid_egm2008",
+        ":shipped_assets_landmarks",
+        ":shipped_assets_sky_atmosphere",
+        ":shipped_assets_sky_stars",
+        ":shipped_assets_waves_tiles",
+        ":shipped_credits",
         ":terrain_index",
         ":terrain_tars",
+        "//assets/aircraft:flight",
+    ],
+    visibility = ["//comparisons:__pkg__"],
+)
+
+filegroup(
+    name = "stage_site",
+    srcs = [
+        ":scene_data",
+        ":stage_without_terrain",
     ],
     visibility = ["//visibility:public"],
 )

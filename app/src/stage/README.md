@@ -10,6 +10,11 @@ The files in this directory replace those modules with empty functions.
 A change to an omitted module does not change the scene page code. Bazel then reuses each gallery draw from its cache.
 A change in `session` that the flight step calls does change the scene page code.
 
+## Native scene program
+
+`//app:stage_native` is the native program with `--cfg=stage`. It has no window controls, menus, or sound.
+The [comparisons](../../../comparisons/README.md) draw their pictures with it.
+
 ## Lifecycle page
 
 The lifecycle page is the shipped page with the scene page code. It has the loader, the loading screen, the watchdog, and the HUD.
@@ -28,4 +33,4 @@ A change to an omitted module does not change a test that uses this server.
 
 1. Add the function to the module of the shipped page.
 2. Add a function with the same signature to the file in this directory if the frame calls it.
-3. Run `bazelisk build //app:stage`.
+3. Run `bazelisk build //app:stage //app:stage_native`.

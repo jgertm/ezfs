@@ -200,6 +200,46 @@ rust_library(
     ],
 )
 
+# The scene page's code for a native program: no menus, touch controls,
+# keys or sound. What draws the pictures of the comparisons
+# (//comparisons).
+rust_library(
+    name = "stage_native",
+    # What only a menu or a key calls is dead code here, not in :app_native.
+    rustc_flags = DEVELOPMENT + [
+        "--cfg=stage",
+        "-Adead_code",
+    ],
+    srcs = glob(
+        ["src/**/*.rs"],
+        exclude = _UI + [
+            "src/native/audio.rs",
+            "src/native/hands.rs",
+            "src/native/tape.rs",
+            "src/native/touch.rs",
+        ],
+    ),
+    aliases = {"//landmark/format": "landmark"},
+    compile_data = [
+        "//render:prepared",
+        "//render:wgsl",
+    ],
+    crate_name = "app",
+    crate_root = "src/lib.rs",
+    edition = "2024",
+    rustc_env = {
+        "PREPARED_SHADERS": "$(execpath //render:prepared)",
+        "SHADERS": "$${pwd}/$(BINDIR)/render/wgsl",
+    } | _BUILD_MODE | {"EZFS_WASM_OPT": "null"},
+    visibility = ["//comparisons:__pkg__"],
+    deps = _SHARED_DEPS + [
+        "//record",
+        "//render:render_lean",
+        "//site",
+        "@crates//:futures-executor",
+    ],
+)
+
 # The simulator without a browser and without a GPU: app/headless/lib.rs.
 rust_library(
     name = "headless",

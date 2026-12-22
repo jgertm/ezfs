@@ -13,11 +13,12 @@ impl Offset {
         glam::DQuat::from_rotation_y(-self.yaw) * glam::DQuat::from_rotation_x(self.pitch)
     }
     /// Chase eye relative to the target, in north/east/down. Orbit keeps
-    /// distance fixed; its elevation stays away from the look-at poles.
-    pub fn orbit(self, heading: f64, behind: f64, above: f64) -> glam::DVec3 {
+    /// distance fixed; its elevation stays within `steepest`, radians, away
+    /// from the look-at poles.
+    pub fn orbit(self, heading: f64, behind: f64, above: f64, steepest: f64) -> glam::DVec3 {
         let distance = behind.hypot(above);
         let elevation =
-            (above.atan2(behind) + self.pitch).clamp(-80f64.to_radians(), 80f64.to_radians());
+            (above.atan2(behind) + self.pitch).clamp(-steepest, steepest);
         let (sin, cos) = (heading + self.yaw).sin_cos();
         glam::DVec3::new(
             -distance * elevation.cos() * cos,
@@ -35,6 +36,10 @@ pub struct Look {
     /// (`chase`): a long lens from far back. The chase's own without.
     #[serde(default)]
     pub chase_lens: Option<(f64, f64)>,
+    /// The distance of `chase_lens` is in the chase camera's own, which
+    /// grows with the aircraft, rather than in m.
+    #[serde(default)]
+    pub chase_times: bool,
 }
 impl Look {
     pub fn current(&self, camera: Camera) -> Offset {
@@ -104,11 +109,11 @@ mod tests {
             * glam::DVec3::NEG_Z;
         assert!(up.y > 0.0);
         for pitch in [-100.0, -1.0, 0.0, 1.0, 100.0] {
-            let orbit = Offset { yaw: 2.0, pitch }.orbit(0.5, 11.0, 3.0);
+            let orbit = Offset { yaw: 2.0, pitch }.orbit(0.5, 11.0, 3.0, 80f64.to_radians());
             assert!((orbit.length() - 11f64.hypot(3.0)).abs() < 1e-9);
             assert!(orbit.x.hypot(orbit.y) > 1.0);
         }
-        let orbit = Offset::default().orbit(0.0, 11.0, 3.0);
+        let orbit = Offset::default().orbit(0.0, 11.0, 3.0, 80f64.to_radians());
         assert!((orbit - glam::DVec3::new(-11.0, 0.0, -3.0)).length() < 1e-9);
     }
     #[test]

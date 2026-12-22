@@ -44,12 +44,26 @@ fn moon_disc(dir: vec3f) -> vec3f {
     return frame.moon_light.xyz * frame.moon_light.w * mu0 / max(mu0 + mu, 1e-4);
 }
 
+// A direction for a sky with no ground and no horizon in it
+// (`terrain=sky`): straight up and straight down both show the zenith,
+// and level is well above the haze.
+fn all_round(ray: vec3f) -> vec3f {
+    let up = dot(ray, frame.up.xyz);
+    let height = 0.25 + 0.75 * up * up;
+    let level = ray - up * frame.up.xyz;
+    return height * frame.up.xyz + sqrt(1.0 - height * height) * level / max(length(level), 1e-4);
+}
+
 @fragment
 fn fs(in: VsOut) -> FsOut {
     let ray = normalize(
         frame.cam_forward.xyz + in.ndc.x * frame.cam_right.xyz + in.ndc.y * frame.cam_up.xyz,
     );
-    let sky = sky_luminance(ray);
+    var seen = ray;
+    if tuned(TUNED_SKY_ALL_ROUND) {
+        seen = all_round(ray);
+    }
+    let sky = sky_luminance(seen);
     // The discs, seen through the air, where the ground is not in the way.
     let r = camera_radius();
     let mu = dot(ray, frame.up.xyz);

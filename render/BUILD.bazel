@@ -52,6 +52,7 @@ rust_library(
     edition = "2024",
     visibility = [
         "//app:__pkg__",
+        "//comparisons:__pkg__",
         "//costmap:__pkg__",
         "//native:__pkg__",
     ],
