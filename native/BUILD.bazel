@@ -39,6 +39,7 @@ _DEPS = [
     "//record",
     "//render:render_lean",
     "//site",
+    "//video",
     "@crates//:ash",
     "@crates//:clap",
     "@crates//:gilrs",
@@ -228,6 +229,7 @@ rust_test(
     tags = ["manual"],
     deps = [
         "//gallery",
+        "//video",
         "@crates//:goblin",
         "@crates//:png",
         "@crates//:serde_json",

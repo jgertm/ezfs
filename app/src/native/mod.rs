@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod film;
 #[cfg(not(stage))]
 mod hands;
 #[cfg(not(stage))]

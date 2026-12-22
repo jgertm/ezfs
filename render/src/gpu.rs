@@ -7112,7 +7112,8 @@ impl Renderer {
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.poll(true);
         let mapped = buffer.slice(..).get_mapped_range().ok()?;
-        let pixels = mapped.chunks(row as usize).flat_map(|r| &r[..width as usize * 4]).copied().collect();
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        mapped.chunks(row as usize).for_each(|r| pixels.extend_from_slice(&r[..width as usize * 4]));
         drop(mapped);
         buffer.destroy();
         Some((width, height, pixels))

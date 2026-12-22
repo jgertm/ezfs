@@ -49,6 +49,9 @@ build:ci --keep_going
 # A log for people: warnings, errors and the result. The progress is on
 # the build's page at BuildBuddy, whose address the log has.
 common:ci --color=yes --curses=no --noshow_progress
+# A MODULE.bazel.lock that is not up to date is an error, and not
+# rewritten: the comparisons change between two commits in one checkout.
+common:ci --lockfile_mode=error
 build:ci --show_result=0
 # The tests that did not pass, and how many did.
 test:ci --test_summary=terse

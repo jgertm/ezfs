@@ -4,7 +4,7 @@
 
 [workspace]
 resolver = "3"
-members = ["app", "browser", "building", "clouds", "comparisons", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "landmark/turbines/rotors", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/rust", "brand", "deploy", "deploy/load", "chart"]
+members = ["app", "browser", "building", "clouds", "comparisons", "deck", "flightlab", "gallery", "geodesy", "input", "land", "landmark", "landmark/airports", "landmark/bridges", "landmark/format", "landmark/geometry", "landmark/records", "landmark/rotunda", "landmark/highrise", "landmark/hall", "landmark/stadium", "landmark/roofs", "landmark/radome", "landmark/truss", "landmark/gantry", "landmark/suspension", "landmark/mast", "landmark/mast/description", "landmark/turbines/rotors", "laps", "lights", "lights/records", "modeller", "model", "noise", "paver", "perf", "render", "road", "road/design", "scene", "server", "session", "native", "sim", "site", "sky", "sound", "surveyor", "terrain", "tiler", "tools/rust", "video", "brand", "deploy", "deploy/load", "chart"]
 
 [workspace.package]
 # The project's own crates: LICENSE-MIT, LICENSE-APACHE, CONTRIBUTING.md.
@@ -59,6 +59,9 @@ miniz_oxide = "0.9"
 naga = { version = "30", features = ["msl-out", "wgsl-in"] }
 # OpenStreetMap extracts (surveyor/).
 osmpbf = "0.3"
+# Encodes the native program's videos (video/). It is C++, built from the
+# source that the crate has.
+openh264 = "0.9.10"
 postcard = { version = "=1.1.3", default-features = false, features = ["alloc"] }
 png = "0.18"
 # The page's icon as PNGs for a phone's home screen (web/src/icons.rs).

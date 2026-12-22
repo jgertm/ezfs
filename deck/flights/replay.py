@@ -60,6 +60,8 @@ def replay_args(args):
         out += ["--stills", ",".join(str(int(parse_time(t))) for t in args.stills.split(","))]
     if args.clip_every:
         out += ["--clip-every", str(args.clip_every)]
+    if args.video:
+        out += ["--video", "window.mp4"]
     if args.level:
         out += ["--replay-level", args.level]
     if args.query:
@@ -140,6 +142,7 @@ def main():
     parser.add_argument("--fetch", action="store_true", help="copy the Deck's records first (reads only)")
     parser.add_argument("--stills", help="times to write a still at, separated by commas, as the time")
     parser.add_argument("--clip-every", type=int, help="write every Nth frame of the window as a clip")
+    parser.add_argument("--video", action="store_true", help="with --on deck: write a video of the window, window.mp4")
     parser.add_argument("--level", help="hold this level, not the recorded ones: SCALE,RUNG,RATE,REACH")
     parser.add_argument("--query", help="add these words to the recorded address, for a debug view")
     parser.add_argument("--build", choices=["session", "checkout"], default="session", help="on the Deck: the session's own build, or this checkout's")
@@ -149,6 +152,8 @@ def main():
     parser.add_argument("--directory", default="Games/ezfs-replays", help="the replays' directory on the Deck, relative to its home")
     parser.add_argument("--out", help="where the cut record and the results go; by default ~/.local/state/ezfs/replays/<time>")
     args = parser.parse_args()
+    if args.video and args.on != "deck":
+        parser.error("--video needs --on deck")
     checkout = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
     if not checkout:
         parser.error("run with bazelisk run //deck/flights:replay")

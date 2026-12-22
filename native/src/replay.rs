@@ -64,6 +64,8 @@ pub struct Replayer {
     to: f64,
     stills: Vec<f64>,
     clip_every: Option<u32>,
+    /// The video of the window (`--video`), and how many frames it has.
+    video: Option<(crate::film::Reel, u64)>,
     out: PathBuf,
     rows: Vec<Row>,
     /// Frames replayed in the window, waits before the next one, and
@@ -138,10 +140,12 @@ impl Replayer {
         let mut stills = cli.stills.iter().map(|t| record::parse_time(t, local).ok_or(format!("{t}: not a time"))).collect::<Result<Vec<_>, _>>()?;
         stills.sort_by(f64::total_cmp);
         std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
-        let pictures = !stills.is_empty() || cli.clip_every.is_some();
+        let pictures = !stills.is_empty() || cli.clip_every.is_some() || cli.video.is_some();
+        let size = cli.size.unwrap_or((header.size[0], header.size[1]));
+        let video = cli.video.as_deref().map(|path| crate::film::reel(path, size)).transpose()?.map(|reel| (reel, 0));
         let level = cli.replay_level.as_deref().map(parse_level).transpose()?;
         let extra = cli.replay_query.clone().unwrap_or_default();
-        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), second: None, stills_tiles: Vec::new(), last_utc: f64::NAN, notes: Vec::new() })
+        Ok(Replayer { items, at: at + 1, key, header, from, to, stills, clip_every: cli.clip_every, video, out: out.to_path_buf(), rows: Vec::new(), flown: 0, waits: 0, waiting_since: None, last: None, pictures, level, extra, sized: cli.size.is_some(), second: None, stills_tiles: Vec::new(), last_utc: f64::NAN, notes: Vec::new() })
     }
 
     /// The recorded clock time of the next frame to fly, and of the
@@ -256,7 +260,12 @@ impl Replayer {
         {
             names.push(format!("clip/{:05}.png", self.flown / every.max(1)));
         }
-        if names.is_empty() {
+        // The video has a steady rate, and the flight had not: each frame
+        // stays until the next one's time.
+        let first = self.rows.first().map_or(frame.utc, |row| row.recorded.utc);
+        let due = ((frame.utc - first) / 1000.0 * f64::from(crate::film::RATE)).round() as u64 + 1;
+        let more = self.video.as_ref().map_or(0, |(_, made)| due.saturating_sub(*made));
+        if names.is_empty() && more == 0 {
             return;
         }
         sim.renderer().poll(true);
@@ -264,6 +273,14 @@ impl Replayer {
             self.notes.push("no picture to read: stills need --headless".into());
             return;
         };
+        if let Some((reel, made)) = self.video.as_mut() {
+            for _ in 0..more {
+                if let Err(e) = reel.frame(width, bgra.clone()) {
+                    self.notes.push(e);
+                }
+            }
+            *made += more;
+        }
         for name in names {
             let path = self.out.join(&name);
             if let Err(e) = write_png(&path, width, height, &bgra) {
@@ -273,7 +290,10 @@ impl Replayer {
     }
 
     /// Writes `frames.csv` and `replay.json`; returns the summary line.
-    pub fn finish(self, sim: &Sim) -> Result<String, String> {
+    pub fn finish(mut self, sim: &Sim) -> Result<String, String> {
+        if let Some((reel, _)) = self.video.take() {
+            reel.finish()?;
+        }
         let path = self.out.join("frames.csv");
         let mut csv = std::io::BufWriter::new(std::fs::File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?);
         let _ = writeln!(csv, "utc,recorded_flags,recorded_interval_ms,recorded_cpu_ms,recorded_gpu_ms,replay_interval_ms,replay_cpu_ms,replay_gpu_ms,distance_m,angle_rad,waits");

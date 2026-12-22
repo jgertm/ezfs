@@ -201,6 +201,20 @@ pub(crate) fn ground_ready(app: &mut App) -> bool {
     cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
 }
 
+/// How a flight is flown that a program repeats (`native::Sim::film`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Film {
+    /// Not so: a pilot's flight, or a page's.
+    #[default]
+    No,
+    /// Each frame does all its work, however long it takes: its picture is
+    /// the same each time.
+    Exact,
+    /// Each frame does as much as a pilot's does, to time it.
+    Timed,
+}
+
 struct App {
     /// The geoid's tiles on their way (`sea_level_there`), and how many
     /// it had when `data-geoid-tiles` last said.
@@ -444,6 +458,9 @@ struct App {
     /// one, and no other: whether this one did (`native::Sim::replay_frame`).
     /// Which frames a flight draws follows the GPU's pace, not the record.
     replay_gave: Option<bool>,
+    /// The flight is flown for a video or for its frame times, from the
+    /// same start each time (`native::Sim::film`).
+    film: Film,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
@@ -1190,7 +1207,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // the picture has first been complete: then up to
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
     laps.lap("terrain: needed");
-    let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
     turn::frame(!unhurried, dt);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
@@ -1416,7 +1433,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // shadows' heights are taken from the terrain and before
         // anything is measured. A scene then holds the same, and counts
         // the same memory, whichever scenes the page showed before.
-        pruning |= app.still;
+        pruning |= app.still || app.film != Film::No;
         mark(&app.window, "complete");
         if let Some(seconds) = app.freeze.take() {
             let until = clock(&app.window) + seconds * 1000.0;
@@ -1520,7 +1537,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // that waits for its picture, of a paused flight and of a start.
     let moved = app.field.is_some_and(|(origin, _, _)| (view.camera_pos - origin).length() > heightfield::REACH);
     let changed = app.field.is_none_or(|(_, was_complete, was_wind)| (complete && !was_complete) || turned(was_wind));
-    let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
     laps.lap("scenery: requests");
     let stale = moved || changed;
     let first = app.field.is_none() || (complete && !app.field_whole);
@@ -3355,6 +3372,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         replay_waiting: None,
         replay_hold: false,
         replay_gave: None,
+        film: Film::No,
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,

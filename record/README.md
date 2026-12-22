@@ -162,6 +162,7 @@ bazelisk run //deck/flights:replay -- 14:05:30 --on software --level 0.75,2,60,3
 | `--on summary` | Prints the summary and cuts the record only |
 | `--fetch` | Copies the Deck's records to `~/.local/state/ezfs/deck-records/` first. It reads only on the Deck |
 | `--stills`, `--clip-every` | Writes stills at these times, and each Nth frame of the window as a clip |
+| `--video` | Writes a video of the window, `window.mp4`. Only with `--on deck` |
 | `--level` | Holds this level, not the recorded levels: scale, rung, rate, reach |
 | `--query` | Adds these words to the recorded address, for a debug view: `shadows=off`, `buildings=none` |
 | `--build checkout` | On the Deck, uses this checkout's build, not the session's |
@@ -172,12 +173,12 @@ A late frame comes more than 1.5 frames of the held rate after the frame before.
 The command cuts the chunks of the window to `<out>/record/`. The default `<out>` is `~/.local/state/ezfs/replays/<time>/`.
 
 On the Deck, the replay first shows the window in a window at the recorded pace. It records its own frame times.
-When stills or a clip are requested, a second pass without a window writes them. The command copies the results to `<out>/deck/`.
+When stills, a clip, or a video are requested, a second pass without a window writes them. The command copies the results to `<out>/deck/`.
 The replay does not run when the Deck is unfit for a measurement (`deck/flights/README.md`).
 With `--on software`, the command copies the record to `native/replays/window/` and prints the `bazelisk test //native:replay_window` command.
 The results are then in `bazel-testlogs/native/replay_window/test.outputs/`.
 
-The native program replays with `--replay <dir> --from <time> --to <time>`. With `--headless`, it writes the stills and the clip.
+The native program replays with `--replay <dir> --from <time> --to <time>`. With `--headless`, it writes the stills, the clip, and the [video](../video/README.md).
 Each replay writes `frames.csv` and `replay.json`. `frames.csv` gives each frame's recorded and replayed interval, CPU time, and GPU time.
 The replay measures its CPU time with the machine clock, because the page clock is held at the recorded time.
 It also gives the distance and the angle between the replayed and the recorded aircraft.
