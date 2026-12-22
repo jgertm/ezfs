@@ -96,6 +96,9 @@ streams! {
     /// vehicle: keyed by the road's route, the lane and the place's
     /// number (`road::traffic`).
     TRAFFIC = 18, version 1;
+    /// Which kind of lamp a light of the land is, by the light and by the
+    /// ground about it (roads.wgsl, `land_lamp`).
+    LIGHT_COLOUR = 19, version 1;
 }
 
 /// The streams' keys as WGSL constants, `NOISE_<NAME>`: the text

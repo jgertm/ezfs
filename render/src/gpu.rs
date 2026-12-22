@@ -2524,7 +2524,7 @@ struct LampVertex {
 }
 
 /// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
-/// the lighting table and its colour, then the traffic's 8 rows of
+/// the lighting table and its 6 colours, then the traffic's 8 rows of
 /// odometers and its row of the hour (`TRAFFIC_OFFSET`), then the lamps
 /// by the view (`LAMPS_OFFSET`).
 const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
@@ -2533,7 +2533,7 @@ const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
 const LAMP_ROWS: usize = road::traffic::LAMP_ROWS / 4 + (road::traffic::LAMP_ROWS * road::traffic::LAMP_ANGLES).div_ceil(2);
 
 /// Where the lamps by the view begin in `RoadStyles`.
-const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 47 * 16) as u64;
 
 /// The lamps by the view, as `RoadStyles` holds them: each row's mean
 /// way (`road::traffic::spread_way`), four to a row; then
@@ -2554,7 +2554,7 @@ fn lamp_rows() -> Vec<[u32; 4]> {
 }
 
 /// Where the traffic's rows begin in `RoadStyles`.
-const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 38 * 16) as u64;
 
 /// The traffic's rows of `RoadStyles` at a time and a place: every class
 /// of speed's odometer at `utc`, and the share of a day's traffic in the
@@ -7877,10 +7877,10 @@ impl Renderer {
     /// What each style of road is painted with, by its number.
     /// How each rank of class of road is lit (`road::lighting::table`),
     /// and the white of the street lights and of the land's other light.
-    pub fn set_road_lighting(&mut self, table: &[[f32; 4]; 32], colour: Vec3) {
+    pub fn set_road_lighting(&mut self, table: &[[f32; 4]; 32], colours: &[[f32; 4]; 6]) {
         let offset = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>()) as u64;
         self.queue.write_buffer(&self.road_styles, offset, bytemuck::cast_slice(table));
-        self.queue.write_buffer(&self.road_styles, offset + 32 * 16, bytemuck::cast_slice(&[colour.extend(0.0).to_array()]));
+        self.queue.write_buffer(&self.road_styles, offset + 32 * 16, bytemuck::cast_slice(colours));
     }
 
     pub fn set_road_styles(&mut self, styles: &[crate::RoadStyle]) {

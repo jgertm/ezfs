@@ -31,6 +31,15 @@ const PLACES: usize = 65536;
 const SPREAD: f64 = 3000.0;
 
 const MAIN: &str = "
+// The lamps' colours, of luminance 1 as the page's are, so that the
+// lights' luminance does not follow from which lamp each is.
+struct RoadStyles { light_colours: array<vec4f, 6> }
+var<private> road_styles: RoadStyles = RoadStyles(array(
+    vec4f(1.0, 1.0, 1.0, 0.0),
+    vec4f(3.0, 0.5067, 0.0, 0.1), vec4f(1.7667, 0.8454, 0.2726, 0.4), vec4f(1.0, 1.0, 1.0, 0.7), vec4f(0.8, 1.0, 1.589, 1.0),
+    vec4f(1.0, 1.0, 1.0, 0.0),
+));
+
 @group(0) @binding(0) var<storage, read> land_in: array<u32>;
 @group(0) @binding(1) var<storage, read_write> land_out: array<f32>;
 
@@ -47,11 +56,11 @@ fn footprint(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f) -> f32 {
     let wanted = land_wanted(max(length(x), length(y)));
     let coarse = u32(floor(wanted));
     let f = wanted - floor(wanted);
-    var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, abs(det));
+    var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, abs(det), 0.8);
     if f > 0.0 && coarse < LAND_FINEST {
-        sum += f * land_octave(at, coarse + 1u, up, e1, e2, to_pixels, abs(det));
+        sum += f * land_octave(at, coarse + 1u, up, e1, e2, to_pixels, abs(det), 0.8);
     }
-    return sum;
+    return dot(sum, vec3f(0.2126, 0.7152, 0.0722));
 }
 
 fn word3(i: u32) -> vec3f {
@@ -181,7 +190,7 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
     }
     let roads = include_str!(concat!(env!("SHADERS"), "/roads.wgsl"));
     let start = roads.find("const LAND_CELL").expect("the land's points in roads.wgsl");
-    let end = roads.find("fn land_points(").expect("land_points in roads.wgsl");
+    let end = roads.find("fn land_mean(").expect("land_mean in roads.wgsl");
     let code = format!(
         "const PI = 3.14159265;\n{}{}{}",
         include_str!(concat!(env!("SHADERS"), "/noise.wgsl")),

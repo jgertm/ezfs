@@ -402,8 +402,7 @@ pub fn view(visual: &Visual, ac: &Aircraft, earth: &Earth, site: &Site, flight: 
         // The world's are added by the page: lights.rs.
         lamps,
         spots,
-        // The street lights' white, which the land's other light is
-        // taken to be too (`road::lighting`).
-        city_light: lights::Colour::White { kelvin: 3000.0 }.rgb(),
+        // The mean of the street lights' white and the land's other lamps.
+        city_light: crate::roads::city_light(),
     }
 }

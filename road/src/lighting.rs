@@ -41,6 +41,19 @@
 //! parks, signs and floodlights, is taken as `OTHER_TO_STREETS` times
 //! its street lights', and spread over the built-up land as the paver
 //! finds it (`paver/src/land.rs`).
+//!
+//! That light is of many kinds of lamp (`OTHER_LAMPS`). Their shares are
+//! those of the lamps over car parks and outdoor areas in the United
+//! States in 2018: 54.0% LED, 30.6% metal halide, 9.5% high pressure
+//! sodium, and 5.9% others, left out here. U.S. Department of Energy,
+//! *Adoption of Light-Emitting Diodes in Common Lighting Applications*
+//! (2020), figure 3.13:
+//! <https://www.energy.gov/eere/ssl/downloads/2020-led-adoption-report>.
+//! The shares are of lamps, taken here as of light. The colour
+//! temperatures are rules: 2,050 K for sodium, 4,000 K for metal halide,
+//! and half of the LEDs each at 3,000 K and 5,000 K. Street lights keep
+//! their one white: San José replaced its sodium street lights by 2023.
+//! <https://www.sanjoseca.gov/your-government/departments-offices/transportation/streets/streetlights/led-conversion-program>.
 
 use crate::class::Class;
 use crate::rules::Jurisdiction;
@@ -77,6 +90,10 @@ pub const UTILISATION: f32 = 0.4;
 /// The rest of a city's light to its street lights': Kyba et al. 2021,
 /// 0.79 / 0.21 (the module's notes).
 pub const OTHER_TO_STREETS: f32 = 0.79 / 0.21;
+
+/// The lamps of a city's other light: the share of it each kind sends,
+/// and its white, K (the module's notes). The shares' sum is 1.
+pub const OTHER_LAMPS: [(f32, f32); 4] = [(9.5 / 94.1, 2050.0), (27.0 / 94.1, 3000.0), (30.6 / 94.1, 4000.0), (27.0 / 94.1, 5000.0)];
 
 /// The reflectance of the ground the street lights light, for the light
 /// it sends up: asphalt and what is beside it, a rule.
