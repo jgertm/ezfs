@@ -807,7 +807,7 @@ impl Tuning {
     fn leaves_out(&self, draw: Draw) -> bool {
         match draw {
             Draw::Pavement | Draw::PavementDepth => self.no_pavement,
-            Draw::Landmark | Draw::Placed => self.no_landmarks,
+            Draw::Landmark | Draw::Placed | Draw::Plants => self.no_landmarks,
             Draw::Bridges => self.no_decks,
             Draw::Lights | Draw::GlareSplat => self.no_lights,
             Draw::Terrain | Draw::OpenWater | Draw::Shore => self.no_terrain,
@@ -1541,6 +1541,11 @@ enum Draw {
     /// (`Landmark::batched`), blended as `Landmark` is: one draw for each
     /// prototype, from the landmarks' arena (`Renderer::placed`).
     Placed,
+    /// Of those, the trees and the low plants: prototypes whose every face
+    /// is a leaf (`PLANTS`), which are most of the triangles of a view over
+    /// a town. The same shading, by a shader with nothing in it of panes,
+    /// lamps or patterns (landmark.wgsl, `PLANTS`).
+    Plants,
     /// The ordinary buildings, the tiles of the bridges' arena that are
     /// buildings, before the terrain: what is under them is not shaded.
     /// What a part covers of a pixel, where it is widened or fading, is
@@ -1624,7 +1629,7 @@ enum Draw {
     GlareSum,
 }
 
-const DRAWS: [Draw; 63] = [
+const DRAWS: [Draw; 64] = [
     Draw::Transmittance,
     Draw::MultipleScatteringSlices,
     Draw::MultipleScattering,
@@ -1656,6 +1661,7 @@ const DRAWS: [Draw; 63] = [
     Draw::RotorDecal,
     Draw::Sky,
     Draw::Landmark,
+    Draw::Plants,
     Draw::Placed,
     Draw::Buildings,
     Draw::BuildingsOpaque,
@@ -1730,6 +1736,7 @@ impl Draw {
             Draw::Sky => "sky",
             Draw::Landmark => "landmark",
             Draw::Placed => "placed landmarks",
+            Draw::Plants => "plants",
             Draw::Buildings => "buildings",
             Draw::BuildingsOpaque => "buildings opaque",
             Draw::BuildingsCheap => "buildings cheap",
@@ -1793,7 +1800,7 @@ impl Draw {
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => &["common", "atmosphere", "noise", "clouds", "materials", "traffic", "roads", "pavement"],
             Draw::Aircraft | Draw::Blades | Draw::Rotor => &["common", "atmosphere", "noise", "clouds", "aircraft"],
             Draw::Sky => &["common", "atmosphere", "noise", "clouds", "world"],
-            Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
+            Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder => &["common", "atmosphere", "noise", "clouds", "materials", "parts", "landmark"],
             Draw::Lights => &["common", "atmosphere", "noise", "clouds", "lights"],
             Draw::Stars => &["common", "atmosphere", "noise", "clouds", "stars"],
             Draw::Meter | Draw::MeterCells => &["common", "atmosphere", "noise", "clouds", "composite", "lut", "meter"],
@@ -1827,6 +1834,7 @@ impl Draw {
                 | Draw::Sky
                 | Draw::Landmark
                 | Draw::Placed
+                | Draw::Plants
                 | Draw::Buildings
                 | Draw::BuildingsCheap
                 | Draw::BuildingsOpaque
@@ -1881,6 +1889,7 @@ impl Draw {
         match self {
             Draw::Landmark => &["PLACED", "DECK_PAINT", "BILLBOARD_ART"],
             Draw::Placed => &["BATCH", "PLACED"],
+            Draw::Plants => &["BATCH", "PLACED", "PLANTS"],
             Draw::LandmarkShadow => &["BATCH", "PLACED"],
             Draw::LandmarkFaint => &["BATCH", "FADED", "PLACED", "DECK_PAINT"],
             // The bridges are landmarks drawn many at once.
@@ -2101,7 +2110,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::Scene, Target::SceneDistanceResolved],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Placed, Draw::Bridges, Draw::Lights, Draw::Stars, Draw::Blades, Draw::Rotor],
+        draws: &[Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::PavementDepth, Draw::TerrainDepth, Draw::Terrain, Draw::OpenWater, Draw::Shore, Draw::Pavement, Draw::Aircraft, Draw::Sky, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Lights, Draw::Stars, Draw::Blades, Draw::Rotor],
         when: When::Always,
         layer: None,
     },
@@ -2166,7 +2175,7 @@ const PASSES: [Pass; 43] = [
         colors: &[Target::SceneColor, Target::SceneDistance],
         resolve: &[Target::SceneThin, Target::SceneDistanceThin],
         depth: Some(Target::SceneDepth),
-        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::Aircraft, Draw::Landmark, Draw::Placed, Draw::Bridges, Draw::Blades],
+        draws: &[Draw::DepthPrime, Draw::BuildingsOpaque, Draw::Buildings, Draw::BuildingsCheap, Draw::Aircraft, Draw::Landmark, Draw::Plants, Draw::Placed, Draw::Bridges, Draw::Blades],
         when: When::Always,
         layer: None,
     },
@@ -3138,7 +3147,7 @@ fn layout_groups(draw: Draw) -> &'static [Group] {
         // And what the thin pass covers, which hides it (`DISC_LAYER`).
         Draw::Rotor => &[Group::Frame, Group::Aircraft, Group::Lamps],
         Draw::Landmark => &[Group::Frame, Group::Landmark],
-        Draw::Placed | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
+        Draw::Placed | Draw::Plants | Draw::LandmarkShadow | Draw::LandmarkFaint | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow => &[Group::Frame, Group::Bridges],
         Draw::Tonemap => &[Group::Empty, Group::Tonemap],
         Draw::DepthPrime => &[Group::Empty, Group::Prime],
         Draw::Compose => &[Group::Empty, Group::Compose],
@@ -3721,7 +3730,7 @@ fn pipelines(
         let depth_use = match draw {
             Draw::Terrain | Draw::OpenWater | Draw::Shore if tuning.prepass => Some(DepthUse::Same),
             Draw::DepthPrime => Some(DepthUse::Prime),
-            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
+            Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::Aircraft | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::AircraftShadow | Draw::LandmarkShadow | Draw::BridgesShadow => {
                 Some(DepthUse::Surface)
             }
             // The pavement's surface where it covers whole pixels, before
@@ -3793,7 +3802,7 @@ fn pipelines(
             Some(wgpu::BlendState { color: SCREEN, alpha: SCREEN })
         } else if draw == Draw::BuildingsSolid {
             Some(wgpu::BlendState { color: OVER, alpha: COVERS_WATER })
-        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades) {
+        } else if matches!(draw, Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Bridges | Draw::Pavement | Draw::Compose | Draw::Rotor | Draw::Blades) {
             Some(wgpu::BlendState { color: OVER, alpha: OVER })
         } else if matches!(draw, Draw::LandmarkFaint | Draw::RotorShadow | Draw::RotorDecal) {
             Some(wgpu::BlendState { color: MULTIPLY, alpha: MULTIPLY })
@@ -3894,7 +3903,7 @@ fn pipelines(
             Draw::Terrain | Draw::OpenWater | Draw::Shore | Draw::TerrainDepth | Draw::SeaState | Draw::LandUnder | Draw::OpenUnder | Draw::ShoreUnder => vec![Some(terrain_layout)],
             Draw::Pavement | Draw::PavementDepth | Draw::PavementUnder | Draw::PavementUnflag => vec![Some(pavement_layout)],
             Draw::Aircraft | Draw::Blades | Draw::AircraftShadow => vec![Some(model_layout)],
-            Draw::Landmark | Draw::Placed => vec![Some(landmark_layout), Some(placements)],
+            Draw::Landmark | Draw::Placed | Draw::Plants => vec![Some(landmark_layout), Some(placements)],
             Draw::LandmarkShadow | Draw::LandmarkFaint => vec![Some(landmark_layout), Some(placements), Some(cascade_layout)],
             Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::BridgesShadow | Draw::LargeUnder | Draw::SolidUnder => vec![Some(landmark_layout)],
             Draw::Stars => vec![Some(star_layout)],
@@ -3905,7 +3914,7 @@ fn pipelines(
         // so are a landmark's. A terrain skirt faces whichever way its
         // edge does. From the sun every face of a landmark is drawn:
         // a building stands on the ground without a floor.
-        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
+        let cull_mode = matches!(draw, Draw::Aircraft | Draw::Blades | Draw::Landmark | Draw::Placed | Draw::Plants | Draw::Buildings | Draw::BuildingsOpaque | Draw::BuildingsCheap | Draw::BuildingsCheap | Draw::BuildingsLarge | Draw::BuildingsSolid | Draw::Bridges | Draw::LargeUnder | Draw::SolidUnder).then_some(wgpu::Face::Back);
         // The rotors' shadow's cylinder from inside: each pixel it covers
         // once, the camera in it or not.
         let cull_mode = if draw == Draw::RotorDecal { Some(wgpu::Face::Front) } else { cull_mode };
@@ -5300,7 +5309,14 @@ struct Placed {
     /// The prototype's vertices and indices, hashed: placed landmarks
     /// with the same one cast their shadows together.
     prototype: u64,
+    /// Whether it is drawn as `Draw::Plants`.
+    plants: bool,
 }
+
+/// The finishes that `Draw::Plants` draws: the crowns of trees and the low
+/// plants (materials.wgsl, `FINISHES`). Each is a plain colour and a
+/// roughness, with no grain, metal, panes or light of its own.
+const PLANTS: [std::ops::RangeInclusive<u32>; 2] = [84..=87, 92..=95];
 
 // Small contiguous runs keep instance order, while bounding shadow work
 // independently of a whole streaming tile.
@@ -5336,11 +5352,12 @@ struct Landmark {
 /// the order of the view, and their instances copied into `instances`,
 /// those of one prototype one after another. Each prototype is one draw
 /// (`placed`: the landmark whose indices it draws, where its instances
-/// begin, and how many). The copy is made again only when the keys change.
+/// begin, how many, and whether it is drawn as `Draw::Plants`). The copy
+/// is made again only when the keys change.
 #[derive(Default)]
 struct PlacedBatch {
     keys: Vec<u64>,
-    placed: Vec<(u64, u32, u32)>,
+    placed: Vec<(u64, u32, u32, bool)>,
     instances: Option<wgpu::Buffer>,
 }
 
@@ -8069,6 +8086,7 @@ impl Renderer {
                 buffer: buffer("placed landmark", bytemuck::cast_slice(&table), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC),
                 count: mesh.placements.len() as u32,
                 prototype: digest,
+                plants: mesh.vertices.iter().all(|v| PLANTS.iter().any(|finishes| finishes.contains(&(v.material & 255)))),
             };
             // A rotating blade can occupy any point on its disc, and the
             // nacelle yaws. Enclose all orientations about the prototype hub.
@@ -9246,7 +9264,7 @@ impl Renderer {
         stats.drawn_bytes += self.caster_batches.iter().flatten().filter(|batch| batch.keys.len() > 1).map(|batch| u64::from(batch.count) * 4).sum::<u64>();
         // And the placed landmarks' instances copied together for them.
         stats.drawn_bytes += self.caster_batches.iter().flatten().flat_map(|batch| &batch.placed).map(|&(_, _, n)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
-        stats.drawn_bytes += self.placed.placed.iter().map(|&(_, _, n)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
+        stats.drawn_bytes += self.placed.placed.iter().map(|&(_, _, n, _)| u64::from(n) * INSTANCE_BYTES).sum::<u64>();
 
         // What the GPU has sent back since the last frame, and whether
         // there is room to measure this one.
@@ -9785,7 +9803,8 @@ impl Renderer {
             }
             Draw::Rotor => Drawn::default(),
             Draw::Landmark => self.draw_landmarks(pass, view.expect("a view")),
-            Draw::Placed => self.draw_placed(pass),
+            Draw::Placed => self.draw_placed(pass, false),
+            Draw::Plants => self.draw_placed(pass, true),
             Draw::Buildings => self.draw_buildings(pass, false),
             Draw::BuildingsCheap => self.draw_buildings_cheap(pass),
             Draw::BuildingsOpaque => self.draw_buildings(pass, true),
@@ -10075,7 +10094,7 @@ impl Renderer {
         let mut at = 0u32;
         for (_, keys) in &prototypes {
             let count: u32 = keys.iter().map(|k| self.landmarks[k].placed.as_ref().unwrap().count).sum();
-            batch.placed.push((keys[0], at, count));
+            batch.placed.push((keys[0], at, count, self.landmarks[&keys[0]].placed.as_ref().unwrap().plants));
             at += count;
         }
         let bytes = u64::from(at) * INSTANCE_BYTES;
@@ -10104,17 +10123,17 @@ impl Renderer {
         batch.keys = keys;
     }
 
-    fn draw_placed(&self, pass: &mut wgpu::RenderPass) -> Drawn {
+    fn draw_placed(&self, pass: &mut wgpu::RenderPass, plants: bool) -> Drawn {
         let batch = &self.placed;
         let mut drawn = Drawn::default();
-        if batch.placed.is_empty() {
+        if !batch.placed.iter().any(|draw| draw.3 == plants) {
             return drawn;
         }
         let arena = &self.landmark_arena;
         pass.set_bind_group(1, &arena.bind_group, &[]);
         pass.set_vertex_buffer(0, arena.vertices.slice(..));
         pass.set_index_buffer(arena.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for &(key, at, instances) in &batch.placed {
+        for &(key, at, instances, _) in batch.placed.iter().filter(|draw| draw.3 == plants) {
             let (first, count) = arena.held[&key].indices;
             pass.set_vertex_buffer(1, batch.instances.as_ref().unwrap().slice(u64::from(at) * INSTANCE_BYTES..));
             pass.draw_indexed(first..first + count, 0, 0..instances);
