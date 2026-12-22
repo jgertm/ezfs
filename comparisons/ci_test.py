@@ -1,4 +1,4 @@
-"""The comparisons of a pull request from the job matrix to the tick, with a
+"""The comparisons of a pull request from the build to the tick, with a
 made-up `bb` and a made-up GitHub."""
 
 import http.server
@@ -27,7 +27,7 @@ case $1 in
     cat log ;;
   execute)
     if [[ -e away ]]; then rm away; echo 'rpc error: No registered executors in pool "deck" with os "linux"' >&2; exit 1; fi ;;
-  download) cp report.json "${2#--output_file=}" ;;
+  download) echo "$3" >>digests; cp report.json "${2#--output_file=}" ;;
 esac
 """
 
@@ -98,12 +98,12 @@ class Comparisons(unittest.TestCase):
     def ci(self, *args):
         return subprocess.run([sys.executable, str(CI), *map(str, args)], env=self.env, capture_output=True, text=True)
 
-    def publish(self, head, reports, matrix=("weather", "pc21")):
+    def publish(self, head, reports):
         directory = self.dir / f"reports-{head}"
         directory.mkdir()
         for name, made in reports.items():
             (directory / f"{name}.json").write_text(json.dumps(made))
-        result = self.ci("publish", "--repository=o/r", "--pull=7", f"--head={head}", f"--reports={directory}", "--matrix", json.dumps([{"name": name} for name in matrix]) if matrix else "")
+        result = self.ci("publish", "--repository=o/r", "--pull=7", f"--head={head}", f"--reports={directory}")
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def tick(self, mark):
@@ -112,47 +112,33 @@ class Comparisons(unittest.TestCase):
         result = self.ci("approve", "--repository=o/r", "--pull=7")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_find_lists_the_comparisons_of_both_sides(self):
-        # The runner starts a script's first line with a color.
-        log = (
-            "\x1b[mCOMPARISON change //a/pc21:pc21_comparison\nCOMPARISON change //gallery:weather_comparison\nCOMPARISONS change 2\nnoise\n"
-            "\x1b[0;32mCOMPARISON main //gallery:weather_comparison\nCOMPARISON main //gallery:old_comparison\nCOMPARISONS main 2\n"
-        )
+    def generate(self, log):
         (self.dir / "log").write_text(log)
-        result = self.ci("find", "--commit=c", "--main=m", f"--output={self.dir / 'output'}")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        matrix = json.loads((self.dir / "output").read_text().removeprefix("matrix="))
-        self.assertEqual(
-            [(e["name"], e["target"], e["change"], e["main"]) for e in matrix],
-            [("pc21", "//a/pc21:pc21_comparison", True, False), ("old", "//gallery:old_comparison", False, True), ("weather", "//gallery:weather_comparison", True, True)],
-        )
-
-        # A line that is lost fails the job.
-        (self.dir / "log").write_text(log.replace("COMPARISON main //gallery:old", "lost"))
-        self.assertIn("Read 1 comparisons of main", self.ci("find", "--commit=c", "--main=m", f"--output={self.dir / 'output'}").stderr)
-
-    def compare(self, *sides):
-        (self.dir / "log").write_text(f"built\n\x1b[mREPORT {'a' * 64}/12\n")
         (self.dir / "report.json").write_text(json.dumps(report(changed=["x.png"], pages=["p"])))
-        return self.ci("compare", "--commit=c", "--main=m", "--target=//g:weather_comparison", *sides, f"--out={self.dir / 'out/weather.json'}")
+        return self.ci("generate", "--commit=c", "--main=m", f"--out={self.dir / 'out'}")
 
-    def test_compare_waits_for_the_deck_and_goes_on(self):
+    def calls(self):
+        return (self.dir / "calls").read_text().split()
+
+    # The runner starts a script's first line with a color.
+    LOG = f"built\n\x1b[mREPORT pc21 {'a' * 64}/12\nREPORT weather {'b' * 64}/13\nREPORTS 2\n"
+
+    def test_generate_waits_for_the_deck_and_goes_on(self):
         (self.dir / "away").touch()
-        result = self.compare("--on-main", "--on-change")
+        result = self.generate(self.LOG)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((self.dir / "calls").read_text().split(), ["remote", "execute", "execute", "remote", "download"])
-        self.assertEqual(json.loads((self.dir / "out/weather.json").read_text())["changed"], ["x.png"])
+        self.assertEqual(self.calls(), ["remote", "execute", "execute", "remote", "download", "download"])
+        self.assertEqual((self.dir / "digests").read_text().split(), [f"/blobs/{'a' * 64}/12", f"/blobs/{'b' * 64}/13"])
+        self.assertEqual(sorted(path.name for path in (self.dir / "out").iterdir()), ["pc21.json", "weather.json"])
 
-    def test_compare_does_not_try_a_failure_again(self):
+    def test_generate_does_not_try_a_failure_again(self):
         (self.dir / "broken").touch()
-        self.assertEqual(self.compare("--on-main", "--on-change").returncode, 1)
-        self.assertEqual((self.dir / "calls").read_text().split(), ["remote"])
+        self.assertEqual(self.generate(self.LOG).returncode, 1)
+        self.assertEqual(self.calls(), ["remote"])
 
-    def test_compare_builds_only_the_sides_that_have_the_target(self):
-        self.compare("--on-change")
-        self.assertIn("if false; then", (self.dir / "script").read_text())
-        self.compare("--on-main")
-        self.assertNotIn("--//comparisons:compared", (self.dir / "script").read_text())
+    def test_a_report_that_the_log_lost_fails_the_job(self):
+        result = self.generate(self.LOG.replace("REPORT pc21", "lost"))
+        self.assertIn("Read 1 reports from the log, which lists 2", result.stderr)
 
     def test_a_tick_covers_the_pull_request(self):
         # Nothing differs: no comment.
@@ -185,10 +171,9 @@ class Comparisons(unittest.TestCase):
         self.assertIn("- [x] I reviewed", self.github.comments[-1]["body"])
 
         # What was not drawn blocks, also with the tick.
-        self.publish("four", {"weather": report()})
-        self.assertEqual(self.github.statuses["four"], ("failure", "Not compared: pc21"))
-        self.publish("five", {}, matrix=())
-        self.assertEqual(self.github.statuses["five"], ("failure", "Not compared: all"))
+        self.publish("four", {})
+        self.assertEqual(self.github.statuses["four"], ("failure", "The comparisons were not made"))
+        self.assertEqual(sorted(self.github.artifacts), ["pc21"])
 
     def test_a_tick_that_is_not_counted_yet_stays_and_does_not_count(self):
         differs = {"weather": report(changed=["a.png"], pages=["p"]), "pc21": report()}

@@ -60,59 +60,29 @@ jobs:
             --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
             --script="echo; echo '::endgroup::'; bazel test --config=rbe --config=ci --remote_download_outputs=minimal //... && echo Done. && echo '::group::Clean up the runner'"
 
-  # The comparisons with main (comparisons/README.md, "In a pull request"):
-  # a job for each target with the tag `comparison`, and their reports.
-  find:
+  # The comparisons with main (comparisons/README.md, "In a pull request").
+  generate-comparisons:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      main: ${{ steps.main.outputs.commit }}
-      matrix: ${{ steps.find.outputs.matrix }}
+    # The job waits for the Steam Deck.
+    timeout-minutes: 350
     steps:
       # The merge of the pull request into main, and its parents.
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 2
       - uses: ./.github/actions/bb
-      - id: main
-        run: echo "commit=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
-      - id: find
-        env:
-          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-          MAIN: ${{ steps.main.outputs.commit }}
-        run: exec python3 comparisons/ci.py find --commit="$GITHUB_SHA" --main="$MAIN" --output="$GITHUB_OUTPUT"
-
-  compare:
-    name: compare ${{ matrix.name }}
-    needs: find
-    runs-on: ubuntu-24.04
-    # The job waits for the Steam Deck.
-    timeout-minutes: 350
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.find.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/bb
       - env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-          MAIN: ${{ needs.find.outputs.main }}
-          TARGET: ${{ matrix.target }}
-          NAME: ${{ matrix.name }}
-          SIDES: ${{ matrix.main && '--on-main' || '' }} ${{ matrix.change && '--on-change' || '' }}
-        run: |
-          # shellcheck disable=SC2086 # SIDES is words
-          exec python3 comparisons/ci.py compare --commit="$GITHUB_SHA" --main="$MAIN" --target="$TARGET" $SIDES --out="reports/$NAME.json"
+        run: exec python3 comparisons/ci.py generate --commit="$GITHUB_SHA" --main="$(git rev-parse HEAD^1)" --out=reports
       - uses: actions/upload-artifact@v7.0.2
         with:
-          name: report-${{ matrix.name }}
+          name: comparisons
           path: reports/
           retention-days: 7
 
   # Sets the commit status `comparisons`, which a merge requires.
-  report:
-    needs: [find, compare]
+  report-comparisons:
+    needs: generate-comparisons
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -125,14 +95,13 @@ jobs:
       statuses: write
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/download-artifact@v8.0.2
+      - if: needs.generate-comparisons.result == 'success'
+        uses: actions/download-artifact@v8.0.2
         with:
-          pattern: report-*
+          name: comparisons
           path: reports
-          merge-multiple: true
       - env:
           GITHUB_TOKEN: ${{ github.token }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          MATRIX: ${{ needs.find.outputs.matrix }}
           PULL: ${{ github.event.pull_request.number }}
-        run: exec python3 comparisons/ci.py publish --repository="$GITHUB_REPOSITORY" --pull="$PULL" --head="$HEAD" --matrix="$MATRIX" --reports=reports
+        run: exec python3 comparisons/ci.py publish --repository="$GITHUB_REPOSITORY" --pull="$PULL" --head="$HEAD" --reports=reports

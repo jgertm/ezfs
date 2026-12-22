@@ -20,7 +20,7 @@ jobs:
       && github.event.sender.login == github.repository_owner
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # As the job `report` in presubmit.yml, which writes the comment.
+    # As the job `report-comparisons` in presubmit.yml, which writes the comment.
     concurrency:
       group: comparisons-comment-${{ github.event.issue.number }}
     permissions:

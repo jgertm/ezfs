@@ -1,6 +1,6 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "drawer", "report")
+load(":defs.bzl", "drawer")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -46,14 +46,14 @@ drawer(
     visibility = ["//visibility:public"],
 )
 
-# Compares the files of a comparison with those of main. The presubmit
-# (ci.py) puts main's in main/, which Git ignores:
-#
-#   bazelisk build --//comparisons:compared=//gallery:weather_comparison //comparisons:report
+# Compares the files of a comparison with those of main: `report` in
+# defs.bzl, of which the presubmit (ci.py) makes one for each comparison
+# in the package main/, which Git ignores.
 rust_binary(
     name = "reporter",
     srcs = ["src/report.rs"],
     edition = "2024",
+    visibility = ["//comparisons:__subpackages__"],
     deps = _REPORTER_DEPS,
 )
 
@@ -62,23 +62,6 @@ rust_test(
     size = "small",
     crate = ":reporter",
     edition = "2024",
-)
-
-filegroup(name = "nothing")
-
-label_flag(
-    name = "compared",
-    build_setting_default = ":nothing",
-)
-
-report(
-    name = "report",
-    after = ":compared",
-    before = glob(
-        ["main/**"],
-        allow_empty = True,
-    ),
-    tags = ["manual"],
 )
 
 # The driver of the presubmit, which GitHub's runner starts from the

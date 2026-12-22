@@ -19,7 +19,7 @@ A new commit cancels the check of the commit before it.
 The [browser tests](../../browser/README.md) run on the remote runner itself, which is Ubuntu 24.04 with a user that is not root.
 The job does not run a `manual` test. Tag a test `manual` if BuildBuddy cannot run it.
 
-The jobs `find`, `compare`, and `report` make the [comparisons](../../comparisons/README.md#in-a-pull-request).
+The jobs `generate-comparisons` and `report-comparisons` make the [comparisons](../../comparisons/README.md#in-a-pull-request).
 A merge requires the check `tests` and the commit status `comparisons`.
 
 Only a collaborator can open a pull request. This repository setting protects the [Deck worker](../../deck/worker/README.md#sandbox).

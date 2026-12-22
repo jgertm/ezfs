@@ -34,9 +34,8 @@ The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull
 
 | Job | Function |
 |---|---|
-| `find` | Finds the comparisons of both commits. A comparison that only one commit has is new or removed. |
-| `compare` | Makes one comparison for both commits, and its report. There is a job for each comparison. |
-| `report` | Attaches the reports to the pull request, writes the comment, and sets the commit status `comparisons`. |
+| `generate-comparisons` | Finds the comparisons of both commits, makes them, and makes a report of each. A comparison that only one commit has is new or removed. |
+| `report-comparisons` | Attaches the reports to the pull request, writes the comment, and sets the commit status `comparisons`. |
 
 Do these steps if the comment shows a difference:
 
@@ -48,7 +47,7 @@ The tick stays valid for later commits of the pull request. Remove the tick to b
 [review.yml](../.github/workflows/review.yml) counts the tick.
 
 If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails, and the merge stays blocked.
-Wake the Deck and run the failed jobs again. The pictures that it drew before are in the cache.
+Wake the Deck and run the failed job again. The pictures that it drew before are in the cache.
 
 ## Reports
 
@@ -64,19 +63,11 @@ Wake the Deck and run the failed jobs again. The pictures that it drew before ar
 Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
 The largest difference comes first. GitHub limits the size of an artifact, so a long report has more than one page.
 
-To make a report on this machine, put the files of `main` in `comparisons/main/`, with their paths from `bazel-bin/`. Then build the report.
-
-```sh
-bazelisk build --config=rbe --//comparisons:compared=//assets/aircraft/pc21:pc21_comparison //comparisons:report
-```
-
-`bazel-bin/comparisons/report.json` has the pages.
-
 ## Add a comparison
 
 - For a scene, add it to [the gallery](../gallery/BUILD.bazel).
 - For other pictures, use `picture_comparison` from [defs.bzl](defs.bzl). A picture has the query of a [page address](../app/src/start.rs).
-- For other files, put the tags in `COMPARISON` on a target that returns the files.
+- For other files, put the tags in `COMPARISON` on a target that returns the files. Make it visible to `VISIBLE`.
 
 ## The program that draws
 
