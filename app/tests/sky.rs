@@ -36,6 +36,16 @@
 //!   `SUNSET_LUMINANCE` and `SUNSET_CHROMATICITY` in u'v'. No published
 //!   measurement of the colour of the sunset sky under a known
 //!   atmosphere was found to hold it to instead.
+//! - **An urban overcast at night**, lit by the city below: under low
+//!   stratus over Palo Alto on a moonless night the sky is within the 9
+//!   to 170 mcd/m² measured under urban overcasts (Hänel et al.,
+//!   "Measuring night sky brightness: methods and challenges", J. Quant.
+//!   Spectrosc. Radiat. Transfer 2018, table 2), and brighter than the
+//!   clear sky there by the 10.1 times measured inside Berlin (Kyba et
+//!   al., "Cloud coverage acts as an amplifier for ecological light
+//!   pollution in urban ecosystems", PLoS ONE 6(3), e17307, 2011), within
+//!   a factor of two: the ratio does not depend on how much light the
+//!   town sends up.
 //! - **Night**: a moonless night, in the Sierra, has no black band at the
 //!   horizon, and is darker as shown than the moonlit one, which is
 //!   darker than day, with the sky of the moonless one still above the
@@ -377,5 +387,25 @@ fn the_sky_is_as_bright_as_the_real_one() -> io::Result<()> {
     assert!(day > 2.0 * moon_sky, "the day's sky {day:.3} is not twice the moonlit one's {moon_sky:.4}");
     assert!(here_ground > 2.0 * star_ground && here_sky > star_sky, "over Tahoe moonlight is not brighter than starlight");
     assert!(star_sky > 0.01, "the starlit sky is {star_sky:.4} exposed, below what shows");
+    Ok(())
+}
+
+#[test]
+fn the_city_lights_an_overcast() -> io::Result<()> {
+    let server = env::var("SERVER").expect("SERVER is set by the build");
+    let server = gallery::serve(Path::new(&server), &[])?;
+    let size = (640, 360);
+    let mut chrome = Chrome::launch(size.0, size.1)?;
+    // Midnight without a moon, looking straight up.
+    let place = "camera=cockpit&lat=37.43&lon=-122.13&agl=150&heading=270&pitch=90&date=2026-06-15&time=07:00&probe=320,60;40,180;600,180";
+    let mut sky = |clouds: &str| -> io::Result<f64> {
+        let drawn = probe(&mut chrome, server.port, size, &format!("{place}&clouds={clouds}"))?;
+        Ok(drawn.points.iter().map(|p| p.luminance).sum::<f64>() / drawn.points.len() as f64)
+    };
+    let (overcast, clear) = (sky("OVC015ST/025")?, sky("")?);
+    println!("  overcast {:.1} mcd/m², clear {:.1}", 1e3 * overcast, 1e3 * clear);
+    assert!((9e-3..170e-3).contains(&overcast), "the overcast is {overcast:.2e} cd/m²");
+    let ratio = overcast / clear;
+    assert!((10.1 / 2.0..10.1 * 2.0).contains(&ratio), "the overcast is {ratio:.1} times the clear sky, 10.1 measured");
     Ok(())
 }
