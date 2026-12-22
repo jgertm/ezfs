@@ -96,3 +96,21 @@ fn the_lights_stand_on_the_same_ground_after_another_scene() {
     let moved = own.iter().zip(&after).filter(|(a, b)| a != b).count();
     assert_eq!(moved, 0, "of {} lights", own.len());
 }
+
+/// The first frame of a night after a day has its lights. A still's
+/// exposure is read from it.
+#[test]
+fn the_first_frame_of_a_night_after_a_day_has_its_lights() {
+    let scene = |time: &str| format!("{SCENE}&{SAP_CENTER}").replace("time=18:30", time);
+    let mut sim = headless::settled(&scene("time=20:00"), DECK);
+    let day = sim.lamps_drawn().len();
+    sim.set_scene(&format!("?{}", scene("time=07:00"))).expect("the scene");
+    while !sim.completed() {
+        headless::frames(&mut sim, 1);
+    }
+    let first = sim.lamps_drawn().len();
+    then(&mut sim, &scene("time=07:00"));
+    let night = sim.lamps_drawn().len();
+    assert!(night > day + 1000, "{night} lights by night, {day} by day");
+    assert_eq!(first, night);
+}
