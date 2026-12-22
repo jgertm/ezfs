@@ -76,6 +76,22 @@ fn a_changed_picture_has_modes() -> io::Result<()> {
     // The page does not scroll sideways for it.
     assert_eq!(c.evaluate("document.documentElement.scrollWidth <= innerWidth")?, json!(true));
 
+    // Highlight: blue where the white square was, orange where it is now,
+    // and nothing else marked.
+    select(&mut c, "highlight")?;
+    c.wait_for("document.querySelector('canvas').dataset.drawn === ''", limit)?;
+    c.evaluate("window.pixels = document.querySelector('canvas').getContext('2d').getImageData(0, 0, 320, 180).data")?;
+    let marked = |c: &mut Chrome, what: &str, (x, y): (u32, u32)| {
+        c.evaluate(&format!(
+            "{{ const at = Array.from({{length: 320 * 180}}, (_, n) => n).filter(n => {{ const [r, g, b] = pixels.subarray(4 * n); return {what} }}); \
+             [at.length, at.every(n => n % 320 >= {x} && n % 320 < {x} + 40 && Math.floor(n / 320) >= {y} && Math.floor(n / 320) < {y} + 40)] }}"
+        ))
+    };
+    assert_eq!(marked(&mut c, "b > r + 50", (40, 40))?, json!([1600, true]));
+    assert_eq!(marked(&mut c, "r > b + 50", (200, 100))?, json!([1600, true]));
+    assert_eq!(c.evaluate("pixels.filter((_, i) => i % 4 === 0 && (pixels[i] !== pixels[i + 1] || pixels[i] !== pixels[i + 2])).length")?, 3200);
+    assert_eq!(c.evaluate("getComputedStyle(document.querySelector('figure')).display")?, "none");
+
     // Each picture has a mode of its own.
     assert_eq!(c.evaluate("document.querySelectorAll('.diff')[1].elements.mode.value")?, "slider");
     Ok(())

@@ -84,7 +84,10 @@ exports_files(["inputs_test.py"])
 rust_binary(
     name = "reporter",
     srcs = ["src/report.rs"],
-    compile_data = ["src/report.css"],
+    compile_data = [
+        "src/report.css",
+        "src/report.js",
+    ],
     edition = "2024",
     visibility = ["//comparisons:__subpackages__"],
     deps = _REPORTER_DEPS,
