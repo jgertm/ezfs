@@ -55,10 +55,15 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 
 | File | The report shows |
 |---|---|
-| `.png` | `main` on the left of a line, and the change on the right. Drag the line. |
+| `.png` | Both pictures. Select a mode above them. |
 | `.json` | A table of the values that changed |
 | Other text | The lines that changed |
 | Other files | The size and the checksum |
+
+| Mode of a picture | Function |
+|---|---|
+| Slider | Shows `main` on the left of a line, and the change on the right. Drag the line. |
+| Side by side | Shows `main` beside the change. |
 
 Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.
