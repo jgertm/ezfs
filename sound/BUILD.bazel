@@ -28,12 +28,14 @@ rust_test(
     srcs = ["tests/synth.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",
     ],
     edition = "2024",
     env = {
         "C172": "$(rootpath //assets/aircraft/c172sp:flight)",
+        "F4U": "$(rootpath //assets/aircraft/f4u:flight)",
         "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
         "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",
     },
@@ -67,6 +69,39 @@ rust_shared_library(
     deps = ["//noise"],
 )
 
+# Each aircraft's sound comparison is built from these: aircraft_model
+# (assets/aircraft/aircraft.bzl).
+exports_files([
+    "tools/cases.rs",
+    "tools/compare.rs",
+    "tools/flights.rs",
+])
+
+# How an aircraft's sound is shown beside recordings and beside main's:
+# `compare`'s page, and a report of //comparisons.
+rust_library(
+    name = "page",
+    srcs = ["page/page.rs"],
+    compile_data = [
+        "page/page.css",
+        "page/page.js",
+    ],
+    crate_root = "page/page.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@crates//:base64",
+        "@crates//:serde",
+    ],
+)
+
+rust_test(
+    name = "page_test",
+    size = "small",
+    crate = ":page",
+    edition = "2024",
+)
+
 wasm_module(
     name = "wasm",
     out = "sound.wasm",
@@ -74,12 +109,48 @@ wasm_module(
     visibility = ["//visibility:public"],
 )
 
+# What an idling piston engine repeats every cycle, from a recording:
+# README.md, "The rhythm of an idle".
+rust_binary(
+    name = "rhythm",
+    srcs = [
+        "tools/cases.rs",
+        "tools/flights.rs",
+        "tools/rhythm.rs",
+    ],
+    args = [
+        "--ffmpeg",
+        "$(rootpath @multitool//tools/ffmpeg)",
+    ],
+    crate_root = "tools/rhythm.rs",
+    data = ["@multitool//tools/ffmpeg"],
+    edition = "2024",
+    tags = ["manual"],
+    deps = [
+        ":sound",
+        "//flightlab",
+        "//laps",
+        "//model",
+        "//session",
+        "//sim",
+        "@crates//:clap",
+        "@crates//:glam",
+        "@crates//:png",
+        "@crates//:serde",
+        "@crates//:toml",
+    ],
+)
+
 # WAV files and their spectrograms of the PC-21 flown through a scripted
 # sequence, heard from the cockpit and from the chase camera: for
 # listening and looking at. `bazelisk run //sound:listen -- --out <dir>`.
 rust_binary(
     name = "listen",
-    srcs = ["tools/listen.rs"],
+    srcs = [
+        "tools/flights.rs",
+        "tools/listen.rs",
+    ],
+    crate_root = "tools/listen.rs",
     data = [
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",

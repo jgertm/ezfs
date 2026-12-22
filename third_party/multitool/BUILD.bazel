@@ -1,4 +1,7 @@
 # Tools for looking at the build itself, pinned by checksum in
 # multitool.lock.json and fetched by rules_multitool:
 # `bazelisk run @multitool//tools/<name> -- ...`. README, "Profiling".
+# yt-dlp, with deno for YouTube's scripts, and ffmpeg get and read the
+# recordings of aircraft (//sound:defs.bzl). ffmpeg's builds keep only the
+# last release of each month for long: pin one of those.
 exports_files(["multitool.lock.json"])

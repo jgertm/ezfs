@@ -1,0 +1,33 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "TRVp3RrUolo" # JB Aviation: a Roulette starts and leaves Bendigo
+from = 80.0
+to = 91.0
+speed = 951
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "__eLNYw6tMU" # Avalon Airport Spotter: take-off from Williamtown
+from = 35.0
+to = 42.0
+speed = 1992
+
+[[recording]]
+power = "idle"
+place = "cockpit"
+video = "HW9tHEIUWrA" # Pilatus: standing before its take-off
+from = 4.2
+to = 8.3
+speed = 825
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "PaErmMEMC9Y" # Klazrep: HB-HZC takes off
+from = 18.0
+to = 24.0
+speed = 2006

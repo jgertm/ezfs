@@ -10,6 +10,7 @@ Each aircraft directory has a README. Use one as an example.
 | `model.py` | The `build(airframe)` function for the visual model |
 | `flight.toml` | Mass properties, aerodynamic coefficients, engine, gear, and permitted fit ranges |
 | `reference/*.toml` | Published values, source units, conditions, and citations |
+| `recordings.toml` | Times in public recordings for the [sound comparison](../../sound/README.md) |
 | `handbook.rs` | Scripted measurements, independent references, and tolerances |
 | `BUILD.bazel` | Targets for the model, reference data, flight data, previews, and tests |
 
@@ -128,8 +129,9 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 10. Implement the comparisons in `handbook.rs`.
 11. Declare the aircraft targets with the [build macros](aircraft.bzl).
 12. Add the `[panel]` record to `airframe.toml`.
-13. Add the aircraft to the [fleet list](fleet.bzl).
-14. Document estimates, unmodeled features, and deviations from the references.
+13. Fit the [sound](#fit-the-sound) to recordings of the aircraft.
+14. Add the aircraft to the [fleet list](fleet.bzl).
+15. Document estimates, unmodeled features, and deviations from the references.
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
 
@@ -169,6 +171,19 @@ Refer the engine speed and the governor speed to the propeller shaft. Take the g
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.
 Estimate missing parameters for this aircraft. Keep reusable tools independent of aircraft names.
 
+### Fit the sound
+
+1. Find recordings at idle and at full power, from outside and from the cockpit.
+2. Listen to each full clip. Reject a clip with speech, wind, handling noise, silence, or a change of power.
+3. Enter each clip in `recordings.toml` with its source and its times. Add its video to `videos` in `BUILD.bazel`.
+4. Calculate the propeller speed from the tones of the recording. Enter it as `speed`.
+5. Enter the loudness from published noise levels. The level of a recording has no meaning.
+6. Fit the `[sound]` table in this sequence: tones, balance of the frequencies, rumble, hiss, [rhythm at idle](../../sound/README.md#the-rhythm-of-an-idle).
+7. Listen to the [comparison](../../sound/README.md#compare-with-recordings) after each step. Change one thing at a time.
+
+Two aircraft of one type can have different sounds. Do not calculate a mean of two recordings.
+If a shared constant does not agree with this aircraft, give the aircraft its own value.
+
 ## Acceptance checks
 
 - Integrate the measured planform and compare its area with the published wing area.
@@ -200,6 +215,10 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Divide each stability derivative into the shares of the wing, the bodies and the tail. A correct sum can hide two errors.
 - Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
 - Check that the flight model and the visual model use the same blade twist and chord.
+- Ask a person to compare the synthesizer with each recording by ear. A small spectrum error does not prove a good sound.
+- Compare the rumble below 200 Hz with the tones there. Equal levels in a band can hide noise in place of a tone.
+- Check the sound level in the simulator after each fit. The comparison with a recording hides a change of loudness.
+- Run the sound comparison of each other aircraft. Confirm that its sound did not change.
 - Run `bazelisk test //assets/aircraft/<id>:all`.
 - Run `bazelisk build //assets/aircraft/<id>:all`.
 

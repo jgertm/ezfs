@@ -7,6 +7,7 @@ load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flig
 _REPORTER_DEPS = [
     "//gallery",
     "//laps",
+    "//sound:page",
     "//video",
     "@crates//:base64",
     "@crates//:clap",
@@ -332,6 +333,7 @@ browser_test(
     },
     deps = [
         "//browser",
+        "//sound:page",
         "//video",
         "@crates//:png",
         "@crates//:serde_json",

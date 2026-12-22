@@ -1,0 +1,15 @@
+.sound { --recording: light-dark(#1a1a1a, #eee); --main: #c2570c; --change: #1d6fd1; display: grid; gap: 1.8rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)) }
+.sound h3 { font-size: 1rem; margin: 0 } .sound p { margin: .2rem 0 .6rem; opacity: .75 }
+.sound .switches { display: flex; flex-wrap: wrap; gap: .4rem }
+.sound button { background: none; border: 1px solid #8888; border-radius: .3rem; color: inherit; cursor: pointer; font: inherit; padding: .4rem .8rem }
+.sound button[aria-pressed=true] { background: #8883; border-color: currentColor }
+.sound button data { display: none }
+.sound output { background: #8882; border-radius: .3rem; display: block; font-size: 1.6rem; font-weight: 700; line-height: 3.2rem; margin: .5rem 0; min-height: 3.2rem; text-align: center }
+.sound output.recording { background: #1a1a1a; color: #fff } .sound output.main { background: var(--main); color: #fff } .sound output.change { background: var(--change); color: #fff }
+.sound figure { margin: 0 0 .5rem } .sound figcaption { display: block; font-weight: 600 } .sound img { display: block; height: 150px }
+.sound figcaption.recording { color: var(--recording) } .sound figcaption.main { color: var(--main) } .sound figcaption.change { color: var(--change) }
+.sound svg { width: 100% } .sound text { fill: currentColor; font-size: 11px }
+.sound .grid { fill: none; stroke: #8886 } .sound .line { fill: none; stroke-width: 2 }
+.sound .line.recording, .sound .line.all { stroke: var(--recording) } .sound .line.main, .sound .line.propeller { stroke: var(--main) } .sound .line.change, .sound .line.engine { stroke: var(--change) }
+.sound text.propeller { fill: var(--main) } .sound text.engine { fill: var(--change) }
+.sound .round { display: flex } .sound .round figure { flex: 1 } .sound .round figcaption { text-align: center }

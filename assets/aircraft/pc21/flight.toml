@@ -515,12 +515,14 @@ checks = [
 # Sound (sound/src/model.rs, session/src/sound.rs). What the engine's and
 # the airframe's sound needs that the flight model has no use for.
 [sound]
+ingestion = 0.003               # sound::Propeller::ingestion; fitted by the third octaves of the blade-passing tones in the recording at idle (TRVp3RrUolo)
 thickness = [0.16, 0.05]        # the blades' thickness over chord at the root station and the tip; estimated for composite blades
 canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic; estimated
 canopy_run = 3.0                # m from the spinner to the windscreen; estimated from the drawing
 canopy_area = 3.5               # m^2: the tandem canopy, about 3.9 m long and 0.9 m across; estimated from the drawing
-structure_transfer = 0.01609      # the cockpit's pressure over the pressure on the cowling's skin (sound::model::COWL, the free field raised by the cowling's scattering) at each propeller harmonic (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to the blade-passing tone 25 dB over its third octave (a turboprop's cabin, NASA CR-178389) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976)
-wall_transfer = 0.5402            # the cockpit's broadband over the canopy's wall pressure (sound::Cabin::wall); fitted with structure_transfer
+structure_transfer = 0.00096    # the blade-passing tone in the cockpit over the thrust per disc area (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to that tone 7.4 dB over its third octave (recordings from the PC-21's cockpit) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976)
+engine_transfer = 0.16           # sound::Cabin::engine; fitted to the recordings (recordings.toml)
+wall_transfer = 0.578            # the cockpit's broadband over the canopy's wall pressure (sound::Cabin::wall); fitted with structure_transfer
 
 # The PT6A-68B's gas generator: four axial stages and a centrifugal one,
 # 100 % at 37,468 rev/min (EASA TCDS IM.E.038). The first rotor's blade
@@ -529,7 +531,9 @@ wall_transfer = 0.5402            # the cockpit's broadband over the canopy's wa
 blades = 24                     # estimated
 rpm = 37468.0
 idle_speed = 0.55               # at ground idle; estimated (a PT6's ground idle is near 52 to 60 % Ng)
-level = 3.5                     # Pa rms at 1 m at 100 %, about 105 dB; estimated
+level = 0.4                     # Pa rms at 1 m at 100 %, about 86 dB; fitted to the recordings
+shaft_level = 0.15              # Pa rms at 1 m, the shaft's tone; fitted likewise
+shaft_inside = 0.16             # Pa rms in the cockpit; fitted likewise
 
 # The PT6A-68B's exhaust (sound/src/exhaust.rs): two stacks either side
 # of the cowling behind the propeller. Its cycle is not published; the

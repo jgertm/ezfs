@@ -13,6 +13,7 @@ bazelisk query 'attr(tags, "\bcomparison\b", //...)'
 | Comparison | Files | Declared by |
 |---|---|---|
 | `//assets/aircraft/<id>:<id>_comparison` | The model of an aircraft, and its standard views | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
+| `//assets/aircraft/<id>:<id>_sound_comparison` | The [sound of an aircraft](../sound/README.md#compare-with-recordings) at idle and at full power | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
 | `//comparisons:flights_comparison` | A video of a flight, and the time of each frame | [BUILD.bazel](BUILD.bazel) |
 | `//comparisons:heatmap_comparison` | The frame rate of the Steam Deck at each place of the region, and with each aircraft | [BUILD.bazel](BUILD.bazel) |
 | `//comparisons:levels` | The triangles and bytes of each landmark at each level of detail | [BUILD.bazel](BUILD.bazel) |
@@ -62,6 +63,7 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | `.mp4` with `.frames.json` | Both videos in step, a line with the time of each frame, and the frame rates. Select a mode above them. |
 | `.heatmap.json` | A map of the frame rates, and a map of the difference. Select a mode above them. |
 | `.glb` | The model in 3D, and the parts that changed. Drag to turn it. Scroll to zoom. |
+| `.sound.json` | Buttons that play the change in turn with a recording and with `main`, two seconds each. Spectrograms and the sound level around the aircraft. |
 | `.json` | A table of the values that changed |
 | Other text | The lines that changed |
 | Other files | The size and the checksum |
@@ -95,6 +97,7 @@ The largest difference comes first. The comment shows these statistics of the ch
 | Pixels changed | The part of the pixels that differ | The part of the values or lines that differ |
 | Difference | The mean distance between the pixels. 100 % is from black to white. | The same part |
 
+For a sound, the first statistic is the part of the cases that changed. The second is the mean difference in pressure.
 A new file, a removed file, and a picture with a new size have a difference of 100 %.
 
 ## A flight
