@@ -80,3 +80,27 @@ td.number, th.number { text-align: right }
 .seek::-webkit-slider-thumb { appearance: none; background: currentColor; height: 100%; width: 2px }
 .seek::-moz-range-thumb { background: currentColor; border: 0; border-radius: 0; height: 100%; width: 2px }
 .numbers { margin-top: .8rem } .numbers :is(td, tr:first-child th) { text-align: right }
+
+/* Heat maps: drawings, light in both themes as a printed map is, with
+   what is under the pointer below them (heatmap.rs). */
+.heatmap svg { background: #f3f2ee; display: block; width: 100% }
+.heatmap:not(.diff) .pair, .heatmap:not(:has([value=side]:checked)) .pair { margin: auto; max-width: 900px }
+.heatmap g { pointer-events: none }
+.heatmap path { fill: none; stroke-linejoin: round }
+.heatmap .road { opacity: .45; stroke: #191919; stroke-width: 1 }
+.heatmap .shore { stroke: #2a4d6e; stroke-width: 1.5 }
+.heatmap circle { fill: #191919 }
+.heatmap .spot :is(circle, path) { fill: #fff; stroke: #191919; stroke-width: 1.5 } .heatmap .spot text { font-size: 11px; font-weight: bold; stroke: none; text-anchor: middle }
+.heatmap text { fill: #191919; font-size: 13px; paint-order: stroke; stroke: #fffc; stroke-width: 3px }
+.heatmap .box text { font-size: 12px } .heatmap text.left { text-anchor: end }
+.heatmap rect:hover { stroke: #191919; stroke-width: 2 }
+.heatmap:has([value=slider]:checked) .line { pointer-events: none }
+.heatmap .line::-webkit-slider-thumb { pointer-events: auto; width: 6px }
+.heatmap .line::-moz-range-thumb { pointer-events: auto; width: 6px }
+.heatmap:has([value=change]:checked) :is(.before, .after, .scale.heat), .heatmap.diff:not(:has([value=change]:checked)) :is(figure.change, .scale.change) { display: none }
+.under { margin: .5rem auto; max-width: 900px }
+.under output { display: block; font-variant-numeric: tabular-nums; min-height: 1.4em }
+.scale { display: grid; grid-template-columns: 1fr 1fr 1fr; max-width: 26rem }
+.scale i { border-radius: .15rem; grid-column: 1 / -1; height: .7rem }
+.scale span:nth-of-type(2) { text-align: center } .scale span:nth-of-type(3) { text-align: right }
+.heatmap summary { cursor: pointer; margin-top: .8rem } .heatmap code { font-size: .8em; overflow-wrap: anywhere }

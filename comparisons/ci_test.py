@@ -185,6 +185,12 @@ class Comparisons(unittest.TestCase):
         self.publish("one", {"flights": made})
         self.assertIn("- `a.mp4`: 50.0 fps on `main`, now **40.0 fps** (-20.0 %). 99 % of the frames took less than 21.0 ms, now 30.0 ms.", self.github.comments[-1]["body"])
 
+    def test_the_comment_tells_the_speed_of_a_heat_map(self):
+        made = report(changed=["region.heatmap.json"], pages=["p"])
+        made["changed"][0]["flight"] = {"before": 50.0, "after": 40.0, "slow_before": 21.0, "slow_after": 30.0, "of": "cells", "looks": [["pc21 alone, chase", 200.0, 125.0]]}
+        self.publish("one", {"heatmap": made})
+        self.assertIn("99 % of the cells took less than 21.0 ms, now 30.0 ms. pc21 alone, chase: 200.0 fps, now **125.0 fps**.", self.github.comments[-1]["body"])
+
     def test_a_tick_that_is_not_counted_yet_stays_and_does_not_count(self):
         differs = {"weather": report(changed=["a.png"], pages=["p"]), "pc21": report()}
         self.publish("one", differs)

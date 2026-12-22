@@ -260,3 +260,34 @@ fn a_flight_plays_as_the_deck_showed_it() -> io::Result<()> {
     }
     Ok(())
 }
+
+/// A heat map of 4 by 4 cells whose frames take `ms`, but for one.
+fn heatmap(name: &str, ms: f64, one: f64) -> PathBuf {
+    let path = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(name);
+    let cells: Vec<Value> = (0..16)
+        .map(|n| json!({"tile": [11, 654 + 2 * (n % 4), 1454 + n / 4], "query": "?lat=1", "frame_ms": if n == 5 { one } else { ms }, "gpu_ms": ms, "cpu_ms": 5.0, "water": "00110011"}))
+        .collect();
+    std::fs::write(&path, json!({"gpu": "a GPU", "size": [1280, 800], "cells": cells, "roads": [], "towns": [["A town", 37.9, -122.4]]}).to_string()).unwrap();
+    path
+}
+
+/// Only a browser has the modes and the pointer.
+#[test]
+fn a_heat_map_shows_where_the_speed_changed() -> io::Result<()> {
+    let mut c = Chrome::launch(1000, 1100)?;
+    c.open(&format!("file://{}", page("heatmap", &[("a.heatmap.json", &heatmap("main.json", 10.0, 10.0), &heatmap("change.json", 10.0, 20.0))]).display()))?;
+    c.evaluate("window.seen = () => [...document.querySelectorAll('.heatmap figure')].filter(f => f.getBoundingClientRect().width).map(f => f.className).join()")?;
+    c.evaluate("window.at = (n) => { const r = document.querySelectorAll('.heatmap figure:last-of-type rect')[n].getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) }")?;
+    // The difference comes first, alone. A cell speaks under the pointer,
+    // through the towns and the roads over it.
+    assert_eq!(c.evaluate("seen()")?, "change");
+    c.evaluate("at(5).dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))")?;
+    let says = c.evaluate("document.querySelector('.heatmap output').textContent")?;
+    assert!(says.as_str().unwrap().contains("100.0 fps on main, now 50.0 (-50.0 %)"), "{says}");
+    for (mode, shown) in [("side", "before,after"), ("slider", "before,after"), ("blink", "before,after"), ("change", "change")] {
+        select(&mut c, mode)?;
+        assert_eq!(c.evaluate("seen()")?, shown, "{mode}");
+    }
+    assert_eq!(c.evaluate("document.documentElement.scrollWidth <= innerWidth")?, json!(true));
+    Ok(())
+}

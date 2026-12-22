@@ -1,7 +1,8 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "only_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -39,6 +40,49 @@ rust_test(
     edition = "2024",
 )
 
+# Times the frames over the region on the Steam Deck: README.md, "The
+# frame rates of the region".
+rust_binary(
+    name = "time_cells",
+    srcs = ["src/time_cells.rs"],
+    edition = "2024",
+    # The timers of the aircraft.
+    visibility = ["//assets/aircraft:__subpackages__"],
+    deps = [
+        "//app:stage_native",
+        "//render:render_lean",
+        "//site",
+        "@crates//:clap",
+        "@crates//:serde_json",
+        "@crates//:wgpu",
+    ],
+)
+
+rust_test(
+    name = "time_cells_test",
+    size = "small",
+    crate = ":time_cells",
+    edition = "2024",
+)
+
+rust_binary(
+    name = "join_cells",
+    srcs = ["src/join_cells.rs"],
+    edition = "2024",
+    deps = [
+        "//chart",
+        "@crates//:clap",
+        "@crates//:serde_json",
+    ],
+)
+
+rust_test(
+    name = "join_cells_test",
+    size = "small",
+    crate = ":join_cells",
+    edition = "2024",
+)
+
 # The aircraft of a picture that shows none: README.md, "What draws a
 # picture again".
 py_binary(
@@ -70,6 +114,15 @@ drawer(
     manifest = "stand_in/aircraft.json",
     tags = ["manual"],
     visibility = ["//visibility:public"],
+)
+
+# The same data for the program that times the cells of the region.
+drawer(
+    name = "cell_timer",
+    aircraft = ":stand_in",
+    manifest = "stand_in/aircraft.json",
+    program = ":time_cells",
+    tags = ["manual"],
 )
 
 drawer_inputs_test(
@@ -154,6 +207,65 @@ flight_comparison(
     },
 )
 
+# The views that a build of the region's cells times, in place of all.
+only_flag(
+    name = "only",
+    build_setting_default = [],
+)
+
+# How fast the Deck draws each place of the region: at noon, in clear air,
+# 750 ft above the ground, at the render scale of the flight above. The
+# air is still and the sky is clear so that the map shows the places. And
+# each aircraft alone: with no ground or horizon, only the sky (`terrain`,
+# app/src/start.rs).
+heatmap_comparison(
+    name = "heatmap_comparison",
+    maps = {
+        "region": "?" + "&".join([
+            "hide-aircraft",
+            "camera=cockpit",
+            "agl=229",
+            "pitch=-3",
+            "speed=68",
+            "date=2026-06-15",
+            "time=20:10",
+            "clouds=",
+            "marine=none",
+            "wind=0,0",
+            "sound=off",
+            "scale=0.75",
+        ]),
+    },
+    # Low, where the most is near: a cell looks from its middle, and none of
+    # the middles is beside a downtown, a bridge or a runway.
+    spots = {
+        "Downtown SF": "lat=37.7990&lon=-122.3930&heading=200&agl=150",
+        "Golden Gate": "lat=37.8095&lon=-122.4935&heading=45&agl=190",
+        "SFO final 28R": "lat=37.6051&lon=-122.3371&heading=298&agl=105",
+        "Downtown Oakland": "lat=37.8000&lon=-122.2560&heading=290&agl=150",
+        "Downtown San Jose": "lat=37.3140&lon=-121.8860&heading=352&agl=150",
+        "Palo Alto final 31": "lat=37.4498&lon=-122.1038&heading=322&agl=60",
+    },
+    aircraft = FLEET,
+    aircraft_query = "?" + "&".join([
+        "terrain=sky",
+        "lat=37.2",
+        "lon=-128",
+        "agl=1000",
+        "heading=318",
+        "gear=up",
+        "speed=68",
+        "date=2026-06-15",
+        "time=20:10",
+        "clouds=",
+        "marine=none",
+        "wind=0,0",
+        "sound=off",
+        "scale=0.75",
+    ]),
+    timer = ":cell_timer",
+)
+
 # The script that draws the models of a report, with three.js in it.
 genrule(
     name = "models",
@@ -178,6 +290,7 @@ rust_binary(
     name = "reporter",
     srcs = [
         "src/flight.rs",
+        "src/heatmap.rs",
         "src/report.rs",
     ],
     compile_data = [

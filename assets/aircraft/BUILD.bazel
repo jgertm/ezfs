@@ -1,18 +1,11 @@
 load("@rules_python//python:defs.bzl", "py_test")
 load(":aircraft.bzl", "aircraft_fleet")
+load(":fleet.bzl", "FLEET")
 
-# The aircraft the build offers. Add an aircraft here and nowhere else:
-# the page, the sites, the tests and the cockpit panels take this target
-# (aircraft.bzl). The first is the default. To change the default, also
-# change its files in START and start_sized of web/BUILD.bazel, which the
-# loading bar counts.
+# The aircraft the build offers: to add one, see fleet.bzl.
 aircraft_fleet(
     name = "aircraft",
-    srcs = [
-        "//assets/aircraft/c172sp",
-        "//assets/aircraft/pc21",
-        "//assets/aircraft/f4u",
-    ],
+    srcs = ["//assets/aircraft/" + aircraft for aircraft in FLEET],
     visibility = ["//visibility:public"],
 )
 

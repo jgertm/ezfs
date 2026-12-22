@@ -128,7 +128,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 10. Implement the comparisons in `handbook.rs`.
 11. Declare the aircraft targets with the [build macros](aircraft.bzl).
 12. Add the `[panel]` record to `airframe.toml`.
-13. Add the aircraft target to `srcs` of the [fleet target](BUILD.bazel).
+13. Add the aircraft to the [fleet list](fleet.bzl).
 14. Document estimates, unmodeled features, and deviations from the references.
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
