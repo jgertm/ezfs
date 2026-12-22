@@ -127,7 +127,8 @@ drawer_inputs_test(
 )
 
 # How the game flies on the Deck: its pictures in motion, and its frame
-# times. Low over the Golden Gate to the city, in the wind, under clouds.
+# times. Low over the Golden Gate, in the wind, under clouds, in a level
+# turn to the right on the autopilot, which brings the city into view.
 flight_comparison(
     name = "flights_comparison",
     flights = {
@@ -140,8 +141,8 @@ flight_comparison(
                 "lat=37.8095",
                 "lon=-122.4935",
                 "agl=190",
-                "heading=45",
-                "bank=10",
+                "heading=75",
+                "autopilot=120",
                 "speed=68",
                 "date=2026-06-21",
                 "time=17:00",

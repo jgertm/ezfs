@@ -66,6 +66,7 @@ pub enum Action {
     PitchTrim,
     LevelTrim,
     Autopilot,
+    Heading,
     RollTrim,
     YawTrim,
 }
@@ -81,7 +82,7 @@ pub struct Row {
 }
 
 /// The list's order.
-const ORDER: [Action; 11] = [
+const ORDER: [Action; 12] = [
     Action::Gear,
     Action::Airbrake,
     Action::ExteriorLights,
@@ -91,6 +92,7 @@ const ORDER: [Action; 11] = [
     Action::PitchTrim,
     Action::LevelTrim,
     Action::Autopilot,
+    Action::Heading,
     Action::RollTrim,
     Action::YawTrim,
 ];
@@ -104,7 +106,7 @@ fn has(ac: &Aircraft, action: Action) -> bool {
         Action::Flaps => ac.description.flaps.contains_key(&sim::aircraft::Input::Flap),
         Action::RollTrim => ac.lateral_trim.aileron.is_some_and(|t| t.cockpit.is_some()),
         Action::YawTrim => ac.lateral_trim.rudder.is_some_and(|t| t.cockpit.is_some()),
-        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot => true,
+        Action::ExteriorLights | Action::LandingLights | Action::Fuel | Action::PitchTrim | Action::LevelTrim | Action::Autopilot | Action::Heading => true,
     }
 }
 
@@ -169,11 +171,17 @@ fn row(flight: &Flight, action: Action) -> Row {
         ),
         // With the trims: it holds the attitude and trims.
         Action::Autopilot => ("Autopilot", 2, on(flight.autopilot.engaged)),
+        // Its HDG mode: the heading, or off (LVL).
+        Action::Heading => ("AP heading", 2, flight.autopilot.heading.map_or("off".to_string(), crate::autopilot::shown)),
         Action::RollTrim => ("Aileron trim", 2, trim(c.roll_trim)),
         Action::YawTrim => ("Rudder trim", 2, trim(c.yaw_trim)),
     };
     Row { action, label, value, group }
 }
+
+/// The steps of the autopilot's heading, degrees: left and right go to
+/// the next multiple.
+pub const HEADING_STEP: f64 = 10.0;
 
 /// A activates/toggles; left and right select the value explicitly for
 /// switches, or change one notch of flaps or one step of a trim
@@ -199,6 +207,19 @@ pub fn change(ac: &Aircraft, flight: &mut Flight, action: Action, direction: i32
         Action::PitchTrim => c.trim = (c.trim + step).clamp(-1.0, 1.0),
         Action::LevelTrim => flight.actions.asked |= direction == 0,
         Action::Autopilot => flight.actions.autopilot |= toggle(flight.autopilot.engaged) != flight.autopilot.engaged,
+        // A: HDG at the present heading, the autopilot engaged for it if
+        // it is off, or back to LVL. Left and right turn the heading.
+        Action::Heading => {
+            let ap = &mut flight.autopilot;
+            if direction == 0 {
+                ap.heading = if ap.heading.is_some() { None } else { Some(crate::autopilot::heading(&flight.state)) };
+                flight.actions.autopilot |= !ap.engaged;
+            } else if ap.engaged {
+                let steps = ap.heading.unwrap_or_else(|| crate::autopilot::heading(&flight.state)).to_degrees().round() / HEADING_STEP;
+                let next = if direction < 0 { (steps - 1.0).ceil() } else { (steps + 1.0).floor() };
+                ap.heading = Some((next * HEADING_STEP).rem_euclid(360.0).to_radians());
+            }
+        }
         Action::RollTrim => c.roll_trim = (c.roll_trim + step).clamp(-1.0, 1.0),
         Action::YawTrim => c.yaw_trim = (c.yaw_trim + step).clamp(-1.0, 1.0),
     }

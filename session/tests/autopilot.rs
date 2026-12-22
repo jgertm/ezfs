@@ -488,6 +488,111 @@ fn it_holds_the_wings_level_and_the_altitude_it_was_engaged_at() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
+/// In HDG it turns to the heading and holds it: a little way, a quarter
+/// turn, across north and nearly all the way about, each way and in a
+/// crosswind. It turns the short way, never past `MOST_BANK`, past the
+/// heading by a degree at most, and is on it in time: that of a
+/// coordinated turn at that bank, with 15 s to roll in and settle. It
+/// holds the altitude the whole time, and the ball in the middle once it
+/// has rolled, two seconds after. At a hundred knots and at three hundred
+/// the law is the same.
+#[test]
+fn in_heading_mode_it_turns_to_the_heading_and_holds_it() {
+    let cases: Vec<_> = [("c172sp", 100.0), ("pc21", 132.0), ("pc21", 220.0), ("pc21", 300.0)]
+        .into_iter()
+        .flat_map(|(id, knots)| [(5.0, 0.0), (90.0, 0.0), (-90.0, 10.0), (170.0, 0.0), (-170.0, 0.0)].map(|(by, wind)| (id, knots, by, wind)))
+        .collect();
+    let failed: Vec<String> = laps::parallel::map(&cases, |_, &(id, knots, by, wind): &(&str, f64, f64, f64)| {
+        let ac = aircraft(id);
+        let (keys, tracking) = (Keys::new(), Tracking::default());
+        let start = level(&ac, 3000.0, knots);
+        let from = autopilot::heading(&start.state);
+        let to = (from + by.to_radians()).rem_euclid(std::f64::consts::TAU);
+        let earth = Earth { weather: Weather { wind: Weather::wind_from(from, wind), ..Weather::STANDARD }, ..Earth::SMOOTH };
+        let start = Flight { autopilot: autopilot::Autopilot { heading: Some(to), ..start.autopilot }, ..start };
+        let mut f = flight::apply(&ac, &earth, &site(), &start, Command::ToggleAutopilot);
+        let target = f.autopilot.altitude.unwrap();
+        let lacks = |f: &Flight| {
+            let left = (to - autopilot::heading(&f.state)).to_degrees();
+            by.signum() * ((left + 180.0).rem_euclid(360.0) - 180.0)
+        };
+        let due = by.abs().to_radians() * knots * KNOT / (9.80665 * autopilot::MOST_BANK.tan()) + 15.0;
+        let (mut lean, mut low, mut high, mut ball, mut past, mut on, mut rolled, mut stalled) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0, 0.0, false);
+        for i in 0..((due + 60.0) / FRAME) as usize {
+            f = flight::tick(&ac, &earth, &f, &Inputs::new(&keys, &tracking), FRAME);
+            let t = sim::telemetry(&ac, &earth, &f.state);
+            stalled |= t.stalled || !f.autopilot.engaged;
+            (low, high) = (low.min((t.altitude - target) / FOOT), high.max((t.altitude - target) / FOOT));
+            lean = lean.max(t.roll.to_degrees().abs());
+            let time = i as f64 * FRAME;
+            if f.state.omega.x.to_degrees().abs() > 1.0 {
+                rolled = time;
+            }
+            if time - rolled > 2.0 {
+                ball = ball.max((sim::rates(&ac, &earth, &f.state, &f.controls).specific_force.y / 9.80665).abs());
+            }
+            past = past.max(-lacks(&f));
+            if lacks(&f).abs() > 1.0 {
+                on = (i + 1) as f64 * FRAME;
+            }
+        }
+        let name = format!("{id} {knots} kt by {by} in {wind} m/s");
+        let speed = sim::telemetry(&ac, &earth, &f.state).ias / KNOT;
+        println!("{name}: on it in {on:.0} s of {due:.0}, past it {past:.2} deg, at the end {:.2} off, bank {lean:.1}, altitude {low:.0}..{high:.0} ft, ball {ball:.3} g, IAS {speed:.0} kt", lacks(&f));
+        [
+            (!stalled, "stalled or disconnected"),
+            (on < due, "late"),
+            (past < 1.0 && lacks(&f).abs() < 0.2, "not on the heading"),
+            (lean < autopilot::MOST_BANK.to_degrees() + 2.0, "too much bank"),
+            (low > -ALTITUDE && high < ALTITUDE, "off the altitude"),
+            (ball < 0.03, "the ball is off"),
+        ]
+        .into_iter()
+        .filter(|(good, _)| !good)
+        .map(|(_, what)| format!("{name}: {what}"))
+        .collect::<Vec<_>>()
+    })
+    .into_iter()
+    .flatten()
+    .collect();
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+/// The list's heading row: A engages it in HDG at the present heading and
+/// takes it back to LVL, right and left go to the next ten degrees across
+/// north, and off, left and right do nothing.
+#[test]
+fn the_list_sets_the_heading() {
+    use session::actions::{self, Action};
+    let ac = aircraft("pc21");
+    let (keys, tracking) = (Keys::new(), Tracking::default());
+    let tick = |f: &Flight| flight::tick(&ac, &Earth::SMOOTH, f, &Inputs::new(&keys, &tracking), FRAME);
+    let shown = |f: &Flight| actions::rows(&ac, f).into_iter().find(|r| r.action == Action::Heading).unwrap().value;
+    let mut f = level(&ac, 3000.0, 200.0);
+    let now = autopilot::shown(autopilot::heading(&f.state));
+    actions::change(&ac, &mut f, Action::Heading, 1);
+    f = tick(&f);
+    assert_eq!((f.autopilot.engaged, shown(&f)), (false, "off".into()));
+    actions::change(&ac, &mut f, Action::Heading, 0);
+    f = tick(&f);
+    assert_eq!((f.autopilot.engaged, shown(&f)), (true, now));
+    f.autopilot.heading = Some(f64::to_radians(344.0));
+    for (way, heading) in [(1, "350"), (1, "000"), (1, "010"), (-1, "000"), (-1, "350")] {
+        actions::change(&ac, &mut f, Action::Heading, way);
+        f = tick(&f);
+        assert_eq!(shown(&f), heading);
+    }
+    actions::change(&ac, &mut f, Action::Heading, 0);
+    f = tick(&f);
+    assert_eq!((f.autopilot.engaged, shown(&f)), (true, "off".into()));
+    // Disconnected, it forgets the heading: it engages in LVL again.
+    f.autopilot.heading = Some(1.0);
+    for engaged in [false, true] {
+        f = flight::apply(&ac, &Earth::SMOOTH, &site(), &f, Command::ToggleAutopilot);
+        assert_eq!((f.autopilot.engaged, f.autopilot.heading), (engaged, None));
+    }
+}
+
 /// Above its ceiling, where full power cannot hold the altitude it was
 /// engaged at (the 172S's published service ceiling is 14,000 ft, the
 /// PC-21's 38,000 ft): it holds the altitude while the speed lasts, then
