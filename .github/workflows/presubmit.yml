@@ -16,9 +16,6 @@ permissions:
   contents: read
 
 env:
-  # The BuildBuddy CLI, the same as in deploy.yml.
-  BB_VERSION: 5.0.518
-  BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
   # BuildBuddy's Ubuntu 24.04 image for its runners (`Ubuntu24_04Image` in
   # https://github.com/buildbuddy-io/buildbuddy/blob/master/server/util/platform/platform.go).
   # The glibc of the default image is too old for the tests' Chrome.
@@ -42,20 +39,15 @@ jobs:
       # the repository's address from the checkout.
       - uses: actions/checkout@v7.0.1
 
-      - name: Install the BuildBuddy CLI
-        run: |
-          set -euo pipefail
-          sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
-          echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
-          sudo chmod +x /usr/local/bin/bb
+      - uses: ./.github/actions/bb
 
-      # On a BuildBuddy runner, as deploy.yml. No output comes back to
+      # On a BuildBuddy runner, as postsubmit.yml. No output comes back to
       # the runner: nothing there reads one. `exec`, so that a cancelled
       # job interrupts bb itself and not the shell around it.
       - name: Test on BuildBuddy
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
-        # The runner's own lines are folded, as in deploy.yml.
+        # The runner's own lines are folded, as in postsubmit.yml.
         run: |
           echo '::group::Set up the runner'
           exec bb remote \
@@ -67,3 +59,49 @@ jobs:
             --runner_exec_properties=EstimatedMemory=16GB \
             --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
             --script="echo; echo '::endgroup::'; bazel test --config=rbe --config=ci --remote_download_outputs=minimal //... && echo Done. && echo '::group::Clean up the runner'"
+
+  # The comparisons with main (comparisons/README.md, "In a pull request").
+  generate-comparisons:
+    runs-on: ubuntu-24.04
+    # The job waits for the Steam Deck.
+    timeout-minutes: 350
+    steps:
+      # The merge of the pull request into main, and its parents.
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/bb
+      - env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: exec python3 comparisons/ci.py generate --commit="$GITHUB_SHA" --main="$(git rev-parse HEAD^1)" --out=reports
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: comparisons
+          path: reports/
+          retention-days: 7
+
+  # Sets the commit status `comparisons`, which a merge requires.
+  report-comparisons:
+    needs: generate-comparisons
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # A tick is counted before or after the comment changes, not between.
+    concurrency:
+      group: comparisons-comment-${{ github.event.pull_request.number }}
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - if: needs.generate-comparisons.result == 'success'
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: comparisons
+          path: reports
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PULL: ${{ github.event.pull_request.number }}
+        run: exec python3 comparisons/ci.py publish --repository="$GITHUB_REPOSITORY" --pull="$PULL" --head="$HEAD" --reports=reports

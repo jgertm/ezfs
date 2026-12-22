@@ -1,0 +1,35 @@
+# Counts the reviewer's tick in the comment of the comparisons
+# (comparisons/README.md, "In a pull request"). GitHub runs this file as it
+# is on main.
+name: review
+
+on:
+  issue_comment:
+    types: [edited]
+
+permissions:
+  contents: read
+
+jobs:
+  tick:
+    # Only the owner's tick counts.
+    if: >-
+      github.event.issue.pull_request
+      && github.event.comment.user.type == 'Bot'
+      && contains(github.event.comment.body, '<!-- comparisons ')
+      && github.event.sender.login == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # As the job `report-comparisons` in presubmit.yml, which writes the comment.
+    concurrency:
+      group: comparisons-comment-${{ github.event.issue.number }}
+    permissions:
+      contents: read
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.issue.number }}
+        run: exec python3 comparisons/ci.py approve --repository="$GITHUB_REPOSITORY" --pull="$PULL"

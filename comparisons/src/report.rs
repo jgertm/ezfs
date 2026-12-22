@@ -1,0 +1,392 @@
+//! Compares the files that a comparison makes for a change with those it
+//! makes on main, and writes the reports that people read (README.md).
+//!
+//! Each kind of file has its own way to show a change: a picture has main
+//! on the left of a line that the reader moves and the change on the
+//! right, JSON a table of the values that changed, text its lines, and
+//! any other file its size and checksum.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::{fs, io};
+
+use base64::Engine;
+use clap::Parser;
+use serde_json::{Value, json};
+use sha2::Digest;
+
+/// The most a page of a report may hold, bytes. GitHub refuses an
+/// artifact of 20 MB and takes one of 15.5 MB (measured 2026-12-22; its
+/// documents name no limit).
+const PAGE: usize = 15_000_000;
+
+/// The most rows or lines that a file's changes may take.
+const ROWS: usize = 500;
+
+#[derive(Parser, Debug)]
+#[command(about = "Compares the files of a comparison with those of main, and writes its report")]
+struct Cli {
+    /// A file or directory of main, as <name>=<path>
+    #[arg(long, value_parser = named)]
+    before: Vec<(String, PathBuf)>,
+
+    /// A file or directory of the change, as <name>=<path>
+    #[arg(long, value_parser = named)]
+    after: Vec<(String, PathBuf)>,
+
+    /// The JSON file to write: the names of the files that changed, are
+    /// new or removed, how many are the same, and the pages, HTML
+    #[arg(long)]
+    out: PathBuf,
+}
+
+fn named(text: &str) -> Result<(String, PathBuf), String> {
+    let (name, path) = text.split_once('=').ok_or("not <name>=<path>")?;
+    Ok((name.into(), path.into()))
+}
+
+type Files = BTreeMap<String, Vec<u8>>;
+
+/// The files by name, those of a directory under its name.
+fn read(named: &[(String, PathBuf)]) -> io::Result<Files> {
+    fn walk(name: String, path: &Path, files: &mut Files) -> io::Result<()> {
+        if path.is_dir() {
+            for entry in fs::read_dir(path)? {
+                let entry = entry?;
+                walk(format!("{name}/{}", entry.file_name().to_string_lossy()), &entry.path(), files)?;
+            }
+        } else {
+            files.insert(name, fs::read(path)?);
+        }
+        Ok(())
+    }
+    let mut files = Files::new();
+    for (name, path) in named {
+        walk(name.clone(), path, &mut files).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+    }
+    Ok(files)
+}
+
+/// What became of a file, with what the report shows of it. `weight`
+/// puts the largest change first.
+#[derive(Debug, PartialEq)]
+enum Outcome {
+    Same,
+    Changed { weight: f64, html: String },
+    New { html: String },
+    Removed { html: String },
+}
+
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// A PNG as an image of the page, its pixels unchanged: as lossless WebP,
+/// which is smaller.
+fn image(class: &str, png: &[u8]) -> Result<String, String> {
+    let (width, pixels) = gallery::pixels(png)?;
+    let mut webp = Vec::new();
+    image_webp::WebPEncoder::new(&mut webp)
+        .encode(pixels.as_flattened(), width as u32, (pixels.len() / width) as u32, image_webp::ColorType::Rgb8)
+        .map_err(|e| e.to_string())?;
+    Ok(format!(r#"<img class="{class}" src="data:image/webp;base64,{}">"#, base64::engine::general_purpose::STANDARD.encode(webp)))
+}
+
+/// Every value in `value` by its path.
+fn leaves(path: String, value: &Value, out: &mut BTreeMap<String, String>) {
+    match value {
+        Value::Object(map) if !map.is_empty() => map.iter().for_each(|(k, v)| leaves(format!("{path}/{k}"), v, out)),
+        Value::Array(list) if !list.is_empty() => list.iter().enumerate().for_each(|(n, v)| leaves(format!("{path}/{n}"), v, out)),
+        _ => {
+            out.insert(path, value.to_string());
+        }
+    }
+}
+
+/// `rows` in a tag, at most `ROWS` of them.
+fn limited(open: &str, rows: &[String], close: &str) -> String {
+    let more = rows.len().saturating_sub(ROWS);
+    let note = if more > 0 { format!("<p>{more} more are not shown.</p>") } else { String::new() };
+    format!("{open}{}{close}{note}", rows[..rows.len() - more].concat())
+}
+
+/// A table of the values that differ, or none if the values are equal.
+fn json_changes(before: &Value, after: &Value) -> Option<(usize, String)> {
+    let [a, b] = [before, after].map(|value| {
+        let mut out = BTreeMap::new();
+        leaves(String::new(), value, &mut out);
+        out
+    });
+    let paths: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+    let cell = |v: Option<&String>| v.map_or("<i>none</i>".into(), |v| escape(v));
+    let rows: Vec<String> = paths
+        .into_iter()
+        .filter(|path| a.get(*path) != b.get(*path))
+        .map(|path| format!("<tr><td>{}</td><td>{}</td><td>{}</td></tr>", escape(path), cell(a.get(path)), cell(b.get(path))))
+        .collect();
+    (!rows.is_empty()).then(|| (rows.len(), limited("<table><tr><th>Value</th><th>main</th><th>This change</th></tr>", &rows, "</table>")))
+}
+
+/// The lines that differ, with three around each.
+fn text_changes(before: &str, after: &str) -> (usize, String) {
+    let diff = similar::TextDiff::from_lines(before, after);
+    let line = |change: similar::Change<&str>| {
+        let (sign, class) = match change.tag() {
+            similar::ChangeTag::Delete => ('-', "gone"),
+            similar::ChangeTag::Insert => ('+', "come"),
+            similar::ChangeTag::Equal => (' ', "kept"),
+        };
+        format!(r#"<span class="{class}">{sign}{}</span>{}"#, escape(change.value().trim_end_matches('\n')), '\n')
+    };
+    let groups = diff.grouped_ops(3);
+    let changed = diff.iter_all_changes().filter(|c| c.tag() != similar::ChangeTag::Equal).count();
+    let rows: Vec<String> = groups
+        .iter()
+        .enumerate()
+        .flat_map(|(n, ops)| (n > 0).then(|| "⋯\n".to_string()).into_iter().chain(ops.iter().flat_map(|op| diff.iter_changes(op)).map(line)).collect::<Vec<_>>())
+        .collect();
+    (changed, limited("<pre>", &rows, "</pre>"))
+}
+
+fn text(file: &[u8]) -> Option<&str> {
+    std::str::from_utf8(file).ok().filter(|t| !t.contains('\0'))
+}
+
+fn size_and_checksum(file: &[u8]) -> String {
+    format!("{} bytes, SHA-256 {}", file.len(), sha2::Sha256::digest(file).iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    }))
+}
+
+/// A file that only one side has, in full.
+fn whole(name: &str, file: &[u8]) -> Result<String, String> {
+    Ok(if name.ends_with(".png") {
+        image("whole", file)?
+    } else if let Some(text) = text(file) {
+        limited("<pre>", &text.lines().map(|l| escape(l) + "\n").collect::<Vec<_>>(), "</pre>")
+    } else {
+        format!("<p>{}</p>", size_and_checksum(file))
+    })
+}
+
+fn section(name: &str, what: &str, html: &str) -> String {
+    format!("<section><h2>{} <small>{}</small></h2>{html}</section>\n", escape(name), escape(what))
+}
+
+fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
+    if before == after {
+        return Ok(Outcome::Same);
+    }
+    if name.ends_with(".png") {
+        let size = |file: &[u8]| gallery::pixels(file).map(|(width, pixels)| (width, pixels.len() / width));
+        let (a, b) = (size(before)?, size(after)?);
+        if a != b {
+            let html = image("whole", before)? + &image("whole", after)?;
+            return Ok(Outcome::Changed { weight: 1.0, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
+        }
+        let difference = gallery::difference(before, after)?;
+        if difference.same() {
+            return Ok(Outcome::Same);
+        }
+        let swipe = format!(
+            r#"<div class="swipe">{}{}<input type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"></div>"#,
+            image("before", before)?,
+            image("after", after)?
+        );
+        let what = format!("{:.2} % of the pixels", difference.share * 100.0);
+        return Ok(Outcome::Changed { weight: difference.share, html: section(name, &what, &swipe) });
+    }
+    if name.ends_with(".json")
+        && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
+    {
+        // The same values in other bytes are the same.
+        return Ok(json_changes(&a, &b).map_or(Outcome::Same, |(n, table)| Outcome::Changed { weight: n as f64, html: section(name, &format!("{n} values"), &table) }));
+    }
+    let (weight, what, html) = match (text(before), text(after)) {
+        (Some(a), Some(b)) => {
+            let (n, html) = text_changes(a, b);
+            (n as f64, format!("{n} lines"), html)
+        }
+        _ => (1.0, "".into(), format!("<p>main: {}</p><p>This change: {}</p>", size_and_checksum(before), size_and_checksum(after))),
+    };
+    Ok(Outcome::Changed { weight, html: section(name, &what, &html) })
+}
+
+fn outcome(name: &str, before: Option<&Vec<u8>>, after: Option<&Vec<u8>>) -> Result<Outcome, String> {
+    match (before, after) {
+        (Some(before), Some(after)) => changed(name, before, after),
+        (None, Some(file)) => Ok(Outcome::New { html: section(name, "new", &whole(name, file)?) }),
+        (Some(file), None) => Ok(Outcome::Removed { html: section(name, "removed", &whole(name, file)?) }),
+        (None, None) => Ok(Outcome::Same),
+    }
+    .map_err(|e: String| format!("{name}: {e}"))
+}
+
+const STYLE: &str = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif }
+body { margin: 1rem auto; max-width: 1280px; padding: 0 1rem }
+h2 { font-size: 1rem; margin: 2rem 0 .4rem }
+small { font-weight: normal; opacity: .7 }
+img { display: block; width: 100% }
+.swipe { position: relative; --x: 50% }
+.after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--x)) }
+.swipe input { appearance: none; background: none; cursor: ew-resize; height: 100%; inset: 0; margin: 0; position: absolute; width: 100% }
+.swipe input::-webkit-slider-runnable-track { height: 100% }
+.swipe input::-webkit-slider-thumb { appearance: none; background: #fff; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
+.swipe input::-moz-range-thumb { background: #fff; border: 0; border-radius: 0; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
+.swipe { overflow: hidden }
+table { border-collapse: collapse }
+td, th { border: 1px solid #8888; padding: .2rem .5rem; text-align: left }
+pre { overflow-x: auto }
+.gone { background: #f003 } .come { background: #0c03 }
+</style>
+";
+
+/// The sections in pages of at most `limit` bytes. A larger section has
+/// a page to itself.
+fn pages(sections: &[String], limit: usize) -> Vec<String> {
+    sections.iter().fold(Vec::new(), |mut pages: Vec<String>, section| {
+        match pages.last_mut() {
+            Some(page) if page.len() + section.len() <= limit => page.push_str(section),
+            _ => pages.push(format!("{STYLE}{section}")),
+        }
+        pages
+    })
+}
+
+/// The directory that all the names are in, with its last slash: the
+/// headings go without it.
+fn directory<'a>(names: &[&'a String]) -> &'a str {
+    let Some((first, rest)) = names.split_first() else { return "" };
+    let common = rest.iter().fold(first.len(), |n, name| n.min(first.bytes().zip(name.bytes()).take_while(|(a, b)| a == b).count()));
+    first.as_bytes()[..common].iter().rposition(|b| *b == b'/').map_or("", |slash| &first[..=slash])
+}
+
+fn report(before: &Files, after: &Files) -> Result<Value, String> {
+    let names: Vec<&String> = before.keys().chain(after.keys()).collect::<BTreeSet<_>>().into_iter().collect();
+    let within = directory(&names);
+    let outcomes = laps::parallel::map_singly(&names, |_, name| outcome(&name[within.len()..], before.get(*name), after.get(*name))).into_iter().collect::<Result<Vec<_>, _>>()?;
+    let (mut changed, mut new, mut removed, mut same) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    for (name, outcome) in names.into_iter().zip(outcomes) {
+        match outcome {
+            Outcome::Same => same += 1,
+            Outcome::Changed { weight, html } => changed.push((weight, name, html)),
+            Outcome::New { html } => new.push((name, html)),
+            Outcome::Removed { html } => removed.push((name, html)),
+        }
+    }
+    changed.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let sections: Vec<String> = changed.iter().map(|c| c.2.clone()).chain(new.iter().chain(&removed).map(|c| c.1.clone())).collect();
+    Ok(json!({
+        "changed": changed.iter().map(|c| c.1).collect::<Vec<_>>(),
+        "new": new.iter().map(|c| c.0).collect::<Vec<_>>(),
+        "removed": removed.iter().map(|c| c.0).collect::<Vec<_>>(),
+        "same": same,
+        "pages": pages(&sections, PAGE),
+    }))
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let run = || -> Result<(), String> {
+        let [before, after] = [&cli.before, &cli.after].map(|named| read(named).map_err(|e| e.to_string()));
+        fs::write(&cli.out, report(&before?, &after?)?.to_string()).map_err(|e| format!("{}: {e}", cli.out.display()))
+    };
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("report: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A grey picture with `marked` white pixels.
+    fn picture(width: u32, marked: usize) -> Vec<u8> {
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, width, 100);
+        encoder.set_color(png::ColorType::Rgb);
+        let pixels: Vec<u8> = (0..width as usize * 100).flat_map(|n| [if n < marked { 255 } else { 90 }; 3]).collect();
+        encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
+        file
+    }
+
+    fn files(of: &[(&str, &[u8])]) -> Files {
+        of.iter().map(|(name, file)| (name.to_string(), file.to_vec())).collect()
+    }
+
+    #[test]
+    fn each_kind_of_file_shows_its_change() {
+        let before = files(&[
+            ("a.png", &picture(100, 0)),
+            ("noise.png", &picture(100, 0)),
+            ("little.png", &picture(100, 0)),
+            ("gone.png", &picture(100, 0)),
+            ("size.png", &picture(100, 0)),
+            ("counts.json", br#"{"triangles": 10, "draws": [1, 2]}"#),
+            ("order.json", br#"{"a": 1, "b": 2}"#),
+            ("list.txt", b"one\ntwo\n<three>\n"),
+            ("mesh.bin", &[0, 1, 2]),
+        ]);
+        let after = files(&[
+            ("a.png", &picture(100, 5000)),
+            ("noise.png", &picture(100, 2)),
+            ("little.png", &picture(100, 50)),
+            ("size.png", &picture(120, 0)),
+            ("counts.json", br#"{"triangles": 12, "draws": [1, 2, 3]}"#),
+            ("order.json", br#"{"b": 2, "a": 1}"#),
+            ("list.txt", b"one\n2\n<three>\n"),
+            ("mesh.bin", &[0, 1, 3]),
+            ("come.txt", b"hello"),
+        ]);
+        let report = report(&before, &after).unwrap();
+        assert_eq!(report["same"], 2, "{report}");
+        // The pictures by how much of them changed.
+        let changed: Vec<&str> = report["changed"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
+        assert_eq!(changed.iter().filter(|n| ["a.png", "little.png"].contains(n)).collect::<Vec<_>>(), [&"a.png", &"little.png"]);
+        assert_eq!(changed.len(), 6, "{changed:?}");
+        assert_eq!((&report["new"], &report["removed"]), (&json!(["come.txt"]), &json!(["gone.png"])));
+        let page = report["pages"][0].as_str().unwrap();
+        for part in [
+            "50.00 % of the pixels",
+            "100x100 on main, now 120x100",
+            "<td>/triangles</td><td>10</td><td>12</td>",
+            "<td>/draws/2</td><td><i>none</i></td><td>3</td>",
+            r#"<span class="gone">-two</span>"#,
+            r#"<span class="come">+2</span>"#,
+            "&lt;three&gt;",
+            "3 bytes, SHA-256",
+        ] {
+            assert!(page.contains(part), "no {part}");
+        }
+        assert_eq!(page.matches("type=\"range\"").count(), 2);
+    }
+
+    #[test]
+    fn nothing_changed_has_no_page() {
+        let same = files(&[("a.png", &picture(100, 0))]);
+        assert_eq!(report(&same, &same).unwrap(), json!({"changed": [], "new": [], "removed": [], "same": 1, "pages": []}));
+    }
+
+    #[test]
+    fn headings_leave_the_common_directory_out() {
+        let names = ["a/b/night.png", "a/b/noon.png", "a/b/c/x.png"].map(String::from);
+        assert_eq!(directory(&names.iter().collect::<Vec<_>>()), "a/b/");
+        assert_eq!(directory(&[&names[0]]), "a/b/");
+        assert_eq!(directory(&[&"x.png".into()]), "");
+    }
+
+    #[test]
+    fn a_long_report_has_pages() {
+        let sections = ["a".repeat(400), "b".repeat(400), "c".repeat(400)];
+        let pages = pages(&sections, STYLE.len() + 900);
+        assert_eq!(pages.iter().map(|p| p.len() - STYLE.len()).collect::<Vec<_>>(), [800, 400]);
+    }
+}

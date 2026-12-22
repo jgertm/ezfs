@@ -1,40 +1,29 @@
-# Builds each push to main and publishes it to https://ezfs.fly.
-# See deploy/README.md, "Publish from GitHub Actions".
-name: deploy
+# Publishes each push to main to https://ezfs.fly (deploy/README.md,
+# "Publish from GitHub Actions"), and fills the caches for the pull requests.
+name: postsubmit
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
 
-# One publish at a time. A push waits for the publish before it.
-concurrency:
-  group: deploy
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
-env:
-  # The BuildBuddy CLI (https://github.com/buildbuddy-io/bazel/releases).
-  BB_VERSION: 5.0.518
-  BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
-
 jobs:
-  publish:
+  deploy:
     if: github.repository == 'jgertm/ezfs'
     runs-on: ubuntu-24.04
+    # One publish at a time. A push waits for the publish before it.
+    concurrency:
+      group: deploy
+      cancel-in-progress: false
     timeout-minutes: 240
     steps:
       # bb takes the repository's address from the checkout.
       - uses: actions/checkout@v7.0.1
 
-      - name: Install the BuildBuddy CLI
-        run: |
-          set -euo pipefail
-          sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
-          echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
-          sudo chmod +x /usr/local/bin/bb
+      - uses: ./.github/actions/bb
 
       # Remote Bazel: the commit is built, and on main published, on a
       # BuildBuddy runner, and its actions run on BuildBuddy's machines
@@ -81,3 +70,23 @@ jobs:
             --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
             "${headers[@]}" \
             --script="$script"
+
+  # Makes all generated files, so that a pull request makes only its own:
+  # the terrain and the models, and the pictures it is compared with.
+  prime:
+    if: github.repository == 'jgertm/ezfs'
+    runs-on: ubuntu-24.04
+    # The job waits for the Steam Deck. The next push replaces it.
+    timeout-minutes: 350
+    concurrency:
+      group: prime
+      cancel-in-progress: true
+    env:
+      # The same as in presubmit.yml.
+      RUNNER_IMAGE: docker://gcr.io/flame-public/rbe-ubuntu24-04@sha256:be9853fc45092d2cf2bda3abed30d22182881659a50bf35c7125161d7cfc8a75
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/bb
+      - env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: exec python3 comparisons/ci.py prime --commit="$GITHUB_SHA"

@@ -106,7 +106,7 @@ The report has color on a terminal. Set `CLICOLOR_FORCE=1` for color in a log, o
 
 ## Publish from GitHub Actions
 
-The [deploy workflow](../.github/workflows/deploy.yml) publishes each push to `main` on GitHub.
+The `deploy` job of the [postsubmit](../.github/workflows/postsubmit.yml) publishes each push to `main` on GitHub.
 Start it by hand from the Actions tab with "Run workflow".
 It runs one publish at a time.
 The GitHub runner starts the build and the publish on a BuildBuddy remote runner with `bb remote`. The actions run on BuildBuddy machines ([BuildBuddy](../tools/buildbuddy/README.md)).

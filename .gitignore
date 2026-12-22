@@ -7,3 +7,5 @@ __pycache__/
 /user.bazelrc
 # What `bb remote` downloads.
 /bb-out/
+# The files of main that the presubmit compares with (comparisons/ci.py).
+/comparisons/main/

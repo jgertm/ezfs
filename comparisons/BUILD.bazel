@@ -1,5 +1,18 @@
+load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load(":defs.bzl", "drawer")
+
+_REPORTER_DEPS = [
+    "//gallery",
+    "//laps",
+    "@crates//:base64",
+    "@crates//:clap",
+    "@crates//:image-webp",
+    "@crates//:png",
+    "@crates//:serde_json",
+    "@crates//:sha2",
+    "@crates//:similar",
+]
 
 # Draws the pictures of the comparisons on the Steam Deck: README.md.
 rust_binary(
@@ -31,4 +44,34 @@ drawer(
     tags = ["manual"],
     tars = "//web:terrain_tars_index",
     visibility = ["//visibility:public"],
+)
+
+# Compares the files of a comparison with those of main: `report` in
+# defs.bzl, of which the presubmit (ci.py) makes one for each comparison
+# in the package main/, which Git ignores.
+rust_binary(
+    name = "reporter",
+    srcs = ["src/report.rs"],
+    edition = "2024",
+    visibility = ["//comparisons:__subpackages__"],
+    deps = _REPORTER_DEPS,
+)
+
+rust_test(
+    name = "reporter_test",
+    size = "small",
+    crate = ":reporter",
+    edition = "2024",
+)
+
+# The driver of the presubmit, which GitHub's runner starts from the
+# checkout (.github/workflows/presubmit.yml).
+py_test(
+    name = "ci_test",
+    size = "small",
+    srcs = [
+        "ci.py",
+        "ci_test.py",
+    ],
+    legacy_create_init = 0,
 )

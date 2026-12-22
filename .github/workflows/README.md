@@ -2,10 +2,11 @@
 
 | Workflow | Starts on | Result |
 |---|---|---|
-| [presubmit](presubmit.yml) | A pull request to `main` | Runs the tests. Publishes nothing. |
-| [deploy](deploy.yml) | A push to `main` | Publishes the site ([deployment guide](../../deploy/README.md#publish-from-github-actions)). |
+| [presubmit](presubmit.yml) | A pull request to `main` | Runs the tests. [Compares pictures and other files](../../comparisons/README.md#in-a-pull-request) with `main`. |
+| [review](review.yml) | An edit of a comment | Counts the tick in the comment of the comparisons. |
+| [postsubmit](postsubmit.yml) | A push to `main` | Publishes the site ([deployment guide](../../deploy/README.md#publish-from-github-actions)). Fills the caches. |
 
-Each workflow starts Bazel on a BuildBuddy remote runner with `bb remote` ([BuildBuddy](../../tools/buildbuddy/README.md)).
+The presubmit and the postsubmit start Bazel on a BuildBuddy remote runner with `bb remote` ([BuildBuddy](../../tools/buildbuddy/README.md)).
 
 The log shows the result, warnings, and errors. The `ci` configuration in [.bazelrc](../../.bazelrc) sets this.
 GitHub folds the lines that the runner writes before and after the command. Open a fold to read them.
@@ -18,6 +19,9 @@ A new commit cancels the check of the commit before it.
 The [browser tests](../../browser/README.md) run on the remote runner itself, which is Ubuntu 24.04 with a user that is not root.
 The job does not run a `manual` test. Tag a test `manual` if BuildBuddy cannot run it.
 
+The jobs `generate-comparisons` and `report-comparisons` make the [comparisons](../../comparisons/README.md#in-a-pull-request).
+A merge requires the check `tests` and the commit status `comparisons`.
+
 Only a collaborator can open a pull request. This repository setting protects the [Deck worker](../../deck/worker/README.md#sandbox).
 
 GitHub gives no secrets to a pull request from a fork. Its check fails and runs no test. To test it, do these steps:
@@ -25,6 +29,12 @@ GitHub gives no secrets to a pull request from a fork. Its check fails and runs 
 1. Read the full change. Its code runs with the BuildBuddy API key.
 2. Push its commits to a branch of this repository.
 3. Open a pull request from that branch.
+
+## Postsubmit
+
+The `deploy` job publishes the site. One publish runs at a time.
+The `prime` job builds all targets and all comparisons of `main`. A pull request then gets these files from the cache, and makes only its own.
+`prime` waits for the Steam Deck. A new push to `main` replaces it.
 
 ## Lockfile
 

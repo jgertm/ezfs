@@ -1,0 +1,15 @@
+# The BuildBuddy CLI (https://github.com/buildbuddy-io/bazel/releases).
+name: Install the BuildBuddy CLI
+description: Puts `bb` on the PATH, pinned by its checksum.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        BB_VERSION: 5.0.518
+        BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
+      run: |
+        set -euo pipefail
+        sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
+        echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
+        sudo chmod +x /usr/local/bin/bb

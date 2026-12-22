@@ -1,0 +1,28 @@
+[package]
+name = "comparisons"
+version = "0.1.0"
+edition = "2024"
+license.workspace = true
+
+[[bin]]
+name = "draw"
+path = "src/draw.rs"
+
+[[bin]]
+name = "report"
+path = "src/report.rs"
+
+[dependencies]
+app = { path = "../app" }
+base64 = { workspace = true }
+clap = { workspace = true }
+gallery = { path = "../gallery" }
+image-webp = { workspace = true }
+laps = { path = "../laps" }
+png = { workspace = true }
+render = { path = "../render" }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+similar = { workspace = true }
+site = { path = "../site" }
+wgpu = { workspace = true }

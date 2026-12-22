@@ -6,6 +6,9 @@ load("//deck/worker:defs.bzl", "ON_DECK", "run_on_deck")
 # target is found; `manual` keeps it out of `bazel test //...`.
 COMPARISON = ["comparison", "manual"]
 
+# Who must see such a target: its report, in //comparisons/main.
+VISIBLE = ["//comparisons:__subpackages__"]
+
 def _opt_impl(_settings, _attr):
     return {"//command_line_option:compilation_mode": "opt"}
 
@@ -90,13 +93,14 @@ def picture(query, width, height, aircraft = None):
     """
     return struct(query = query, width = width, height = height, aircraft = aircraft)
 
-def picture_comparison(name, pictures, **kwargs):
+def picture_comparison(name, pictures, visibility = VISIBLE, **kwargs):
     """A comparison of pictures: `:<name>`, with the files `<name>/<picture>.png`.
 
     Args:
       name: the comparison's name, the title of its report.
       pictures: {name: picture(...)}. Each is one action.
-      **kwargs: other arguments of the targets, such as `visibility`.
+      visibility: of the targets.
+      **kwargs: other arguments of the targets.
     """
     for key, p in pictures.items():
         _picture(
@@ -107,11 +111,42 @@ def picture_comparison(name, pictures, **kwargs):
             aircraft = p.aircraft,
             out = "%s/%s.png" % (name, key),
             tags = ["manual"],
+            visibility = visibility,
             **kwargs
         )
     native.filegroup(
         name = name,
         srcs = ["%s_%s" % (name, key) for key in pictures],
         tags = COMPARISON,
+        visibility = visibility,
         **kwargs
     )
+
+def _report_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    of_main = "%s/%s/" % (ctx.label.package, ctx.label.name)
+    args = ctx.actions.args()
+    for file in ctx.files.before:
+        args.add("--before", file, format = file.short_path.removeprefix(of_main).replace("%", "%%") + "=%s")
+    for file in ctx.files.after:
+        args.add("--after", file, format = file.short_path.replace("%", "%%") + "=%s")
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._reporter,
+        arguments = [args],
+        inputs = ctx.files.before + ctx.files.after,
+        outputs = [out],
+        mnemonic = "ComparisonReport",
+        progress_message = "Comparing the files of %{label} with those of main",
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+report = rule(
+    implementation = _report_impl,
+    doc = "What changed between two sets of files: the JSON file of src/report.rs.",
+    attrs = {
+        "before": attr.label_list(allow_files = True, doc = "The files of main, in <name>/ with the paths they have in bazel-bin."),
+        "after": attr.label(allow_files = True, doc = "The files of the change."),
+        "_reporter": attr.label(default = "//comparisons:reporter", executable = True, cfg = "exec"),
+    },
+)
