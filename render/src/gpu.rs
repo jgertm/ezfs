@@ -5523,6 +5523,23 @@ fn surface_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
 /// fraction of water, as the vertices have them (`TerrainVertex`).
 const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
 
+/// What `Renderer::upload_tile` works out from a tile's mesh.
+pub struct PreparedTile {
+    levels: Vec<(u32, Vec<[i8; 4]>)>,
+    water: [terrain::QuadrantWater; 4],
+    shares: Vec<i8>,
+}
+
+impl PreparedTile {
+    pub fn new(mesh: &TileMesh) -> PreparedTile {
+        PreparedTile {
+            levels: surface_levels(&mesh.vertices),
+            water: terrain::water_of_quadrants(&mesh.vertices),
+            shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+        }
+    }
+}
+
 /// The levels of a tile's surface, finest first, each a square of
 /// texels in rows from the south: the first a texel to a sample of the
 /// grid, so that the normals and the water are the samples' own
@@ -7712,6 +7729,12 @@ impl Renderer {
 
     /// Puts a terrain tile's mesh on the GPU under `key`.
     pub fn upload_tile(&mut self, key: u64, mesh: &TileMesh) {
+        self.upload_prepared_tile(key, mesh, PreparedTile::new(mesh));
+    }
+
+    /// `upload_tile` with what it works out from `mesh` made before, on
+    /// another thread perhaps.
+    pub fn upload_prepared_tile(&mut self, key: u64, mesh: &TileMesh, prepared: PreparedTile) {
         self.note(format!("tile {key:x}"));
         assert_eq!(mesh.vertices.len(), terrain::VERTICES, "a tile mesh has a fixed shape");
         let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -7725,7 +7748,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let levels = surface_levels(&mesh.vertices);
+        let PreparedTile { levels, water, shares } = prepared;
         let surface = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("tile surface"),
             size: wgpu::Extent3d { width: levels[0].0, height: levels[0].0, depth_or_array_layers: 1 },
@@ -7756,8 +7779,8 @@ impl Renderer {
                 roads: None,
                 surface,
                 surface_view,
-                water: terrain::water_of_quadrants(&mesh.vertices),
-                shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+                water,
+                shares,
                 shores: None,
             },
         );
