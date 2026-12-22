@@ -51,7 +51,7 @@ The Deck is idle when all these conditions are true:
 
 An action waits until the Deck is idle. If the Deck becomes busy, `when_idle.py` kills the command in less than one second.
 The command starts again from the beginning when the Deck is idle. Thus a command must not read its own outputs.
-One action runs at a time.
+Three actions run at a time. Each has its own process, and they share the GPU.
 
 ## A server between actions
 

@@ -15,8 +15,10 @@ executor:
   default_isolation_type: "none"
   # Lazy inputs, for the actions that ask for them.
   enable_vfs: true
-  # The GPU is for one action at a time.
-  max_concurrent_tasks: 1
+  # Three drawings at a time: in a sample of 24 pictures, one then came
+  # each 1.0 s, and each 3.2 s with one at a time. Four are no faster than
+  # three, and the memory runs low.
+  max_concurrent_tasks: 3
   runner_pool:
     # Persistent workers: one for each aircraft. An idle one holds no
     # memory of the GPU for long (when_idle.py).
