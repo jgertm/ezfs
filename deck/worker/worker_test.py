@@ -104,16 +104,15 @@ class PersistentWorker(Commands):
             self.addCleanup(clean)
         return process
 
-    def ask(self, process, *arguments, site="1", files=("site",)):
-        inputs = [{"path": path, "digest": site} for path in files] + [{"path": "a.params", "digest": arguments[1]}]
-        process.stdin.write(json.dumps({"inputs": inputs, "arguments": arguments}).encode() + b"\n")
+    def ask(self, process, *arguments):
+        process.stdin.write(json.dumps({"arguments": arguments}).encode() + b"\n")
         process.stdin.flush()
 
     def answer(self, process):
         got = json.loads(process.stdout.readline())
         return got["exitCode"], got["output"]
 
-    def test_one_server_does_the_actions_until_its_inputs_change(self):
+    def test_one_server_does_the_actions(self):
         (self.dir / "go").touch()
         worker.write_state(self.state, "idle")
         process = self.serve()
@@ -121,32 +120,17 @@ class PersistentWorker(Commands):
             self.ask(process, *arguments)
             self.assertEqual(self.answer(process), answer)
         self.assertEqual(len(self.lines("started")), 1)
-        self.ask(process, "0", "c", site="2")
-        self.assertEqual(self.answer(process), (0, "did c\n"))
-        self.assertEqual(len(self.lines("started")), 2)
         # A server that dies is an action that fails, and the next is well.
-        self.ask(process, "die", "d", site="2")
+        self.ask(process, "die", "d")
         status, output = self.answer(process)
         self.assertEqual(status, 1)
         self.assertIn("dead\nwhen_idle: the server ended with status 1", output)
-        self.ask(process, "0", "e", site="2")
+        self.ask(process, "0", "e")
         self.assertEqual(self.answer(process), (0, "did e\n"))
         # BuildBuddy ends a worker by the end of its requests.
         process.stdin.close()
         self.assertEqual(process.wait(20), 0)
         self.assertFalse(any(map(running, self.lines("started"))))
-
-    def test_an_input_that_is_gone_is_removed(self):
-        for name in ("go", "site", "old", "output"):
-            (self.dir / name).touch()
-        worker.write_state(self.state, "idle")
-        process = self.serve()
-        self.ask(process, "0", "a", files=("site", "old"))
-        self.answer(process)
-        self.assertTrue((self.dir / "old").exists())
-        self.ask(process, "0", "b", files=("site",))
-        self.answer(process)
-        self.assertEqual([(self.dir / name).exists() for name in ("site", "old", "output")], [True, False, True])
 
     def test_a_busy_deck_stops_the_server_in_an_action_and_between(self):
         worker.write_state(self.state, "idle")

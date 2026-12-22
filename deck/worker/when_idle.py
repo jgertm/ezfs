@@ -15,9 +15,10 @@ persistent worker of Bazel's JSON protocol
 sends it the arguments of one action after another. The command is a
 server here: it reads the arguments of an action as a line of JSON, a
 list, and answers with a line, the exit status. What it writes to stderr
-is the output of the action. It is killed when the Deck becomes busy, when
-the inputs change, and when no action came for a while: it holds memory of
-the GPU. The next action starts it again.
+is the output of the action. It is killed when the Deck becomes busy, and
+when no action came for a while or the memory runs low: it holds memory of
+the GPU. The next action starts it again. BuildBuddy starts another worker
+for other inputs (`run_on_deck`), so a server's inputs never change.
 """
 
 import argparse
@@ -32,6 +33,7 @@ import time
 
 LOOK = 0.1  # s between looks at the state
 KEEP = 60  # s that a server lives without an action
+ROOM = 3 << 30  # bytes: with less memory free, it does not
 PERSISTENT = "--persistent_worker"  # as BuildBuddy adds it
 
 
@@ -105,19 +107,9 @@ class Lines:
         return line
 
 
-def inputs_of(request):
-    """What a server may have read: each input but the arguments' own file."""
-    return {i["path"]: i.get("digest") for i in request.get("inputs", []) if not i["path"].endswith(".params")}
-
-
-def remove(paths):
-    """Removes inputs that the next action does not have: the directory
-    stays from action to action (`preserve-workspace`)."""
-    for path in paths:
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
+def memory_free():
+    with open("/proc/meminfo") as f:
+        return next(int(line.split()[1]) * 1024 for line in f if line.startswith("MemAvailable:"))
 
 
 class Server:
@@ -125,7 +117,7 @@ class Server:
 
     def __init__(self, path, command):
         self.path, self.command = path, command
-        self.process, self.inputs, self.used = None, {}, 0.0
+        self.process, self.used = None, 0.0
 
     def stop(self):
         if self.process:
@@ -137,7 +129,7 @@ class Server:
 
     def tend(self):
         """Between actions: stops a server that nobody needs."""
-        if self.process and (state(self.path) != "idle" or time.monotonic() - self.used > KEEP):
+        if self.process and (state(self.path) != "idle" or time.monotonic() - self.used > KEEP or memory_free() < ROOM):
             self.stop()
 
     def start(self):
@@ -151,11 +143,6 @@ class Server:
 
     def act(self, request):
         """Does an action: its exit status and its output."""
-        inputs = inputs_of(request)
-        if inputs != self.inputs:
-            self.stop()
-            remove(self.inputs.keys() - inputs.keys())
-        self.inputs = inputs
         while True:
             if state(self.path) != "idle":
                 self.stop()

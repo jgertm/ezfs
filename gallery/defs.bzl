@@ -265,7 +265,7 @@ def aircraft_comparison(name, aircraft, **kwargs):
             # Over the south bay in a turn, from ahead of the right wing.
             "in_flight": view("in_flight", "chase", lat = 37.47, lon = -122.10, agl = 600, heading = 318, bank = 20, gear = "up", chase = "140,10"),
         } | {
-            # In level flight with only sky around and the light of a studio, the propeller stopped and the gear up.
+            # In level flight with only sky around and the softboxes of a studio, the propeller stopped and the gear up.
             key: view(key, "chase", "&terrain=sky&lights=off", lat = 37.2, lon = -128, agl = 1000, heading = 318, rpm = 0, gear = "up", chase = camera + _FOUR_VIEWS_LENS)
             for key, camera in _FOUR_VIEWS.items()
         },

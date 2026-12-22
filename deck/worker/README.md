@@ -55,17 +55,18 @@ One action runs at a time.
 
 ## A server between actions
 
-`run_on_deck` with `action` starts a server that stays in memory for the subsequent actions. Actions with the same `arguments` share a server.
+`run_on_deck` with `action` starts a server that stays in memory for the subsequent actions. Actions with the same program and `arguments` share a server.
 The server reads one JSON list of arguments per line. It answers each line with an exit status.
 
 `when_idle.py` stops the server in these conditions:
 
 - The Deck becomes busy. The action starts again on a new server when the Deck is idle.
 - No action uses the server for 60 seconds.
-- An input of the action changed.
+- The Deck has less than 3 GB of free memory, and no action uses the server.
 
+Bazel gives each server a key: the content of its program and its data, and the `arguments`.
+A change to one of these starts a new server. Thus a server never does the action of a different build.
 BuildBuddy keeps the files of the last action in the directory (`preserve-workspace`). Without this property, it loses the outputs of a second action.
-`when_idle.py` removes each file that is not an input of the current action.
 
 If the Deck sleeps or is off, BuildBuddy has no worker for the action. The action fails with `No registered executors`.
 
