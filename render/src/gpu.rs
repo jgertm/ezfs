@@ -6056,9 +6056,9 @@ pub struct Renderer {
     /// cost (`pipelines_made`).
     made_since: u32,
     targets: Targets,
-    /// The meter's reading on its way back, if one is, with the exposure
+    /// The meter's reading on its way back, if one is, with the exposure and the sun's elevation
     /// of the frame it is of.
-    metering: Option<(Readback, f32, u64)>,
+    metering: Option<(Readback, f32, f64, u64)>,
     /// The number of the next frame drawn.
     frame: u64,
     /// The frame before's camera and clouds, for keeping the clouds
@@ -9424,7 +9424,8 @@ impl Renderer {
             self.probing = Some((Readback::start(buffer), count, uniform.exposure[0], self.clouded));
         }
         if let Some(buffer) = meter_buffer {
-            self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
+            let sun = view.sun.direction.normalize().dot(view.ground.up.normalize()).clamp(-1.0, 1.0).asin().to_degrees() as f64;
+            self.metering = Some((Readback::start(buffer), view.ev100, sun, self.frame));
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;
@@ -9648,7 +9649,7 @@ impl Renderer {
     /// The meter's reading that has arrived since this was last called,
     /// if one did. It is of a frame a few frames back.
     fn metered(&mut self) -> Option<Metered> {
-        let (readback, ev100, frame) = self.metering.as_ref()?;
+        let (readback, ev100, sun, frame) = self.metering.as_ref()?;
         let reading = match readback.poll() {
             Read::Waiting => return None,
             Read::Done(bytes) => Some(Metered {
@@ -9657,6 +9658,7 @@ impl Renderer {
                 highlight: meter_reading(bytes[4], bytes[5]),
                 lights: meter_reading(bytes[6], bytes[7]),
                 ev100: *ev100,
+                sun: *sun,
                 frame: *frame,
             }),
             Read::Failed => {
