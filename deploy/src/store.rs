@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 
 use crate::http::{self, Answer, Body, Request};
+use crate::report::{Mark, say};
 use crate::sigv4::{self, Credentials};
 
 /// How an object is served.
@@ -334,7 +335,7 @@ impl R2Bucket {
             }
             for &(n, answer) in &failed {
                 let line = format!("putting {} into {}: {}, retry {} of {}", objects[n].key, self.bucket, said(answer.status), retry + 1, self.pauses.len());
-                eprintln!("{line}");
+                say("load", Mark::Look, &line);
                 self.retried.lock().expect("not poisoned").push(line);
             }
             pending = failed.into_iter().map(|(n, _)| n).collect();

@@ -7,6 +7,10 @@
 
 Each workflow starts Bazel on a BuildBuddy remote runner with `bb remote` ([BuildBuddy](../../tools/buildbuddy/README.md)).
 
+The log shows the result, warnings, and errors. The `ci` configuration in [.bazelrc](../../.bazelrc) sets this.
+GitHub folds the lines that the runner writes before and after the command. Open a fold to read them.
+The log gives the address of the build on BuildBuddy. That page shows the progress, each test, and the log of each test.
+
 ## Presubmit
 
 The `tests` job runs `bazel test //...` on the merge of the pull request into `main`.

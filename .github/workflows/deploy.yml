@@ -49,7 +49,11 @@ jobs:
         run: |
           set -euo pipefail
           [[ -n $BUILDBUDDY_API_KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
-          script='bazel build --config=rbe --config=ci //deploy'
+          # GitHub folds what is between ::group:: and ::endgroup::, here what
+          # the runner does before and after the script. BuildBuddy puts the
+          # end of Bazel's colors before the next text, where it would hide
+          # a command: so `Done.` comes first.
+          script="echo; echo '::endgroup::'; bazel build --config=rbe --config=ci //deploy"
           headers=()
           if [[ $GITHUB_REF == refs/heads/main ]]; then
             [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
@@ -63,8 +67,11 @@ jobs:
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides-base64=$token"
             )
-            script+=' && bazel run --config=rbe --config=ci //deploy -- publish'
+            # Built above: of this second start only warnings and errors show.
+            script+=' && CLICOLOR_FORCE=1 bazel run --config=rbe --config=ci --ui_event_filters=-info //deploy -- publish'
           fi
+          script+=" && echo Done. && echo '::group::Clean up the runner'"
+          echo '::group::Set up the runner'
           bb remote \
             --run_from_commit="$GITHUB_SHA" \
             --disable_retry \

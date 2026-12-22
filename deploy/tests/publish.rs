@@ -255,7 +255,7 @@ fn a_release_goes_up_only_what_changed_and_comes_back() {
     let again = publish::manifest_key(publish::now() + 1, "build00000000003");
     let list = bucket.get(&[third.clone()]).unwrap().remove(0).unwrap();
     bucket.put(&[Put { key: again.clone(), bytes: list, meta: Meta { content_type: "application/json".into(), cache_control: "no-store".into() } }]).unwrap();
-    assert_eq!(publish::collect(&Watched::whole(&bucket), &state, 2), Ok(1));
+    assert_eq!(publish::collect(&Watched::whole(&bucket), &state, 2).map(|c| c.lists + c.objects), Ok(1));
     let after_again = bucket.list("").unwrap();
     assert!(after_again.contains(&object_key("assets/terrain/0/0.ter", &sha256_hex(b"tile 2"))), "the second build's tile is kept");
     assert!(after_again.contains(&again) && !after_again.contains(&third), "{after_again:?}");
