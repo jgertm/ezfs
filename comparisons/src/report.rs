@@ -4,10 +4,12 @@
 //! Each kind of file has its own way to show a change: a picture has main
 //! and the change as the reader chooses (`MODES`), a model the same in 3D
 //! with the names of its parts that changed, a flight its videos in step and
-//! its frame times (flight.rs), JSON a table of the values that changed,
+//! its frame times (flight.rs), a heat map its colours and where they
+//! changed (heatmap.rs), JSON a table of the values that changed,
 //! text its lines, and any other file its size and checksum.
 
 mod flight;
+mod heatmap;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -98,7 +100,7 @@ impl Amount {
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Same,
-    /// `flight` has the frame rates of a flight, for the comment.
+    /// `flight` has the frame rates of a flight or a heat map, for the comment.
     Changed { amount: Amount, html: String, flight: Option<Value> },
     New { html: String },
     Removed { html: String },
@@ -293,6 +295,8 @@ fn size_and_checksum(file: &[u8]) -> String {
 fn whole(name: &str, file: &[u8]) -> Result<String, String> {
     Ok(if name.ends_with(".png") {
         image("whole", file)?
+    } else if name.ends_with(heatmap::NAME) {
+        heatmap::whole(file)?
     } else if name.ends_with(".glb") {
         models(&[("", file)])
     } else if let Some(text) = text(file) {
@@ -348,6 +352,9 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         let what = format!("{} of {} parts: {}", names.len(), all.len(), names.join(", "));
         let html = models(&[("main", before), ("This change", after)]) + &costs(&a, &b, [before.len(), after.len()]);
         return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), flight: None, html: section(name, &what, &html) });
+    }
+    if name.ends_with(heatmap::NAME) {
+        return heatmap::changed(name, before, after);
     }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))

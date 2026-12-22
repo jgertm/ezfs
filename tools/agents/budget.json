@@ -28,6 +28,11 @@
       "why": "Handbook flights: a trim is 0.2 to 0.7 s and a sustained turn is eleven rounds of six; 17 s alone, more beside the other tests."
     },
     {
+      "match": "^Timing the frames of //comparisons:heatmap_comparison_region_cells",
+      "seconds": 300,
+      "why": "The frame rates of 288 cells and six spots on the one Deck; more actions would only add 10 s each to start (approved 2026-12-22)."
+    },
+    {
       "match": "^Compiling Rust",
       "seconds": 60,
       "why": "The landmark crate is 15 s alone (8.5 s in LLVM) and 30 s on a busy machine."

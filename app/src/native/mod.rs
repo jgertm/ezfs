@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 mod film;
+pub use film::Lap;
 #[cfg(not(stage))]
 mod hands;
 #[cfg(not(stage))]

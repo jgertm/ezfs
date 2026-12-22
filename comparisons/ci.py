@@ -229,10 +229,11 @@ def amounts(report):
 
 
 def flights(report):
-    """A line on the speed of each flight that changed."""
+    """A line on the speed of each flight and heat map that changed."""
     return [
         f"- `{file['name']}`: {f['before']:.1f} fps on `main`, now **{f['after']:.1f} fps** ({(f['after'] / f['before'] - 1) * 100:+.1f} %). "
-        f"99 % of the frames took less than {f['slow_before']:.1f} ms, now {f['slow_after']:.1f} ms."
+        f"99 % of the {f.get('of', 'frames')} took less than {f['slow_before']:.1f} ms, now {f['slow_after']:.1f} ms."
+        + "".join(f" {name}: {before:.1f} fps, now **{after:.1f} fps**." for name, before, after in f.get("looks", []))
         for file in report["changed"]
         if (f := file.get("flight"))
     ]
@@ -263,7 +264,7 @@ def body(state, rows, speeds, ticked):
             "",
         ]
         if speeds:
-            lines += ["Flights on the Steam Deck:", "", *speeds, ""]
+            lines += ["Speed on the Steam Deck:", "", *speeds, ""]
     elif not state["failed"]:
         lines += ["Nothing differs from `main`.", ""]
     if state["failed"]:

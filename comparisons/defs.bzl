@@ -242,6 +242,124 @@ def flight_comparison(name, flights, visibility = VISIBLE, **kwargs):
         **kwargs
     )
 
+def _only_impl(ctx):
+    return OnlyInfo(names = ctx.build_setting_value)
+
+OnlyInfo = provider(doc = "The views of a heat map to time.", fields = {"names": "spots by their names, and places as LAT,LON"})
+
+only_flag = rule(
+    implementation = _only_impl,
+    doc = "A flag with the views of a heat map to time, for work on one of them (README.md). Without it, all.",
+    build_setting = config.string_list(flag = True, repeatable = True),
+)
+
+def _cells_impl(ctx):
+    drawer = ctx.attr.drawer[DefaultInfo].files_to_run
+    info = ctx.attr.drawer[DrawerInfo]
+    run_on_deck(
+        ctx,
+        executable = drawer,
+        arguments = [
+            "--site=%s.runfiles/%s" % (drawer.executable.path, ctx.workspace_name),
+            "--tars=" + info.tars,
+            "--query=%s&manifest=%s" % (ctx.attr.query, info.manifest),
+            "--size=%dx%d" % (ctx.attr.width, ctx.attr.height),
+            "--frames=%d" % ctx.attr.frames,
+            "--out=" + ctx.outputs.out.path,
+        ] + ctx.attr.views + (["--only=" + name for name in ctx.attr.only[OnlyInfo].names] if ctx.attr.only else []),
+        outputs = [ctx.outputs.out],
+        mnemonic = "ComparisonCells",
+        progress_message = "Timing the frames of %{label}",
+    )
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+_cells = rule(
+    implementation = _cells_impl,
+    doc = "The frame times of the region or of an aircraft, by one action that has the Deck to itself.",
+    attrs = {
+        "query": attr.string(mandatory = True),
+        "drawer": attr.label(mandatory = True, executable = True, cfg = "target"),
+        "width": attr.int(mandatory = True),
+        "height": attr.int(mandatory = True),
+        "frames": attr.int(mandatory = True),
+        "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
+        "only": attr.label(providers = [OnlyInfo], doc = "The `only_flag` of a region."),
+        "out": attr.output(mandatory = True),
+    },
+    exec_compatible_with = ON_DECK_ALONE,
+)
+
+def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", spots = {}, level = 11, frames = 16, width = 1280, height = 800, visibility = VISIBLE, **kwargs):
+    """A comparison of the frame rates over the built region: `:<name>`, with the files `<name>/<map>.heatmap.json`.
+
+    Args:
+      name: the comparison's name, the title of its report.
+      maps: {name: query}. Each is one action: there is one Deck, so more would
+        only start the simulator more often. A query has all of a view's address but its place
+        and heading. Its `scale=` holds the level.
+      timer: the `drawer` with the program :time_cells.
+      aircraft: the ids of the aircraft that each map has beside the region,
+        from the chase camera and from the cockpit. Each is one action, which
+        reads only the files of that aircraft.
+      aircraft_query: the address of an aircraft's view but its camera.
+      spots: {name: address}, the views that each map has beside its cells.
+        An address has `lat=`, `lon=` and `heading=`, and what else differs
+        from the map's query. A name has 18 letters or less, to fit its box.
+      level: the level of the terrain's quadtree of which a cell has two
+        tiles, side by side: 11 is 10 km from north to south.
+      frames: how many are timed at each cell.
+      width: pixels.
+      height: pixels. The default is the Deck's display.
+      visibility: of the targets.
+      **kwargs: other arguments of the targets.
+    """
+    for one in aircraft:
+        _cells(
+            name = "%s_aircraft_%s" % (name, one),
+            query = aircraft_query,
+            drawer = "//assets/aircraft/{0}:{0}_timer".format(one),
+            width = width,
+            height = height,
+            frames = frames,
+            views = ["--aircraft=" + one, "--cameras=chase,cockpit"],
+            out = "%s_aircraft_%s.json" % (name, one),
+            tags = ["manual"],
+            **kwargs
+        )
+    for key, query in maps.items():
+        cells = "%s_%s_cells" % (name, key)
+        _cells(
+            name = cells,
+            query = query,
+            drawer = timer,
+            width = width,
+            height = height,
+            frames = frames,
+            views = ["--level=%d" % level] + ["--spot=%s=%s" % spot for spot in spots.items()],
+            only = "//comparisons:only",
+            out = cells + ".json",
+            tags = ["manual"],
+            **kwargs
+        )
+        timed = [cells] + ["%s_aircraft_%s" % (name, one) for one in aircraft]
+        native.genrule(
+            name = "%s_%s" % (name, key),
+            srcs = timed + ["//web:game_data"],
+            outs = ["%s/%s.heatmap.json" % (name, key)],
+            cmd = "$(execpath //comparisons:join_cells) %s $$(printf -- '--chart %%s ' $(execpaths //web:game_data)) --out $@" % " ".join(["--part $(execpath %s)" % t for t in timed]),
+            tools = ["//comparisons:join_cells"],
+            tags = ["manual"],
+            visibility = visibility,
+            **kwargs
+        )
+    native.filegroup(
+        name = name,
+        srcs = ["%s_%s" % (name, key) for key in maps],
+        tags = COMPARISON,
+        visibility = visibility,
+        **kwargs
+    )
+
 def _report_impl(ctx):
     out = ctx.actions.declare_file(ctx.label.name + ".json")
     of_main = "%s/%s/" % (ctx.label.package, ctx.label.name)
