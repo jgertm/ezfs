@@ -45,7 +45,6 @@ aircraft_model(
         "tail": ["stabilizer", "rudder"],
         "flap": ["flap_left", "spoiler_left"],
         "canopy": ["canopy"],
-        "wing_root": ["fairings"],
     },
     extra_poses = {
         "extended": [
@@ -60,6 +59,7 @@ aircraft_model(
     },
     max_triangles = 90000,
     model = "model.py",
+    model_airframe = "airframe_model.toml",
     visibility = ["//visibility:public"],
 )
 

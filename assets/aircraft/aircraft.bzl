@@ -113,12 +113,13 @@ _aircraft = rule(
     },
 )
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, deflected_pose, extra_poses, details, max_triangles):
+def _aircraft_model_impl(name, visibility, airframe, model_airframe, model, srcs, flight, reference, deflected_pose, extra_poses, details, max_triangles):
+    model_airframe = model_airframe or airframe
     glb = name + ".glb"
     blender_model(
         name = name + "_glb",
         model = model,
-        airframe = airframe,
+        airframe = model_airframe,
         srcs = srcs,
         out = glb,
         visibility = visibility,
@@ -217,11 +218,11 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "--model",
             "$(rootpath :{})".format(glb),
             "--airframe",
-            "$(rootpath {})".format(airframe),
+            "$(rootpath {})".format(model_airframe),
             "--max-triangles",
             str(max_triangles),
         ],
-        data = [glb, airframe],
+        data = [glb, model_airframe],
         legacy_create_init = 0,
         deps = ["//tools/aircraft:lib"],
     )
@@ -252,6 +253,7 @@ aircraft_model = macro(
     implementation = _aircraft_model_impl,
     attrs = {
         "airframe": attr.label(mandatory = True, configurable = False, doc = "The airframe TOML: dimensions, moving parts and limits, with sources."),
+        "model_airframe": attr.label(configurable = False, doc = "The airframe TOML that `model` reads, if it is not `airframe`."),
         "model": attr.label(mandatory = True, configurable = False, doc = "Python file defining `build(airframe)`."),
         "srcs": attr.label_list(default = [], configurable = False, doc = "Other Python files `model` imports."),
         "flight": attr.label(mandatory = True, configurable = False, doc = "The aircraft_flight target. Its `_speeds` target gives the model speeds."),
