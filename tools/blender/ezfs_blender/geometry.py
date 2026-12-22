@@ -307,14 +307,20 @@ def surface(stations, x0=0.0, x1=1.0, chordwise=12, cap_start=True, cap_end=True
 
 # --- bodies --------------------------------------------------------------
 
+def half_exponent(exponent, above):
+    return exponent[above] if isinstance(exponent, tuple) else exponent
+
+
 def superellipse_point(half_width, z_mid, top, bottom, exponent, theta):
     """Point (y, z) on a body cross-section, `theta` from -90 (keel) to +90 (crown) degrees.
 
     The section is two superellipse halves that meet at the height of
-    greatest width, `z_mid`.
+    greatest width, `z_mid`. `exponent` is one number, or a pair for the
+    half below and the half above.
     """
     s, c = math.sin(math.radians(theta)), math.cos(math.radians(theta))
     height = (top - z_mid) if s >= 0 else (z_mid - bottom)
+    exponent = half_exponent(exponent, s >= 0)
     y = half_width * abs(c) ** (2.0 / exponent)
     z = z_mid + math.copysign(height * abs(s) ** (2.0 / exponent), s)
     return y, z
@@ -322,6 +328,7 @@ def superellipse_point(half_width, z_mid, top, bottom, exponent, theta):
 
 def theta_at_height(z_mid, top, bottom, exponent, z):
     """The inverse of `superellipse_point` in z."""
+    exponent = half_exponent(exponent, z >= z_mid)
     if z >= z_mid:
         ratio = min(1.0, (z - z_mid) / max(top - z_mid, 1e-9))
         return math.degrees(math.asin(ratio ** (exponent / 2.0)))

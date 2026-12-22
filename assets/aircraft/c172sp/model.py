@@ -11,6 +11,7 @@ is left in this file is shape: how many points, how round a tip is.
 """
 
 import bisect
+import functools
 import math
 
 from ezfs_blender import geometry as g
@@ -63,7 +64,25 @@ def fuselage_curves(airframe):
     """Functions of fuselage station for the outline of the fuselage."""
     sections = airframe["fuselage"]["profile"]["sections"]
     column = lambda i: g.smooth_curve([(s[0], s[i]) for s in sections])
-    return {"top": column(1), "bottom": column(2), "half_width": column(3), "z_mid": column(4), "exponent": column(5)}
+    curves = {"top": column(1), "bottom": column(2), "half_width": column(3), "z_mid": column(4)}
+    squareness, shoulder = column(5), airframe["fuselage"]["shoulder"]
+    line = g.smooth_curve(shoulder["half_width"])
+
+    @functools.lru_cache(maxsize=None)
+    def exponent(fs):
+        """The squareness of the half below and the half above the greatest width."""
+        below = squareness(fs)
+        if not shoulder["half_width"][0][0] < fs < shoulder["half_width"][-1][0]:
+            return below, below
+        height = (shoulder["wl"] - curves["z_mid"](fs)) / (curves["top"](fs) - curves["z_mid"](fs))
+        width = line(fs) / curves["half_width"](fs)
+        lo, hi = 1.5, 8.0
+        for _ in range(40):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if width ** mid + height ** mid > 1.0 else (lo, mid)
+        return below, lo
+
+    return {**curves, "exponent": exponent}
 
 
 def fuselage_section(curves, fs):
@@ -203,7 +222,8 @@ def nose_station(curves, bl, wl):
     def inside(fs):
         c = {name: curve(fs) for name, curve in curves.items()}
         height = c["top"] - c["z_mid"] if wl >= c["z_mid"] else c["z_mid"] - c["bottom"]
-        return abs(bl / c["half_width"]) ** c["exponent"] + abs((wl - c["z_mid"]) / height) ** c["exponent"] <= 1.0
+        n = g.half_exponent(c["exponent"], wl >= c["z_mid"])
+        return abs(bl / c["half_width"]) ** n + abs((wl - c["z_mid"]) / height) ** n <= 1.0
     lo, hi = -36.2, 0.0
     for _ in range(40):
         mid = (lo + hi) / 2

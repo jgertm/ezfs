@@ -173,6 +173,7 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Integrate the measured planform and compare its area with the published wing area.
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
 - Measure the published length along the ground for an aircraft that stands nose up. Use the `ground_length` measure.
+- List the half width of the fuselage along several waterlines. Look for a dent or a step where the top climbs into the windshield.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
 - Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. The fuselage test does not find skewed faces.
