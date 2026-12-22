@@ -3189,8 +3189,9 @@ fn filtered_entry(binding: u32, dimension: wgpu::TextureViewDimension) -> wgpu::
 }
 
 /// The tables of the frame's group the clouds' frame group has: the
-/// atmosphere's, the haze and the marine layer's map.
-const CLOUD_FRAME_TABLES: [u32; 6] = [3, 4, 5, 6, 7, 24];
+/// atmosphere's, the haze, the heightfield's for the glow field below
+/// its heights, and the marine layer's map.
+const CLOUD_FRAME_TABLES: [u32; 7] = [3, 4, 5, 6, 7, 9, 24];
 
 /// The noise and the weather map in the second group of the passes that
 /// draw clouds: clouds.wgsl's bindings.
