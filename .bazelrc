@@ -82,9 +82,9 @@ common:buildbuddy --remote_download_toplevel
 common:rbe --config=buildbuddy
 build:rbe --remote_executor=grpcs://remote.buildbuddy.io
 build:rbe --host_platform=//tools/buildbuddy:linux
-# The Steam Deck (deck/worker/README.md) comes second: it gets only the
-# actions that ask for it.
-build:rbe --extra_execution_platforms=//tools/buildbuddy:linux,//tools/buildbuddy:deck,//tools/buildbuddy:deck_alone
+# The Steam Deck (deck/worker/README.md) and the Mac (mac/worker/README.md)
+# come after it: they get only the actions that ask for them.
+build:rbe --extra_execution_platforms=//tools/buildbuddy:linux,//tools/buildbuddy:deck,//tools/buildbuddy:deck_alone,//tools/buildbuddy:mac
 build:rbe --jobs=80
 # A key for each persistent worker, made of its tools' content
 # (deck/worker/defs.bzl).

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts worker.py when the user logs in. install.py puts this file in ~/Library/LaunchAgents. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ezfs.mac-worker</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/Shared/ezfs-worker/bin/worker.py</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <!-- The network can be absent for a time after the Mac wakes. -->
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>ExitTimeOut</key><integer>20</integer>
+  <!-- Not Background: macOS then slows the processors for the actions. -->
+  <key>ProcessType</key><string>Interactive</string>
+  <key>StandardOutPath</key><string>/Users/Shared/ezfs-worker/worker.log</string>
+  <key>StandardErrorPath</key><string>/Users/Shared/ezfs-worker/worker.log</string>
+</dict>
+</plist>

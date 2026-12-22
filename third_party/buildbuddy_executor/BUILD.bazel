@@ -6,3 +6,10 @@ alias(
     tags = ["manual"],
     visibility = ["//visibility:public"],
 )
+
+alias(
+    name = "executor_mac",
+    actual = "@executor_darwin_arm64//file",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

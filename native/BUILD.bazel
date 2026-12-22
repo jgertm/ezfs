@@ -108,6 +108,8 @@ macos_sdk_link(
     frameworks = "@macos_sdk//:frameworks",
     libraries = "@macos_sdk//:libraries",
     target_compatible_with = ["@platforms//os:macos"],
+    # The timer of the frames on the Mac.
+    visibility = ["//comparisons:__pkg__"],
 )
 
 # The program alone, for any platform.

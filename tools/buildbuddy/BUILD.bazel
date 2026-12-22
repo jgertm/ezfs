@@ -58,3 +58,22 @@ platform(
     },
     parents = [":deck"],
 )
+
+# The user's Mac, a BuildBuddy executor of our own (//mac/worker). Only an
+# action with the constraint //platforms:m1_pro_mac goes there, one at a
+# time.
+platform(
+    name = "mac",
+    constraint_values = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:macos",
+        "//platforms:m1_pro_mac",
+    ],
+    exec_properties = {
+        "Arch": "arm64",
+        "OSFamily": "Darwin",
+        "Pool": "mac",
+        "use-self-hosted-executors": "true",
+        "workload-isolation-type": "none",
+    },
+)
