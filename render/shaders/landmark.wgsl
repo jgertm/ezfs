@@ -436,6 +436,10 @@ struct VsOut {
     // How far the part reaches either way across the sunlight: what it
     // casts into the shadow maps of itself (`landmark_shadow`).
     @location(10) own: f32,
+#if PLANTS
+    // A plant's finish is its colour and roughness.
+    @location(11) @interpolate(flat) base: vec4f,
+#else
 #if PLACED
     // Look the material up per vertex. Each face has a single finish.
     @location(11) @interpolate(flat) base: vec4f,
@@ -443,6 +447,7 @@ struct VsOut {
     @location(13) @interpolate(flat) modes: vec3u,
     @location(14) @interpolate(flat) detail: vec4f,
     @location(15) @interpolate(flat) window: vec4f,
+#endif
 #endif
 }
 
@@ -548,6 +553,8 @@ fn vs(in: VsIn) -> VsOut {
         let tint = fract(p.rotation.z * 17.31);
         record.color *= mix(vec3f(.72,.82,.88), vec3f(1.38,1.18,1.03), tint);
     }
+#if PLANTS
+#else
     let coordinates = record.coordinates;
     if finish >= 19u && coordinates == TAPER {
         // A tapered face retains its window pitch along each horizontal
@@ -577,6 +584,7 @@ fn vs(in: VsIn) -> VsOut {
     }
     if record.form == BAYS { texture /= record.detail.xy; }
 #endif
+#endif
     return VsOut(
         clip,
         position,
@@ -590,13 +598,40 @@ fn vs(in: VsIn) -> VsOut {
         haze.added,
         haze.transmittance,
         half_thickness(in, -frame.sun_dir.xyz, normalize(cross(frame.sun_dir.xyz, frame.cam_up.xyz + vec3f(1e-6, 2e-6, 0.0)))),
+#if PLANTS
+        vec4f(record.color, record.roughness),
+#else
 #if PLACED
         vec4f(record.color, record.roughness), vec2f(record.metallic, record.grain),
         vec3u(record.form, record.coordinates, record.light), record.detail, record.window,
 #endif
+#endif
     );
 }
 
+#if PLANTS
+// The trees and the low plants (`render::gpu::Draw::Plants`): what `fs`
+// draws of a finish with only a colour and a roughness, worked out alone.
+@fragment
+fn fs(in: VsOut) -> FsOut {
+    let up = landmark_up(in.position);
+    let normal = normalize(in.normal);
+    let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
+    let surface = Surface(in.base.rgb, 0.0, in.base.w, 0.04);
+    let sunlit = terrain_shadow(in.position, above_ground(in.position)) * aircraft_shadow(in.position + normal * 0.02)
+        * landmark_shadow(in.position, normal, in.own, 1.0) * cloud_shadow(in.position, height);
+    let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
+    let to_eye = normalize(-in.position);
+    let luminance = lit(surface, light, normal, to_eye, up, sunlit) + spot_light(surface, normal, to_eye, in.position);
+    let seen = luminance * in.through + in.added;
+#if COUNT
+    return FsOut(counted(), distance_out(dot(in.position, frame.cam_forward.xyz), vec3f(0.0), vec3f(0.0)));
+#else
+    let cover = clamp(in.cover_light.x, 0.0, 1.0);
+    return FsOut(vec4f(compressed(seen) * cover, cover), distance_out(dot(in.position, frame.cam_forward.xyz), seen, vec3f(0.0)));
+#endif
+}
+#else
 #if CHEAP
 // The houses small enough on screen to need no more than their faces'
 // mean colours (`render::gpu::Draw::BuildingsCheap`): what `fs` draws of
@@ -958,6 +993,7 @@ fn fs(in: VsOut) -> FsOut {
 #endif
 #endif
 }
+#endif
 #endif
 
 #if UNDER

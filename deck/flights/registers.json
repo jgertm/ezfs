@@ -214,6 +214,11 @@
   "pre_sched": 98,
   "groups": 8
  },
+ "plants | ": {
+  "vgprs": 96,
+  "pre_sched": 83,
+  "groups": 10
+ },
  "rotor decal | ": {
   "vgprs": 64,
   "pre_sched": 59,
