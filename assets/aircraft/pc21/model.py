@@ -166,7 +166,7 @@ def fuselage_surface(airframe):
 
         # The fitted shape moves the crown and the keel by a little.
         return {"fs": fs, "top": point(90.0)[2], "bottom": point(-90.0)[2], "half_width": hw, "centre": zm,
-                "point": point, "angle": angle, "normal": normal}
+                "point": point, "angle": angle, "normal": normal, "at": at}
 
     return at
 
@@ -267,18 +267,23 @@ def band_angles(airframe, section):
     canopy, stripe = fus["canopy"], fus["stripe"]["line"]
     span = top - bottom
     low = g.polyline([(s[0], s[1]) for s in stripe], fs)
+    heights = [low, low + g.polyline([(s[0], s[2]) for s in stripe], fs)]
     start, end = canopy["fs"]
-    sill = min(rounded(canopy["sill"], canopy["corner"])(min(max(fs, start), end)), top)
-    # Outside the canopy, ease the sampling row back to the shoulder. Its
-    # height there only controls tessellation; it carries no paint edge.
-    t = min(1.0, max(start - fs, fs - end, 0.0) / 450.0)
-    centre = section["centre"]
-    upper = g.lerp(sill, centre + 0.6 * (top - centre), t * t * (3 - 2 * t))
+    if start <= fs <= end:
+        heights.append(rounded(canopy["sill"], canopy["corner"])(fs))
     out, floor = [], bottom + 0.08 * span
-    for z in (low, low + g.polyline([(s[0], s[2]) for s in stripe], fs), upper):
+    for z in heights:
         floor = min(max(z, floor), top)
         out.append(section["angle"](floor))
         floor += 0.03 * span
+    if len(out) == 2:
+        # Outside the canopy this row carries no paint edge. Ease its angle
+        # from the sill to the shoulder slowly, so that the faces stay square.
+        edge = min(max(fs, start), end)
+        t = min(1.0, abs(fs - edge) / (900.0 if fs < start else 1500.0))
+        sill = band_angles(airframe, section["at"](edge))[2]
+        shoulder = section["angle"](section["centre"] + 0.6 * (top - section["centre"]))
+        out.append(max(g.lerp(sill, shoulder, t * t * (3 - 2 * t)), section["angle"](min(floor, top))))
     return out
 
 
