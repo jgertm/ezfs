@@ -39,3 +39,32 @@ fn the_land_is_blended_for_the_date_of_each_scene() {
     headless::frames(&mut sim, 1);
     assert_eq!(blended(&sim), own);
 }
+
+/// What a scene draws comes in the same order after another scene as in a
+/// program of its own: where two surfaces meet, the order says which one
+/// is seen. The list of landmarks comes in pages, in another order each
+/// time, and the first scene has the second's pages come late.
+#[test]
+fn a_scene_draws_in_the_same_order_after_another() {
+    let drawn = |sim: &headless::Sim| {
+        let casting = sim.renderer().shadow_casting().expect("a frame drawn");
+        let mut landmarks: Vec<(Option<String>, u64)> = casting.landmarks.iter().map(|l| (sim.landmark_path((l.key >> 8) as usize), l.key & 0xff)).collect();
+        landmarks.dedup();
+        let mut tiles: Vec<u64> = casting.tiles.iter().map(|t| t.key).collect();
+        tiles.dedup();
+        (landmarks, tiles)
+    };
+    let (own, own_tiles) = drawn(&headless::settled(&format!("{SCENE}&{SAP_CENTER}"), DECK));
+    let mut sim = headless::settled(&format!("{SCENE}&lat=37.81&lon=-122.56&agl=450&heading=95"), DECK);
+    sim.set_scene(&format!("?{SCENE}&{SAP_CENTER}")).expect("the scene");
+    for _ in 0..900 {
+        headless::frames(&mut sim, 1);
+        if sim.body("data-settled").as_deref() == Some("true") {
+            break;
+        }
+    }
+    let (landmarks, tiles) = drawn(&sim);
+    assert!(own.len() > 20 && own_tiles.len() > 5, "{} landmarks, {} tiles", own.len(), own_tiles.len());
+    assert_eq!(landmarks, own);
+    assert_eq!(tiles, own_tiles);
+}
