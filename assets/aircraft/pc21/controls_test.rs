@@ -147,11 +147,11 @@ fn the_pilot_is_as_strong_as_part_23_asks() {
 }
 
 /// The aircraft at `kg` with its centre of gravity at `percent` of the
-/// mean aerodynamic chord: FS 3921 + 17.85 mm a percent (airframe.toml
-/// `[mac]`), the reference loading being at FS 4385.
+/// mean aerodynamic chord: FS 3950 + 17.85 mm a percent (airframe.toml
+/// `[mac]`), the reference loading being at FS 4414.
 fn at_mac(ac: &Aircraft, kg: f64, percent: f64) -> Aircraft {
-    let station = 3921.0 + 17.85 * percent;
-    ac.loaded(kg, (4385.0 - station) / 1000.0)
+    let station = 3950.0 + 17.85 * percent;
+    ac.loaded(kg, (4414.0 - station) / 1000.0)
 }
 
 #[test]

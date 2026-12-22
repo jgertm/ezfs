@@ -5,9 +5,9 @@
 # (tools/aircraft/build_flight.py; the schema is sim/src/aircraft.rs and
 # ../README.md). SI units and radians; body axes FRD (x forward, y right,
 # z down) from the centre of gravity of airframe.toml's reference loading,
-# 3100 kg at fuselage station 4385, waterline 200. A point at station FS,
+# 3100 kg at fuselage station 4414, waterline 200. A point at station FS,
 # butt line BL, waterline WL (millimetres) is at
-#     x = (4385 - FS) / 1000,  y = BL / 1000,  z = (200 - WL) / 1000.
+#     x = (4414 - FS) / 1000,  y = BL / 1000,  z = (200 - WL) / 1000.
 #
 # Every number says where it is from. Nothing is carried over from the
 # 172S: what is not published is derived from this aircraft's geometry or
@@ -40,32 +40,35 @@ xz = 0.0
 # ---------------------------------------------------------------------------
 # Aerofoil sections (sim/src/section.rs).
 
-# The wing: Pilatus's own section, 14.6 % thick at the root and 12 % at
-# the tip (airframe.toml, measured), not published. Estimated as a modern
-# low-drag section of that thickness with about 1.5 % camber: lift slope
-# near 0.105 per degree, zero lift at -1.2 degrees, small nose-down
-# moment, minimum drag 0.0055 smooth at the 8 to 12 million Reynolds
-# number of this wing at its speeds (Abbott and von Doenhoff, appendix IV,
-# the NACA 64-212 and 64-415 sections for scale). Its critical Mach
-# number is taken at the published maximum operating Mach number, 0.72,
-# below which the section model's Prandtl-Glauert factor holds.
+# The wing: Pilatus's own section, 14.3 % thick at the root and 12.1 %
+# at the tip. The drawing gives its outline at three ribs (airframe.toml,
+# [wing.section]). Their mean lines, about 1 % of the chord high, put zero
+# lift at -0.6 to -1.15 degrees by thin-aerofoil theory, -0.85 on the
+# mean, and the moment about the quarter chord at -0.006 to -0.033, -0.02
+# on the mean. The rest is estimated as for a modern low-drag section of
+# that thickness: lift slope near 0.105 per degree, minimum drag 0.0055
+# smooth at the 8 to 12 million Reynolds number of this wing at its
+# speeds (Abbott and von Doenhoff, appendix IV, the NACA 64-212 and
+# 64-415 sections for scale). Its critical Mach number is taken at the
+# published maximum operating Mach number, 0.72, below which the section
+# model's Prandtl-Glauert factor holds.
 [sections.wing]
 model = "subsonic"
 lift_slope = 6.0
-zero_lift_alpha = -0.021
-stall_alpha = 0.2956            # fitted; where half the flow has left
+zero_lift_alpha = -0.0148
+stall_alpha = 0.3057            # fitted; where half the flow has left
 negative_stall_alpha = -0.24
 stall_sharpness = 40.0        # estimated
 separation_lag = 3.0          # chords; estimated
 drag_min = 0.0055
 drag_min_lift = 0.15
-drag_rise = 0.01426             # fitted
-moment = -0.03
+drag_rise = 0.02612             # fitted
+moment = -0.02
 drag_broadside = 1.3          # between a wing of this aspect ratio and a section; estimated
 critical_mach = 0.72
 
-# Tail surfaces: thin symmetrical sections, 9 to 10 % thick (measured).
-# NACA 0009 and 0010 (Abbott and von Doenhoff): slope near 0.105 per
+# Tail surfaces: a symmetrical section, 11 % thick (measured).
+# NACA 0010 and 0012 (Abbott and von Doenhoff): slope near 0.105 per
 # degree, maximum lift about 1.2 at these Reynolds numbers.
 [sections.tail]
 model = "subsonic"
@@ -95,7 +98,7 @@ stall_alpha = 0.26
 negative_stall_alpha = -0.2
 stall_sharpness = 45.0
 separation_lag = 3.0
-drag_min = 0.025              # fitted
+drag_min = 0.02099              # fitted
 drag_min_lift = 0.3
 drag_rise = 0.012
 moment = -0.05
@@ -111,15 +114,15 @@ critical_mach = 0.75
 # Hinged flaps on external brackets, 26 % chord, which open a slot as
 # they go down (section FF 1 on the drawing).
 [flaps.flap]
-effectiveness = 1.115            # fitted
+effectiveness = 1.2            # fitted
 saturation = 0.6
-stall_shift = 0.1               # fitted
+stall_shift = 0.4             # estimated, the middle of 0.2 to 0.6 (sim/src/section.rs); not fitted: the wing beside the flap stalls first, and no check feels it
 drag = 0.9                      # McCormick's value for slotted flaps
 
 # Hydraulically powered ailerons of 12 % chord behind the hinge, with an
 # overhang balance.
 [flaps.aileron]
-effectiveness = 0.9866             # fitted
+effectiveness = 1.0             # fitted
 saturation = 0.5
 stall_shift = 0.5
 drag = 1.7
@@ -156,7 +159,7 @@ drag = 1.7
 # The whole aircraft (sim/src/aircraft.rs, `Aero`).
 [aero]
 circulation_lag = 3.0         # chords; a time constant standing in for Wagner's function
-parasite_scale = 1.479          # fitted
+parasite_scale = 1.647          # fitted
 profile_scale = 1.15          # estimated: a flush-riveted metal wing in service
 
 # Drag coefficients of the bodies of airframe.toml, on their areas seen
@@ -194,8 +197,8 @@ drag = [1.2, 0.3, 1.0]
 # the aircraft creeps at idle.
 [propeller]
 section = "propeller"
-pitch_offset = 0.09256             # fitted; rad from the quoted pitch to the blade's zero-lift line
-chord_scale = 0.741               # fitted
+pitch_offset = 0.0873           # rad, 5 degrees: from the flat face, where pitch is quoted, to the zero-lift line of a cambered section; estimated. The governor sets the pitch, so this counts only on the low pitch stop
+chord_scale = 1.0               # as drawn
 inertia = 25.0                  # kg m^2 with the power turbine and gearbox, estimated: five 10 kg blades of 1.19 m
 swirl = 0.5                     # estimated
 
@@ -204,26 +207,27 @@ rpm = 1995.0
 travel = 1.29154                # rad, 86 - 12 degrees
 gain = 8.0                      # rad/s per unit of speed error; estimated
 rate = 0.25                     # rad/s; estimated
-ground_stop = -0.26             # rad: ground fine, about 0 degrees at the 30 in station, where the blades make little thrust; estimated
+ground_stop = -0.17             # rad: ground fine, about 2 degrees at the 30 in station, where the outer blade makes little thrust; estimated
 
 # Pratt & Whitney Canada PT6A-68B (EASA IM.E.38): 1194 kW shaft power and
 # 1014 N jet thrust, maximum continuous and take-off, flat-rated to an
 # inlet at 30.8 C; 100 % propeller speed 1995 rev/min. The PC-21's power
 # management limits it to 805 kW (1080 SHP) at low airspeed (FOCA F 56-35
-# page 1); where the limit lifts is not published, and the two speeds
-# below are fitted.
+# page 1): up to 80 KIAS, from where it rises in a straight line to the
+# rating at 200 KIAS (Flight International, 2008, and Skies, 2019:
+# reference/performance.toml).
 [engine]
 model = "turboprop"
 rated_power = 1194000.0
 rated_rpm = 1995.0
 flat_rated_temperature = 303.95
-lapse_exponent = -0.4053           # fitted
+lapse_exponent = -0.9562           # fitted
 ram_recovery = 0.8              # a pitot intake under the spinner, in the propeller's wash; estimated
 idle_power = 60000.0            # W at flight idle, 5 % of the rating; estimated
 ground_idle_power = 15000.0     # W at ground idle, with weight on the wheels; estimated
 low_speed_power = 805000.0
-low_speed = 45.78                # m/s EAS; fitted
-full_power_speed = 135.0        # m/s EAS; fitted
+low_speed = 41.16               # m/s EAS, 80 kt; published
+full_power_speed = 102.89       # m/s EAS, 200 kt; published
 spool_time = 1.2                # s; estimated, a PT6 accelerates from flight idle to full power in 3 to 4 s
 specific_fuel = 1.0e-7          # kg/J, 0.6 lb/(shp h); estimated, typical of PT6A engines of this power
 jet_thrust = 1014.0
@@ -247,13 +251,15 @@ travel = [0.10, 0.13]          # m at the grip, forward and back; estimated
 # Estimated for a sealed elevator with a horn balance and geared
 # (Flettner) tabs, which lighten it: Ch_delta -0.4 and Ch_alpha -0.1 per
 # radian. The trim tab is on the right elevator only, and moves both
-# halves through their common hinge: estimated as -0.4 per radian on the
-# whole elevator, which on the strips that carry the tab (0.33 of the
-# elevator's area times chord) is -1.21.
+# halves through their common hinge. On the strips that carry it, thin
+# aerofoil theory gives -1.39 per radian for its chord (0.09 of the
+# section's, the elevator 0.31), and the tab's effectiveness of 0.7
+# ([flaps.elevator_trim]) leaves -0.97: -0.32 on the whole elevator, of
+# whose area times chord those strips have 0.33.
 [controls.pitch.hinge]
 alpha = -0.1
 delta = -0.4
-tab = -1.21
+tab = -0.97
 
 # The servo tabs (Flight International's word; the data sheet's
 # Flettner tabs): the pilot carries 1 / (1 + ratio) of the elevator's
@@ -262,10 +268,11 @@ tab = -1.21
 # stick's cap of W/140) to reach +8 g, 23.143(c) for at most 60 lbf, and
 # the +8 g must be reachable. The force a g is least at the light aft
 # corner of the data sheet's range (2450 kg, 28 % MAC) and most at the
-# heavy forward one (3100 kg, 24 %): 5.2 and 7.3 (controls_test.rs).
+# heavy forward one (3100 kg, 24 %): 5.1 and 7.3 (controls_test.rs).
+# The pilot of Skies (2019, page 52) judged 10.
 [controls.pitch.drive]
 kind = "servo_tab"
-ratio = 2.6
+ratio = 2.2
 
 [controls.roll]
 controller = "stick"
@@ -304,12 +311,12 @@ delta = -0.4
 # and 4.5 right (the data sheet, tcds:p6), worked from the cockpit and by
 # the automatic yaw compensation the brochure names (brochure:p8, PDF page, "A
 # digital power management system and automatic yaw compensation make
-# the PC-21 easy to fly in the circuit"). How the compensation works is
-# not published. It is taken to move the tab with the engine's torque
-# over the dynamic pressure, which is how a propeller's yaw and the
-# rudder's authority go (Wikipedia's article says it compensates "for
-# airspeed and engine power changes", unsourced there), off with weight
-# on the wheels; its gain and the tab's rigging are written by
+# the PC-21 easy to fly in the circuit"). It moves the tab by airspeed, engine torque, angle of attack
+# and load factor (Skies, 2019, page 52); the law is not published. It is
+# taken to move the tab with the engine's torque over the dynamic
+# pressure, which is how a propeller's yaw and the rudder's authority go,
+# without the angle of attack and the load factor, off with weight on
+# the wheels; its gain and the tab's rigging are written by
 # `bazelisk run //assets/aircraft/pc21:flight_rig` (rigging.rs) so that
 # the aircraft flies hands off with the ball centred in cruise and in
 # the climb.
@@ -322,17 +329,17 @@ delta = -0.4
 # `rig` is the ailerons' neutral as rigged, written by the same tool.
 [lateral_trim.rudder]
 gearing = 1.0                 # rudder per tab, Ch_tab / Ch_delta as the elevator's above; estimated
-rig = -0.04784                     # rad, positive trailing edge left (nose right); rigged
+rig = -0.0590457                     # rad, positive trailing edge left (nose right); rigged
 travel = [-0.0785, 0.3316]    # rad: 4.5 degrees right, 19 left; tcds:p6
 cockpit = [-0.0785, 0.3316]   # rad from the rigging, at the trim's ends: the whole travel; estimated
 
 [lateral_trim.rudder.aid]
-per_torque = 0.01022              # rad of tab per m^3 of torque over dynamic pressure; rigged
+per_torque = 0.0131913              # rad of tab per m^3 of torque over dynamic pressure; rigged
 least_pressure = 1600.0       # Pa, 100 KEAS: slower, it holds what it had there; estimated
 
 [lateral_trim.aileron]
 gearing = 1.0                 # it moves the ailerons' neutral itself
-rig = 0.01757                     # rad of the right aileron, up; rigged
+rig = 0.0186638                     # rad of the right aileron, up; rigged
 travel = [-0.07, 0.07]        # rad, 4 degrees either way with the rigging; estimated
 cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 
@@ -340,13 +347,13 @@ cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 # struts at their extension limit, airframe.toml's [gear.unloaded]. Each
 # spring is as stiff as it takes to carry its share of the reference
 # weight (30401 N) at the stance the drawing shows, so the aircraft stands
-# as drawn: 2.115 degrees nose up, the centre of gravity 1.3688 m above
+# as drawn: 2.013 degrees nose up, the centre of gravity 1.3555 m above
 # the ground. Standing pitched, the lever arms are the contacts' positions
-# turned through the pitch: 2.1007 m ahead for the nose wheel, 0.3197 m
-# behind for the mains, so the nose wheel carries 13.2 %:
+# turned through the pitch: 2.1340 m ahead for the nose wheel, 0.3846 m
+# behind for the mains, so the nose wheel carries 15.3 %:
 #
-#     nose  4016 N over 145.5 mm of strut   27600 N/m
-#     main 13193 N over 108.0 mm of strut  122170 N/m
+#     nose  4642 N over 149.5 mm of strut   31050 N/m
+#     main 12880 N over 109.0 mm of strut  118160 N/m
 #
 # Damping is about half of critical for the mass each wheel carries.
 # Friction, the steering angle and the compression at which a leg
@@ -363,59 +370,62 @@ cockpit = [-0.052, 0.052]     # rad, 3 degrees either way; estimated
 # propeller tips.
 [[contacts]]
 name = "nose"
-pos = [2.04337, 0.0, 1.59082]
-stiffness = 27600.0
-damping = 3360.0
+pos = [2.0798, 0.0, 1.579]
+stiffness = 31050.0
+damping = 3830.0
 mu_roll = 0.02
 mu_side = 0.8
 mu_brake = 0.0
 steer_max = 0.2      # rad at full rudder; estimated, the steering angle is not published
 max_compression = 0.3
 retracts = true
-second_stage = { from = 0.17, stiffness = 441600.0 }
+second_stage = { from = 0.17, stiffness = 496800.0 }
 
 [[contacts]]
 name = "left main"
-pos = [-0.374, -1.36827, 1.46399]
-stiffness = 122170.0
-damping = 12820.0
+pos = [-0.4358, -1.37, 1.45]
+stiffness = 118160.0
+damping = 12460.0
 mu_roll = 0.02
 mu_side = 0.8
 mu_brake = 0.25       # fitted
 steer_max = 0.0
 max_compression = 0.3
 retracts = true
-second_stage = { from = 0.13, stiffness = 1466000.0 }
+second_stage = { from = 0.13, stiffness = 1417900.0 }
 
 [[contacts]]
 name = "right main"
-pos = [-0.374, 1.36827, 1.46399]
-stiffness = 122170.0
-damping = 12820.0
+pos = [-0.4358, 1.37, 1.45]
+stiffness = 118160.0
+damping = 12460.0
 mu_roll = 0.02
 mu_side = 0.8
 mu_brake = 0.25       # fitted
 steer_max = 0.0
 max_compression = 0.3
 retracts = true
-second_stage = { from = 0.13, stiffness = 1466000.0 }
+second_stage = { from = 0.13, stiffness = 1417900.0 }
 
 # Points that must never touch the ground: spinner tip, lowest propeller
-# tip, wing tips, belly, ventral strake, fin top, canopy top, tailplane
-# tips, tail light.
+# tip, wing tips, step under the cowl, belly, flap brackets, ventral
+# strake, fin top, canopy top, tailplane tips, tail light.
 [hull]
 points = [
-  [4.339, 0.042, 0.037],
-  [3.648, 0.0, 1.182],
-  [-1.215, -4.554, -0.021],
-  [-1.215, 4.554, -0.021],
-  [0.885, 0.0, 0.546],
-  [-6.115, 0.0, -0.1],
-  [-6.176, 0.0, -2.608],
-  [-0.815, 0.0, -1.423],
-  [-6.515, -2.0, -0.605],
-  [-6.515, 2.0, -0.605],
-  [-6.893, 0.0, -0.608],
+  [4.361, 0.054, 0.033],
+  [3.544, 0.009, 1.173],
+  [-1.017, -4.554, -0.022],
+  [-1.017, 4.554, -0.022],
+  [2.179, 0.0, 0.6],
+  [-0.254, 0.0, 0.561],
+  [-0.876, -0.828, 0.745],
+  [-0.876, 0.828, 0.745],
+  [-6.056, 0.0, -0.122],
+  [-6.149, 0.0, -2.618],
+  [-0.986, 0.0, -1.443],
+  [-6.486, -2.0, -0.591],
+  [-6.486, 2.0, -0.591],
+  [-6.872, 0.0, -0.611],
 ]
 
 # ---------------------------------------------------------------------------
@@ -425,109 +435,80 @@ points = [
 
 [[fit.parameter]]
 path = "sections.wing.stall_alpha"
-start = 0.28
+start = 0.27
 range = [0.24, 0.34]   # 14 to 19.5 degrees: half the flow gone a few degrees past maximum lift, for sections of 12 to 15 % that stall at 13 to 16
 
 [[fit.parameter]]
 path = "flaps.flap.effectiveness"
-start = 0.85
-range = [0.6, 1.2]     # a hinged flap that opens a slot, 0.7 to 1
-
-[[fit.parameter]]
-path = "flaps.flap.stall_shift"
-start = 0.3
-range = [0.1, 0.7]     # a flap gains 30 to 90 % of its lift increment as maximum lift
+start = 1.02
+range = [0.6, 1.2]     # a hinged flap that opens a slot, 0.7 to 1; more, because the real one moves aft on its brackets and this one has a fixed chord. The fit ends at 1.2
 
 [[fit.parameter]]
 path = "aero.parasite_scale"
-start = 1.0
+start = 1.09
 range = [0.7, 2.0]     # clean shapes to an airframe with antennas, steps, gaps, intake and exhaust flow
 
 [[fit.parameter]]
 path = "sections.wing.drag_rise"
-start = 0.006
+start = 0.0219
 range = [0.003, 0.03]  # a smooth section alone 0.004 to 0.007; what the fuselage and gaps add to drag as lift grows is in here
 
 [[fit.parameter]]
-path = "propeller.pitch_offset"
-start = 0.04
-range = [0.0, 0.12]    # 0 to 7 degrees between the quoted pitch line and the zero-lift line of a thin section
-
-[[fit.parameter]]
-path = "propeller.chord_scale"
-start = 1.0
-range = [0.7, 1.4]     # the blade's planform is a guess
-
-[[fit.parameter]]
 path = "sections.propeller.drag_min"
-start = 0.01
+start = 0.0117
 range = [0.006, 0.025] # thin sections at a few million Reynolds number, to blades near their critical Mach number
 
 [[fit.parameter]]
 path = "engine.lapse_exponent"
-start = -1.0
+start = -0.55
 range = [-3.0, 0.5]    # 0.5 at fixed corrected conditions (Walsh and Fletcher); much less with the turbine temperature held
 
 [[fit.parameter]]
-path = "engine.low_speed"
-start = 55.0
-range = [20.0, 70.0]   # m/s. The limit is there for the take-off run, so it is taken to hold to lift-off (50 m/s) at the start
-
-[[fit.parameter]]
-path = "engine.full_power_speed"
-start = 120.0
-range = [75.0, 140.0]  # m/s: 145 to 270 KEAS. The rating is taken to be reached by the top of the climb speeds (about 230 KEAS) at the start
-
-[[fit.parameter]]
 path = "flaps.aileron.effectiveness"
-start = 0.7
-range = [0.5, 1.0]     # sealed, balanced plain ailerons, 0.6 to 0.9
+start = 0.65
+range = [0.5, 1.0]     # sealed, balanced plain ailerons, 0.6 to 0.9; 1 is the theory's. The fit ends there: the spoilers' share of the roll is estimated
 
 [[fit.parameter]]
 path = "contacts.left main.mu_brake"
 also = ["contacts.right main.mu_brake"]
-start = 0.4
-range = [0.25, 0.7]    # hard braking short of skidding, on dry pavement
+start = 0.565
+range = [0.25, 0.7]    # hard braking short of skidding, on dry pavement. The fit ends at 0.25: the published landing roll is a gentle one
 
 [fit.record]
-sum_of_squares_start = 64.05
-sum_of_squares_fitted = 1.966
-checks_fitted = 13
+sum_of_squares_start = 42.11
+sum_of_squares_fitted = 2.435
+checks_fitted = 14
 checks_outside_tolerance = 0
 parameters = [
-  { path = "sections.wing.stall_alpha", start = 0.28, fitted = 0.2956 },
-  { path = "flaps.flap.effectiveness", start = 0.85, fitted = 1.115 },
-  { path = "flaps.flap.stall_shift", start = 0.3, fitted = 0.1 },
-  { path = "aero.parasite_scale", start = 1.0, fitted = 1.479 },
-  { path = "sections.wing.drag_rise", start = 0.006, fitted = 0.01426 },
-  { path = "propeller.pitch_offset", start = 0.04, fitted = 0.09256 },
-  { path = "propeller.chord_scale", start = 1.0, fitted = 0.741 },
-  { path = "sections.propeller.drag_min", start = 0.01, fitted = 0.025 },
-  { path = "engine.lapse_exponent", start = -1.0, fitted = -0.4053 },
-  { path = "engine.low_speed", start = 55.0, fitted = 45.78 },
-  { path = "engine.full_power_speed", start = 120.0, fitted = 135.0 },
-  { path = "flaps.aileron.effectiveness", start = 0.7, fitted = 0.9866 },
-  { path = "contacts.left main.mu_brake", start = 0.4, fitted = 0.25 },
+  { path = "sections.wing.stall_alpha", start = 0.27, fitted = 0.3057 },
+  { path = "flaps.flap.effectiveness", start = 1.02, fitted = 1.2 },
+  { path = "aero.parasite_scale", start = 1.09, fitted = 1.647 },
+  { path = "sections.wing.drag_rise", start = 0.0219, fitted = 0.02612 },
+  { path = "sections.propeller.drag_min", start = 0.0117, fitted = 0.02099 },
+  { path = "engine.lapse_exponent", start = -0.55, fitted = -0.9562 },
+  { path = "flaps.aileron.effectiveness", start = 0.65, fitted = 1.0 },
+  { path = "contacts.left main.mu_brake", start = 0.565, fitted = 0.25 },
 ]
 checks = [
-  { check = "stall speed, flaps and gear up [KCAS]", handbook = 92.0, simulated = 91.7, tolerance = 4.6 },
-  { check = "stall speed, landing flap and gear down [KCAS]", handbook = 81.0, simulated = 81.48, tolerance = 4.05 },
-  { check = "best rate of climb, sea level [ft/min]", handbook = 4091.0, simulated = 4284.0, tolerance = 409.1 },
-  { check = "best rate of climb, 10000 ft [ft/min]", handbook = 3325.0, simulated = 3694.0, tolerance = 399.0 },
-  { check = "best rate of climb, 20000 ft [ft/min]", handbook = 2125.0, simulated = 2220.0, tolerance = 212.5 },
-  { check = "time to climb to 10000 ft [s]", handbook = 155.0, simulated = 151.8, tolerance = 23.25 },
-  { check = "time to climb to 20000 ft [s]", handbook = 380.0, simulated = 369.8, tolerance = 57.0 },
-  { check = "maximum level speed, 0 ft [KTAS]", handbook = 323.0, simulated = 323.2, tolerance = 12.92 },
-  { check = "maximum level speed, 10000 ft [KTAS]", handbook = 337.0, simulated = 334.8, tolerance = 13.48 },
-  { check = "maximum level speed, 20000 ft [KTAS]", handbook = 331.0, simulated = 324.8, tolerance = 13.24 },
-  { check = "sustained load factor, 0 ft [g]", handbook = 3.4, simulated = 3.595, tolerance = 0.34 },
-  { check = "sustained load factor, 10000 ft [g]", handbook = 2.7, simulated = 2.877, tolerance = 0.27 },
-  { check = "sustained load factor, 20000 ft [g]", handbook = 1.9, simulated = 2.023, tolerance = 0.19 },
-  { check = "steady roll rate, 250 KEAS, 10000 ft [deg/s]", handbook = 200.0, simulated = 200.2, tolerance = 20.0 },
-  { check = "take-off over 50 ft, sea level [m]", handbook = 798.0, simulated = 724.4, tolerance = 119.7 },
-  { check = "take-off ground roll, sea level [m]", handbook = 490.0, simulated = 555.0, tolerance = 98.0 },
-  { check = "landing over 50 ft, sea level [m]", handbook = 1031.0, simulated = 982.5, tolerance = 154.7 },
-  { check = "landing ground roll, sea level [m]", handbook = 600.0, simulated = 533.6, tolerance = 120.0 },
+  { check = "stall speed, flaps and gear up [KCAS]", handbook = 92.0, simulated = 89.71, tolerance = 4.6 },
+  { check = "stall speed, landing flap and gear down [KCAS]", handbook = 81.0, simulated = 83.05, tolerance = 4.05 },
+  { check = "best rate of climb, sea level [ft/min]", handbook = 4091.0, simulated = 4392.0, tolerance = 409.1 },
+  { check = "best rate of climb, 10000 ft [ft/min]", handbook = 3325.0, simulated = 3617.0, tolerance = 332.5 },
+  { check = "best rate of climb, 20000 ft [ft/min]", handbook = 2125.0, simulated = 2234.0, tolerance = 212.5 },
+  { check = "time to climb to 10000 ft [s]", handbook = 155.0, simulated = 155.3, tolerance = 23.25 },
+  { check = "time to climb to 20000 ft [s]", handbook = 380.0, simulated = 383.5, tolerance = 57.0 },
+  { check = "maximum level speed, 0 ft [KTAS]", handbook = 323.0, simulated = 319.1, tolerance = 12.92 },
+  { check = "maximum level speed, 10000 ft [KTAS]", handbook = 337.0, simulated = 335.5, tolerance = 13.48 },
+  { check = "maximum level speed, 20000 ft [KTAS]", handbook = 331.0, simulated = 331.4, tolerance = 13.24 },
+  { check = "sustained load factor, 0 ft [g]", handbook = 3.4, simulated = 3.59, tolerance = 0.34 },
+  { check = "sustained load factor, 10000 ft [g]", handbook = 2.7, simulated = 2.858, tolerance = 0.27 },
+  { check = "sustained load factor, 20000 ft [g]", handbook = 1.9, simulated = 2.072, tolerance = 0.19 },
+  { check = "steady roll rate, 250 KEAS, 10000 ft [deg/s]", handbook = 200.0, simulated = 192.1, tolerance = 20.0 },
+  { check = "take-off over 50 ft, sea level [m]", handbook = 798.0, simulated = 766.2, tolerance = 119.7 },
+  { check = "take-off ground roll, sea level [m]", handbook = 490.0, simulated = 574.9, tolerance = 98.0 },
+  { check = "time from brake release to rotation, sea level [s]", handbook = 13.0, simulated = 13.26, tolerance = 1.95 },
+  { check = "landing over 50 ft, sea level [m]", handbook = 1031.0, simulated = 1007.0, tolerance = 154.7 },
+  { check = "landing ground roll, sea level [m]", handbook = 600.0, simulated = 529.3, tolerance = 120.0 },
 ]
 
 # ---------------------------------------------------------------------------
@@ -538,8 +519,8 @@ thickness = [0.16, 0.05]        # the blades' thickness over chord at the root s
 canopy_density = 12.0           # kg/m^2: about 10 mm of acrylic; estimated
 canopy_run = 3.0                # m from the spinner to the windscreen; estimated from the drawing
 canopy_area = 3.5               # m^2: the tandem canopy, about 3.9 m long and 0.9 m across; estimated from the drawing
-structure_transfer = 0.0126      # the cockpit's pressure over the pressure on the cowling's skin (sound::model::COWL, the free field raised by the cowling's scattering) at each propeller harmonic (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to the blade-passing tone 25 dB over its third octave (a turboprop's cabin, NASA CR-178389) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976)
-wall_transfer = 0.545            # the cockpit's broadband over the canopy's wall pressure (sound::Cabin::wall); fitted with structure_transfer
+structure_transfer = 0.01609      # the cockpit's pressure over the pressure on the cowling's skin (sound::model::COWL, the free field raised by the cowling's scattering) at each propeller harmonic (sound::Cabin::transfer); fitted by //sound:synth_test, the_cockpit_against_published_levels, with wall_transfer, to the blade-passing tone 25 dB over its third octave (a turboprop's cabin, NASA CR-178389) and 90.5 dB(A) in low cruise (single turboprops, USAF 1976)
+wall_transfer = 0.5402            # the cockpit's broadband over the canopy's wall pressure (sound::Cabin::wall); fitted with structure_transfer
 
 # The PT6A-68B's gas generator: four axial stages and a centrifugal one,
 # 100 % at 37,468 rev/min (EASA TCDS IM.E.038). The first rotor's blade

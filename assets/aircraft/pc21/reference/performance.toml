@@ -43,6 +43,30 @@ max_takeoff_utility_kg = 4250
 max_takeoff_utility_lb = 9370
 note_utility = "The data sheet's utility category goes to 3600 kg (underwing tanks) or 3900 kg (tanks and smoke generators); 4250 kg is a configuration with stores the data sheet does not cover."
 
+# How two test pilots flew it. The power management schedule is in both.
+[values.flight_international]
+citation = { document = "flight_international", page = "web page", pdf_page = 1 }
+note = "Take-off at 3043 kg and 13 C, with take-off flap. The take-off roll is the pilot's estimate. Full power is 1080 shp up to the low airspeed, and rises in a straight line to 1600 shp at the high one."
+takeoff_weight_kg = 3043
+rotate_kias = 92
+time_to_rotate_s = 13
+takeoff_roll_m = 600
+flaps_up_kias = 120
+low_power_airspeed_kias = 80
+full_power_airspeed_kias = 200
+final_turn_kias = 120
+final_approach_kias = 110
+touchdown_kias = 100
+
+[values.skies]
+citation = { document = "skies", page = "51", pdf_page = 4 }
+note = "The stick force is the pilot's estimate, on page 52."
+low_power_airspeed_kias = 80
+full_power_airspeed_kias = 200
+climb_kias = 190
+initial_climb_fpm = 3900
+stick_force_per_g_lbf = 10
+
 [values.brochure_field]
 citation = { document = "brochure", page = "36 | 37", pdf_page = 37 }
 takeoff_ground_roll_m = 490

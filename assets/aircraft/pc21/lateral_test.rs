@@ -54,11 +54,11 @@ fn in_the_climb_the_yaw_compensation_centres_the_ball_and_the_aileron_trim_holds
             let aid = k.aid.expect("the compensation");
             sim::aircraft::Trimmer { aid: None, rig: k.rig + aid.per_torque * torque_over_pressure(&ac, earth, &cruise), ..k }
         });
-        // It grows as the speed falls, where the power is (1080 shp
-        // below the data sheet's limiting speed).
+        // It grows as the speed falls, down to 1.4 times the stall speed,
+        // the slowest climb 14 CFR 23.161 asks the trims to hold.
         let at = |kt: f64| Problem::at_throttle(rigging::CLIMB_ALTITUDE, true_airspeed(kt * KNOT, rigging::CLIMB_ALTITUDE, earth), 1.0);
         let mut before: f64 = 0.0;
-        for q in [p, at(140.0), at(100.0)] {
+        for q in [p, at(150.0), at(1.4 * 90.0)] {
             let (bare, with) = (trim(&without, earth, &q), trim(&ac, earth, &q));
             assert!(bare.converged && with.converged);
             let (bare, with) = (held(&without, earth, &bare).1, held(&ac, earth, &with).1);

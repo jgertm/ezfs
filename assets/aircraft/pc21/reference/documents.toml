@@ -63,6 +63,24 @@ retrieved_from = "https://www.pilatus-aircraft.com/en/pc-21/technical-data"
 retrieved_on = "2026-11-25"
 sha256 = "f9b6f77c578807dd65c69590b8acad9bff2322a7aec510f2250632a77682d634"
 
+[flight_international]
+title = "Flight Test: Pilatus PC-21 - Fast learner"
+revision = "2 December 2008, as served on 2026-12-22"
+publisher = "Flight International (P. Collins)"
+note = "A web page, so the hash identifies one retrieval only. A pilot's report: speeds as the pilot gives them, indicated, and distances by eye."
+retrieved_from = "https://www.flightglobal.com/flight-test-pilatus-pc-21-fast-learner/84147.article"
+retrieved_on = "2026-12-22"
+sha256 = "ceeec6f7497fe340284c63b41505d2c1beef1ed9a91a9ee63cefdf19bfa3d912"
+
+[skies]
+title = "Flight test of the Pilatus PC-21"
+revision = "Skies Magazine, December 2019 / January 2020"
+publisher = "Skies Magazine (R. Erdos), reprint by Pilatus Aircraft Ltd"
+note = "A pilot's report. The PDF is a reprint of pages 48 to 55."
+retrieved_from = "https://oldwww.pilatus-aircraft.com/data/news/Skies-Magazine-Article-PC-21-Pilatus-Aircraft-Ltd.pdf"
+retrieved_on = "2026-12-22"
+sha256 = "58bf34eae9f17ea4609c62115db7511d97977be130f5c0325241288f66e3acca"
+
 [nist]
 title = "Guide for the Use of the International System of Units (SI), NIST Special Publication 811"
 number = "SP 811"

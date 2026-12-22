@@ -101,7 +101,10 @@ Use degrees for station incidence. Order stations from root to tip.
 Use `mirror` for a symmetric surface. Align strip boundaries with control boundaries where possible.
 Use a maximum of 32 strips for the aircraft and two controls for each strip.
 Make each strip at least a third of its chord wide. Narrower strips make the lifting line unsteady.
+Use almost equal strip widths on the two sides of each flap end. A narrow strip there stalls abruptly.
 Specify propeller rotation as seen from behind. Use radius and chord fractions for blade sections.
+Give a variable-pitch blade the `pitch` for which it is twisted.
+Then use `turn` for the angle in degrees from there to the low pitch stop.
 
 ## Reference data
 
@@ -132,8 +135,16 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
+Check whether the drawing shows the wheels with the struts extended or under load. A trailing arm also moves the wheel aft under load.
+Find which of the two conditions the published wheel base gives.
 The Blender renders show the aircraft on its wheels. Compare a drawing with a level projection of the model.
+Read each sheet of the drawing for frame sections, aerofoil sections, written angles and detail photographs before you estimate a shape.
+Find the point from which each dimension in a chain is measured.
+Add the extents of a propeller blade in two views to find its chord. One view shows only a part of it.
+Smooth each traced section before you use it. Then draw the skin at close range, because one false point makes a dent.
 Look for flight tests of related variants. They can give control travel, surface incidence, and stability.
+Look for articles by test pilots. They can give the power schedule, the stick forces, and the speeds of the take-off and approach.
+Use the power rating that the source or the type certificate gives for each condition. A climb rating can be below the maximum power.
 Refer the engine speed and the governor speed to the propeller shaft. Take the gear ratio from a source.
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.
 Estimate missing parameters for this aircraft. Keep reusable tools independent of aircraft names.
@@ -145,6 +156,8 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
 - Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
+- Compare the retracted gear with the upper and the lower skins of the wing.
+- Compare the struts, links and doors of the gear with photographs. Check each part that moves with a strut at both ends of its travel.
 - Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
@@ -153,7 +166,10 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Explain each fitted parameter that stops at the end of its range.
 - Measure the stall from several entry speeds and at two weights. Confirm that the entry speed has little effect.
 - Compare the neutral point with a flight test. Confirm that the centre of gravity is forward of it.
+- Put a sustained turn in the fit when a source gives one. Level speeds and climbs do not set the drag at high lift.
+- Start the fit from different values. Compare the sums of squares, because one start can stop in a local minimum.
 - Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
+- Check that the flight model and the visual model use the same blade twist and chord.
 - Run `bazelisk test //assets/aircraft/<id>:all`.
 - Run `bazelisk build //assets/aircraft/<id>:all`.
 

@@ -52,7 +52,7 @@ fn stands_on_its_wheels_as_drawn() {
     assert!(t.on_ground);
     assert!(end.vel.length() < 0.01, "still moving at {}", end.vel);
     assert!((end.pos - start.pos).length() < 0.01, "moved {} m", (end.pos - start.pos).length());
-    // The model stands on the drawing's ground line, 2.1 degrees nose up,
+    // The model stands on the drawing's ground line, 2 degrees nose up,
     // and that is where the springs hold the flight model.
     // Heights straight down, as telemetry gives them.
     let pitch = model.aircraft.ground_pitch as f64;
@@ -70,6 +70,7 @@ fn springs_start_where_the_wheels_hang() {
         "nose_strut" | "main_strut" => -1.0,
         _ => 0.0,
     });
+    let at_rest = model::rest(&model);
     for (contact, wheel) in [("nose", "nose_wheel"), ("left main", "main_wheel_left"), ("right main", "main_wheel_right")] {
         let node = model.node(wheel).unwrap();
         let to_model = extended[node];
@@ -79,7 +80,11 @@ fn springs_start_where_the_wheels_hang() {
             .map(|p| to_body(&model, to_model.transform_point3(p)).z)
             .fold(f64::MIN, f64::max);
         let pos = ac.contacts.iter().find(|c| c.name == contact).unwrap().pos;
-        let apart = pos - DVec3::new(axle.x, axle.y, lowest);
+        // A spring moves straight up. The main wheels swing aft as they
+        // rise, so their springs are where the wheels stand.
+        let standing = to_body(&model, at_rest[node].transform_point3(Vec3::ZERO));
+        let forward = if contact == "nose" { axle.x } else { standing.x };
+        let apart = pos - DVec3::new(forward, axle.y, lowest);
         assert!(apart.abs().max_element() < 0.005, "{contact}: {pos} is {apart} from the tyre");
     }
 }

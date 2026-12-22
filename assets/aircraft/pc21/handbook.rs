@@ -17,24 +17,22 @@
 //! figures are not used: it labels an equivalent airspeed as true and
 //! gives a landing distance a third shorter than either document.
 //!
-//! **How flown.** Pilatus does not say how its figures were flown. Climbs
-//! and speeds are at full power, the gear and flaps up. Take-off is with
-//! take-off flap (20 degrees, the data sheet) and the gear left down to
-//! 50 ft, lifting off at 95 KEAS and climbing at 105 KEAS; landing with
-//! landing flap (34 degrees) at 105 KEAS, about 1.3 times the published
-//! Vso, down a 3 degree glide slope with power (a turboprop at flight
-//! idle on its low pitch stop comes down at 7 m/s with full flap), the
-//! power closed in the flare. Those speeds and that technique are
-//! estimates, not published.
+//! **How flown.** Pilatus does not say how its figures were flown. Speeds
+//! and turns are at full power, the gear and flaps up. Climbs are at the
+//! engine's climb rating (`CLIMB_POWER`). Take-off is with take-off flap
+//! (20 degrees, the data sheet) and the gear left down to 50 ft: rotation
+//! at 92 kt, acceleration to 120 kt and the final approach at 110 kt are
+//! the speeds of Flight International's test pilot
+//! (`reference/performance.toml`). The 3 degree glide slope with power (a turboprop
+//! at flight idle on its low pitch stop comes down at 7 m/s with full
+//! flap) and the power closed in the flare are estimates.
 //!
 //! **Tolerances.** Pilatus gives no accuracy, and rounds to a knot or ten
 //! feet. Speeds are held to 5 % (stalls) and 4 % (the top speeds, where
 //! the two documents differ by 2 knots), climb rates and load factors to
 //! 10 %, times to 15 %, distances to 15 % in the air and 20 % on the
-//! runway, where technique counts for most and the technique is not
-//! published. Where the fitted model cannot meet these, the check says
-//! FINDING and states the wider tolerance it is held to instead;
-//! README.md lists them.
+//! runway, where technique counts for most and Pilatus does not publish
+//! its technique.
 //!
 //! **Airspeeds.** The simulation's indicated airspeed is equivalent
 //! airspeed. The published stall speeds are calibrated airspeeds, which
@@ -69,6 +67,16 @@ fn aloft(pressure_altitude_ft: f64) -> (Day, f64) {
 /// sustained turn are looked for.
 const CLIMB_SPEEDS: [f64; 6] = [130.0, 150.0, 170.0, 190.0, 210.0, 230.0];
 
+/// The lever for the engine's climb rating. The data sheet limits the
+/// PC-21 in the climb to 1425 shp, and 962 at low airspeed, against 1600
+/// and 1080 for take-off and maximum continuous power (tcds:p1): 0.89 of
+/// it at every airspeed. The brochure heads its climbs "at maximum power
+/// available", and does not say which rating that is: that the climb
+/// rating is meant is an estimate.
+/// The lever runs from flight idle, 5 % of the rating, so 0.89 of the
+/// power is 0.884 of its travel.
+const CLIMB_POWER: f64 = 0.884;
+
 /// What `measure` makes of each of `CLIMB_SPEEDS`, kt, in their order:
 /// each on a thread of its own, a climb being a trim that takes most of
 /// a second and the sustained turn eleven rounds of them.
@@ -80,14 +88,14 @@ fn at_each_climb_speed<T: Send>(measure: impl Fn(f64) -> T + Sync) -> Vec<T> {
     })
 }
 
-/// The best rate of climb at full power, m/s, gear and flaps up: the
+/// The best rate of climb at the climb rating, m/s, gear and flaps up: the
 /// fastest of the climbs at `CLIMB_SPEEDS`, refined about the best by a
 /// parabola. With `flown`, the best is flown on from its trim.
 fn best_climb(ac: &Aircraft, height: f64, day: Day, flown: bool) -> Option<f64> {
     // Each thread has an earth of its own: an earth is not shared.
     let rates: Vec<Option<(f64, measure::Flown, f64)>> = at_each_climb_speed(|kt| {
         day.earth(|earth| {
-            let t = measure::climb(ac, earth, height, kt * KNOT, 1.0, 0.0);
+            let t = measure::climb(ac, earth, height, kt * KNOT, CLIMB_POWER, 0.0);
             t.converged.then(|| (measure::rate_of_climb(&t), measure::fly_on(ac, earth, &t, if flown { 20.0 } else { 0.004 }), kt))
         })
     });
@@ -195,13 +203,7 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     }));
     for row in r.table("climb_rate").rows().filter(|row| row.get("altitude_ft") > 0.0) {
         let (altitude, fpm) = (row.get("altitude_ft"), row.get("rate_of_climb_fpm"));
-        // FINDING: at 10000 ft the fitted model climbs 11 % faster than
-        // the brochure says, with the propeller's blade drag and the wing's
-        // lift-dependent drag at the top of their ranges; the propeller's
-        // tips, at Mach 0.75 to 0.85, have no wave drag in the section
-        // model (README.md). Held to 12 % there.
-        let tolerance = if altitude == 10000.0 { 0.12 } else { 0.10 };
-        checks.push(Check::new(format!("best rate of climb, {altitude:.0} ft"), "ft/min", fpm, tolerance * fpm, true, move |ac, flown| {
+        checks.push(Check::new(format!("best rate of climb, {altitude:.0} ft"), "ft/min", fpm, 0.10 * fpm, true, move |ac, flown| {
             let (day, height) = aloft(altitude);
             best_climb(ac, height, day, flown).map(|r| r / FEET_PER_MINUTE)
         }));
@@ -233,10 +235,11 @@ pub fn checks(r: &Reference) -> Vec<Check> {
         }));
     }
 
-    // Sustained load factor at full power (brochure).
+    // Sustained load factor at full power (brochure). The turn at 10000 ft
+    // is in the fit: it alone tells the drag at high lift from the rest.
     for row in r.table("sustained_load_factor").rows() {
         let (altitude, g) = (row.get("altitude_ft"), row.get("load_factor_g"));
-        checks.push(Check::new(format!("sustained load factor, {altitude:.0} ft"), "g", g, 0.10 * g, false, move |ac, _| {
+        checks.push(Check::new(format!("sustained load factor, {altitude:.0} ft"), "g", g, 0.10 * g, altitude == 10000.0, move |ac, _| {
             let (day, height) = aloft(altitude);
             sustained_load_factor(ac, height, day)
         }));
@@ -256,8 +259,12 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     // 798 and 1031), so they are held more loosely.
     let takeoff_total = r.value("factsheet", "takeoff_over_50ft_m");
     let takeoff_roll = r.value("brochure_field", "takeoff_ground_roll_m");
-    let fly_takeoff = |ac: &Aircraft| -> Option<measure::Takeoff> {
-        Day::STANDARD.earth(|earth| measure::takeoff(ac, earth, flap(20.0), 95.0 * KNOT, 105.0 * KNOT)).map(|(t, _)| t)
+    // `takeoff` rotates 4 kt short of the speed it lifts off at.
+    let rotate = r.value("flight_international", "rotate_kias") * KNOT;
+    // The pilot accelerated to the speed at which the flaps come up.
+    let climb_out = r.value("flight_international", "flaps_up_kias") * KNOT;
+    let fly_takeoff = move |ac: &Aircraft| -> Option<measure::Takeoff> {
+        Day::STANDARD.earth(|earth| measure::takeoff(ac, earth, flap(20.0), rotate + 4.0 * KNOT, climb_out)).map(|(t, _)| t)
     };
     checks.push(Check::new("take-off over 50 ft, sea level", "m", takeoff_total, 0.15 * takeoff_total, true, move |ac, _| {
         fly_takeoff(ac).map(|t| t.over_obstacle)
@@ -265,11 +272,22 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     checks.push(Check::new("take-off ground roll, sea level", "m", takeoff_roll, 0.20 * takeoff_roll, true, move |ac, _| {
         fly_takeoff(ac).map(|t| t.ground_roll)
     }));
+    // The test pilot's time from the release of the brakes to rotation, "about
+    // 13 s" at 3043 kg: not in the fit, so it checks the thrust on its own.
+    let time = r.value("flight_international", "time_to_rotate_s");
+    let weight = r.value("flight_international", "takeoff_weight_kg");
+    checks.push(Check::new("time from brake release to rotation, sea level", "s", time, 0.15 * time, false, move |ac, _| {
+        let lighter = ac.loaded(weight, 0.0);
+        let (_, trace) = Day::STANDARD.earth(|earth| measure::takeoff(&lighter, earth, flap(20.0), rotate + 4.0 * KNOT, climb_out))?;
+        let rotated = trace.iter().find(|x| x.telemetry.ias >= rotate)?;
+        Some(rotated.state.time - trace[0].state.time)
+    }));
     let landing_total = r.value("factsheet", "landing_over_50ft_m");
     let landing_roll = r.value("brochure_field", "landing_ground_roll_m");
-    let fly_landing = |ac: &Aircraft| -> Option<measure::Landing> {
+    let approach = r.value("flight_international", "final_approach_kias") * KNOT;
+    let fly_landing = move |ac: &Aircraft| -> Option<measure::Landing> {
         Day::STANDARD
-            .earth(|earth| measure::landing_on_slope(ac, earth, flap(34.0), 105.0 * KNOT, 3f64.to_radians()))
+            .earth(|earth| measure::landing_on_slope(ac, earth, flap(34.0), approach, 3f64.to_radians()))
             .map(|(l, _)| l)
     };
     checks.push(Check::new("landing over 50 ft, sea level", "m", landing_total, 0.15 * landing_total, true, move |ac, _| {
