@@ -48,13 +48,11 @@ The toolchains are hermetic. The NixOS host has no system C compiler.
 
 ## Running
 
-Bazelisk uses `tools/bazel`. The queue permits two concurrent local builds across all checkouts.
-It queues build, test, coverage, and the build phase of run in request order.
-A build that starts beside another build uses half of the cores.
-A build can release its place while it waits for remote actions. It requests a new place when local work resumes.
+Bazelisk uses `tools/bazel`, which saves a [build profile](tools/agents/README.md).
 
-- Submit one Bazel command at a time per checkout. Allow time for the queue when you set a timeout.
-- Never compile or build data locally outside the queue.
+- Submit one Bazel command at a time per checkout. A second command waits for the first.
+- Build with `--config=rbe`. Many local builds at the same time overload this machine.
+- Never compile or build data outside Bazel.
 - Chrome draws with SwiftShader, a software Vulkan, on this machine. Do not use it for timing.
 - Reduce local concurrency with `--local_resources=cpu=16` if necessary.
 - Use `bazelisk run //browser:capture -- <url> <out.png>` for a local SwiftShader screenshot. Do not use it for timing.
