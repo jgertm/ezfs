@@ -260,12 +260,14 @@ fn outcome(name: &str, before: Option<&Vec<u8>>, after: Option<&Vec<u8>>) -> Res
 const HEAD: &str = concat!(
     "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>\n",
     include_str!("report.css"),
-    "</style>\n"
+    "</style><script>\n",
+    include_str!("report.js"),
+    "</script>\n"
 );
 
 /// The ways to look at a picture that changed, each with the value that
 /// report.css knows it by. The first is chosen at the start.
-const MODES: [(&str, &str); 2] = [("slider", "Slider"), ("side", "Side by side")];
+const MODES: [(&str, &str); 3] = [("slider", "Slider"), ("side", "Side by side"), ("highlight", "Highlight")];
 
 /// Two pictures of one size, and the choice of how to look at them.
 fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
@@ -275,7 +277,8 @@ fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
         .map(|(n, (value, name))| format!(r#"<label><input type="radio" name="mode" value="{value}"{}>{name}</label>"#, if n == 0 { " checked" } else { "" }))
         .collect();
     Ok(format!(
-        r#"<form class="diff" autocomplete="off"><div class="modes">{modes}</div><div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"></div></form>"#,
+        r#"<form class="diff" autocomplete="off" data-tolerance="{}"><div class="modes">{modes}</div><div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
+        gallery::CHANNEL_TOLERANCE,
         image("whole", before)?,
         image("whole", after)?
     ))

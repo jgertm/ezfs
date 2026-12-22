@@ -2,7 +2,7 @@
 body { margin: 1rem auto; max-width: 1280px; padding: 0 1rem }
 h2 { font-size: 1rem; margin: 2rem 0 .4rem }
 small { font-weight: normal; opacity: .7 }
-img { display: block; width: 100% }
+img, canvas { display: block; width: 100% }
 table { border-collapse: collapse }
 td, th { border: 1px solid #8888; padding: .2rem .5rem; text-align: left }
 pre { overflow-x: auto }
@@ -30,3 +30,12 @@ pre { overflow-x: auto }
 /* Side by side, as wide as the window permits. */
 .diff:has([value=side]:checked) .pair { display: grid; gap: .5rem; grid-template-columns: 1fr 1fr; margin-inline: calc(50% - min(49vw, 1280px)) }
 .diff:has([value=side]:checked) figcaption { display: block; text-align: center }
+
+/* Highlight: the canvas that report.js draws, alone. */
+canvas, .key { display: none }
+.diff:has([value=highlight]:checked) :is(canvas, .key) { display: block }
+.key { margin: .4rem 0 }
+.key b { border-radius: .15rem; display: inline-block; height: .8em; margin-left: .8em; width: .8em }
+.key b:first-child { margin-left: 0 }
+.darker { background: rgb(40 130 255) } .recoloured { background: rgb(255 40 220) } .brighter { background: rgb(255 170 20) }
+.diff:has([value=highlight]:checked) figure { display: none }
