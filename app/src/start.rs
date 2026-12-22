@@ -762,7 +762,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
     let placed = if start.agl > 0.0 {
         let height = (earth.ground)(lat, lon) + start.agl;
         let controls = Controls { throttle: 0.6, gear: if start.gear_up { 1.0 } else { 0.0 }, ..Controls::default() };
-        let state = State::at(Geodetic { lat, lon, height }, heading, start.speed).airborne(ac, &controls);
+        let (state, controls) = session::flight::in_trim(ac, earth, State::at(Geodetic { lat, lon, height }, heading, start.speed), controls);
         // Nose up is a turn about the body's right, its y axis; a bank
         // to the right then one about its forward x axis.
         let att = state.att * glam::DQuat::from_rotation_y(start.pitch.to_radians()) * glam::DQuat::from_rotation_x(start.bank.to_radians());

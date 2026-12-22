@@ -188,7 +188,7 @@ fn the_mouse_flies_the_simulator() {
         let rolling = bank - last_bank;
         last_bank = bank;
         let roll = (6.0 * (bank_wanted - bank) - 60.0 * rolling).clamp(-150.0, 150.0);
-        let pitch = (40.0 + (500.0 - readout(sim, "vs")) * 0.1).clamp(-60.0, 160.0);
+        let pitch = ((500.0 - readout(sim, "vs")) * 0.1).clamp(-60.0, 160.0);
         (roll, pitch)
     };
     for _ in 0..100 {
@@ -197,7 +197,8 @@ fn the_mouse_flies_the_simulator() {
         step(sim);
     }
     let f = flight(sim);
-    assert!(f["datum_height"].as_f64().unwrap() > 40.0, "not climbing: {f}");
+    // From 15 m, ten seconds at 500 fpm less what it takes to reach that rate.
+    assert!(f["datum_height"].as_f64().unwrap() > 30.0, "not climbing: {f}");
     let heading = f["heading"].as_f64().unwrap();
     let turned = |sim: &Sim| (flight(sim)["heading"].as_f64().unwrap() - heading + 180.0).rem_euclid(360.0) - 180.0;
     let mut held = Vec::new();

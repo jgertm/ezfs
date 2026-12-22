@@ -93,7 +93,7 @@ fn cases() -> Vec<Case> {
         Case { low: true, ..c172("172 in-air start", base(), 0.0) },
         c172("172 climbing", Controls { throttle: 1.0, trim: 0.1, ..base() }, 20.0),
         c172("172 descending", Controls { throttle: 0.65, trim: -0.1, ..base() }, 20.0),
-        c172("172 slow, flaps 10", Controls { throttle: 0.65, flaps: 1.0 / 3.0, trim: 0.2, ..base() }, 20.0),
+        c172("172 slow, flaps 10", Controls { throttle: 0.75, flaps: 1.0 / 3.0, trim: -0.05, ..base() }, 20.0),
         pc21("PC-21 start in the air, higher", base(), 0.0),
         pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.3, ..base() }, 30.0),
         pc21("PC-21 gear down, climbing", Controls { throttle: 0.6, trim: 0.1, ..base() }, 20.0),

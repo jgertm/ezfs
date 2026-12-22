@@ -83,8 +83,10 @@ fn settled(ac: &Aircraft) -> (f64, f64) {
     let brakes = Controls { brake: 1.0, ..Controls::default() };
     let start = State::parked(ac, earth, site.lat, site.lon, 0.0);
     let end = (0..(10.0 / DT) as usize).fold(start, |s, _| step(ac, earth, &s, &brakes, DT));
-    let datum = end.pos + end.att * ac.description.datum;
-    (sim::geodesy::from_ecef(datum).height, telemetry(ac, earth, &end).pitch)
+    // A point of the airframe, whatever the loading: the reference
+    // loading's centre of gravity, which is between the wheels.
+    let point = end.pos - end.att * ac.cg;
+    (sim::geodesy::from_ecef(point).height, telemetry(ac, earth, &end).pitch)
 }
 
 #[test]
@@ -99,7 +101,7 @@ fn a_heavier_loading_sits_lower_and_one_further_aft_sits_tail_down() {
     // Lighter inertia in pitch and roll; roll loses the fuel in the wings.
     assert!(light.inertia.x_axis.x < ac.inertia.x_axis.x && light.inertia.y_axis.y < ac.inertia.y_axis.y);
     let ((light_height, light_pitch), (full_height, full_pitch)) = (settled(&light), settled(&full));
-    assert!(light_height > full_height + 0.001, "the datum sits {light_height} m up light and {full_height} m full");
+    assert!(light_height > full_height + 0.001, "the airframe sits {light_height} m up light and {full_height} m full");
     assert!(full_pitch > light_pitch, "pitch {full_pitch} full, {light_pitch} light");
 
     // The drawing goes with the airframe: in the reference's axes, the

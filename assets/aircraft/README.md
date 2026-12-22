@@ -139,6 +139,7 @@ Find each crease, step, and fillet of the real aircraft in drawings and photogra
 Apply these rules to the skin between them.
 
 - Fit each long curve with a small number of knots. Record the error of the fit in each view.
+- Smooth measured points within the error of the measurement (`fair_curve`). Give the skin the normals of the smooth surface.
 - Where the outline has a corner, use a separate surface on each side. One curve through the corner makes waves. The canopy of the PC-21 is an example.
 - Add a wing fillet only if the aircraft has one. Take its size and its shape at the edges from the sources.
 - Where the real skin is continuous across a joint of the mesh, use the same points and normals on both sides.
@@ -152,6 +153,11 @@ Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
 Check whether the drawing shows the wheels with the struts extended or under load. A trailing arm also moves the wheel aft under load.
 Find which of the two conditions the published wheel base gives.
+A three-view can show a tricycle aircraft nose up. Compare it with a figure that has level stations or waterlines.
+Turn the drawing until the published stations agree. Then measure the surface incidences as a check.
+Look for a sharper edition of the same drawing. A later manual can contain it as line art.
+Compare the outline of a round part, such as a tyre, with a circle to find a squashed view.
+Check service manuals of earlier variants for wing twist and tail incidence.
 The Blender renders show the aircraft on its wheels. Compare a drawing with a level projection of the model.
 Read each sheet of the drawing for frame sections, aerofoil sections, written angles and detail photographs before you estimate a shape.
 Find the point from which each dimension in a chain is measured.
@@ -167,12 +173,15 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 
 - Integrate the measured planform and compare its area with the published wing area.
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
+- Measure the published length along the ground for an aircraft that stands nose up. Use the `ground_length` measure.
+- List the half width of the fuselage along several waterlines. Look for a dent or a step where the top climbs into the windshield.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
-- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. The fuselage test does not find skewed faces.
+- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. Look from ahead of each wing. The fuselage test does not find skewed faces.
 - Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
 - Compare the retracted gear with the upper and the lower skins of the wing.
 - Compare the struts, links and doors of the gear with photographs. Check each part that moves with a strut at both ends of its travel.
+- Fold an inner lining along the same diagonals as the skin. Where the outline is hollow, the flat faces of the skin can cover a pane on the smooth curve.
 - Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
@@ -183,6 +192,12 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Compare the neutral point with a flight test. Confirm that the centre of gravity is forward of it.
 - Put a sustained turn in the fit when a source gives one. Level speeds and climbs do not set the drag at high lift.
 - Start the fit from different values. Compare the sums of squares, because one start can stop in a local minimum.
+- Compare the elevator angle in cruise with a flight record.
+- Find the published fin and rudder area. Extend the aerodynamic fin to the centre of the tailcone to match it.
+- Read the control effectiveness from its chart again after a change to the chord ratio.
+- Include landings and take-offs at several airport heights in the fit. One height does not fix the flap effectiveness.
+- Look at the trace of a landing. Confirm that the wheels stay on the ground and that the pilot brakes.
+- Divide each stability derivative into the shares of the wing, the bodies and the tail. A correct sum can hide two errors.
 - Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
 - Check that the flight model and the visual model use the same blade twist and chord.
 - Run `bazelisk test //assets/aircraft/<id>:all`.

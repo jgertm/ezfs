@@ -207,9 +207,9 @@ fn holds_on_a_slope_with_brakes_and_rolls_without() {
         let t = telemetry(&ac, earth, &held);
         assert!(!held.crashed && t.on_ground);
         assert!(moved(&start, &held) < 0.5, "slid {} m on the brakes", moved(&start, &held));
-        // Standing nose up the slope, and a little more: holding itself on
+        // Standing nose up the slope as it does on the level, and a little more: holding itself on
         // the brakes shifts weight off the nose wheel onto the mains.
-        let extra = t.pitch - slope.atan();
+        let extra = t.pitch - slope.atan() - telemetry(&ac, earth, &start).pitch;
         assert!((0.0..0.06).contains(&extra), "pitch {} on a slope of {slope}", t.pitch);
 
         // Brakes off, it rolls backwards down the hill.

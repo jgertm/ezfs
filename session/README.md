@@ -107,6 +107,7 @@ The autopilot does not pull into a stall.
 It reads the attached flow fraction of the main wing that the section model calculates for the current angle of attack.
 Below 0.9, the autopilot lowers the nose, whatever the altitude command. `AP` then shows in amber, and the autopilot stays engaged.
 Thus, where the throttle setting cannot hold the altitude, the aircraft descends just above the stall margin.
+It then keeps a steady speed and climbs or descends as the power permits, until the power can hold the altitude.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
 The autopilot has no speed limit. In level flight at any throttle setting, neither aircraft reaches its never-exceed speed.
@@ -127,6 +128,6 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
   In still air, the bank and heading changes are compared with those of the aircraft trimmed level at that speed without the autopilot.
   The difference stays below 3° and 3° in the PC-21, and below 8° and 12° in the 172S.
   Each trim stays within its travel. The trimmed forces at the disconnect are less than 0.01.
-  It flies the 172S at 18,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
+  It flies the 172S at 20,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
   It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.

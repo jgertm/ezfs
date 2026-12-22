@@ -68,7 +68,8 @@
 //!   shows amber: where the power set cannot hold the altitude (too
 //!   little throttle, or an aircraft or a height without the power) it
 //!   holds the best it can above the stall margin, sinking, rather than
-//!   leave the pilot near a stall.
+//!   leave the pilot near a stall. It then climbs or sinks as that power
+//!   does at a steady speed, until the power can hold the altitude.
 //!   Where that does not keep the flow on (under `FAIL` for `FAIL_TIME`,
 //!   or the wing stalled as the stall warning has it) it disconnects,
 //!   with the warning.
@@ -180,7 +181,7 @@ pub const FAIL_TIME: f64 = 1.0;
 /// asked and could not engage, s.
 pub const ALERT: f64 = 3.0;
 /// How long it shows amber after the stall protection last lowered the
-/// nose, s.
+/// nose, or the power last fell short after that, s.
 pub const LIMITED: f64 = 1.0;
 
 /// Whether a deliberate input of the pilot's on the stick (pitch or
@@ -399,7 +400,17 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     // Altitude: the one it engaged at. The gentle limits once steady,
     // the firm ones while it recovers from an upset.
     let held = ap.altitude.unwrap_or(altitude);
-    let climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
+    let mut climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
+    // Where the power cannot hold that, once the stall protection has
+    // lowered the nose: the climb the power gives at a steady speed.
+    // More would only slow it into the protection again. Amber until the
+    // power suffices.
+    let sustained = climb + s.vel.dot(r.acceleration) / G;
+    let short = ap.amber(s.time) && sustained < climb_wanted;
+    if short {
+        climb_wanted = sustained;
+        ap.alert = Some(s.time + LIMITED);
+    }
     let off = (climb - climb_wanted).abs();
     let n = r.load_factor();
     let gentle = (HOLD_LOAD_FACTOR.0..=HOLD_LOAD_FACTOR.1).contains(&n);

@@ -52,13 +52,14 @@ fn stands_on_its_wheels_as_drawn() {
     // It was put down the way it stands: nothing settles or bounces. The
     // idling propeller leans it a few millimetres into its tyres.
     assert!((end.pos - start.pos).length() < 0.008, "moved {} m", (end.pos - start.pos).length());
-    // The model is drawn level with its tyres on the ground, and that is
-    // where the springs hold the flight model.
-    let drawn = (model.aircraft.reference_cg.y - model.aircraft.ground_y) as f64;
+    // The model is drawn with its tyres on the ground, and that is where
+    // the springs hold the flight model.
+    let drawn = model.aircraft.height_above_ground(model.aircraft.reference_cg) as f64;
     assert!((t.height - drawn).abs() < 0.003, "sits {} m up, drawn {drawn}", t.height);
-    // Level, but for the idling propeller's pull against the brakes, and
-    // the elevator floating in its slipstream.
-    assert!(t.pitch.abs() < 0.005, "sits at pitch {}", t.pitch);
+    // Nose up as drawn, but for the idling propeller's pull against the
+    // brakes, and the elevator floating in its slipstream.
+    let pitch = model.aircraft.ground_pitch as f64;
+    assert!((t.pitch - pitch).abs() < 0.005, "sits at pitch {}, drawn {pitch}", t.pitch);
     assert!(t.roll.abs() < 0.001, "sits at roll {}", t.roll);
 }
 
@@ -73,14 +74,19 @@ fn springs_start_where_the_wheels_hang() {
     });
     for (contact, wheel) in [("nose", "nose_wheel"), ("left main", "main_wheel_left"), ("right main", "main_wheel_right")] {
         let node = model.node(wheel).unwrap();
+        // Where the ground it stands on touches the tyre.
+        let pitch = model.aircraft.ground_pitch as f64;
         let to_model = extended[node];
         let axle = to_body(&model, to_model.transform_point3(Vec3::ZERO));
-        let lowest = model::triangles(&model, node)
+        // Down in the plane of the wheel, which a hanging leg cants.
+        let axis = (to_body(&model, to_model.transform_point3(Vec3::X)) - axle).normalize();
+        let down = DVec3::new(-pitch.sin(), 0.0, pitch.cos()).reject_from_normalized(axis).normalize();
+        let radius = model::triangles(&model, node)
             .flatten()
-            .map(|p| to_body(&model, to_model.transform_point3(p)).z)
+            .map(|p| (to_body(&model, to_model.transform_point3(p)) - axle).dot(down))
             .fold(f64::MIN, f64::max);
         let pos = ac.contacts.iter().find(|c| c.name == contact).unwrap().pos;
-        let apart = pos - DVec3::new(axle.x, axle.y, lowest);
+        let apart = pos - (axle + radius * down);
         assert!(apart.abs().max_element() < 0.005, "{contact}: {pos} is {apart} from the tyre");
     }
 }

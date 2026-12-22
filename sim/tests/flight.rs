@@ -56,7 +56,8 @@ fn parked_aircraft_stays_put() {
     assert!(along.hypot(across) < 0.05, "drifted {along} {across}");
     assert!(end.vel.length() < 0.01, "still moving at {}", end.vel);
     assert!((t.heading - 2.0).abs() < 0.001, "heading {}", t.heading);
-    assert!(t.pitch.abs() < 0.05, "sits at pitch {}", t.pitch);
+    let stance = telemetry(&ac, &EARTH, &start).pitch;
+    assert!((t.pitch - stance).abs() < 0.01, "sits at pitch {}, put down at {stance}", t.pitch);
     assert!(t.roll.abs() < 0.01, "sits at roll {}", t.roll);
     assert!((0.5..1.5).contains(&t.height), "sits {} m up", t.height);
     // The engine idles.

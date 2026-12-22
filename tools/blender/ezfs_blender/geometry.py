@@ -6,6 +6,8 @@ unit the caller works in. Faces may be polygons of any size and need not be
 consistently wound: the builder recomputes normals for closed shapes.
 """
 
+import bisect
+import functools
 import math
 
 
@@ -126,6 +128,58 @@ def smooth_curve(points):
         )
 
     return at
+
+
+@functools.lru_cache(maxsize=None)
+def fair_curve(points, tolerance):
+    """The smoothest function `y(x)` that passes within `tolerance` of each of `points`, a tuple of pairs.
+
+    A curve through measurements shows their rounding as waves in the skin.
+    This is the natural cubic smoothing spline: its slope and its curvature
+    are continuous. C. H. Reinsch, "Smoothing by spline functions",
+    Numerische Mathematik 10 (1967), 177-183.
+    """
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    h = [b - a for a, b in zip(xs, xs[1:])]
+    inner = range(1, len(xs) - 1)
+    # Each row takes the second difference about an inner point.
+    q = [{i - 1: 1 / h[i - 1], i: -1 / h[i - 1] - 1 / h[i], i + 1: 1 / h[i]} for i in inner]
+    r = [{i - 1: h[i - 1] / 6, i: (h[i - 1] + h[i]) / 3, i + 1: h[i] / 6} for i in inner]
+    qq = [[sum(v * b.get(k, 0.0) for k, v in a.items()) for b in q] for a in q]
+    bend = [sum(v * ys[k] for k, v in row.items()) for row in q]
+
+    def fit(stiffness):
+        m = [[r[a].get(b + 1, 0.0) + stiffness * qq[a][b] for b in range(len(q))] + [bend[a]] for a in range(len(q))]
+        for a in range(len(m)):  # five diagonals, and no pivots: positive definite
+            for b in range(a + 1, min(a + 3, len(m))):
+                f = m[b][a] / m[a][a]
+                m[b] = [v - f * w for v, w in zip(m[b], m[a])]
+        second = [0.0] * len(m)
+        for a in reversed(range(len(m))):
+            second[a] = (m[a][-1] - sum(m[a][b] * second[b] for b in range(a + 1, len(m)))) / m[a][a]
+        away = [stiffness * sum(row.get(k, 0.0) * s for row, s in zip(q, second)) for k in range(len(xs))]
+        return [y - d for y, d in zip(ys, away)], [0.0] + second + [0.0], max(map(abs, away))
+
+    lo, hi = -6.0, 9.0
+    for _ in range(30):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if fit(10.0 ** mid)[2] <= tolerance else (lo, mid)
+    y, second, _ = fit(10.0 ** lo)
+
+    def at(x):
+        x = min(max(x, xs[0]), xs[-1])
+        i = min(max(bisect.bisect_right(xs, x), 1), len(xs) - 1) - 1
+        b = (x - xs[i]) / h[i]
+        a = 1.0 - b
+        return a * y[i] + b * y[i + 1] + ((a**3 - a) * second[i] + (b**3 - b) * second[i + 1]) * h[i] ** 2 / 6
+
+    return at
+
+
+def smooth_step(a, b, x):
+    """0 up to `a` and 1 from `b`, with continuous slope and curvature between them."""
+    t = min(max((x - a) / (b - a), 0.0), 1.0)
+    return t**3 * (10.0 - 15.0 * t + 6.0 * t * t)
 
 
 def subdivide(marks, max_step):
@@ -329,15 +383,17 @@ def theta_at_height(z_mid, top, bottom, exponent, z):
     return -math.degrees(math.asin(ratio ** (exponent / 2.0)))
 
 
-def banded_ring(x, half_width, z_mid, top, bottom, exponent, heights, counts):
+def banded_ring(x, section, theta_at, heights, counts):
     """One closed cross-section at station `x`, split into bands by height.
 
-    `heights` are ascending z values strictly between keel and crown where
+    `section` gives (y, z) at an angle from -90 (keel) to 90 (crown), and
+    `theta_at` the angle at a height. `heights` are ascending z values strictly between keel and crown where
     a row of points must lie (window sills, paint lines); `counts` gives
     the number of segments in each of the `len(heights) + 1` bands on one
     side. Returns the points right side keel-to-crown, then left side
     crown-to-keel, as (x, y, z).
     """
+    bottom, top = section(-90.0)[1], section(90.0)[1]
     span = top - bottom
     clamped = []
     floor = bottom + 0.02 * span
@@ -346,12 +402,12 @@ def banded_ring(x, half_width, z_mid, top, bottom, exponent, heights, counts):
         floor = min(max(z, floor), ceiling)
         clamped.append(floor)
         floor += 0.005 * span
-    thetas = [-90.0] + [theta_at_height(z_mid, top, bottom, exponent, z) for z in clamped] + [90.0]
+    thetas = [-90.0] + [theta_at(z) for z in clamped] + [90.0]
     side = []
     for (a, b), n in zip(zip(thetas, thetas[1:]), counts):
         side.extend(lerp(a, b, k / n) for k in range(n))
     side.append(90.0)
-    right = [superellipse_point(half_width, z_mid, top, bottom, exponent, t) for t in side]
+    right = [section(t) for t in side]
     left = [(-y, z) for y, z in reversed(right[1:-1])]
     return [(x, y, z) for y, z in right + left]
 

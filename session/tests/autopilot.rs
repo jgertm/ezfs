@@ -497,7 +497,7 @@ fn it_holds_the_wings_level_and_the_altitude_it_was_engaged_at() {
 /// back speed as it sinks, climbs on it and sinks again, for part of it.
 #[test]
 fn where_full_power_cannot_hold_the_altitude_it_sinks_above_the_stall() {
-    for (id, feet, knots, share) in [("c172sp", 18_000.0, 75.0, 1.0), ("pc21", 45_000.0, 260.0, 0.25)] {
+    for (id, feet, knots, share) in [("c172sp", 20_000.0, 75.0, 1.0), ("pc21", 45_000.0, 260.0, 0.25)] {
         let ac = aircraft(id);
         let f = trimmed(&ac, feet, knots, 1.0);
         let (keys, tracking) = (Keys::new(), Tracking::default());

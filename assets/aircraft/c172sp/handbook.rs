@@ -196,14 +196,14 @@ pub fn checks(r: &Reference) -> Vec<Check> {
     let last = glide.rows().last().expect("the glide line's end");
     let ratio = last.get("ground_distance_nm") * NAUTICAL_MILE / (last.get("height_above_terrain_ft") * FOOT);
     let speed = calibrated(r, 0.0, glide.condition("speed_kias"));
-    // FINDING: the glide is 11 % flatter than the handbook's with the
-    // drag that grows with lift at the top of its range, and flattest
-    // 7 knots faster; held to 15 % and 12 %.
-    checks.push(Check::new("glide ratio at the handbook's speed", "", ratio, 0.15 * ratio, true, move |ac, _| {
+    // FINDING: the glide is 12 % flatter than the handbook's with the
+    // drag that grows with lift near the top of its range, and flattest
+    // 6 knots faster; held to 13 % and 10 %.
+    checks.push(Check::new("glide ratio at the handbook's speed", "", ratio, 0.13 * ratio, true, move |ac, _| {
         let (day, height) = aloft(6000.0, Day::STANDARD);
         day.earth(|earth| measure::dead_glide(ac, earth, height, speed * KNOT, 1.0))
     }));
-    checks.push(Check::new("speed of the flattest glide", "KCAS", speed, 0.12 * speed, false, move |ac, _| {
+    checks.push(Check::new("speed of the flattest glide", "KCAS", speed, 0.10 * speed, false, move |ac, _| {
         let (day, height) = aloft(6000.0, Day::STANDARD);
         day.earth(|earth| Some(measure::best_glide(ac, earth, height, (55.0 * KNOT, 85.0 * KNOT), 1.0).0 / KNOT))
     }));
@@ -227,11 +227,11 @@ pub fn checks(r: &Reference) -> Vec<Check> {
                     .earth(|earth| measure::takeoff(&ac, earth, flap(flaps), liftoff * KNOT, over * KNOT))
                     .map(|(t, _)| t)
             };
-            let fit = weight == 2550.0 && altitude == 0.0 && celsius == 20.0;
-            // FINDING: at 8000 ft the ground roll comes out up to 27 % long
+            let fit = weight == 2550.0 && celsius == 20.0;
+            // FINDING: at 8000 ft the ground roll comes out up to 23 % long
             // at the heavier weights, though the distance over the
-            // obstacle is right; held to 30 % there.
-            let roll_tolerance = if altitude >= 8000.0 { 0.30 } else { 0.15 };
+            // obstacle is right; held to 25 % there.
+            let roll_tolerance = if altitude >= 8000.0 { 0.25 } else { 0.15 };
             checks.push(Check::new(format!("take-off ground roll, {at}"), "ft", roll, roll_tolerance * roll, fit, move |ac, _| {
                 fly(ac).map(|t| t.ground_roll / FOOT)
             }));
@@ -258,14 +258,11 @@ pub fn checks(r: &Reference) -> Vec<Check> {
                 .earth(|earth| measure::landing(&ac, earth, flap(flaps), approach * KNOT))
                 .map(|(l, _)| l)
         };
-        let fit = altitude == 0.0 && celsius == 20.0;
+        let fit = celsius == 20.0;
         checks.push(Check::new(format!("landing ground roll, {at}"), "ft", roll, 0.15 * roll, fit, move |ac, _| {
             fly(ac).map(|l| l.ground_roll / FOOT)
         }));
-        // FINDING: at 4000 ft and above the distance from 50 ft comes out
-        // up to 13 % short; held to 15 % there.
-        let total_tolerance = if altitude >= 4000.0 { 0.15 } else { 0.10 };
-        checks.push(Check::new(format!("landing over 50 ft, {at}"), "ft", total, total_tolerance * total, fit, move |ac, _| {
+        checks.push(Check::new(format!("landing over 50 ft, {at}"), "ft", total, 0.10 * total, fit, move |ac, _| {
             fly(ac).map(|l| l.over_obstacle / FOOT)
         }));
     }
