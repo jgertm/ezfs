@@ -22,3 +22,12 @@ publisher = "Bureau of Aeronautics, Navy Department"
 retrieved_from = "https://www.wwiiaircraftperformance.org/f4u/f4u-1d-acp.pdf"
 retrieved_on = "2026-12-21"
 sha256 = "46cd5adb3d58f1b47bc04c905cae0032fa99a176817102c8b819f5dd424e81a2"
+
+[naca]
+title = "Measurements in Flight of the Flying Qualities of a Chance Vought F4U-4 Airplane"
+number = "RM A7C05"
+revision = "1947"
+publisher = "National Advisory Committee for Aeronautics"
+retrieved_from = "https://ntrs.nasa.gov/api/citations/20050081862/downloads/20050081862.pdf"
+retrieved_on = "2026-12-21"
+sha256 = "831765508ce532607156be7ebb4cc76d32fdecb2a2723141061ac433f2405826"

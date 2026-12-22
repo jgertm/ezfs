@@ -4,7 +4,7 @@ name = "Vought F4U-1D Corsair"
 mass = 4800
 wing_area = 29.17
 wing_span = 12.4968
-chord = 2.53
+chord = 2.388 # Navy p. 7, 94 in
 flap_time = 5
 gear_time = 6
 
@@ -16,18 +16,21 @@ yy = 14000
 zz = 30000
 xz = 0
 
+# NACA 23018 at the root to 23009 at the tip (Navy p. 7). Zero lift, moment and
+# least drag are between the 23012 and 23018 of NACA Report 824.
+
 [sections.wing]
 model = "subsonic"
 lift_slope = 6.0
-zero_lift_alpha = -0.035
-stall_alpha = 0.3276
+zero_lift_alpha = -0.0227 # -1.3 degrees
+stall_alpha = 0.3235
 negative_stall_alpha = -0.26
 stall_sharpness = 45.0
 separation_lag = 3.0
 drag_min = 0.0065
-drag_min_lift = 0.2
-drag_rise = 0.055
-moment = -0.047
+drag_min_lift = 0.15
+drag_rise = 0.035
+moment = -0.010
 drag_broadside = 1.4
 critical_mach = 0.7
 
@@ -54,7 +57,7 @@ stall_alpha = 0.3
 negative_stall_alpha = -0.16
 stall_sharpness = 45.0
 separation_lag = 3.0
-drag_min = 0.019
+drag_min = 0.035 # the tip is at Mach 0.83 to 0.95. The section model has no drag divergence
 drag_min_lift = 0.4
 drag_rise = 0.012
 moment = -0.07
@@ -62,10 +65,10 @@ drag_broadside = 1.6
 critical_mach = 0.7
 
 [flaps.flap]
-effectiveness = 0.9
+effectiveness = 1.0
 saturation = 0.6
-stall_shift = 0.2492
-drag = 0.55
+stall_shift = 0.1 # as fitted for the 172S and the PC-21
+drag = 0.9 # slotted flaps, McCormick
 
 [flaps.aileron]
 effectiveness = 0.6
@@ -93,11 +96,13 @@ drag = 1.7
 
 [aero]
 circulation_lag = 3.0
-parasite_scale = 1.208
+parasite_scale = 0.8732
 profile_scale = 1.1
 
 [bodies.fuselage]
-drag = [0.085, 1.0, 1.0]
+# A fuselage with a cooled engine has 0.10 to 0.15 on its frontal area (Hoerner,
+# "Fluid-Dynamic Drag", 1965).
+drag = [0.13, 1.0, 1.0]
 munk_factor = 0.85
 
 [bodies.gear]
@@ -111,10 +116,10 @@ inertia = 95
 swirl = 0.5
 
 # Massey: 2000 hp at 2700 crank rpm. Refer torque and speed to
-# the propeller shaft with an estimated 0.45 reduction ratio.
+# the propeller shaft. Navy p. 1 gives a 2:1 gear ratio.
 
 [propeller.governor]
-rpm = 1215
+rpm = 1350
 travel = 0.9
 gain = 8
 rate = 0.35
@@ -122,7 +127,7 @@ rate = 0.35
 [engine]
 model = "piston"
 rated_power = 1491400.0
-rated_rpm = 1215.0
+rated_rpm = 1350.0
 friction = 0.08
 temperature_exponent = 0.6772
 closed_throttle = 0.07
@@ -132,7 +137,8 @@ indicated_fuel = 0.00000006979
 
 [controls.pitch]
 controller = "stick"
-travel = [0.149, 0.181]
+# NACA RM A7C05, fig. 3: 15.7 and 21.8 degrees on a 25.6-inch stick
+travel = [0.178, 0.247]
 
 [controls.pitch.hinge]
 alpha = -0.295
@@ -141,7 +147,7 @@ tab = -1.19
 
 [controls.roll]
 controller = "stick"
-travel = [0.13, 0.13]
+travel = [0.204, 0.204] # NACA RM A7C05, fig. 5: 18 degrees
 
 [controls.roll.hinge]
 alpha = -0.05
@@ -149,15 +155,17 @@ delta = -0.1
 
 [controls.yaw]
 controller = "pedals"
-travel = [0.09, 0.09]
+travel = [0.107, 0.107] # NACA RM A7C05, fig. 4: 22.5 degrees on a 10.75-inch hanger
 
 [controls.yaw.hinge]
 alpha = -0.15
 delta = -0.35
 
+# The rudder tab is set to hold the fin offset in fast level flight: 2.5 degrees
+# of left rudder. The pedal force limit cannot hold it above 290 knots.
 [lateral_trim.rudder]
 gearing = 1
-rig = 0
+rig = -0.044
 travel = [-0.3, 0.3]
 
 [lateral_trim.aileron]
@@ -168,7 +176,7 @@ travel = [-0.15, 0.15]
 # Tailwheel steering has the opposite sign to nosewheel steering.
 [[contacts]]
 name = "tail"
-pos = [-5.45, 0, 0.79]
+pos = [-5.645, 0, 1.11]
 stiffness = 72000
 damping = 5300
 mu_roll = 0.02
@@ -180,7 +188,7 @@ retracts = true
 
 [[contacts]]
 name = "left main"
-pos = [0.7, -2.07, 2.11]
+pos = [0.605, -1.8415, 2.38]
 stiffness = 220000
 damping = 21000
 mu_roll = 0.02
@@ -192,7 +200,7 @@ retracts = true
 
 [[contacts]]
 name = "right main"
-pos = [0.7, 2.07, 2.11]
+pos = [0.605, 1.8415, 2.38]
 stiffness = 220000
 damping = 21000
 mu_roll = 0.02
@@ -204,10 +212,10 @@ retracts = true
 
 [hull]
 points = [
-  [3.35,0,0], [2.8,0,0.85], [0,0,0.94],
-  [0,-2,1], [0,2,1], [-0.7,-6.2484,0.04], [-0.7,6.2484,0.04],
-  [-1.4,0,-1.35], [-5.8,0,-2.05], [-6.73,0,0],
-  [-5.5,-2.56,-0.38], [-5.5,2.56,-0.38],
+  [2.95,0,0], [2.25,0,0.68], [-0.05,0,0.69],
+  [-0.05,-1.9,0.95], [-0.05,1.9,0.95], [-0.15,-6.2484,0.075], [-0.15,6.2484,0.075],
+  [-1.8,0,-1.235], [-5.7,0,-2.23], [-7.22,0,-0.31],
+  [-6.25,-2.5146,-0.42], [-6.25,2.5146,-0.42],
 ]
 
 # R-2800 Double Wasp, 18 cylinders and 2800 cubic inches.
@@ -221,7 +229,7 @@ structure_transfer = 0.0126
 wall_transfer = 0.545
 
 [sound.exhaust]
-position = [-1.2, 0.3, 0.6]
+position = [1.15, 0.3, 0.65]
 
 [sound.exhaust.piston]
 cylinders = 18
@@ -232,40 +240,42 @@ muffler = 2.0
 
 [[fit.parameter]]
 path = "sections.wing.stall_alpha"
-start = 0.29
+start = 0.34
 range = [0.24, 0.36]
 
 [[fit.parameter]]
-path = "flaps.flap.stall_shift"
-start = 0.2
-range = [0.1, 0.6]
+path = "flaps.flap.effectiveness"
+start = 0.9
+range = [0.6, 1.0] # a slotted flap reaches 0.8 to 1. The stalls hardly change above that
 
 [[fit.parameter]]
 path = "aero.parasite_scale"
-start = 1.05
-range = [0.65, 1.7]
+start = 1.2
+range = [0.7, 2.0] # clean shapes to an airframe with gaps, stubs and cooling flow
 
 [[fit.parameter]]
 path = "sections.wing.drag_rise"
-start = 0.009
-range = [0.004, 0.055]
+start = 0.02
+range = [0.004, 0.035] # a smooth section to a span efficiency of 0.65. The open cowl flaps of a climb are in here
 
 [fit.record]
-sum_of_squares_start = 13.29
-sum_of_squares_fitted = 5.097
-checks_fitted = 4
-checks_outside_tolerance = 1
+sum_of_squares_start = 5.074
+sum_of_squares_fitted = 2.046
+checks_fitted = 6
+checks_outside_tolerance = 0
 parameters = [
-  { path = "sections.wing.stall_alpha", start = 0.29, fitted = 0.3276 },
-  { path = "flaps.flap.stall_shift", start = 0.2, fitted = 0.2492 },
-  { path = "aero.parasite_scale", start = 1.05, fitted = 1.208 },
-  { path = "sections.wing.drag_rise", start = 0.009, fitted = 0.055 },
+  { path = "sections.wing.stall_alpha", start = 0.34, fitted = 0.3235 },
+  { path = "flaps.flap.effectiveness", start = 0.9, fitted = 1.0 },
+  { path = "aero.parasite_scale", start = 1.2, fitted = 0.8732 },
+  { path = "sections.wing.drag_rise", start = 0.02, fitted = 0.035 },
 ]
 checks = [
-  { check = "idle stall, 0 deg flap [KCAS]", handbook = 85.0, simulated = 80.86, tolerance = 4.25 },
-  { check = "idle stall, 20 deg flap [KCAS]", handbook = 76.9, simulated = 78.63, tolerance = 3.845 },
-  { check = "idle stall, 30 deg flap [KCAS]", handbook = 74.7, simulated = 78.03, tolerance = 3.735 },
-  { check = "idle stall, 50 deg flap [KCAS]", handbook = 72.5, simulated = 77.34, tolerance = 3.625 },
-  { check = "military level, SL [KTAS]", handbook = 298.1, simulated = 297.1, tolerance = 11.92 },
-  { check = "military climb, SL [ft/min]", handbook = 2930.0, simulated = 3064.0, tolerance = 293.0 },
+  { check = "idle stall, 0 deg flap [KCAS]", handbook = 85.0, simulated = 82.83, tolerance = 4.25 },
+  { check = "idle stall, 20 deg flap [KCAS]", handbook = 76.9, simulated = 77.62, tolerance = 3.845 },
+  { check = "idle stall, 30 deg flap [KCAS]", handbook = 74.7, simulated = 76.57, tolerance = 3.735 },
+  { check = "idle stall, 50 deg flap [KCAS]", handbook = 72.5, simulated = 75.0, tolerance = 3.625 },
+  { check = "military level, SL [KTAS]", handbook = 298.1, simulated = 298.1, tolerance = 11.92 },
+  { check = "military climb, SL [ft/min]", handbook = 2930.0, simulated = 3010.0, tolerance = 293.0 },
+  { check = "normal level, SL [KTAS]", handbook = 278.9, simulated = 276.1, tolerance = 11.16 },
+  { check = "normal climb, SL [ft/min]", handbook = 2280.0, simulated = 2378.0, tolerance = 228.0 },
 ]

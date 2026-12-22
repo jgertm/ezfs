@@ -37,3 +37,12 @@ note = "Column 2, combat loading with capped pylons and rack, military power at 
 weight_lb = 12175
 level_mph = 343
 climb_fpm = 2930
+
+[values.normal]
+citation = { document = "navy", page = "1", pdf_page = 1 }
+note = "Column 3, the same loading at normal power at sea level."
+weight_lb = 12175
+power_hp = 1675
+rpm = 2550
+level_mph = 321
+climb_fpm = 2280
