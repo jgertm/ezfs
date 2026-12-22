@@ -427,11 +427,10 @@ fn fs(in: VsOut) -> PavementOut {
         // The street lights' pools on it and the light seen as points,
         // from the tile of roads it lies on, as the terrain has them.
         let shed = road_light(road_at, road_dx, road_dy, road_metres, length(in.position));
-        let city = road_styles.light_colour.rgb;
         let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-        let points = land_points(land_at, up, position_dx, position_dy, shed.y);
-        colour += (surface.color / PI * shed.x + points / PI) * city;
-        unmeant = (points - shed.y) / PI * city;
+        let points = land_points(land_at, up, position_dx, position_dy, shed.yz);
+        colour += surface.color / PI * shed.x * road_styles.light_colours[0].rgb + points / PI;
+        unmeant = (points - land_mean(shed.yz)) / PI;
     }
     var out = fs_out_own(colour * in.through + in.added, own * in.through, unmeant * in.through, in.distance);
 #if COUNT

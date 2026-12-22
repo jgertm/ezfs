@@ -24,6 +24,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
 - Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
+- The lamp types of a city follow the shares of the United States in 2018. The type of a district is random. Car parks have no lamp type of their own.
 - The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
 - Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
 - A point light shows only above the pilot threshold of ICAO Doc 9328, adapted to the image. The fade near the threshold is a rule. Stars omit the threshold.

@@ -338,20 +338,19 @@ fn fs(in: VsOut) -> FsOut {
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);
         }
         // The street lights' pools on whatever is there, taken as matt, and
-        // the light seen as points (`Ground::land`), both in the lights' white:
+        // the light seen as points (`Ground::land`), in the lights' colours:
         // none by day.
         if !DAY_ONLY {
-            let city = road_styles.light_colour.rgb;
             let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
             let land = land_points(land_at, up, position_dx, position_dy, on.land);
-            ground += (reflectance / PI * on.street + land / PI) * city;
+            ground += reflectance / PI * on.street * road_styles.light_colours[0].rgb + land / PI;
             // The vehicles' lamps.
             ground += on.traffic;
             // The meter reads the land's light at its mean, as a meter's
             // cell does, not where its sparse points happen to fall on its
             // grid: a turn of the view by a pixel would otherwise change
             // which lights it sees.
-            unmeant = (land - on.land) / PI * city;
+            unmeant = (land - land_mean(on.land)) / PI;
         }
     }
 
