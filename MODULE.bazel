@@ -230,6 +230,13 @@ multitool = use_extension("@rules_multitool//multitool:extension.bzl", "multitoo
 multitool.hub(lockfile = "//third_party/multitool:multitool.lock.json")
 use_repo(multitool, "multitool")
 
+# The remote execution worker on the Steam Deck (//deck/worker).
+bazel_dep(name = "buildbuddy_executor")
+local_path_override(
+    module_name = "buildbuddy_executor",
+    path = "third_party/buildbuddy_executor",
+)
+
 bazel_dep(name = "uswtdb")
 local_path_override(
     module_name = "uswtdb",

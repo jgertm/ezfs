@@ -1,0 +1,43 @@
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load(":defs.bzl", "deck_hello")
+
+# Puts the worker on the Deck (README.md).
+#   bazelisk run //deck/worker:install -- deck@steamdeck.local
+py_binary(
+    name = "install",
+    srcs = ["install.py"],
+    args = ["--executor=$(rootpath @buildbuddy_executor//:executor)"],
+    data = [
+        "deck-worker.service",
+        "executor.yaml",
+        "when_idle.py",
+        "worker.py",
+        "@buildbuddy_executor//:executor",
+    ],
+    legacy_create_init = 0,
+    tags = ["manual"],
+)
+
+# One action on the Deck: its GPU, and what the sandbox shows of /home.
+# README.md, "Check the worker".
+deck_hello(
+    name = "hello",
+    command = """
+        set -eu
+        test -r /dev/dri/renderD128 -a -w /dev/dri/renderD128
+        { date -u +%FT%TZ; grep DRIVER /sys/class/drm/renderD128/device/uevent; ls -A /home; } > "$1"
+    """,
+    tags = ["manual"],
+)
+
+# When the Deck is idle, and what becomes of a command when it is not.
+py_test(
+    name = "worker_test",
+    size = "small",
+    srcs = [
+        "when_idle.py",
+        "worker.py",
+        "worker_test.py",
+    ],
+    legacy_create_init = 0,
+)

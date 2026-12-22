@@ -33,6 +33,7 @@ Write one of these lines in the file:
 
 The remote machines run the actions in the `ubuntu:24.04` image, which is also the image of the GitHub Actions runner.
 The platform is `//tools/buildbuddy:linux`.
+An action with the constraint `//platforms:steam_deck` runs on the [Steam Deck](../../deck/worker/README.md).
 
 ## Downloads
 

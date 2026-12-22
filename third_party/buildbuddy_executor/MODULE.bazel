@@ -1,0 +1,18 @@
+"""BuildBuddy's executor: it runs remote actions on a machine of ours.
+
+The static Linux build of the release at
+https://github.com/buildbuddy-io/buildbuddy/releases. //deck/worker puts
+it on the Steam Deck. 370 MB, downloaded only for the installer.
+"""
+
+module(name = "buildbuddy_executor")
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "executor_linux_amd64",
+    downloaded_file_path = "executor",
+    executable = True,
+    integrity = "sha256-1VgVz+qjDzvCKyMAMb4URV0dWso2STM8xdP4cfJXwDI=",
+    url = "https://github.com/buildbuddy-io/buildbuddy/releases/download/v2.330.0/executor-enterprise-linux-amd64-static",
+)
