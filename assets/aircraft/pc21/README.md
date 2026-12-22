@@ -29,7 +29,7 @@ The table gives the root mean square distance between the model and the drawing,
 
 | Part | Side | Plan | Front |
 |---|---:|---:|---:|
-| Fuselage and canopy | 8 | 9 | 14 |
+| Fuselage and canopy | 8 | 9 | 15 |
 | Wing | 19 | 7 | 9 |
 | Tailplane | 4 | 10 | 14 |
 | Fin | 13 | 8 | 10 |
