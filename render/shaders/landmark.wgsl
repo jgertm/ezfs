@@ -494,26 +494,24 @@ fn vs(in: VsIn) -> VsOut {
     fade = landmark_fade(tag, pixel / sqrt(max(level, 0.01)));
 #endif
     var cover = w.cover * fade;
-#if BATCH
-    if (in.material & 255u) == BUILDING_WALL {
-        // Level 12 drops blocks no taller than its 9.6 m tolerance
-        // (building::lod::LOW_LEFT_OUT). With buildings' SHARP = 1.5
-        // it can replace children from 6.4 m/pixel. Ease low roofs into
-        // the terrain before that switch, using the existing coverage
-        // mask. Use screen pixel size, as the LOD traversal does, rather
-        // than the grazing-angle ground footprint used by road decks:
-        // the traversal's pixels, `viewport.w` (the buildings' detail)
-        // times the picture's, so that the fade moves out with the
-        // switch.
-        // All low blocks finish fading; taper the effect on taller ones
-        // to avoid a new boundary between houses and larger buildings.
-        // The vertical reach includes the 4 m buried wall skirt
-        // (building::mesh::SINK). Height, rather than plan thickness,
-        // keeps a narrow tall building out of the suburb fade.
-        let height = 2.0 * in.place.z - 4.0;
-        let low = 1.0 - smoothstep(9.6, 19.2, height);
-        cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
-    }
+#if BUILDING
+    // Level 12 drops blocks no taller than its 9.6 m tolerance
+    // (building::lod::LOW_LEFT_OUT). With buildings' SHARP = 1.5
+    // it can replace children from 6.4 m/pixel. Ease low roofs into
+    // the terrain before that switch, using the existing coverage
+    // mask. Use screen pixel size, as the LOD traversal does, rather
+    // than the grazing-angle ground footprint used by road decks:
+    // the traversal's pixels, `viewport.w` (the buildings' detail)
+    // times the picture's, so that the fade moves out with the
+    // switch.
+    // All low blocks finish fading; taper the effect on taller ones
+    // to avoid a new boundary between houses and larger buildings.
+    // The vertical reach includes the 4 m buried wall skirt
+    // (building::mesh::SINK). Height, rather than plan thickness,
+    // keeps a narrow tall building out of the suburb fade.
+    let tall = 2.0 * in.place.z - 4.0;
+    let low = 1.0 - smoothstep(9.6, 19.2, tall);
+    cover *= 1.0 - low * smoothstep(3.2, 6.4, pixel / frame.viewport.w);
 #endif
     position += moved;
 
@@ -691,18 +689,27 @@ fn fs(in: VsOut) -> FsOut {
     let jacobian = mat2x2f(dpdx(in.texture), dpdy(in.texture));
     let up = landmark_up(in.position);
     var normal = normalize(in.normal);
-#if BATCH
+#if BUILDING
     // A building's faces share their corners: each face's normal is
     // worked out from how its position changes across the picture,
     // turned towards the camera, the side drawn.
     let faced = normalize(cross(dpdx(in.position), dpdy(in.position)) + vec3f(1e-12, 0.0, 0.0));
-    if (in.material & 255u) == BUILDING_WALL {
-        normal = select(faced, -faced, dot(faced, in.position) > 0.0);
-    }
+    normal = select(faced, -faced, dot(faced, in.position) > 0.0);
 #endif
     let at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
-    // The point of sea level under the fragment, for what runs down.
     let height = camera_radius() - ground_radius() + dot(in.position, frame.up.xyz);
+#if BUILDING
+    // A building's surface is its own (`building_look`), of none of the
+    // materials. Below the photocells' switch, its windows are lit.
+    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
+    // How much of its detail it shows: a house's fades out as it shrinks
+    // to a few pixels (`house_detail`).
+    let detail = house_detail(in.material >> 8u, length(in.position) * sqrt(frame.viewport.z));
+    let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
+    let look = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up, detail);
+    let surface = look.surface;
+#else
+    // The point of sea level under the fragment, for what runs down.
     let foot = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, (in.position - up * height) / 4096.0);
 #if DECK_PAINT
     let face = in.material & 255u;
@@ -725,18 +732,6 @@ fn fs(in: VsOut) -> FsOut {
         let count = landmark_lines(in.material >> 8u, &lines);
         paint = material_lines(&lines, count, in.texture, footprint);
     }
-#if BATCH
-    // A building's surface is its own (`building_look`), and is not
-    // worked out as a material's first.
-    var surface: Surface;
-    if material != BUILDING_WALL {
-        surface = material_surface(
-#if PLACED
-        finish,
-#endif
-        material, in.texture, footprint, at, foot, 1.0 - abs(dot(normal, up)), paint);
-    }
-#else
     var surface = material_surface(
 #if PLACED
         finish,
@@ -750,22 +745,6 @@ fn fs(in: VsOut) -> FsOut {
     }
 #endif
 #endif
-#if BATCH
-    var glow = vec3f(0.0);
-    // Below the photocells' switch, the windows are lit.
-    let dark = select(1.0 - smoothstep(0.5 * LANDMARK_SWITCH, 2.0 * LANDMARK_SWITCH, 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722))), 0.0, DAY_ONLY);
-    // How much of its detail a building shows: a house's fades out as
-    // it shrinks to a few pixels (`house_detail`).
-    var detail = 1.0;
-    if material == BUILDING_WALL {
-        detail = house_detail(in.material >> 8u, length(in.position) * sqrt(frame.viewport.z));
-        let night = dark > 0.0 && buildings_near(length(in.position)) > 0.0;
-        let b = building_look(in.material >> 8u, dot(normal, up) > 0.7, dot(normal, up) > 0.97, in.texture, footprint, jacobian, night, at, up, detail);
-        surface = b.surface;
-        glow = b.glow;
-    }
-#endif
-
 #if PLACED
     // The survey supplies coordinates in storeys and bays. Use the same
     // pixel-filtered pane in the daylight surface and in its night emission.
@@ -825,7 +804,7 @@ fn fs(in: VsOut) -> FsOut {
 
     // In the shadow of the hills, of the aircraft, and of the landmarks,
     // itself among them.
-#if BATCH
+#if BUILDING
     // The aircraft's shadow and its own lights on a building fade with
     // its detail: a house a few pixels across is kilometres away.
     var aircraft = 1.0;
@@ -841,13 +820,15 @@ fn fs(in: VsOut) -> FsOut {
     // The sky's light as far as the surface sees the sky: under a deck,
     // little (`landmark::girder`).
     let light = lighting_of(in.sun, in.moon, in.sky * in.cover_light.y, up);
-#if BATCH
     var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+#if BUILDING
     if detail > 0.0 {
         luminance += detail * spot_light(surface, normal, normalize(-in.position), in.position);
     }
+    luminance += look.glow * dark * buildings_near(length(in.position));
 #else
-    var luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+#if BATCH
+#else
 #if PLACED
     // A tunnel's inside is lit by its own lamps (`TUNNEL_LIT` below):
     // not by the sun, the sky or the sunlit ground, which its shell and
@@ -856,13 +837,10 @@ fn fs(in: VsOut) -> FsOut {
         luminance = vec3f(0.0);
     }
 #endif
-    luminance += spot_light(surface, normal, normalize(-in.position), in.position);
 #endif
+    luminance += spot_light(surface, normal, normalize(-in.position), in.position);
 #if BATCH
-    // The map's bridges, all in one draw, have no lights of their own;
-    // buildings their lit windows, on below their photocells' switch as
-    // a landmark's lights are.
-    luminance += glow * dark * buildings_near(length(in.position));
+    // What is drawn together has no lights of its own.
 #else
     // Its own roadway lights, on below their photocells' switch: each a
     // full cutoff head (`lights::fixture::roadway`, roads.wgsl's
@@ -944,6 +922,7 @@ fn fs(in: VsOut) -> FsOut {
             luminance += vec3f(TUNNEL_LAMP_GAIN * level);
         }
     }
+#endif
 #endif
     let seen = luminance * in.through + in.added;
 #if COUNT

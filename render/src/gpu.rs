@@ -1886,13 +1886,17 @@ impl Draw {
             // The bridges are landmarks drawn many at once.
             Draw::Bridges => &["BATCH", "DECK_PAINT"],
             Draw::BridgesShadow => &["BATCH"],
-            Draw::Buildings => &["BATCH", "COVERAGE"],
-            Draw::BuildingsCheap => &["BATCH", "COVERAGE", "CHEAP"],
-            Draw::BuildingsOpaque => &["BATCH"],
-            Draw::BuildingsSolid => &["BATCH", "SOLID"],
+            // The buildings share the bridges' tables, not their materials
+            // (`BUILDING`): neither's shader has the other's branches in it,
+            // which cost the Deck's GPU registers, and so threads, at every
+            // pixel, whether or not a pixel takes them.
+            Draw::Buildings => &["BATCH", "BUILDING", "COVERAGE"],
+            Draw::BuildingsCheap => &["BATCH", "BUILDING", "COVERAGE", "CHEAP"],
+            Draw::BuildingsOpaque => &["BATCH", "BUILDING"],
+            Draw::BuildingsSolid => &["BATCH", "BUILDING", "SOLID"],
             // In the solid pass, whose colour's alpha is the water's share
             // for the edges' pass (hybrid.wgsl): none.
-            Draw::BuildingsLarge => &["BATCH", "DRY"],
+            Draw::BuildingsLarge => &["BATCH", "BUILDING", "DRY"],
             Draw::Shore => &["SHORE"],
             Draw::DepthPrime => &["PRIME"],
             Draw::Edges => &["EDGES"],
@@ -1906,8 +1910,8 @@ impl Draw {
             // the same depth, to the bit.
             Draw::PavementDepth | Draw::PavementUnder => &["DEPTH_ONLY"],
             Draw::PavementUnflag => &["UNDER"],
-            Draw::LargeUnder => &["BATCH", "DRY", "UNDER"],
-            Draw::SolidUnder => &["BATCH", "SOLID", "UNDER"],
+            Draw::LargeUnder => &["BATCH", "BUILDING", "DRY", "UNDER"],
+            Draw::SolidUnder => &["BATCH", "BUILDING", "SOLID", "UNDER"],
             Draw::LandUnder => &["UNDER"],
             Draw::OpenUnder => &["UNDER", "UNDER_OPEN"],
             Draw::ShoreUnder => &["UNDER", "UNDER_SHORE"],
