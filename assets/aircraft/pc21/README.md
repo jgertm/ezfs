@@ -29,13 +29,16 @@ The table gives the root mean square distance between the model and the drawing,
 
 | Part | Side | Plan | Front |
 |---|---:|---:|---:|
-| Fuselage and canopy | 9 | 13 | 15 |
+| Fuselage and canopy | 8 | 9 | 14 |
 | Wing | 19 | 7 | 9 |
 | Tailplane | 4 | 10 | 14 |
 | Fin | 13 | 8 | 10 |
 | Spinner | 12 | 12 | – |
 | Exhaust stacks | 29 | 27 | 29 |
 
+- The skin of the fuselage is a curve fit to the drawing. It does not follow the scatter of the trace, which shows as waves. The fit is 1 to 8 mm from the frame sections.
+- The canopy is a different surface that starts at the sill. The fuselage continues below it.
+- The fillet of the wing root follows its two edges on the drawing. It is tangent to the fuselage and to the wing.
 - The two exhaust stacks on the drawing are different. The model uses their mean on each side.
 - The cowl on the drawing turns with the thrust line. The model omits that turn, which moves the cowl by up to 17 mm.
 - The published track is 2,740 mm, but the drawing shows 2,680 mm. The model uses the published value.

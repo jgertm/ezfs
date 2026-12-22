@@ -10,6 +10,7 @@ Every dimension comes from airframe.toml, which records its source. What
 is left in this file is shape: how many points, how round a tip is.
 """
 
+import bisect
 import functools
 import math
 
@@ -36,7 +37,14 @@ def mirror_point(p):
 
 
 def mirror_pieces(pieces):
-    return [{**p, **g.mirrored(p)} for p in pieces]
+    """The pieces on the other side, with their own normals too."""
+    def mirrored(p):
+        out = {**p, **g.mirrored(p)}
+        if "corner_normals" in p:
+            # `g.mirrored` turns each face round.
+            out["corner_normals"] = [n and [mirror_point(v) for v in reversed(n)] for n in p["corner_normals"]]
+        return out
+    return [mirrored(p) for p in pieces]
 
 
 def articulation(airframe, name, axis):
@@ -61,6 +69,42 @@ def line(points):
     return at
 
 
+def spline(points):
+    """The natural cubic spline through `points`: its curvature has no steps, so that it shows no waves."""
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    h = [b - a for a, b in zip(xs, xs[1:])]
+    # The second derivatives, by elimination down the tridiagonal system.
+    c, d = [0.0], [0.0]
+    for i in range(1, len(xs) - 1):
+        k = 2.0 * (h[i - 1] + h[i]) - h[i - 1] * c[-1]
+        rhs = 6.0 * ((ys[i + 1] - ys[i]) / h[i] - (ys[i] - ys[i - 1]) / h[i - 1])
+        c.append(h[i] / k)
+        d.append((rhs - h[i - 1] * d[-1]) / k)
+    bend = [0.0] * len(xs)
+    for i in range(len(xs) - 2, 0, -1):
+        bend[i] = d[i] - c[i] * bend[i + 1]
+
+    def at(x):
+        x = min(max(x, xs[0]), xs[-1])
+        i = min(max(bisect.bisect_right(xs, x) - 1, 0), len(h) - 1)
+        a, b = (xs[i + 1] - x) / h[i], (x - xs[i]) / h[i]
+        return a * ys[i] + b * ys[i + 1] + ((a**3 - a) * bend[i] + (b**3 - b) * bend[i + 1]) * h[i] ** 2 / 6.0
+    return at
+
+
+def rounded(points, reach):
+    """Straight lines through `points`, with a parabola over `reach` to each side of every corner."""
+    straight = line(points)
+
+    def at(x):
+        for x1, y1 in points[1:-1]:
+            if abs(x - x1) < reach:
+                y0, y2, t = straight(x1 - reach), straight(x1 + reach), (x - x1 + reach) / (2.0 * reach)
+                return (1 - t) ** 2 * y0 + 2 * t * (1 - t) * y1 + t * t * y2
+        return straight(x)
+    return at
+
+
 def with_faces(mesh, materials):
     return {**mesh, "face_materials": materials}
 
@@ -68,25 +112,33 @@ def with_faces(mesh, materials):
 # --- fuselage ------------------------------------------------------------
 
 def fuselage_surface(airframe):
-    """The skin of the fuselage as a function of station and angle.
+    """The skin of the fuselage without the canopy, as a function of station and angle.
 
     `at(fs)` gives the section at a fuselage station: its `top` and
     `bottom`, `point(phi)` on the right-hand side, from the keel at -90
     degrees to the crown at 90, `angle(wl)`, its inverse in height, and
     `normal(phi)`, the outward normal of the skin there.
     """
-    profile, shaft = airframe["fuselage"]["profile"], airframe["propeller"]["thrust_line"]
-    sections, frames = profile["sections"], profile["frames"]
-    first, last = sections[0][0], sections[-1][0]
-    top, bottom, half_width = (g.smooth_curve([(s[0], s[i]) for s in sections]) for i in (1, 2, 3))
-    centre = lambda fs: g.polyline([(f[0], f[1]) for f in frames], fs)
-    radii = [g.smooth_curve([(f[0], f[i]) for f in frames]) for i in range(2, len(frames[0]))]
-    step = 180.0 / (len(radii) - 1)
+    body, shaft = airframe["fuselage"]["body"], airframe["propeller"]["thrust_line"]
+    first, last = body["top"][0][0], body["top"][-1][0]
+    top, half_width, centre = (spline(body[key]) for key in ("top", "half_width", "centre"))
+    runs = [(run[0][0], run[-1][0], spline(run)) for run in body["bottom"]]
+    terms = [spline([(row[0], row[k]) for row in body["shape"]]) for k in range(1, len(body["shape"][0]))]
+
+    def bottom(fs):
+        for a, b, curve in runs:
+            if a <= fs <= b:
+                return curve(fs)
+        (_, a, before), (b, _, after) = next(pair for pair in zip(runs, runs[1:]) if pair[0][1] < fs < pair[1][0])
+        return g.lerp(before(a), after(b), (fs - a) / (b - a))
 
     @functools.lru_cache(maxsize=None)
     def at(fs):
         hw, zm, high, low = half_width(fs), centre(fs), top(fs), bottom(fs)
-        radius = g.smooth_curve([(-90.0 + step * i, r(fs)) for i, r in enumerate(radii)])
+        shape = [term(fs) for term in terms]
+        radius = lambda phi: sum(c * math.cos(k * math.radians(phi + 90.0)) for k, c in enumerate(shape))
+        # `half_width` is that of the widest point.
+        hw /= max(radius(phi) * math.cos(math.radians(phi)) for phi in range(-60, 61, 5))
         # The front of the cowl is square to the thrust line.
         tilt = tan(shaft["down"]) * min(1.0, max(0.0, 1.0 - (fs - first) / 250.0))
 
@@ -112,8 +164,51 @@ def fuselage_surface(airframe):
             n = g.cross(around, along)
             return g.unit((n[0], 0.0 if abs(phi) >= 90.0 else n[1], n[2]))
 
-        return {"fs": fs, "top": high, "bottom": low, "half_width": hw, "centre": zm,
+        # The fitted shape moves the crown and the keel by a little.
+        return {"fs": fs, "top": point(90.0)[2], "bottom": point(-90.0)[2], "half_width": hw, "centre": zm,
                 "point": point, "angle": angle, "normal": normal}
+
+    return at
+
+
+def canopy_surface(airframe):
+    """The canopy as a function of station: a shell of its own on the sill, not a part of the body's curve.
+
+    `at(fs)` has `point(a)` and `normal(a)`, from the sill at 0 to the
+    crown at 90 degrees, and `angle(wl)`.
+    """
+    canopy, body = airframe["fuselage"]["canopy"], fuselage_surface(airframe)
+    top, sill, (first, last) = spline(canopy["top"]), rounded(canopy["sill"], canopy["corner"]), canopy["fs"]
+    up, across = canopy["up"], canopy["across"]
+
+    @functools.lru_cache(maxsize=None)
+    def size(fs):
+        foot = body(fs)["point"](body(fs)["angle"](sill(fs)))
+        return foot[1], foot[2], top(fs) - foot[2]
+
+    @functools.lru_cache(maxsize=None)
+    def at(fs):
+        half, low, height = size(fs)
+
+        def point(a):
+            a = math.radians(a)
+            return (fs, 0.0 if a >= math.pi / 2 else half * math.cos(a) ** (2.0 / across), low + height * math.sin(a) ** (2.0 / up))
+
+        def normal(a):
+            _, y, z = point(a)
+
+            def level(x):
+                w, base, h = size(x)
+                return (y / w) ** across + (max(z - base, 0.0) / h) ** up
+
+            before, after = max(first, fs - 1.0), min(last, fs + 1.0)
+            return g.unit(((level(after) - level(before)) / (after - before), across * (y / half) ** (across - 1.0) / half,
+                           up * ((z - low) / height) ** (up - 1.0) / height))
+
+        def angle(wl):
+            return math.degrees(math.asin(min(max((wl - low) / height, 0.0), 1.0) ** (up / 2.0)))
+
+        return {"fs": fs, "point": point, "normal": normal, "angle": angle}
 
     return at
 
@@ -161,18 +256,19 @@ def ring_from_right(right, across=0):
 
 
 # Bands up one side of the fuselage, keel to crown: belly, accent stripe,
-# side, and above the sill line, where the canopy is.
-BANDS = [10, 2, 8, 1, 10]
+# side up to the sill, and the crown. The canopy has the frame and the glass.
+BANDS = [10, 2, 8, 8]
+CANOPY_BANDS = [2, 12]
 
 
 def band_angles(airframe, section):
-    """The stripe's edges, the sill and the lower edge of the glass as angles, kept inside the section and in order."""
+    """The stripe's edges and the sill as angles, kept inside the section and in order."""
     fus, top, bottom, fs = airframe["fuselage"], section["top"], section["bottom"], section["fs"]
     canopy, stripe = fus["canopy"], fus["stripe"]["line"]
     span = top - bottom
     low = g.polyline([(s[0], s[1]) for s in stripe], fs)
     start, end = canopy["fs"]
-    sill = min(g.polyline(canopy["sill"], min(max(fs, start), end)), top - 0.008 * span)
+    sill = min(rounded(canopy["sill"], canopy["corner"])(min(max(fs, start), end)), top)
     # Outside the canopy, ease the sampling row back to the shoulder. Its
     # height there only controls tessellation; it carries no paint edge.
     t = min(1.0, max(start - fs, fs - end, 0.0) / 450.0)
@@ -180,14 +276,10 @@ def band_angles(airframe, section):
     upper = g.lerp(sill, centre + 0.6 * (top - centre), t * t * (3 - 2 * t))
     out, floor = [], bottom + 0.08 * span
     for z in (low, low + g.polyline([(s[0], s[2]) for s in stripe], fs), upper):
-        floor = min(max(z, floor), top - 0.008 * span)
-        out.append(floor)
+        floor = min(max(z, floor), top)
+        out.append(section["angle"](floor))
         floor += 0.03 * span
-    angles = [section["angle"](z) for z in out]
-    glass = max(angles[-1] + 0.5, min(section["angle"](g.polyline(canopy["glass"], fs)), 89.0))
-    # Off the canopy the row eases to an even step of the crown.
-    even = g.lerp(angles[-1], 90.0, BANDS[-2] / (BANDS[-2] + BANDS[-1]))
-    return angles + [g.lerp(glass, even, t * t * (3 - 2 * t))]
+    return out
 
 
 def banded(section, angles, bands):
@@ -223,7 +315,7 @@ def body_materials(airframe, sections, bands):
 def fuselage_stations(airframe, first, last, step=120.0):
     fus = airframe["fuselage"]
     canopy = fus["canopy"]
-    marks = sorted({s[0] for s in fus["profile"]["sections"]} | set(canopy["fs"]) | {canopy["glass"][0][0], canopy["glass"][-1][0]}
+    marks = sorted({run[k][0] for run in fus["body"]["bottom"] for k in (0, -1)} | set(canopy["fs"]) | {fus["body"]["top"][0][0]}
                    | set(fus["intake"]["fs"]) | {fus["stripe"]["line"][0][0], fus["stripe"]["line"][-1][0]})
     return g.subdivide([fs for fs in marks if first <= fs <= last], step)
 
@@ -254,24 +346,141 @@ def resampled(points, count):
     return [tuple(g.polyline(a, marks[-1] * k / (count - 1)) for a in axis) for k in range(count)]
 
 
-def fairings(airframe):
-    """The fairing round the wing root and the strake into the tailplane root, on each side."""
-    fus = airframe["fuselage"]
+def grid_normals(rows, outward):
+    """The normals of a surface through a grid of points; `outward` is a direction on its outer side."""
+    def normal(i, k):
+        along = g.sub(rows[min(i + 1, len(rows) - 1)][k], rows[max(i - 1, 0)][k])
+        across = g.sub(rows[i][min(k + 1, len(rows[i]) - 1)], rows[i][max(k - 1, 0)])
+        n = g.cross(along, across)
+        n = n if g.norm(n) > 1e-9 else outward
+        return g.unit(n if g.dot(n, outward) >= 0.0 else g.scale(n, -1.0))
+    return [[normal(i, k) for k in range(len(row))] for i, row in enumerate(rows)]
 
-    def wing_ring(section):
-        outline = [(section["fs"], y, z) for y, z in section["outline"]]
-        (_, _, z0), (fs, y1, z1) = outline[0], outline[-1]
+
+def fillet_curve(a, na, b, nb, hollow, count):
+    """A hollow curve from `a` to `b` that leaves each skin along it, given the skins' normals."""
+    middle = g.lerp3(a, b, 0.5)
+    # The corner: the point nearest the middle on both tangent planes. The
+    # small term keeps it near where the skins are almost parallel.
+    p, q, c = g.dot(na, g.sub(a, middle)), g.dot(nb, g.sub(b, middle)), g.dot(na, nb)
+    det = 1.02 * 1.02 - c * c
+    corner = g.add(middle, g.add(g.scale(na, (1.02 * p - c * q) / det), g.scale(nb, (1.02 * q - c * p) / det)))
+    p1, p2 = g.lerp3(a, corner, hollow), g.lerp3(b, corner, hollow)
+    curve = []
+    for k in range(count + 1):
+        t = k / count
+        weights = ((1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t**3)
+        curve.append(tuple(sum(w * v[i] for w, v in zip(weights, (a, p1, p2, b))) for i in range(3)))
+    return curve, corner
+
+
+def wing_fillet(airframe):
+    """The fillet from the fuselage to the right wing, from the trailing edge round the leading edge to the belly."""
+    data, skin = airframe["fuselage"]["wing_fillet"], fuselage_surface(airframe)
+    lead = line(airframe["wing"]["planform"]["leading_edge"])
+    root = lambda d: math.copysign(math.sqrt(abs(d)), d)
+    rows = [(fs, wl, root(aft), bl) for fs, wl, aft, bl in data["edges"]]
+    marks = [0.0]
+    for a, b in zip(rows, rows[1:]):
+        marks.append(marks[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
+    edges = [spline([(m, row[i]) for m, row in zip(marks, rows)]) for i in range(4)]
+
+    def on_wing(along, bl):
+        """The point and normal on the wing's skin, `along` the root of the distance aft of the leading edge."""
+        def at(s, y):
+            st = wing_station(airframe, y)
+            x = min(fraction_at_fs(st, lead(y) + s * s), 1.0)
+            return chord_point(st, x, st["section"][0 if s >= 0.0 else 1](max(x, 0.0)) * st["chord"])
+        n = g.unit(g.cross(g.sub(at(along + 0.3, bl), at(along - 0.3, bl)), g.sub(at(along, bl + 5.0), at(along, bl - 5.0))))
+        return at(along, bl), n
+
+    count = 10
+    curves, rings = [], []
+    # Closer together round the leading edge, where it turns.
+    steps = sorted({*g.subdivide(marks, 110.0), *g.subdivide([marks[7], marks[-3]], 28.0)})
+    for m in steps:
+        fs, wl, along, bl = (edge(m) for edge in edges)
+        section = skin(fs)
+        phi = section["angle"](wl)
+        a, na = section["point"](phi), section["normal"](phi)
+        b, nb = on_wing(along, bl)
+        curve, corner = fillet_curve(a, na, b, nb, data["hollow"], count)
+        curves.append((curve, na, nb))
         # It closes inside the fuselage and the wing.
-        return resampled(outline, 24) + [(fs, min(0.6 * y1, 300.0), (z0 + z1) / 2)]
+        rings.append(curve + [g.add(b, g.scale(nb, -25.0)), g.add(corner, g.scale(g.add(na, nb), -25.0)), g.add(a, g.scale(na, -25.0))])
+    normals = grid_normals([c for c, _, _ in curves], RIGHT)
+    for k, (_, na, nb) in enumerate(curves):
+        row = grid_normals([c for c, _, _ in curves[max(k - 1, 0):k + 2]], g.unit(g.add(na, nb)))[min(k, 1)]
+        normals[k] = [na] + row[1:-1] + [nb]
+    return shell(rings, normals, count), curves[0][0], normals[0]
 
+
+def shell(rings, normals, count):
+    """Loft `rings`, whose first `count + 1` points are the skin with these normals and the others are inside."""
+    mesh, n = g.loft(rings), len(rings[0])
+    flat = [v for row in normals for v in row + [None] * (n - len(row))]
+    mesh["corner_normals"] = [[flat[v] for v in face] if len(face) == 4 and i % n < count else None for i, face in enumerate(mesh["faces"])]
+    return mesh
+
+
+def wing_fairing_aft(airframe, fillet_end, end_normals):
+    """What the fillet goes on as behind the wing: an upper side, an edge that fades, and a lower side to the belly."""
+    data, skin = airframe["fuselage"]["wing_fillet"], fuselage_surface(airframe)
+    count = 10
+
+    def on_skin(fs, wl):
+        section = skin(fs)
+        return section["point"](section["angle"](wl))
+
+    stations = []
+    for row in data["aft"]:
+        fs, place = row["fs"], lambda points: [(row["fs"], y, z) for y, z in points]
+        # The fillet's own end is the first upper side.
+        upper = [on_skin(fs, row["upper"][0][1])] + place(row["upper"][1:]) if "upper" in row else fillet_end
+        lower = place(row["lower"][:-1]) + [on_skin(fs, row["lower"][-1][1])]
+        stations.append((fs, (upper if upper is fillet_end else resampled(upper, count + 1)) + resampled(lower, count + 1)))
+    # The aft end is half an ellipse on the skin.
+    fs0, last = stations[-1]
+    end, middle = data["nose"]
+    for turn in (30.0, 55.0, 75.0, 90.0):
+        c, s = math.cos(math.radians(turn)), math.sin(math.radians(turn))
+        fs = g.lerp(fs0, end, s)
+        ring = []
+        for p in last:
+            q = on_skin(fs, middle + (p[2] - middle) * max(c, 0.02))
+            proud = max(p[1] - on_skin(fs0, p[2])[1], 0.0) * c
+            ring.append((fs, q[1] + proud, q[2]))
+        stations.append((fs, ring))
+    # Smooth along the fuselage, point by point.
+    axes = [[g.smooth_curve([(fs, ring[k][i]) for fs, ring in stations]) for i in (1, 2)] for k in range(2 * count + 2)]
+    rings = [stations[0][1]]
+    for fs in g.subdivide([fs for fs, _ in stations], 45.0)[1:]:
+        points = [(fs, y(fs), z(fs)) for y, z in axes]
+        # Everywhere outside the skin, which it meets at its ends.
+        rings.append([(fs, max(p[1], on_skin(fs, p[2])[1] + 4.0 * math.sin(math.pi * k / (len(points) - 1))), p[2]) for k, p in enumerate(points)])
+    upper, lower = (grid_normals([r[a:b] for r in rings], out) for a, b, out in ((0, count + 1, RIGHT), (count + 1, None, (0.0, 0.5, -1.0))))
+    upper[0] = end_normals
+    normals = []
+    for u, v in zip(upper, lower):
+        # Where the edge has faded, both sides share its normal.
+        if g.dot(u[-1], v[0]) > 0.8:
+            u[-1] = v[0] = g.unit(g.add(u[-1], v[0]))
+        normals.append(u + v)
+    inside = [r + [(r[0][0], 0.5 * r[-1][1], (r[0][2] + r[-1][2]) / 2)] for r in rings]
+    return shell(inside, normals, 2 * count + 1)
+
+
+def fairings(airframe):
+    """The fillet of the wing root and the strake into the tailplane root, on each side."""
     def tail_ring(section):
         fs, points = section["fs"], section["outline"]
         upper = resampled([(fs, y, z) for y, z in points[:3]], 7)
         lower = resampled([(fs, y, z) for y, z in points[2:]], 7)
         return upper + lower[1:]
 
-    sides = [piece("paint_base", g.loft([wing_ring(s) for s in fus["wing_fairing"]["sections"]])),
-             piece("paint_base", g.loft([tail_ring(s) for s in fus["tail_strakes"]["sections"]]))]
+    fillet, *end = wing_fillet(airframe)
+    sides = [piece("paint_base", fillet), piece("paint_base", wing_fairing_aft(airframe, *end)),
+             piece("paint_base", g.loft([tail_ring(s) for s in airframe["fuselage"]["tail_strakes"]["sections"]]))]
     return sides + mirror_pieces(sides)
 
 
@@ -281,7 +490,7 @@ def fuselage(airframe):
     fus = airframe["fuselage"]
     profile = fus["profile"]
     at = fuselage_surface(airframe)
-    first, last = profile["sections"][0][0], profile["sections"][-1][0]
+    first, last = fus["body"]["top"][0][0], fus["body"]["top"][-1][0]
     c0, c1 = fus["canopy"]["fs"]
 
     def full(a, b):
@@ -294,7 +503,7 @@ def fuselage(airframe):
     side = sum(lower)
     deck_edges = range(side, side + deck + 1)
     sections = [at(fs) for fs in fuselage_stations(airframe, c0, c1, step=60.0)]
-    rings = [ring_from_right(banded(s, [-90.0] + band_angles(airframe, s)[:-1], lower), across=deck) for s in sections]
+    rings = [ring_from_right(banded(s, [-90.0] + band_angles(airframe, s), lower), across=deck) for s in sections]
     per_ring = len(rings[0])
     # Right side keel to sill, the deck, then the left side sill to keel.
     band = lambda i: g.band_of_face(i if i < side else per_ring - 1 - i, lower)[0]
@@ -319,27 +528,27 @@ def fuselage(airframe):
 def canopy_part(airframe):
     """The canopy above the sill, closed underneath by a dark base, hinged along the right sill."""
     canopy = airframe["fuselage"]["canopy"]
-    at = fuselage_surface(airframe)
+    at = canopy_surface(airframe)
     sections = [at(fs) for fs in fuselage_stations(airframe, *canopy["fs"], step=60.0)]
     across = 6
-    bands = BANDS[-2:]
-    around = sum(bands)
-    sill = lambda s: band_angles(airframe, s)[-2]
+    around = sum(CANOPY_BANDS)
+    edge = rounded(canopy["glass"], canopy["corner"])
+    glass = lambda s: min(max(s["angle"](edge(s["fs"])), 4.0), 86.0)
 
-    rings = [ring_from_right(banded(s, band_angles(airframe, s)[-2:] + [90.0], bands), across=across) for s in sections]
+    rings = [ring_from_right(banded(s, [0.0, glass(s), 90.0], CANOPY_BANDS), across=across) for s in sections]
     per_ring = len(rings[0])
     base_edges = range(2 * around, per_ring)
     faces = []
     for a, b in zip(sections, sections[1:]):
         glazed = canopy["glass"][0][0] <= (a["fs"] + b["fs"]) / 2 <= canopy["glass"][-1][0]
         for i in range(per_ring):
-            framed = i in (0, 2 * around - 1) or not glazed
+            framed = min(i, 2 * around - 1 - i) < CANOPY_BANDS[0] or not glazed
             faces.append("cockpit_dark" if i in base_edges else "paint_frame" if framed else "glass")
     mesh = with_faces(skin_loft(rings, base_edges), faces + ["paint_frame", "paint_frame"])
 
     # The arch between the cockpits: a strap over the glass, leaning forward from the crown to the sills.
     (s0, s1), (c0, c1) = canopy["arch"]["sill"], canopy["arch"]["crown"]
-    foot_wl, crown_wl = g.polyline(canopy["glass"], s0), at(c0)["top"]
+    foot_wl, crown_wl = edge(s0), at(c0)["point"](90.0)[2]
 
     def strap(t):
         """A section of the strap: `t` runs from the right sill at 0 over the crown at 0.5 to the left at 1."""
@@ -349,10 +558,10 @@ def canopy_part(airframe):
             fs = foot
             for _ in range(6):  # the station at which the leaning edge reaches this height on the skin
                 section = at(fs)
-                phi = g.lerp(sill(section), 90.0, up)
+                phi = g.lerp(0.0, 90.0, up)
                 fs = g.lerp(foot, crown, min(1.0, max(0.0, (section["point"](phi)[2] - foot_wl) / (crown_wl - foot_wl))))
             section = at(fs)
-            phi = g.lerp(sill(section), 90.0, up)
+            phi = g.lerp(0.0, 90.0, up)
             p, n = section["point"](phi), section["normal"](phi)
             rows.append([g.add(p, g.scale(n, d)) for d in (4.0, -10.0)])
         (front_out, front_in), (rear_out, rear_in) = rows
@@ -362,8 +571,7 @@ def canopy_part(airframe):
     arch = piece("paint_frame", g.loft([strap(k / 24) for k in range(25)]))
 
     def hinge_point(fs):
-        section = at(fs)
-        return section["point"](sill(section))
+        return at(fs)["point"](0.0)
 
     front, rear = (hinge_point(fs) for fs in canopy["hinge_fs"])
     axis = g.unit(g.sub(front, rear))

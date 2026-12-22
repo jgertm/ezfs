@@ -122,7 +122,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 4. Check the drawing scale against published dimensions in each view and along each axis. A scan can have different scales.
 5. Record the uncertainty of each measured dimension.
 6. Define the loading stations, moving parts, reference geometry, and checks in `airframe.toml`.
-7. Build the visual model from the measured cross-sections and planforms.
+7. Build the visual model from the measured cross-sections and planforms. Fit smooth curves to a trace. Do not put the skin through each measured point.
 8. Define the flight model in `flight.toml` with SI units and body axes.
 9. Enter the independent reference data with its conditions and citations.
 10. Implement the comparisons in `handbook.rs`.
