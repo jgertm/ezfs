@@ -44,6 +44,8 @@
 //   towards the sun.
 // - The sky's light and the ground's bounce light each sample evenly,
 //   less the deeper it is in the cloud below the layer's top.
+// - At night the city's lights light each sample from below, less the
+//   deeper it is in the cloud above the layer's base (`city_lit`).
 // - Integration is Hillaire's energy-conserving form: the light a step
 //   scatters, over its own extinction.
 // - Aerial perspective: the haze between the camera and the cloud, at
@@ -268,7 +270,8 @@ fn many_times(tau: f32, nu: f32, powder: f32) -> f32 {
 // sun's as the cloud above the sample lets them through diffusely
 // (`cloud_light`), which inside a thick cloud is most of its light;
 // from below, the ground's, lit by the same and by what direct sun
-// reaches it, and what the cloud under the sample sends back up.
+// reaches it, what the cloud under the sample sends back up, and at
+// night the city's lights.
 struct Lit {
     sunlight: vec3f,
     moonlight: vec3f,
@@ -286,6 +289,28 @@ struct Lit {
 // sample may be for the light worked out at another (`Lit`) to serve.
 const LIT_HEIGHT = 30.0;
 const LIT_ALONG = 300.0;
+
+// The city's light in the cloud, cd/m², as even from every side: the land's
+// exitance M under the sample (`city_glow`), through the air below it as
+// `skyglow` takes it, spread through a conservative layer lit from below.
+// The two-stream fluxes there (Bohren 1987, clouds.wgsl), with
+// a and b the scaled optical depths 3/4 (1 - g) τ of the cloud above and
+// below the sample, are M (1 + a) / (1 + a + b) up and M a / (1 + a + b)
+// down; their mean radiance is the two over 2π. `open` is the diffuse
+// transmission of the cloud above, 1 / (1 + a), and `reflect` the
+// reflectance of the cloud below, 1 - 1 / (1 + b).
+// app/tests/sky.rs holds it to measurements of urban overcasts.
+fn city_lit(q: vec3f, zq: f32, open: f32, reflect: f32) -> vec3f {
+    let night = city_night();
+    if night <= 0.0 {
+        return vec3f(0.0);
+    }
+    let height = max(zq, 0.0);
+    let air = transmittance_to_top(0.0, 1.0) / max(transmittance_to_top(height, 1.0), vec3f(1e-6));
+    let above = 1.0 / open;
+    let share = (above - 0.5) / (above + 1.0 / (1.0 - reflect) - 1.0);
+    return frame.city_light.rgb * air * (city_glow(q, height) * night * share / PI);
+}
 
 fn cloud_lit(q: vec3f, zq: f32, t: f32, sun: vec3f, moon: vec3f) -> Lit {
     let up = normalize(q + frame.up.xyz * camera_radius());
@@ -315,7 +340,7 @@ fn cloud_lit(q: vec3f, zq: f32, t: f32, sun: vec3f, moon: vec3f) -> Lit {
     let ground = ground_albedo() * (down + direct) / PI;
     let reflect = cloud_reflectance(cloud_below(q, zq));
     let upwelling = (down + direct) * reflect / PI + ground * (1.0 - reflect);
-    let ambient = 0.5 * down / PI + 0.5 * upwelling;
+    let ambient = 0.5 * down / PI + 0.5 * upwelling + city_lit(q, zq, open.sky, reflect);
     return Lit(sunlight, moonlight, ambient, select(0.0, 1.0, by_moon), select(0.0, 1.0, towards), zq, t);
 }
 
