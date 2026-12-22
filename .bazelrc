@@ -34,7 +34,7 @@ common --@rules_python//python/config_settings:bootstrap_impl=script
 # that relies on it (https://github.com/bazel-contrib/rules_python/issues/2945).
 common --incompatible_default_to_explicit_init_py
 
-# The deploy workflow (.github/workflows/deploy.yml), with --config=rbe.
+# The workflows (.github/workflows/), with --config=rbe.
 # Build all that can be built, for the cache, and report every failure.
 build:ci --keep_going
 common:ci --color=yes --curses=no --show_progress_rate_limit=30

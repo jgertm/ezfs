@@ -1,0 +1,67 @@
+# Checks each pull request to main. See README.md, "Presubmit".
+name: presubmit
+
+on:
+  # Not pull_request_target: that would run a fork's code with the secrets.
+  pull_request:
+    branches: [main]
+
+# A new commit cancels the run of the commit before it. The group is this
+# workflow's own: a presubmit never delays or stops a deploy.
+concurrency:
+  group: presubmit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # The BuildBuddy CLI, the same as in deploy.yml.
+  BB_VERSION: 5.0.518
+  BB_SHA256: 3208a2d0e0ef13939f8602f53a377c8772cecfdda7dd4d344404aeae707ff522
+  # BuildBuddy's Ubuntu 24.04 image for its runners (`Ubuntu24_04Image` in
+  # https://github.com/buildbuddy-io/buildbuddy/blob/master/server/util/platform/platform.go).
+  # The glibc of the default image is too old for the tests' Chrome.
+  RUNNER_IMAGE: docker://gcr.io/flame-public/rbe-ubuntu24-04@sha256:be9853fc45092d2cf2bda3abed30d22182881659a50bf35c7125161d7cfc8a75
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      # GitHub gives no secrets to a pull request from a fork. The check
+      # then fails: a job that is skipped would count as passed.
+      - name: Require the BuildBuddy API key
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          [[ -n $BUILDBUDDY_API_KEY ]] ||
+            { echo "::error::No BUILDBUDDY_API_KEY, so no test ran. A pull request from a fork gets no secrets: see .github/workflows/README.md, \"Presubmit\"."; exit 1; }
+
+      # The merge of the pull request into main ($GITHUB_SHA). bb takes
+      # the repository's address from the checkout.
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install the BuildBuddy CLI
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL -o /usr/local/bin/bb "https://github.com/buildbuddy-io/bazel/releases/download/$BB_VERSION/bazel-$BB_VERSION-linux-x86_64"
+          echo "$BB_SHA256  /usr/local/bin/bb" | sha256sum -c -
+          sudo chmod +x /usr/local/bin/bb
+
+      # On a BuildBuddy runner, as deploy.yml. No output comes back to
+      # the runner: nothing there reads one. `exec`, so that a cancelled
+      # job interrupts bb itself and not the shell around it.
+      - name: Test on BuildBuddy
+        env:
+          BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        run: |
+          exec bb remote \
+            --run_from_commit="$GITHUB_SHA" \
+            --disable_retry \
+            --timeout=1h \
+            --container_image="$RUNNER_IMAGE" \
+            --runner_exec_properties=EstimatedCPU=8 \
+            --runner_exec_properties=EstimatedMemory=16GB \
+            --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
+            --script='bazel test --config=rbe --config=ci --remote_download_outputs=minimal //...'
