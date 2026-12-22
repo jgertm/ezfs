@@ -11,3 +11,26 @@ platform(
         "container-image": "docker://mirror.gcr.io/library/ubuntu:24.04",
     },
 )
+
+# The user's Steam Deck, a BuildBuddy executor of our own
+# (//deck/worker). Only an action with the constraint
+# //platforms:steam_deck goes there.
+platform(
+    name = "deck",
+    constraint_values = [
+        "@platforms//cpu:x86_64",
+        "@platforms//os:linux",
+        "//platforms:steam_deck",
+    ],
+    exec_properties = {
+        "OSFamily": "Linux",
+        "Pool": "deck",
+        "use-self-hosted-executors": "true",
+        "workload-isolation-type": "none",
+        # The inputs are a FUSE file system: a file is downloaded when
+        # the action first reads it. A picture reads 195 MB of the
+        # site's 2.6 GB.
+        "enable-vfs": "true",
+        "input-prefetch-mode": "none",
+    },
+)

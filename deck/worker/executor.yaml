@@ -1,0 +1,19 @@
+# The options of BuildBuddy's executor. The paths are those in the
+# sandbox (worker.py). key.env sets the key.
+listen: "127.0.0.1"
+port: 18980
+monitoring_port: 18990
+executor:
+  app_target: "grpcs://remote.buildbuddy.io"
+  api_key: "${BUILDBUDDY_EXECUTOR_KEY}"
+  pool: "deck"
+  root_directory: "/home/worker/work/builds"
+  local_cache_directory: "/home/worker/work/filecache"
+  # 20 GB
+  local_cache_size_bytes: 20000000000
+  enable_bare_runner: true
+  default_isolation_type: "none"
+  # Lazy inputs, for the actions that ask for them.
+  enable_vfs: true
+  # The GPU is for one action at a time.
+  max_concurrent_tasks: 1

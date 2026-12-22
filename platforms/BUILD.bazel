@@ -11,3 +11,14 @@ platform(
     ],
     visibility = ["//visibility:public"],
 )
+
+# The Steam Deck. An action that needs its GPU has this constraint
+# (`run_on_deck` in deck/worker/defs.bzl). Only the platform
+# //tools/buildbuddy:deck has it.
+constraint_setting(name = "device")
+
+constraint_value(
+    name = "steam_deck",
+    constraint_setting = ":device",
+    visibility = ["//visibility:public"],
+)

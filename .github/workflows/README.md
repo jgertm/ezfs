@@ -18,6 +18,8 @@ A new commit cancels the check of the commit before it.
 The [browser tests](../../browser/README.md) run on the remote runner itself, which is Ubuntu 24.04 with a user that is not root.
 The job does not run a `manual` test. Tag a test `manual` if BuildBuddy cannot run it.
 
+Only a collaborator can open a pull request. This repository setting protects the [Deck worker](../../deck/worker/README.md#sandbox).
+
 GitHub gives no secrets to a pull request from a fork. Its check fails and runs no test. To test it, do these steps:
 
 1. Read the full change. Its code runs with the BuildBuddy API key.

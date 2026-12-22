@@ -1,0 +1,8 @@
+exports_files(["credits.toml"])
+
+alias(
+    name = "executor",
+    actual = "@executor_linux_amd64//file",
+    tags = ["manual"],
+    visibility = ["//visibility:public"],
+)

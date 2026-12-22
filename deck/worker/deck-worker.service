@@ -1,0 +1,19 @@
+# The remote execution worker (worker.py). install.py puts this file in
+# ~/.config/systemd/user.
+[Unit]
+Description=BuildBuddy worker for ezfs pictures
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/bin/python3 %h/.local/share/deck-worker/bin/worker.py
+EnvironmentFile=%h/.local/share/deck-worker/key.env
+# The network can be absent for a time after the Deck starts.
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+# A game goes first.
+CPUWeight=20
+IOWeight=20
+
+[Install]
+WantedBy=default.target
