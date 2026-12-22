@@ -1,17 +1,82 @@
-# Aircraft sound limits
+# Aircraft sound
 
-The synthesizer estimates piston and turbine exhaust levels. The core spectrum has a fixed 400 Hz peak.
+The synthesizer makes the sound of an aircraft from its state. It plays no recordings.
+
+| Term | Meaning |
+|---|---|
+| Cycle | Two turns of the crankshaft of a piston engine |
+| Order | A tone at a whole number of times the cycle frequency |
+| Clatter | The noise of the valves as they close |
+| Third octave | A frequency band. Three bands double the frequency. |
+| Chase | The position of the chase camera |
+
+## Compare with recordings
+
+Each aircraft has a comparison target. It uses idle and full power, and the chase and cockpit positions.
+The `recordings.toml` file of the aircraft gives the video and the times for each case.
+The machine must have `yt-dlp` and `ffmpeg`.
+
+1. Run `bazelisk run //assets/aircraft/f4u:f4u_sound -- --recordings <dir> --out <dir>`.
+2. Open `index.html` in the output directory.
+3. Change the `[sound]` table in `flight.toml`.
+4. Run the target again with a new output directory. Add `--before <dir>` with the first output directory.
+
+The page plays the recording and the synthesizer at the same loudness. It also shows these plots:
+
+- A spectrogram of each clip
+- The third-octave spectra
+- The sound level around the aircraft, for the propeller and the engine
+
+The `speed` of a recording is its propeller speed as heard, in rev/min. The comparison uses this speed.
+In the simulator, the propeller speed can be different. Its pitch can thus be different from the comparison.
+
+The `distance` of a recording is the distance to a distant aircraft, in metres. Air absorbs high frequencies.
+The comparison applies the same absorption to the synthesizer. The simulator does not.
+
+The `colour` of a recording is a list of resonances of the camera and its mount. Each one has a frequency in Hz, a gain in dB, and a Q.
+The comparison applies them to the synthesizer. The simulator does not.
+Use `colour` only for narrow resonances. Correct a broad difference in the `[sound]` table.
+
+A camera changes the level, the low frequencies, and the frequencies above approximately 5 kHz of a recording. Use a recording for the tones and the shape of the spectrum.
+Use published levels for the loudness. Do not add a recording to the repository, because its author owns it.
+
+## Limits
+
+The synthesizer estimates piston and turbine exhaust levels. The turbine core spectrum has a fixed 400 Hz peak.
 The jet model uses an estimated peak Strouhal number of 0.2.
-The piston aircraft has propeller and wind sound. It has no separate firing sound.
+The order levels of a piston engine come from recordings. They do not change with direction.
+The F4U has a second set of levels, with phases, at idle. The other piston engines use one set at all powers.
+The idle sets of the F4U come from two aircraft: one for the chase position and one for the cockpit.
+The cockpit set also has a rumble, a different noise spectrum, and a weaker propeller. They come from a helmet camera.
+The camera can have a part in this spectrum.
+The change from the idle set to the full power set is an estimate. It ends at half of the rated torque.
+The noise of a piston exhaust pulses with the orders at idle. The depth of the pulses is an estimate.
+The unsteady thrust of a propeller at rest comes from recordings for the PC-21 and the F4U. Other aircraft use the value of the PC-21.
+At idle, each pulse is longer and its noise is lower. These changes are estimates.
+The strongest orders make the note of the engine. Two aircraft of one type can have different notes.
+The orders of the F4U come from one aircraft in the cockpit and one aircraft in flight.
+The tones stop at order 48. The variation of each order and of each cycle is an estimate.
+The valve clatter of a piston engine uses an estimated ring of the engine structure. Its level comes from recordings.
+The level decreases quickly below full speed. Recordings at idle do not have clear valve strikes.
+The model does not include the supercharger, the propeller gears, or the other parts of the engine mechanism.
 
-The cabin uses fitted transfer functions. The Cessna uses the PC-21 cabin response.
-The model omits structural transmission, windscreen response, helmet attenuation, and canopy stiffness below its first resonance.
-Cockpit harmonics decrease too quickly. The structure and the slipstream can transmit stronger tones in an aircraft.
+The source of the PC-21 shaft tone is not known. Its frequency is twice the gas generator speed.
+The PC-21 idles at a higher propeller speed than the aircraft in the recordings.
+Its exhaust noise is 10 dB below the published methods outside, because it hides the propeller at their level.
+The whine is 30 dB weaker behind the engine. This value is an estimate.
 
-Blade forces use an estimated radial distribution. The unsteady load includes only one cycle per revolution.
-The model omits higher inflow harmonics and slipstream impact on the wing and windscreen.
-Tones are weak behind the propeller. Point forces can overestimate sound near the blade tips.
+The cabin uses fitted transfer functions. The F4U uses the canopy dimensions of the Cessna.
+The tones that the slipstream causes in the cockpit use a fixed decrease with frequency.
+The tones that turbulence causes on the ground use an estimated thrust variation.
+The tones that the wing and the cowling cause in flight use an estimated thrust variation. One recording gives it.
+The load of the blades at ground idle is an estimate.
+The noise of a piston exhaust uses an estimated decrease above 4500 Hz.
+The F4U cockpit has resonances from one recording. The camera can cause a part of them.
+The model omits helmet attenuation, and the cabin resonances of the other aircraft.
 
-The model omits atmospheric absorption, reflected ground sound, and exhaust jet noise.
+Blade forces use an estimated radial distribution.
+The first tone is weak behind the propeller. Point forces can overestimate sound near the blade tips.
+
+The model omits atmospheric absorption, reflected ground sound, and the jet noise of a piston exhaust.
 Compressor blade count, gas-generator speed, blade thickness, and canopy properties use estimates.
 The vortex-noise method comes from helicopter rotors and has an accuracy of approximately 10 dB.

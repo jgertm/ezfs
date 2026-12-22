@@ -12,6 +12,8 @@ gives `:c172sp`, the aircraft: its file is `c172sp.glb`, and it carries
 `AircraftInfo` for `aircraft_fleet`. It also gives `:c172sp_model_test`,
 and `:c172sp_speeds_test`, which holds its speeds for the pilot to its
 flight model (speeds_test.rs).
+`bazelisk run :c172sp_sound -- --out <dir>` compares its sound with the
+recordings that `recordings` names (sound/README.md).
 `:c172sp_comparison` gives pictures of the aircraft in the simulator, which
 a pull request compares with main (comparisons/README.md). For what those
 do not show, `:c172sp_preview_deflected` is a rendering with the controls
@@ -113,7 +115,7 @@ _aircraft = rule(
     },
 )
 
-def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, deflected_pose, extra_poses, details, max_triangles):
+def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, reference, recordings, deflected_pose, extra_poses, details, max_triangles):
     glb = name + ".glb"
     blender_model(
         name = name + "_glb",
@@ -245,6 +247,37 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             "@crates//:serde_json",
         ],
     )
+    rust_binary(
+        name = name + "_sound",
+        srcs = ["//sound:tools/compare.rs", "//sound:tools/flights.rs"],
+        crate_root = "//sound:tools/compare.rs",
+        args = [
+            "--name",
+            name,
+            "--flight",
+            "$(rootpath {})".format(flight),
+            "--model",
+            "$(rootpath :{})".format(glb),
+        ] + (["--list", "$(rootpath {})".format(recordings)] if recordings else []),
+        data = [flight, glb] + ([recordings] if recordings else []),
+        edition = "2024",
+        tags = ["manual"],
+        visibility = visibility,
+        deps = [
+            "//flightlab",
+            "//laps",
+            "//model",
+            "//session",
+            "//sim",
+            "//sound",
+            "@crates//:base64",
+            "@crates//:clap",
+            "@crates//:glam",
+            "@crates//:png",
+            "@crates//:serde",
+            "@crates//:toml",
+        ],
+    )
 
 aircraft_model = macro(
     doc = "Builds an aircraft's glTF model with Blender, renders previews of it and tests it against its airframe data.",
@@ -255,6 +288,7 @@ aircraft_model = macro(
         "srcs": attr.label_list(default = [], configurable = False, doc = "Other Python files `model` imports."),
         "flight": attr.label(mandatory = True, configurable = False, doc = "The aircraft_flight target. Its `_speeds` target gives the model speeds."),
         "reference": attr.label(configurable = False, doc = "The aircraft_reference target."),
+        "recordings": attr.label(configurable = False, doc = "Where recordings of the aircraft's sound are: a TOML file (sound/README.md)."),
         "deflected_pose": attr.string_dict(
             default = {
                 "aileron": "1",

@@ -4,9 +4,9 @@
 //! the same samples. And the PC-21 at the levels it is heard at, against
 //! a published certification level of a comparable aircraft.
 
-use sound::model::{BANDS, VORTEX, WALL, WING};
-use sound::spectrum::power;
-use sound::{Aircraft, Inputs, Synth, Voices, Volume, voices};
+use sound::model::{BANDS, VORTEX, WALL, WING, mixed};
+use sound::spectrum::{level_a, power};
+use sound::{Aircraft, Inputs, Synth, Volume, voices};
 
 const RATE: f64 = 48_000.0;
 const N: usize = 1 << 16; // 1.37 s
@@ -313,6 +313,9 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
         v.harmonics = Default::default();
         v.structure = Default::default();
         v.exhaust = Default::default();
+        v.cycle = 0.0;
+        v.shaft = 0.0;
+        v.engine = 0.0;
         v.whine = 0.0;
         v.cabin = 0.0;
         for (i, other) in v.bands.iter_mut().enumerate() {
@@ -329,6 +332,142 @@ fn the_broadband_levels_rise_with_airspeed_by_their_laws() {
         let got = rms(&out);
         assert!(db(got / want).abs() < 0.5, "band {band} ({:?}): {got} Pa, the model {want}", v.bands[band]);
     }
+}
+
+/// The F4U's exhaust is heard at the orders of its engine's cycle, two turns
+/// of a crankshaft that turns twice as fast as the propeller. At full power
+/// orders 7, 14 and 21, a harmonic series, stand out and make its note; at
+/// idle orders 7 and 11 lead, as in the recordings it is fitted to.
+#[test]
+fn the_radials_orders() {
+    let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
+    let sim_ac = sim::Aircraft::from_json(&text).unwrap();
+    let ac = session::sound::aircraft(&sim_ac, &session::sound::table(&text).unwrap().unwrap());
+    for (rpm, torque) in [(500.0, 0.0), (1350.0, 10_500.0)] {
+        let s = Inputs { listener: [-15.0, 0.0, -5.0], ..inputs(rpm, 0.0, torque) };
+        let v = voices(&ac, &s);
+        let cycle = rpm * 2.0 / 60.0 / 2.0;
+        assert!((v.cycle - cycle).abs() < 1e-9, "{} cycles a second at {rpm} rev/min", v.cycle);
+        let level = |order: usize| spl(v.exhaust.0[order - 1].amplitude());
+        println!("{rpm} rev/min: orders 7, 14, 21, 12 and 28 at {:.0}, {:.0}, {:.0}, {:.0}, {:.0} dB", level(7), level(14), level(21), level(12), level(28));
+        if torque > 0.0 {
+            // The note: these stand out, and the orders between them do not.
+            assert!(level(7) > level(12) + 15.0 && level(14) > level(12) + 15.0 && level(21) > level(28) + 6.0);
+        } else {
+            assert!((1..=24).filter(|o| ![7, 11].contains(o)).all(|o| level(7) > level(o) && level(11) > level(o)));
+        }
+        // As synthesised, without what is not the exhaust's tones.
+        let mut tones = v;
+        tones.harmonics = Default::default();
+        tones.bands = Default::default();
+        tones.roughness = 0.0;
+        tones.unsteady = 0.0;
+        let p = power(&render_voices(&tones));
+        // (`tone_power`'s floor would take in the orders beside it.)
+        let k = bin(7.0 * cycle);
+        let got: f64 = p[k - 3..=k + 3].iter().sum();
+        assert!((10.0 * (got / (v.exhaust.0[6].amplitude().powi(2) / 2.0)).log10()).abs() < 0.3);
+        // The roughness moves power from the tones to either side of them.
+        tones.roughness = v.roughness;
+        let rough = power(&render_voices(&tones));
+        let between = |p: &[f64]| p[bin(7.4 * cycle)..bin(7.6 * cycle)].iter().sum::<f64>();
+        assert!(between(&rough) > 10.0 * between(&p), "{} against {}", between(&rough), between(&p));
+    }
+}
+
+/// The F4U's idle has a rhythm: each cycle of the engine is like the last.
+/// Of the sound from order 4 to order 24, the correlation of one cycle with
+/// the next is 0.95 in the recording outside (2ZkLQw3Rrg4). In the cockpit
+/// (pnaWdO4lsyQ) a rumble hides it.
+#[test]
+fn the_radials_idle_repeats() {
+    let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
+    let sim_ac = sim::Aircraft::from_json(&text).unwrap();
+    let ac = session::sound::aircraft(&sim_ac, &session::sound::table(&text).unwrap().unwrap());
+    let idle = |rpm, inside| mixed(&ac, &Inputs { listener: [-15.0, 0.0, -5.0], inside, ..inputs(rpm, 0.0, 0.0) });
+    let order = |k: usize, v: &sound::Voices| k as f64 * RATE / N as f64 / v.cycle;
+
+    let v = idle(500.0, false);
+    let p = power(&render_voices(&v));
+    let (alike, all) = (bin(3.5 * v.cycle)..bin(24.5 * v.cycle))
+        .fold((0.0, 0.0), |(a, b), k| (a + p[k] * (std::f64::consts::TAU * order(k, &v)).cos(), b + p[k]));
+    println!("one cycle with the next: {:.2}", alike / all);
+    assert!(alike / all > 0.75);
+
+    // In the cockpit most of the lowest sound is a rumble, not tones: the
+    // recording has 0.6 of the power from 50 to 100 Hz beside the orders.
+    let v = idle(418.0, true);
+    let mut synth = Synth::new(RATE);
+    let mut out = vec![0.0f32; 7 * N];
+    synth.render(&v, &mut out);
+    let (mut beside, mut all) = (0.0, 0.0);
+    for p in out.chunks_exact(N).skip(1).map(power) {
+        for k in bin(50.0)..bin(100.0) {
+            // Three fifths of the bins lie so far from an order.
+            beside += if (order(k, &v) - order(k, &v).round()).abs() > 0.2 { p[k] / 0.6 } else { 0.0 };
+            all += p[k];
+        }
+    }
+    println!("beside the orders: {:.2}", beside / all);
+    assert!((0.45..0.8).contains(&(beside / all)));
+}
+
+/// A radial at full power is neither an organ nor a buzzer: its strong
+/// orders' levels wander, and its hiss does not pulse with the firing.
+/// Recordings from the F4U's cockpit (AEMvXnJsKV8, pnaWdO4lsyQ) have 1 to
+/// 3 dB, and 0.05 of the mean.
+#[test]
+fn the_radial_is_not_steady() {
+    let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
+    let sim_ac = sim::Aircraft::from_json(&text).unwrap();
+    let ac = session::sound::aircraft(&sim_ac, &session::sound::table(&text).unwrap().unwrap());
+    let v = voices(&ac, &Inputs { listener: [-15.0, 0.0, -5.0], ..inputs(1350.0, 0.0, 10_500.0) });
+    let mut synth = Synth::new(RATE);
+    // Six seconds, in the page's blocks of a frame.
+    let mut out = vec![0.0f32; 360 * 800];
+    out.chunks_mut(800).for_each(|block| synth.render(&v, block));
+    let out = &out[24_000..];
+    // The part of `x` at `f`, over its samples.
+    let at = |x: &[f64], f: f64| {
+        let (c, s) = x.iter().enumerate().fold((0.0, 0.0), |(c, s), (n, x)| {
+            let (sn, cs) = (std::f64::consts::TAU * f * n as f64 / RATE).sin_cos();
+            (c + x * cs, s + x * sn)
+        });
+        2.0 * c.hypot(s) / x.len() as f64
+    };
+    let samples: Vec<f64> = out.iter().map(|x| *x as f64).collect();
+    let four = (4.0 / v.cycle * RATE) as usize;
+    let levels: Vec<f64> = samples.chunks_exact(four).map(|x| spl(at(x, 7.0 * v.cycle))).collect();
+    let mean = levels.iter().sum::<f64>() / levels.len() as f64;
+    let wander = (levels.iter().map(|l| (l - mean).powi(2)).sum::<f64>() / levels.len() as f64).sqrt();
+    // The hiss: the samples' third difference leaves the kilohertz.
+    let hiss: Vec<f64> = samples.windows(4).map(|w| (w[3] - 3.0 * w[2] + 3.0 * w[1] - w[0]).powi(2)).collect();
+    let pulsing = at(&hiss, 18.0 * v.cycle) / (hiss.iter().sum::<f64>() / hiss.len() as f64);
+    println!("order 7 wanders by {wander:.1} dB; the hiss pulses with the firing by {pulsing:.2}");
+    assert!((1.0..4.0).contains(&wander) && pulsing < 0.1);
+}
+
+/// The radial's valves clatter: at the level asked for, at whole orders of
+/// the cycle past the last of the exhaust's (recordings from the F4U's
+/// cockpit have them 2 to 4 dB over what is between them at orders 56 to
+/// 103), and less at idle.
+#[test]
+fn the_radials_valves_clatter() {
+    let text = std::fs::read_to_string(std::env::var("F4U").unwrap()).unwrap();
+    let sim_ac = sim::Aircraft::from_json(&text).unwrap();
+    let ac = session::sound::aircraft(&sim_ac, &session::sound::table(&text).unwrap().unwrap());
+    let at = |rpm| voices(&ac, &Inputs { listener: [-15.0, 0.0, -5.0], ..inputs(rpm, 0.0, 10_500.0) });
+    let v = at(1350.0);
+    assert!(at(500.0).clatter < 0.3 * v.clatter);
+    let alone = render_voices(&sound::Voices { clatter: v.clatter, cycle: v.cycle, cylinders: v.cylinders, exhaust: v.exhaust, ..Default::default() });
+    let without = render_voices(&sound::Voices { cycle: v.cycle, cylinders: v.cylinders, exhaust: v.exhaust, ..Default::default() });
+    let strikes: Vec<f32> = alone.iter().zip(&without).map(|(a, b)| a - b).collect();
+    let level = db(rms(&strikes) / v.clatter);
+    let p = power(&strikes);
+    let around = |x: f64| (56..104).map(|order| p[bin((order as f64 + x) * v.cycle) - 3..][..7].iter().sum::<f64>()).sum::<f64>();
+    let whole = 10.0 * (around(0.0) / around(0.5)).log10();
+    println!("the clatter is {level:.1} dB from its level, its whole orders {whole:.1} dB over the halves");
+    assert!(level.abs() < 1.5 && whole > 4.0);
 }
 
 /// A step in every parameter at once makes no jump bigger than the
@@ -375,51 +514,6 @@ fn bounded_and_deterministic() {
 
 fn spl(p_rms: f64) -> f64 {
     20.0 * (p_rms / 20e-6).log10()
-}
-
-/// A-weighting, IEC 61672-1:2013 eq. (E.6), dB.
-fn a_weight(f: f64) -> f64 {
-    let f2 = f * f;
-    let ra = 12194f64.powi(2) * f2 * f2
-        / ((f2 + 20.6f64.powi(2)) * ((f2 + 107.7f64.powi(2)) * (f2 + 737.9f64.powi(2))).sqrt() * (f2 + 12194f64.powi(2)));
-    20.0 * ra.log10() + 2.00
-}
-
-/// The A-weighted level of what the model says is heard, dB(A): tones
-/// at their frequencies, the bands by their filters' shapes.
-fn level_a(v: &sound::Voices) -> f64 {
-    // Through the canopy's low-pass, for a listener inside.
-    let canopy = |f: f64| if v.cabin > 0.0 { 1.0 / (1.0 + (f / v.cabin).powi(2)) } else { 1.0 };
-    let weight = |f: f64| 10f64.powf(a_weight(f) / 10.0) * canopy(f);
-    let mut energy = 0.0;
-    for (m, t) in v.harmonics.iter().enumerate() {
-        let f = (m + 1) as f64 * v.blade_passing;
-        energy += t.amplitude().powi(2) / 2.0 * weight(f);
-    }
-    energy += v.whine.powi(2) / 2.0 * weight(v.whine_frequency.max(1.0));
-    // What the structure carries in is heard as it is.
-    for (m, t) in v.structure.iter().enumerate() {
-        let f = (m + 1) as f64 * v.blade_passing;
-        energy += t.amplitude().powi(2) / 2.0 * 10f64.powf(a_weight(f) / 10.0);
-    }
-    for (i, b) in v.bands.iter().enumerate() {
-        if b.rms == 0.0 {
-            continue;
-        }
-        // The wall's pressure reaches the cockpit by its own paths, not
-        // through the canopy.
-        let weight = |f: f64| if i == WALL { 10f64.powf(a_weight(f) / 10.0) } else { weight(f) };
-        // The band's shape on a log grid, normalised to its rms.
-        let (mut total, mut weighted) = (0.0, 0.0);
-        for k in 0..400 {
-            let f = 10f64.powf(1.0 + 3.3 * k as f64 / 400.0);
-            let shape = f * f / (f * f + b.low * b.low) * b.high * b.high / (f * f + b.high * b.high) * f; // per log-frequency
-            total += shape;
-            weighted += shape * weight(f);
-        }
-        energy += b.rms * b.rms * weighted / total;
-    }
-    10.0 * (energy / 4e-10).log10()
 }
 
 /// The independent reference: the Pilatus PC-12/47E, a single PT6A
@@ -613,7 +707,9 @@ fn the_distortion_tones_are_hansons_eq_26() {
             let want = total.0.hypot(total.1);
             let (with, without) = (v.harmonics[m - 1], along.harmonics[m - 1]);
             let got = (with.cos - without.cos).hypot(with.sin - without.sin);
-            assert!((got / want - 1.0).abs() < 1e-6, "harmonic {m} at {listener:?}: {got} Pa, eq. (26) {want}");
+            // To a part in a million, or to the rounding of the tones it is
+            // the difference of.
+            assert!((got - want).abs() < 1e-6 * want + 1e-15, "harmonic {m} at {listener:?}: {got} Pa, eq. (26) {want}");
         }
     }
 }
@@ -687,7 +783,7 @@ fn cockpit(ac: &sim::Aircraft, heard: &Aircraft, problem: flightlab::trim::Probl
         assert!(t.converged);
         let eye = t.state.pos + t.state.att * pilot_eye(ac);
         let s = session::sound::inputs(ac, earth, &t.state, eye, true);
-        let v = voices(heard, &s);
+        let v = sound::mixed(heard, &s);
         let samples = render_voices(&v);
         let p = power(&samples);
         let f = v.blade_passing;
@@ -705,11 +801,12 @@ fn cockpit(ac: &sim::Aircraft, heard: &Aircraft, problem: flightlab::trim::Probl
 /// noise found mean A-weighted levels in single-turboprop aircraft of
 /// 90.5 dB in low cruise and 99.7 dB on take-off (Gasaway, "Noise levels
 /// in aircraft during takeoff, climb and cruise", USAF report, 1976,
-/// DTIC ADA023407, as its abstract gives them). In the cabin of a
-/// turboprop the blade-passing tone stands about 25 dB over the rest of
-/// its third octave (the Commander 695A's untreated cabin at 4,600 m:
-/// Wilby and Wilby, NASA CR-178389, Fig. 14, the tone near 105 dB against
-/// a floor near 70 dB in 1.7 Hz). The two estimates of the cockpit's
+/// DTIC ADA023407, as its abstract gives them). In recordings from the
+/// PC-21's own cockpit in flight the blade-passing tone stands 5 to 11 dB
+/// over the rest of its third octave, 7.4 dB on average (8T_5iff_ako at 20
+/// and 100 s, N9LNpX_ibdg at 20 and 120 s, Vuerma_zIHQ at 5 s: YouTube).
+/// (The untreated cabin of a twin, its propellers beside it, has 25 dB:
+/// NASA CR-178389, Fig. 14.) The two estimates of the cockpit's
 /// paths in flight.toml, the structure's transfer of the forward
 /// fuselage's pressure and the factor on the canopy's broadband, are
 /// fitted to those in a low cruise at 1,500 m and 100 m/s: the test
@@ -718,6 +815,7 @@ fn cockpit(ac: &sim::Aircraft, heard: &Aircraft, problem: flightlab::trim::Probl
 /// check: printed and held to within 6 dB.
 #[test]
 fn the_cockpit_against_published_levels() {
+    const TONE: f64 = 7.4;
     let (ac, heard) = pc21();
     let cruise = flightlab::trim::Problem::level(1500.0, 100.0);
     let (level, tone, v) = cockpit(&ac, &heard, cruise);
@@ -727,7 +825,7 @@ fn the_cockpit_against_published_levels() {
         // The wall band's mean square in the tone's third octave: its
         // filter's shape integrated there.
         let (lo, hi) = (f * 2f64.powf(-1.0 / 6.0), f * 2f64.powf(1.0 / 6.0));
-        let shape = |x: f64| 1.0 / (1.0 + (x / b.high).powi(2));
+        let shape = |x: f64| 1.0 / (1.0 + (x / b.high).powi(2)) / (1.0 + (x / b.end).powi(2));
         let total: f64 = (0..2000).map(|k| shape(k as f64 * 10.0) * 10.0).sum();
         let within: f64 = (0..200).map(|k| shape(lo + (hi - lo) * (k as f64 + 0.5) / 200.0) * (hi - lo) / 200.0).sum();
         b.rms * b.rms * within / total
@@ -747,8 +845,8 @@ fn the_cockpit_against_published_levels() {
     let (neither, with_structure, with_wall) = (only(false, false), only(true, false), only(false, true));
     let (a_structure, a_wall) = (with_structure - neither, with_wall - neither);
     // Scale the structure by s^2 and the wall by w^2 so that the tone is
-    // 25 dB over the wall's band and the whole is 90.5 dB(A).
-    let ratio = 10f64.powf(2.5);
+    // `TONE` over the wall's band and the whole is 90.5 dB(A).
+    let ratio = 10f64.powf(TONE / 10.0);
     let target = 10f64.powf(9.05) * 4e-10 - neither;
     // s^2 T = ratio w^2 W; s^2 A_s + w^2 A_w = target.
     let w2 = target / (ratio * wall_in_band / structure_tone * a_structure + a_wall);
@@ -767,7 +865,7 @@ fn the_cockpit_against_published_levels() {
     let (takeoff, tone_takeoff, _) = cockpit(&ac, &heard, climb);
     println!("take-off climb: {takeoff:.1} dB(A), the tone {tone_takeoff:+.1} dB; the survey's 99.7");
     assert!((level - 90.5).abs() < 1.0, "low cruise {level:.1} dB(A)");
-    assert!((tone - 25.0).abs() < 3.0, "low cruise: the tone {tone:+.1} dB");
+    assert!((tone - TONE).abs() < 3.0, "low cruise: the tone {tone:+.1} dB");
     assert!((takeoff - 99.7).abs() < 6.0, "take-off {takeoff:.1} dB(A)");
 }
 

@@ -28,12 +28,14 @@ rust_test(
     srcs = ["tests/synth.rs"],
     data = [
         "//assets/aircraft/c172sp:flight",
+        "//assets/aircraft/f4u:flight",
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",
     ],
     edition = "2024",
     env = {
         "C172": "$(rootpath //assets/aircraft/c172sp:flight)",
+        "F4U": "$(rootpath //assets/aircraft/f4u:flight)",
         "PC21": "$(rootpath //assets/aircraft/pc21:flight)",
         "PC21_MODEL": "$(rootpath //assets/aircraft/pc21)",
     },
@@ -67,6 +69,13 @@ rust_shared_library(
     deps = ["//noise"],
 )
 
+# Each aircraft's sound comparison is built from these: aircraft_model
+# (assets/aircraft/aircraft.bzl).
+exports_files([
+    "tools/compare.rs",
+    "tools/flights.rs",
+])
+
 wasm_module(
     name = "wasm",
     out = "sound.wasm",
@@ -79,7 +88,11 @@ wasm_module(
 # listening and looking at. `bazelisk run //sound:listen -- --out <dir>`.
 rust_binary(
     name = "listen",
-    srcs = ["tools/listen.rs"],
+    srcs = [
+        "tools/flights.rs",
+        "tools/listen.rs",
+    ],
+    crate_root = "tools/listen.rs",
     data = [
         "//assets/aircraft/pc21",
         "//assets/aircraft/pc21:flight",

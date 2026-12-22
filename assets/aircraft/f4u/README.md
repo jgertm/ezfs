@@ -66,6 +66,6 @@ Wing drag rise stops at 0.035. It includes the drag of the open cowl flaps in a 
 - The rudder tab holds the fin offset in fast level flight. The pilot holds the difference with the pedals at other speeds.
 - The propeller section has no drag rise near the speed of sound. A constant drag value replaces it at the blade tips.
 - The engine model has no supercharger stages or water injection. Expect less power at altitude.
-- The RPM indication and exhaust sound use the propeller shaft speed, which is half of the engine speed.
+- The RPM indication uses the propeller shaft speed, which is half of the engine speed.
 - The model omits the wheel well doors, the wing fold and the arresting hook.
 - The livery, cockpit instruments and dive limit are illustrative.

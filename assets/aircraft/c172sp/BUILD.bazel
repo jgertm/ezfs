@@ -6,6 +6,7 @@ aircraft_model(
     name = "c172sp",
     airframe = "airframe.toml",
     flight = ":flight",
+    recordings = "recordings.toml",
     reference = ":reference",
     # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
     details = {

@@ -81,6 +81,13 @@ pub struct Propeller {
     pub nacelle: f64,
     /// The blades' sections' lift slope, per radian.
     pub lift_slope: f64,
+    /// A propeller drawing its air from rest takes in the turbulence and the
+    /// vortices over the ground, stretched so long that each blade cuts them
+    /// in turn: its thrust then varies at every harmonic of the blade
+    /// passing. The variation over the thrust, at the low harmonics, at
+    /// rest. In flight the propeller meets the air as it is, and this is
+    /// nothing.
+    pub ingestion: f64,
 }
 
 /// The gas generator of a turbine engine.
@@ -97,7 +104,23 @@ pub struct Compressor {
     pub idle_power: f64,
     /// The whine's sound pressure, rms, at 1 m and 100 %, Pa.
     pub level: f64,
+    /// The gas generator's shaft's tone (`SHAFT_ORDER`), likewise, and in
+    /// the cockpit, where the structure brings it, Pa rms at 100 %.
+    pub shaft_level: f64,
+    pub shaft_inside: f64,
 }
+
+/// The gas generator's shaft is heard at twice its speed, and at that
+/// tone's harmonics: in recordings from the PC-21's cockpit at 702 Hz at
+/// ground idle and at 1,216 Hz at take-off, 56 and 97 % of 37,468 rev/min
+/// (//sound:compare). What makes the tone is not known.
+pub const SHAFT_ORDER: f64 = 2.0;
+
+/// That tone rises with the speed to this power: fitted to one recording from
+/// the cockpit at ground idle and at take-off (HW9tHEIUWrA). Outside, behind
+/// the aircraft, it is not heard at idle (TRVp3RrUolo, 80 s): there it would
+/// be a buzz.
+const SHAFT_POWER: f64 = 5.5;
 
 impl Compressor {
     /// Gas generator speed as a fraction of 100 %, from its power as a
@@ -125,6 +148,9 @@ pub struct Airframe {
     pub wing: [f64; 3],
 }
 
+/// The most resonances a cabin may have.
+pub const RESONANCES: usize = 4;
+
 /// What a listener inside hears through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cabin {
@@ -134,12 +160,11 @@ pub struct Cabin {
     pub run: f64,
     /// The canopy's area, m^2.
     pub area: f64,
-    /// The pressure in the cockpit over the pressure on the forward
-    /// fuselage's skin just behind the disc (`COWL`; the free field's
-    /// raised by the cowling's scattering), at each of the propeller's
-    /// harmonics: the airframe's structure carrying the blades' near
-    /// field in, and radiating it inside. An estimate, fitted to
-    /// published cockpit levels (the aircraft's flight.toml says which).
+    /// The first propeller harmonic's pressure in the cockpit over the
+    /// propeller's thrust per unit area of its disc: the blades' wakes in
+    /// the slipstream strike the airframe, whose structure carries the
+    /// blows in (`BLOWS`). Fitted to published cockpit levels and to
+    /// recordings (the aircraft's flight.toml says which).
     pub transfer: f64,
     /// The cockpit's broadband over the wall pressure on its canopy (the
     /// net of its patches, `voices`), heard with that pressure's own
@@ -149,6 +174,13 @@ pub struct Cabin {
     /// broadband flat to a kilohertz (Wilby and Wilby, NASA CR-178389,
     /// Fig. 14). An estimate, fitted likewise.
     pub wall: f64,
+    /// The engine's sound carried in by its mounts and the airframe, over
+    /// its sound in the open at the same place, at every frequency: what
+    /// the canopy lets through adds to it. Fitted to recordings.
+    pub engine: f64,
+    /// What the cockpit makes stronger or weaker of all that is heard in it:
+    /// each a frequency, Hz, a level, dB, and a sharpness Q; 0 for none.
+    pub resonances: [[f64; 3]; RESONANCES],
 }
 
 /// An aircraft's sound: what of it there is, and its dimensions.
@@ -210,11 +242,14 @@ impl Tone {
 }
 
 /// Noise of a band: white noise high-passed at `low` and low-passed at
-/// `high` (first order each; `low` 0 for none), to `rms` Pa.
+/// `high` and again at `end` (first order each; `low` and `end` 0 for none),
+/// to `rms` Pa. Through one low-pass alone white noise's octaves fall by only
+/// 3 dB an octave, which is a hiss: the published spectra fall faster.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Band {
     pub low: f64,
     pub high: f64,
+    pub end: f64,
     pub rms: f64,
 }
 
@@ -232,16 +267,37 @@ pub struct Voices {
     /// The blade-passing frequency as heard, Hz; harmonic m is at m times it.
     pub blade_passing: f64,
     pub harmonics: [Tone; HARMONICS],
+    /// How far they waver, 0 to 1: at rest the propeller draws turbulence in.
+    pub gusty: f64,
     /// The compressor's tone as heard, Hz, and its amplitude, Pa.
     pub whine_frequency: f64,
     pub whine: f64,
     pub bands: [Band; BANDS],
+    /// The gas generator's shaft's tone as heard, Hz, and its amplitude
+    /// where the listener is, Pa.
+    pub shaft_frequency: f64,
+    pub shaft: f64,
     /// The canopy's low-pass corner, Hz, for a listener inside; 0 outside.
     pub cabin: f64,
-    /// A piston engine's firing frequency as heard, Hz, and its harmonics
-    /// from the exhaust, Pa.
-    pub firing: f64,
-    pub exhaust: [Tone; crate::exhaust::FIRING_HARMONICS],
+    /// For a listener inside, the cabin's resonances (`Cabin::resonances`).
+    pub resonances: [[f64; 3]; RESONANCES],
+    /// For a listener inside, the engine's part that the structure carries
+    /// in (`Cabin::engine`).
+    pub engine: f64,
+    /// A piston engine's cycles a second as heard, its orders from the
+    /// exhaust, Pa, its pulses in a cycle and their roughness.
+    pub cycle: f64,
+    pub exhaust: crate::exhaust::Orders,
+    pub cylinders: f64,
+    pub roughness: f64,
+    /// Its valves' clatter, Pa rms: two strikes a cylinder and cycle.
+    pub clatter: f64,
+    /// How far its noise swells and sinks with its orders' flow, over that's
+    /// rms, and with each order besides, over its mean.
+    pub pulsing: f64,
+    pub swells: [Tone; crate::exhaust::SWELLS],
+    /// 1 for orders that wander as a real engine's do, 0 for steady ones.
+    pub unsteady: f64,
     /// For a listener inside, the propeller's harmonics carried in by the
     /// structure (`Cabin::transfer`): heard as they are, not through the
     /// canopy.
@@ -304,8 +360,58 @@ const FINK_CLEAN_WING: f64 = 4.464e-5;
 /// turbulent boundary layer, over the dynamic pressure.
 const WALL_PRESSURE: f64 = 0.006;
 
+/// Where the cockpit's broadband falls off once more, Hz: an estimate, fitted
+/// to recordings from the PC-21's and the 172's cockpits at take-off.
+const WALL_END: f64 = 2500.0;
+
 /// The mass law's constant, dB: TL = 20 log10(m f) - 47.
 const MASS_LAW: f64 = 47.0;
+
+/// The propeller's harmonic m in the cockpit is m to this power of the
+/// first: in recordings from the PC-21's and the 172's cockpits in flight
+/// harmonics 2 to 4 are on average 9, 17 and 21 dB down (8T_5iff_ako,
+/// N9LNpX_ibdg, Vuerma_zIHQ, FWDYH8Xz-Xo, NC4jxgwbbcU, y7jP0nXmlTI). A wake
+/// has a width: past the harmonic `WIDTH` its blows are weaker still, as
+/// recordings from the 172's and the F4U's cockpits at idle have them.
+const BLOWS: f64 = -1.6;
+const WIDTH: f64 = 5.0;
+
+/// Where a cabin's panels stop being held by their stiffness and the mass
+/// law begins, Hz: below it they let less through, 12 dB an octave. An
+/// estimate, fitted to recordings from the cockpits of the 172 and the F4U
+/// at idle, which have next to none of the propeller's 20 to 60 Hz.
+const STIFFNESS: f64 = 130.0;
+
+/// The same for a piston engine's tones, which its mounts carry in as well:
+/// with the panels' corner the F4U's order 14 would lead its order 7 at idle
+/// and its note be an octave up, which the recording's is not (an estimate).
+const MOUNTS: f64 = 60.0;
+
+/// The blades' load at rest whatever their thrust, over the dynamic pressure
+/// at their tips: at the fine pitch a turboprop idles at, a twisted blade
+/// pulls at its root and pushes at its tip, and the wakes of both strike the
+/// airframe though their sum is small. An estimate, fitted to a recording
+/// from the PC-21's cockpit (HW9tHEIUWrA, 3 s).
+const FINE: f64 = 0.018;
+
+/// The whine of the compressor's intake, heard behind the engine over ahead
+/// of it, dB: an estimate. A recording of the PC-21 from behind at idle
+/// (TRVp3RrUolo, 80 s) has none.
+const WHINE_BEHIND: f64 = -30.0;
+
+/// `Propeller::ingestion` for an aircraft that has no figure of its own: an
+/// estimate, fitted to a recording of the PC-21 on the ground (TRVp3RrUolo,
+/// 80 s), whose first four harmonics are about level and whose fifth is
+/// 12 dB down.
+pub const INGESTION: f64 = 0.01;
+
+/// In flight as well a blade's thrust varies as it passes the cowling and the
+/// wing behind it, over the thrust: an estimate, fitted to a recording of the
+/// PC-21 leaving (__eLNYw6tMU, 35 s), whose first two harmonics are alike and
+/// whose third is 8 dB down. It is what is heard of the propeller's upper
+/// harmonics behind it, where its steady loading's are weak. The first there
+/// is `distortion`'s, and this leaves it alone.
+const INSTALLED: f64 = 0.012;
 
 /// A Mach number the formulas are kept below: they have the Doppler
 /// factor 1 - M cos(theta) in a denominator. No propeller flies so fast.
@@ -353,13 +459,24 @@ fn doppler(g: &Geometry, axis: [f64; 3], position: [f64; 3], velocity: [f64; 3],
 /// Exterior mix adjustment in decibels. It reduces propeller and wing vortex noise relative to the engine without changing the source model in `voices`.
 pub const OUTSIDE_HISS: f64 = -8.0;
 
-/// `voices` as the page plays them: with `OUTSIDE_HISS` outside.
+/// The turbine's exhaust noise is turned down outside by this, dB: at the
+/// methods' levels it hides the propeller, which recordings of the PC-21
+/// have far above it.
+pub const TURBINE_ROAR: f64 = -10.0;
+
+/// `voices` as the page plays them: with `OUTSIDE_HISS` and `TURBINE_ROAR`
+/// outside.
 pub fn mixed(ac: &Aircraft, s: &Inputs) -> Voices {
     let mut v = voices(ac, s);
     if !s.inside {
         let k = 10f64.powf(OUTSIDE_HISS / 20.0);
         v.bands[VORTEX].rms *= k;
         v.bands[WING].rms *= k;
+        if ac.exhaust.is_some_and(|e| e.turbine.is_some()) {
+            let k = 10f64.powf(TURBINE_ROAR / 20.0);
+            v.bands[CORE].rms *= k;
+            v.bands[JET].rms *= k;
+        }
     }
     v
 }
@@ -390,6 +507,10 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         let at = |z: f64| -> Station { interpolate(stations, z) };
         // The steady loading by Formulation 1A, near field and all.
         let near = steady_loading(p, s, &g, c, &crate::near::sources(p.stations[0].z));
+        // How far the propeller draws its air in faster than it meets it (an
+        // estimate): 1 at rest, 0 in flight.
+        let drawn = if s.induced > 0.0 { ((s.induced - speed) / (s.induced + speed)).max(0.0) } else { 0.0 };
+        v.gusty = drawn;
         for (i, tone) in v.harmonics.iter_mut().enumerate() {
             let m = (i + 1) as f64;
             let order = (m * b) as u32;
@@ -414,31 +535,45 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             let thickness = -rho * c * c * b * d * over_y / (4.0 * std::f64::consts::PI * doppler_factor) * integral;
             let (dc, ds) = distortion(p, s, &g, m, tip, mach, rho, c, over_y);
             let (lc, ls) = near[i];
-            *tone = Tone { cos: thickness + lc + dc, sin: ls + ds };
+            // The varying thrust, a force along the shaft (as `cowl`'s). Its
+            // phase is not known: a quarter turn from the steady loading's, it
+            // adds to that as powers do.
+            let installed = if i == 0 { 0.0 } else { INSTALLED };
+            let force = s.thrust.abs() * (p.ingestion * drawn / (1.0 + (m / 3.0).powi(4)) + installed * (1.0 - drawn) / (1.0 + (m / 1.8).powi(4)));
+            let taken = mb * omega / c * force * g.cos.abs() / (4.0 * std::f64::consts::PI * g.distance);
+            *tone = Tone { cos: thickness + lc + dc - taken, sin: ls + ds };
         }
 
-        // The forward fuselage in the near field: carried into the
-        // cockpit by the structure, or, heard outside, the skin's patch
-        // radiating as a compact dipole along its normal (up): its force
-        // the pressure over an area a half-wave of the harmonic's
-        // pattern round the cowling by the cowling's radius long, 2 pi a /
-        // (m B) by a. That radiation is an estimate, and so is its phase
-        // against the propeller's own.
-        let (patch, skin) = cowl(p, s, c);
-        let (e1, _) = disc_axes(p, s.axis);
-        let to = sub(s.listener, patch);
-        let distance = length(to).max(1e-3);
-        let facing = dot(to, e1) / distance;
-        for (i, &(sc, ss)) in skin.iter().enumerate() {
-            let m = (i + 1) as f64;
-            // The pressure on the cowling's skin: the free field's raised by
-            // the cowling's scattering, as a rigid cylinder of its radius's
-            // (`scatter`).
-            let raised = crate::scatter::cylinder(m * b * omega / c * p.nacelle);
-            let (sc, ss) = (sc * raised, ss * raised);
-            if s.inside {
-                v.structure[i] = Tone { cos: ac.cabin.transfer * sc, sin: ac.cabin.transfer * ss };
-            } else {
+        if s.inside {
+            let standing = if ac.compressor.is_some() { (1.0 - along / (0.1 * omega * r).max(1e-6)).max(0.0) } else { 0.0 };
+            let load = (s.thrust.abs() / (std::f64::consts::PI * r * r)).max(FINE * standing * 0.5 * rho * (omega * r).powi(2));
+            let blow = ac.cabin.transfer * load;
+            for (i, tone) in v.structure.iter_mut().enumerate() {
+                let m = (i + 1) as f64;
+                // Phases that do not all peak at once.
+                let (sn, cs) = (m * m).sin_cos();
+                let size = blow * m.powf(BLOWS) / (1.0 + (m / WIDTH).powi(2));
+                *tone = Tone { cos: size * cs, sin: size * sn };
+            }
+        } else {
+            // The forward fuselage in the near field: the skin's patch
+            // radiating as a compact dipole along its normal (up): its force
+            // the pressure over an area a half-wave of the harmonic's
+            // pattern round the cowling by the cowling's radius long, 2 pi a /
+            // (m B) by a. That radiation is an estimate, and so is its phase
+            // against the propeller's own.
+            let (patch, skin) = cowl(p, s, c);
+            let (e1, _) = disc_axes(p, s.axis);
+            let to = sub(s.listener, patch);
+            let distance = length(to).max(1e-3);
+            let facing = dot(to, e1) / distance;
+            for (i, &(sc, ss)) in skin.iter().enumerate() {
+                let m = (i + 1) as f64;
+                // The pressure on the cowling's skin: the free field's raised by
+                // the cowling's scattering, as a rigid cylinder of its radius's
+                // (`scatter`).
+                let raised = crate::scatter::cylinder(m * b * omega / c * p.nacelle);
+                let (sc, ss) = (sc * raised, ss * raised);
                 let area = std::f64::consts::TAU * p.nacelle / (m * b) * p.nacelle;
                 let k = m * b * omega / c;
                 // -i k F cos / (4 pi r), F = p A: the far field of a force.
@@ -469,8 +604,8 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             let peak = VORTEX_STROUHAL * v07 / projected.max(1e-3) * heard;
             // Fig. 10a's octaves fall about 5 dB an octave above the peak
             // and are about flat in density below it: low-passed at the
-            // peak and high-passed two octaves below.
-            v.bands[VORTEX] = Band { low: peak / 4.0, high: peak, rms };
+            // peak and at three times it, and high-passed two octaves below.
+            v.bands[VORTEX] = Band { low: peak / 4.0, high: peak, end: 3.0 * peak, rms };
         }
     }
 
@@ -482,7 +617,11 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         // squared (as the speed squared) times the mass flow (as the
         // speed): pressure as the speed to the 2.5. Spherical spreading
         // from the hub.
-        v.whine = std::f64::consts::SQRT_2 * comp.level * n.powf(2.5) / g.distance.max(1.0);
+        let spread = std::f64::consts::SQRT_2 * n.powf(2.5) / g.distance.max(1.0);
+        v.whine = comp.level * spread * 10f64.powf(WHINE_BEHIND / 20.0 * (1.0 - g.cos) / 2.0);
+        v.shaft_frequency = SHAFT_ORDER * comp.rpm / 60.0 * n * heard;
+        let shaft = std::f64::consts::SQRT_2 * n.powf(SHAFT_POWER);
+        v.shaft = shaft * if s.inside { comp.shaft_inside } else { comp.shaft_level / g.distance.max(1.0) };
     }
 
     if let Some(e) = &ac.exhaust {
@@ -490,8 +629,20 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
         let x = crate::exhaust::heard(e, s, speed, heard);
         v.bands[CORE] = x.core;
         v.bands[JET] = x.jet;
-        v.firing = x.firing;
+        v.cycle = x.cycle;
         v.exhaust = x.tones;
+        v.cylinders = x.cylinders;
+        v.roughness = x.roughness;
+        v.clatter = x.clatter;
+        v.pulsing = x.pulsing;
+        v.swells = x.swells;
+        v.unsteady = x.unsteady;
+        if s.inside {
+            v.bands[VORTEX].rms *= x.propeller;
+            for tone in v.harmonics.iter_mut().chain(v.structure.iter_mut()) {
+                *tone = Tone { cos: tone.cos * x.propeller, sin: tone.sin * x.propeller };
+            }
+        }
     }
 
     if s.inside {
@@ -510,9 +661,23 @@ pub fn voices(ac: &Aircraft, s: &Inputs) -> Voices {
             // independently, whose net force has that many times less
             // mean square than the same pressure over all of it.
             let patches = (ac.cabin.area / (std::f64::consts::PI * delta * delta)).max(1.0);
-            v.bands[WALL] = Band { low: 0.0, high: speed / delta, rms: ac.cabin.wall * WALL_PRESSURE * q / patches.sqrt() };
+            v.bands[WALL] = Band { low: 0.0, high: speed / delta, end: WALL_END, rms: ac.cabin.wall * WALL_PRESSURE * q / patches.sqrt() };
         }
         v.cabin = 10f64.powf(MASS_LAW / 20.0) / ac.cabin.surface_density.max(1e-3);
+        v.engine = ac.cabin.engine;
+        v.resonances = ac.cabin.resonances;
+        let hold = |tone: &mut Tone, f: f64, corner: f64| {
+            let x = (f / corner).powi(2);
+            let k = x / (1.0 + x);
+            *tone = Tone { cos: tone.cos * k, sin: tone.sin * k };
+        };
+        for (i, (tone, inside)) in v.harmonics.iter_mut().zip(v.structure.iter_mut()).enumerate() {
+            hold(tone, (i + 1) as f64 * v.blade_passing, STIFFNESS);
+            hold(inside, (i + 1) as f64 * v.blade_passing, STIFFNESS);
+        }
+        for (i, tone) in v.exhaust.0.iter_mut().enumerate() {
+            hold(tone, (i + 1) as f64 * v.cycle, MOUNTS);
+        }
     } else {
         v.bands[WING] = wing(&ac.airframe, s, rho, c, speed);
     }
@@ -727,7 +892,8 @@ fn wing(a: &Airframe, s: &Inputs, rho: f64, c: f64, speed: f64) -> Band {
     let rms = mean_square.sqrt() * rho * c * c;
     // The spectrum's peak, 10 St = 1, St = f delta b / (M c) (1 - M cos theta).
     let peak = 0.1 * mach * c / (delta * a.wing_span * (1.0 - mach * cos_theta));
-    Band { low: peak / 2.0, high: peak, rms }
+    // Two and three octaves above it eq. (10) is 6 and 12 dB down: so is this.
+    Band { low: peak / 2.0, high: peak, end: 4.0 * peak, rms }
 }
 
 /// The sum of Fink's spectrum function, eq. (10), over the third-octave

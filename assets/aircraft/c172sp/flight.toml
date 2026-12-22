@@ -740,8 +740,9 @@ thickness = [0.14, 0.06]        # the blades' thickness over chord at the root s
 canopy_density = 6.0            # kg/m^2: the cabin's skin, windscreen and windows taken together; estimated
 canopy_run = 1.8                # m from the spinner to the windscreen; estimated
 canopy_area = 4.0               # m^2: the windscreen, doors, windows and roof over the cabin; estimated
-structure_transfer = 0.0126      # sound::Cabin::transfer: the PC-21's fitted value, taken for want of published levels for the 172S's cabin
-wall_transfer = 0.545            # sound::Cabin::wall: likewise the PC-21's
+structure_transfer = 0.0095      # sound::Cabin::transfer; fitted to the recordings (recordings.toml)
+engine_transfer = 0.16           # sound::Cabin::engine; fitted to the recordings
+wall_transfer = 0.545            # sound::Cabin::wall: near the PC-21's; estimated
 
 # The IO-360-L2A's exhaust (sound/src/exhaust.rs): through a muffler
 # under the cowling, out on the right. Estimated, for want of a method
@@ -752,5 +753,9 @@ position = [-1.2, 0.3, 0.6]     # m from the hub; estimated
 cylinders = 4
 displacement = 0.005916         # m^3: the IO-360's 361 in^3
 exhaust_temperature = 1000.0    # K at the pipe; estimated
-pulse = 0.3                     # the blowdown's share of the time between firings; estimated
+decay = 20.0                    # degrees of the crankshaft; fitted to the recordings
+orders = [-15, -9, -16, -3, -15, -9, -16, 4, -15, -9, -16, 0, -15, -9, -16, -3, -15, -9, -16, -1, -15, -9, -16, -3] # dB, orders 1 to 24 of the cycle; fitted to the recordings (recordings.toml), which order 8 leads
+noise = [0.42, 0.42]            # at idle and at full power; fitted likewise
+roughness = 0.2                 # estimated
+clatter = 2.0                   # Pa at 1 m; fitted likewise
 muffler = 15.0                  # dB; estimated

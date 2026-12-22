@@ -26,6 +26,7 @@ aircraft_model(
     name = "pc21",
     airframe = "airframe.toml",
     flight = ":flight",
+    recordings = "recordings.toml",
     reference = ":reference",
     deflected_pose = {
         "aileron": "1",

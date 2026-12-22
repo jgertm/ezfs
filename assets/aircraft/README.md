@@ -10,6 +10,7 @@ Each aircraft directory has a README. Use one as an example.
 | `model.py` | The `build(airframe)` function for the visual model |
 | `flight.toml` | Mass properties, aerodynamic coefficients, engine, gear, and permitted fit ranges |
 | `reference/*.toml` | Published values, source units, conditions, and citations |
+| `recordings.toml` | Times in public recordings for the [sound comparison](../../sound/README.md) |
 | `handbook.rs` | Scripted measurements, independent references, and tolerances |
 | `BUILD.bazel` | Targets for the model, reference data, flight data, previews, and tests |
 

@@ -1,0 +1,34 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "5ImYWR7sS-4" # Martin Carena-Santiago: a 172P after its start
+from = 13.6 # later, people speak
+to = 18.6
+speed = 1086
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "HDnD8ZzGaC8" # Steven's Aviation: a 172S flies past and away
+from = 26.0
+to = 30.0
+speed = 2323 # as heard, the aircraft flying away
+distance = 300 # from the Doppler shift as it passes, at 38 m/s
+
+[[recording]]
+power = "idle"
+place = "cockpit"
+video = "HORSm5mS4_k" # blackgwehnade: a 172SP after its start, 970 rev/min
+from = 28.0
+to = 38.0
+speed = 947
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "FWDYH8Xz-Xo" # JB Flight: take-off, 2360 rev/min
+from = 56.0
+to = 64.0
+speed = 2366

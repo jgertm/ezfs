@@ -8,7 +8,8 @@
 //! hash of the band's key and n (`noise`, README "Randomness"), so the
 //! same voices give the same samples, run after run.
 
-use crate::model::{BANDS, Band, Tone, Voices, WALL};
+use crate::exhaust::ORDERS;
+use crate::model::{BANDS, Band, CORE, JET, RESONANCES, Tone, Voices, WALL};
 
 /// How long the voices take to follow a change, s: the time constant.
 pub const SMOOTHING: f64 = 0.02;
@@ -17,6 +18,52 @@ pub const SMOOTHING: f64 = 0.02;
 /// out between this and `ALIAS_STOP` rather than fold back.
 const ALIAS_START: f64 = 0.42;
 const ALIAS_STOP: f64 = 0.47;
+
+/// The gas generator's shaft's tone and its harmonics, over the first: a
+/// recording from the PC-21's cockpit at idle (HW9tHEIUWrA, 4.6 s).
+pub const SHAFT_HARMONICS: [f64; 4] = [1.0, 0.6, 0.35, 0.16];
+
+/// How far each order of a piston engine's cycle wanders from its mean, in
+/// phase with it and across it, rms over the mean, and how long it takes to,
+/// s. With it the strongest orders' levels vary by 1 to 3 dB, as in
+/// recordings from the F4U's and the 172's cockpits.
+const WANDER: f64 = 0.25;
+const WANDERING: f64 = 0.2;
+
+/// How far each of the propeller's harmonics wanders likewise where it draws
+/// its air from rest (`Voices::gusty`): in recordings of the PC-21 at idle
+/// half of a harmonic's power or more is beside its tone. And how many blades
+/// cut one eddy, an estimate.
+const GUSTS: f64 = 0.7;
+const EDDY: f64 = 5.0;
+
+/// How far one cycle's pulses come early or late, rms, in cycles: burning
+/// is not alike from one cycle to the next. It leaves the low orders tones
+/// and spreads the high ones into noise. An estimate, fitted likewise.
+const TIMING: f64 = 0.003;
+
+/// The engine's structure as its valves' strikes ring it, Hz, and how
+/// sharply: estimates, to spread the clatter evenly over the 0.8 to 5 kHz it
+/// has in recordings from the F4U's cockpit. Sharper, they colour the hiss.
+const RINGS: [f64; 3] = [1000.0, 1900.0, 3600.0];
+const RING_Q: f64 = 1.0;
+
+/// A valve seats over a tenth of a millisecond or so, not at once: its blow
+/// is weaker above this, Hz. An estimate: sharper, it would buzz above 5 kHz,
+/// which the recordings do not.
+const CONTACT: f64 = 1500.0;
+
+/// How the valves' strikes differ: from one valve to the next, always (as an
+/// exponent), and from one cycle to the next, in strength and in time (in
+/// cycles). In those recordings the clatter is
+/// at whole orders of the cycle up to the 120th, which strikes at uneven
+/// times would not be, and its envelope repeats from cycle to cycle.
+const UNLIKE: f64 = 0.4;
+/// And how much harder in one half of the cycle than in the other, likewise:
+/// so it is in one of them (pnaWdO4lsyQ).
+const UNEVEN: f64 = 0.4;
+const STRENGTH: f64 = 0.25;
+const PROMPT: f64 = 0.0017;
 
 /// The noise of the broadband sources, a stream of its own.
 const KEY: noise::Key = noise::ENGINE_SOUND.key();
@@ -27,16 +74,34 @@ pub struct Synth {
     sample: u64,
     /// The blade-passing tone's and the whine's phase, in cycles.
     phase: f64,
+    /// The blades that have passed since the start.
+    passes: u64,
     whine_phase: f64,
-    firing_phase: f64,
+    shaft_phase: f64,
+    /// The piston engine's cycle's phase, and the cycles since the start.
+    cycle_phase: f64,
+    cycles: u64,
     /// The voices as they are now.
     now: Voices,
     inside: f64,
-    /// Each band's high-pass and low-pass state, and the canopy's.
-    bands: [[f64; 2]; BANDS],
+    /// Each band's high-pass and low-passes' states, and the canopy's.
+    bands: [[f64; 3]; BANDS],
     /// The canopy's low-pass state for what is heard through it.
     cabin: f64,
+    /// The cabin's resonances, kept for the fade out of it, and their states.
+    resonances: [[f64; 3]; RESONANCES],
+    room: [[f64; 2]; RESONANCES],
+    /// The valve whose turn it is, counted from the start, when in its turn
+    /// it strikes and how hard, and the structure's ringing.
+    turn: u64,
+    due: f64,
+    strike: f64,
+    contact: f64,
+    rings: [[f64; 2]; RINGS.len()],
     keys: [u32; BANDS],
+    pulses: u32,
+    valves: u32,
+    gusts: u32,
     follow: f64,
 }
 
@@ -64,14 +129,63 @@ fn white(hash: u32, i: usize) -> f64 {
     ((bits as f64 + 0.5) / 65_536.0 * 2.0 - 1.0) * 3f64.sqrt()
 }
 
+/// A smooth random value of unit variance at each whole `t`, from the one to
+/// the next between: the `part`th of its kind.
+fn now_and_next(key: u32, t: f64, part: u32) -> f64 {
+    let n = t as u64;
+    let at = |n: u64| white(noise::xxh32(key, &[n as u32, (n >> 32) as u32, part]), 0);
+    let t = t.fract();
+    let (a, b) = (at(n), at(n + 1));
+    a + t * t * (3.0 - 2.0 * t) * (b - a)
+}
+
+/// A tone by so much in phase with itself and so much a quarter turn from it.
+fn turned(along: f64, across: f64) -> impl Fn(&Tone) -> Tone {
+    move |t| Tone { cos: t.cos * along - t.sin * across, sin: t.sin * along + t.cos * across }
+}
+
+/// One step of a two-pole band-pass of unit gain at its peak, g = tan(pi f /
+/// rate) (Zavalishin, ch. 4), its state `s`.
+fn bandpass(x: f64, s: &mut [f64; 2], g: f64) -> f64 {
+    let k = 1.0 / RING_Q;
+    let v1 = (s[0] + g * (x - s[1])) / (1.0 + g * (g + k));
+    let v2 = s[1] + g * v1;
+    *s = [2.0 * v1 - s[0], 2.0 * v2 - s[1]];
+    k * v1
+}
+
+/// One step of a bell: `x` and `more` of its band-pass, of damping `k`
+/// (Zavalishin, ch. 10).
+fn bell(x: f64, s: &mut [f64; 2], [g, k, more]: [f64; 3]) -> f64 {
+    let v1 = (s[0] + g * (x - s[1])) / (1.0 + g * (g + k));
+    let v2 = s[1] + g * v1;
+    *s = [2.0 * v1 - s[0], 2.0 * v2 - s[1]];
+    x + more * v1
+}
+
+/// How hard valve `i` of `valves` always strikes, over the mean, and which
+/// way.
+fn valve(key: u32, i: u64, valves: f64) -> f64 {
+    let h = noise::xxh32(key, &[i as u32]);
+    (UNLIKE * white(h, 0) + UNEVEN * (std::f64::consts::TAU * i as f64 / valves).cos()).exp() * if h & 1 == 0 { 1.0 } else { -1.0 }
+}
+
 /// The variance of unit white noise after a band's filters: the
 /// low-pass's exactly, g / (1 + g) of its gain g = tan(pi f / rate)
 /// (the sum of its impulse response's squares), times the share the
 /// high-pass at `low` leaves of a first-order low-pass's power, which
-/// is f_high / (f_high + f_low) for well-separated corners.
+/// is f_high / (f_high + f_low) for well-separated corners, times the
+/// share a second low-pass at `end` leaves of both, in the same tangents.
 fn band_variance(b: &Band, rate: f64) -> f64 {
-    let t = (std::f64::consts::PI * (b.high / rate).clamp(1e-6, 0.49)).tan();
-    t / (1.0 + t) * b.high / (b.high + b.low)
+    let tangent = |f: f64| (std::f64::consts::PI * (f / rate).clamp(1e-6, 0.49)).tan();
+    let t = tangent(b.high);
+    let end = if b.end > 0.0 {
+        let e = tangent(b.end);
+        e / (t + e) * (1.0 + t + e) / (1.0 + e) * b.end / (b.low + b.end)
+    } else {
+        1.0
+    };
+    t / (1.0 + t) * b.high / (b.high + b.low) * end
 }
 
 /// A tone's weight against aliasing.
@@ -85,13 +199,26 @@ impl Synth {
             rate,
             sample: 0,
             phase: 0.0,
+            passes: 0,
             whine_phase: 0.0,
-            firing_phase: 0.0,
+            shaft_phase: 0.0,
+            cycle_phase: 0.0,
+            cycles: 0,
             now: Voices::default(),
             inside: 0.0,
-            bands: [[0.0; 2]; BANDS],
+            bands: [[0.0; 3]; BANDS],
             cabin: 0.0,
+            resonances: [[0.0; 3]; RESONANCES],
+            room: [[0.0; 2]; RESONANCES],
+            turn: u64::MAX,
+            due: 0.0,
+            strike: 0.0,
+            contact: 0.0,
+            rings: [[0.0; 2]; RINGS.len()],
             keys: std::array::from_fn(|i| noise::xxh32(KEY.0, &[i as u32])),
+            pulses: noise::xxh32(KEY.0, &[BANDS as u32]),
+            valves: noise::xxh32(KEY.0, &[BANDS as u32 + 1]),
+            gusts: noise::xxh32(KEY.0, &[BANDS as u32 + 2]),
             follow: 1.0 - (-1.0 / (SMOOTHING * rate)).exp(),
         }
     }
@@ -108,13 +235,25 @@ impl Synth {
         let mut aim = *target;
         for (i, (tone, inside)) in aim.harmonics.iter_mut().zip(aim.structure.iter_mut()).enumerate() {
             let w = alias((i + 1) as f64 * target.blade_passing, rate);
-            *tone = Tone { cos: tone.cos * w, sin: tone.sin * w };
-            *inside = Tone { cos: inside.cos * w, sin: inside.sin * w };
+            let depth = GUSTS * target.gusty;
+            let t = (self.passes as f64 + self.phase) / EDDY;
+            let at = |part: u32| depth * now_and_next(self.gusts, t, 2 * i as u32 + part);
+            let w = w / (1.0 + 2.0 * depth * depth).sqrt();
+            let turn = turned((1.0 + at(0)) * w, at(1) * w);
+            *tone = turn(tone);
+            *inside = turn(inside);
         }
         aim.whine *= alias(target.whine_frequency, rate);
-        for (i, tone) in aim.exhaust.iter_mut().enumerate() {
-            let w = alias((i + 1) as f64 * target.firing, rate);
-            *tone = Tone { cos: tone.cos * w, sin: tone.sin * w };
+        aim.shaft *= alias(SHAFT_HARMONICS.len() as f64 * target.shaft_frequency, rate);
+        for (i, tone) in aim.exhaust.0.iter_mut().enumerate() {
+            let w = alias((i + 1) as f64 * target.cycle, rate);
+            // Its wandering at this call, a few milliseconds long.
+            let at = |part: u32| {
+                let t = self.sample as f64 / (WANDERING * rate);
+                now_and_next(self.pulses, t, 1 + 2 * i as u32 + part) * WANDER * target.unsteady
+            };
+            let w = w / (1.0 + 2.0 * (WANDER * target.unsteady).powi(2)).sqrt();
+            *tone = turned((1.0 + at(0)) * w, at(1) * w)(tone);
         }
         let inside = if target.cabin > 0.0 { 1.0 } else { 0.0 };
         // The canopy's corner is held where it was when the listener steps
@@ -132,10 +271,12 @@ impl Synth {
                 // A band starting up takes its corners at once.
                 now.low = aim.low;
                 now.high = aim.high;
+                now.end = aim.end;
             }
             if aim.high > 0.0 {
                 now.low += follow_block * (aim.low - now.low);
                 now.high += follow_block * (aim.high - now.high);
+                now.end += follow_block * (aim.end - now.end);
             }
         }
         if self.now.cabin <= 0.0 {
@@ -144,23 +285,59 @@ impl Synth {
         self.now.cabin += follow_block * (aim.cabin - self.now.cabin);
         let lows: [f64; BANDS] = std::array::from_fn(|i| gain(self.now.bands[i].low.max(1.0), rate));
         let highs: [f64; BANDS] = std::array::from_fn(|i| gain(self.now.bands[i].high.max(1.0), rate));
+        let ends: [f64; BANDS] = std::array::from_fn(|i| gain(self.now.bands[i].end, rate));
         let norms: [f64; BANDS] = std::array::from_fn(|i| {
             let b = &self.now.bands[i];
             if b.high > 0.0 { 1.0 / band_variance(b, rate).sqrt() } else { 0.0 }
         });
         let cabin_gain = gain(self.now.cabin.max(1.0), rate);
+        if target.cabin > 0.0 {
+            self.resonances = target.resonances;
+        }
+        let bells = self.resonances.map(|[f, db, q]| {
+            if db == 0.0 {
+                return [0.0; 3];
+            }
+            let a = 10f64.powf(db / 40.0);
+            let k = 1.0 / (q * a);
+            [(std::f64::consts::PI * (f / rate).min(0.49)).tan(), k, k * (a * a - 1.0)]
+        });
+        // What a strike must be for the clatter asked for: of n strikes a
+        // sample, a band-pass of noise bandwidth pi f / 2 Q leaves
+        // n pi f / (Q rate) of their mean square.
+        let valves = 2.0 * target.cylinders;
+        let ring_gains = RINGS.map(|f| (std::f64::consts::PI * (f / rate).min(0.49)).tan());
+        let hardness = if target.clatter > 0.0 && target.cycle > 0.0 {
+            let square = (0..valves as u64).map(|i| valve(self.valves, i, valves).powi(2)).sum::<f64>() / valves * (1.0 + STRENGTH * STRENGTH);
+            target.clatter / (square * valves * target.cycle / rate * RINGS.len() as f64).sqrt()
+        } else {
+            0.0
+        };
+        let ring_levels = RINGS.map(|f| (RING_Q * rate / (std::f64::consts::PI * f)).sqrt() * (f / CONTACT).hypot(1.0));
+        let contact_gain = gain(CONTACT, rate);
         let audible = |t: &Tone| t.cos.abs() + t.sin.abs() > 1e-9;
-        let firing = aim.exhaust.iter().any(audible) || self.now.exhaust.iter().any(audible);
+        let firing = aim.exhaust.0.iter().any(audible) || self.now.exhaust.0.iter().any(audible);
+
+        let aim_swells = aim.swells;
+        // The flow's rms, in units of an order's pressure over its number.
+        let flow_rms = aim.exhaust.0.iter().enumerate().map(|(i, t)| (t.amplitude() / (i + 1) as f64).powi(2) / 2.0).sum::<f64>().sqrt().max(1e-9);
 
         for o in out.iter_mut() {
             let now = &mut self.now;
             now.blade_passing += k * (aim.blade_passing - now.blade_passing);
             now.whine_frequency += k * (aim.whine_frequency - now.whine_frequency);
             now.whine += k * (aim.whine - now.whine);
+            now.shaft_frequency += k * (aim.shaft_frequency - now.shaft_frequency);
+            now.shaft += k * (aim.shaft - now.shaft);
+            now.engine += k * (aim.engine - now.engine);
             self.inside += k * (inside - self.inside);
 
             // The propeller's harmonics: cos and sin of m phi by rotation.
-            self.phase = (self.phase + now.blade_passing / rate).fract();
+            self.phase += now.blade_passing / rate;
+            if self.phase >= 1.0 {
+                self.phase -= 1.0;
+                self.passes += 1;
+            }
             let (s1, c1) = (std::f64::consts::TAU * self.phase).sin_cos();
             let (mut c, mut s) = (1.0, 0.0);
             let mut p = 0.0;
@@ -178,20 +355,74 @@ impl Synth {
             }
 
             self.whine_phase = (self.whine_phase + now.whine_frequency / rate).fract();
-            p += now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
+            // The engine's own sound, apart: the structure carries it in.
+            let mut e = now.whine * (std::f64::consts::TAU * self.whine_phase).sin();
+            let mut shaft = 0.0;
+            if now.shaft > 1e-9 {
+                self.shaft_phase = (self.shaft_phase + now.shaft_frequency / rate).fract();
+                for (i, level) in SHAFT_HARMONICS.iter().enumerate() {
+                    shaft += now.shaft * level * (std::f64::consts::TAU * (i + 1) as f64 * self.shaft_phase).sin();
+                }
+            }
 
-            // A piston engine's exhaust, at its firing frequency (nothing
+            // A piston engine's exhaust, at the orders of its cycle (nothing
             // to do for an engine without, nor once it has died away).
+            let mut swell = 1.0;
             if firing {
-                now.firing += k * (aim.firing - now.firing);
-                self.firing_phase = (self.firing_phase + now.firing / rate).fract();
-                let (f1, g1) = (std::f64::consts::TAU * self.firing_phase).sin_cos();
+                now.cycle += k * (aim.cycle - now.cycle);
+                // Held while an engine that is no longer there dies away.
+                if aim.cylinders > 0.0 {
+                    now.cylinders = aim.cylinders;
+                }
+                now.roughness += k * (aim.roughness - now.roughness);
+                self.cycle_phase += now.cycle / rate;
+                if self.cycle_phase >= 1.0 {
+                    self.cycle_phase -= 1.0;
+                    self.cycles += 1;
+                }
+                // How this pulse came out, and when this cycle's did.
+                let cycle = self.cycles as f64 + self.cycle_phase;
+                let size = (1.0 + now.roughness * now_and_next(self.pulses, cycle * now.cylinders, 0)).max(0.0);
+                let late = TIMING * aim.unsteady * now_and_next(self.pulses, cycle, 1 + 2 * ORDERS as u32);
+                let (f1, g1) = (std::f64::consts::TAU * (self.cycle_phase + late)).sin_cos();
                 let (mut fc, mut fs) = (1.0, 0.0);
-                for (tone, aim) in now.exhaust.iter_mut().zip(&aim.exhaust) {
+                let (mut orders, mut flow, mut swells) = (0.0, 0.0, 0.0);
+                for (i, (tone, aim)) in now.exhaust.0.iter_mut().zip(&aim.exhaust.0).enumerate() {
                     (fc, fs) = (fc * g1 - fs * f1, fs * g1 + fc * f1);
                     tone.cos += k * (aim.cos - tone.cos);
                     tone.sin += k * (aim.sin - tone.sin);
-                    p += tone.cos * fc + tone.sin * fs;
+                    orders += tone.cos * fc + tone.sin * fs;
+                    // The pressure's integral.
+                    flow += (tone.cos * fs - tone.sin * fc) / (i + 1) as f64;
+                    if let Some(tone) = now.swells.get_mut(i) {
+                        tone.cos += k * (aim_swells[i].cos - tone.cos);
+                        tone.sin += k * (aim_swells[i].sin - tone.sin);
+                        swells += tone.cos * fc + tone.sin * fs;
+                    }
+                }
+                e += size * orders;
+                now.pulsing += k * (aim.pulsing - now.pulsing);
+                swell = (1.0 + now.pulsing * (flow / flow_rms).clamp(-3.0, 3.0) + swells).max(0.0);
+
+                // The valves, each in its turn.
+                let turns = cycle * now.cylinders * 2.0;
+                let turn = turns as u64;
+                if turn != self.turn {
+                    self.turn = turn;
+                    let i = turn % (now.cylinders * 2.0).max(1.0) as u64;
+                    let own = noise::xxh32(self.valves, &[i as u32, 1]);
+                    let once = noise::xxh32(self.valves, &[turn as u32, (turn >> 32) as u32, 2]);
+                    self.due = 0.5 + 0.2 * white(own, 0) + PROMPT * now.cylinders * 2.0 * white(once, 0);
+                    self.strike = valve(self.valves, i, now.cylinders * 2.0) * (1.0 + STRENGTH * white(once, 1));
+                }
+                let mut blow = 0.0;
+                if self.strike != 0.0 && turns.fract() >= self.due {
+                    blow = self.strike * hardness;
+                    self.strike = 0.0;
+                }
+                let blow = lowpass(blow, &mut self.contact, contact_gain);
+                for ((state, g), level) in self.rings.iter_mut().zip(ring_gains).zip(ring_levels) {
+                    e += level * bandpass(blow, state, g);
                 }
             }
 
@@ -211,15 +442,29 @@ impl Synth {
                 let x = white(hashes[i / 2], i);
                 let state = &mut self.bands[i];
                 let high_passed = if band.low > 0.0 { x - lowpass(x, &mut state[0], lows[i]) } else { x };
-                let y = band.rms * norms[i] * lowpass(high_passed, &mut state[1], highs[i]);
-                if i == WALL { wall += y } else { p += y }
+                let mut y = band.rms * norms[i] * lowpass(high_passed, &mut state[1], highs[i]);
+                if band.end > 0.0 {
+                    y = lowpass(y, &mut state[2], ends[i]);
+                }
+                match i {
+                    WALL => wall += y,
+                    CORE if firing => e += swell * y,
+                    CORE => e += y,
+                    JET => e += y,
+                    _ => p += y,
+                }
             }
+            p += e;
 
             let through = lowpass(p, &mut self.cabin, cabin_gain);
             // The wall's pressure reaches the cockpit by the cabin's own
             // paths (`Cabin::wall`), with its own spectrum: not through the
             // canopy's mass law.
-            *o = (p + self.inside * (through - p) + wall + structure) as f32;
+            let mut y = p + self.inside * (through - p) + now.engine * e + wall + structure + shaft;
+            for (state, b) in self.room.iter_mut().zip(bells).filter(|(_, b)| b[0] > 0.0) {
+                y += self.inside * (bell(y, state, b) - y);
+            }
+            *o = y as f32;
             self.sample += 1;
         }
     }

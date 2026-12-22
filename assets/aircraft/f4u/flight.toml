@@ -222,10 +222,14 @@ points = [
 
 [sound]
 thickness = [0.14, 0.06]
+ingestion = 0.002 # sound::Propeller::ingestion; fitted to the recording at idle (2ZkLQw3Rrg4), whose order 6 is 23 dB below its order 7
 canopy_density = 6.0
 canopy_run = 1.8
 canopy_area = 4.0
-structure_transfer = 0.0126
+structure_transfer = 0.008
+engine_transfer = 0.2
+# Hz, dB, Q; fitted to one take-off (AEMvXnJsKV8). The camera can have a part in them.
+resonances = [[920, -3.8, 6.3], [1710, -2.6, 7.6], [4690, -2.8, 4.7]]
 wall_transfer = 0.545
 
 [sound.exhaust]
@@ -233,10 +237,66 @@ position = [1.15, 0.3, 0.65]
 
 [sound.exhaust.piston]
 cylinders = 18
+gearing = 2.0 # Navy p. 1: turns of the crankshaft to one of the propeller
 displacement = 0.04588
 exhaust_temperature = 1000.0
-pulse = 0.3
-muffler = 2.0
+decay = 16.0 # degrees of the crankshaft; fitted to the recordings
+# dB, orders 1 to 48 of the cycle; fitted to one Corsair at take-off and one
+# climbing away (recordings.toml). Orders 7, 14 and 21 stand out of the rest
+# and make its note. Another Corsair's is led by order 11 (pnaWdO4lsyQ): a
+# mean of the two has no clear note. Orders 3 and 6 are left to the
+# propeller, whose tones they are as well.
+orders = [
+    -16, -14, -39, -18, -19, -39, 0, -9, -9, -16, -10, -39,
+    -18, -2, -10, -5, -12, -12, -15, -13, -5, -5, -19, -15,
+    -5, -10, -11, -18, -8, -10, -10, -8, -13, -7, -14, -16,
+    -14, -18, -16, -22, -39, -13, -23, -30, -13, -30, -30, -16,
+]
+noise = [0.75, 0.53] # at idle and at full power
+roughness = 0.2
+clatter = 40.0 # Pa at 1 m; fitted to two recordings from the cockpit
+muffler = 8.0 # dB, the collectors and stacks; fitted: with it the propeller stands to the exhaust as in the recordings
+
+# What the engine repeats every cycle at idle (sound::exhaust::Rhythm): dB and
+# degrees of orders 1 to 48, and of the swells of its noise at orders 1 to 12.
+# Fitted until the synthesizer repeats the mean cycle of the recording.
+# Outside: 2ZkLQw3Rrg4, 575 s
+[[sound.exhaust.piston.idle]]
+orders = [
+    [-80, 0], [-80, 0], [-80, 0], [-46, 63], [-16.7, -118], [-31.9, -151],
+    [2.9, -127], [-5.6, 5], [-4.1, 29], [-40.7, -161], [-0.2, -122], [-10.6, 107],
+    [-3, 106], [-4.2, 131], [-7.3, -14], [-28.3, 98], [-2.3, -128], [-6.2, -72],
+    [-4.2, 79], [-36.1, -61], [-9.4, 104], [-1.1, -130], [-5.5, -59], [-4.8, 102],
+    [-80, 0], [-1.8, 145], [-0.9, -114], [-3.2, 74], [-20.8, -76], [-2.7, -164],
+    [-6.8, -112], [-5, -60], [1.6, -52], [-3.4, 81], [-7.7, 40], [-2.8, -126],
+    [-27.1, -3], [-45.5, 53], [-80, 0], [-2.9, -86], [-17.6, 34], [-11.7, -97],
+    [-1.8, 137], [-5.4, 8], [-2.7, -137], [-16, 101], [-80, 0], [-49.5, -99],
+]
+swells = [
+    [-80, 0], [-23.1, 159], [-25.8, 24], [-19.7, -59], [-28.2, 135], [-80, 0],
+    [-10.9, -8], [-80, 0], [-27.4, 87], [-80, 0], [-19.9, -115], [-80, 0],
+]
+
+# In the cockpit of another Corsair: pnaWdO4lsyQ, 100 s
+[[sound.exhaust.piston.idle]]
+orders = [
+    [-80, 0], [-43.1, 150], [-11.6, 73], [-15.4, 26], [-24.0, -16], [-42.8, -51],
+    [-7.4, -148], [-18.1, 107], [-29.5, -107], [-18.1, -172], [-9.5, 70], [-80, 0],
+    [-80, 0], [-62.5, 112], [-17.9, -65], [-12.8, 178], [-12.8, -143], [-15.5, -154],
+    [-19.4, -147], [-14.5, 91], [-80, 0], [-80, 0], [-80, 0], [-80, 0],
+    [-46.4, 107], [-54.2, -125], [-80, 0], [-16.7, -12], [-40.0, -38], [-80, 0],
+    [-80, 0], [-80, 0], [-46.7, 125], [-30.0, 51], [-23.7, -74], [-22.7, 40],
+    [-19.5, -79], [-30.8, 1], [-45.5, -100], [-39.8, 88], [-15.4, 149], [-40.5, -125],
+    [-80, 0], [-52.3, -34], [-18.5, -140], [-16.3, -117], [-56.8, -146], [-32.8, -63],
+]
+swells = [
+    [-18.3, 131], [-29.7, -30], [-30.2, 178], [-18.3, -47], [-22.1, 70], [-80, 0],
+    [-28.3, 26], [-80, 0], [-28.9, 7], [-30.8, 146], [-32.9, -118], [-80, 0],
+]
+# The low, high and end corners, Hz, and the rms over the orders'.
+hiss = [400, 2500, 2500, 1.05] # by ear below the recording above 3 kHz: as strong but steadier, it hissed
+rumble = [5, 62, 193, 0.45] # most of the sound below 130 Hz
+propeller = 0.17 # the propeller's sound over the model's: the recording has little of it
 
 [[fit.parameter]]
 path = "sections.wing.stall_alpha"

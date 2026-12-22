@@ -9,11 +9,14 @@ use sim::{Aircraft, Earth, State};
 
 /// The `[sound]` table of an aircraft's flight.toml: what its sound needs
 /// that the flight model has no use for.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct Table {
     /// The propeller blades' thickness over chord at the root station and
     /// at the tip, straight between.
     pub thickness: [f64; 2],
+    /// How unsteady the propeller's thrust is at rest (`sound::Propeller::ingestion`).
+    #[serde(default = "ingestion")]
+    pub ingestion: f64,
     /// The canopy's mass per unit area, kg/m^2.
     pub canopy_density: f64,
     /// How far the boundary layer runs from the nose to the canopy, m.
@@ -28,6 +31,12 @@ pub struct Table {
     /// (`sound::Cabin::wall`); 1 if not given.
     #[serde(default = "one")]
     pub wall_transfer: f64,
+    /// The engine's sound carried in by the structure (`sound::Cabin::engine`).
+    #[serde(default)]
+    pub engine_transfer: f64,
+    /// The cockpit's resonances: Hz, dB and Q (`sound::Cabin::resonances`).
+    #[serde(default)]
+    pub resonances: Vec<[f64; 3]>,
     /// A turbine's gas generator, if the engine is one.
     #[serde(default)]
     pub compressor: Option<CompressorTable>,
@@ -38,8 +47,8 @@ pub struct Table {
 
 /// `[sound.exhaust]`: where the exhaust leaves (from the propeller's hub,
 /// body axes, m) and a turbine's or a piston engine's figures; the rated
-/// power and a turbine's jet thrust come from the flight model's engine.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+/// torque and a turbine's jet thrust come from the flight model's engine.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct ExhaustTable {
     pub position: [f64; 3],
     #[serde(default)]
@@ -57,13 +66,62 @@ pub struct TurbineTable {
     pub nozzle_area: f64,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+/// `sound::exhaust::Piston`, `orders` in decibels.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
 pub struct PistonTable {
     pub cylinders: u32,
     pub displacement: f64,
     pub exhaust_temperature: f64,
-    pub pulse: f64,
+    /// 1 if not given.
+    #[serde(default = "one")]
+    pub gearing: f64,
+    pub decay: f64,
+    /// As many as the cylinders, or all (`sound::exhaust::every_order`), dB.
+    pub orders: Vec<f64>,
+    pub noise: [f64; 2],
+    /// `sound::exhaust::Piston::idle`: outside, and in the cockpit.
+    #[serde(default)]
+    pub idle: Option<[RhythmTable; 2]>,
+    pub roughness: f64,
     pub muffler: f64,
+    /// 0 if not given.
+    #[serde(default)]
+    pub clatter: f64,
+}
+
+/// `sound::exhaust::Rhythm`: each order's level, dB, and phase, degrees.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct RhythmTable {
+    pub orders: Vec<[f64; 2]>,
+    pub swells: Vec<[f64; 2]>,
+    /// Bands of noise: the corners `low`, `high` and `end`, Hz, and the rms
+    /// over the orders'. None if not given.
+    #[serde(default)]
+    pub hiss: [f64; 4],
+    #[serde(default)]
+    pub rumble: [f64; 4],
+    #[serde(default = "one")]
+    pub propeller: f64,
+}
+
+impl RhythmTable {
+    fn rhythm(&self) -> sound::exhaust::Rhythm {
+        let tone = |of: &[[f64; 2]], i: usize| {
+            of.get(i).map_or(sound::model::Tone::default(), |[db, degrees]| {
+                let (sin, cos) = degrees.to_radians().sin_cos();
+                let size = 10f64.powf(db / 20.0);
+                sound::model::Tone { cos: size * cos, sin: size * sin }
+            })
+        };
+        let band = |[low, high, end, rms]: [f64; 4]| sound::model::Band { low, high, end, rms };
+        sound::exhaust::Rhythm {
+            orders: sound::exhaust::Orders(std::array::from_fn(|i| tone(&self.orders, i))),
+            swells: std::array::from_fn(|i| tone(&self.swells, i)),
+            hiss: band(self.hiss),
+            rumble: band(self.rumble),
+            propeller: self.propeller,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
@@ -77,6 +135,11 @@ pub struct CompressorTable {
     pub idle_speed: f64,
     /// The whine at 1 m and 100 %, Pa rms.
     pub level: f64,
+    /// The shaft's tone, likewise (`sound::model::SHAFT_ORDER`).
+    #[serde(default)]
+    pub shaft_level: f64,
+    #[serde(default)]
+    pub shaft_inside: f64,
 }
 
 /// The `[sound]` table of a flight model file, if it has one.
@@ -115,7 +178,7 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
             sim::propulsion::Engine::Turboprop(t) => t.ground_idle_power.unwrap_or(t.idle_power),
             sim::propulsion::Engine::Piston(_) => 0.0,
         };
-        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level }
+        sound::Compressor { blades: c.blades, rpm: c.rpm, idle_speed: c.idle_speed, idle_power: idle / rated, level: c.level, shaft_level: c.shaft_level, shaft_inside: c.shaft_inside }
     });
     // The wing's noise from the centre of gravity, relative to the hub.
     let wing = -ac.rotor.hub;
@@ -131,9 +194,10 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                 Some(sim::section::Section::Subsonic(s)) => s.lift_slope,
                 None => std::f64::consts::TAU,
             },
+            ingestion: table.ingestion,
         }),
         compressor,
-        exhaust: table.exhaust.map(|e| sound::exhaust::Exhaust {
+        exhaust: table.exhaust.as_ref().map(|e| sound::exhaust::Exhaust {
             position: e.position,
             turbine: e.turbine.map(|t| sound::exhaust::Turbine {
                 mass_flow: t.mass_flow,
@@ -146,17 +210,23 @@ pub fn aircraft(ac: &Aircraft, table: &Table) -> sound::Aircraft {
                     sim::propulsion::Engine::Piston(_) => 0.0,
                 },
             }),
-            piston: e.piston.map(|p| sound::exhaust::Piston {
+            piston: e.piston.as_ref().map(|p| sound::exhaust::Piston {
                 cylinders: p.cylinders,
                 displacement: p.displacement,
-                rated_power: ac.engine.rated_power(),
+                rated_torque: ac.engine.rated_power() / ac.engine.rated_speed(),
                 exhaust_temperature: p.exhaust_temperature,
-                pulse: p.pulse,
+                gearing: p.gearing,
+                decay: p.decay,
+                orders: sound::exhaust::every_order(&p.orders.iter().map(|db| 10f64.powf(db / 20.0)).collect::<Vec<_>>()),
+                noise: p.noise,
+                idle: p.idle.as_ref().map(|places| std::array::from_fn(|i| places[i].rhythm())),
+                roughness: p.roughness,
                 muffler: p.muffler,
+                clatter: p.clatter,
             }),
         }),
         airframe: sound::Airframe { wing_area: ac.wing_area, wing_span: ac.wing_span, wing: wing.to_array() },
-        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer },
+        cabin: sound::Cabin { surface_density: table.canopy_density, run: table.canopy_run, area: table.canopy_area, transfer: table.structure_transfer, wall: table.wall_transfer, engine: table.engine_transfer, resonances: std::array::from_fn(|i| table.resonances.get(i).copied().unwrap_or_default()) },
     }
 }
 
@@ -195,6 +265,10 @@ fn nacelle(ac: &Aircraft) -> f64 {
         .filter(|p| p[0] <= hub)
         .max_by(|a, b| a[0].total_cmp(&b[0]))
         .map_or(0.0, |p| p[3])
+}
+
+fn ingestion() -> f64 {
+    sound::model::INGESTION
 }
 
 fn one() -> f64 {

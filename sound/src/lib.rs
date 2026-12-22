@@ -22,7 +22,10 @@ pub use synth::{Synth, Volume};
 
 /// An aircraft's parameters as numbers, for the page to hand the
 /// worklet: `Aircraft::words` and `Aircraft::from_words`.
-pub const AIRCRAFT_WORDS: usize = 65;
+pub const AIRCRAFT_WORDS: usize = RHYTHM + 2 * RHYTHM_WORDS;
+/// Where the rhythms at idle begin, and the numbers of one.
+const RHYTHM: usize = 75 + 3 * model::RESONANCES + exhaust::ORDERS;
+const RHYTHM_WORDS: usize = 2 * (exhaust::ORDERS + exhaust::SWELLS) + 9;
 /// An instant's inputs, and the volume, as numbers: `Inputs::words`.
 /// The volume is the last.
 pub const INPUT_WORDS: usize = 25;
@@ -49,9 +52,14 @@ impl Aircraft {
         w[41] = self.cabin.area;
         if let Some(p) = &self.propeller {
             w[42..45].copy_from_slice(&[p.direction, p.nacelle, p.lift_slope]);
+            w[RHYTHM - 1] = p.ingestion;
         }
         w[45] = self.cabin.transfer;
         w[46] = self.cabin.wall;
+        w[70] = self.cabin.engine;
+        w[74..86].copy_from_slice(self.cabin.resonances.as_flattened());
+        w[71] = self.compressor.map_or(0.0, |c| c.shaft_level);
+        w[72] = self.compressor.map_or(0.0, |c| c.shaft_inside);
         if let Some(e) = &self.exhaust {
             w[47] = 1.0;
             w[48..51].copy_from_slice(&e.position);
@@ -61,7 +69,21 @@ impl Aircraft {
             }
             if let Some(p) = &e.piston {
                 w[58] = 1.0;
-                w[59..65].copy_from_slice(&[p.cylinders as f64, p.displacement, p.rated_power, p.exhaust_temperature, p.pulse, p.muffler]);
+                w[59..65].copy_from_slice(&[p.cylinders as f64, p.displacement, p.rated_torque, p.exhaust_temperature, p.gearing, p.muffler]);
+                w[65..68].copy_from_slice(&[p.decay, p.noise[1], p.roughness]);
+                w[68] = p.noise[0];
+                if let Some(places) = &p.idle {
+                    w[69] = 1.0;
+                    for (w, r) in w[RHYTHM..].chunks_exact_mut(RHYTHM_WORDS).zip(places) {
+                        for (w, t) in w.chunks_exact_mut(2).zip(r.orders.0.iter().chain(&r.swells)) {
+                            w.copy_from_slice(&[t.cos, t.sin]);
+                        }
+                        let (h, b) = (r.hiss, r.rumble);
+                        w[RHYTHM_WORDS - 9..].copy_from_slice(&[h.low, h.high, h.end, h.rms, b.low, b.high, b.end, b.rms, r.propeller]);
+                    }
+                }
+                w[73] = p.clatter;
+                w[86..RHYTHM - 1].copy_from_slice(&p.orders);
             }
         }
         w
@@ -76,6 +98,7 @@ impl Aircraft {
             direction: w[42],
             nacelle: w[43],
             lift_slope: w[44],
+            ingestion: w[RHYTHM - 1],
         });
         let compressor = (w[28] != 0.0).then(|| Compressor {
             blades: w[29] as u32,
@@ -83,6 +106,8 @@ impl Aircraft {
             idle_speed: w[31],
             idle_power: w[32],
             level: w[33],
+            shaft_level: w[71],
+            shaft_inside: w[72],
         });
         Aircraft {
             propeller,
@@ -99,15 +124,37 @@ impl Aircraft {
                     jet_thrust: w[57],
                 }),
                 piston: (w[58] != 0.0).then(|| exhaust::Piston {
-                    cylinders: w[59] as u32,
+                    cylinders: (w[59] as u32).clamp(1, exhaust::CYLINDERS as u32),
                     displacement: w[60],
-                    rated_power: w[61],
+                    rated_torque: w[61],
                     exhaust_temperature: w[62],
-                    pulse: w[63],
+                    gearing: w[63],
                     muffler: w[64],
+                    decay: w[65],
+                    noise: [w[68], w[66]],
+                    idle: (w[69] != 0.0).then(|| {
+                        std::array::from_fn(|place| {
+                            let tone = |i: usize| {
+                                let at = RHYTHM + place * RHYTHM_WORDS + 2 * i;
+                                model::Tone { cos: w[at], sin: w[at + 1] }
+                            };
+                            let end = RHYTHM + (place + 1) * RHYTHM_WORDS;
+                            let band = |at: usize| model::Band { low: w[at], high: w[at + 1], end: w[at + 2], rms: w[at + 3] };
+                            exhaust::Rhythm {
+                                orders: exhaust::Orders(std::array::from_fn(tone)),
+                                swells: std::array::from_fn(|i| tone(exhaust::ORDERS + i)),
+                                hiss: band(end - 9),
+                                rumble: band(end - 5),
+                                propeller: w[end - 1],
+                            }
+                        })
+                    }),
+                    roughness: w[67],
+                    orders: std::array::from_fn(|i| w[86 + i]),
+                    clatter: w[73],
                 }),
             }),
-            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46] },
+            cabin: Cabin { surface_density: w[39], run: w[40], area: w[41], transfer: w[45], wall: w[46], engine: w[70], resonances: std::array::from_fn(|i| std::array::from_fn(|j| w[74 + 3 * i + j])) },
         }
     }
 }

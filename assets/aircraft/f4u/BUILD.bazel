@@ -6,6 +6,7 @@ aircraft_model(
     name = "f4u",
     airframe = "airframe.toml",
     flight = ":flight",
+    recordings = "recordings.toml",
     reference = ":reference",
     model = "model.py",
     visibility = ["//visibility:public"],

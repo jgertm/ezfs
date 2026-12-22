@@ -16,12 +16,26 @@
 //!   level at 90 degrees, eq. (6), with the flight's effective velocity,
 //!   eq. (6b), and the convective factor of the directivity, eq. (5).
 //!
-//! A piston engine's (`Piston`), as tones at its firing frequency and
-//! harmonics: each cylinder's blowdown is a pulse of exhaust gas leaving
-//! the pipe, which radiates as a simple source of that volume velocity,
-//! p = rho0 omega Q / (4 pi r) (Kinsler, Frey et al., Fundamentals of
-//! Acoustics, 4th ed. 2000, sec. 7.2). The pulse's size and length and the
-//! muffler's loss are estimates: no published method could be had.
+//! A piston engine's (`Piston`), as tones at the orders of its cycle, two
+//! turns of the crankshaft: each cylinder's blowdown is a pulse of exhaust
+//! gas leaving the pipe, which radiates as a simple source of that volume
+//! velocity, p = rho0 omega Q / (4 pi r) (Kinsler, Frey et al.,
+//! Fundamentals of Acoustics, 4th ed. 2000, sec. 7.2). The pulse is a sharp
+//! rise and an exponential fall, t exp(-t / tau), whose spectrum is
+//! 1 / (1 + (omega tau)^2). Cylinders all alike would leave only the
+//! firing frequency and its harmonics; they are not alike (their pipes
+//! differ in length and place), and recordings have every order of the
+//! cycle. How strong each is, is `Piston::orders`, fitted to recordings
+//! (assets/aircraft/*/recordings.toml). The orders of a train of N unequal
+//! pulses would repeat after N; pulses that differ in shape as well lose
+//! that pattern as the frequency rises. Which few orders stand out of the
+//! rest makes the engine's note: with all of them alike it has none.
+//! The gas makes noise as well, and no two cycles burn alike
+//! (`Piston::noise`, `Piston::roughness`, `synth`). At full power the noise
+//! does not pulse with the firing: in recordings of the F4U and the 172 its
+//! envelope has a twentieth to a tenth of its mean at that frequency; at
+//! idle it does (`PULSING`). The pulse's length and the muffler's loss are
+//! estimates.
 
 use crate::model::{Band, Inputs, Tone};
 
@@ -41,20 +55,67 @@ pub struct Turbine {
     pub jet_thrust: f64,
 }
 
+/// What an idling engine repeats every cycle. Each cylinder has its own weak
+/// or late pulse, always the same one: in recordings of two F4Us the strong
+/// orders keep their level and their phase to a few per cent, and their
+/// phases make the rhythm, as much as their levels do.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rhythm {
+    /// The orders in place of `Piston::orders`, with their phases.
+    pub orders: Orders,
+    /// How far the noise swells at the orders from the first, over its mean.
+    pub swells: [Tone; SWELLS],
+    /// The noise that swells, if not as at power, and one that does not: the
+    /// rumble of the airframe the engine shakes. Their `rms` is over that of
+    /// the orders; 0 for none.
+    pub hiss: Band,
+    pub rumble: Band,
+    /// The propeller's sound in the cockpit, over the model's.
+    pub propeller: f64,
+}
+
+/// The orders its noise swells at.
+pub const SWELLS: usize = 12;
+
+/// How much of a rhythm's wandering is left at idle: there the orders are
+/// steadier than at full power (`synth::WANDER`).
+const STEADY: f64 = 0.4;
+
+/// The share of the rated torque at which the last of the rhythm at idle has
+/// gone: an estimate.
+const IDLING: f64 = 0.5;
+
 /// A piston engine's exhaust.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Piston {
     pub cylinders: u32,
     /// Displacement, all cylinders, m^3.
     pub displacement: f64,
-    /// The power at which the cylinders breathe fully, W.
-    pub rated_power: f64,
+    /// The propeller's torque at which the cylinders breathe fully, N m.
+    pub rated_torque: f64,
     /// The exhaust gas's temperature at the pipe, K.
     pub exhaust_temperature: f64,
-    /// The blowdown's share of the time between firings.
-    pub pulse: f64,
+    /// Turns of the crankshaft to one of the propeller.
+    pub gearing: f64,
+    /// The blowdown's time constant tau, in degrees of the crankshaft.
+    pub decay: f64,
+    /// The size of the cycle's orders, over the firing order's with
+    /// cylinders all alike (`every_order`).
+    pub orders: [f64; ORDERS],
+    /// The rms of the exhaust's noise over that of its tones, at idle and at
+    /// full power, and in proportion to the torque between.
+    pub noise: [f64; 2],
+    /// Its rhythm at idle as heard outside and in the cockpit, if measured.
+    pub idle: Option<[Rhythm; 2]>,
+    /// How much one cylinder's pulse differs from the next at idle, rms
+    /// over the mean; at full power, a quarter of it (an estimate).
+    pub roughness: f64,
     /// The muffler's loss, dB.
     pub muffler: f64,
+    /// The valves' clatter at 1 m and `RATED` turns a second of the
+    /// crankshaft, Pa rms: two valves to a cylinder, each closing once a
+    /// cycle (`synth`).
+    pub clatter: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -65,8 +126,71 @@ pub struct Exhaust {
     pub piston: Option<Piston>,
 }
 
-/// Harmonics of a piston engine's firing frequency synthesised.
-pub const FIRING_HARMONICS: usize = 8;
+/// The most cylinders a piston engine may have: the R-4360's.
+pub const CYLINDERS: usize = 28;
+
+/// Orders of a piston engine's cycle synthesised.
+pub const ORDERS: usize = 48;
+
+/// The tones of the orders 1 to `ORDERS`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orders(pub [Tone; ORDERS]);
+
+impl Default for Orders {
+    fn default() -> Orders {
+        Orders([Tone::default(); ORDERS])
+    }
+}
+
+/// For an engine whose orders are given for one round of its cylinders only:
+/// up to which order they repeat, and from which all are at their rms.
+const ALIKE: (f64, f64) = (12.0, 36.0);
+
+/// Every order's size from those given, the first and up: as many as the
+/// cylinders, and the rest follow from them (`ALIKE`), or all `ORDERS`.
+pub fn every_order(given: &[f64]) -> [f64; ORDERS] {
+    let all = (given.iter().map(|g| g * g).sum::<f64>() / given.len() as f64).sqrt();
+    std::array::from_fn(|i| {
+        if given.len() >= ORDERS {
+            return given[i];
+        }
+        let order = (i + 1) as f64;
+        let lost = ((order - ALIKE.0) / (ALIKE.1 - ALIKE.0)).clamp(0.0, 1.0);
+        // Into the noise by the last of them, not to a sudden end.
+        let fade = ((ORDERS as f64 + 1.0 - order) / (ORDERS as f64 + 1.0 - ALIKE.1)).min(1.0);
+        (given[i % given.len()] * (1.0 - lost) + all * lost) * fade
+    })
+}
+
+/// The charge an idling cylinder takes over a full one's: an estimate (an
+/// idling engine's manifold is at a quarter to a third of the air's
+/// pressure).
+const IDLE: f64 = 0.25;
+
+/// How much longer an idling cylinder's pulse is than a full one's: an
+/// estimate, fitted to recordings of the F4U and the 172 at idle, which have
+/// more bass and less from 600 to 1500 Hz than at full power.
+const SOFT: f64 = 0.5;
+
+/// The crankshaft's speed `Piston::clatter` is given at, turns a second:
+/// 2700 rev/min.
+const RATED: f64 = 45.0;
+
+/// The piston exhaust's noise, Hz: its octaves are about level from the
+/// lower to the upper in recordings of the F4U and the 172 on the ground.
+const NOISE: (f64, f64) = (60.0, 1100.0);
+
+/// Where that noise falls off once more, Hz: above it, in recordings of the
+/// F4U on the ground from close by (2ZkLQw3Rrg4, 4Vp0Z2uhKaU), it is weaker
+/// than one low-pass leaves it. Many cameras cut more: the one in the F4U's
+/// cockpit (AEMvXnJsKV8) has the same edge at 6 kHz at idle and at full power.
+const DULL: f64 = 4500.0;
+
+/// How far that noise swells and sinks with the gas's flow at idle (the
+/// pressure is the flow's rate of change), over the flow's rms: in recordings at idle its envelope has the strongest orders,
+/// to 0.1 to 0.35 of its mean. At full power the pulses run into each other,
+/// and it has not.
+const PULSING: f64 = 0.18;
 
 /// TM X-71627 Fig. 1: the overall level at 1 m, less the overall power
 /// level, dB, at angles from the engine's inlet axis, degrees (read off
@@ -85,7 +209,10 @@ const CORE_DIRECTIVITY: [(f64, f64); 10] = [
 ];
 
 /// The core noise's spectral peak, Hz: TM X-71627's recommendation for
-/// hydrocarbon fuels.
+/// hydrocarbon fuels. Its Fig. 2 has the third octaves 1, 4 and 9.5 dB down
+/// at 2, 4 and 10 times the peak: the band's corners at 2 and 5 times it have
+/// them within 3 dB of that. The figure is jet noise's (SAE), so the jet's
+/// band is alike.
 const CORE_PEAK: f64 = 400.0;
 
 /// The jet noise's spectral peak's Strouhal number on the nozzle's
@@ -104,19 +231,28 @@ fn directivity(theta: f64) -> f64 {
     CORE_DIRECTIVITY[CORE_DIRECTIVITY.len() - 1].1
 }
 
-/// What the exhaust adds: its core and jet bands, and a piston engine's
-/// firing frequency and harmonics.
+/// What the exhaust adds: its core and jet bands (a piston engine's noise
+/// is its core, its rumble at idle in the jet's place), and a piston engine's cycles a second, the pulses in a
+/// cycle, its orders and its roughness.
 pub struct Heard {
     pub core: Band,
     pub jet: Band,
-    pub firing: f64,
-    pub tones: [Tone; FIRING_HARMONICS],
+    pub cycle: f64,
+    pub cylinders: f64,
+    pub roughness: f64,
+    pub tones: Orders,
+    pub clatter: f64,
+    pub pulsing: f64,
+    pub swells: [Tone; SWELLS],
+    pub unsteady: f64,
+    /// The propeller's sound in the cockpit, over the model's.
+    pub propeller: f64,
 }
 
 /// `speed`: the gas generator's speed as a fraction of 100 %; `core`:
 /// its power over the rated (`Inputs::core`). `heard`: the Doppler factor.
 pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
-    let mut out = Heard { core: Band::default(), jet: Band::default(), firing: 0.0, tones: [Tone::default(); FIRING_HARMONICS] };
+    let mut out = Heard { core: Band::default(), jet: Band::default(), cycle: 0.0, cylinders: 0.0, roughness: 0.0, tones: Orders::default(), clatter: 0.0, pulsing: 0.0, swells: Default::default(), unsteady: 1.0, propeller: 1.0 };
     let c = s.speed_of_sound.max(1.0);
     // Ambient temperature and pressure from the speed of sound and the
     // density, for dry air: c^2 = gamma R T.
@@ -142,7 +278,10 @@ pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
             let rankine = 1.8;
             let oapwl = 56.5 + 10.0 * (mass / 0.4536 * (rise * rankine * ratio * t0 / t3).powi(2)).max(1e-30).log10();
             let level = oapwl + directivity(theta) - 20.0 * r.log10();
-            out.core = Band { low: CORE_PEAK / 2.0 * heard, high: CORE_PEAK * 2.0 * heard, rms: 20e-6 * 10f64.powf(level / 20.0) };
+            // Lower at idle: a recording of the PC-21 there (TRVp3RrUolo, 80 s)
+            // has it at about 250 Hz. With the speed is an estimate.
+            let peak = CORE_PEAK * speed.min(1.0) * heard;
+            out.core = Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf(level / 20.0) };
 
             // The jet: its velocity from its thrust, F = m (Vj - V0).
             let thrust = t.jet_thrust * s.core.max(0.0);
@@ -159,32 +298,78 @@ pub fn heard(e: &Exhaust, s: &Inputs, speed: f64, heard: f64) -> Heard {
                 let convection = -15.0 * (((1.0 + mc * theta.cos()).powi(2) + 0.04 * mc * mc) / (1.0 + 0.04 * mc * mc)).log10();
                 let diameter = (4.0 * t.nozzle_area / std::f64::consts::PI).sqrt();
                 let peak = JET_STROUHAL * ve / diameter * heard;
-                out.jet = Band { low: peak / 2.0, high: peak * 2.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) };
+                out.jet = Band { low: peak / 2.0, high: peak * 2.0, end: peak * 5.0, rms: 20e-6 * 10f64.powf((oaspl + convection) / 20.0) };
             }
         }
     }
 
     if let Some(p) = &e.piston {
-        let revs = s.shaft_speed.max(0.0) / std::f64::consts::TAU;
-        let firing = p.cylinders as f64 / 2.0 * revs;
-        if firing > 1.0 {
-            out.firing = firing * heard;
+        let revs = s.shaft_speed.max(0.0) / std::f64::consts::TAU * p.gearing;
+        let cycle = revs / 2.0;
+        if revs > 1.0 {
+            out.cycle = cycle * heard;
+            out.cylinders = p.cylinders as f64;
+            // A valve meets its seat at a speed in proportion to the
+            // engine's, as many times more a second, and at idle it floats
+            // down on its cam. The power is fitted: recordings of the F4U
+            // and the 172 at idle have no strikes that stand out, and with a
+            // lower one theirs would sound like cloth tearing.
+            out.clatter = p.clatter * (revs / RATED).powi(5) / r;
             // The mean volume flow of exhaust: the displacement breathed at
-            // the power's share of full breathing (a four-stroke breathes
+            // the torque's share of full breathing (a four-stroke breathes
             // its displacement every second turn), expanded to the
-            // exhaust's temperature.
-            let power = (s.torque.max(0.0) * s.shaft_speed / p.rated_power).clamp(0.05, 1.2);
-            let mean = p.displacement * revs / 2.0 * power * p.exhaust_temperature / t0;
+            // exhaust's temperature. An engine that drives nothing still
+            // breathes for its own friction and pumping (`IDLE`).
+            let torque = (s.torque / p.rated_torque).clamp(0.0, 1.2);
+            let charge = IDLE + (1.0 - IDLE) * torque;
+            let mean = p.displacement * cycle * charge * p.exhaust_temperature / t0;
+            out.roughness = p.roughness * (1.0 - 0.75 * torque.min(1.0));
             let loss = 10f64.powf(-p.muffler / 20.0);
-            for (i, tone) in out.tones.iter_mut().enumerate() {
-                let n = (i + 1) as f64;
-                // A train of rectangular pulses of the blowdown's share d
-                // of the period: its harmonic n is 2 mean |sinc(pi n d)|.
-                let x = std::f64::consts::PI * n * p.pulse;
-                let q = 2.0 * mean * (x.sin() / x).abs();
-                let omega = std::f64::consts::TAU * n * firing;
+            // A cylinder that is barely filled has little pressure left when
+            // its valve opens: its pulse is softer, and lower.
+            let tau = p.decay / 360.0 / revs * (1.0 + SOFT * (1.0 - torque.min(1.0)));
+            // From the rhythm at idle to the orders at power, as powers.
+            let rhythm = p.idle.map(|places| places[s.inside as usize]);
+            let (power, idle) = if rhythm.is_some() { (std::f64::consts::FRAC_PI_2 * (torque / IDLING).min(1.0)).sin_cos() } else { (1.0, 0.0) };
+            let mut energy = 0.0;
+            for (i, tone) in out.tones.0.iter_mut().enumerate() {
+                let order = i + 1;
+                let omega = std::f64::consts::TAU * order as f64 * cycle;
+                let q = 2.0 * mean / (1.0 + (omega * tau).powi(2));
                 let amplitude = s.density * omega * q / (4.0 * std::f64::consts::PI * r) * loss;
-                *tone = Tone { cos: 0.0, sin: amplitude };
+                // The orders' phases: no order in them, or they would meet
+                // once a cycle in a click or a chirp.
+                let phase = noise::xxh32(noise::ENGINE_SOUND.key().0, &[order as u32]) as f64 / 4_294_967_296.0;
+                let (sin, cos) = (std::f64::consts::TAU * phase).sin_cos();
+                let at_idle = rhythm.map_or(Tone::default(), |r| r.orders.0[i]);
+                let size = p.orders[i] * power;
+                *tone = Tone { cos: amplitude * (size * cos + idle * at_idle.cos), sin: amplitude * (size * sin + idle * at_idle.sin) };
+                energy += tone.amplitude().powi(2) / 2.0;
+            }
+            let noise = p.noise[0] + (p.noise[1] - p.noise[0]) * torque.min(1.0);
+            // Its corner comes down with the pulses' (`SOFT`).
+            let soft = 1.0 / (1.0 + SOFT * (1.0 - torque.min(1.0)));
+            out.core = Band { low: NOISE.0 * heard, high: NOISE.1 * soft * heard, end: DULL * heard, rms: noise * energy.sqrt() };
+            match rhythm {
+                Some(r) => {
+                    out.swells = r.swells.map(|t| Tone { cos: idle * t.cos, sin: idle * t.sin });
+                    out.unsteady = 1.0 - idle * (1.0 - STEADY);
+                    // `idle` and `power` are shares of the pressure: of the
+                    // mean square, their squares.
+                    let (idle, power) = (idle * idle, power * power);
+                    out.propeller = power + idle * r.propeller;
+                    let rms = |of: f64| of * energy.sqrt();
+                    if r.hiss.rms > 0.0 {
+                        let c = out.core;
+                        let mix = |a: f64, b: f64| power * a + idle * b * heard;
+                        out.core = Band { low: mix(c.low, r.hiss.low), high: mix(c.high, r.hiss.high), end: mix(c.end, r.hiss.end), rms: (power * c.rms.powi(2) + idle * rms(r.hiss.rms).powi(2)).sqrt() };
+                    }
+                    if r.rumble.rms > 0.0 {
+                        let b = r.rumble;
+                        out.jet = Band { low: b.low * heard, high: b.high * heard, end: b.end * heard, rms: idle.sqrt() * rms(b.rms) };
+                    }
+                }
+                None => out.pulsing = PULSING * (1.0 - torque.min(1.0)),
             }
         }
     }

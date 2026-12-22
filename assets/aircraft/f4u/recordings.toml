@@ -1,0 +1,36 @@
+# Recordings of the aircraft for its sound comparison: sound/README.md.
+
+[[recording]]
+power = "idle"
+place = "chase"
+video = "2ZkLQw3Rrg4" # Zajcmaster: on the ground, 1000 rev/min
+from = 575.0
+to = 582.0
+speed = 500
+
+[[recording]]
+power = "full"
+place = "chase"
+video = "cOON6vXGREI" # Vintage Aviation News: an FG-1D climbs away
+from = 112.0
+to = 116.0
+speed = 1178 # as heard, the aircraft flying away
+
+[[recording]]
+power = "idle"
+place = "cockpit"
+video = "pnaWdO4lsyQ" # Unique Photo and Video: helmet camera, 830 rev/min
+from = 100.0
+to = 112.0
+speed = 418
+# The camera and what holds it: its noise stands out about 1050 Hz apart, as in
+# a small cavity. Fitted to the synthesizer's spectrum; the cause is an estimate.
+colour = [[396, 10.4, 4.5], [1388, 5.1, 2.8], [2385, 3.2, 11.5], [3519, 11.8, 6.5], [4987, 9.7, 5.3]]
+
+[[recording]]
+power = "full"
+place = "cockpit"
+video = "AEMvXnJsKV8" # bud granley: helmet camera, take-off at 2600 rev/min
+from = 137.0
+to = 143.0
+speed = 1298
