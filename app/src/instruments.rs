@@ -1,7 +1,6 @@
 //! Pilot-relative panel dimensions are estimates. Ideal instruments use MSL
 //! altitude and true heading. Sideslip approximates the inclinometer ball.
 //! Conventions: FAA Pilot's Handbook of Aeronautical Knowledge, chapter 8.
-use fleet::PanelKind;
 use render::ui::Frame;
 use sim::Telemetry;
 
@@ -562,26 +561,60 @@ fn six_pack(f: &mut Frame, t: &Telemetry, omega: glam::DVec3, corsair: bool) {
 #[path = "instruments/pc21.rs"]
 mod pc21;
 
-/// An aircraft's panel, from the build's table of aircraft: its size in
-/// panel pixels, where its centre is in the model's axes, m, and metres
-/// per panel pixel.
-fn placement(id: &str) -> Option<(PanelKind, (u32, u32), glam::Vec3, f32)> {
-    let panel = fleet::find(id)?.panel?;
-    Some((panel.kind, panel.size, glam::Vec3::from_array(panel.centre), panel.scale))
+/// What the panel shows, and so which code draws it
+/// (`draw`). An airframe file's `panel.kind` names one
+/// in snake case. Each kind has fixed dial ranges and markings: another
+/// aircraft may use a kind only if they are also its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelKind {
+    /// Six round instruments of a light aircraft, with the airspeed arcs
+    /// and the red line of the 172S.
+    SixPack,
+    /// Six round instruments of a 1940s fighter: a 400 kt airspeed
+    /// dial, a needle-and-ball turn indicator and a drum directional gyro.
+    FighterSixPack,
+    /// Three displays of a tandem turboprop trainer.
+    Glass,
 }
 
+/// The attitude indicator's face, for a test of what covers it.
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub struct AttitudeFacePlace {
+    /// The pilot's eye in the model's axes, m: the model's `pilot_eye`.
+    pub eye: [f32; 3],
+    /// The face's centre, panel pixels.
+    pub centre: [f32; 2],
+    /// The face's radius, panel pixels.
+    pub radius: f32,
+}
+
+/// A cockpit panel: an airframe file's `[panel]`, as the list of aircraft
+/// has it (tools/aircraft/manifest.py).
+#[derive(Clone, Copy, Debug, serde::Deserialize, serde::Serialize)]
+pub struct Panel {
+    pub kind: PanelKind,
+    /// Width and height, panel pixels.
+    pub size: (u32, u32),
+    /// The panel's centre in the model's axes, m.
+    pub centre: [f32; 3],
+    /// Metres for each panel pixel.
+    pub scale: f32,
+    pub face: AttitudeFacePlace,
+}
+
+/// Draws an aircraft's cockpit panel.
 pub fn draw(
     frame: &mut Frame,
-    id: &str,
+    placed: &Panel,
     t: &Telemetry,
     omega: glam::DVec3,
     eye: glam::Vec3,
     rotation: glam::Quat,
     fov: f32,
 ) {
-    let Some((kind, size, origin, scale)) = placement(id) else {
-        return;
-    };
+    let Panel { kind, size, scale, .. } = *placed;
+    let origin = glam::Vec3::from_array(placed.centre);
     let mut panel = Frame::new(size, false);
     match kind {
         PanelKind::SixPack => six_pack(&mut panel, t, omega, false),
@@ -617,113 +650,118 @@ pub fn draw(
     frame.project_panel(panel, origin - eye, rotation, scale, fov);
 }
 
-/// An attitude face, for a test of what covers it: the aircraft, its
-/// pilot's eye (m, in the model's axes), the face's centre and radius in
-/// panel pixels, and its sky and ground colours.
-pub struct AttitudeFace {
-    pub aircraft: &'static str,
-    eye: [f32; 3],
-    centre: [f32; 2],
-    radius: f32,
-    pub colors: [Color; 2],
-}
-
-/// The attitude face of each aircraft with a panel.
-pub fn faces() -> Vec<AttitudeFace> {
-    let face = |aircraft: &'static fleet::Aircraft| {
-        let panel = aircraft.panel?;
-        let colors = match panel.kind {
-            PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
-            PanelKind::Glass => [SKY, pc21::GROUND],
-        };
-        Some(AttitudeFace { aircraft: aircraft.id, eye: panel.face.eye, centre: panel.face.centre, radius: panel.face.radius, colors })
-    };
-    fleet::AIRCRAFT.iter().filter_map(face).collect()
-}
-
-/// The cockpit camera's vertical field of view (`scene::camera`).
-const COCKPIT_FOV: f32 = 70. * std::f32::consts::PI / 180.;
-
-/// A picture's telemetry at `pitch` and `roll`, degrees, in level
-/// cruise.
-fn cruise(pitch: f64, roll: f64) -> Telemetry {
-    Telemetry {
-        lat: 0.,
-        lon: 0.,
-        ias: 60.,
-        tas: 60.,
-        mach: 0.2,
-        altitude: 300.,
-        height: 300.,
-        vertical_speed: 0.,
-        ground_speed: 60.,
-        heading: 1.,
-        pitch: pitch.to_radians(),
-        roll: roll.to_radians(),
-        alpha: 0.,
-        beta: 0.,
-        rpm: 2000.,
-        flap: 0.,
-        flap_angle: 0.,
-        gear: None,
-        airbrake: None,
-        attached: 1.,
-        stalled: false,
-        on_ground: false,
-        aileron_trim: false,
-        rudder_trim: false,
-    }
-}
-
-impl AttitudeFace {
-    fn eye(&self) -> glam::Vec3 {
-        glam::Vec3::from_array(self.eye)
-    }
-
-    /// The panel as the cockpit camera, looking ahead, draws it in a
-    /// picture of `size` pixels, at `pitch` and `roll`, degrees.
-    pub fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
-        let mut frame = Frame::new(size, false);
-        draw(&mut frame, self.aircraft, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV);
-        frame
-    }
-
-    /// Where that picture has a panel pixel, in device pixels: by the
-    /// program's own projection.
-    fn seen(&self, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
-        let (_, panel_size, origin, scale) = placement(self.aircraft).unwrap();
-        let mut panel = Frame::new(panel_size, false);
-        panel.rect(at[0], at[1], 0., 0., WHITE);
-        let mut frame = Frame::new(size, false);
-        frame.project_panel(panel, origin - self.eye(), glam::Quat::IDENTITY, scale, COCKPIT_FOV);
-        let [x, y, w] = frame.triangles()[0].0[0];
-        [((x / w + 1.) * 0.5 * size.0 as f32) as f64, ((1. - y / w) * 0.5 * size.1 as f32) as f64]
-    }
-
-    /// The face's centre and radius in that picture, device pixels.
-    pub fn circle(&self, size: (u32, u32)) -> ([f64; 2], f64) {
-        let centre = self.seen(size, self.centre);
-        let edge = self.seen(size, [self.centre[0] + self.radius, self.centre[1]]);
-        (centre, edge[0] - centre[0])
-    }
-
-    /// The device pixels whose centres are more than `inset` device
-    /// pixels within the face's circle.
-    pub fn pixels(&self, size: (u32, u32), inset: f64) -> Vec<[u32; 2]> {
-        let (centre, radius) = self.circle(size);
-        let radius = radius - inset;
-        let (x0, x1) = ((centre[0] - radius).floor() as u32, (centre[0] + radius).ceil() as u32);
-        let (y0, y1) = ((centre[1] - radius).floor() as u32, (centre[1] + radius).ceil() as u32);
-        (y0..y1)
-            .flat_map(|y| (x0..x1).map(move |x| [x, y]))
-            .filter(|&[x, y]| (x as f64 + 0.5 - centre[0]).hypot(y as f64 + 0.5 - centre[1]) < radius)
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An attitude face, for a test of what covers it: the aircraft, its
+    /// pilot's eye (m, in the model's axes), the face's centre and radius in
+    /// panel pixels, and its sky and ground colours.
+    struct AttitudeFace {
+        aircraft: String,
+        panel: Panel,
+        colors: [Color; 2],
+    }
+
+    /// The attitude face of each aircraft with a panel, from the build's list.
+    fn faces() -> Vec<AttitudeFace> {
+        #[derive(serde::Deserialize)]
+        struct Entry {
+            id: String,
+            panel: Option<Panel>,
+        }
+        let list: Vec<Entry> = serde_json::from_str(&std::fs::read_to_string("assets/aircraft/aircraft.json").unwrap()).unwrap();
+        let face = |aircraft: Entry| {
+            let panel = aircraft.panel?;
+            let colors = match panel.kind {
+                PanelKind::SixPack | PanelKind::FighterSixPack => [DRUM_SKY, DRUM_GROUND],
+                PanelKind::Glass => [SKY, pc21::GROUND],
+            };
+            Some(AttitudeFace { aircraft: aircraft.id, panel, colors })
+        };
+        list.into_iter().filter_map(face).collect()
+    }
+
+    /// The cockpit camera's vertical field of view (`scene::camera`).
+    const COCKPIT_FOV: f32 = 70. * std::f32::consts::PI / 180.;
+
+    /// A picture's telemetry at `pitch` and `roll`, degrees, in level
+    /// cruise.
+    fn cruise(pitch: f64, roll: f64) -> Telemetry {
+        Telemetry {
+            lat: 0.,
+            lon: 0.,
+            ias: 60.,
+            tas: 60.,
+            mach: 0.2,
+            altitude: 300.,
+            height: 300.,
+            vertical_speed: 0.,
+            ground_speed: 60.,
+            heading: 1.,
+            pitch: pitch.to_radians(),
+            roll: roll.to_radians(),
+            alpha: 0.,
+            beta: 0.,
+            rpm: 2000.,
+            flap: 0.,
+            flap_angle: 0.,
+            gear: None,
+            airbrake: None,
+            attached: 1.,
+            stalled: false,
+            on_ground: false,
+            aileron_trim: false,
+            rudder_trim: false,
+        }
+    }
+
+    impl AttitudeFace {
+        fn eye(&self) -> glam::Vec3 {
+            glam::Vec3::from_array(self.panel.face.eye)
+        }
+
+        /// The panel as the cockpit camera, looking ahead, draws it in a
+        /// picture of `size` pixels, at `pitch` and `roll`, degrees.
+        fn panel(&self, size: (u32, u32), pitch: f64, roll: f64) -> Frame {
+            let mut frame = Frame::new(size, false);
+            draw(&mut frame, &self.panel, &cruise(pitch, roll), glam::DVec3::ZERO, self.eye(), glam::Quat::IDENTITY, COCKPIT_FOV);
+            frame
+        }
+
+        /// Where that picture has a panel pixel, in device pixels: by the
+        /// program's own projection.
+        fn seen(&self, size: (u32, u32), at: [f32; 2]) -> [f64; 2] {
+            let Panel { size: panel_size, scale, .. } = self.panel;
+            let origin = glam::Vec3::from_array(self.panel.centre);
+            let mut panel = Frame::new(panel_size, false);
+            panel.rect(at[0], at[1], 0., 0., WHITE);
+            let mut frame = Frame::new(size, false);
+            frame.project_panel(panel, origin - self.eye(), glam::Quat::IDENTITY, scale, COCKPIT_FOV);
+            let [x, y, w] = frame.triangles()[0].0[0];
+            [((x / w + 1.) * 0.5 * size.0 as f32) as f64, ((1. - y / w) * 0.5 * size.1 as f32) as f64]
+        }
+
+        /// The face's centre and radius in that picture, device pixels.
+        fn circle(&self, size: (u32, u32)) -> ([f64; 2], f64) {
+            let centre = self.seen(size, self.panel.face.centre);
+            let edge = self.seen(size, [self.panel.face.centre[0] + self.panel.face.radius, self.panel.face.centre[1]]);
+            (centre, edge[0] - centre[0])
+        }
+
+        /// The device pixels whose centres are more than `inset` device
+        /// pixels within the face's circle.
+        fn pixels(&self, size: (u32, u32), inset: f64) -> Vec<[u32; 2]> {
+            let (centre, radius) = self.circle(size);
+            let radius = radius - inset;
+            let (x0, x1) = ((centre[0] - radius).floor() as u32, (centre[0] + radius).ceil() as u32);
+            let (y0, y1) = ((centre[1] - radius).floor() as u32, (centre[1] + radius).ceil() as u32);
+            (y0..y1)
+                .flat_map(|y| (x0..x1).map(move |x| [x, y]))
+                .filter(|&[x, y]| (x as f64 + 0.5 - centre[0]).hypot(y as f64 + 0.5 - centre[1]) < radius)
+                .collect()
+        }
+    }
 
     /// The Steam Deck's screen, and a television at 1080p and 4K.
     const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (3840, 2160)];

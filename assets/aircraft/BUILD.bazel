@@ -1,5 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+load("//tools/rust:defs.bzl", "rust_test")
 load(":aircraft.bzl", "aircraft_fleet")
 
 # The aircraft the build offers. Add an aircraft here and nowhere else:
@@ -32,25 +32,6 @@ aircraft_fleet(
         "reference",
     ]
 ]
-
-filegroup(
-    name = "fleet_rs",
-    srcs = [":aircraft"],
-    output_group = "table",
-)
-
-# The list as Rust data, for code that the build compiles: each
-# aircraft's id, name and cockpit panel (table.rs).
-rust_library(
-    name = "fleet",
-    srcs = [
-        "table.rs",
-        ":fleet_rs",
-    ],
-    crate_root = "table.rs",
-    edition = "2024",
-    visibility = ["//visibility:public"],
-)
 
 # Each aircraft's speeds for the pilot, as the list has them, held to its
 # flight model: speeds_test.rs.

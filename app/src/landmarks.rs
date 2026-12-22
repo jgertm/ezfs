@@ -332,12 +332,13 @@ impl Landmarks {
     /// Drops every mesh that was not drawn in `frame`: see `prune` in
     /// lib.rs.
     pub fn prune(&mut self, renderer: &mut render::Renderer, frame: u64) {
-        let paved = &mut self.paved;
+        let (paved, unpaved) = (&mut self.paved, &mut self.unpaved);
         self.held.retain(|&level, last| {
             let keep = *last == frame;
             if !keep {
                 renderer.drop_landmark(key(level));
                 paved.remove(&level);
+                unpaved.remove(&level);
             }
             keep
         });

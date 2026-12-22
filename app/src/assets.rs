@@ -79,7 +79,7 @@ fn labels() -> Option<serde_json::Value> {
 /// site, so that it asks for a file as the page does.
 #[cfg(not(target_arch = "wasm32"))]
 fn labels() -> Option<serde_json::Value> {
-    let page = String::from_utf8(crate::platform::read("web/index.html").ok()?).ok()?;
+    let page = String::from_utf8(crate::platform::read_optional("web/index.html")?).ok()?;
     let (_, rest) = page.split_once(r#"<meta name="ezfs-labels" content='"#)?;
     serde_json::from_str(rest.split_once('\'')?.0).ok()
 }
@@ -329,6 +329,10 @@ pub struct Entry {
     /// them (tools/aircraft/manifest.py).
     #[serde(default)]
     pub speeds: Vec<Speed>,
+    /// Its cockpit panel. None for an aircraft whose cockpit has no drawn
+    /// panel.
+    #[serde(default)]
+    pub panel: Option<crate::instruments::Panel>,
 }
 
 /// One of an aircraft's speeds: `kind` is `rotation`, `best_climb`,

@@ -1,6 +1,6 @@
-load("@rules_python//python:defs.bzl", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "drawer")
+load(":defs.bzl", "drawer", "drawer_inputs_test")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -37,14 +37,45 @@ rust_test(
     edition = "2024",
 )
 
+# The aircraft of a picture that shows none: README.md, "What draws a
+# picture again".
+py_binary(
+    name = "stand_in_model",
+    srcs = ["stand_in/model.py"],
+    legacy_create_init = 0,
+    main = "stand_in/model.py",
+)
+
+genrule(
+    name = "stand_in_glb",
+    srcs = ["stand_in/record.json"],
+    outs = ["stand_in/model.glb"],
+    cmd = "$(execpath :stand_in_model) --record $< --out $@",
+    tools = [":stand_in_model"],
+)
+
+filegroup(
+    name = "stand_in",
+    srcs = [
+        "stand_in/flight.json",
+        "stand_in/model.glb",
+    ],
+)
+
 drawer(
     name = "drawer",
-    program = ":draw",
-    site = ["//web:scene_data"],
+    aircraft = ":stand_in",
+    manifest = "stand_in/aircraft.json",
     tags = ["manual"],
-    tars = "//web:terrain_tars_index",
     visibility = ["//visibility:public"],
 )
+
+drawer_inputs_test(
+    name = "drawer_inputs_test",
+    drawer = "//comparisons:drawer",
+)
+
+exports_files(["inputs_test.py"])
 
 # Compares the files of a comparison with those of main: `report` in
 # defs.bzl, of which the presubmit (ci.py) makes one for each comparison

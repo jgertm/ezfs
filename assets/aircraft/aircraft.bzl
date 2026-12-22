@@ -56,13 +56,13 @@ files by use:
     flight     aircraft.json, each model and each flight model
     menu       aircraft.json and each picture for the chooser
     reference  aircraft.json, each flight model and its reference data
-    table      fleet.rs, the list as Rust data (tools/aircraft/table.py)
 
 A consumer that takes `:aircraft` needs no change when `srcs` grows.
 """
 
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
+load("//comparisons:defs.bzl", "drawer", "drawer_inputs_test")
 load("//gallery:defs.bzl", "aircraft_comparison")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
@@ -190,7 +190,31 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             visibility = visibility,
             tags = PICTURES_FOR_PEOPLE,
         )
-    # What a pull request compares with main: //comparisons.
+    # What a pull request compares with main: //comparisons. Its pictures
+    # read a list with this aircraft alone, so that a change to another
+    # draws none of them again.
+    aircraft_fleet(
+        name = name + "_alone",
+        srcs = [name],
+    )
+    for group in ["manifest", "flight"]:
+        native.filegroup(
+            name = "{}_alone_{}".format(name, group),
+            srcs = [name + "_alone"],
+            output_group = group,
+        )
+    drawer(
+        name = name + "_drawer",
+        aircraft = name + "_alone_flight",
+        manifest = name + "_alone_manifest",
+        tags = ["manual"],
+        visibility = visibility,
+    )
+    drawer_inputs_test(
+        name = name + "_drawer_inputs_test",
+        aircraft = name,
+        drawer = "//assets/aircraft/{0}:{0}_drawer".format(name),
+    )
     aircraft_comparison(
         name = name + "_comparison",
         aircraft = name,
@@ -397,9 +421,8 @@ aircraft_flight = macro(
 def _aircraft_fleet_impl(ctx):
     fleet = [src[AircraftInfo] for src in ctx.attr.srcs]
 
-    # The tools read each airframe file, and the manifest tool the model
-    # speeds. A change to a model or a picture leaves both outputs as
-    # they were.
+    # The tool reads each airframe file and the model speeds. A change to
+    # a model or a picture leaves the list as it was.
     manifest = ctx.actions.declare_file("aircraft.json")
     listed = ctx.actions.args()
     listed.add("--out", manifest)
@@ -422,21 +445,6 @@ def _aircraft_fleet_impl(ctx):
         progress_message = "Listing %d aircraft" % len(fleet),
     )
 
-    table = ctx.actions.declare_file("fleet.rs")
-    tabled = ctx.actions.args()
-    tabled.add("--out", table)
-    for aircraft in fleet:
-        tabled.add("--aircraft")
-        tabled.add_all([aircraft.id, aircraft.airframe.path])
-    ctx.actions.run(
-        executable = ctx.executable._table,
-        arguments = [tabled],
-        inputs = [a.airframe for a in fleet],
-        outputs = [table],
-        mnemonic = "AircraftTable",
-        progress_message = "Writing the table of %d aircraft" % len(fleet),
-    )
-
     models = [a.model for a in fleet]
     flights = [a.flight for a in fleet]
     pictures = [a.thumbnail for a in fleet]
@@ -448,16 +456,14 @@ def _aircraft_fleet_impl(ctx):
             flight = depset([manifest] + models + flights),
             menu = depset([manifest] + pictures),
             reference = depset([manifest] + flights, transitive = [a.reference for a in fleet]),
-            table = depset([table]),
         ),
     ]
 
 aircraft_fleet = rule(
     implementation = _aircraft_fleet_impl,
-    doc = "The aircraft the build offers: `aircraft.json`, their files for the page, and the list as Rust data.",
+    doc = "The aircraft the build offers: `aircraft.json`, and their files for the page.",
     attrs = {
         "srcs": attr.label_list(mandatory = True, providers = [AircraftInfo], doc = "The aircraft, one `aircraft_model` target each. The first is the default."),
         "_manifest": attr.label(default = Label("//tools/aircraft:manifest"), executable = True, cfg = "exec"),
-        "_table": attr.label(default = Label("//tools/aircraft:table"), executable = True, cfg = "exec"),
     },
 )
