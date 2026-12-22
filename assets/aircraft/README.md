@@ -116,7 +116,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 1. Create a directory under `assets/aircraft/` with a lowercase aircraft identifier.
 2. Record the manufacturer's flight manual, maintenance drawings, and type certificate data sheets.
 3. Establish the datum from a named frame and an independent published arm.
-4. Check the drawing scale against published dimensions in each view.
+4. Check the drawing scale against published dimensions in each view and along each axis. A scan can have different scales.
 5. Record the uncertainty of each measured dimension.
 6. Define the loading stations, moving parts, reference geometry, and checks in `airframe.toml`.
 7. Build the visual model from the measured cross-sections and planforms.

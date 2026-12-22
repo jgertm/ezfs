@@ -87,8 +87,8 @@ fn the_neutral_point_against_flight() {
     let book = flightlab::reference::Reference::load("assets/aircraft/f4u/reference");
     let value = |key| book.value("stability", key);
     let ac = aircraft().loaded(value("weight_lb") * 0.45359237, 0.0);
-    // The reference centre of gravity is at 27% of the mean chord.
-    let cg = 0.27;
+    // The reference centre of gravity is at 27.6% of the mean chord.
+    let cg = 0.276;
     Day::STANDARD.earth(|earth| {
         let h = 9000.0 * FOOT;
         let p = Problem::at_throttle(h, measure::true_airspeed(value("speed_mph") * 0.44704, h, earth), 0.0);

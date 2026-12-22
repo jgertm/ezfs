@@ -96,8 +96,8 @@ def frame(body, points, width=.014):
 
 def glazing_frames(body):
     for sign in (-1, 1):
-        # The flat front pane stands between these two posts.
-        yield frame(body, [(x, sign*g.lerp(.12, .185, (x-3.63)/.47))
+        # The flat front pane stands between these two posts. They converge at the top.
+        yield frame(body, [(x, sign*g.lerp(.23, .09, (x-3.63)/.47))
                            for x in (3.63+.047*i for i in range(11))])
         # Lower rail of the windscreen and the sliding hood.
         rail = [(x, sign*(hull_width(body, x, SILL(x))+.002), SILL(x)) for x in
@@ -153,14 +153,14 @@ def cowl_flaps():
             return [(x, -d*math.sin(a), -d*math.cos(a))
                     for d, arc in ((r, angles), (r-.02, reversed(angles))) for a in arc]
 
-        yield paint("satin", g.loft([ring(1.14, .694), ring(1.336, .712)]))
+        yield paint("satin", g.loft([ring(1.14, .668), ring(1.336, .678)]))
 
 
 def engine():
     """Two rows of nine cylinders inside the cowling, behind the gear case."""
     yield lathe("black", ORIGIN, AFT, [(.74, .64), (.80, .65)])
     # Dark gap between the cowling and its flaps, and behind the flaps.
-    yield lathe("black", ORIGIN, AFT, [(1.05, .672), (1.25, .676)], 48)
+    yield lathe("black", ORIGIN, AFT, [(1.05, .650), (1.25, .655)], 48)
     yield lathe("steel", ORIGIN, AFT, [(.12, .10), (.20, .13), (.27, .22), (.40, .27), (.56, .28)])
     for row, x in enumerate((.42, .62)):
         for i in range(9):
@@ -181,9 +181,9 @@ def fuselage(airframe, body):
         fuselage_skin(body),
         # Nose bowl: a narrow rounded lip about a 0.96 m opening.
         lathe("navy", ORIGIN, AFT, [(.72, .60), (.50, .52), (.34, .485), (.27, .492), (.235, .515), (.224, .545),
-                                    (.232, .578), (.262, .613), (.31, .643), (.38, .665), (.47, .678),
-                                    (.60, .685), (1.10, .692), (1.12, .688), (1.13, .66)], 56),
-        lathe("seam", ORIGIN, AFT, [(.565, .680), (.567, .6858), (.573, .6860), (.575, .680)], 56),
+                                    (.232, .572), (.262, .603), (.31, .630), (.38, .649), (.47, .660),
+                                    (.60, .664), (1.10, .667), (1.12, .664), (1.13, .64)], 56),
+        lathe("seam", ORIGIN, AFT, [(.565, .658), (.567, .6644), (.573, .6646), (.575, .658)], 56),
     ]
     parts.extend(engine())
     parts.extend(cowl_flaps())
@@ -283,13 +283,31 @@ def naca230(thickness):
 # They replace the last aerodynamic station.
 # Each row gives the span coordinate, leading edge and chord, from the same drawing.
 RIBS = {
-    "wing": [(2.19, 1.80, 2.66), (5.43, 1.980, 1.955), (5.95, 2.115, 1.46), (6.10, 2.27, 1.03), (6.18, 2.385, .70),
-             (6.225, 2.465, .47), (6.2484, 2.55, .24)],
-    "horizontal_tail": [(2.18, 8.42, .82), (2.30, 8.465, .735), (2.40, 8.53, .60),
-                        (2.46, 8.605, .455), (2.495, 8.67, .32), (2.5146, 8.74, .20)],
-    "fin": [(1.80, 7.720, 1.072), (1.95, 7.775, .955), (2.05, 7.835, .805), (2.12, 7.91, .64),
-            (2.18, 7.985, .44), (2.21, 8.03, .335), (2.23, 8.10, .19)],
+    "wing": [(5.40, 1.988, 1.964), (5.50, 1.995, 1.904), (5.60, 2.003, 1.838), (5.75, 2.029, 1.705), (5.90, 2.085, 1.492),
+             (6.00, 2.150, 1.298), (6.05, 2.201, 1.164), (6.12, 2.291, .946), (6.18, 2.395, .680), (6.22, 2.485, .45), (6.2484, 2.60, .20)],
+    "horizontal_tail": [(2.20, 8.445, .802), (2.30, 8.498, .714), (2.40, 8.580, .558),
+                        (2.45, 8.659, .407), (2.495, 8.735, .245), (2.5146, 8.79, .13)],
+    "fin": [(1.80, 7.732, 1.068), (1.95, 7.800, .945), (2.05, 7.845, .815), (2.12, 7.90, .675),
+            (2.18, 7.965, .490), (2.21, 8.005, .390), (2.23, 8.06, .27)],
 }
+
+
+# Front view of the same drawing: butt line and leading-edge height, and thickness.
+# The aerodynamic strips are straight between their stations.
+GULL = [(0, -0.242), (0.66, -0.472), (0.92, -0.58), (1.18, -0.692), (1.47, -0.74), (1.76, -0.772),
+         (2.05, -0.763), (2.35, -0.698), (2.64, -0.659), (2.92, -0.616), (3.2, -0.577), (3.52, -0.53),
+         (4.1, -0.459), (4.4, -0.416), (4.95, -0.336), (5.25, -0.292), (5.8, -0.195), (6.2484, -0.095)]
+THICKNESS = [(0, .18), (.90, .18), (1.25, .157), (1.60, .138), (2.50, .138), (3.52, .129), (4.25, .1225), (5.00, .109), (6.2484, .09)]
+
+
+def polyline(points):
+    """Straight lines through points in order of the first coordinate."""
+    def at(x):
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            if x <= x1:
+                return g.lerp(y0, y1, (x-x0)/(x1-x0))
+        return points[-1][1]
+    return at
 
 
 def planform(spec):
@@ -298,13 +316,15 @@ def planform(spec):
     i = 2 if vertical else 1
     rows = spec["stations"]
     edges = sorted([(r[i], r[0], r[3]) for r in rows[:-1]] + RIBS[spec["name"]])
-    lead, chord = (g.smooth_curve([(r[0], r[k]) for r in edges]) for k in (1, 2))
-    height = g.smooth_curve([(r[i], r[2]) for r in rows])
+    # The panels are straight. The ribs are close together where the tip curves.
+    lead, chord = (polyline([(r[0], r[k]) for r in edges]) for k in (1, 2))
+    height = g.smooth_curve(GULL if wing else [(r[i], r[2]) for r in rows])
+    thickness = g.smooth_curve(THICKNESS)
     twist = g.smooth_curve([(r[i], r[4]) for r in rows])
 
     def at(s, x0=0, x1=1):
         # The published sections are 23018 at the root and 23009 at the tip.
-        section = naca230(g.lerp(.18, .09, s/rows[-1][i])) if wing else g.naca4(0, .4, .10)
+        section = naca230(thickness(s)) if wing else g.naca4(0, .4, .10)
         # The fin turns about the rudder post, which stays on the centreline.
         turn = math.radians(twist(s))
         left = -.43*chord(s)*math.sin(turn)
@@ -386,7 +406,12 @@ def surfaces(add, spec, sign, cannon=()):
     for control in (c for c in spec["controls"] if c["part"] != "elevator_trim"):
         lo, hi = control["from"], control["to"]
         a, b = control["chord_fraction"]
-        hinge = lambda s, lo=lo, hi=hi, a=a, b=b: 1-g.lerp(a, b, (s-lo)/(hi-lo))
+        if "hinge" in control:
+            # A straight hinge line, as fuselage stations at the two ends.
+            line = control["hinge"]
+            hinge = lambda s, lo=lo, hi=hi, line=line: (g.lerp(*line, (s-lo)/(hi-lo))-at(s)["le"][0])/at(s)["chord"]
+        else:
+            hinge = lambda s, lo=lo, hi=hi, a=a, b=b: 1-g.lerp(a, b, (s-lo)/(hi-lo))
         name = control["part" if sign == 1 else "mirror_part"]
         if lo > done+1e-6:
             fixed.append(skin(done, lo, zero, one))
@@ -411,7 +436,7 @@ def surfaces(add, spec, sign, cannon=()):
                     fixed.append(skin(y0, y1, lambda s, x0=x0: x0, gap))
                 fixed += [emit(color, mesh) for color, mesh in inlet(at, .74, 1.26, cut)]
                 start = 1.26
-            if wing and lo == 2.19:
+            if wing and lo == 2.20:
                 # Dark joint where the outer panel folds.
                 fixed.append(skin(lo, lo+.010, zero, gap, "seam"))
                 start = lo+.010
@@ -481,9 +506,9 @@ def wheel_meshes(axle, radius, width):
 
 def main_gear(add, side, sign):
     """The leg swings aft and turns the wheel through 90 degrees to lie above it."""
-    pivot, axle = (1.975, sign*1.7215, -.779), (1.915, sign*1.8415, -1.865)
+    pivot, axle = (1.975, sign*1.7215, -.815), (1.915, sign*1.8415, -1.865)
     foot = (1.915, sign*1.7215, -1.865)
-    leg = [rod("blue", pivot, g.lerp3(pivot, foot, .56), .050),
+    leg = [rod("blue", g.lerp3(pivot, foot, .05), g.lerp3(pivot, foot, .56), .046),
            rod("steel", g.lerp3(pivot, foot, .54), g.lerp3(pivot, foot, .88), .033),
            # Torque links behind the oleo.
            rod("blue", g.add(g.lerp3(pivot, foot, .52), (.05, 0, 0)), g.add(g.lerp3(pivot, foot, .68), (.115, 0, 0)), .014),
@@ -493,10 +518,10 @@ def main_gear(add, side, sign):
     def fairing(t, width):
         x, y, z = g.lerp3(pivot, foot, t)
         arc = [(-1, .035), (-.6, .008), (0, 0), (.6, .008), (1, .035)]
-        front = [(x-.057+dx, y+u*width, z) for u, dx in arc]
+        front = [(x-.053+dx, y+u*width, z) for u, dx in arc]
         return front + [(x+.010, y, z) for x, y, z in reversed(front)]
 
-    leg.append(paint("navy", g.loft([fairing(t, w) for t, w in ((.13, .13), (.20, .17), (.46, .17), (.53, .13))])))
+    leg.append(paint("navy", g.loft([fairing(t, w) for t, w in ((.19, .13), (.25, .17), (.46, .17), (.53, .13))])))
     add("main_gear_"+side, leg, pivot, LEFT)
     fork = [lathe("steel", g.lerp3(pivot, foot, .86), g.unit(g.sub(foot, pivot)), [(0, .044), (.12, .044), (.17, .033)], 14),
             rod("steel", (1.915, sign*1.7215, -1.865), axle, .036)]

@@ -34,35 +34,37 @@ title = "Estimates for the clean aircraft at the reference load"
 span = 12.4968 # Massey, 41 ft
 area = 29.17 # Navy p. 7,, 314 square feet
 
-# Navy p. 7 (three-view): 12.6 mm per pixel at 220 dpi, from its dimensions.
-# Station zero is the propeller disc. Reading error is about 0.03 m.
+# Navy p. 7 (three-view). The scan has 28 mm in each pixel. Its scale is not the
+# same in each view: 28.12 mm along the plan view and 27.75 mm along the side view,
+# from the published length. Station zero is the propeller disc. The reading
+# error is about 0.02 m.
 # [FS, top WL, bottom WL, half width, WL of greatest width, upper exponent]
 [fuselage]
 sections = [
-  [0.23, 0.55, -0.55, 0.55, 0.00, 2.00],
-  [0.31, 0.645, -0.645, 0.645, 0.00, 2.00],
-  [0.60, 0.685, -0.685, 0.685, 0.00, 2.00],
-  [1.20, 0.69, -0.68, 0.685, 0.00, 2.00],
-  [1.74, 0.718, -0.685, 0.685, 0.00, 2.00],
-  [2.49, 0.743, -0.69, 0.675, 0.00, 1.95],
-  [3.25, 0.78, -0.68, 0.65, 0.00, 1.80],
-  [3.56, 0.81, -0.67, 0.635, 0.00, 1.70],
-  [3.60, 0.835, -0.67, 0.633, 0.00, 1.68],
-  [3.85, 1.00, -0.66, 0.62, 0.00, 1.52],
-  [4.10, 1.165, -0.645, 0.61, 0.00, 1.45],
-  [4.32, 1.235, -0.63, 0.60, 0.00, 1.42],
-  [4.60, 1.205, -0.61, 0.59, 0.00, 1.42],
-  [4.95, 1.125, -0.59, 0.575, 0.01, 1.45],
-  [5.27, 1.095, -0.565, 0.555, 0.03, 1.48],
-  [5.77, 1.03, -0.525, 0.515, 0.05, 1.52],
-  [6.53, 0.925, -0.44, 0.44, 0.09, 1.60],
-  [7.35, 0.794, -0.325, 0.335, 0.15, 1.70],
-  [8.04, 0.68, -0.185, 0.245, 0.22, 1.80],
-  [8.79, 0.585, 0.00, 0.165, 0.28, 1.90],
-  [9.30, 0.52, 0.125, 0.095, 0.31, 2.00],
-  [9.55, 0.475, 0.15, 0.06, 0.31, 2.00],
-  [9.69, 0.42, 0.19, 0.037, 0.31, 2.00],
-  [9.74, 0.35, 0.27, 0.014, 0.31, 2.00],
+  [0.23, 0.540, -0.540, 0.540, 0.00, 2.00],
+  [0.31, 0.630, -0.620, 0.628, 0.00, 2.00],
+  [0.60, 0.670, -0.660, 0.664, 0.00, 2.00],
+  [1.20, 0.673, -0.662, 0.665, 0.00, 2.00],
+  [1.74, 0.722, -0.685, 0.670, 0.00, 1.90],
+  [2.49, 0.757, -0.690, 0.668, 0.00, 1.80],
+  [3.25, 0.800, -0.680, 0.650, 0.00, 1.65],
+  [3.56, 0.825, -0.670, 0.643, 0.00, 1.50],
+  [3.60, 0.830, -0.670, 0.641, 0.00, 1.47],
+  [3.85, 0.970, -0.660, 0.626, 0.00, 1.27],
+  [4.10, 1.128, -0.645, 0.615, 0.00, 1.24],
+  [4.32, 1.208, -0.630, 0.604, 0.00, 1.23],
+  [4.60, 1.178, -0.610, 0.590, 0.00, 1.23],
+  [4.95, 1.117, -0.590, 0.568, 0.01, 1.26],
+  [5.27, 1.090, -0.581, 0.544, 0.03, 1.32],
+  [5.77, 1.030, -0.538, 0.502, 0.05, 1.50],
+  [6.53, 0.937, -0.456, 0.428, 0.09, 1.60],
+  [7.35, 0.802, -0.339, 0.333, 0.15, 1.70],
+  [8.04, 0.690, -0.190, 0.247, 0.22, 1.80],
+  [8.79, 0.585, 0.000, 0.165, 0.28, 1.90],
+  [9.30, 0.488, 0.113, 0.095, 0.31, 2.00],
+  [9.55, 0.420, 0.150, 0.060, 0.31, 2.00],
+  [9.69, 0.400, 0.190, 0.037, 0.31, 2.00],
+  [9.74, 0.350, 0.270, 0.014, 0.31, 2.00],
 ]
 
 # Navy p. 7: the 20 mm cannon of the F4U-1C, two in each wing. The F4U-1D had
@@ -71,8 +73,8 @@ sections = [
 cannon = [[2.66, -0.66, 1.01, 1.42], [2.89, -0.655, 1.30, 1.70]]
 
 # The balance arms and limits are estimates. The leading edge of the 94-inch mean
-# chord is at FS 1.875. The reference is at 27% of it, the aft limit for good
-# stability on the approach (NACA RM A7C05, p. 10). The limits are 22% and the
+# chord is at FS 1.86. The reference is at 27.6% of it, near the aft limit of 27% for
+# good stability on the approach (NACA RM A7C05, p. 10). The limits are 22% and the
 # aft position of those tests, 33.6%.
 [cg]
 normal_forward = [[4089, 2.40], [5000, 2.40]]
@@ -208,8 +210,10 @@ equals = "overall.area"
 tolerance = 0.01
 
 # Navy p. 7: stations [aft, right, up, chord, incidence in degrees] measured
-# from the plan and front views. The trailing edge is 0.08 m aft of the plan
-# view, half way to the side view, which gives the published area.
+# from the plan and front views. The chords are the published 105 inches at the
+# fold and 71.38 inches at the tip (NACA RM A7C05, p. 4), which give the published
+# area. The plan view shows a root chord of 2.625 m, and the side view 2.69 m.
+# `hinge` is the fuselage station of a straight hinge line at its two ends.
 # The root incidence is 2 degrees (NACA RM A7C05, p. 4). The twist is an estimate.
 # The first strip includes the part of the wing in the fuselage. A separate
 # strip there stalls before the exposed wing. Keep each strip at least a third
@@ -223,19 +227,19 @@ section = "wing"
 mirror = true
 span_axis = "bl"
 stations = [
-  [1.80, 0, -0.317, 2.66, 2],
-  [1.80, 2.02, -0.755, 2.66, 2],
-  [1.873, 3.54, -0.53, 2.393, 1.3],
-  [1.963, 5.18, -0.265, 2.067, 0.5],
-  [2.02, 5.78, -0.168, 1.74, 0.2],
-  [2.40, 6.2484, -0.075, 0.56, 0], # Same area as the round tip
+  [1.775, 0, -0.317, 2.667, 2],
+  [1.775, 2.20, -0.722, 2.667, 2],
+  [1.860, 3.52, -0.53, 2.388, 1.3],
+  [1.976, 5.25, -0.292, 2.023, 0.5],
+  [2.05, 5.80, -0.195, 1.64, 0.2],
+  [2.45, 6.2484, -0.095, 0.45, 0], # Same area as the round tip
 ]
 strips = [2, 2, 2, 1, 1]
 controls = [
-  {part="flap_inner_right", mirror_part="flap_inner_left", from=0.66, to=1.55, chord_fraction=[0.21,0.21]},
-  {part="flap_centre_right", mirror_part="flap_centre_left", from=1.55, to=2.19, chord_fraction=[0.21,0.21]},
-  {part="flap_outer_right", mirror_part="flap_outer_left", from=2.19, to=3.54, chord_fraction=[0.21,0.21]},
-  {part="aileron_right", mirror_part="aileron_left", from=3.54, to=5.78, chord_fraction=[0.185,0.15]},
+  {part="flap_inner_right", mirror_part="flap_inner_left", from=0.66, to=1.58, hinge=[3.876,3.876], chord_fraction=[0.212,0.212]},
+  {part="flap_centre_right", mirror_part="flap_centre_left", from=1.58, to=2.20, hinge=[3.876,3.876], chord_fraction=[0.212,0.212]},
+  {part="flap_outer_right", mirror_part="flap_outer_left", from=2.20, to=3.52, hinge=[3.876,3.758], chord_fraction=[0.212,0.205]},
+  {part="aileron_right", mirror_part="aileron_left", from=3.52, to=5.80, hinge=[3.803,3.482], chord_fraction=[0.20,0.195]},
 ]
 
 [[aero.surface]]
@@ -244,12 +248,12 @@ section = "tail"
 mirror = true
 span_axis = "bl"
 # The incidence is 1.25 degrees (NACA RM A7C05, p. 5). The F4U-4 has the same tail.
-stations = [[8.074,0,0.42,1.423,1.25], [8.403,2.07,0.42,0.850,1.25], [8.60,2.5146,0.42,0.51,1.25]]
+stations = [[8.074,0,0.42,1.410,1.25], [8.414,2.06,0.42,0.846,1.25], [8.62,2.5146,0.42,0.47,1.25]]
 strips = [3,1]
 controls = [
-  {part="elevator_right", mirror_part="elevator_left", from=0, to=2.07, chord_fraction=[0.42,0.42]},
-  {part="elevator_right", mirror_part="elevator_left", from=2.07, to=2.5146, chord_fraction=[0.42,0.42], horn=0.25},
-  {part="elevator_trim", from=0, to=2.07, side="right", chord_fraction=[0.15,0.15]},
+  {part="elevator_right", mirror_part="elevator_left", from=0, to=2.06, hinge=[8.889,8.889], chord_fraction=[0.42,0.44]},
+  {part="elevator_right", mirror_part="elevator_left", from=2.06, to=2.5146, chord_fraction=[0.44,0.44], horn=0.25},
+  {part="elevator_trim", from=0, to=2.06, side="right", chord_fraction=[0.15,0.15]},
 ]
 
 [[aero.surface]]

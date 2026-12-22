@@ -20,7 +20,11 @@ The cannon do not fire. Their mass and drag are not included.
 ## Geometry checks
 
 The outlines come from the level views on printed page 7 of the Navy data sheet.
-One pixel of the scan is 12.6 mm. Allow about 0.03 m for a reading error.
+One pixel of the scan is 28 mm. The scan makes the plan view 1.3% too short along the fuselage.
+Use the published length to find the scale of each view before you compare it with the model.
+The outlines of the model are within about 0.02 m of the drawing, except at the trailing edge of the wing.
+The plan view shows a root chord of 2.625 m, but the published chord is 105 inches (2.667 m).
+The model uses the published chord, which also agrees with the side view and with the published wing area.
 The build checks the span, length, tailplane span, wheel track, propeller diameter and wing area against published values.
 The preview named `top` shows the aircraft on its wheels, with the nose up. Do not compare it with a plan view.
 
@@ -42,14 +46,14 @@ Four fits from different starts give the same performance.
 
 | Condition | Reference | Simulated | Tolerance |
 |---|---:|---:|---:|
-| Clean stall, KCAS | 85.0 | 82.8 | 5% |
-| 20° stall, KCAS | 76.9 | 77.6 | 5% |
-| 30° stall, KCAS | 74.7 | 76.6 | 5% |
-| 50° stall, KCAS | 72.5 | 75.0 | 5% |
-| Military level, KTAS | 298.1 | 298.1 | 4% |
-| Military climb, ft/min | 2,930 | 3,010 | 10% |
-| Normal level, KTAS | 278.9 | 276.1 | 4% |
-| Normal climb, ft/min | 2,280 | 2,378 | 10% |
+| Clean stall, KCAS | 85.0 | 83.1 | 5% |
+| 20° stall, KCAS | 76.9 | 77.0 | 5% |
+| 30° stall, KCAS | 74.7 | 75.9 | 5% |
+| 50° stall, KCAS | 72.5 | 74.4 | 5% |
+| Military level, KTAS | 298.1 | 297.9 | 4% |
+| Military climb, ft/min | 2,930 | 3,020 | 10% |
+| Normal level, KTAS | 278.9 | 275.8 | 4% |
+| Normal climb, ft/min | 2,280 | 2,386 | 10% |
 
 Two parameters are at the end of their ranges.
 Flap effectiveness stops at 1.0, the limit for a slotted flap. A larger value changes the full-flap stall by about 1 knot.
@@ -57,7 +61,7 @@ Wing drag rise stops at 0.035. It includes the drag of the open cowl flaps in a 
 
 ## Estimates and limits
 
-- The balance arms, inertia, wing twist and unfitted coefficients are estimates. The reference centre of gravity is at 27% of the mean chord.
+- The balance arms, inertia, wing twist and unfitted coefficients are estimates. The reference centre of gravity is at 27.6% of the mean chord.
 - The neutral point is about 6% of the mean chord aft of the flight test. The model is thus more stable in pitch than the aircraft.
 - The rudder tab holds the fin offset in fast level flight. The pilot holds the difference with the pedals at other speeds.
 - The propeller section has no drag rise near the speed of sound. A constant drag value replaces it at the blade tips.
