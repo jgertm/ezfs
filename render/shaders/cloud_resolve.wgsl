@@ -150,6 +150,14 @@ fn blended_depth(old: Kept, fresh: Kept, share: f32) -> f32 {
     return select(old.depth.x, fresh.depth.x, take_new);
 }
 
+// The mean `old` of a pixel's rays with one more: still, the mean of all
+// of them, the n-th weighing 1/n; moving, of the last few, the newest
+// never less than RESOLVE_LEAST, nor than `least`.
+fn joined(old: Kept, fresh: Kept, own: f32, least: f32) -> Kept {
+    let share = max(max(1.0 / (old.rays + 1.0), RESOLVE_LEAST), least);
+    return Kept(mix(old.light, fresh.light, share), vec2f(blended_depth(old, fresh, share), own), min(old.rays + 1.0, 255.0));
+}
+
 // The ray through pixel `p` of a picture `size` pixels across.
 fn ray(p: vec2f, size: vec2f) -> vec3f {
     let ndc = vec2f(p.x / size.x * 2.0 - 1.0, 1.0 - p.y / size.y * 2.0);
@@ -165,20 +173,32 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     if !cloud_any() {
         return pack(Kept(vec4f(0.0, 0.0, 0.0, 1.0), vec2f(FARTHEST_LOG2, own), 0.0));
     }
-    // Settled and nothing changed: as they were, where the scene behind
-    // is too. A still page lets go of what it does not use once it is
-    // complete, and what is behind a pixel can change then.
-    if clouds.count.w == 2u {
-        let was = textureLoad(history, pixel, 0);
-        let h = kept(was);
-        if h.rays >= 0.0 && abs(h.depth.y - own) <= RESOLVE_SAME {
-            return was;
-        }
-    }
     let block = pixel / CLOUD_BLOCK;
     let turn = cloud_turn(clouds.count.z);
     // Whether this frame's ray went through it.
     let mine = all(pixel == min(block * CLOUD_BLOCK + turn, full - 1));
+    // From the same place as the frame before, the pixel's own texel, not
+    // a filter over those around: a still's hundreds of turns would add
+    // up its errors. Only where the scene behind is the same too: a still
+    // page lets go of what it does not use once it is complete, and what
+    // is behind a pixel can change then.
+    if clouds.count.w >= 2u && !tuned(TUNED_NO_CLOUD_HISTORY) {
+        let was = textureLoad(history, pixel, 0);
+        var h = kept(was);
+        if h.rays >= 0.0 && abs(h.depth.y - own) <= RESOLVE_SAME {
+            let before = clouds.previous_forward.w;
+            let joins = mine && clouds.count.w == 3u;
+            if !joins && before == frame.exposure.x {
+                return was;
+            }
+            // At another exposure, the same light.
+            h.light = vec4f(h.light.rgb * frame.exposure.x / max(before, 1e-30), h.light.a);
+            if joins {
+                h = joined(h, marched_ray(textureLoad(marched, block, 0)), own, 0.0);
+            }
+            return pack(h);
+        }
+    }
     // This frame's rays around: their extent, and their spread over the
     // pixel.
     var low = 1.0;
@@ -333,12 +353,9 @@ fn fs(@builtin(position) at: vec4f) -> @location(0) vec4u {
     let fast = clamp((moving - 1.0) * RESOLVE_FAST, 0.0, RESOLVE_FASTEST);
     let volume = max(fresh_volume, volume_refresh(travel, history_depth));
     // On its turn, this frame's ray through it joins the mean of the
-    // pixel's rays, each through a place in the pixel of its own: still,
-    // the mean of all of them, the n-th weighing 1/n; moving, of the last
-    // few, the newest never less than RESOLVE_LEAST.
+    // pixel's rays, each through a place in the pixel of its own.
     if mine {
-        let share = max(max(1.0 / (kept_now.rays + 1.0), RESOLVE_LEAST), volume);
-        kept_now = Kept(mix(light, fresh.light, share), vec2f(blended_depth(kept_now, fresh, share), own), min(kept_now.rays + 1.0, 255.0));
+        kept_now = joined(kept_now, fresh, own, volume);
     } else if valid {
         let share = max(fast, volume);
         kept_now = Kept(mix(light, fresh.light, share), vec2f(blended_depth(kept_now, fresh, share), own), kept_now.rays * (1.0 - share));
