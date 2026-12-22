@@ -319,6 +319,8 @@ fn heatmap(name: &str, ms: f64, one: f64) -> PathBuf {
 fn a_heat_map_shows_where_the_speed_changed() -> io::Result<()> {
     let mut c = Chrome::launch(1000, 1100)?;
     c.open(&format!("file://{}", page("heatmap", &[("a.heatmap.json", &heatmap("main.json", 10.0, 10.0), &heatmap("change.json", 10.0, 20.0))]).display()))?;
+    let limit = c.patience();
+    c.wait_for("document.readyState === 'complete'", limit)?;
     c.evaluate("window.seen = () => [...document.querySelectorAll('.heatmap figure')].filter(f => f.getBoundingClientRect().width).map(f => f.className).join()")?;
     c.evaluate("window.at = (n) => { const r = document.querySelectorAll('.heatmap figure:last-of-type rect')[n].getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) }")?;
     // The difference comes first, alone. A cell speaks under the pointer,

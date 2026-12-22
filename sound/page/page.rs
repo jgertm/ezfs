@@ -155,13 +155,19 @@ fn chart(lines: &[((&str, &str), &Look)]) -> String {
     s + "</svg>"
 }
 
+/// The levels at the middle and at the outermost ring of every polar chart,
+/// dB(A): one scale, to compare powers and aircraft by. A turboprop at idle
+/// and a jet with its afterburner are both within it.
+const QUIETEST: f64 = 20.0;
+const LOUDEST: f64 = 140.0;
+
 /// The level all round the aircraft at the hub's height, by source: a polar
-/// chart, the nose up, its outermost ring at `top` dB(A).
-fn polar(name: &str, r: &Round, top: f64) -> String {
-    let radius = |db: f64| 120.0 * ((db - top + 40.0) / 40.0).clamp(0.0, 1.0);
+/// chart, the nose up.
+fn polar(name: &str, r: &Round) -> String {
+    let radius = |db: f64| 120.0 * ((db - QUIETEST) / (LOUDEST - QUIETEST)).clamp(0.0, 1.0);
     let mut s = format!("<figure><figcaption>{name}</figcaption><svg viewBox='-170 -140 340 295' role='img' aria-label='Level all round'>");
-    for ring in 1..=4 {
-        let db = top - 40.0 + 10.0 * ring as f64;
+    for ring in 1..=6 {
+        let db = QUIETEST + 20.0 * ring as f64;
         let _ = write!(s, "<circle class='grid' r='{}'/><text x='3' y='{}'>{db:.0}</text>", radius(db), 11.0 - radius(db));
     }
     s += "<path class='grid' d='M-120 0H120M0-120V120'/><text y='-125' text-anchor='middle'>nose</text><text x='125' y='4'>right</text>";
@@ -229,10 +235,9 @@ pub fn html(before: Option<&Sound>, after: &Sound) -> String {
     for c in &after.cases {
         let Some(r) = &c.round else { continue };
         let old = of(c).and_then(|b| b.round.as_ref());
-        let top = (old.into_iter().chain([r]).flat_map(|r| &r.all).fold(f64::MIN, |a, b| a.max(*b)) / 10.0).ceil() * 10.0;
         let _ = write!(s, "<article><h3>{}, all round</h3><p>dB(A) {:.0} m from the hub</p><div class='round'>", c.power, r.metres);
-        s += &old.map_or(String::new(), |r| polar(MAIN.0, r, top));
-        s += &polar(CHANGE.0, r, top);
+        s += &old.map_or(String::new(), |r| polar(MAIN.0, r));
+        s += &polar(CHANGE.0, r);
         s += "</div></article>";
     }
     s + "</div>"
