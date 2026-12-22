@@ -1055,8 +1055,7 @@ browser_test(
 )
 
 # Manual diagnostic: gaps in the PC-21's attitude face as Chrome draws
-# it (tests/pfd_gaps.rs). //native:panel_test holds
-# the property.
+# it (tests/pfd_gaps.rs). :instruments_unit_test holds the property.
 browser_test(
     name = "pfd_gaps_test",
     size = "large",
