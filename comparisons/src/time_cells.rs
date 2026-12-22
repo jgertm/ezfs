@@ -188,7 +188,54 @@ fn water(sim: &Sim, (x, y): Tile, level: u32) -> String {
 /// The mean of the times that are known, to a microsecond.
 fn mean(times: &[f64]) -> f64 {
     let known: Vec<f64> = times.iter().copied().filter(|t| t.is_finite()).collect();
-    (known.iter().sum::<f64>() / known.len() as f64 * 1000.0).round() / 1000.0
+    round(known.iter().sum::<f64>() / known.len() as f64)
+}
+
+/// A number to a microsecond of a time in ms.
+fn round(ms: f64) -> f64 {
+    (ms * 1000.0).round() / 1000.0
+}
+
+/// The mean time of each pass over the frames that have times. In a frame
+/// without the pass it is 0.
+fn by_pass(frames: &[Vec<(&'static str, f64)>]) -> Vec<(&'static str, f64)> {
+    let known = frames.iter().filter(|passes| !passes.is_empty()).count() as f64;
+    let mut passes: Vec<(&'static str, f64)> = Vec::new();
+    for &(name, ms) in frames.iter().flatten() {
+        match passes.iter_mut().find(|(other, _)| *other == name) {
+            Some((_, sum)) => *sum += ms / known,
+            None => passes.push((name, ms / known)),
+        }
+    }
+    passes
+}
+
+/// What the GPU did in a view, for the file: the time of each pass, and the
+/// triangles of each draw with its pass. A draw of one triangle fills the
+/// target, and is left out.
+fn work(lap: &Lap) -> (Value, Value) {
+    let passes = by_pass(&lap.passes).into_iter().map(|(name, ms)| json!([name, round(ms)])).collect();
+    let draws = lap.draws.iter().filter(|d| d.triangles > 1).map(|d| json!([d.pass, d.name, d.triangles])).collect();
+    (passes, draws)
+}
+
+/// The same to read, the largest first.
+fn says(passes: &Value, draws: &Value) -> String {
+    let sorted = |of: &Value, at: usize| {
+        let mut all = of.as_array().cloned().unwrap_or_default();
+        all.sort_by(|a, b| b[at].as_f64().partial_cmp(&a[at].as_f64()).expect("a number"));
+        all
+    };
+    let text = |v: &Value| v.as_str().unwrap_or("").to_string();
+    let mut lines = String::from("  GPU ms, pass\n");
+    for pass in sorted(passes, 1) {
+        lines += &format!("  {:6.2}  {}\n", pass[1].as_f64().unwrap_or(0.0), text(&pass[0]));
+    }
+    lines += "  Triangles, draw, pass\n";
+    for draw in sorted(draws, 2) {
+        lines += &format!("  {:>8}  {} ({})\n", draw[2], text(&draw[1]), text(&draw[0]));
+    }
+    lines
 }
 
 fn run(cli: &Cli) -> Result<(), String> {
@@ -223,10 +270,14 @@ fn run(cli: &Cli) -> Result<(), String> {
         for (key, times) in [("frame_ms", &times.interval), ("cpu_ms", &times.cpu), ("gpu_ms", &times.gpu)] {
             view[key] = json!(mean(times));
         }
+        (view["passes"], view["draws"]) = work(&times);
         if let Some((cell, level)) = cell {
             view["water"] = json!(water(&sim, *cell, *level));
         }
         eprintln!("time_cells: {about} {} ms (GPU {} ms), in {:.2} s", view["frame_ms"], view["gpu_ms"], at.elapsed().as_secs_f64());
+        if !cli.only.is_empty() {
+            eprint!("{}", says(&view["passes"], &view["draws"]));
+        }
         timed.push(view);
     }
     match app::native::failures() {
@@ -291,5 +342,16 @@ mod tests {
         assert_eq!(only("36.70, -122.95").unwrap(), [json!({"tile": [11, 648, 1441]})]);
         assert!(only("0,0").unwrap_err().contains("The Bay") && only("Oakland").is_err());
         assert!(cli("The Bay").is_err() && cli("The Bay=lat=1&lon=2").is_err());
+    }
+
+    #[test]
+    fn a_view_has_its_passes_and_draws() {
+        let draw = |name, pass, triangles| render::DrawStats { name, pass, cost: Default::default(), coverage: None, march: None, work: None, triangles };
+        let lap = Lap { passes: vec![vec![("sky", 0.12345), ("scene", 4.0)], vec![], vec![("sky", 0.12345), ("scene", 5.0), ("shadow", 1.0)]], draws: vec![draw("tonemap", "tonemap", 1), draw("trees", "scene", 20), draw("terrain", "scene", 300)], ..Lap::default() };
+        let (passes, draws) = work(&lap);
+        assert_eq!(passes, json!([["sky", 0.123], ["scene", 4.5], ["shadow", 0.5]]));
+        assert_eq!(draws, json!([["scene", "trees", 20], ["scene", "terrain", 300]]));
+        let lines: Vec<String> = says(&passes, &draws).lines().map(|l| l.trim().to_string()).collect();
+        assert_eq!(lines, ["GPU ms, pass", "4.50  scene", "0.50  shadow", "0.12  sky", "Triangles, draw, pass", "300  terrain (scene)", "20  trees (scene)"]);
     }
 }

@@ -40,11 +40,17 @@ const WIDE: f64 = 1000.0;
 const ROWS: usize = 12;
 const TOWNS: usize = 30;
 
+/// The most passes that the pointer names, and the least time of one, ms.
+const PASSES: usize = 3;
+const PASS: f64 = 0.1;
+
 struct Cell {
     /// Frame, GPU and the simulator's thread, ms.
     frame: f64,
     gpu: f64,
     cpu: f64,
+    /// The GPU's time in each pass, ms, in the order they run.
+    passes: Vec<(String, f64)>,
     query: String,
     /// `1` where there is water, in rows from the north.
     water: Vec<u8>,
@@ -99,7 +105,7 @@ impl Map {
         let file: Value = serde_json::from_slice(file).map_err(|e| e.to_string())?;
         let cell = |v: &Value| {
             let n = |key: &str| v[key].as_f64();
-            Some(Cell { frame: n("frame_ms").filter(|ms| *ms > 0.0)?, gpu: n("gpu_ms").unwrap_or(f64::NAN), cpu: n("cpu_ms")?, query: v["query"].as_str()?.into(), water: v["water"].as_str().unwrap_or("").into() })
+            Some(Cell { frame: n("frame_ms").filter(|ms| *ms > 0.0)?, gpu: n("gpu_ms").unwrap_or(f64::NAN), cpu: n("cpu_ms")?, passes: v["passes"].as_array().into_iter().flatten().filter_map(|p| Some((p[0].as_str()?.into(), p[1].as_f64()?))).collect(), query: v["query"].as_str()?.into(), water: v["water"].as_str().unwrap_or("").into() })
         };
         let tile = |v: &Value| {
             let at = |k: usize| v["tile"][k].as_u64().and_then(|n| u32::try_from(n).ok());
@@ -135,6 +141,19 @@ impl Map {
 
     fn mean(&self) -> f64 {
         self.cells.values().map(|c| c.frame).sum::<f64>() / self.cells.len() as f64
+    }
+
+    /// The GPU's time in each pass, the mean of all cells, ms.
+    fn passes(&self) -> Vec<(&str, f64)> {
+        let mut passes: Vec<(&str, f64)> = Vec::new();
+        for (name, ms) in self.cells.values().flat_map(|c| &c.passes) {
+            let part = ms / self.cells.len() as f64;
+            match passes.iter_mut().find(|(other, _)| other == name) {
+                Some((_, sum)) => *sum += part,
+                None => passes.push((name, part)),
+            }
+        }
+        passes
     }
 
     /// The nearest of the larger towns to a place.
@@ -335,7 +354,10 @@ fn legend(class: &str, colors: &[[u8; 3]], says: [String; 3]) -> String {
 }
 
 fn what(cell: &Cell) -> String {
-    format!("{:.1} fps ({:.1} ms; GPU {:.1} ms, simulator's thread {:.1} ms)", fps(cell.frame), cell.frame, cell.gpu, cell.cpu)
+    let mut passes: Vec<_> = cell.passes.iter().collect();
+    passes.sort_by(|a, b| b.1.total_cmp(&a.1));
+    let most: String = passes.iter().take(PASSES).map(|(name, ms)| format!("; {name} {ms:.1} ms")).collect();
+    format!("{:.1} fps ({:.1} ms; GPU {:.1} ms, simulator's thread {:.1} ms{most})", fps(cell.frame), cell.frame, cell.gpu, cell.cpu)
 }
 
 /// The cells in both maps, with how much longer a frame takes: 0.1 is 10 %.
@@ -345,7 +367,44 @@ fn both<'a, K: Ord + Clone>(a: &'a BTreeMap<K, Cell>, b: &'a BTreeMap<K, Cell>) 
 
 /// How a cell changed, for the pointer.
 fn change(x: &Cell, y: &Cell) -> String {
-    format!("{:.1} fps on main, now {:.1} ({}); GPU {:.1} ms, now {:.1}", fps(x.frame), fps(y.frame), signed(faster(x.frame, y.frame)), x.gpu, y.gpu)
+    let [a, b] = [x, y].map(|cell| cell.passes.iter().map(|(name, ms)| (name.as_str(), *ms)).collect::<Vec<_>>());
+    let mut passes = if a.is_empty() || b.is_empty() { Vec::new() } else { side_by_side(&[a, b]) };
+    passes.retain(|(_, ms)| (ms[1] - ms[0]).abs() >= PASS);
+    passes.sort_by(|a, b| (b.1[1] - b.1[0]).abs().total_cmp(&(a.1[1] - a.1[0]).abs()));
+    let most: String = passes.iter().take(PASSES).map(|(name, ms)| format!("; {name} {:+.1} ms", ms[1] - ms[0])).collect();
+    format!("{:.1} fps on main, now {:.1} ({}); GPU {:.1} ms, now {:.1}{most}", fps(x.frame), fps(y.frame), signed(faster(x.frame, y.frame)), x.gpu, y.gpu)
+}
+
+/// The passes of all, by name in the order they run, with the time in each,
+/// ms: none where it does not run.
+fn side_by_side<'a>(all: &[Vec<(&'a str, f64)>]) -> Vec<(&'a str, Vec<f64>)> {
+    let mut names: Vec<&str> = Vec::new();
+    for (name, _) in all.iter().rev().flatten() {
+        if !names.contains(name) {
+            names.push(name);
+        }
+    }
+    names.into_iter().map(|name| (name, all.iter().map(|passes| passes.iter().find(|p| p.0 == name).map_or(0.0, |p| p.1)).collect())).collect()
+}
+
+/// A table of the GPU's time in each pass, the mean of all cells: nothing
+/// if a map has no such times.
+fn passes(all: &[&Map], names: &str) -> String {
+    let each: Vec<_> = all.iter().map(|m| m.passes()).collect();
+    if each.iter().any(Vec::is_empty) {
+        return String::new();
+    }
+    let rows: String = side_by_side(&each)
+        .into_iter()
+        .filter(|(_, ms)| ms.iter().any(|ms| *ms >= PASS))
+        .map(|(name, ms)| {
+            let times: String = ms.iter().map(|ms| format!("<td>{ms:.2} ms</td>")).collect();
+            let change = if let [a, b] = ms[..] { format!("<td>{:+.2} ms</td>", b - a) } else { String::new() };
+            format!("<tr><th>{}</th>{times}{change}</tr>", escape(name))
+        })
+        .collect();
+    let difference = if all.len() > 1 { "<th>Difference</th>" } else { "" };
+    format!(r#"<details><summary>The GPU's time in each pass, the mean of all cells</summary><table class="numbers"><tr><td></td>{names}{difference}</tr>{rows}</table></details>"#)
 }
 
 /// The boxes of the spots, and those of the aircraft.
@@ -418,8 +477,9 @@ fn show(maps: &[(&str, &Map)]) -> String {
         })
         .collect();
     format!(
-        r#"<form class="{}heatmap" autocomplete="off" onpointerover="this.querySelector('output').textContent = event.target.dataset.says ?? ''">{modes}<div class="pair">{figures}{line}</div><div class="under">{heat}{scale}<output></output></div><table class="numbers"><tr><td></td>{names}{difference}</tr>{rows}</table><details><summary>{title}</summary><table class="numbers"><tr><td></td>{names}{difference}<th>Address</th></tr>{places}</table></details><p><small>{}</small></p></form>"#,
+        r#"<form class="{}heatmap" autocomplete="off" onpointerover="this.querySelector('output').textContent = event.target.dataset.says ?? ''">{modes}<div class="pair">{figures}{line}</div><div class="under">{heat}{scale}<output></output></div><table class="numbers"><tr><td></td>{names}{difference}</tr>{rows}</table><details><summary>{title}</summary><table class="numbers"><tr><td></td>{names}{difference}<th>Address</th></tr>{places}</table></details>{}<p><small>{}</small></p></form>"#,
         if all.len() > 1 { "diff " } else { "" },
+        passes(&all, &names),
         escape(&last.gpu),
     )
 }
@@ -540,6 +600,25 @@ pub mod tests {
         wider["cells"].as_array_mut().unwrap().push(cell);
         let Outcome::Changed { flight: Some(rate), .. } = changed("a", &map(MAIN), wider.to_string().as_bytes()).unwrap() else { panic!("a change") };
         assert_eq!(rate["before"], rate["after"]);
+    }
+
+    #[test]
+    fn a_map_has_the_times_of_its_passes() {
+        let with = |thin: f64| {
+            let mut file: Value = serde_json::from_slice(&map(MAIN)).unwrap();
+            for cell in file["cells"].as_array_mut().unwrap() {
+                cell["passes"] = json!([["sky", 0.5], ["scene thin", thin], ["meter", 0.01]]);
+            }
+            file.to_string().into_bytes()
+        };
+        let html = whole(&with(4.0)).unwrap();
+        assert!(html.contains("simulator's thread 5.0 ms; scene thin 4.0 ms; sky 0.5 ms") && html.contains("<tr><th>scene thin</th><td>4.00 ms</td></tr>"));
+        let html = show(&[("main", &Map::read(&with(4.0)).unwrap()), ("This change", &Map::read(&with(3.0)).unwrap())]);
+        assert!(html.contains("GPU 9.0 ms, now 9.0; scene thin -1.0 ms\""));
+        assert!(html.contains("<th>scene thin</th><td>4.00 ms</td><td>3.00 ms</td><td>-1.00 ms</td>") && !html.contains("<th>meter</th>"));
+        // The map of a commit that did not time them.
+        let html = show(&[("main", &Map::read(&map(MAIN)).unwrap()), ("This change", &Map::read(&with(3.0)).unwrap())]);
+        assert!(!html.contains("scene thin -") && !html.contains("in each pass"));
     }
 
     #[test]

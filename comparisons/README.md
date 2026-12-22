@@ -141,7 +141,7 @@ If a person uses the Deck, only the action that runs starts again.
 [join_cells.rs](src/join_cells.rs) makes one file of their results, with the towns and motorways.
 
 To work on the speed of one view, time only that view. Give the name of a spot, or a place in a cell.
-Repeat the flag for more views. The build prints the time of each view:
+Repeat the flag for more views. The build prints the time of each view, the GPU time of each pass, and the triangles of each draw:
 
 ```sh
 bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//comparisons:only="Downtown SF" --//comparisons:only=37.75,-122.43
@@ -155,7 +155,9 @@ One view repeats less well than the mean of all. Use the full map to compare com
 | Orange | The time of a frame. A darker color is slower. Both maps have the same scale. |
 | Red and blue | A frame takes more time or less time than on `main`. |
 
-Put the pointer on a cell to read its place, its frame rate, and its GPU time.
+Put the pointer on a cell to read its place, its frame rate, its GPU time, and the passes that changed the most.
+A table below the map gives the mean GPU time of each pass.
+The file of the timer has the passes and the draws of each view, in `passes` and `draws`.
 
 Two heat maps are the same if their times are near. The limits are in [heatmap.rs](src/heatmap.rs):
 2 % for the mean of all cells, and 15 % for one cell.
