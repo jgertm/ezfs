@@ -8,8 +8,9 @@
 //! renderer draws it (`render::Lamp`, shaders/lights.wgsl).
 //!
 //! A light that stands on the ground (an airport's) is put on the
-//! ground the page draws: the finest terrain loaded under it, as the
-//! wheels are. The landing and taxi lights also light what they shine
+//! ground the page draws. In a flight that is the finest terrain loaded
+//! under it, as the wheels are. In a still it is the terrain drawn
+//! (`terrain_view::Drawn`). The landing and taxi lights also light what they shine
 //! on (`render::Spot`).
 
 use lights::Photometry as _;
@@ -249,6 +250,17 @@ impl Lights {
         }
         self.eye = eye;
         laps.lap("lamps: seen");
+    }
+
+    /// Works every light out again: a new scene keeps nothing that a light
+    /// sent towards the eye of the one before it.
+    pub fn look_again(&mut self) {
+        self.grounded_at = None;
+    }
+
+    /// For a test: where the lights near enough are drawn, in order.
+    pub fn at(&self) -> Vec<DVec3> {
+        self.near.iter().map(|&n| self.drawn[n as usize]).collect()
     }
 
     /// For a test: of the steady lights last looked at, how many there

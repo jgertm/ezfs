@@ -1034,7 +1034,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let obstacles = app.landmarks.borrow().solids.clone();
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1063,15 +1063,6 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         lights::request(&app.lights, view.camera_pos);
         laps.lap("flight: lights request");
-        if !unseen {
-            // The last frame drew by day, and waited for no night's
-            // pipelines: the light then is at least twice what a control
-            // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
-            // control has left its day's mode.
-            let day = app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
-            app.lights.borrow_mut().lamps(earth.ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
-        }
-        laps.lap("flight: lamps");
         // Each landmark's roadway lamps once its page of the list has
         // come and its number is known.
         if !app.lights.borrow().decks.is_empty() {
@@ -1147,6 +1138,27 @@ fn frame(app: &mut App, now: f64) -> bool {
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
     laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
+    laps.lap("terrain: select");
+    if !unseen {
+        // The last frame drew by day, and waited for no night's
+        // pipelines: the light then is at least twice what a control
+        // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
+        // control has left its day's mode.
+        let day = app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
+        let sea = |lat: f64, lon: f64| app.geoid.height(lat.to_degrees(), lon.to_degrees());
+        let mut lights = app.lights.borrow_mut();
+        if app.still {
+            // A still's lights are on the ground it draws. What else is
+            // loaded depends on the scene before it.
+            let drawn = terrain_view::Drawn::new(&selection.draws);
+            let ground = |lat: f64, lon: f64| drawn.height(&cache.tiles, lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
+            lights.lamps(&ground, drawn.version(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+        } else {
+            let ground = |lat: f64, lon: f64| cache.tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
+            lights.lamps(&ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+        }
+    }
+    laps.lap("flight: lamps");
     let mut needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
@@ -1173,7 +1185,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // still picture, which is not drawn until it is complete, or before
     // the picture has first been complete: then up to
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
-    laps.lap("terrain: select");
+    laps.lap("terrain: needed");
     let unhurried = flight.paused || app.driven || app.still || !app.completed;
     turn::frame(!unhurried, dt);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
@@ -3554,6 +3566,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.terrain_completed = false;
     app.rescened = true;
     app.land.borrow_mut().date_again();
+    app.lights.borrow_mut().look_again();
     app.field = None;
     app.heightfield = None;
     app.field_building = None;

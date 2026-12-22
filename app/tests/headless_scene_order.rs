@@ -82,3 +82,17 @@ fn the_buildings_are_drawn_in_the_same_order_after_another_scene() {
     then(&mut sim, &scene(37.340));
     assert_eq!(drawn(&sim).1, own);
 }
+
+/// The lights are on the ground that the scene draws, not on what the
+/// scene before it left loaded.
+#[test]
+fn the_lights_stand_on_the_same_ground_after_another_scene() {
+    let scene = "paused&still&camera=cockpit&hide-aircraft&lat=37.9265&lon=-122.4185&agl=300&heading=48&pitch=-13&date=2026-06-15&time=07:00";
+    let own = headless::settled(scene, DECK).lamps_drawn();
+    let mut sim = headless::settled(&format!("{SCENE}&{SAP_CENTER}"), DECK);
+    then(&mut sim, scene);
+    let after = sim.lamps_drawn();
+    assert!(own.len() > 1000 && after.len() == own.len(), "{} and {} lights", own.len(), after.len());
+    let moved = own.iter().zip(&after).filter(|(a, b)| a != b).count();
+    assert_eq!(moved, 0, "of {} lights", own.len());
+}

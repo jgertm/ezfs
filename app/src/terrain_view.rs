@@ -529,6 +529,32 @@ pub fn select(tiles: &Tiles, bounds: &HashMap<TileId, Bounds>, eye: &Eye, shadow
     }
 }
 
+/// The tiles a frame draws, for the ground under a light.
+pub struct Drawn(std::collections::BTreeSet<TileId>);
+
+impl Drawn {
+    pub fn new(draws: &[TileDraw]) -> Drawn {
+        Drawn(draws.iter().map(|draw| tile(draw.key)).collect())
+    }
+
+    /// The height of the finest tile drawn at a place, m above the
+    /// ellipsoid. None where none is.
+    pub fn height(&self, tiles: &Tiles, lat: f64, lon: f64) -> Option<f64> {
+        let finest = self.0.iter().map(|id| id.level).max()?;
+        let at = TileId::containing(finest, lat, lon);
+        let id = (0..=finest).rev().map(|level| at.ancestor(level)).find(|id| self.0.contains(id))?;
+        Some(terrain::Surface::height(&**tiles.get(id)?, lat, lon))
+    }
+
+    /// A number that is another for other tiles.
+    pub fn version(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.0.hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
 /// Where the terrain's triangles drawn are, for a scene's record
 /// (`perf::Counts::terrain`): by tile level and stride (`L13 s04`), by
 /// how far the nearest of each quadrant is from the eye (`d 3-10 km`),
