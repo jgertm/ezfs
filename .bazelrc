@@ -37,7 +37,10 @@ common --incompatible_default_to_explicit_init_py
 # The workflows (.github/workflows/), with --config=rbe.
 # Build all that can be built, for the cache, and report every failure.
 build:ci --keep_going
-common:ci --color=yes --curses=no --show_progress_rate_limit=30
+# A log for people: warnings, errors and the result. The progress is on
+# the build's page at BuildBuddy, whose address the log has.
+common:ci --color=yes --curses=no --noshow_progress
+build:ci --show_result=0
 # Output of a successful action is hidden; a failed action's still shows.
 build:ci --auto_output_filter=all
 
