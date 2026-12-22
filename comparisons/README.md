@@ -148,6 +148,8 @@ bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//co
 bazelisk build --config=rbe //comparisons:heatmap_comparison_aircraft_pc21
 ```
 
+A change to a shader takes approximately 15 seconds. A change to Rust code takes approximately 40 seconds.
+
 To time a view with a different address, use the flag `view` with a name and the address.
 The address has `lat`, `lon`, and `heading`. It can also start with a spot or a place in a cell.
 For example, find what the bridge decks and the landmarks cost:
@@ -201,6 +203,9 @@ The message gives the files, or the parts that the picture waited for.
 - For other files, put the tags in `COMPARISON` on a target that returns the files. Make it visible to `VISIBLE`.
 
 ## The program that draws
+
+The programs that draw and time the comparisons read the shaders from a file. A change to a shader compiles no Rust.
+The game has its shaders in the program. [shaders_test](tests/shaders.rs) fails if the two sets are different.
 
 [draw.rs](src/draw.rs) is the native program without a window, menus, controls, or sound. It uses [`//app:stage_native`](../app/src/stage/README.md).
 It stays in memory between actions and keeps its data and shaders. Each aircraft has its own process, because a process loads one aircraft.

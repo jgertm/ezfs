@@ -285,7 +285,27 @@ fn shader_path(name: &str) -> String {
     format!("render/wgsl/{name}.wgsl")
 }
 
-pub async fn load(path: &str) -> Result<String, Error> {
+/// The shaders and what the build prepared of them, from the site: a change
+/// to a shader then compiles no Rust. For the native program without menus,
+/// which draws the comparisons (//comparisons).
+#[cfg(all(stage, not(target_arch = "wasm32")))]
+async fn load(path: &str) -> Result<String, Error> {
+    load_text(path).await
+}
+
+#[cfg(all(stage, not(target_arch = "wasm32")))]
+async fn prepared() -> Result<String, Error> {
+    load("render/shaders.prepared.txt").await
+}
+
+#[cfg(not(all(stage, not(target_arch = "wasm32"))))]
+async fn prepared() -> Result<String, Error> {
+    Ok(include_str!(env!("PREPARED_SHADERS")).into())
+}
+
+/// The shaders in the program, as it is shipped.
+#[cfg(not(all(stage, not(target_arch = "wasm32"))))]
+async fn load(path: &str) -> Result<String, Error> {
     macro_rules! shaders {
         ($($name:literal),*) => {
             match path {
@@ -316,7 +336,7 @@ pub async fn shaders() -> Result<render::Shaders, Error> {
     }
     // Without naga the page is given what the build worked out of the
     // shaders it was built with.
-    shaders.prepare(render::shader::Prepared::from_text(include_str!(env!("PREPARED_SHADERS"))).map_err(Error::from)?);
+    shaders.prepare(render::shader::Prepared::from_text(&prepared().await?).map_err(Error::from)?);
     Ok(shaders)
 }
 

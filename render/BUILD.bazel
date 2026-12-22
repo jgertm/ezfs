@@ -89,10 +89,7 @@ genrule(
     outs = ["shaders.prepared.txt"],
     cmd = "$(execpath :prepare) --out $@ $(execpaths :wgsl)",
     tools = [":prepare"],
-    visibility = [
-        "//app:__pkg__",
-        "//native:__pkg__",
-    ],
+    visibility = ["//visibility:public"],
 )
 
 # The device classes and their GPU memory (`memory::TARGETS`): what the

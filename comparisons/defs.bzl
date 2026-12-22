@@ -31,6 +31,7 @@ def _drawer_impl(ctx):
     runfiles = ctx.runfiles(files = [program, ctx.file._tars, ctx.file.manifest], transitive_files = depset(transitive = [
         ctx.attr._world[DefaultInfo].files,
         depset(ctx.files.data),
+        depset(ctx.files.shaders),
         ctx.attr.aircraft[DefaultInfo].files,
     ]), symlinks = {"credits/credits.json": ctx.file.credits} if ctx.file.credits else {})
     return [
@@ -50,6 +51,7 @@ drawer = rule(
         "data": attr.label_list(allow_files = True, doc = "Other files of the site that the program reads."),
         "manifest": attr.label(mandatory = True, allow_single_file = True, doc = "The list of aircraft, with one (app/src/assets.rs)."),
         "program": attr.label(executable = True, cfg = _opt, doc = "What draws, if not //comparisons:draw."),
+        "shaders": attr.label_list(default = ["//render:prepared", "//render:wgsl"], allow_files = True, doc = "What the program draws with. Empty for one that has its own, as the game."),
         "_draw": attr.label(default = "//comparisons:draw", executable = True, cfg = _opt),
         "_tars": attr.label(default = "//web:terrain_tars_index", allow_single_file = True),
         "_world": attr.label(default = "//web:world_data"),

@@ -133,6 +133,28 @@ drawer_inputs_test(
 
 exports_files(["inputs_test.py"])
 
+# The program of the comparisons reads the shaders that the game has in it.
+rust_test(
+    name = "shaders_test",
+    size = "small",
+    srcs = ["tests/shaders.rs"],
+    aliases = {
+        "//app:app_native": "game",
+        "//app:stage_native": "stage",
+    },
+    data = [
+        "//render:prepared",
+        "//render:wgsl",
+    ],
+    edition = "2024",
+    deps = [
+        "//app:app_native",
+        "//app:stage_native",
+        "//render:render_lean",
+        "//site",
+    ],
+)
+
 # The triangles and bytes of each landmark at each level of detail: a file
 # that the report compares value by value.
 rust_binary(
@@ -171,6 +193,7 @@ drawer(
     credits = "stand_in/credits.json",
     data = ["//web:game_data"],
     program = "//native:program",
+    shaders = [],
     tags = ["manual"],
 )
 

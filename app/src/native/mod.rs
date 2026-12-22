@@ -63,6 +63,12 @@ pub fn load_wide() {
     platform::worker::widen(4, files as usize);
 }
 
+/// The shaders that a simulator with this site draws with.
+pub fn shaders(site: site::Site) -> Result<render::Shaders, String> {
+    platform::set_site(site);
+    platform::block_on(crate::assets::shaders())
+}
+
 /// How the simulator is set up by the program that drives it.
 pub struct Options {
     /// A window's surface, or none: frames drawn into a texture.
