@@ -190,8 +190,11 @@ fn band(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
 // are held in cells of the layers after the waves' in their tiles'
 // array (render::gpu, `LandAtlas`), each value as 2√r - 1
 // (`land::encode_snorm`).
+// The place in the tile is rounded to the 1/256 texel that a filter reads
+// to, before the cell's is added: the sum is then exact, and the colour
+// is the same in whichever cell the tile is.
 fn land(grid: vec2f, g: vec2f, grain: f32) -> vec3f {
-    let texel = grid * tile.land.x + tile.land.yz;
+    let texel = round(grid * tile.land.x * 256.0) / 256.0 + tile.land.yz;
     let root = 0.5 * textureSampleLevel(wave_tiles, wave_sampler, texel / 256.0, i32(tile.land.w), 0.0).rgb + 0.5;
     let color = root * root;
     if tuned(TUNED_NO_MOTTLE) {
