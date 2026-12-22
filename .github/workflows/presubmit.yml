@@ -1,5 +1,4 @@
-# Checks each pull request to main. See README.md,
-# "Presubmit".
+# Checks each pull request to main. See README.md, "Presubmit".
 name: presubmit
 
 on:
