@@ -47,6 +47,20 @@ pub const OPT_LEVEL: &str = env!("EZFS_OPT_LEVEL");
 /// wgpu's major version, as the workspace's Cargo.toml asks for it.
 pub const WGPU_VERSION: &str = "30";
 
+/// Has files prepared on the frame thread, as the page has them: for a
+/// test that counts frames.
+pub fn prepare_inline() {
+    platform::worker::prepare_inline();
+}
+
+/// Loads as much at once as the machine can take: for a program that draws
+/// stills and flies nothing. Call it before the first simulator starts.
+pub fn load_wide() {
+    let files = 24;
+    crate::gate::widen(files);
+    platform::worker::widen(4, files as usize);
+}
+
 /// How the simulator is set up by the program that drives it.
 pub struct Options {
     /// A window's surface, or none: frames drawn into a texture.

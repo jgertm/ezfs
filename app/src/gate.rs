@@ -23,6 +23,9 @@
 //! 4. Each kind under its share, in order of `Kind`.
 //! 5. Whatever waits, in order of `Kind`.
 //!
+//! A program that only draws stills has no wire and no flight to spare:
+//! it opens the gate (`widen`).
+//!
 //! A kind's files go in the order it asked for them. What each kind
 //! fetched, and how long it waited, is counted for telemetry (`take`).
 
@@ -101,13 +104,33 @@ impl Kind {
         }
     }
 
-    fn share(self) -> u32 {
+    fn share(self, limits: Limits) -> u32 {
         match self {
-            Kind::Start | Kind::Pages => SLOTS,
-            Kind::Terrain => TERRAIN_SHARE,
-            _ => SHARE,
+            Kind::Start | Kind::Pages => limits.slots,
+            Kind::Terrain => limits.terrain,
+            _ => limits.other,
         }
     }
+}
+
+/// How many files may be on the wire at once: all told, of terrain, and of
+/// any other kind while others wait.
+#[derive(Clone, Copy)]
+struct Limits {
+    slots: u32,
+    terrain: u32,
+    other: u32,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { slots: SLOTS, terrain: TERRAIN_SHARE, other: SHARE }
+    }
+}
+
+/// Lets `slots` files through at once, of whatever kind.
+pub fn widen(slots: u32) {
+    GATE.with(|gate| gate.borrow_mut().limits = Limits { slots, terrain: slots, other: slots });
 }
 
 /// A fetch let through when `granted`.
@@ -122,6 +145,7 @@ struct Ticket {
 
 #[derive(Default)]
 struct Gate {
+    limits: Limits,
     on_wire: [u32; KINDS.len()],
     waiting: Vec<Rc<Ticket>>,
     asked: u64,
@@ -148,7 +172,7 @@ impl Gate {
     /// The waiting ticket to let through next, if a slot is free: the
     /// module's order.
     fn next(&self) -> Option<usize> {
-        if self.on_wire.iter().sum::<u32>() >= SLOTS {
+        if self.on_wire.iter().sum::<u32>() >= self.limits.slots {
             return None;
         }
         // The first a kind asked for, of those `pick` allows.
@@ -158,12 +182,12 @@ impl Gate {
         let on = |kind: Kind| self.on_wire[kind as usize];
         first(&|k| k == Kind::Start)
             .or_else(|| first(&|k| k == Kind::Pages))
-            .or_else(|| first(&|k| k == Kind::Terrain && on(k) < TERRAIN_SHARE))
+            .or_else(|| first(&|k| k == Kind::Terrain && on(k) < self.limits.terrain))
             .or_else(|| {
                 let idle = KINDS.iter().filter(|&&k| on(k) == 0 && first(&|w| w == k).is_some()).min_by_key(|&&k| self.last[k as usize]);
                 idle.and_then(|&kind| first(&|k| k == kind))
             })
-            .or_else(|| KINDS.iter().find_map(|&kind| (on(kind) < kind.share()).then(|| first(&|k| k == kind)).flatten()))
+            .or_else(|| KINDS.iter().find_map(|&kind| (on(kind) < kind.share(self.limits)).then(|| first(&|k| k == kind)).flatten()))
             .or_else(|| KINDS.iter().find_map(|&kind| first(&|k| k == kind)))
     }
 

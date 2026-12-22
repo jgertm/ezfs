@@ -190,17 +190,16 @@ impl Land {
 async fn fetch(land: &Shared, fetch: &Fetch) -> Result<(), Error> {
     let address = fetch.address();
     let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
     match fetch.item {
         Item::Tile(id) => {
-            let tile = LandTile::decode(&bytes).map_err(|e| error(&e))?;
+            let tile = assets::load_light(&address, |bytes| LandTile::decode(&bytes).map_err(|e| e.to_string())).await?;
             if tile.id != id {
                 return Err(error(&"holds another tile"));
             }
             land.borrow_mut().arrived.push(tile);
         }
         Item::Page(root) => {
-            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            let page = assets::load_light(&address, |bytes| Page::decode(&bytes).map_err(|e| e.to_string())).await?;
             if page.root != root {
                 return Err(error(&"holds another page"));
             }

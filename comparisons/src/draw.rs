@@ -78,14 +78,19 @@ fn unread() -> Result<(), String> {
 /// Draws until the picture is complete and settled: its size and pixels, RGBA.
 fn settle(sim: &mut Sim, timeout: Duration) -> Result<(u32, u32, Vec<u8>), String> {
     let began = Instant::now();
+    let mut drawn = sim.renderer().frame();
     while !sim.frame() {
         unread()?;
         if began.elapsed() > timeout {
             return Err(format!("not complete and settled after {} s: waits for {:?}", timeout.as_secs(), sim.unfinished()));
         }
-        while sim.busy() {
+        std::thread::sleep(LOOK);
+        // A frame that only loaded gave the GPU no picture to wait for.
+        let now = sim.renderer().frame();
+        while now != drawn && sim.busy() {
             std::thread::sleep(LOOK);
         }
+        drawn = now;
     }
     unread()?;
     sim.renderer().poll(true);
@@ -130,6 +135,7 @@ fn arguments(line: &str) -> Result<Picture, String> {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    app::native::load_wide();
     let mut sim = None;
     for line in std::io::stdin().lock().lines() {
         let Ok(line) = line else { return ExitCode::FAILURE };
