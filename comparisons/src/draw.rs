@@ -98,6 +98,9 @@ fn write(out: &Path, (width, height, rgba): (u32, u32, Vec<u8>)) -> Result<(), S
     let mut encoder = png::Encoder::new(std::io::BufWriter::new(file), width, height);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
+    // The default makes the files a sixth smaller and takes a tenth of the
+    // whole time of a picture.
+    encoder.set_compression(png::Compression::Fast);
     encoder
         .write_header()
         .and_then(|mut writer| {
