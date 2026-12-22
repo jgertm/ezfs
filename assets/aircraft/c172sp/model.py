@@ -60,46 +60,148 @@ BELLY, ACCENT, TRIM, SIDE, UPPER = range(5)
 PROUD = 0.2
 
 
+# How far the smooth outline can lie from a measurement, inches. The
+# drawing gives 0.1 in at best.
+MEASURED_WITHIN = 0.15
+
+# The last of the sections that belong to the round nose of the cowl.
+NOSE = 5
+
+
 def fuselage_curves(airframe):
     """Functions of fuselage station for the outline of the fuselage."""
-    sections = airframe["fuselage"]["profile"]["sections"]
-    column = lambda i: g.smooth_curve([(s[0], s[i]) for s in sections])
-    curves = {"top": column(1), "bottom": column(2), "half_width": column(3), "z_mid": column(4)}
-    squareness, shoulder = column(5), airframe["fuselage"]["shoulder"]
-    line = g.smooth_curve(shoulder["half_width"])
+    profile, shoulder, glazing = (airframe["fuselage"][k] for k in ("profile", "shoulder", "glazing"))
+    fixed = lambda points: tuple(map(tuple, points))
+    return curves_of(
+        fixed(profile["sections"]), tuple(profile["creases"]), shoulder["wl"], fixed(shoulder["half_width"]),
+        fixed(glazing["sill"]),
+    )
+
+
+@functools.lru_cache(maxsize=None)
+def curves_of(sections, creases, shoulder_wl, shoulder, sill):
+    """`section(fs)` gives the greatest half width of the skin, its waterline,
+    the sill, and three quarter ellipses of more or less squareness as
+    (height, exponent): the belly, the wall up to the sill, and what is above.
+    """
+    def column(i, tolerance=MEASURED_WITHIN, breaks=()):
+        points = [(s[0], s[i]) for s in sections]
+        # The nose turns too tightly to be smoothed with the rest.
+        nose, fair_from, fair_to = g.smooth_curve(points), sections[NOSE][0], sections[NOSE + 2][0]
+        ends = [fair_from, *breaks, points[-1][0]]
+        pieces = [g.fair_curve(tuple(p for p in points if a <= p[0] <= b), tolerance) for a, b in zip(ends, ends[1:])]
+
+        def at(fs):
+            faired = pieces[bisect.bisect_right(breaks, fs)](fs)
+            return g.lerp(nose(fs), faired, g.smooth_step(fair_from, fair_to, fs)) if fs < fair_to else faired
+
+        return at
+
+    top, bottom, half_width, z_mid = column(1, breaks=creases), column(2), column(3), column(4)
+    squareness, line = column(5, 0.1), g.fair_curve(shoulder, 0.05)
+    first, last = shoulder[0][0], shoulder[-1][0]
 
     @functools.lru_cache(maxsize=None)
-    def exponent(fs):
-        """The squareness of the half below and the half above the greatest width."""
-        below = squareness(fs)
-        if not shoulder["half_width"][0][0] < fs < shoulder["half_width"][-1][0]:
-            return below, below
-        height = (shoulder["wl"] - curves["z_mid"](fs)) / (curves["top"](fs) - curves["z_mid"](fs))
-        width = line(fs) / curves["half_width"](fs)
-        lo, hi = 1.5, 8.0
+    def section(fs):
+        half, mid, n = half_width(fs), z_mid(fs), squareness(fs)
+        up, down, step = top(fs) - mid, mid - bottom(fs), min(max(g.polyline(sill, fs), mid), top(fs))
+        if not first < fs < last:
+            return half, mid, step, (down, n), (up, n), (up, n)
+        width = lambda z, height, n: (1.0 - ((z - mid) / height) ** n) ** (1.0 / n)
+        # The wall goes on under the windshield as if the cowl did.
+        share = g.smooth_step(first, first + 10.0, fs) * (1.0 - g.smooth_step(last - 10.0, last, fs))
+        shoulder_width = g.lerp(width(shoulder_wl, up, n), line(fs) / half, share)
+        wall = (shoulder_wl - mid) / (1.0 - shoulder_width ** n) ** (1.0 / n)
+        # What is above rises to the top from the width of the wall at the sill.
+        step = min(step, mid + 0.95 * min(up, wall))
+        at_sill, share_up = width(step, wall, n), (step - mid) / up
+        lo, hi = 1.2, 9.0
         for _ in range(40):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if width ** mid + height ** mid > 1.0 else (lo, mid)
-        return below, lo
+            m = (lo + hi) / 2
+            lo, hi = (m, hi) if at_sill ** m + share_up ** m > 1.0 else (lo, m)
+        return half, mid, step, (down, n), (wall, n), (up, lo)
 
-    return {**curves, "exponent": exponent}
+    return {"section": section, "bottom": bottom, "creases": creases}
+
+
+def quarter(section, wl):
+    """The part of a section that a waterline is in: (height, exponent)."""
+    half, mid, sill, belly, wall, above = section
+    return belly if wl < mid else wall if wl <= sill else above
+
+
+def angle_at(part, rise):
+    height, n = part
+    return math.degrees(math.asin(min(1.0, rise / height) ** (n / 2.0)))
 
 
 def fuselage_section(curves, fs):
     """The fuselage section at a station, as a function of the angle from keel (-90) to crown (90): (BL, WL)."""
-    c = {name: curve(fs) for name, curve in curves.items()}
-    return lambda theta: g.superellipse_point(c["half_width"], c["z_mid"], c["top"], c["bottom"], c["exponent"], theta)
+    half, mid, sill, belly, wall, above = curves["section"](fs)
+    below_sill, above_sill = angle_at(wall, sill - mid), angle_at(above, sill - mid)
+
+    def at(theta):
+        if theta <= below_sill:
+            height, n = belly if theta < 0.0 else wall
+        else:
+            height, n = above
+            theta = g.lerp(above_sill, 90.0, (theta - below_sill) / (90.0 - below_sill))
+        c, s = math.cos(math.radians(theta)), math.sin(math.radians(theta))
+        return half * abs(c) ** (2.0 / n), mid + math.copysign(height * abs(s) ** (2.0 / n), s)
+
+    return at
 
 
 def fuselage_theta(curves, fs, wl):
-    c = {name: curve(fs) for name, curve in curves.items()}
-    return g.theta_at_height(c["z_mid"], c["top"], c["bottom"], c["exponent"], wl)
+    """The inverse of `fuselage_section` in the waterline."""
+    section = curves["section"](fs)
+    half, mid, sill, belly, wall, above = section
+    if wl < mid:
+        return -angle_at(belly, mid - wl)
+    if wl <= sill:
+        return angle_at(wall, wl - mid)
+    below_sill, above_sill = angle_at(wall, sill - mid), angle_at(above, sill - mid)
+    return g.lerp(below_sill, 90.0, (angle_at(above, wl - mid) - above_sill) / (90.0 - above_sill))
 
 
 def fuselage_half_width(airframe, fs, wl):
     """The butt line of the fuselage skin at a station and height."""
     curves = fuselage_curves(airframe)
     return fuselage_section(curves, fs)(fuselage_theta(curves, fs, wl))[0]
+
+
+def with_skin_normals(curves, mesh, faces):
+    """`mesh` with the normals of the smooth skin on its first `faces` faces.
+
+    Normals that Blender finds from faces of unequal size are uneven, and
+    show as ripples in what the skin mirrors.
+    """
+    part_of = lambda section, wl, reach: section[3] if wl < section[1] else section[4 if reach else 5]
+
+    def outside(fs, y, z, under):
+        """The equation of a part of the section: 1 on the skin, more outside."""
+        section = curves["section"](fs)
+        height, n = part_of(section, z, under)
+        return abs(y / section[0]) ** n + abs((z - section[1]) / height) ** n
+
+    @functools.lru_cache(maxsize=None)
+    def normal(point, side, under):
+        fs, y, z = point
+        section = curves["section"](fs)
+        height, n = part_of(section, z, under)
+        # At a crease, each face takes the slope of its own side.
+        before, after = (0.0 if fs in curves["creases"] and side * s < 0 else 0.05 for s in (-1, 1))
+        along = (outside(fs + after, y, z, under) - outside(fs - before, y, z, under)) / (before + after)
+        slope = lambda v, size: math.copysign(n * abs(v / size) ** (n - 1) / size, v)
+        return g.unit((along, slope(y, section[0]), slope(z - section[1], height)))
+
+    corners = []
+    for face in mesh["faces"][:faces]:
+        points = [mesh["vertices"][i] for i in face]
+        fs, _, wl = (sum(p[k] for p in points) / len(points) for k in range(3))
+        under = wl <= curves["section"](fs)[2]
+        corners.append([normal(p, 1 if p[0] < fs else -1, under) for p in points])
+    return {**mesh, "corner_normals": corners + [None] * (len(mesh["faces"]) - len(corners))}
 
 
 def fuselage_material(airframe, band, fs):
@@ -131,10 +233,8 @@ def fuselage_rings(airframe):
 
     def ring(fs):
         heights = [g.polyline(line, fs) for line in stripe["lines"]] + [g.polyline(glazing["sill"], fs)]
-        return g.banded_ring(
-            fs, curves["half_width"](fs), curves["z_mid"](fs), curves["top"](fs), curves["bottom"](fs),
-            curves["exponent"](fs), heights, BANDS,
-        )
+        at = fuselage_section(curves, fs)
+        return g.banded_ring(fs, at, lambda wl: fuselage_theta(curves, fs, wl), heights, BANDS)
 
     return stations, [ring(fs) for fs in stations]
 
@@ -154,7 +254,7 @@ def on_skin(curves, stations, fs, theta):
 
     k = min(max(bisect.bisect_right(stations, fs), 1), len(stations) - 1)
     a, b = stations[k - 1], stations[k]
-    middle = curves["z_mid"](fs)
+    middle = curves["section"](fs)[1]
     return max(at(fs), g.lerp3(at(a), at(b), (fs - a) / (b - a)), key=lambda p: math.hypot(p[1], p[2] - middle))
 
 
@@ -220,10 +320,9 @@ def seam(curves, stations, path, width):
 def nose_station(curves, bl, wl):
     """The station at which the front of the cowl passes through a butt line and waterline."""
     def inside(fs):
-        c = {name: curve(fs) for name, curve in curves.items()}
-        height = c["top"] - c["z_mid"] if wl >= c["z_mid"] else c["z_mid"] - c["bottom"]
-        n = g.half_exponent(c["exponent"], wl >= c["z_mid"])
-        return abs(bl / c["half_width"]) ** n + abs((wl - c["z_mid"]) / height) ** n <= 1.0
+        section = curves["section"](fs)
+        height, n = quarter(section, wl)
+        return abs(bl / section[0]) ** n + abs((wl - section[1]) / height) ** n <= 1.0
     lo, hi = -36.2, 0.0
     for _ in range(40):
         mid = (lo + hi) / 2
@@ -272,11 +371,11 @@ def fuselage(airframe):
         for a, b in zip(stations, stations[1:])
         for i in range(around)
     ]
-    exterior = {
+    exterior = with_skin_normals(curves, {
         "vertices": mesh["vertices"],
         "faces": [t for pair in skin for t in pair] + mesh["faces"][-2:],
         "face_materials": [m for m in paint for _ in range(2)] + ["paint_white", "paint_white"],
-    }
+    }, len(mesh["faces"]) * 2 - 4)
     # Inside the cabin the exterior is back-facing. Carry the opaque trim
     # from the sides of the dash back under the door windows, down to the
     # keel, so looking past the end of the dash reveals the kick panel.
@@ -295,9 +394,10 @@ def fuselage(airframe):
     both = lambda material, m: [piece(material, m), piece(material, g.mirrored(m))]
     panes = [window(curves, stations, glazing[name], count) for name, count in
              (("windshield", 14), ("rear_window", 10), ("door_window", 5), ("rear_side_window", 5))]
+    glass = [piece("glass", with_skin_normals(curves, m, len(m["faces"]))) for pane in panes for m in (pane, g.mirrored(pane))]
     lines = [seam(curves, stations, seams[name], seams["width"]) for name in ("cabin_door", "cowl")]
     return [exterior, piece("panel_charcoal", interior)] \
-        + [p for m in panes for p in both("glass", m)] \
+        + glass \
         + [p for m in lines for p in both("seam_grey", m)] \
         + [piece("seam_grey", g.mirrored(seam(curves, stations, seams["baggage_door"], seams["width"])))] \
         + inlets(airframe, curves)
@@ -768,9 +868,9 @@ def wheel_fairing(axle, sections):
     top, bottom, half = column(1), column(2), column(3)
 
     def ring(fs):
-        mid = (top(fs) + bottom(fs)) / 2
+        outline = (half(fs), (top(fs) + bottom(fs)) / 2, top(fs), bottom(fs), 4.0)
         return [(axle[0] + x, axle[1] + y, axle[2] + z) for x, y, z in
-                g.banded_ring(fs, half(fs), mid, top(fs), bottom(fs), 4.0, [], [10])]
+                g.banded_ring(fs, lambda theta: g.superellipse_point(*outline, theta), None, [], [10])]
 
     return piece("paint_white", g.loft([ring(fs) for fs in g.subdivide([s[0] for s in sections], 3.5)]))
 

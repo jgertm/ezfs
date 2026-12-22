@@ -139,6 +139,7 @@ Find each crease, step, and fillet of the real aircraft in drawings and photogra
 Apply these rules to the skin between them.
 
 - Fit each long curve with a small number of knots. Record the error of the fit in each view.
+- Smooth measured points within the error of the measurement (`fair_curve`). Give the skin the normals of the smooth surface.
 - Where the outline has a corner, use a separate surface on each side. One curve through the corner makes waves. The canopy of the PC-21 is an example.
 - Add a wing fillet only if the aircraft has one. Take its size and its shape at the edges from the sources.
 - Where the real skin is continuous across a joint of the mesh, use the same points and normals on both sides.
@@ -176,7 +177,7 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - List the half width of the fuselage along several waterlines. Look for a dent or a step where the top climbs into the windshield.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
-- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. The fuselage test does not find skewed faces.
+- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. Look from ahead of each wing. The fuselage test does not find skewed faces.
 - Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
 - Compare the retracted gear with the upper and the lower skins of the wing.
 - Compare the struts, links and doors of the gear with photographs. Check each part that moves with a strut at both ends of its travel.

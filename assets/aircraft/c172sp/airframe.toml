@@ -259,6 +259,8 @@ propeller_fs = -38.8
 source = "threeview:1-3, threeview:1-4, mm:6-15-00 p1"
 basis = "measured"
 note = "Under the wing the top is the cabin roof of the maintenance manual's station figure; it is inside the wing. The bottom of the tailcone is one straight line from FS 59.4 to its end. The squareness follows the cabin's outline in the front view and is an estimate elsewhere."
+# The stations at which the top turns sharply: the foot of the windshield and the foot of the rear window.
+creases = [6.7, 112.8]
 # [FS, WL of top, WL of bottom, half width, WL of greatest width, squareness]
 # Squareness is the superellipse exponent: 2 is an ellipse, larger is boxier.
 sections = [
@@ -326,7 +328,7 @@ scoop_half_width = 5.0
 
 [fuselage.shoulder]
 basis = "estimated"
-note = "The side wall at one waterline, from the cowl past the foot of the windshield to the front door post. Between these stations the squareness of the upper half follows from it, so that the wall stays smooth where the top climbs into the windshield."
+note = "The side wall at one waterline, from the cowl past the foot of the windshield to the front door post. Below the sill, the wall between these stations keeps the squareness of the profile and passes through this line. Above the sill, the windshield rises from it to the top."
 wl = 13.0
 # [FS, half width]
 half_width = [[-6.0, 16.47], [0.0, 17.42], [6.7, 18.4], [15.0, 19.55], [25.0, 20.75], [33.0, 21.4], [45.0, 21.66]]
