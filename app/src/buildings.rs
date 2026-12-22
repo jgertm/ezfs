@@ -12,6 +12,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use building::lod;
 use render::bridges::CELLS;
@@ -71,7 +72,7 @@ pub struct Buildings {
     /// Each tile that has arrived, as read: a child's buildings may be its
     /// parent's (`building::tile`), and the parent is kept while the child
     /// can still arrive, being on the way to it.
-    read: HashMap<TileId, Rc<Tile>>,
+    read: HashMap<TileId, Arc<Tile>>,
     on_gpu: HashMap<TileId, u64>,
     in_flight: HashSet<TileId>,
     failed: HashSet<TileId>,
@@ -461,29 +462,37 @@ async fn fetch(buildings: &Shared, node: Node) -> Result<(), Error> {
         let b = buildings.borrow();
         format!("{}?v={}", b.root.path(node.id()), node.digest)
     };
-    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
     let parent = {
         let b = buildings.borrow();
         (node.id().level > b.root.root_level).then(|| b.read.get(&node.id().ancestor(node.id().level - 1)).cloned()).flatten()
     };
-    // Two pieces of work, each in a frame of its own while the flight
-    // is flown.
-    crate::turn::heavy().await;
-    let tile = Tile::decode(&bytes, node.id(), parent.as_deref()).map_err(|e| error(&e))?;
-    if tile.id != node.id() {
-        return Err(error(&"not the tile its node names"));
-    }
-    crate::turn::heavy().await;
-    let made = mesh(&tile);
-    let far = far_mesh(&tile);
+    let id = node.id();
+    let meshes = |tile: &Tile| (mesh(tile), far_mesh(tile));
+    let (tile, made) = assets::load_decoded(&address, move |bytes| {
+        let tile = Tile::decode(&bytes, id, parent.as_deref()).map_err(|e| e.to_string())?;
+        if tile.id != id {
+            return Err("not the tile its node names".into());
+        }
+        let made = assets::elsewhere().then(|| meshes(&tile));
+        Ok((tile, made))
+    })
+    .await?;
+    let (made, far) = match made {
+        Some(made) => made,
+        // On the frame thread: two pieces of work, each in a frame of
+        // its own while the flight is flown.
+        None => {
+            crate::turn::heavy().await;
+            meshes(&tile)
+        }
+    };
     let mut b = buildings.borrow_mut();
     b.children.insert(tile.id, tile.children.clone());
     b.meshes.insert(tile.id, (Rc::new(made), u64::MAX / 2));
     if let Some(far) = far {
         b.far.insert(tile.id, Rc::new(far));
     }
-    b.read.insert(tile.id, Rc::new(tile));
+    b.read.insert(tile.id, Arc::new(tile));
     Ok(())
 }
 

@@ -5,6 +5,31 @@ use std::task::{Poll, Waker};
 
 type Job = Box<dyn FnOnce() + Send>;
 
+/// The threads and the jobs that wait, where `widen` has said.
+static WIDE: OnceLock<(usize, usize)> = OnceLock::new();
+
+/// Has `threads` prepare the assets, and `jobs` wait for them: for a
+/// program that flies nothing. Before the first asset is read.
+pub fn widen(threads: usize, jobs: usize) {
+    let _ = WIDE.set((threads, jobs));
+}
+
+pub fn wide() -> bool {
+    WIDE.get().is_some()
+}
+
+static INLINE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Prepares the assets on the frame thread from now on, a piece at a time
+/// (`turn::heavy`), as the page does: for a test that counts frames.
+pub fn prepare_inline() {
+    INLINE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn inline() -> bool {
+    INLINE.load(std::sync::atomic::Ordering::Relaxed) || std::env::var_os("EZFS_STREAM_INLINE").is_some()
+}
+
 struct Workers {
     sender: mpsc::SyncSender<Job>,
     waiting: Arc<Mutex<Vec<Waker>>>,
@@ -13,13 +38,14 @@ struct Workers {
 fn workers() -> &'static Workers {
     static SENDER: OnceLock<Workers> = OnceLock::new();
     SENDER.get_or_init(|| {
-        let (send, receive) = mpsc::sync_channel::<Job>(5);
-        let receive = Arc::new(Mutex::new(receive));
-        let waiting: Arc<Mutex<Vec<Waker>>> = Arc::default();
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         // Leave CPU capacity for simulation, the driver and audio. In
         // particular, avoid eight competing decompressions on Deck's APU.
-        for n in 0..cores.saturating_sub(2).clamp(1, 2) {
+        let (threads, jobs) = WIDE.get().copied().unwrap_or((cores.saturating_sub(2).clamp(1, 2), 5));
+        let (send, receive) = mpsc::sync_channel::<Job>(jobs);
+        let receive = Arc::new(Mutex::new(receive));
+        let waiting: Arc<Mutex<Vec<Waker>>> = Arc::default();
+        for n in 0..threads {
             let receive = receive.clone();
             let waiting = waiting.clone();
             std::thread::Builder::new().name(format!("asset-{n}")).spawn(move || {
@@ -47,7 +73,7 @@ struct Completion<T> {
 
 pub async fn run<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     // Diagnostic control: same asset preparation on the frame thread for A/B.
-    if std::env::var_os("EZFS_STREAM_INLINE").is_some() {
+    if inline() {
         return work();
     }
     let completion = Arc::new(Mutex::new(Completion { result: None, waker: None }));

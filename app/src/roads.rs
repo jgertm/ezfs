@@ -294,8 +294,7 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), Error> {
             r.arrived.push((id, words));
         }
         Item::Page(root) => {
-            let bytes = assets::load_bytes(&address).await?;
-            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            let page = assets::load_light(&address, |bytes| Page::decode(&bytes).map_err(|e| e.to_string())).await?;
             if page.root != root {
                 return Err(error(&"holds another page"));
             }
