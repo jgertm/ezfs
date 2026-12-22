@@ -23,7 +23,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-BAZEL = "--config=rbe --config=ci"
+# With a line on the progress now and then: the drawing takes minutes.
+BAZEL = "--config=rbe --config=ci --show_progress --show_progress_rate_limit=20"
 # An action for the Deck fails with this if the Deck sleeps or is off.
 AWAY = 'No registered executors in pool "deck"'
 # The commit status that a merge requires.
