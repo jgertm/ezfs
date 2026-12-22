@@ -8,7 +8,6 @@ aircraft_model(
     flight = ":flight",
     reference = ":reference",
     model = "model.py",
-    extra_poses = {"gear_up": ["gear=1"]},
     visibility = ["//visibility:public"],
 )
 

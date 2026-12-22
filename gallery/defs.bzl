@@ -232,18 +232,19 @@ def _drawn(s, added = ""):
         height = NATIVE_HEIGHT if s.native else HEIGHT,
     )
 
-# The four views of a drawing: the chase camera's yaw and pitch, degrees.
+# The views of a drawing, and the underside: the chase camera's yaw and pitch, degrees.
 # With no pitch the camera is 15.3 degrees above the aircraft
 # (`CHASE_ABOVE`, app/src/scene.rs).
-_FOUR_VIEWS = {
+_VIEWS = {
     "side": "90,-15.3",
     "top": "0,74.7",
     "front": "180,-15.3",
     "quarter": "140,0",
+    "below": "0,-105.3",
 }
 
 # The aircraft fills the picture, through a long lens from far back.
-_FOUR_VIEWS_LENS = ",fit,17"
+_VIEWS_LENS = ",fit,17"
 
 def aircraft_comparison(name, aircraft, model, **kwargs):
     """The model of an aircraft and the same views of each: what aircraft_model compares.
@@ -269,8 +270,8 @@ def aircraft_comparison(name, aircraft, model, **kwargs):
             "in_flight": view("in_flight", "chase", lat = 37.47, lon = -122.10, agl = 600, heading = 318, bank = 20, gear = "up", chase = "140,10"),
         } | {
             # In level flight with only sky around and the softboxes of a studio, the propeller stopped and the gear up.
-            key: view(key, "chase", "&terrain=sky&lights=off", lat = 37.2, lon = -128, agl = 1000, heading = 318, rpm = 0, gear = "up", chase = camera + _FOUR_VIEWS_LENS)
-            for key, camera in _FOUR_VIEWS.items()
+            key: view(key, "chase", "&terrain=sky&lights=off", lat = 37.2, lon = -128, agl = 1000, heading = 318, rpm = 0, gear = "up", chase = camera + _VIEWS_LENS)
+            for key, camera in _VIEWS.items()
         },
         **kwargs
     )

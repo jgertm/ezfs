@@ -465,8 +465,11 @@ pub fn stall_flown(ac: &Aircraft, earth: &Earth, altitude: f64, flap: f64, from:
         Controls { pitch, roll, yaw, ..entry.controls }
     });
     // The stall is where the nose falls although the stick is still
-    // coming back, or two seconds after the stick reaches its stop.
-    let broke = trace.iter().position(|x| x.state.omega.y < -0.05 && x.telemetry.ias < 0.95 * from);
+    // coming back, or two seconds after the stick reaches its stop. A nose
+    // that falls with the flow attached all along the wing is the pilot's
+    // correction of the speed.
+    let separated = |s: &State| ac.strips.iter().zip(&s.attached).any(|(strip, attached)| strip.main && *attached < 0.7);
+    let broke = trace.iter().position(|x| x.state.omega.y < -0.05 && x.telemetry.ias < 0.95 * from && separated(&x.state));
     let stopped = trace.iter().position(|x| x.controls.pitch >= 0.999).map(|i| i + 20);
     let end = [broke, stopped].into_iter().flatten().min().unwrap_or(trace.len() - 1).min(trace.len() - 1);
     let lowest = trace[..=end].iter().map(|x| x.telemetry.ias).fold(f64::MAX, f64::min);

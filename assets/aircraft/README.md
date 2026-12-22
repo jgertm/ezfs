@@ -99,6 +99,8 @@ Define the pivot and axis in the geometry. Check the resulting motion against th
 Each lifting-surface station gives leading-edge FS, BL, WL, chord, and incidence.
 Use degrees for station incidence. Order stations from root to tip.
 Use `mirror` for a symmetric surface. Align strip boundaries with control boundaries where possible.
+Use a maximum of 32 strips for the aircraft and two controls for each strip.
+Make each strip at least a third of its chord wide. Narrower strips make the lifting line unsteady.
 Specify propeller rotation as seen from behind. Use radius and chord fractions for blade sections.
 
 ## Reference data
@@ -114,7 +116,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 1. Create a directory under `assets/aircraft/` with a lowercase aircraft identifier.
 2. Record the manufacturer's flight manual, maintenance drawings, and type certificate data sheets.
 3. Establish the datum from a named frame and an independent published arm.
-4. Check the drawing scale against published dimensions in each view.
+4. Check the drawing scale against published dimensions in each view and along each axis. A scan can have different scales.
 5. Record the uncertainty of each measured dimension.
 6. Define the loading stations, moving parts, reference geometry, and checks in `airframe.toml`.
 7. Build the visual model from the measured cross-sections and planforms.
@@ -130,6 +132,9 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
+The Blender renders show the aircraft on its wheels. Compare a drawing with a level projection of the model.
+Look for flight tests of related variants. They can give control travel, surface incidence, and stability.
+Refer the engine speed and the governor speed to the propeller shaft. Take the gear ratio from a source.
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.
 Estimate missing parameters for this aircraft. Keep reusable tools independent of aircraft names.
 
@@ -138,9 +143,17 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Integrate the measured planform and compare its area with the published wing area.
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
+- Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
+- Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
+- Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
 - Check each published operating point under its stated conditions. Keep unexplained flight-model deviations visible in the tests and aircraft guide.
+- Fit the flight model from at least three different starts. Confirm that the results agree.
+- Explain each fitted parameter that stops at the end of its range.
+- Measure the stall from several entry speeds and at two weights. Confirm that the entry speed has little effect.
+- Compare the neutral point with a flight test. Confirm that the centre of gravity is forward of it.
+- Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
 - Run `bazelisk test //assets/aircraft/<id>:all`.
 - Run `bazelisk build //assets/aircraft/<id>:all`.
 

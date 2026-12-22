@@ -7,7 +7,7 @@ aircraft_model(
     airframe = "airframe.toml",
     flight = ":flight",
     reference = ":reference",
-    # Places where parts meet, which the whole-aircraft previews are too far away to show.
+    # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
     details = {
         "main_gear": ["main_gear_leg_left"],
         "nose_gear": ["nose_gear_steering"],

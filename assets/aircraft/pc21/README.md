@@ -7,8 +7,8 @@ Select the aircraft from the pause menu or use `aircraft=pc21` in the address.
 | Task | Command |
 |---|---|
 | Build the aircraft | `bazelisk build //assets/aircraft/pc21:all` |
-| Inspect the four-view sheet | `bazelisk build //assets/aircraft/pc21:pc21_four_view` |
-| Inspect gear and surface travel | `bazelisk build //assets/aircraft/pc21:pc21_preview_gear_up //assets/aircraft/pc21:pc21_preview_deflected` |
+| Draw the standard views | `bazelisk build --config=rbe //assets/aircraft/pc21:pc21_comparison` |
+| Inspect surface travel and extended gear | `bazelisk build //assets/aircraft/pc21:pc21_preview_deflected //assets/aircraft/pc21:pc21_preview_extended` |
 | Compare published performance | `bazelisk run //assets/aircraft/pc21:flight_fit -- --report` |
 | Run the checks | `bazelisk test //assets/aircraft/pc21:all` |
 

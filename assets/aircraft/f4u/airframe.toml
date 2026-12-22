@@ -19,6 +19,10 @@ url = "https://www.masseyaero.org/projects/corsair/"
 title = "Bureau of Aeronautics, F4U-1D-1C Airplane Characteristics & Performance, 1 August 1945"
 url = "https://www.wwiiaircraftperformance.org/f4u/f4u-1d-acp.pdf"
 
+[sources.naca]
+title = "NACA RM A7C05, Measurements in Flight of the Flying Qualities of a Chance Vought F4U-4 Airplane, 1947"
+url = "https://ntrs.nasa.gov/citations/20050081862"
+
 [sources.skytamer]
 title = "Chance Vought F4U-1D, dimensions and performance"
 url = "https://www.skytamer.com/Chance_Vought_F4U-1D.html"
@@ -30,14 +34,55 @@ title = "Estimates for the clean aircraft at the reference load"
 span = 12.4968 # Massey, 41 ft
 area = 29.17 # Navy p. 7,, 314 square feet
 
-# Station zero is the propeller disc. All arms and limits are estimates.
+# Navy p. 7 (three-view). The scan has 28 mm in each pixel. Its scale is not the
+# same in each view: 28.12 mm along the plan view and 27.75 mm along the side view,
+# from the published length. Station zero is the propeller disc. The reading
+# error is about 0.02 m.
+# [FS, top WL, bottom WL, half width, WL of greatest width, upper exponent]
+[fuselage]
+sections = [
+  [0.23, 0.540, -0.540, 0.540, 0.00, 2.00],
+  [0.31, 0.630, -0.620, 0.628, 0.00, 2.00],
+  [0.60, 0.670, -0.660, 0.664, 0.00, 2.00],
+  [1.20, 0.673, -0.662, 0.665, 0.00, 2.00],
+  [1.74, 0.722, -0.685, 0.670, 0.00, 1.90],
+  [2.49, 0.757, -0.690, 0.668, 0.00, 1.80],
+  [3.25, 0.800, -0.680, 0.650, 0.00, 1.65],
+  [3.56, 0.825, -0.670, 0.643, 0.00, 1.50],
+  [3.60, 0.830, -0.670, 0.641, 0.00, 1.47],
+  [3.85, 0.970, -0.660, 0.626, 0.00, 1.27],
+  [4.10, 1.128, -0.645, 0.615, 0.00, 1.24],
+  [4.32, 1.208, -0.630, 0.604, 0.00, 1.23],
+  [4.60, 1.178, -0.610, 0.590, 0.00, 1.23],
+  [4.95, 1.117, -0.590, 0.568, 0.01, 1.26],
+  [5.27, 1.090, -0.581, 0.544, 0.03, 1.32],
+  [5.77, 1.030, -0.538, 0.502, 0.05, 1.50],
+  [6.53, 0.937, -0.456, 0.428, 0.09, 1.60],
+  [7.35, 0.802, -0.339, 0.333, 0.15, 1.70],
+  [8.04, 0.690, -0.190, 0.247, 0.22, 1.80],
+  [8.79, 0.585, 0.000, 0.165, 0.28, 1.90],
+  [9.30, 0.488, 0.113, 0.095, 0.31, 2.00],
+  [9.55, 0.420, 0.150, 0.060, 0.31, 2.00],
+  [9.69, 0.400, 0.190, 0.037, 0.31, 2.00],
+  [9.74, 0.350, 0.270, 0.014, 0.31, 2.00],
+]
+
+# Navy p. 7: the 20 mm cannon of the F4U-1C, two in each wing. The F4U-1D had
+# six 0.50-inch guns. They do not fire. [BL, WL, muzzle FS, fairing front FS]
+[armament]
+cannon = [[2.66, -0.66, 1.01, 1.42], [2.89, -0.655, 1.30, 1.70]]
+
+# The balance arms and limits are estimates. The leading edge of the 94-inch mean
+# chord is at FS 1.86. The reference is at 27.6% of it, near the aft limit of 27% for
+# good stability on the approach (NACA RM A7C05, p. 10). The limits are 22% and the
+# aft position of those tests, 33.6%.
 [cg]
-normal_forward = [[4089, 3.16], [5000, 3.16]]
-normal_aft = [[4089, 3.50], [5000, 3.50]]
+normal_forward = [[4089, 2.40], [5000, 2.40]]
+normal_aft = [[4089, 2.68], [5000, 2.68]]
 
 [cg.reference]
 weight = 4800
-fs = 3.35
+fs = 2.52
 wl = 0.0
 
 [loading]
@@ -47,7 +92,7 @@ reference = [91, 620]
 
 [loading.empty]
 weight = 4089 # Massey, 9014 lb
-moment = 13936.35
+moment = 9967.85
 wl = -0.008902
 
 [[loading.station]]
@@ -58,14 +103,14 @@ max = 130
 
 [[loading.station]]
 name = "Main fuel"
-fs = 2.775
+fs = 2.75
 wl = 0.0
 max = 646 # 237 US gal at an estimated 0.72 kg/l
 
 [speeds.rotation]
 basis = "derived"
 source = "sim:about 1.1 times clean stall"
-keas = 99
+keas = 90
 flap = 0.0
 
 [speeds.best_climb]
@@ -99,7 +144,9 @@ navy = { color = [0.014, 0.040, 0.080], metallic = 0.18, roughness = 0.39 }
 blue = { color = [0.056, 0.133, 0.215], metallic = 0.1, roughness = 0.42 }
 white = { color = [0.85, 0.88, 0.86], metallic = 0.0, roughness = 0.5 }
 black = { color = [0.012, 0.014, 0.018], metallic = 0.0, roughness = 0.7 }
+metal = { color = [0.17, 0.18, 0.19], metallic = 0.5, roughness = 0.45 }
 steel = { color = [0.44, 0.48, 0.51], metallic = 0.7, roughness = 0.3 }
+exhaust = { color = [0.060, 0.045, 0.036], metallic = 0.4, roughness = 0.65 }
 yellow = { color = [1.0, 0.58, 0.01], metallic = 0.0, roughness = 0.4 }
 glass = { color = [0.035, 0.095, 0.14], metallic = 0.0, roughness = 0.12 }
 
@@ -107,9 +154,9 @@ glass = { color = [0.035, 0.095, 0.14], metallic = 0.0, roughness = 0.12 }
 tolerance = 0.015
 
 [checks.ground]
-wl = -2.01
-fs = 2.65
-pitch = 12.0
+wl = -2.279
+fs = 1.915
+pitch = 11.39
 resting_on = ["main_wheel_left", "main_wheel_right", "tail_wheel"]
 
 [[checks.dimension]]
@@ -131,15 +178,22 @@ measure = "extent"
 nodes = ["horizontal_tail_left", "horizontal_tail_right"]
 axis = "bl"
 equals = 5.0292 # Navy p. 7, 16 ft 6 in
-tolerance = 0.10
 
 [[checks.dimension]]
 what = "overall length"
 measure = "extent"
 nodes = "all"
 axis = "fs"
-equals = 10.17 # Navy p. 7, approximately 33 ft 4 in
-tolerance = 0.30
+equals = 10.163 # Navy p. 7, 33 ft 4 1/8 in
+tolerance = 0.03
+
+[[checks.dimension]]
+what = "main wheel track"
+measure = "separation"
+from = "main_wheel_left"
+to = "main_wheel_right"
+axis = "bl"
+equals = 3.683 # Navy p. 7, 12 ft 1 in
 
 [[flight_check]]
 field = "mass"
@@ -156,25 +210,37 @@ field = "wing_area"
 equals = "overall.area"
 tolerance = 0.01
 
-# Estimated stations [aft, right, up, chord, incidence in degrees].
+# Navy p. 7: stations [aft, right, up, chord, incidence in degrees] measured
+# from the plan and front views. The chords are the published 105 inches at the
+# fold and 71.38 inches at the tip (NACA RM A7C05, p. 4), which give the published
+# area. The plan view shows a root chord of 2.625 m, and the side view 2.69 m.
+# `hinge` is the fuselage station of a straight hinge line at its two ends.
+# The root incidence is 2 degrees (NACA RM A7C05, p. 4). The twist is an estimate.
+# The first strip includes the part of the wing in the fuselage. A separate
+# strip there stalls before the exposed wing. Keep each strip at least a third
+# of its chord wide. Narrower strips make the lifting line unsteady.
+# One strip with the area of the round tip covers each tip.
+# `horn` is the chord fraction where a balance horn starts. The aerodynamic
+# model uses the hinge line for the horn.
 [[aero.surface]]
 name = "wing"
 section = "wing"
 mirror = true
 span_axis = "bl"
 stations = [
-  [2.35, 0, -0.12, 3.12, 2],
-  [2.35, 0.72, -0.18, 3.12, 2],
-  [2.45, 2.0, -0.73, 2.89, 2],
-  [2.91, 3.85, -0.43, 2.22, 1],
-  [3.45, 5.95, -0.09, 1.35, 0],
-  [3.94, 6.2484, -0.04, 0.30, 0],
+  [1.775, 0, -0.317, 2.667, 2],
+  [1.775, 2.20, -0.722, 2.667, 2],
+  [1.860, 3.52, -0.53, 2.388, 1.3],
+  [1.976, 5.25, -0.292, 2.023, 0.5],
+  [2.05, 5.80, -0.195, 1.64, 0.2],
+  [2.45, 6.2484, -0.095, 0.45, 0], # Same area as the round tip
 ]
-strips = [1, 2, 2, 3, 1]
+strips = [2, 2, 2, 1, 1]
 controls = [
-  {part="flap_inner_right", mirror_part="flap_inner_left", from=0.72, to=2.0, chord_fraction=[0.27,0.27]},
-  {part="flap_outer_right", mirror_part="flap_outer_left", from=2.0, to=3.85, chord_fraction=[0.27,0.27]},
-  {part="aileron_right", mirror_part="aileron_left", from=3.85, to=5.95, chord_fraction=[0.22,0.22]},
+  {part="flap_inner_right", mirror_part="flap_inner_left", from=0.66, to=1.58, hinge=[3.876,3.876], chord_fraction=[0.212,0.212]},
+  {part="flap_centre_right", mirror_part="flap_centre_left", from=1.58, to=2.20, hinge=[3.876,3.876], chord_fraction=[0.212,0.212]},
+  {part="flap_outer_right", mirror_part="flap_outer_left", from=2.20, to=3.52, hinge=[3.876,3.758], chord_fraction=[0.212,0.205]},
+  {part="aileron_right", mirror_part="aileron_left", from=3.52, to=5.80, hinge=[3.803,3.482], chord_fraction=[0.20,0.195]},
 ]
 
 [[aero.surface]]
@@ -182,11 +248,13 @@ name = "horizontal_tail"
 section = "tail"
 mirror = true
 span_axis = "bl"
-stations = [[7.82,0,0.38,1.95,0], [8.45,2.36,0.38,1.04,0], [8.86,2.56,0.38,0.28,0]]
+# The incidence is 1.25 degrees (NACA RM A7C05, p. 5). The F4U-4 has the same tail.
+stations = [[8.074,0,0.42,1.410,1.25], [8.414,2.06,0.42,0.846,1.25], [8.62,2.5146,0.42,0.47,1.25]]
 strips = [3,1]
 controls = [
-  {part="elevator_right", mirror_part="elevator_left", from=0, to=2.36, chord_fraction=[0.39,0.39]},
-  {part="elevator_trim", from=0, to=2.36, side="right", chord_fraction=[0.15,0.15]},
+  {part="elevator_right", mirror_part="elevator_left", from=0, to=2.06, hinge=[8.889,8.889], chord_fraction=[0.42,0.44]},
+  {part="elevator_right", mirror_part="elevator_left", from=2.06, to=2.5146, chord_fraction=[0.44,0.44], horn=0.25},
+  {part="elevator_trim", from=0, to=2.06, side="right", chord_fraction=[0.15,0.15]},
 ]
 
 [[aero.surface]]
@@ -194,19 +262,23 @@ name = "fin"
 section = "tail"
 span_axis = "wl"
 aspect_factor = 1.55
-stations = [[7.62,0,0.05,2.46,0], [8.63,0,1.84,1.42,0], [9.20,0,2.05,0.50,0]]
-strips = [3,1]
-controls = [{part="rudder", from=0.05, to=1.84, chord_fraction=[0.43,0.43]}]
+# The leading edge is offset 2 degrees left (NACA RM A7C05, p. 5).
+stations = [[7.285,0,0.55,1.765,2], [7.666,0,1.64,1.164,2], [7.98,0,2.23,0.586,2]]
+strips = [2,1]
+controls = [
+  {part="rudder", from=0.69, to=1.64, chord_fraction=[0.567,0.662]},
+  {part="rudder", from=1.64, to=2.23, chord_fraction=[0.662,0.70], horn=0.0},
+]
 
 [[aero.body]]
 name = "fuselage"
-at = [3.7,0,0]
-areas = [2.45,13,11]
+sections = "fuselage.sections"
+fullness = 0.75 # an ellipse is 0.785; the ridge behind the hood is less
 
 [[aero.body]]
 name = "gear"
 mirror_name = "left gear"
-at = [2.65,2.07,-1.52]
+at = [1.915,1.8415,-1.6]
 areas = [0.43,0.7,0.25]
 retracts = true
 
@@ -240,6 +312,16 @@ basis = "published"
 source = "poh:27, poh:40"
 travel = [0, 50]
 
+[parts.flap_centre_left]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "poh:27, poh:40"
+travel = [0, 50]
+
 [parts.flap_outer_left]
 kind = "hinge"
 control = "flap"
@@ -256,8 +338,9 @@ control = "aileron"
 sense = 1
 positive = "aft down"
 moves = ["aft", "down"]
-basis = "estimated"
-travel = [-19, 15]
+basis = "published"
+source = "naca:fig. 5"
+travel = [-18.75, 13.75]
 
 [parts.elevator_left]
 kind = "hinge"
@@ -265,8 +348,9 @@ control = "elevator"
 sense = 1
 positive = "aft down"
 moves = ["aft", "down"]
-basis = "estimated"
-travel = [-27, 20]
+basis = "published"
+source = "naca:fig. 3"
+travel = [-23.9, 17.1]
 
 [parts.main_gear_left]
 kind = "hinge"
@@ -295,6 +379,16 @@ basis = "published"
 source = "poh:27, poh:40"
 travel = [0, 50]
 
+[parts.flap_centre_right]
+kind = "hinge"
+control = "flap"
+sense = 1
+positive = "aft down"
+moves = ["aft", "down"]
+basis = "published"
+source = "poh:27, poh:40"
+travel = [0, 50]
+
 [parts.flap_outer_right]
 kind = "hinge"
 control = "flap"
@@ -311,8 +405,9 @@ control = "aileron"
 sense = -1
 positive = "aft down"
 moves = ["aft", "down"]
-basis = "estimated"
-travel = [-19, 15]
+basis = "published"
+source = "naca:fig. 5"
+travel = [-18.75, 13.75]
 
 [parts.elevator_right]
 kind = "hinge"
@@ -320,8 +415,9 @@ control = "elevator"
 sense = 1
 positive = "aft down"
 moves = ["aft", "down"]
-basis = "estimated"
-travel = [-27, 20]
+basis = "published"
+source = "naca:fig. 3"
+travel = [-23.9, 17.1]
 
 [parts.main_gear_right]
 kind = "hinge"
@@ -371,8 +467,9 @@ control = "rudder"
 sense = 1
 positive = "aft left"
 moves = ["aft", "left"]
-basis = "estimated"
-travel = [-30, 30]
+basis = "published"
+source = "naca:fig. 4"
+travel = [-25, 25]
 
 [parts.elevator_trim]
 kind = "hinge"
@@ -380,15 +477,16 @@ control = "elevator_trim"
 sense = 1
 positive = "aft down"
 moves = ["aft", "down"]
-basis = "estimated"
-travel = [-20, 20]
+basis = "published"
+source = "naca:5"
+travel = [-10, 20]
 
 [parts.fork_left]
 kind = "hinge"
 control = "gear"
 sense = 1
 positive = "turn wheel flat into wing"
-moves = ["right", "forward"]
+moves = ["left", "aft"]
 basis = "estimated"
 travel = [0, 90]
 
@@ -397,7 +495,7 @@ kind = "hinge"
 control = "gear"
 sense = 1
 positive = "turn wheel flat into wing"
-moves = ["right", "forward"]
+moves = ["right", "aft"]
 basis = "estimated"
 travel = [0, 90]
 
@@ -427,10 +525,10 @@ outer = ["fuselage"]
 [panel]
 kind = "fighter_six_pack"
 size = [336, 228]
-centre = [0.0, 0.91, 4.10]
+centre = [0.0, 0.79, 4.04]
 scale = 0.00137
 
 [panel.attitude]
-eye = [0.0, 1.18, 4.72]
+eye = [0.0, 1.06, 4.66]
 centre = [168, 60]
 radius = 38

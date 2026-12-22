@@ -7,3 +7,15 @@ propeller_in = 158
 blades = 3
 power_hp = 2000
 rpm = 2700
+
+[values.engine]
+citation = { document = "navy", page = "1", pdf_page = 1 }
+note = "R-2800-8W. Crankshaft turns for each propeller turn."
+gear_ratio = 2.0
+
+[values.stability]
+citation = { document = "naca", page = "fig. 11(a)", pdf_page = 49 }
+note = "F4U-4, stick fixed, in the glide with the flaps and gear up at 9,000 ft and 12,200 lb. Fractions of the 94-inch mean chord."
+weight_lb = 12200
+speed_mph = 200
+neutral_point = 0.365
