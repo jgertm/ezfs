@@ -114,3 +114,16 @@ fn the_first_frame_of_a_night_after_a_day_has_its_lights() {
     assert!(night > day + 1000, "{night} lights by night, {day} by day");
     assert_eq!(first, night);
 }
+
+/// The first scene that a program draws has the haze that later ones
+/// have, which hides the glare of the far lights.
+#[test]
+fn the_first_scene_has_the_glare_that_a_later_one_has() {
+    let scene = "paused&still&camera=cockpit&hide-aircraft&lat=37.8&lon=-122.25&agl=900&heading=300&date=2026-06-21&time=04:30";
+    let mut sim = headless::settled(scene, DECK);
+    let own = sim.body("data-glare");
+    then(&mut sim, &format!("{SCENE}&{SAP_CENTER}"));
+    then(&mut sim, scene);
+    assert!(own.is_some());
+    assert_eq!(own, sim.body("data-glare"));
+}

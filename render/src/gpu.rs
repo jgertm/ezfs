@@ -6862,7 +6862,7 @@ impl Renderer {
             cascades: None,
             casting_seen: None,
             atmosphere_buffer,
-            atmosphere: None,
+            atmosphere: Some(atmosphere.clone()),
             tone_buffer,
             water_buffer,
             waves_buffer,
