@@ -29,8 +29,8 @@
     },
     {
       "match": "^Timing the frames of //comparisons:heatmap_comparison_region_cells",
-      "seconds": 300,
-      "why": "The frame rates of 288 cells and six spots on the one Deck; more actions would only add 10 s each to start (approved 2026-12-22)."
+      "seconds": 360,
+      "why": "The frame rates of 288 cells and six spots on the one Deck, in two flights each; more actions would only add 10 s each to start (approved 2026-12-22, for two flights too)."
     },
     {
       "match": "^Timing the frames of //comparisons:mac",
