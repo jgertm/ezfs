@@ -242,14 +242,14 @@ def flight_comparison(name, flights, visibility = VISIBLE, **kwargs):
         **kwargs
     )
 
-def _only_impl(ctx):
-    return OnlyInfo(names = ctx.build_setting_value)
+def _views_impl(ctx):
+    return ViewsInfo(views = ctx.build_setting_value)
 
-OnlyInfo = provider(doc = "The views of a heat map to time.", fields = {"names": "spots by their names, and places as LAT,LON"})
+ViewsInfo = provider(doc = "Views to time.", fields = {"views": "a list, as `--only` or `--view` of src/time_cells.rs takes one"})
 
-only_flag = rule(
-    implementation = _only_impl,
-    doc = "A flag with the views of a heat map to time, for work on one of them (README.md). Without it, all.",
+views_flag = rule(
+    implementation = _views_impl,
+    doc = "A flag with views to time in place of a heat map, for work on one of them (README.md). Without it, all.",
     build_setting = config.string_list(flag = True, repeatable = True),
 )
 
@@ -266,7 +266,9 @@ def _cells_impl(ctx):
             "--size=%dx%d" % (ctx.attr.width, ctx.attr.height),
             "--frames=%d" % ctx.attr.frames,
             "--out=" + ctx.outputs.out.path,
-        ] + ctx.attr.views + (["--only=" + name for name in ctx.attr.only[OnlyInfo].names] if ctx.attr.only else []),
+        ] + ctx.attr.views + (
+            ["--only=" + name for name in ctx.attr.only[ViewsInfo].views] + ["--view=" + view for view in ctx.attr.view[ViewsInfo].views] if ctx.attr.only else []
+        ),
         outputs = [ctx.outputs.out],
         mnemonic = "ComparisonCells",
         progress_message = "Timing the frames of %{label}",
@@ -283,7 +285,8 @@ _cells = rule(
         "height": attr.int(mandatory = True),
         "frames": attr.int(mandatory = True),
         "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
-        "only": attr.label(providers = [OnlyInfo], doc = "The `only_flag` of a region."),
+        "only": attr.label(providers = [ViewsInfo], doc = "For a region, the flag that names some of its views."),
+        "view": attr.label(providers = [ViewsInfo], doc = "With it, the flag that has other views by their addresses."),
         "out": attr.output(mandatory = True),
     },
     exec_compatible_with = ON_DECK_ALONE,
@@ -337,6 +340,7 @@ def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", sp
             frames = frames,
             views = ["--level=%d" % level] + ["--spot=%s=%s" % spot for spot in spots.items()],
             only = "//comparisons:only",
+            view = "//comparisons:view",
             out = cells + ".json",
             tags = ["manual"],
             **kwargs

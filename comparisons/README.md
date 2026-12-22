@@ -148,6 +148,14 @@ bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//co
 bazelisk build --config=rbe //comparisons:heatmap_comparison_aircraft_pc21
 ```
 
+To time a view with a different address, use the flag `view` with a name and the address.
+The address has `lat`, `lon`, and `heading`. It can also start with a spot or a place in a cell.
+For example, find what the bridge decks and the landmarks cost:
+
+```sh
+bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//comparisons:only="Downtown SF" --//comparisons:view="no decks=Downtown SF&decks=off" --//comparisons:view="no landmarks=Downtown SF&landmarks=off"
+```
+
 One view repeats less well than the mean of all. Use the full map to compare commits.
 
 | In the report | Meaning |
