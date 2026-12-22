@@ -4,8 +4,7 @@ name: deploy
 
 on:
   push:
-    # TODO: remove t3/cache-main-deploy-builds after the first test run.
-    branches: [main, t3/cache-main-deploy-builds]
+    branches: [main]
   workflow_dispatch:
 
 # One publish at a time. A push waits for the publish before it.
@@ -52,8 +51,7 @@ jobs:
           [[ -n $BUILDBUDDY_API_KEY ]] || { echo "set the secret BUILDBUDDY_API_KEY" >&2; exit 1; }
           script='bazel build --config=rbe --config=ci //deploy'
           headers=()
-          # TODO: temporary: the test branch publishes too, until it is merged.
-          if [[ $GITHUB_REF == refs/heads/main || $GITHUB_REF == refs/heads/t3/cache-main-deploy-builds ]]; then
+          if [[ $GITHUB_REF == refs/heads/main ]]; then
             [[ -n $CLOUDFLARE_ACCOUNT_ID && -n $CLOUDFLARE_API_TOKEN ]] ||
               { echo "set the secrets CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN" >&2; exit 1; }
             # bb splits a header at its commas, and a header that comes twice
