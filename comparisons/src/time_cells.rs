@@ -32,6 +32,14 @@ mod turns;
 /// the full clock would take as long as all the rest.
 const BEFORE: u32 = 4;
 
+/// How near the frames of two flights are that nothing disturbed, as a part:
+/// the times of a view flown again differ by less. Something on the machine
+/// can stop it for a moment, which made a frame 30 % longer.
+const NEAR: f64 = 0.05;
+
+/// Flights of a view, at most: if no two are near, the nearest two count.
+const FLIGHTS: usize = 6;
+
 /// Points along a side of a tile at which the map knows land from water.
 const GROUND: usize = 16;
 
@@ -121,7 +129,7 @@ struct Cells {
     #[arg(long, value_delimiter = ',')]
     cameras: Vec<String>,
 
-    /// Frames timed in each view
+    /// Frames timed in each view, half of them in each of two flights
     #[arg(long)]
     frames: u32,
 
@@ -336,6 +344,32 @@ fn fly(sim: &mut Sim, query: &str, timeout: Duration, frames: u32) -> Result<Lap
     Ok(sim.film_lap(BEFORE, frames))
 }
 
+/// The two of these times that are the nearest, and how near, as a part.
+fn nearest(times: &[f64]) -> Option<(usize, usize, f64)> {
+    let pairs = (0..times.len()).flat_map(|b| (0..b).map(move |a| (a, b)));
+    pairs.map(|(a, b)| (a, b, (times[a] / times[b]).ln().abs())).min_by(|x, y| x.2.total_cmp(&y.2))
+}
+
+/// Flies until two flights take the same time: both as one, and how many it
+/// flew. A flight that something disturbed is not among them.
+fn undisturbed(mut fly: impl FnMut() -> Result<Lap, String>) -> Result<(Lap, usize), String> {
+    let mut laps = vec![fly()?];
+    loop {
+        laps.push(fly()?);
+        let times: Vec<f64> = laps.iter().map(|lap| mean(&lap.interval)).collect();
+        let (a, b, apart) = nearest(&times).ok_or("no two flights")?;
+        if apart <= NEAR || laps.len() == FLIGHTS {
+            let flights = laps.len();
+            let (last, mut lap) = (laps.swap_remove(b), laps.swap_remove(a));
+            lap.interval.extend(last.interval);
+            lap.cpu.extend(last.cpu);
+            lap.gpu.extend(last.gpu);
+            lap.passes.extend(last.passes);
+            return Ok((lap, flights));
+        }
+    }
+}
+
 /// Draws the first frame that `fly` times, with all its data: the same
 /// pixels each time. The clock of the simulator does not go on after it, so
 /// it is for after the flights.
@@ -401,12 +435,16 @@ fn run(cli: &Cells) -> Result<(), String> {
     let mut timed: Vec<Value> = Vec::new();
     for View { query, about, cell } in &views {
         let at = Instant::now();
-        let mut fly = || fly(&mut sim, query, Duration::from_secs(cli.machine.timeout), cli.frames).map_err(|e| format!("{query}: {e}"));
+        let mut fly = || fly(&mut sim, query, Duration::from_secs(cli.machine.timeout), cli.frames.div_ceil(2)).map_err(|e| format!("{query}: {e}"));
         // The first flight of all also makes what the simulator keeps.
         if timed.is_empty() {
             fly()?;
         }
-        let mut view = summary(&fly()?);
+        let (lap, flights) = undisturbed(fly)?;
+        let mut view = summary(&lap);
+        if flights > 2 {
+            eprintln!("time_cells: {about} was disturbed: {flights} flights");
+        }
         for (key, value) in about.as_object().into_iter().flatten() {
             view[key] = value.clone();
         }
@@ -463,6 +501,20 @@ mod tests {
             Cli::Time(cells) => Ok(cells),
             Cli::Follow(_) => unreachable!(),
         }
+    }
+
+    #[test]
+    fn a_disturbed_flight_does_not_count() {
+        let flown = |frames: &[f64]| {
+            let mut left = frames.iter();
+            let fly = || Ok(Lap { interval: vec![*left.next().ok_or("flown too often")?], ..Lap::default() });
+            undisturbed(fly).map(|(lap, flights)| (lap.interval, flights))
+        };
+        assert_eq!(flown(&[10.0, 10.2]), Ok((vec![10.0, 10.2], 2)));
+        assert_eq!(flown(&[14.0, 10.0, 10.2]), Ok((vec![10.0, 10.2], 3)));
+        assert_eq!(flown(&[10.0, 14.0, 10.2]), Ok((vec![10.0, 10.2], 3)));
+        // Disturbed all the time.
+        assert_eq!(flown(&[10.0, 20.0, 40.0, 80.0, 100.0, 200.0]), Ok((vec![80.0, 100.0], 6)));
     }
 
     #[test]

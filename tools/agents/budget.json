@@ -33,6 +33,11 @@
       "why": "The frame rates of 288 cells and six spots on the one Deck; more actions would only add 10 s each to start (approved 2026-12-22)."
     },
     {
+      "match": "^Timing the frames of //comparisons:mac",
+      "seconds": 300,
+      "why": "Two versions in turn on the Mac, 16 flights each in each view, built only when asked for by name (approved 2026-12-22)."
+    },
+    {
       "match": "^Compiling Rust",
       "seconds": 60,
       "why": "The landmark crate is 15 s alone (8.5 s in LLVM) and 30 s on a busy machine."
