@@ -281,11 +281,12 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
             let html = image("whole", before)? + &image("whole", after)?;
             return Ok(Outcome::Changed { amount: Amount::FULL, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
         }
-        let difference = gallery::difference(before, after)?;
-        if difference.same() {
+        // A drawing repeats to the last bit, so any other pixel is a change.
+        let other = pixels_a.iter().zip(&pixels_b).filter(|(p, q)| p != q).count();
+        if other == 0 {
             return Ok(Outcome::Same);
         }
-        let amount = Amount { part: difference.share, difference: mean_difference(&pixels_a, &pixels_b) };
+        let amount = Amount { part: other as f64 / pixels_a.len() as f64, difference: mean_difference(&pixels_a, &pixels_b) };
         let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
         return Ok(Outcome::Changed { amount, html: section(name, &what, &pair(before, after)?) });
     }
@@ -368,8 +369,7 @@ fn models(files: &[(&str, &[u8])]) -> String {
 fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
     let modes = selector(&MODES);
     Ok(format!(
-        r#"<form class="diff" autocomplete="off" data-tolerance="{}">{modes}<div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
-        gallery::CHANNEL_TOLERANCE,
+        r#"<form class="diff" autocomplete="off">{modes}<div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
         image("whole", before)?,
         image("whole", after)?
     ))
@@ -477,7 +477,7 @@ mod tests {
         let before = files(&[
             ("a.png", &picture(100, 0)),
             ("faint.png", &picture(100, 0)),
-            ("noise.png", &picture(100, 0)),
+            ("least.png", &picture(100, 0)),
             ("little.png", &picture(100, 0)),
             ("gone.png", &picture(100, 0)),
             ("size.png", &picture(100, 0)),
@@ -489,7 +489,7 @@ mod tests {
         let after = files(&[
             ("a.png", &picture(100, 5000)),
             ("faint.png", &painted(100, 10000, 100)),
-            ("noise.png", &picture(100, 2)),
+            ("least.png", &painted(100, 1, 91)),
             ("little.png", &picture(100, 50)),
             ("size.png", &picture(120, 0)),
             ("counts.json", br#"{"triangles": 12, "draws": [1, 2, 3]}"#),
@@ -499,11 +499,11 @@ mod tests {
             ("come.txt", b"hello"),
         ]);
         let report = report(&before, &after).unwrap();
-        assert_eq!(report["same"], 2, "{report}");
+        assert_eq!(report["same"], 1, "{report}");
         // By how much they differ: `faint` is all of the pixels by a little.
         let changed = report["changed"].as_array().unwrap();
         let names: Vec<&str> = changed.iter().map(|c| c["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["mesh.bin", "size.png", "counts.json", "list.txt", "a.png", "faint.png", "little.png"]);
+        assert_eq!(names, ["mesh.bin", "size.png", "counts.json", "list.txt", "a.png", "faint.png", "little.png", "least.png"]);
         assert_eq!((&changed[4]["part"], &changed[5]["part"]), (&json!(0.5), &json!(1.0)));
         assert!((changed[5]["difference"].as_f64().unwrap() - 10.0 / 255.0).abs() < 1e-9);
         assert_eq!((&report["new"], &report["removed"]), (&json!(["come.txt"]), &json!(["gone.png"])));
@@ -523,7 +523,7 @@ mod tests {
         ] {
             assert!(page.contains(part), "no {part}");
         }
-        assert_eq!(page.matches("type=\"range\"").count(), 3);
+        assert_eq!(page.matches("type=\"range\"").count(), 4);
     }
 
     /// A binary glTF file with a part for each name, a triangle whose first

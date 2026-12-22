@@ -70,7 +70,9 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 
 A model has the modes **Side by side** and **Blink**. Both models have the same view in each mode.
 
-Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
+Two pictures are the same if all their pixels are equal. A scene gives the same pixels each time, after any other scene.
+`//app:headless_scene_order_test` examines the causes of a difference that were found.
+JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.
 GitHub limits the size of an artifact, so a long report has more than one page.
 
