@@ -160,6 +160,32 @@ bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//co
 
 One view repeats less well than the mean of all. Use the full map to compare commits.
 
+### Before and after in one build
+
+Two builds of one view can differ by 5 % with no change, because the clocks of the Deck change. One build that times both versions in turn shows a much smaller difference.
+
+1. Keep the timer and its shaders as they are before the change.
+
+   ```sh
+   bazelisk run --config=rbe //comparisons:keep
+   ```
+
+2. Change a shader or the Rust code of the simulator.
+3. Time both versions in turn, here 16 times each.
+
+   ```sh
+   bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//comparisons:turns=16 --//comparisons:only="Downtown SF" --//comparisons:only=37.75,-122.43
+   ```
+
+The build prints the change of the frame time and of the GPU time, and the passes that changed.
+After `±` is the noise: in 95 % of the builds the true value is in these limits. A smaller change is `not proven`.
+Two equal versions differed by 0.2 % or less in each view, with a noise of 0.2 % to 0.4 % for 16 turns. More turns show a smaller change.
+A slow view takes approximately 15 seconds. The flag needs `only` or `view`.
+
+[turns.rs](src/turns.rs) tells how it excludes the clocks from the difference.
+`comparisons/kept/` holds what `keep` wrote. Git ignores it. Both versions read the data of the world as it is now.
+If you change the arguments of the timer, run `keep` again.
+
 | In the report | Meaning |
 |---|---|
 | Orange | The time of a frame. A darker color is slower. Both maps have the same scale. |

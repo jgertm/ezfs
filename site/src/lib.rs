@@ -147,16 +147,18 @@ pub fn resolve(root: &Path, url_path: &str) -> Option<PathBuf> {
 pub struct Site {
     pub root: PathBuf,
     pub tarred: Tarred,
+    /// A directory whose files take the place of the site's.
+    pub over: Option<PathBuf>,
 }
 
 impl Site {
     pub fn open(root: &Path, tars: &str) -> io::Result<Site> {
-        Ok(Site { root: root.to_path_buf(), tarred: tarred(root, tars)? })
+        Ok(Site { root: root.to_path_buf(), tarred: tarred(root, tars)?, over: None })
     }
 
     /// As `open`, the tars by their index (`index`).
     pub fn open_indexed(root: &Path, index: &str) -> io::Result<Site> {
-        Ok(Site { root: root.to_path_buf(), tarred: indexed(root, index)? })
+        Ok(Site { root: root.to_path_buf(), tarred: indexed(root, index)?, over: None })
     }
 
     /// The file at `path` as the page asks for it, its query (`?v=`)
@@ -164,6 +166,9 @@ impl Site {
     pub fn read(&self, path: &str) -> io::Result<Vec<u8>> {
         let path = path.split_once('?').map_or(path, |(path, _)| path);
         let missing = || io::Error::new(io::ErrorKind::NotFound, format!("{path}: not in the site"));
+        if let Some(bytes) = self.over.as_deref().and_then(|over| fs::read(resolve(over, path)?).ok()) {
+            return Ok(bytes);
+        }
         let file = resolve(&self.root, path).ok_or_else(missing)?;
         match fs::read(&file) {
             Ok(bytes) => Ok(bytes),

@@ -19,6 +19,18 @@ _opt = transition(
     outputs = ["//command_line_option:compilation_mode"],
 )
 
+def _optimised_impl(ctx):
+    executable = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.symlink(output = executable, target_file = ctx.executable.program, is_executable = True)
+    return [DefaultInfo(executable = executable)]
+
+optimised = rule(
+    implementation = _optimised_impl,
+    executable = True,
+    doc = "A program built with -c opt, as a drawer has it.",
+    attrs = {"program": attr.label(mandatory = True, executable = True, cfg = _opt)},
+)
+
 DrawerInfo = provider(doc = "What draws pictures.", fields = {
     "tars": "The path of the index of the site's tars, from the site's root.",
     "manifest": "The path of the list of aircraft, from the site's root.",
@@ -255,22 +267,49 @@ views_flag = rule(
     build_setting = config.string_list(flag = True, repeatable = True),
 )
 
+def _turns_impl(ctx):
+    return TurnsInfo(turns = ctx.build_setting_value)
+
+TurnsInfo = provider(doc = "How a change is timed.", fields = {"turns": "how many times each version flies a view, or 0"})
+
+turns_flag = rule(
+    implementation = _turns_impl,
+    doc = "A flag that times the program and the shaders of now in turn with those in kept/ (README.md), this many times. 0 times only those of now.",
+    build_setting = config.int(flag = True),
+)
+
+def _choice(ctx):
+    """The arguments and the inputs that the flags add: none without a flag."""
+    if not ctx.attr.only:
+        return [], []
+    arguments = ["--only=" + name for name in ctx.attr.only[ViewsInfo].views] + ["--view=" + view for view in ctx.attr.view[ViewsInfo].views]
+    turns = ctx.attr.turns[TurnsInfo].turns
+    if not turns:
+        return arguments, []
+    if not arguments:
+        fail("--//comparisons:turns needs the views to time: --//comparisons:only or --//comparisons:view")
+    program = [file for file in ctx.files.kept if file.basename == "time_cells"]
+    if not program:
+        fail("nothing is kept to time this against: run `bazelisk run --config=rbe //comparisons:keep` before the change")
+    return arguments + ["--turns=%d" % turns, "--kept=" + program[0].dirname], ctx.files.kept
+
 def _cells_impl(ctx):
+    choice, inputs = _choice(ctx)
     drawer = ctx.attr.drawer[DefaultInfo].files_to_run
     info = ctx.attr.drawer[DrawerInfo]
     run_on_deck(
         ctx,
         executable = drawer,
         arguments = [
+            "time",
             "--site=%s.runfiles/%s" % (drawer.executable.path, ctx.workspace_name),
             "--tars=" + info.tars,
             "--query=%s&manifest=%s" % (ctx.attr.query, info.manifest),
             "--size=%dx%d" % (ctx.attr.width, ctx.attr.height),
             "--frames=%d" % ctx.attr.frames,
             "--out=" + ctx.outputs.out.path,
-        ] + ctx.attr.views + (
-            ["--only=" + name for name in ctx.attr.only[ViewsInfo].views] + ["--view=" + view for view in ctx.attr.view[ViewsInfo].views] if ctx.attr.only else []
-        ),
+        ] + ctx.attr.views + choice,
+        inputs = inputs,
         outputs = [ctx.outputs.out],
         mnemonic = "ComparisonCells",
         progress_message = "Timing the frames of %{label}",
@@ -289,6 +328,8 @@ _cells = rule(
         "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
         "only": attr.label(providers = [ViewsInfo], doc = "For a region, the flag that names some of its views."),
         "view": attr.label(providers = [ViewsInfo], doc = "With it, the flag that has other views by their addresses."),
+        "turns": attr.label(providers = [TurnsInfo], doc = "With it, the flag that times a change."),
+        "kept": attr.label(allow_files = True, doc = "What the change is timed against."),
         "out": attr.output(mandatory = True),
     },
     exec_compatible_with = ON_DECK_ALONE,
@@ -343,6 +384,8 @@ def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", sp
             views = ["--level=%d" % level] + ["--spot=%s=%s" % spot for spot in spots.items()],
             only = "//comparisons:only",
             view = "//comparisons:view",
+            turns = "//comparisons:turns",
+            kept = "//comparisons:kept",
             out = cells + ".json",
             tags = ["manual"],
             **kwargs

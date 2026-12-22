@@ -9,3 +9,5 @@ __pycache__/
 /bb-out/
 # The files of main that the presubmit compares with (comparisons/ci.py).
 /comparisons/main/
+# The timer that a change is timed against (comparisons/keep.py).
+/comparisons/kept/
