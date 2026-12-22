@@ -233,6 +233,14 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+# The whole list alone: what each landmark is at each level of detail.
+filegroup(
+    name = "index",
+    srcs = [":landmarks"],
+    output_group = "whole",
+    visibility = ["//comparisons:__pkg__"],
+)
+
 landmark_index(
     name = "landmarks",
     landmarks = BILLBOARDS + [":wind_turbines", ":regional_trees", ":ground_vegetation"] + [":" + name for name in SF_TREE_BANDS + list(STATIONS)] + [":costco_" + id for id in COSTCO_IDS] + [

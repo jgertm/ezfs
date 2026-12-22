@@ -13,6 +13,7 @@ bazelisk query 'attr(tags, "\bcomparison\b", //...)'
 | Comparison | Files | Declared by |
 |---|---|---|
 | `//assets/aircraft/<id>:<id>_comparison` | The model of an aircraft, and its standard views | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
+| `//comparisons:levels` | The triangles and bytes of each landmark at each level of detail | [BUILD.bazel](BUILD.bazel) |
 | `//gallery:landmarks_comparison` | The scenes about a landmark | `compared` in a [scene](../gallery/BUILD.bazel) |
 | `//gallery:weather_comparison` | The scenes about weather | `compared` in a scene |
 | `//gallery:scenes_comparison` | All other scenes | `compared` in a scene |
@@ -69,6 +70,10 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | Blink | Shows `main` and the change in turn at the same place. |
 
 A model has the modes **Side by side** and **Blink**. Both models have the same view in each mode.
+Select **Zebra stripes** to see the shape of the skin. A step in a stripe shows a crease. A ripple in a stripe shows a wave.
+
+A table below the model gives its triangles, vertices, draws, and bytes. It also gives the triangles of each part that has more or fewer.
+An aircraft has one level of detail. A landmark has more, and `//comparisons:levels` gives the triangles at each.
 
 Two pictures are the same if all their pixels are equal. A scene gives the same pixels each time, after any other scene.
 `//app:headless_scene_order_test` examines the causes of a difference that were found.
