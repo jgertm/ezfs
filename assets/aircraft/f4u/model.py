@@ -195,9 +195,10 @@ def fuselage(airframe, body):
     parts.append(paint("navy", g.loft([[(x+dx*k, dy*k, z+h) for dx, dy in ((-.06, 0), (0, .014), (.06, 0), (0, -.014))]
                                        for h, k in ((-.03, 1), (.55, .5))])))
     for sign in (-1, 1):
-        for y, z in ((.20, -.665), (.31, -.625)):
-            stub = [(-.18, .046), (.12, .046), (.121, .038), (.02, .036)]
-            parts.append(lathe("steel", (1.36, sign*y, z), g.unit((1, 0, -.12)), stub, 14))
+        # Exhaust stacks, half sunk in the skin behind the cowling.
+        for y, z in ((.20, -.624), (.31, -.577)):
+            stub = [(-.18, .040), (.12, .040), (.121, .034), (.02, .032), (.019, 0)]
+            parts.append(lathe("exhaust", (1.36, sign*y, z), g.unit((1, 0, -.05)), stub, 14))
     parts.append(lathe("white", (9.725, 0, .31), AFT, [(0, .022), (.012, .017), (.015, 0)], 12))
     return parts
 

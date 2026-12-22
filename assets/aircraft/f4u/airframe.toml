@@ -146,6 +146,7 @@ white = { color = [0.85, 0.88, 0.86], metallic = 0.0, roughness = 0.5 }
 black = { color = [0.012, 0.014, 0.018], metallic = 0.0, roughness = 0.7 }
 metal = { color = [0.17, 0.18, 0.19], metallic = 0.5, roughness = 0.45 }
 steel = { color = [0.44, 0.48, 0.51], metallic = 0.7, roughness = 0.3 }
+exhaust = { color = [0.060, 0.045, 0.036], metallic = 0.4, roughness = 0.65 }
 yellow = { color = [1.0, 0.58, 0.01], metallic = 0.0, roughness = 0.4 }
 glass = { color = [0.035, 0.095, 0.14], metallic = 0.0, roughness = 0.12 }
 
