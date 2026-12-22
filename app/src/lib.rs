@@ -1139,7 +1139,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
     laps.lap("terrain: select");
-    if !unseen {
+    let light = |app: &App, view: &mut render::View, draws: &[render::TileDraw], laps: &mut render::Laps| {
         // The last frame drew by day, and waited for no night's
         // pipelines: the light then is at least twice what a control
         // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
@@ -1151,13 +1151,16 @@ fn frame(app: &mut App, now: f64) -> bool {
         if app.still {
             // A still's lights are on the ground it draws. What else is
             // loaded depends on the scene before it.
-            let drawn = terrain_view::Drawn::new(&selection.draws);
+            let drawn = terrain_view::Drawn::new(draws);
             let ground = |lat: f64, lon: f64| drawn.height(&cache.tiles, lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, drawn.version(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+            lights.lamps(&ground, drawn.version(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
         } else {
             let ground = |lat: f64, lon: f64| cache.tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
-            lights.lamps(&ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
+            lights.lamps(&ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
         }
+    };
+    if !unseen && !app.still {
+        light(app, &mut view, &selection.draws, &mut laps);
     }
     laps.lap("flight: lamps");
     let mut needed = tiles::around(
@@ -1198,8 +1201,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     if unhurried {
         // All of them, each on a thread of its own where there are threads.
         let unmeshed: Vec<_> = unmeshed.collect();
-        for ((tile, _), (mesh, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
-            app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
+        for ((tile, _), (mesh, prepared, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
+            app.renderer.upload_prepared_tile(terrain_view::key(tile.id), &mesh, prepared);
             app.meshes.insert(tile.id, bounds);
         }
     } else {
@@ -1361,6 +1364,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     ];
     app.lacks = parts.map(|(part, there)| if there { "" } else { part });
     let complete = parts.iter().all(|&(_, there)| there);
+    // A still has its lights worked out once it is drawn.
+    if app.still && !unseen && (complete || app.completed || app.pause.is_some()) {
+        light(app, &mut view, &selection.draws, &mut laps);
+    }
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
     }

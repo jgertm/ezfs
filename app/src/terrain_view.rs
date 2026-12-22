@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use glam::DVec3;
 use render::terrain::{GRID, STRIDES, TerrainVertex, VERTICES, grid_vertex, skirt_vertex};
-use render::{TileDraw, TileMesh};
+use render::{PreparedTile, TileDraw, TileMesh};
 use sim::geodesy::{self, Geodetic, WGS84};
 use terrain::{Geoid, Presence, Tile, TileId, Tiles};
 
@@ -120,17 +120,23 @@ fn spacing(id: TileId) -> f64 {
     id.size().to_radians() * WGS84.a / (GRID - 1) as f64
 }
 
-/// `mesh` of each tile with its parent, in their order: each on a
+/// `mesh` of each tile with its parent, as the renderer takes it, in their order: each on a
 /// thread of its own, where the platform has threads.
-pub fn meshes(tiles: &[(&Tile, Option<&Tile>)], geoid: &Geoid) -> Vec<(TileMesh, Bounds)> {
+pub fn meshes(tiles: &[(&Tile, Option<&Tile>)], geoid: &Geoid) -> Vec<(TileMesh, PreparedTile, Bounds)> {
+    let mesh = |tile, parent| {
+        let (mesh, bounds) = mesh(tile, geoid, parent);
+        let prepared = PreparedTile::new(&mesh);
+        (mesh, prepared, bounds)
+    };
     #[cfg(not(target_arch = "wasm32"))]
     if tiles.len() > 1 {
+        let mesh = &mesh;
         return std::thread::scope(|scope| {
-            let threads: Vec<_> = tiles.iter().map(|&(tile, parent)| scope.spawn(move || mesh(tile, geoid, parent))).collect();
+            let threads: Vec<_> = tiles.iter().map(|&(tile, parent)| scope.spawn(move || mesh(tile, parent))).collect();
             threads.into_iter().map(|thread| thread.join().expect("a tile's mesh")).collect()
         });
     }
-    tiles.iter().map(|&(tile, parent)| mesh(tile, geoid, parent)).collect()
+    tiles.iter().map(|&(tile, parent)| mesh(tile, parent)).collect()
 }
 
 /// Builds a tile's mesh: its samples placed on the earth, with normals,
