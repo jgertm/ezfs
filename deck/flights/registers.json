@@ -20,9 +20,9 @@
   "groups": 32
  },
  "bridges | ": {
-  "vgprs": 128,
-  "pre_sched": 98,
-  "groups": 8
+  "vgprs": 96,
+  "pre_sched": 90,
+  "groups": 10
  },
  "buildings cheap | SAMPLE_MASK": {
   "vgprs": 112,
@@ -30,42 +30,42 @@
   "groups": 8
  },
  "buildings large | ": {
-  "vgprs": 128,
+  "vgprs": 112,
   "pre_sched": 98,
   "groups": 8
  },
  "buildings large | DAY": {
   "vgprs": 96,
-  "pre_sched": 91,
+  "pre_sched": 90,
   "groups": 10
  },
  "buildings opaque | ": {
-  "vgprs": 128,
+  "vgprs": 112,
   "pre_sched": 98,
   "groups": 8
  },
  "buildings opaque | DAY": {
   "vgprs": 96,
-  "pre_sched": 91,
+  "pre_sched": 90,
   "groups": 10
  },
  "buildings solid | ": {
-  "vgprs": 128,
+  "vgprs": 112,
   "pre_sched": 99,
   "groups": 8
  },
  "buildings solid | DAY": {
   "vgprs": 96,
-  "pre_sched": 92,
+  "pre_sched": 91,
   "groups": 10
  },
  "buildings | DAY,SAMPLE_MASK": {
   "vgprs": 96,
-  "pre_sched": 93,
+  "pre_sched": 92,
   "groups": 10
  },
  "buildings | SAMPLE_MASK": {
-  "vgprs": 128,
+  "vgprs": 112,
   "pre_sched": 100,
   "groups": 8
  },
@@ -211,7 +211,7 @@
  },
  "placed landmarks | ": {
   "vgprs": 128,
-  "pre_sched": 101,
+  "pre_sched": 98,
   "groups": 8
  },
  "rotor decal | ": {
