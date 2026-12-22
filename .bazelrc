@@ -72,6 +72,9 @@ build:rbe --host_platform=//tools/buildbuddy:linux
 # actions that ask for it.
 build:rbe --extra_execution_platforms=//tools/buildbuddy:linux,//tools/buildbuddy:deck
 build:rbe --jobs=80
+# A key for each persistent worker, made of its tools' content
+# (deck/worker/defs.bzl).
+build:rbe --experimental_remote_mark_tool_inputs
 # No local disk cache: a hit there gives Bazel an output that BuildBuddy
 # does not have, and a remote action that needs it fails.
 build:rbe --disk_cache=

@@ -134,6 +134,17 @@ fn chase_places_the_chase_camera() {
     let look = |n: usize| shown["look"][n].as_f64().unwrap();
     assert!((look(0) - 10f64.to_radians()).abs() < 1e-3 && (look(1) + 5f64.to_radians()).abs() < 1e-3, "{shown}");
     assert_eq!(shown["chase_lens"], serde_json::json!([80.0, 32.0]));
+    // Where the aircraft is in the middle and fills nine tenths of the
+    // picture: across it from ahead, up it from above.
+    for (turn, across) in [("180,-15.3", true), ("0,74.7", false)] {
+        let fit = &mut settled(&query.replace("10,-5,80,32", &format!("{turn},fit,17")), (640, 400));
+        let shown = flight(fit);
+        assert_eq!(shown["chase_fit"], 17.0);
+        let [left, bottom, right, top] = [0, 1, 2, 3].map(|n| shown["chase_box"][n].as_f64().unwrap());
+        let (filled, other) = if across { ((left, right), (bottom, top)) } else { ((bottom, top), (left, right)) };
+        assert!((filled.0 + 0.9).abs() < 2e-3 && (filled.1 - 0.9).abs() < 2e-3, "{turn}: {shown}");
+        assert!(other.0 > -0.9 && other.1 < 0.9, "{turn}: {shown}");
+    }
     let plain = &mut settled("?stepped&date=2026-04-20&time=17:30&camera=chase&chase=10,-5&landmarks=off&lamps=off&shadows=off&casters=off&buildings=none&roads=off", (640, 400));
     assert_eq!(flight(plain)["chase_lens"], serde_json::Value::Null);
 }

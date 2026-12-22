@@ -13,6 +13,8 @@ gives `:c172sp`, the aircraft: its file is `c172sp.glb`, and it carries
 `:c172sp_preview_deflected` (PNG renderings), `:c172sp_four_view` (side,
 top, front and quarter views on one sheet), one `:c172sp_preview_<pose>`
 for each entry of `extra_poses`, and `:c172sp_model_test`.
+`:c172sp_comparison` gives pictures of the aircraft in the simulator, which
+a pull request compares with main (comparisons/README.md).
 Each entry of `details`, a name and the nodes to look at, adds
 `:c172sp_detail_<name>`: close views of those nodes.
 
@@ -61,6 +63,7 @@ A consumer that takes `:aircraft` needs no change when `srcs` grows.
 
 load("@rules_python//python:defs.bzl", "py_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
+load("//gallery:defs.bzl", "aircraft_comparison")
 load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
 # Renders for looking at a model while working on it. Nothing is built
@@ -187,6 +190,12 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             visibility = visibility,
             tags = PICTURES_FOR_PEOPLE,
         )
+    # What a pull request compares with main: //comparisons.
+    aircraft_comparison(
+        name = name + "_comparison",
+        aircraft = name,
+        visibility = visibility,
+    )
     py_test(
         name = name + "_model_test",
         size = "small",

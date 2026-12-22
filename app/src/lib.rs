@@ -7,8 +7,11 @@
 mod assets;
 #[cfg(target_arch = "wasm32")]
 mod audio;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(stage)))]
 #[path = "native/audio.rs"]
+mod audio;
+#[cfg(all(not(target_arch = "wasm32"), stage))]
+#[path = "stage/audio.rs"]
 mod audio;
 #[cfg(target_arch = "wasm32")]
 mod beacon;
@@ -37,7 +40,7 @@ mod fullscreen;
 mod fullscreen;
 #[cfg(all(target_arch = "wasm32", not(stage)))]
 mod touch;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), not(stage)))]
 #[path = "native/touch.rs"]
 mod touch;
 #[cfg(stage)]
@@ -1048,7 +1051,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             run => (flight::tick(&app.aircraft, earth, &app.flight, &inputs, dt), run),
         };
         laps.lap("flight: tick");
-        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure);
+        let mut view = scene::view(&app.visual, &app.aircraft, earth, &app.site, &flight, app.sun_illuminance, exposure, app.renderer.picture_size());
         laps.lap("flight: view");
         // The aircraft flown is not drawn, and nor are its lights.
         if app.hide_aircraft {
@@ -1615,6 +1618,10 @@ fn frame(app: &mut App, now: f64) -> bool {
         // The chase camera's distance, m, and lens, degrees, where a
         // start sets them (`chase`).
         "chase_lens": flight.look.chase_lens.map(|(distance, fov)| [distance, (fov.to_degrees() * 1e4).round() / 1e4]),
+        "chase_fit": flight.look.chase_fit.map(|fov| (fov.to_degrees() * 1e4).round() / 1e4),
+        // The box about the aircraft in the picture, where it is to fill
+        // it: left, bottom, right and top, -1 to 1.
+        "chase_box": flight.look.chase_fit.map(|_| scene::bounds(&app.visual, &view, app.renderer.picture_size()).map(|v| (v * 1e4).round() / 1e4)),
         "actions": flight.actions.open,
         // The autopilot: engaged, and its annunciation amber.
         "autopilot": flight.autopilot.engaged,

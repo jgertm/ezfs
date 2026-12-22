@@ -49,9 +49,13 @@ pub fn started(file: &Path, dir: &Path) -> Command {
         let soname = elf.soname.unwrap_or_else(|| panic!("{shipped}: no soname")).to_string();
         if !system_has(&soname) {
             // Not among the outputs, which are sent back: a link is
-            // not a file.
-            let _ = fs::remove_file(dir.join(&soname));
-            std::os::unix::fs::symlink(fs::canonicalize(shipped).unwrap(), dir.join(&soname)).unwrap();
+            // not a file. One there already stays: a program started
+            // before may be about to load it.
+            let (file, link) = (fs::canonicalize(shipped).unwrap(), dir.join(&soname));
+            match std::os::unix::fs::symlink(&file, &link) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => assert_eq!(fs::read_link(&link).unwrap(), file, "{soname}"),
+                made => made.unwrap(),
+            }
             eprintln!("{soname}: the system has none; the shipped one");
         }
     }

@@ -44,11 +44,25 @@ fn moon_disc(dir: vec3f) -> vec3f {
     return frame.moon_light.xyz * frame.moon_light.w * mu0 / max(mu0 + mu, 1e-4);
 }
 
+// The sky behind an aircraft in a studio (`terrain=sky`): the clear sky
+// away from the sun, from low at the foot of the picture to higher at its
+// top, wherever the camera looks. Every view then has the same.
+fn backdrop(y: f32) -> vec3f {
+    let height = mix(0.06, 0.3, y * 0.5 + 0.5);
+    let level = frame.sun_dir.xyz - dot(frame.sun_dir.xyz, frame.up.xyz) * frame.up.xyz;
+    return height * frame.up.xyz - sqrt(1.0 - height * height) * level / max(length(level), 1e-4);
+}
+
 @fragment
 fn fs(in: VsOut) -> FsOut {
     let ray = normalize(
         frame.cam_forward.xyz + in.ndc.x * frame.cam_right.xyz + in.ndc.y * frame.cam_up.xyz,
     );
+    if tuned(TUNED_SKY_ALL_ROUND) {
+        // The meter takes it for black: the daylight at the camera then
+        // sets the exposure (metering.rs), the same in every view.
+        return FsOut(exposed(sky_luminance(backdrop(in.ndc.y))), vec4f(FARTHEST_LOG2, 0.0, 0.0, 1.0));
+    }
     let sky = sky_luminance(ray);
     // The discs, seen through the air, where the ground is not in the way.
     let r = camera_radius();

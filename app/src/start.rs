@@ -29,7 +29,7 @@
 //! | `rpm` | the propeller's speed the flight starts with, rev/min, as `1995`; and, carried, how fast it grows, e-folds a second, as `1,2.5` (from 1 rev/min to 1,800 in three seconds; negative for spooling down): for a still or a clip of the propeller at a speed, or spooling up | the flight's own |
 //! | `propeller-angle` | how far the propeller has turned when the flight starts, degrees, the way it turns: where its blades stand | 0 |
 //! | `gear` | `up` or `down`: where a start in the air has its gear, if it retracts, and its lever | down |
-//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back | `0,0` |
+//! | `chase` | the chase camera's turn about the aircraft, degrees, as `yaw,pitch`: yaw to the right, pitch up (negative: from below, the view up). The right stick sets the same. As `yaw,pitch,distance,lens`, also its distance from the aircraft, m, and its vertical field of view, degrees: a long lens from far back. With `fit` as the distance, the camera stands where the aircraft fills the picture | `0,0` |
 //! | `shutter` | the exposure each frame's picture is the average of, s, as `0.0167`: what a turning propeller blurs over (`scene::view`) | a still's or a stepped page's sixtieth or step; otherwise the frame's time, 1/240 to 1/24 s |
 //! | `pixels` | the canvas in device pixels, as `1280x720`, whatever the window | the window's |
 //! | `overdraw` | present: how much of the picture each draw shades is counted once the terrain is complete | absent |
@@ -46,7 +46,7 @@
 //! | `samples` | `hybrid`: the terrain, water, pavement and sky with one sample a pixel, their edges smoothed after; the buildings, landmarks, bridges and aircraft with four, laid over them; the lights after, with one (README, "The hybrid scene"). `4`: the whole scene with four samples a pixel, as it was drawn until 2026-12-01. `1`: the whole scene with one (WebGPU allows no other count), to find what multisampling costs; the buildings are then drawn solid (no samples to cover) | hybrid |
 //! | `roads` | `off`: no roads on the terrain and the pavement; `far`: only their far field, no pixel looking at the segments of the cell it is in; `matt`: found as they are, shaded as the ground is in their colour, without their material or their own lighting; `near`: no far field, the segments walked at every distance, to measure the far field against | on |
 //! | `tone` | `linear`: the picture is an eighth of the scene's exposed light in sRGB, without the tone curve, to measure light from | the tone curve |
-//! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn | shaded |
+//! | `terrain` | `flat`: the terrain shaded a flat colour, its haze still on it; `off`: not drawn; `sky`: not drawn, and sky in its place, without a horizon: an aircraft against an empty sky, lit by the softboxes of a studio (`studio` in aircraft.wgsl) | shaded |
 //! | `water` | `flat`: the water a flat colour lit as the ground is, without its waves and what they mirror; `noclouds`: no clouds in its mirror; `noglitter`: no sun's or moon's glitter; `nobody`: no light from below (each left out of its shaders) | waves |
 //! | `mirror` | `4`, `2`: of the water's 8 samples of the sky; `1`, `even` (the sky a constant) and `unshadowed` (its facets not shadowing each other) left out of its shaders | 8 |
 //! | `foam` | `off`: no whitecaps, left out of the water's shaders; `unread`: worked out without the waves' elevations read; `fixed`: its share a constant; `unlit`: its light a constant; `linear`: its share without the error function | on |
@@ -160,6 +160,8 @@ pub struct Start {
     /// and its distance, m, and vertical field of view, degrees.
     pub look: (f64, f64),
     pub lens: Option<(f64, f64)>,
+    /// Its lens alone, degrees, where the aircraft is to fill the picture.
+    pub fit: Option<f64>,
     /// Each frame's exposure, s, where the page fixes it.
     pub shutter: Option<f64>,
     /// The ordinary buildings are drawn (`buildings=none`: not, for
@@ -258,6 +260,7 @@ impl Default for Start {
             gear_up: false,
             look: (0.0, 0.0),
             lens: None,
+            fit: None,
             shutter: None,
             buildings: true,
             vegetation: true,
@@ -420,14 +423,20 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "chase" => {
                 let parts: Vec<&str> = value.split(',').collect();
-                let numbers = parts.iter().map(|p| number(key, p)).collect::<Result<Vec<f64>, _>>()?;
+                let fits = parts.len() == 4 && parts[2] == "fit";
+                let numbers = parts.iter().enumerate().filter(|&(n, _)| !(fits && n == 2)).map(|(_, p)| number(key, p)).collect::<Result<Vec<f64>, _>>()?;
+                (start.lens, start.fit) = (None, None);
                 match numbers[..] {
+                    [yaw, pitch, lens] if fits && lens > 0.0 && lens < 180.0 => {
+                        start.look = (yaw, pitch);
+                        start.fit = Some(lens);
+                    }
                     [yaw, pitch] => start.look = (yaw, pitch),
                     [yaw, pitch, distance, lens] if distance > 0.0 && lens > 0.0 && lens < 180.0 => {
                         start.look = (yaw, pitch);
                         start.lens = Some((distance, lens));
                     }
-                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m,lens in degrees")),
+                    _ => return Err(format!("chase={value}: yaw,pitch in degrees, or yaw,pitch,distance in m or fit,lens in degrees")),
                 }
             }
             "shutter" => match number(key, value)? {
@@ -525,7 +534,11 @@ pub fn parse(query: &str) -> Result<Start, String> {
             }
             "terrain" if value == "flat" => start.tuning.terrain_flat = true,
             "terrain" if value == "off" => start.tuning.no_terrain = true,
-            "terrain" => return Err(format!("terrain={value}: flat or off")),
+            "terrain" if value == "sky" => {
+                start.tuning.no_terrain = true;
+                start.tuning.sky_all_round = true;
+            }
+            "terrain" => return Err(format!("terrain={value}: flat, off or sky")),
             "scale" if value == "off" => start.scale = Some(1.0),
             "scale" => match value.parse::<f32>() {
                 Ok(scale) if (PINNED_LEAST..=1.0).contains(&scale) => start.scale = Some(scale),
@@ -804,6 +817,7 @@ pub fn flight(start: &Start, ac: &Aircraft, earth: &Earth, site: &Site, utc: f64
         look: session::look::Look {
             chase: session::look::Offset { yaw: start.look.0.to_radians(), pitch: start.look.1.to_radians() },
             chase_lens: start.lens.map(|(distance, lens)| (distance, lens.to_radians())),
+            chase_fit: start.fit.map(f64::to_radians),
             ..placed.look
         },
         ..placed

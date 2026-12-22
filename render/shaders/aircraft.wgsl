@@ -211,6 +211,82 @@ fn vs(in: VsIn) -> VsOut {
     );
 }
 
+// A studio, for an aircraft with nothing but sky round it (`terrain=sky`):
+// two softboxes and a white room. Everything is placed by the camera and
+// sized by the aircraft, so that each aircraft has the same light in each
+// view.
+
+// A softbox: a flat rectangle, evenly bright on the side to the aircraft.
+struct Softbox {
+    // Its middle from the aircraft's, in radii of the aircraft: to the
+    // camera's right, up, and towards the camera.
+    at: vec3f,
+    // Half its width and half its height, in radii.
+    half: vec2f,
+    // The illuminance it gives a surface that faces it at the aircraft's
+    // middle, in the daylight's.
+    light: f32,
+}
+
+// The key light, large and over the camera's left shoulder, and a weaker
+// one to its right that fills what the key leaves dark.
+const SOFTBOXES = array<Softbox, 2>(
+    Softbox(vec3f(-1.6, 1.5, 0.9), vec2f(1.3, 1.0), 2.6),
+    Softbox(vec3f(2.0, 0.1, 1.2), vec2f(0.7, 1.2), 0.5),
+);
+// The room's light from every direction, in the daylight's.
+const ROOM = 0.5;
+// Points a side that a softbox is summed over.
+const SOFTBOX_POINTS = 8;
+
+// The aircraft's middle from the camera, and w its radius: the sphere its
+// shadow map holds (`Frame::light_view_proj`).
+fn aircraft_sphere() -> vec4f {
+    let rows = transpose(frame.light_view_proj);
+    var middle = vec3f(0.0);
+    for (var i = 0; i < 3; i++) {
+        let at = select(0.0, 0.5, i == 2);
+        middle += rows[i].xyz * (at - rows[i].w) / dot(rows[i].xyz, rows[i].xyz);
+    }
+    return vec4f(middle, 1.0 / length(rows[0].xyz));
+}
+
+// The luminance the surface at `position` sends to the eye in the studio.
+fn studio(surface: Surface, outdoors: Lighting, position: vec3f, normal: vec3f, up: vec3f) -> vec3f {
+    let daylight = dot(outdoors.sun * max(dot(up, frame.sun_dir.xyz), 0.0) + outdoors.sky, vec3f(0.2126, 0.7152, 0.0722));
+    let to_eye = normalize(-position);
+    let f0 = mix(vec3f(surface.f0), surface.color, surface.metallic);
+    let diffuse = surface.color * (1.0 - surface.metallic);
+    // The room is as bright in every direction.
+    let room = ROOM * daylight / PI;
+    var sum = room * (diffuse + mirrored(f0, clamp(surface.roughness, 0.045, 1.0), max(dot(normal, to_eye), 1e-4)));
+    // No smoother than blurs one of the points into the next.
+    let a2 = pow(clamp(surface.roughness, 0.3, 1.0), 4.0);
+    let sphere = aircraft_sphere();
+    let axes = mat3x3f(normalize(frame.cam_right.xyz), normalize(frame.cam_up.xyz), -normalize(frame.cam_forward.xyz));
+    var boxes = SOFTBOXES;
+    for (var n = 0; n < 2; n++) {
+        let box = boxes[n];
+        let facing = -normalize(box.at);
+        let across = normalize(cross(vec3f(0.0, 1.0, 0.0), facing));
+        let along = cross(facing, across);
+        // The surface as the box has it: in radii from the aircraft's middle.
+        let p = transpose(axes) * (position - sphere.xyz) / sphere.w;
+        // What a point of it gives at 1 radius, facing: together `light`
+        // at the aircraft's middle, as from its own middle.
+        let each = box.light * daylight * dot(box.at, box.at) / f32(SOFTBOX_POINTS * SOFTBOX_POINTS);
+        for (var i = 0; i < SOFTBOX_POINTS * SOFTBOX_POINTS; i++) {
+            let uv = (vec2f(f32(i % SOFTBOX_POINTS), f32(i / SOFTBOX_POINTS)) + 0.5) * 2.0 / f32(SOFTBOX_POINTS) - 1.0;
+            let to = box.at + across * uv.x * box.half.x + along * uv.y * box.half.y - p;
+            let d2 = max(dot(to, to), 0.01);
+            let dir = to * inverseSqrt(d2);
+            let illuminance = each * max(-dot(dir, facing), 0.0) / d2;
+            sum += direct(f0, diffuse, a2, normal, to_eye, axes * dir, vec3f(illuminance));
+        }
+    }
+    return sum;
+}
+
 fn shade(in: VsOut) -> FsOut {
     let surface = Surface(in.color, in.surface.x, in.surface.y, 0.04);
     let up = frame.up.xyz;
@@ -233,7 +309,12 @@ fn shade(in: VsOut) -> FsOut {
         // The clouds' shadow, worked out for the aircraft on the CPU.
         * clouds.aircraft.x;
     let light = lighting(camera_radius() - ground_radius() + dot(in.position, up), up);
-    let luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    var luminance = vec3f(0.0);
+    if tuned(TUNED_SKY_ALL_ROUND) {
+        luminance = studio(surface, light, in.position, normal, up);
+    } else {
+        luminance = lit(surface, light, normal, normalize(-in.position), up, sunlit);
+    }
     let haze = haze(normalize(in.position), length(in.position));
     return fs_out(luminance * haze.transmittance + haze.added, in.distance);
 }

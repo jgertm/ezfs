@@ -87,17 +87,6 @@ The trace includes initial asset loads. The exposure meter can report an earlier
 Reading pixels waits for the GPU and changes the interval between frames.
 The encoded RGB mean is not physical luminance. Offscreen output excludes the display compositor.
 
-Check the cockpit panels
-------------------------
-
-Use --panel-sweep with an aircraft id, such as pc21, to draw only that cockpit panel on this GPU.
-The program does not need the site. It sweeps bank each --bank-step degrees at four pitches.
-It counts the pixels of the attitude face that its fills leave uncovered. It prints a JSON report.
-
-    ./ezfs-native --panel-sweep pc21 --size 1280x800 --out pictures
-
-With --out, the program writes the face at the bank with the most gaps. Gap pixels are magenta.
-
 Profile asset preparation
 -------------------------
 

@@ -30,6 +30,11 @@ The references are in `gallery/reference/`. The directory has no references now.
 
 Use `bazelisk run //gallery:accept -- --scenes kpao-runway` to accept references for one scene. Separate multiple scene names with commas.
 
+## Scenes of a pull request
+
+Each scene is also a picture of a [comparison](../comparisons/README.md), which the Steam Deck draws.
+Set `compared` to `landmarks` or `weather` for a scene about one of them. The default is `scenes`.
+
 ## The reference driver
 
 Each reference record gives the GPU and the driver that drew the picture in `drawn_on`.

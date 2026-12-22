@@ -12,6 +12,7 @@ holds to the gallery's budget and to the record accepted with the
 reference: see `gallery/src/lib.rs`.
 """
 
+load("//comparisons:defs.bzl", "picture", "picture_comparison")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 
 # The size of the gallery's pictures, pixels.
@@ -66,7 +67,10 @@ BATCH = 8
 DATE = "2026-04-20"
 TIME = "17:30"
 
-def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None):
+# The comparisons with main that a scene can be in: //comparisons.
+COMPARISONS = ["landmarks", "scenes", "weather"]
+
+def scene(name, title, about, camera, lat = None, lon = None, agl = None, heading = None, pitch = None, bank = None, sway = None, speed = None, date = DATE, time = TIME, aircraft = None, wind = None, visibility = None, aerosol = None, haze_height = None, draw_aircraft = False, clouds = None, marine = None, turn = None, native = False, rpm = None, device = None, gear = None, chase = None, compared = "scenes"):
     """Describes a scene, for `gallery`.
 
     Args:
@@ -125,9 +129,14 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
       gear: "up" for a scene in the air with the gear retracted. Down
         without it.
       chase: the chase camera's place, as "yaw,pitch" or
-        "yaw,pitch,distance,lens" (the page's `chase`). Straight behind
-        without it.
+        "yaw,pitch,distance,lens" (the page's `chase`), with "fit" as the
+        distance to fill the picture. Straight behind without it.
+      compared: which comparison with main has the scene, a key of
+        `COMPARISONS`: "landmarks" for a scene about a landmark, "weather"
+        for one about the weather.
     """
+    if compared not in COMPARISONS:
+        fail("%s: compared = %s: one of %s" % (name, compared, COMPARISONS))
     return struct(
         name = name,
         title = title,
@@ -157,6 +166,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         device = device or ("mac" if native else "steam-deck"),
         gear = gear,
         chase = chase,
+        compared = compared,
     )
 
 # A clip of a scene: how long, s, and how many frames a second.
@@ -211,6 +221,56 @@ def _clip_query(s):
 def _query(s):
     """The page's query string for a scene: see app/src/start.rs."""
     return "?paused&bare&still&overdraw" + _place(s)
+
+def _drawn(s, added = ""):
+    """A scene as a picture of a comparison: `added` is more of its query."""
+    return picture(
+        query = "?paused&bare&still" + _place(s) + added,
+        aircraft = s.aircraft,
+        width = NATIVE_WIDTH if s.native else WIDTH,
+        height = NATIVE_HEIGHT if s.native else HEIGHT,
+    )
+
+# The four views of a drawing: the chase camera's yaw and pitch, degrees.
+# With no pitch the camera is 15.3 degrees above the aircraft
+# (`CHASE_ABOVE`, app/src/scene.rs).
+_FOUR_VIEWS = {
+    "side": "90,-15.3",
+    "top": "0,74.7",
+    "front": "180,-15.3",
+    "quarter": "140,0",
+}
+
+# The aircraft fills the picture, through a long lens from far back.
+_FOUR_VIEWS_LENS = ",fit,17"
+
+def aircraft_comparison(name, aircraft, **kwargs):
+    """The same views of each aircraft: what aircraft_model compares.
+
+    Args:
+      name: the comparison's name.
+      aircraft: the aircraft's id.
+      **kwargs: as `picture_comparison` has them.
+    """
+    def view(name, camera, added = "", **place):
+        return _drawn(scene(name = name, title = name, about = "", camera = camera, aircraft = aircraft, draw_aircraft = True, **place), added)
+
+    picture_comparison(
+        name = name,
+        pictures = {
+            # On Palo Alto's runway 31, where a flight starts.
+            "chase": view("chase", "chase"),
+            "cockpit_day": view("cockpit_day", "cockpit"),
+            "cockpit_night": view("cockpit_night", "cockpit", date = "2026-06-15", time = "07:00"),
+            # Over the south bay in a turn, from ahead of the right wing.
+            "in_flight": view("in_flight", "chase", lat = 37.47, lon = -122.10, agl = 600, heading = 318, bank = 20, gear = "up", chase = "140,10"),
+        } | {
+            # In level flight with only sky around and the softboxes of a studio, the propeller stopped and the gear up.
+            key: view(key, "chase", "&terrain=sky&lights=off", lat = 37.2, lon = -128, agl = 1000, heading = 318, rpm = 0, gear = "up", chase = camera + _FOUR_VIEWS_LENS)
+            for key, camera in _FOUR_VIEWS.items()
+        },
+        **kwargs
+    )
 
 def _picture_impl(ctx):
     pngs, counts = ctx.outputs.pngs, ctx.outputs.counts
@@ -606,6 +666,13 @@ def gallery(name, scenes, budget, native_budget = None, samples_compared = [], s
             pngs = [s.name + ".png" for s in batch],
             counts = [s.name + ".counts.json" for s in batch],
             tags = ["manual"],
+        )
+
+    # The comparisons with main: one action a scene, on the Deck.
+    for compared in COMPARISONS:
+        picture_comparison(
+            name = compared + "_comparison",
+            pictures = {s.name: _drawn(s) for s in scenes if s.compared == compared},
         )
 
     natives = [s for s in scenes if s.native]

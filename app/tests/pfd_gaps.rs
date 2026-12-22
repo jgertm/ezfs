@@ -3,8 +3,7 @@
 //! size and at 1080p and 4K. It counts the pixels inside the display's
 //! round face that show the dark screen behind it: gaps.
 //!
-//! Why a browser test: `//native:panel_test` holds the faces as the
-//! native program draws them, and `//app:instruments_unit_test` with a
+//! Why a browser test: `//app:instruments_unit_test` holds the faces with a
 //! rasteriser of its own. Only this one shows Chrome's path (Dawn).
 //! The face of each size, at its bank with the most gaps, is kept with
 //! the test's outputs, its gaps magenta.

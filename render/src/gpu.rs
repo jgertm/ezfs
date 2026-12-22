@@ -593,6 +593,9 @@ pub struct Tuning {
     pub no_windows: bool,
     /// The roads' vehicles left out (`roads=no-traffic`): what they cost.
     pub no_traffic: bool,
+    /// Sky below the horizon too, without a horizon (`terrain=sky`): what
+    /// an aircraft is looked at against. For a picture with no terrain.
+    pub sky_all_round: bool,
     /// The roads' far field nowhere, the segments walked at every
     /// distance (`roads=near`, `TUNED_ROADS_NEAR`): to measure the far
     /// field's light against the lanes' over the same ground.
@@ -720,6 +723,7 @@ impl Default for Tuning {
             no_pools: false,
             no_windows: false,
             no_traffic: false,
+            sky_all_round: false,
             near_roads: false,
             linear_picture: false,
             traffic_part: 0,
@@ -796,7 +800,7 @@ impl Tuning {
             | u32::from(self.cloud_truth) << 27
             | u32::from(self.houses_full) << 28
             | u32::from(self.no_traffic) << 26
-
+            | u32::from(self.sky_all_round) << 30
     }
 
     /// Whether `draw` is left out.
@@ -8189,7 +8193,7 @@ impl Renderer {
                 }
             }
             if b.split.tiles.iter().any(|(k, _)| *k == key) {
-                b.split.tiles.clear();
+                b.split.clear();
             }
         }
     }
@@ -10998,6 +11002,7 @@ mod tests {
             ("no_pools", Tuning { no_pools: !base.no_pools, ..base }),
             ("no_windows", Tuning { no_windows: !base.no_windows, ..base }),
             ("no_traffic", Tuning { no_traffic: !base.no_traffic, ..base }),
+            ("sky_all_round", Tuning { sky_all_round: !base.sky_all_round, ..base }),
             ("near_roads", Tuning { near_roads: !base.near_roads, ..base }),
             ("linear_picture", Tuning { linear_picture: !base.linear_picture, ..base }),
             ("traffic_part", Tuning { traffic_part: 1, ..base }),

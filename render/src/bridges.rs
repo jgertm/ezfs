@@ -452,6 +452,14 @@ impl Split {
             tiles: Vec::new(),
         }
     }
+
+    /// Forgets what it holds: it is made again. Its counts too: a view
+    /// without buildings has the same tiles as this, none, and makes
+    /// nothing again.
+    pub fn clear(&mut self) {
+        self.tiles.clear();
+        (self.large, self.opaque, self.cheap, self.far, self.count) = (0, 0, 0, 0, 0);
+    }
 }
 
 impl Run {

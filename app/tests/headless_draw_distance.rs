@@ -92,6 +92,27 @@ fn the_houses_reach_out_with_the_reach() {
     assert!(far >= 1.6 * near, "at twice the reach the houses reach {far:.0} m, against {near:.0} m");
 }
 
+/// The triangles that each pass of the settled picture draws.
+fn triangles(sim: &mut app::native::Sim) -> Vec<(String, u64)> {
+    headless::until(sim, 900, "the picture's counts", |sim| sim.body("data-stats").is_some());
+    let stats = headless::json(sim, "data-stats");
+    let passes = stats["passes"].as_array().expect("passes");
+    passes.iter().map(|p| (p["name"].as_str().expect("a name").to_string(), p["triangles"].as_u64().expect("triangles"))).collect()
+}
+
+/// A view without buildings, over Lake Tahoe, draws the same after a view
+/// with buildings as in a new simulator.
+#[test]
+fn the_buildings_of_the_view_before_are_not_drawn() {
+    let tahoe = BYRON.replace("lat=37.8284&lon=-121.6258", "lat=39.0&lon=-120.03");
+    let alone = triangles(&mut headless::settled(&tahoe, DECK));
+    let mut sim = headless::settled(BYRON, DECK);
+    assert!(!drawn(&sim).is_empty(), "no buildings drawn near Byron");
+    settle(&mut sim, &tahoe);
+    assert!(drawn(&sim).is_empty(), "buildings at Lake Tahoe");
+    assert_eq!(triangles(&mut sim), alone);
+}
+
 /// The tables for views near Byron and over Palo Alto, without the
 /// reach and at each of its steps: a measure, not a test.
 /// `bazelisk test //app:headless_draw_distance_test --test_arg=--ignored --test_arg=--nocapture --test_output=all`.

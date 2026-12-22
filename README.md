@@ -126,5 +126,6 @@ See the [credits guide](credits/README.md) for attribution, derived data, and so
 | Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |
 | Sky, clouds, lights, and sound | [Sky](sky/), [clouds](clouds/), [lights](lights/), [sound](sound/) |
 | Graphics and visual tests | [Scene](scene/), [renderer](render/), [gallery](gallery/), [performance data](perf/) |
+| Pictures to compare with `main` | [Comparisons](comparisons/README.md) |
 | Data sources and licences | [Source records](third_party/), [credits](credits/) |
 | Development rules | [Contributor guide](CONTRIBUTING.md), [project rules](CLAUDE.md) |
