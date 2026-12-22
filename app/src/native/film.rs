@@ -28,6 +28,11 @@ pub struct Lap {
     pub cpu: Vec<f64>,
     /// NaN where the GPU gave no time.
     pub gpu: Vec<f64>,
+    /// The GPU's time in each pass that ran, by its name, in order; none
+    /// where it gave no time.
+    pub passes: Vec<Vec<(&'static str, f64)>>,
+    /// What the last frame drew.
+    pub draws: Vec<render::DrawStats>,
 }
 
 impl Sim {
@@ -86,7 +91,12 @@ impl Sim {
     /// The GPU's times that have come since the last call, ms, by the
     /// frame's number; none where the GPU's time is not measured.
     pub fn film_times(&mut self) -> Vec<(u64, f64)> {
-        self.app.borrow_mut().renderer.take_gpu_frame_times().into_iter().map(|(number, ms, _)| (number, ms)).collect()
+        self.film_pass_times().into_iter().map(|(number, ms, _)| (number, ms)).collect()
+    }
+
+    /// The same, with the time of each pass.
+    fn film_pass_times(&mut self) -> Vec<render::FrameTime> {
+        self.app.borrow_mut().renderer.take_gpu_frame_times()
     }
 
     /// Waits until all is there that the last frame asked for.
@@ -126,11 +136,13 @@ impl Sim {
                 numbers.push(number);
             }
             last = now;
-            times.extend(self.film_times());
+            times.extend(self.film_pass_times().into_iter().map(|(number, ms, passes)| (number, (ms, passes))));
         }
         self.renderer().poll(true);
-        times.extend(self.film_times());
-        lap.gpu = numbers.iter().map(|n| times.get(n).copied().unwrap_or(f64::NAN)).collect();
+        times.extend(self.film_pass_times().into_iter().map(|(number, ms, passes)| (number, (ms, passes))));
+        lap.gpu = numbers.iter().map(|n| times.get(n).map_or(f64::NAN, |(ms, _)| *ms)).collect();
+        lap.passes = numbers.iter().map(|n| times.remove(n).map_or_else(Vec::new, |(_, passes)| passes)).collect();
+        lap.draws.clone_from(&self.app.borrow().film_draws);
         lap
     }
 }

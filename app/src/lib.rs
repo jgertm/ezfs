@@ -461,6 +461,8 @@ struct App {
     /// The flight is flown for a video or for its frame times, from the
     /// same start each time (`native::Sim::film`).
     film: Film,
+    /// What the last frame of a timed flight drew (`native::Lap::draws`).
+    film_draws: Vec<render::DrawStats>,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
@@ -2019,6 +2021,9 @@ fn frame(app: &mut App, now: f64) -> bool {
             app.hud.set("draws", &stats.draw_calls().to_string());
             app.hud.set("memory", &format!("{:.0}", stats.memory_bytes() as f64 / (1 << 20) as f64));
             app.counted_bytes = stats.memory_bytes();
+            if app.film == Film::Timed {
+                app.film_draws.clone_from(&stats.draws);
+            }
             // The tiles the device's memory leaves room for, judged once a
             // second from what the frame holds: what the start made, and
             // the landmarks', bridges' and buildings' buffers.
@@ -3374,6 +3379,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         replay_hold: false,
         replay_gave: None,
         film: Film::No,
+        film_draws: Vec::new(),
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
