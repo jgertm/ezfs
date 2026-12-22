@@ -1,0 +1,19 @@
+alias(
+    name = "modules",
+    actual = "@three_js//:modules",
+    visibility = ["//visibility:public"],
+)
+
+# The library itself, by which a build finds the directory of the package.
+alias(
+    name = "main",
+    actual = "@three_js//:build/three.module.js",
+    visibility = ["//visibility:public"],
+)
+
+alias(
+    name = "bundler",
+    actual = "@esbuild//:bin/esbuild",
+    visibility = ["//visibility:public"],
+)
+exports_files(["credits.toml"])

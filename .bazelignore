@@ -15,4 +15,5 @@ third_party/microsoft_buildings
 third_party/usgs_ept
 third_party/nasa_bmng
 third_party/macos_sdk
+third_party/three
 third_party/uswtdb

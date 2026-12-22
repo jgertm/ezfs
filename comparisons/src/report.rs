@@ -2,7 +2,8 @@
 //! makes on main, and writes the reports that people read (README.md).
 //!
 //! Each kind of file has its own way to show a change: a picture has main
-//! and the change as the reader chooses (`MODES`), JSON a table of the values that changed, text its lines, and
+//! and the change as the reader chooses (`MODES`), a model the same in 3D
+//! with the names of its parts that changed, JSON a table of the values that changed, text its lines, and
 //! any other file its size and checksum.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -151,6 +152,62 @@ fn json_changes(before: &Value, after: &Value) -> Option<(usize, usize, String)>
     (!rows.is_empty()).then(|| (rows.len(), all, limited("<table><tr><th>Value</th><th>main</th><th>This change</th></tr>", &rows, "</table>")))
 }
 
+/// The parts of a model, a binary glTF file: what each node is by its
+/// name, with its materials and the vertices of its mesh in full, and what
+/// else the file says. The numbers by which the file refers to itself are
+/// left out: a new part moves them all.
+fn parts(glb: &[u8]) -> Result<BTreeMap<String, Value>, String> {
+    let word = |at: usize| glb.get(at..at + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize).ok_or("ends early");
+    if glb.get(..4) != Some(b"glTF") {
+        return Err("not a binary glTF file".into());
+    }
+    let json_end = 20 + word(12)?;
+    let mut file: Value = serde_json::from_slice(glb.get(20..json_end).ok_or("ends early")?).map_err(|e| e.to_string())?;
+    let data = glb.get(json_end + 8..).unwrap_or_default();
+    let mut take = |key: &str| file.as_object_mut().and_then(|f| f.remove(key)).unwrap_or_default();
+    let [nodes, meshes, materials, accessors, views, _] = ["nodes", "meshes", "materials", "accessors", "bufferViews", "buffers"].map(&mut take);
+    let accessor = |n: &Value| {
+        let mut accessor = accessors[n.as_u64()? as usize].clone();
+        let view = &views[accessor.as_object_mut()?.remove("bufferView")?.as_u64()? as usize];
+        let start = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+        accessor["data"] = size_and_checksum(data.get(start..start + view["byteLength"].as_u64()? as usize)?).into();
+        Some(accessor)
+    };
+    let name = |n: &Value| n.as_u64().map(|n| nodes[n as usize]["name"].as_str().map_or(format!("node {n}"), String::from));
+    let mut parts = BTreeMap::new();
+    for (n, node) in nodes.as_array().into_iter().flatten().enumerate() {
+        let mut part = node.clone();
+        for child in part["children"].as_array_mut().into_iter().flatten() {
+            *child = json!(name(child));
+        }
+        if let Some(mesh) = node["mesh"].as_u64() {
+            let mut mesh = meshes[mesh as usize].clone();
+            for primitive in mesh["primitives"].as_array_mut().into_iter().flatten() {
+                for attribute in primitive["attributes"].as_object_mut().into_iter().flat_map(|a| a.values_mut()) {
+                    *attribute = json!(accessor(attribute).ok_or("an attribute without data")?);
+                }
+                if let Some(indices) = primitive.get("indices") {
+                    primitive["indices"] = json!(accessor(indices).ok_or("indices without data")?);
+                }
+                if let Some(material) = primitive["material"].as_u64() {
+                    primitive["material"] = materials[material as usize].clone();
+                }
+            }
+            part["mesh"] = mesh;
+        }
+        parts.insert(name(&json!(n)).unwrap(), part);
+    }
+    // The program that wrote it is not of the model.
+    take("asset");
+    for scene in file["scenes"].as_array_mut().into_iter().flatten() {
+        let mut roots: Vec<_> = scene["nodes"].as_array().into_iter().flatten().filter_map(name).collect();
+        roots.sort();
+        scene["nodes"] = json!(roots);
+    }
+    parts.insert("(the scene)".into(), file);
+    Ok(parts)
+}
+
 /// How many lines differ, of how many, and these lines with three around
 /// each.
 fn text_changes(before: &str, after: &str) -> (usize, usize, String) {
@@ -189,6 +246,8 @@ fn size_and_checksum(file: &[u8]) -> String {
 fn whole(name: &str, file: &[u8]) -> Result<String, String> {
     Ok(if name.ends_with(".png") {
         image("whole", file)?
+    } else if name.ends_with(".glb") {
+        models(&[("", file)])
     } else if let Some(text) = text(file) {
         limited("<pre>", &text.lines().map(|l| escape(l) + "\n").collect::<Vec<_>>(), "</pre>")
     } else {
@@ -230,6 +289,18 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
         return Ok(Outcome::Changed { amount, html: section(name, &what, &pair(before, after)?) });
     }
+    if name.ends_with(".glb") {
+        let [a, b] = [parts(before)?, parts(after)?];
+        let all: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
+        let names: Vec<&str> = all.iter().filter(|part| a.get(**part) != b.get(**part)).map(|part| part.as_str()).collect();
+        // The same parts in other bytes are the same model.
+        if names.is_empty() {
+            return Ok(Outcome::Same);
+        }
+        let what = format!("{} of {} parts: {}", names.len(), all.len(), names.join(", "));
+        let html = models(&[("main", before), ("This change", after)]);
+        return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), html: section(name, &what, &html) });
+    }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
     {
@@ -265,19 +336,39 @@ const HEAD: &str = concat!(
     "</script>\n"
 );
 
+/// What draws the models (models.js), with three.js: at the end of a page
+/// that has one.
+const MODELS: &str = concat!("<script>\n", include_str!("../models.js"), "</script>\n");
+
 /// The ways to look at a picture that changed, each with the value that
 /// report.css knows it by. The first is chosen at the start.
 const MODES: [(&str, &str); 4] = [("slider", "Slider"), ("side", "Side by side"), ("highlight", "Highlight"), ("blink", "Blink")];
 
-/// Two pictures of one size, and the choice of how to look at them.
-fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
-    let modes: String = MODES
+/// The same for a model, by the values that models.js knows.
+const MODEL_MODES: [(&str, &str); 2] = [("side", "Side by side"), ("blink", "Blink")];
+
+fn selector(modes: &[(&str, &str)]) -> String {
+    let modes: String = modes
         .iter()
         .enumerate()
         .map(|(n, (value, name))| format!(r#"<label><input type="radio" name="mode" value="{value}"{}>{name}</label>"#, if n == 0 { " checked" } else { "" }))
         .collect();
+    format!(r#"<div class="modes">{modes}</div>"#)
+}
+
+/// A model, or two of them that one camera sees, for models.js.
+fn models(files: &[(&str, &[u8])]) -> String {
+    let modes = if files.len() > 1 { selector(&MODEL_MODES) } else { String::new() };
+    let names: String = files.iter().map(|(name, _)| format!("<figcaption>{name}</figcaption>")).collect();
+    let data: String = files.iter().map(|(_, file)| format!(r#"<data value="{}"></data>"#, base64::engine::general_purpose::STANDARD.encode(file))).collect();
+    format!(r#"<form class="models" autocomplete="off">{modes}<div class="pair"><canvas></canvas><div class="names">{names}</div></div>{data}</form>"#)
+}
+
+/// Two pictures of one size, and the choice of how to look at them.
+fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
+    let modes = selector(&MODES);
     Ok(format!(
-        r#"<form class="diff" autocomplete="off" data-tolerance="{}"><div class="modes">{modes}</div><div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
+        r#"<form class="diff" autocomplete="off" data-tolerance="{}">{modes}<div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
         gallery::CHANNEL_TOLERANCE,
         image("whole", before)?,
         image("whole", after)?
@@ -287,13 +378,17 @@ fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
 /// The sections in pages of at most `limit` bytes. A larger section has
 /// a page to itself.
 fn pages(sections: &[String], limit: usize) -> Vec<String> {
-    sections.iter().fold(Vec::new(), |mut pages: Vec<String>, section| {
+    let mut pages = sections.iter().fold(Vec::new(), |mut pages: Vec<String>, section| {
         match pages.last_mut() {
-            Some(page) if page.len() + section.len() <= limit => page.push_str(section),
+            Some(page) if page.len() + section.len() + MODELS.len() <= limit => page.push_str(section),
             _ => pages.push(format!("{HEAD}{section}")),
         }
         pages
-    })
+    });
+    for page in pages.iter_mut().filter(|page| page.contains(r#"<form class="models""#)) {
+        page.push_str(MODELS);
+    }
+    pages
 }
 
 /// The directory that all the names are in, with its last slash: the
@@ -431,6 +526,41 @@ mod tests {
         assert_eq!(page.matches("type=\"range\"").count(), 3);
     }
 
+    /// A binary glTF file with a part for each name, a triangle whose first
+    /// vertex is at `x`.
+    fn model(generator: &str, of: &[(&str, f32)]) -> Vec<u8> {
+        let data: Vec<u8> = of.iter().flat_map(|(_, x)| [*x, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0]).flat_map(f32::to_le_bytes).collect();
+        let each = |make: &dyn Fn(usize, &str) -> Value| of.iter().enumerate().map(|(n, (name, _))| make(n, name)).collect::<Vec<_>>();
+        let mut json = json!({
+            "asset": {"version": "2.0", "generator": generator},
+            "scenes": [{"nodes": (0..of.len()).collect::<Vec<_>>()}],
+            "nodes": each(&|n, name| json!({"name": name, "mesh": n})),
+            "meshes": each(&|n, _| json!({"primitives": [{"attributes": {"POSITION": n}}]})),
+            "accessors": each(&|n, _| json!({"bufferView": n, "componentType": 5126, "count": 3, "type": "VEC3"})),
+            "bufferViews": each(&|n, _| json!({"buffer": 0, "byteOffset": n * 36, "byteLength": 36})),
+            "buffers": [{"byteLength": data.len()}],
+        })
+        .to_string();
+        json.extend(std::iter::repeat_n(' ', json.len().next_multiple_of(4) - json.len()));
+        let chunk = |kind: &[u8; 4], bytes: &[u8]| [&(bytes.len() as u32).to_le_bytes()[..], kind, bytes].concat();
+        let chunks = [chunk(b"JSON", json.as_bytes()), chunk(b"BIN\0", &data)].concat();
+        [&b"glTF"[..], &2u32.to_le_bytes(), &(chunks.len() as u32 + 12).to_le_bytes(), &chunks].concat()
+    }
+
+    #[test]
+    fn a_model_tells_the_parts_that_changed() {
+        let of = |file: Vec<u8>| files(&[("a.glb", &file)]);
+        let before = of(model("one", &[("fin", 0.0), ("wing", 0.0)]));
+        // A new part before the others moves every number in the file.
+        let changed = report(&before, &of(model("one", &[("cowl", 0.0), ("fin", 0.0), ("wing", 0.5)]))).unwrap();
+        let page = changed["pages"][0].as_str().unwrap();
+        assert!(page.contains("3 of 4 parts: (the scene), cowl, wing<"), "{}", &page[page.find("<h2>").unwrap()..][..200]);
+        assert!(page.ends_with(MODELS));
+        // The order of the parts and the program that wrote them do not count.
+        let same = report(&before, &of(model("two", &[("wing", 0.0), ("fin", 0.0)]))).unwrap();
+        assert_eq!((&same["same"], &same["pages"]), (&json!(1), &json!([])));
+    }
+
     #[test]
     fn nothing_changed_has_no_page() {
         let same = files(&[("a.png", &picture(100, 0))]);
@@ -448,7 +578,7 @@ mod tests {
     #[test]
     fn a_long_report_has_pages() {
         let sections = ["a".repeat(400), "b".repeat(400), "c".repeat(400)];
-        let pages = pages(&sections, HEAD.len() + 900);
+        let pages = pages(&sections, HEAD.len() + MODELS.len() + 900);
         assert_eq!(pages.iter().map(|p| p.len() - HEAD.len()).collect::<Vec<_>>(), [800, 400]);
     }
 }

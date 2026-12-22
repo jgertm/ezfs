@@ -25,6 +25,7 @@ SOURCES = [
     "@usgs_ept//:credits.toml",
     "@openstreetmap//:credits.toml",
     "@sky_data//:credits.toml",
+    "@three//:credits.toml",
     "@usgs_3dep//:credits.toml",
     "@uswtdb//:credits.toml",
 ]

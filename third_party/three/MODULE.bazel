@@ -1,0 +1,35 @@
+"""three.js, which draws models in the reports of the comparisons, and
+esbuild, which makes one script of it and the page's own.
+
+- three_js: the npm package of three.js. https://github.com/mrdoob/three.js
+- esbuild: the npm package with esbuild's program for Linux x86-64.
+  https://github.com/evanw/esbuild
+"""
+
+module(name = "three")
+
+http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+
+http_archive(
+    name = "three_js",
+    build_file_content = """
+filegroup(
+    name = "modules",
+    srcs = ["build/three.core.js", "build/three.module.js"] + glob(["examples/jsm/**/*.js"]),
+    visibility = ["//visibility:public"],
+)
+
+exports_files(["build/three.module.js"])
+""",
+    integrity = "sha512-GaivmqgAanchd5Jcw3qV2BY6HwWjkJsYDIuG7MHFNAiVFqrJJjgUtZR+wfCNNIfoWb7pFGcI5nywzfeyvCamYg==",
+    strip_prefix = "package",
+    url = "https://registry.npmjs.org/three/-/three-0.188.0.tgz",
+)
+
+http_archive(
+    name = "esbuild",
+    build_file_content = 'exports_files(["bin/esbuild"])',
+    integrity = "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
+    strip_prefix = "package",
+    url = "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz",
+)

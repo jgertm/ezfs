@@ -245,12 +245,13 @@ _FOUR_VIEWS = {
 # The aircraft fills the picture, through a long lens from far back.
 _FOUR_VIEWS_LENS = ",fit,17"
 
-def aircraft_comparison(name, aircraft, **kwargs):
-    """The same views of each aircraft: what aircraft_model compares.
+def aircraft_comparison(name, aircraft, model, **kwargs):
+    """The model of an aircraft and the same views of each: what aircraft_model compares.
 
     Args:
       name: the comparison's name.
       aircraft: the aircraft's id.
+      model: its glTF file.
       **kwargs: as `picture_comparison` has them.
     """
     def view(name, camera, added = "", **place):
@@ -258,6 +259,7 @@ def aircraft_comparison(name, aircraft, **kwargs):
 
     picture_comparison(
         name = name,
+        files = [model],
         pictures = {
             # On Palo Alto's runway 31, where a flight starts.
             "chase": view("chase", "chase"),
