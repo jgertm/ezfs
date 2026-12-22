@@ -412,7 +412,6 @@ filegroup(
         ":shipped_assets_sky_atmosphere",
         ":shipped_assets_sky_stars",
         ":shipped_assets_waves_tiles",
-        ":shipped_credits",
         ":terrain_index",
         ":terrain_tars",
     ],
@@ -422,6 +421,7 @@ filegroup(
 filegroup(
     name = "stage_site",
     srcs = [
+        ":shipped_credits",
         ":stage_without_terrain",
         ":world_data",
         "//assets/aircraft:flight",

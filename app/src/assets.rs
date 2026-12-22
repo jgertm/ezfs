@@ -301,6 +301,11 @@ pub async fn atmosphere() -> Result<sky::atmosphere::Atmosphere, Error> {
 
 /// Whose work the simulator is made from: `crate::credits`.
 pub async fn credits() -> Result<crate::credits::Credits, Error> {
+    // A program without menus shows none (//comparisons:draw). It does not
+    // read them, so that a new dependency draws no picture again.
+    if cfg!(all(stage, not(target_arch = "wasm32"))) {
+        return Ok(Default::default());
+    }
     let path = crate::credits::PATH;
     serde_json::from_str(&load_text(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
 }
