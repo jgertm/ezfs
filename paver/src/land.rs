@@ -63,12 +63,15 @@ pub enum Source {
 /// the floor of a shop: rules. Most of a city's light other than its
 /// streets' comes from where it does business, and little from homes:
 /// a lit car park is the brightest ground there is, a house's roof
-/// sends up what leaks from its windows and its porch.
+/// sends up what leaks from its windows and its porch. The land of a
+/// business district counts for little by itself: its buildings and its
+/// car parks are sources of their own, and what is between them is
+/// yards, tracks and planting, dark in photographs from the air.
 fn weight(source: Source) -> f32 {
     match source {
         Source::Building(w, _) => w,
         Source::Parking => 1.0,
-        Source::Land => 0.3,
+        Source::Land => 0.05,
     }
 }
 

@@ -23,8 +23,11 @@ const IN: usize = 24;
 
 /// Places about each site, over a square this many of the pixel's longer
 /// sides across: thousands of cells of the octave it is drawn at, so that
-/// the mean is the lattice's, not a few lights'.
-const PLACES: usize = 16384;
+/// the mean is the lattice's, not a few lights'. Where a pixel is 2 m, a
+/// cell is 16 pixels across and about one place in a hundred falls on a
+/// light: this many places hold the spread's own error well within the
+/// limit below.
+const PLACES: usize = 65536;
 const SPREAD: f64 = 3000.0;
 
 const MAIN: &str = "
@@ -32,8 +35,7 @@ const MAIN: &str = "
 @group(0) @binding(1) var<storage, read_write> land_out: array<f32>;
 
 // What `land_points` works out from a pixel's footprint: the octave
-// whose cells are two of its longer sides across, and the next, in
-// proportion.
+// that `land_wanted` gives, and the next, in proportion.
 fn footprint(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f) -> f32 {
     let x = dpdx - up * dot(dpdx, up);
     let y = dpdy - up * dot(dpdy, up);
@@ -42,7 +44,7 @@ fn footprint(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f) -> f32 {
     let foot = mat2x2f(vec2f(dot(x, e1), dot(x, e2)), vec2f(dot(y, e1), dot(y, e2)));
     let det = determinant(foot);
     let to_pixels = mat2x2f(vec2f(foot[1][1], -foot[0][1]), vec2f(-foot[1][0], foot[0][0])) * (1.0 / det);
-    let wanted = log2(4096.0 / max(LAND_CELL, 2.0 * max(length(x), length(y))));
+    let wanted = land_wanted(max(length(x), length(y)));
     let coarse = u32(floor(wanted));
     let f = wanted - floor(wanted);
     var sum = (1.0 - f) * land_octave(at, coarse, up, e1, e2, to_pixels, abs(det));
@@ -57,13 +59,15 @@ fn word3(i: u32) -> vec3f {
 }
 
 // The kth place about a site: the plastic number's sequence (Roberts,
-// 2018), spread evenly the same every run.
+// 2018), spread evenly the same every run: k / g and k / g² for the plastic
+// number g, in whole 2^-32ths, whose sums wrap as `fract` does and do not
+// lose places to an f32's rounding as k grows.
 fn spread(k: u32) -> vec2f {
-    let g = 1.32471795724;
-    return fract(vec2f(f32(k) / g, f32(k) / (g * g))) - 0.5;
+    let turns = vec2u(k) * vec2u(3242174889u, 2447445414u);
+    return vec2f(turns >> vec2u(8u)) / 16777216.0 - 0.5;
 }
 
-@compute @workgroup_size(64)
+@compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) id: vec3u) {
     let job = id.x / PLACESu;
     let i = job * IN_WORDSu;
@@ -101,7 +105,7 @@ const RUN: &str = "
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, group);
-    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS * PLACES / 64));
+    pass.dispatchWorkgroups(Math.ceil(input.length / IN_WORDS * PLACES / 256));
     pass.end();
     encoder.copyBufferToBuffer(outBuffer, 0, read, 0, size);
     device.queue.submit([encoder.finish()]);
@@ -207,12 +211,19 @@ fn the_lands_points_keep_its_light_everywhere() -> io::Result<()> {
             let mean = r[0] / n;
             let sd = (r[1] / n - mean * mean).max(0.0).sqrt();
             println!("{lat:7.3} {lon:8.3}, a pixel {across} by {along} m: mean {mean:.3} spread {sd:.3}");
-            // The mean of 16,384 places over thousands of cells: the
+            // The mean of the places over thousands of cells: the
             // exitance within four of its standard errors; and, where the
             // vertical lies between two of the lattice's axes, a tenth
             // more below it (README, World, "What is still simplified":
             // 0.91 at 45 N, 0 E with a pixel 8 m across).
-            let short = if (lat, lon) == (45.0, 0.0) || (lat, lon) == (45.1, 0.0) { 0.1 } else { 0.0 };
+            // Between all three axes the lattice's planes are closer together,
+            // 1/√3 of a cell against 1/√2, and the sum of `land_octave`'s
+            // windows over them falls to 0.976 at the least.
+            let short = match (lat, lon) {
+                (45.0 | 45.1, 0.0) => 0.1,
+                (35.264, 45.0) => 0.025,
+                _ => 0.0,
+            };
             if mean - 1.0 > 4.0 * sd / n.sqrt() || 1.0 - mean > 4.0 * sd / n.sqrt() + short {
                 failures.push(format!("{lat}, {lon}, a pixel {across} by {along} m: the lights average {mean}, not 1"));
             }

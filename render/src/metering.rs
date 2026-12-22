@@ -81,13 +81,14 @@ const DAY_LUMINANCE: f64 = 3900.0;
 const NIGHT_DARKENING: f64 = 0.75;
 
 /// The most the brightest 2% of a night picture are exposed to, on
-/// average (the meter's `highlight`), before the tone curve: 1.0, which
-/// the curve takes to 0.62 of white. Lit towns are 3,000 K and warmer,
+/// average (the meter's `highlight`), before the tone curve: 0.5, a
+/// choice, by which a town at night is dark ground with lights on it,
+/// and not a bright surface. Lit towns are 3,000 K and warmer,
 /// their red half as much again as their luminance: at 2.0 the red of
 /// 2% of `bay-area-night` clipped and its towns turned an even yellow;
 /// at 1.0 a 2,700 K light of this luminance keeps its red short of
 /// white.
-const HIGHLIGHT_EXPOSED: f64 = 1.0;
+const HIGHLIGHT_EXPOSED: f64 = 0.5;
 
 /// The luminance the eye adapts to for a reading of the meter, cd/m²:
 /// the picture's log-average, and no less than ISO 2720's middle grey

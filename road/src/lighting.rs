@@ -36,7 +36,8 @@
 //! Technology 53, 189-211 (2021), dimmed Tucson's street lights and
 //! estimated from satellite measurements that undimmed municipal lamps
 //! would account for 18% of emissions (95% interval 15 to 23%), 21% with others'
-//! street lights. So the rest of a city's light, from windows, car
+//! street lights. The model lights all the mapped roads, whoever owns
+//! the lamps, so it takes the 21%. So the rest of a city's light, from windows, car
 //! parks, signs and floodlights, is taken as `OTHER_TO_STREETS` times
 //! its street lights', and spread over the built-up land as the paver
 //! finds it (`paver/src/land.rs`).
@@ -74,8 +75,8 @@ pub struct Lighting {
 pub const UTILISATION: f32 = 0.4;
 
 /// The rest of a city's light to its street lights': Kyba et al. 2021,
-/// 0.82 / 0.18 (the module's notes).
-pub const OTHER_TO_STREETS: f32 = 0.82 / 0.18;
+/// 0.79 / 0.21 (the module's notes).
+pub const OTHER_TO_STREETS: f32 = 0.79 / 0.21;
 
 /// The reflectance of the ground the street lights light, for the light
 /// it sends up: asphalt and what is beside it, a rule.

@@ -223,22 +223,36 @@ fn road_fade(above: f32, pixel: f32, spacing: f32) -> f32 {
 //
 // Seen from near, the cells are LAND_CELL metres across, an octave of
 // the renderer's 4096 m cells. Farther, a pixel spans more ground,
-// and the cells are of the octave whose lights are about two pixels
-// apart along the pixel's longer side, each as bright as its cell's
+// and the cells are of the octave whose lights are about LAND_APART
+// pixels apart along the pixel's longer side, each as bright as its cell's
 // ground; between two octaves both are drawn, in proportion. Each light
 // is a blur LAND_SIGMA pixels wide in the picture, whatever the angle
 // the ground is seen at: its offset from the pixel is taken into the
 // picture by the pixel's footprint on the ground. A city far off is
 // then a field of points, as it is to an eye, and not an even glow.
+// LAND_CELL and LAND_APART are choices: at 16 m and two pixels, the
+// lights of a business district touch, and hide its streets and the dark
+// ground between its car parks, which photographs from the air show.
 //
 // Which cells the ground passes through: those whose middle is within a
 // cell of the level plane through the point, weighted by how near, a
 // triangle that comes to a cell's size whatever the plane's slope
 // through the lattice, so that the lights are as many to the square
 // metre in any orientation.
-const LAND_CELL = 16.0;
-const LAND_FINEST = 8u;
+const LAND_CELL = 32.0;
+const LAND_FINEST = 7u;
+const LAND_APART = 3.0;
 const LAND_SIGMA = 0.6;
+
+// The octave of the lattice, fractional, for a pixel whose longer side on
+// the ground is `longest` metres: that whose cells are LAND_APART of
+// them across, and no finer than LAND_CELL. The coarsest, of one cell,
+// serves until its cells are two pixels across; past that it is below 0,
+// and the lights are their mean.
+fn land_wanted(longest: f32) -> f32 {
+    let apart = min(LAND_APART * longest, max(2.0 * longest, 4096.0));
+    return log2(4096.0 / max(LAND_CELL, apart));
+}
 
 // The lights of one octave of the lattice, as exitance at the pixel per
 // unit of the land's exitance. `to_pixels` takes an offset on the
@@ -295,9 +309,7 @@ fn land_points(at: NoiseAt3, up: vec3f, dpdx: vec3f, dpdy: vec3f, exitance: f32)
     }
     let to_pixels = mat2x2f(vec2f(footprint[1][1], -footprint[0][1]), vec2f(-footprint[1][0], footprint[0][0])) * (1.0 / det);
     let longest = max(length(x), length(y));
-    // The octave whose cells are two of the pixel's longer sides across,
-    // and no finer than LAND_CELL.
-    let wanted = log2(4096.0 / max(LAND_CELL, 2.0 * longest));
+    let wanted = land_wanted(longest);
     if wanted < 0.0 {
         return exitance;
     }
