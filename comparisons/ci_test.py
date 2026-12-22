@@ -69,7 +69,9 @@ class Api(http.server.BaseHTTPRequestHandler):
 
 
 def report(changed=(), new=(), pages=()):
-    return {"changed": list(changed), "new": list(new), "removed": [], "same": 3, "pages": list(pages)}
+    # A tenth of the first file differs, a hundredth of the second, and so on.
+    changed = [{"name": name, "part": 0.5, "difference": 0.1**n} for n, name in enumerate(changed, 1)]
+    return {"label": "//a:b", "changed": changed, "new": list(new), "removed": [], "same": 3, "pages": list(pages)}
 
 
 class Comparisons(unittest.TestCase):
@@ -121,7 +123,7 @@ class Comparisons(unittest.TestCase):
         return (self.dir / "calls").read_text().split()
 
     # The runner starts a script's first line with a color.
-    LOG = f"built\n\x1b[mREPORT pc21 {'a' * 64}/12\nREPORT weather {'b' * 64}/13\nREPORTS 2\n"
+    LOG = f"built\n\x1b[mREPORT //a/pc21:pc21 a.pc21.pc21 {'a' * 64}/12\nREPORT //g:weather g.weather {'b' * 64}/13\nREPORTS 2\n"
 
     def test_generate_waits_for_the_deck_and_goes_on(self):
         (self.dir / "away").touch()
@@ -129,7 +131,8 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.calls(), ["remote", "execute", "execute", "remote", "download", "download"])
         self.assertEqual((self.dir / "digests").read_text().split(), [f"/blobs/{'a' * 64}/12", f"/blobs/{'b' * 64}/13"])
-        self.assertEqual(sorted(path.name for path in (self.dir / "out").iterdir()), ["pc21.json", "weather.json"])
+        self.assertEqual(sorted(path.name for path in (self.dir / "out").iterdir()), ["a.pc21.pc21.json", "g.weather.json"])
+        self.assertEqual(json.loads((self.dir / "out/g.weather.json").read_text())["label"], "//g:weather")
 
     def test_generate_does_not_try_a_failure_again(self):
         (self.dir / "broken").touch()
@@ -137,7 +140,7 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(self.calls(), ["remote"])
 
     def test_a_report_that_the_log_lost_fails_the_job(self):
-        result = self.generate(self.LOG.replace("REPORT pc21", "lost"))
+        result = self.generate(self.LOG.replace("REPORT //a", "lost"))
         self.assertIn("Read 1 reports from the log, which lists 2", result.stderr)
 
     def test_a_tick_covers_the_pull_request(self):
@@ -147,13 +150,14 @@ class Comparisons(unittest.TestCase):
         self.assertEqual((len(self.github.comments), self.github.artifacts), (1, {}))
 
         # A long report has pages. A merge waits for the tick.
-        self.publish("two", {"weather": report(changed=["a.png"], new=["b.png"], pages=["p", "q"]), "pc21": report()})
+        self.publish("two", {"weather": report(changed=["a.png", "c.png", "d.png"], new=["b.png"], pages=["p", "q"]), "pc21": report()})
         self.assertEqual(self.github.statuses["two"][0], "pending")
         self.assertEqual(sorted(self.github.artifacts), ["weather 1 of 2", "weather 2 of 2"])
         self.assertEqual(self.github.artifacts["weather 1 of 2"], {"type": "embedded_html", "body": "p", "commit_oid": "two"})
         body = self.github.comments[-1]["body"]
+        self.assertIn("[`//a:b` 1 of 2](", body)
         self.assertIn("/o/r/pull/7/artifacts/1)", body)
-        self.assertIn(" | 1 | 1 | 0 | 3 |", body)
+        self.assertIn(" | 3 | 1 | 0 | 3 | 50.00 % | 1.00 % | 10.00 % `a.png` |", body)
         self.assertIn("- [ ] I reviewed", body)
 
         # The tick can be taken back.
