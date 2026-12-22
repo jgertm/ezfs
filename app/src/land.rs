@@ -93,6 +93,19 @@ pub struct Selection {
 }
 
 impl Land {
+    /// The months and the share between them that the tiles on the GPU
+    /// are blended for (`land::months_at`).
+    pub fn blended(&self) -> Option<(usize, usize, f32)> {
+        self.blended
+    }
+
+    /// Has every tile blended again for the date of the next frame. A new
+    /// scene's land is its own date's: within `REBLEND` of the scene
+    /// before, it would keep that scene's.
+    pub fn date_again(&mut self) {
+        self.blended = None;
+    }
+
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty() && self.arrived.is_empty()

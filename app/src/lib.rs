@@ -3553,6 +3553,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.ready = false;
     app.terrain_completed = false;
     app.rescened = true;
+    app.land.borrow_mut().date_again();
     app.field = None;
     app.heightfield = None;
     app.field_building = None;

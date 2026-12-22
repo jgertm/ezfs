@@ -389,6 +389,12 @@ impl Sim {
         }
     }
 
+    /// The months that the land's colour on the GPU is blended for, and
+    /// the share of the way between them (`land::Land::blended`).
+    pub fn land_blended(&self) -> Option<(usize, usize, f32)> {
+        self.app.borrow().land.borrow().blended()
+    }
+
     /// The traffic's rows the renderer sent with its last frame: the
     /// odometers that place every vehicle, and the hour's share.
     pub fn traffic_sent(&self) -> [u32; 36] {
