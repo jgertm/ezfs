@@ -135,12 +135,16 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 
 ### Smooth skin
 
+Find each crease, step, and fillet of the real aircraft in drawings and photographs. Keep them in the model.
+Apply these rules to the skin between them.
+
 - Fit each long curve with a small number of knots. Record the error of the fit in each view.
-- Give the canopy and each fairing its own surface. One curve through the body and the canopy makes waves at the joint.
-- Make a fillet tangent to the wing and to the body. Close it smoothly at the leading and trailing edges.
-- Use the same points and the same normals on the two sides of a joint. Mirror the normals with the points.
+- Where the outline has a corner, use a separate surface on each side. One curve through the corner makes waves. The canopy of the PC-21 is an example.
+- Add a wing fillet only if the aircraft has one. Take its size and its shape at the edges from the sources.
+- Where the real skin is continuous across a joint of the mesh, use the same points and normals on both sides.
+- Keep separate normals at a real crease. Mirror the normals with the points.
 - Move each row of mesh points slowly around the body from station to station. Skewed faces show ripples on a smooth surface.
-- Count the changes of curvature sign along the skin in a test. See the [fuselage test](pc21/fuselage_test.py) of the PC-21.
+- Count the changes of curvature sign along the skin in a test. Set the limit from the real shape. See the [fuselage test](pc21/fuselage_test.py) of the PC-21.
 
 ### Sources and estimates
 
