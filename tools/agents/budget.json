@@ -23,7 +23,7 @@
       "why": "The region's coast from OpenStreetMap and the elevation tiles; runs when the tiler changes."
     },
     {
-      "match": "^Testing //assets/aircraft/pc21:flight_performance_test|^Testing //assets:aircraft_speeds_test",
+      "match": "^Testing //assets/aircraft/pc21:flight_performance_test|^Testing //assets/aircraft:speeds_test",
       "seconds": 60,
       "why": "Handbook flights: a trim is 0.2 to 0.7 s and a sustained turn is eleven rounds of six; 17 s alone, more beside the other tests."
     },

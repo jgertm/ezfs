@@ -88,7 +88,7 @@ def scene(name, title, about, camera, lat = None, lon = None, agl = None, headin
         more ground in its three seconds. The page's own without it.
       date: the date, UTC, as 2026-06-21.
       time: the time of day, UTC, as 05:42.
-      aircraft: the aircraft's id in assets/aircraft.json. Without it,
+      aircraft: the aircraft's id in assets/aircraft/aircraft.json. Without it,
         the first there.
       wind: where the wind blows from, degrees true, and its speed, kt,
         as "270,15". Calm without it.

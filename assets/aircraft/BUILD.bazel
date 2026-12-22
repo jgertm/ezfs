@@ -1,0 +1,97 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/rust:defs.bzl", "rust_library", "rust_test")
+load(":aircraft.bzl", "aircraft_fleet")
+
+# The aircraft the build offers. Add an aircraft here and nowhere else:
+# the page, the sites, the tests and the cockpit panels take this target
+# (aircraft.bzl). The first is the default. To change the default, also
+# change its files in START and start_sized of web/BUILD.bazel, which the
+# loading bar counts.
+aircraft_fleet(
+    name = "aircraft",
+    srcs = [
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/pc21",
+        "//assets/aircraft/f4u",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+# The fleet's files by use: see the output groups in aircraft.bzl.
+[
+    filegroup(
+        name = group,
+        srcs = [":aircraft"],
+        output_group = group,
+        visibility = ["//visibility:public"],
+    )
+    for group in [
+        "manifest",
+        "flight",
+        "menu",
+        "reference",
+    ]
+]
+
+filegroup(
+    name = "fleet_rs",
+    srcs = [":aircraft"],
+    output_group = "table",
+)
+
+# The list as Rust data, for code that the build compiles: each
+# aircraft's id, name and cockpit panel (table.rs).
+rust_library(
+    name = "fleet",
+    srcs = [
+        "table.rs",
+        ":fleet_rs",
+    ],
+    crate_root = "table.rs",
+    edition = "2024",
+    visibility = ["//visibility:public"],
+)
+
+# Each aircraft's speeds for the pilot, as the list has them, held to its
+# flight model: speeds_test.rs.
+rust_test(
+    name = "speeds_test",
+    size = "medium",
+    srcs = ["speeds_test.rs"],
+    data = [":reference"],
+    edition = "2024",
+    # measure::best_climb trims on eight threads.
+    # Its pools have the threads its tag gives it (laps::parallel).
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = [
+        "//flightlab",
+        "//sim",
+        "@crates//:serde_json",
+    ],
+)
+
+# The pictures the aircraft chooser shows, held to their size and a
+# budget in bytes: pictures_test.py.
+py_test(
+    name = "pictures_test",
+    size = "small",
+    srcs = ["pictures_test.py"],
+    args = ["--manifest $(rootpath :manifest)"],
+    data = [
+        ":manifest",
+        ":menu",
+    ],
+    legacy_create_init = 0,
+)
+
+py_test(
+    name = "cabin_skin_test",
+    size = "small",
+    srcs = ["cabin_skin_test.py"],
+    data = [
+        "//assets/aircraft/c172sp",
+        "//assets/aircraft/pc21",
+    ],
+    deps = ["//tools/aircraft:lib"],
+)

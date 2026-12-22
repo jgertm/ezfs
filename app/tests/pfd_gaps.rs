@@ -20,7 +20,7 @@ const SIZES: [(u32, u32); 3] = [(1280, 800), (1920, 1080), (3840, 2160)];
 const BANKS: [f64; 6] = [0., 15., 45., 90., 120., -37.5];
 
 /// The face's centre and radius in a picture of `size`, device pixels:
-/// `instruments::FACES`' PC-21 face, centre (113, 80) and radius 52
+/// `instruments::faces`' PC-21 face, centre (113, 80) and radius 52
 /// panel pixels, 0.00102 m each, the panel's centre 0.245 m below the
 /// eye and 0.63 m ahead, and the cockpit's 70 degree view.
 fn face(size: (u32, u32)) -> ([f64; 2], f64) {

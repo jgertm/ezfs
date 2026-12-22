@@ -33,6 +33,7 @@ genrule(
 
 _DEPS = [
     "//app:app_native",
+    "//assets/aircraft:fleet",
     "//input",
     "//noise",
     "//perf",
@@ -294,6 +295,7 @@ rust_test(
     shard_count = 4,
     tags = ["cpu:4"],
     deps = [
+        "//assets/aircraft:fleet",
         "@crates//:goblin",
         "@crates//:serde_json",
     ],

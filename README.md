@@ -60,7 +60,7 @@ See the [Steam Deck guide](deck/README.txt) for installation.
 ## Development
 
 - For image tests, clips, benchmarks, and scene costs, see the [gallery guide](gallery/README.md).
-- For the cost of a frame over the whole region, see the [cost map](costmap/README.md). For Deck timings, see the [timed Deck flights](deck/flights/README.md).
+- For regional frame cost and Deck timings, see the [cost map](costmap/README.md) and the [timed Deck flights](deck/flights/README.md).
 - For trends by commit, see the [performance data](perf/README.md).
 - For build and test rules, see the [project rules](CLAUDE.md) and the [profile tools](tools/agents/README.md).
 - For releases and telemetry, see the [deployment guide](deploy/README.md).
@@ -90,9 +90,9 @@ The [scene data guide](assets/README.md) lists build and test targets for terrai
 | Roads | Roads follow the terrain slope. Most widths and markings use design rules. | [Road and railway limits](road/README.md) |
 | Light | The sky, shadows, and night lights use approximations. | [Image limits](render/README.md) |
 | Sound | The propeller, exhaust, and cabin use estimated parameters. | [Aircraft sound limits](sound/README.md) |
-| Moving map | The chart tiles cover only the San Francisco Bay Area. Airspace, airports, and VFR waypoints come from FAA data, which covers the United States only. Towns and roads come from the northern California OpenStreetMap extract. Only checkpoints on the San Francisco TAC have names. Water narrower than approximately 300 m, such as the Oakland estuary, is not shown. | [Moving map](chart/README.md) |
-| Frame rate | The native program sets no display rate. On a 90 Hz Steam Deck, it holds 90, 45, or 30 frames per second. Set 60 Hz in Steam for 60. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
-| Replay | A replay of a session record cannot repeat the arrival order of tiles, the device temperature, or the load of other programs. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
+| Moving map | The chart tiles cover only the San Francisco Bay Area. FAA data covers the United States only. Only checkpoints on the San Francisco TAC have names. Narrow water is not shown. | [Moving map](chart/README.md) |
+| Frame rate | The native program sets no display rate. A 90 Hz Steam Deck holds 90, 45, or 30 frames per second. | [Frame rate](render/README.md#frame-rate), [Deck guide](deck/README.txt) |
+| Replay | A replay cannot repeat the tile arrival order or the device load. A few pixels and all frame times can differ. | [Session records](record/README.md#limits) |
 | Build tools | Rust programs get the same maths results on each host. Python tools and Rust constants use the host C library. | [Hermetic maths](tools/rust/README.md#hermetic-maths) |
 | Game elements | The SLAC Klystron Gallery is a fly-through tunnel, about 1.6 times the real section. Only the tunnel walls crash an aircraft. | [SLAC tunnel](landmark/tunnel/README.md) |
 

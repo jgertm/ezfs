@@ -46,6 +46,7 @@ _BUILD_MODE = select({
 
 # What the page and the native program are both built from.
 _SHARED_DEPS = [
+    "//assets/aircraft:fleet",
     "@crates//:image-webp",
     "@crates//:png",
     "@crates//:futures-util",
@@ -1227,6 +1228,9 @@ rust_test(
     srcs = glob(["src/instruments.rs", "src/instruments/*.rs"]),
     crate_root = "src/instruments.rs",
     edition = "2024",
-    size = "small",
-    deps = ["//render:render_lean", "//sim", "@crates//:glam"],
+    # The work grows with each aircraft that has a panel.
+    size = "medium",
+    env = {"EZFS_THREADS": "8"},
+    tags = ["cpu:8"],
+    deps = ["//assets/aircraft:fleet", "//laps", "//render:render_lean", "//sim", "@crates//:glam"],
 )

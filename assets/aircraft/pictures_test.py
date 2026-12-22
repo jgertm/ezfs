@@ -1,9 +1,9 @@
 """The pictures the aircraft chooser shows are small: each aircraft's in
-the list the page reads (assets/aircraft.json) is WebP, the size it is
+the list the page reads (assets/aircraft/aircraft.json) is WebP, the size it is
 shown at twice over, and within the budget below, so that the chooser
 costs a few kilobytes and not the megabyte a preview render is.
 
-    pictures_test --manifest assets/aircraft.json
+    pictures_test --manifest assets/aircraft/aircraft.json
 """
 
 import argparse

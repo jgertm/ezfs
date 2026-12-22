@@ -1,7 +1,7 @@
 //! The aircraft menu, without a browser and without a GPU
 //! (`//app:headless`).
 //!
-//! With the build's list, `assets/aircraft.json`, the menu offers what is
+//! With the build's list, `assets/aircraft/aircraft.json`, the menu offers what is
 //! in it, with each aircraft's picture and speeds, and picking one
 //! starts the flight again with it. With a list made for this test
 //! (`manifest=`, `:test_aircraft` in the BUILD file), whose second
@@ -44,8 +44,10 @@ fn the_menu_offers_the_build_list_and_picking_restarts() {
 
     press(sim, "KeyL", "l");
     assert_eq!(menu(sim), "Aircraft");
-    let listed = manifest("assets/aircraft.json");
-    assert_eq!(listed, json!([["c172sp", "Cessna 172S Skyhawk SP"], ["pc21", "Pilatus PC-21"], ["f4u", "Vought F4U-1D Corsair"]]));
+    let listed = manifest("assets/aircraft/aircraft.json");
+    // The 172S is the default: the first of `//assets/aircraft:aircraft`.
+    assert_eq!(listed[0], json!(["c172sp", "Cessna 172S Skyhawk SP"]));
+    assert!(listed.as_array().unwrap().len() > 1, "{listed}");
     assert_eq!(offered(sim), listed);
     // The picture is fetched once the menu is open.
     until(sim, 900, "the first aircraft's picture", |sim| !pause(sim)["previews"]["0"].is_null());

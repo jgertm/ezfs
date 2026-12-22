@@ -78,6 +78,15 @@ fn restart(sim: &mut headless::Sim, row: &str) {
     until(sim, 600, "the menu closed", |sim| menu(sim).is_empty());
 }
 
+/// The id and name of each aircraft the build offers, in its order.
+fn listed() -> Vec<(String, String)> {
+    let path = "assets/aircraft/aircraft.json";
+    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let list: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let field = |entry: &serde_json::Value, key: &str| entry[key].as_str().unwrap_or_else(|| panic!("{path}: {key}")).to_string();
+    list.as_array().expect("a list").iter().map(|entry| (field(entry, "id"), field(entry, "name"))).collect()
+}
+
 /// Chooses an aircraft from its menu and flies it.
 fn choose_aircraft(sim: &mut headless::Sim, id: &str, name: &str) {
     press(sim, "KeyL", "l");
@@ -106,7 +115,8 @@ fn the_flight_starts_on_the_centreline_of_runway_31() {
     assert_at_the_start(sim, "after a restart on the runway");
 
     // Each other aircraft starts where the first did.
-    for (id, name) in [("f4u", "Vought F4U-1D Corsair"), ("pc21", "Pilatus PC-21"), ("c172sp", "Cessna 172S Skyhawk SP")] {
+    // The build's list, last to first: the first is flown already.
+    for (id, name) in listed().iter().rev() {
         choose_aircraft(sim, id, name);
         run_for(sim, 3.0);
         assert_at_the_start(sim, &format!("switched to {id}"));
