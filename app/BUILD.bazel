@@ -363,6 +363,7 @@ asked(
         "pause",
         "reach",
         "replay",
+        "scene_order",
         "settings",
         "shadow_pop",
         "stall",

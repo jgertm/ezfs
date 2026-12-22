@@ -73,6 +73,24 @@ The largest difference comes first. The comment shows these statistics of the ch
 
 A new file, a removed file, and a picture with a new size have a difference of 100 %.
 
+## What draws a picture again
+
+A picture is in the cache until one of its inputs changes. The cache makes a change to one thing fast.
+
+| Change | Pictures drawn again |
+|---|---|
+| One aircraft | The views of that aircraft |
+| The Cessna 172 | Its views, and the scenes that show an aircraft |
+| A query of a scene | The picture of that scene |
+| A shader, the simulator, or the data of the world | All pictures |
+
+- Each aircraft has its own [drawer](defs.bzl), which reads only the files of that aircraft.
+- A scene without an aircraft uses the [stand-in](stand_in/), an aircraft that does not change.
+- `drawer_inputs_test` fails if a drawer reads the files of a different aircraft.
+
+A picture fails if the program cannot read a file, or if the picture is not ready in 60 seconds.
+The message gives the files, or the parts that the picture waited for.
+
 ## Add a comparison
 
 - For a scene, add it to [the gallery](../gallery/BUILD.bazel).

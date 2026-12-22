@@ -162,11 +162,33 @@ fn note_asked(path: &str) {
     }
 }
 
+/// The files that could not be read or prepared since `failures` was last asked, each with why. A picture leaves out
+/// what it cannot have, or waits for it: the program that draws it must hear of it.
+static FAILURES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Takes the failures so far.
+pub fn failures() -> Vec<String> {
+    std::mem::take(&mut FAILURES.lock().unwrap())
+}
+
+fn noted<T>(path: &str, result: Result<T, Error>) -> Result<T, Error> {
+    if let Err(e) = &result {
+        FAILURES.lock().unwrap().push(format!("{path}: {e}"));
+    }
+    result
+}
+
 /// A file of the site, as the page would fetch it.
 pub fn read(path: &str) -> Result<Vec<u8>, Error> {
     note_asked(path);
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
-    site.read(path).map_err(|e| e.to_string())
+    noted(path, site.read(path).map_err(|e| e.to_string()))
+}
+
+/// A file that a site may be without, as the scene page's is without the shipped page.
+pub fn read_optional(path: &str) -> Option<Vec<u8>> {
+    note_asked(path);
+    SITE.with(|s| s.borrow().clone())?.read(path).ok()
 }
 
 /// Read and prepare an owned CPU asset, keeping Rc caches and all GPU work on
@@ -178,11 +200,11 @@ pub async fn read_decoded<T: Send + 'static>(
 ) -> Result<(usize, T), Error> {
     note_asked(path);
     let site = SITE.with(|s| s.borrow().clone()).ok_or_else(|| format!("{path}: no site to read from"))?;
-    let path = path.to_owned();
+    let (path, asked) = (path.to_owned(), path);
     if std::env::var_os("EZFS_STREAM_TRACE").is_some() {
         eprintln!("stream-request,{:.3},{path}", now());
     }
-    worker::run(move || {
+    let result = worker::run(move || {
         let start = Instant::now();
         let bytes = site.read(&path).map_err(|e| e.to_string())?;
         let size = bytes.len();
@@ -192,7 +214,8 @@ pub async fn read_decoded<T: Send + 'static>(
             eprintln!("stream,{:.3},{path},{size},{:.3},{:.3}", now(), read.as_secs_f64() * 1000.0, (start.elapsed() - read).as_secs_f64() * 1000.0);
         }
         result.map(|value| (size, value))
-    }).await
+    }).await;
+    noted(asked, result)
 }
 
 pub fn set_body(window: &Window, name: &str, value: Option<&str>) {

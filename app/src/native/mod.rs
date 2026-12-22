@@ -21,7 +21,7 @@ mod tape;
 use crate::platform::{self, Page, Window};
 use crate::{Shared, hud};
 
-pub use crate::platform::{asked, block_on, hold_clock, now, record_asked, skip_clock, utc_ms};
+pub use crate::platform::{asked, block_on, failures, hold_clock, now, record_asked, skip_clock, utc_ms};
 /// A gamepad as the program gives it (`Sim::set_pads`): the browser's standard layout.
 pub use input::Pad;
 
@@ -218,6 +218,12 @@ impl Sim {
     /// of the scene is loaded. The picture settles some frames later.
     pub fn completed(&self) -> bool {
         self.app.borrow().completed
+    }
+
+    /// What the last frame's picture still waited for, by name; empty
+    /// once all is there and the picture has only to settle.
+    pub fn unfinished(&self) -> Vec<&'static str> {
+        self.app.borrow().lacks.into_iter().filter(|part| !part.is_empty()).collect()
     }
 
     /// Whether the start has passed the mark `name`, as `ready`

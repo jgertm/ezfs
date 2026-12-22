@@ -49,7 +49,7 @@ struct Picture {
     out: PathBuf,
 
     /// How long the picture may take to be complete and settled, s
-    #[arg(long, default_value_t = 300)]
+    #[arg(long, default_value_t = 60)]
     timeout: u64,
 }
 
@@ -67,17 +67,27 @@ fn start(cli: &Cli, picture: &Picture) -> Result<Sim, String> {
     Sim::start(options, &picture.address())
 }
 
+/// What could not be read: a picture without it is not the scene's.
+fn unread() -> Result<(), String> {
+    match app::native::failures() {
+        failures if failures.is_empty() => Ok(()),
+        failures => Err(format!("could not read {} files: {}", failures.len(), failures.join("; "))),
+    }
+}
+
 /// Draws until the picture is complete and settled: its size and pixels, RGBA.
 fn settle(sim: &mut Sim, timeout: Duration) -> Result<(u32, u32, Vec<u8>), String> {
     let began = Instant::now();
     while !sim.frame() {
+        unread()?;
         if began.elapsed() > timeout {
-            return Err(format!("not complete and settled after {} s", timeout.as_secs()));
+            return Err(format!("not complete and settled after {} s: waits for {:?}", timeout.as_secs(), sim.unfinished()));
         }
         while sim.busy() {
             std::thread::sleep(LOOK);
         }
     }
+    unread()?;
     sim.renderer().poll(true);
     let (width, height, bgra) = sim.renderer().read_picture().ok_or("no picture to read")?;
     Ok((width, height, bgra.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect()))
@@ -149,7 +159,7 @@ mod tests {
     fn an_action_is_a_line_of_arguments() {
         let picture = arguments(r#"["--query", "?paused&still", "--width", "1280", "--height=720", "--out", "a/b.png"]"#).unwrap();
         assert_eq!(picture.address(), "?paused&still&driven&pixels=1280x720");
-        assert_eq!((picture.out.as_path(), picture.timeout), (Path::new("a/b.png"), 300));
+        assert_eq!((picture.out.as_path(), picture.timeout), (Path::new("a/b.png"), 60));
         assert!(arguments("not JSON").is_err());
         assert!(arguments(r#"["--query", "?"]"#).unwrap_err().contains("--out"));
     }

@@ -358,6 +358,9 @@ struct App {
     settled: bool,
     /// Whether the picture has been complete yet, for the page's marks.
     completed: bool,
+    /// The parts that the last frame's picture still waited for, each by
+    /// its name; empty for a part that is there (`native::Sim::unfinished`).
+    lacks: [&'static str; 15],
     /// Whether the flight has been ready to begin: marked `ezfs:ready`,
     /// when the loading screen goes (`READY_REACH`).
     ready: bool,
@@ -1326,21 +1329,25 @@ fn frame(app: &mut App, now: f64) -> bool {
         // How much of the rest had come by then (//app:drawing_test, tests/fetching.rs).
         set_body(&app.window, "data-others-before-terrain", Some(&gate::others_come().to_string()));
     }
-    let complete = terrain
-        && standing.complete
-        && paving.complete
-        && app.landmarks.borrow().is_idle()
-        && spanning.complete
-        && app.bridges.borrow().is_idle()
-        && built.complete
-        && app.buildings.borrow().is_idle()
-        && paved.complete
-        && app.roads.borrow().is_idle()
-        && coloured.complete
-        && app.land.borrow().is_idle()
-        && glowing.1
-        && app.lights.borrow().is_idle()
-        && !app.renderer.waiting_for_pipelines();
+    let parts = [
+        ("terrain", terrain),
+        ("landmarks", standing.complete),
+        ("pavement", paving.complete),
+        ("landmark files", app.landmarks.borrow().is_idle()),
+        ("bridges", spanning.complete),
+        ("bridge files", app.bridges.borrow().is_idle()),
+        ("buildings", built.complete),
+        ("building files", app.buildings.borrow().is_idle()),
+        ("roads", paved.complete),
+        ("road files", app.roads.borrow().is_idle()),
+        ("land", coloured.complete),
+        ("land files", app.land.borrow().is_idle()),
+        ("glow", glowing.1),
+        ("light files", app.lights.borrow().is_idle()),
+        ("pipelines", !app.renderer.waiting_for_pipelines()),
+    ];
+    app.lacks = parts.map(|(part, there)| if there { "" } else { part });
+    let complete = parts.iter().all(|&(_, there)| there);
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
     }
@@ -1434,11 +1441,14 @@ fn frame(app: &mut App, now: f64) -> bool {
     };
     landmarks::request_pages(&app.landmarks, &pages);
     // The airports whose far mesh draws all of their pavement: their
-    // levels come without it.
+    // levels come without it. But a level whose pavement a chunk asks for
+    // comes with it: the far mesh does not draw all of that chunk, which
+    // `far_covers` judges from the airport's middle.
     let covered: std::collections::HashSet<usize> = {
         let landmarks = app.landmarks.borrow();
         let view = eye.view();
-        levels.iter().map(|&(n, _)| n).filter(|&n| landmarks.far_covers(n, &view, app.start.paving, !app.start.no_far)).collect()
+        let asked = |n: usize| paving.fetch.iter().any(|&(m, level)| m == n && Some((m, level)) != landmarks::far_level(&landmarks.index, m));
+        levels.iter().map(|&(n, _)| n).filter(|&n| !asked(n) && landmarks.far_covers(n, &view, app.start.paving, !app.start.no_far)).collect()
     };
     landmarks::request(&app.landmarks, levels, &covered);
     bridges::request(&app.bridges, spanning.fetch.iter().cloned());
@@ -3276,6 +3286,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         most: plan.most,
         settled: false,
         completed: false,
+        lacks: [""; 15],
         ready: false,
         terrain_completed: false,
         rescened: false,
