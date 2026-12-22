@@ -42,3 +42,19 @@ platform(
         "preserve-workspace": "true",
     },
 )
+
+# The same Deck, for an action that measures time (`ON_DECK_ALONE`,
+# deck/worker/defs.bzl). It asks for all 8 processors, so the executor
+# waits until its other actions have ended, and starts none beside it.
+# The executor keeps the order of its queue, so the action gets its turn.
+platform(
+    name = "deck_alone",
+    constraint_values = ["//platforms:steam_deck_alone"],
+    exec_properties = {
+        "EstimatedCPU": "8",
+        # Without this, BuildBuddy replaces the 8 with what the action
+        # used the last time.
+        "EstimatedComputeUnits": "1",
+    },
+    parents = [":deck"],
+)

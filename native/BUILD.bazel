@@ -120,8 +120,12 @@ rust_binary(
     edition = "2024",
     rustc_flags = _RUSTC_FLAGS,
     version = "0.1.0",
-    # Its crates are credited in the Deck's download (//credits:native).
-    visibility = ["//credits:__pkg__"],
+    # Its crates are credited in the Deck's download (//credits:native),
+    # and it films the flights of the comparisons.
+    visibility = [
+        "//comparisons:__pkg__",
+        "//credits:__pkg__",
+    ],
     deps = _DEPS + select({
         "@platforms//os:macos": [":macos_sdk"],
         "//conditions:default": [],

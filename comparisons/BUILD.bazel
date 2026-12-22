@@ -1,11 +1,12 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison")
 
 _REPORTER_DEPS = [
     "//gallery",
     "//laps",
+    "//video",
     "@crates//:base64",
     "@crates//:clap",
     "@crates//:image-webp",
@@ -108,6 +109,50 @@ genrule(
     visibility = VISIBLE,
 )
 
+# The game itself, with the PC-21: it films the flights.
+drawer(
+    name = "pc21_game",
+    aircraft = "//assets/aircraft/pc21:pc21_alone_flight",
+    manifest = "//assets/aircraft/pc21:pc21_alone_manifest",
+    credits = "stand_in/credits.json",
+    data = ["//web:game_data"],
+    program = "//native:program",
+    tags = ["manual"],
+)
+
+drawer_inputs_test(
+    name = "pc21_game_inputs_test",
+    aircraft = "pc21",
+    drawer = "//comparisons:pc21_game",
+)
+
+# How the game flies on the Deck: its pictures in motion, and its frame
+# times. Low over the Golden Gate to the city, in the wind, under clouds.
+flight_comparison(
+    name = "flights_comparison",
+    flights = {
+        "golden-gate": flight(
+            drawer = ":pc21_game",
+            query = "?" + "&".join([
+                "aircraft=pc21",
+                "gear=up",
+                "camera=chase",
+                "lat=37.8095",
+                "lon=-122.4935",
+                "agl=190",
+                "heading=45",
+                "bank=10",
+                "speed=68",
+                "date=2026-06-21",
+                "time=17:00",
+                "wind=300,10",
+                "clouds=SCT040CU/080",
+                "scale=0.75",
+            ]),
+        ),
+    },
+)
+
 # The script that draws the models of a report, with three.js in it.
 genrule(
     name = "models",
@@ -130,12 +175,17 @@ $(execpath @three//:bundler) $(execpath src/models.js) --bundle --minify --forma
 # in the package main/, which Git ignores.
 rust_binary(
     name = "reporter",
-    srcs = ["src/report.rs"],
+    srcs = [
+        "src/flight.rs",
+        "src/report.rs",
+    ],
     compile_data = [
+        "src/flight.js",
         "src/report.css",
         "src/report.js",
         ":models",
     ],
+    crate_root = "src/report.rs",
     edition = "2024",
     visibility = ["//comparisons:__subpackages__"],
     deps = _REPORTER_DEPS,
@@ -168,6 +218,7 @@ browser_test(
     },
     deps = [
         "//browser",
+        "//video",
         "@crates//:png",
         "@crates//:serde_json",
     ],

@@ -622,6 +622,7 @@ dependencies = [
  "sha2",
  "similar",
  "site",
+ "video",
  "wgpu",
 ]
 

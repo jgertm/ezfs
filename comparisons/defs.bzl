@@ -1,7 +1,7 @@
 """Comparisons: what a build makes for people to compare with main (README.md)."""
 
 load("@rules_python//python:defs.bzl", "py_test")
-load("//deck/worker:defs.bzl", "ON_DECK", "run_on_deck")
+load("//deck/worker:defs.bzl", "ON_DECK", "ON_DECK_ALONE", "run_on_deck")
 
 # The tags of a target whose files are compared. `comparison` is how the
 # target is found; `manual` keeps it out of `bazel test //...`.
@@ -26,12 +26,13 @@ DrawerInfo = provider(doc = "What draws pictures.", fields = {
 
 def _drawer_impl(ctx):
     executable = ctx.actions.declare_file(ctx.label.name)
-    program = ctx.executable._program
+    program = ctx.executable.program or ctx.executable._draw
     ctx.actions.symlink(output = executable, target_file = program, is_executable = True)
     runfiles = ctx.runfiles(files = [program, ctx.file._tars, ctx.file.manifest], transitive_files = depset(transitive = [
         ctx.attr._world[DefaultInfo].files,
+        depset(ctx.files.data),
         ctx.attr.aircraft[DefaultInfo].files,
-    ]))
+    ]), symlinks = {"credits/credits.json": ctx.file.credits} if ctx.file.credits else {})
     return [
         DefaultInfo(executable = executable, runfiles = runfiles),
         DrawerInfo(tars = ctx.file._tars.short_path, manifest = ctx.file.manifest.short_path),
@@ -45,8 +46,11 @@ drawer = rule(
     A picture is drawn again when anything here changes. Thus a drawer has one aircraft, and no list of the others.""",
     attrs = {
         "aircraft": attr.label(mandatory = True, allow_files = True, doc = "The files of the aircraft that `manifest` names."),
+        "credits": attr.label(allow_single_file = True, doc = "The credits, for a program that reads them: not those of the site, which change with each crate."),
+        "data": attr.label_list(allow_files = True, doc = "Other files of the site that the program reads."),
         "manifest": attr.label(mandatory = True, allow_single_file = True, doc = "The list of aircraft, with one (app/src/assets.rs)."),
-        "_program": attr.label(default = "//comparisons:draw", executable = True, cfg = _opt),
+        "program": attr.label(executable = True, cfg = _opt, doc = "What draws, if not //comparisons:draw."),
+        "_draw": attr.label(default = "//comparisons:draw", executable = True, cfg = _opt),
         "_tars": attr.label(default = "//web:terrain_tars_index", allow_single_file = True),
         "_world": attr.label(default = "//web:world_data"),
     },
@@ -150,6 +154,89 @@ def picture_comparison(name, pictures, files = [], visibility = VISIBLE, **kwarg
     native.filegroup(
         name = name,
         srcs = ["%s_%s" % (name, key) for key in pictures] + files,
+        tags = COMPARISON,
+        visibility = visibility,
+        **kwargs
+    )
+
+def _flight_impl(ctx):
+    drawer = ctx.attr.drawer[DefaultInfo].files_to_run
+    info = ctx.attr.drawer[DrawerInfo]
+    video, times = ctx.outputs.video, ctx.outputs.times
+    run_on_deck(
+        ctx,
+        executable = drawer,
+        arguments = [
+            "--headless",
+            "--site=%s.runfiles/%s" % (drawer.executable.path, ctx.workspace_name),
+            "--tars=" + info.tars,
+            "--query=%s&manifest=%s" % (ctx.attr.query, info.manifest),
+            "--size=%dx%d" % (ctx.attr.width, ctx.attr.height),
+            "--seconds=%d" % ctx.attr.seconds,
+            "--video=" + video.path,
+            "--frame-times=" + times.path,
+        ],
+        outputs = [video, times],
+        mnemonic = "ComparisonFlight",
+        progress_message = "Filming %{label}",
+    )
+    return [DefaultInfo(files = depset([video, times]))]
+
+_flight = rule(
+    implementation = _flight_impl,
+    doc = "One flight, flown on the Deck by one action that has the Deck to itself: it times the frames.",
+    attrs = {
+        "query": attr.string(mandatory = True),
+        "drawer": attr.label(mandatory = True, executable = True, cfg = "target"),
+        "width": attr.int(mandatory = True),
+        "height": attr.int(mandatory = True),
+        "seconds": attr.int(mandatory = True),
+        "video": attr.output(mandatory = True),
+        "times": attr.output(mandatory = True),
+    },
+    exec_compatible_with = ON_DECK_ALONE,
+)
+
+def flight(query, drawer, width = 1280, height = 800, seconds = 10):
+    """Describes a flight, for `flight_comparison`.
+
+    Args:
+      query: the flight as a page's address has it (app/src/start.rs). Its
+        `scale=` holds the level: the frame rate must not change it.
+      drawer: the `drawer` of the flight's aircraft with the game,
+        //native:program.
+      width: pixels.
+      height: pixels. The default is the Deck's display.
+      seconds: how long the video is.
+    """
+    return struct(query = query, drawer = drawer, width = width, height = height, seconds = seconds)
+
+def flight_comparison(name, flights, visibility = VISIBLE, **kwargs):
+    """A comparison of flights: `:<name>`, with `<name>/<flight>.mp4` and the times of its frames, `<name>/<flight>.frames.json`.
+
+    Args:
+      name: the comparison's name, the title of its report.
+      flights: {name: flight(...)}. Each is one action, of a minute.
+      visibility: of the targets.
+      **kwargs: other arguments of the targets.
+    """
+    for key, f in flights.items():
+        _flight(
+            name = "%s_%s" % (name, key),
+            query = f.query,
+            drawer = f.drawer,
+            width = f.width,
+            height = f.height,
+            seconds = f.seconds,
+            video = "%s/%s.mp4" % (name, key),
+            times = "%s/%s.frames.json" % (name, key),
+            tags = ["manual"],
+            visibility = visibility,
+            **kwargs
+        )
+    native.filegroup(
+        name = name,
+        srcs = ["%s_%s" % (name, key) for key in flights],
         tags = COMPARISON,
         visibility = visibility,
         **kwargs
