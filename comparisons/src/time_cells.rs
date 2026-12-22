@@ -57,6 +57,12 @@ struct Cli {
     #[arg(long, requires = "level")]
     only: Vec<String>,
 
+    /// Time only this, and what `--only` names: a view as NAME=ADDRESS. The
+    /// address is as that of a `--spot`, or starts with what `--only` takes,
+    /// as "no decks=Downtown SF&decks=off"
+    #[arg(long, value_parser = named_address, requires = "level")]
+    view: Vec<(String, String)>,
+
     /// The aircraft to time in place of the cells, by its id: the site's own
     #[arg(long, requires = "cameras")]
     aircraft: Option<String>,
@@ -87,15 +93,27 @@ struct Cli {
     out: PathBuf,
 }
 
+impl Cli {
+    /// Whether it times some views in place of all.
+    fn chooses(&self) -> bool {
+        !self.only.is_empty() || !self.view.is_empty()
+    }
+}
+
+fn named_address(text: &str) -> Result<(String, String), String> {
+    let (name, address) = text.split_once('=').filter(|(name, _)| !name.is_empty()).ok_or("NAME=ADDRESS")?;
+    Ok((name.into(), address.into()))
+}
+
 /// A spot's name, and what its address has beside the query.
 fn spot(text: &str) -> Result<(String, String), String> {
-    let (name, address) = text.split_once('=').filter(|(name, _)| !name.is_empty()).ok_or("NAME=ADDRESS")?;
+    let (name, address) = named_address(text)?;
     for key in ["lat=", "lon=", "heading="] {
         if !address.split('&').any(|pair| pair.starts_with(key)) {
             return Err(format!("{name}: no {key}"));
         }
     }
-    Ok((name.into(), address.into()))
+    Ok((name, address))
 }
 
 fn size(text: &str) -> Result<(u32, u32), String> {
@@ -151,13 +169,30 @@ fn named(view: &View, only: &str) -> bool {
     (lat - middle.0).abs() <= side / 2.0 && (lon - middle.1).abs() <= side
 }
 
-/// The views that `only` names, or all.
-fn chosen(all: Vec<View>, only: &[String]) -> Result<Vec<View>, String> {
-    if let Some(none) = only.iter().find(|only| !all.iter().any(|view| named(view, only))) {
+/// The view that `only` names.
+fn find<'a>(all: &'a [View], only: &str) -> Result<&'a View, String> {
+    all.iter().find(|view| named(view, only)).ok_or_else(|| {
         let spots: Vec<&str> = all.iter().filter_map(|view| view.about["spot"].as_str()).collect();
-        return Err(format!("{none}: not a place in a cell, as 37.79,-122.40, or a spot: {}", spots.join(", ")));
+        format!("{only}: not a place in a cell, as 37.79,-122.40, or a spot: {}", spots.join(", "))
+    })
+}
+
+/// The view of a `--view`. What its address has last replaces the same
+/// before it, as in the page's address.
+fn any(all: &[View], query: &str, (name, address): &(String, String)) -> Result<View, String> {
+    let (first, more) = address.split_once('&').unwrap_or((address, ""));
+    let query = if first.contains('=') { format!("{query}&{}", spot(&format!("{name}={address}"))?.1) } else { format!("{}&{more}", find(all, first)?.query) };
+    Ok(View { query: format!("{}&carried&stepped=60", query.trim_end_matches('&')), about: json!({"spot": name}), cell: None })
+}
+
+/// The views that `only` and `view` name, or all.
+fn chosen(all: Vec<View>, cli: &Cli) -> Result<Vec<View>, String> {
+    let more = cli.view.iter().map(|view| any(&all, &cli.query, view)).collect::<Result<Vec<_>, _>>()?;
+    cli.only.iter().try_for_each(|only| find(&all, only).map(|_| ()))?;
+    if !cli.chooses() {
+        return Ok(all);
     }
-    Ok(all.into_iter().filter(|view| only.is_empty() || only.iter().any(|only| named(view, only))).collect())
+    Ok(all.into_iter().filter(|view| cli.only.iter().any(|only| named(view, only))).chain(more).collect())
 }
 
 /// What is timed: its address, and what the file says of it.
@@ -244,7 +279,7 @@ fn run(cli: &Cli) -> Result<(), String> {
     if cli.level.is_some() && views.len() == cli.spot.len() {
         return Err("nothing to time: the index names no buildings".into());
     }
-    let views = chosen(views, &cli.only)?;
+    let views = chosen(views, cli)?;
     let first = views.first().ok_or("nothing to time")?;
     let site = site::Site::open_indexed(&cli.site, &index).map_err(|e| format!("the site at {}: {e}", cli.site.display()))?;
     let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: cli.size, site };
@@ -275,7 +310,7 @@ fn run(cli: &Cli) -> Result<(), String> {
             view["water"] = json!(water(&sim, *cell, *level));
         }
         eprintln!("time_cells: {about} {} ms (GPU {} ms), in {:.2} s", view["frame_ms"], view["gpu_ms"], at.elapsed().as_secs_f64());
-        if !cli.only.is_empty() {
+        if cli.chooses() {
             eprint!("{}", says(&view["passes"], &view["draws"]));
         }
         timed.push(view);
@@ -336,12 +371,29 @@ mod tests {
         let views = views(&cli("The Bay=lat=1&lon=2&heading=3&agl=4").unwrap(), INDEX);
         assert_eq!(views.len(), 3);
         assert_eq!((views[2].query.as_str(), &views[2].about), ("?agl=229&lat=1&lon=2&heading=3&agl=4&carried&stepped=60", &json!({"spot": "The Bay"})));
-        let only = |only: &str| chosen(super::views(&cli("The Bay=lat=1&lon=2&heading=3").unwrap(), INDEX), &[only.into()]).map(|views| views.into_iter().map(|v| v.about).collect::<Vec<_>>());
+        let only = |only: &str| chosen(super::views(&cli("The Bay=lat=1&lon=2&heading=3").unwrap(), INDEX), &Cli { only: vec![only.into()], ..cli("The Bay=lat=1&lon=2&heading=3").unwrap() }).map(|views| views.into_iter().map(|v| v.about).collect::<Vec<_>>());
         assert_eq!(only("the bay").unwrap(), [json!({"spot": "The Bay"})]);
         // The place of the second of the two cells.
         assert_eq!(only("36.70, -122.95").unwrap(), [json!({"tile": [11, 648, 1441]})]);
         assert!(only("0,0").unwrap_err().contains("The Bay") && only("Oakland").is_err());
         assert!(cli("The Bay").is_err() && cli("The Bay=lat=1&lon=2").is_err());
+    }
+
+    #[test]
+    fn a_view_has_any_address() {
+        let views = |more: &[&str]| {
+            let base = ["time_cells", "--site=a", "--tars=b", "--query=?agl=229", "--frames=1", "--size=2x1", "--out=d", "--level=11", "--spot=The Bay=lat=1&lon=2&heading=3"];
+            let cli = Cli::try_parse_from(base.iter().chain(more)).map_err(|e| e.to_string())?;
+            Ok::<Vec<String>, String>(chosen(super::views(&cli, INDEX), &cli)?.into_iter().map(|v| format!("{} {}", v.about, v.query)).collect())
+        };
+        assert_eq!(views(&["--view=a=lat=4&lon=5&heading=6&decks=off"]).unwrap(), [r#"{"spot":"a"} ?agl=229&lat=4&lon=5&heading=6&decks=off&carried&stepped=60"#]);
+        // From a spot, beside that spot.
+        let bay = "?agl=229&lat=1&lon=2&heading=3&carried&stepped=60";
+        assert_eq!(views(&["--view=no decks=the bay&decks=off", "--only=The Bay"]).unwrap(), [format!(r#"{{"spot":"The Bay"}} {bay}"#), format!(r#"{{"spot":"no decks"}} {bay}&decks=off&carried&stepped=60"#)]);
+        // And from the place of a cell.
+        assert!(views(&["--view=b=36.70,-122.95&decks=off"]).unwrap()[0].ends_with("&heading=0&carried&stepped=60&decks=off&carried&stepped=60"));
+        assert_eq!(views(&[]).unwrap().len(), 3);
+        assert!(views(&["--view=lat=4"]).is_err() && views(&["--view=a=Oakland"]).is_err() && views(&["--view=The Bay"]).is_err());
     }
 
     #[test]

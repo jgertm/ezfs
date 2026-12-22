@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "only_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -208,11 +208,18 @@ flight_comparison(
     },
 )
 
-# The views that a build of the region's cells times, in place of all.
-only_flag(
-    name = "only",
-    build_setting_default = [],
-)
+# The views that a build of the region's cells times, in place of all: by
+# name, and with any address.
+[
+    views_flag(
+        name = name,
+        build_setting_default = [],
+    )
+    for name in [
+        "only",
+        "view",
+    ]
+]
 
 # How fast the Deck draws each place of the region: at noon, in clear air,
 # 750 ft above the ground, at the render scale of the flight above. The
