@@ -14,6 +14,8 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - Each section uses one range of Reynolds numbers. Circulation and separation have first-order delays.
 - Ground effect uses a flat plane beneath the centre of gravity. It groups three strips for each reflection.
 - The propeller slipstream has a constant radius. The fuselage changes lateral flow at the wing but omits vertical displacement and sidewash at the fin.
+- Only the Cessna has the side force of its fuselage and wing (`side_interference`). Its fuselage takes no side push from the slipstream swirl.
+  The PC-21 and the F4U-1D omit the side force and keep the push, because their yaw trim depends on it.
 
 ## Engine and propeller
 
@@ -34,7 +36,7 @@ Normal gravity includes Earth rotation. It excludes local gravity anomalies and 
 - Differential linkages use the gearing at the centre. Trim tabs omit separate lift. Roll spoilers and tabs omit independent hinge moments.
 - The airframe does not twist under aileron load. The airbrake adds drag without a pitching moment.
 - Most hinge coefficients and all gearing use estimates. The PC-21 yaw compensation uses torque and dynamic pressure. The actual control law is unavailable.
-- The Cessna model has excessive pitch and yaw stiffness and elevator authority. It underestimates side force and the effect of power on stability.
+- The Cessna model has excessive pitch stiffness, elevator authority and rudder authority. It underestimates the effect of power on stability.
   See the [handling comparisons](../assets/aircraft/c172sp/handling_test.rs).
 - Gear struts use linear springs and damping. Retractable gear carries load only when down and locked. Gear drag omits the doors.
 - Service and parking brakes use the same friction coefficient. A parked PC-21 can slide or tip on a steep slope.

@@ -612,7 +612,7 @@ fn an_unloaded_aircraft_settles_where_its_springs_put_it() {
     flight = pilot::wait(&world, flight, 10.0);
     let after = datum(&light, &flight);
     let later = datum(&light, &pilot::wait(&world, flight, 5.0));
-    assert!((-0.0045..-0.0015).contains(&(after - before)), "the datum went from {before:.4} m to {after:.4} m");
+    assert!((-0.0095..-0.006).contains(&(after - before)), "the datum went from {before:.4} m to {after:.4} m");
     assert!((later - after).abs() < 1e-4 && flight.parking_brake);
     assert!((flight.state.pos - flight.state.att * moved).distance(place) < 0.05, "it moved {:.3} m", (flight.state.pos - flight.state.att * moved).distance(place));
 }

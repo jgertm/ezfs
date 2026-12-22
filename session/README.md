@@ -107,6 +107,7 @@ The autopilot does not pull into a stall.
 It reads the attached flow fraction of the main wing that the section model calculates for the current angle of attack.
 Below 0.9, the autopilot lowers the nose, whatever the altitude command. `AP` then shows in amber, and the autopilot stays engaged.
 Thus, where the throttle setting cannot hold the altitude, the aircraft descends just above the stall margin.
+It then keeps a steady speed and climbs or descends as the power permits, until the power can hold the altitude.
 Below 0.75 for 1 s, or with the wing stalled, the autopilot disconnects and shows amber `AP`.
 
 The autopilot has no speed limit. In level flight at any throttle setting, neither aircraft reaches its never-exceed speed.

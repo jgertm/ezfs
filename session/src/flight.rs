@@ -198,14 +198,22 @@ impl Flight {
             height: (earth.ground)(threshold.lat, threshold.lon) + 300.0,
             ..site.on_centreline(-5000.0 - site.length / 2.0)
         };
-        let controls = Controls { throttle: 0.5, ..Controls::default() };
+        let (state, controls) = in_trim(ac, earth, State::at(start, site.heading, approach_speed(ac)), Controls { throttle: 0.5, ..Controls::default() });
         Flight {
-            state: State::at(start, site.heading, approach_speed(ac)).airborne(ac, &controls),
+            state,
             controls,
             parking_brake: false,
             ..Flight::on_runway(ac, earth, site)
         }
     }
+}
+
+/// A start aloft with the pitch trim that takes it to level flight hands
+/// off, where the power can hold it (`level_trim`).
+pub fn in_trim(ac: &Aircraft, earth: &Earth, state: State, controls: Controls) -> (State, Controls) {
+    let state = state.airborne(ac, &controls);
+    let trim = crate::level_trim::level(ac, earth, &state, controls).map_or(controls.trim, |level| level.tab);
+    (state, Controls { trim, ..controls })
 }
 
 pub fn apply(

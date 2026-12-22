@@ -210,6 +210,10 @@ pub struct Body {
     /// what the real body loses to separation at its tail.
     #[serde(default)]
     pub munk_factor: f64,
+    /// The side force of a body whose flow separates along its tail, and
+    /// what the wing adds to it. None: the couple alone.
+    #[serde(default)]
+    pub side_force: Option<SideForce>,
     /// The body as a line of circles, for the flow it pushes aside:
     /// `[x, y, z, radius]`, front to back. Empty for none.
     #[serde(default)]
@@ -220,6 +224,19 @@ pub struct Body {
     /// An airbrake: its drag goes with the airbrake's extension.
     #[serde(default)]
     pub airbrake: bool,
+}
+
+/// A body's side force in a sideslip. Potential flow gives a closed body
+/// a couple and no force, but the flow leaves the tail, whose share of
+/// the couple is a force there; a wing off the body's centre line adds
+/// more. C. H. Wolowicz and R. B. Yancey, NASA TN D-6946 (1972), section
+/// 4.1.2; tools/aircraft/build_flight.py works both numbers out.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct SideForce {
+    /// Force per dynamic pressure and radian of sideslip, m^2.
+    pub area: f64,
+    /// Where it acts.
+    pub at: DVec3,
 }
 
 /// The trims of the ailerons and the rudder: where each surface's own

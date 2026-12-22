@@ -199,6 +199,39 @@ def profile_body(airframe, spec):
     }
 
 
+def side_force(airframe, spec, factor, interference):
+    """The side force of a body with separated flow along its tail: its area per radian of sideslip, and where it acts.
+
+    C. H. Wolowicz and R. B. Yancey, NASA TN D-6800 (1972), section 4.3
+    and figure 4.3-4: potential flow holds up to the station x0 = 0.374 l
+    + 0.533 x1, where x1 is where the section's area falls fastest, and
+    gives 2 (k2 - k1) S(x0). Without separation the tail behind x0 would
+    cancel that, so the force acts where the lost one did. NASA TN D-6946,
+    equation 4.1.2-1: the wing multiplies the whole by `interference`; its
+    part is put at the quarter chord of the first surface's root.
+    """
+    metre = airframe["units"]["length_m"]
+    sections = af.at(airframe, spec["sections"])
+    area = lambda s: spec["fullness"] * (s[1] - s[2]) * 2.0 * s[3]
+    pairs = list(zip(sections, sections[1:]))
+    steepest = min(pairs, key=lambda p: (area(p[1]) - area(p[0])) / (p[1][0] - p[0][0]))
+    nose, end = sections[0][0], sections[-1][0]
+    x0 = nose + 0.374 * (end - nose) + 0.533 * (0.5 * (steepest[0][0] + steepest[1][0]) - nose)
+    a, b = next(p for p in pairs if p[0][0] <= x0 <= p[1][0])
+    t = (x0 - a[0]) / (b[0] - a[0])
+    cut = [lerp(u, v, t) for u, v in zip(a, b)]
+    tail = [cut] + [s for s in sections if s[0] > x0]
+    # Where the lost force acted: each length of the tail loses what its area falls by; the blunt end keeps its own.
+    lost = [(area(p) - area(q), 0.5 * (p[0] + q[0]), 0.25 * (p[1] + p[2] + q[1] + q[2])) for p, q in zip(tail, tail[1:])]
+    lost.append((area(tail[-1]), end, 0.5 * (tail[-1][1] + tail[-1][2])))
+    total = sum(l[0] for l in lost)
+    theory = [sum(l[0] * l[k] for l in lost) / total for k in (1, 2)]
+    root = numbers(airframe, airframe["aero"]["surface"][0]["stations"][0])
+    share = 1.0 / interference
+    at = (lerp(root[0] + 0.25 * root[3], theory[0], share), 0.0, lerp(0.5 * (cut[1] + cut[2]), theory[1], share))
+    return {"area": 2.0 * factor * interference * total * metre**2, "at": body(airframe, at)}
+
+
 def bodies(airframe, flight):
     out = []
     for spec in airframe["aero"].get("body", []):
@@ -216,6 +249,10 @@ def bodies(airframe, flight):
             if behaviour is None:
                 raise ValueError("flight file has no [bodies.{}]".format(spec["name"]))
             at = geometry["at"] if i == 0 else (geometry["at"][0], -geometry["at"][1], geometry["at"][2])
+            behaviour = dict(behaviour)
+            interference = behaviour.pop("side_interference", None)
+            if interference is not None:
+                behaviour["side_force"] = side_force(airframe, spec, behaviour["munk_factor"], interference)
             kinds = {k: spec[k] for k in ("retracts", "airbrake") if k in spec}
             out.append({**geometry, **behaviour, **kinds, "name": name, "at": at})
     return out

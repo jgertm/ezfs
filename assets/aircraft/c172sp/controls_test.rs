@@ -60,7 +60,7 @@ fn steady(ac: &Aircraft, earth: &Earth, kt: f64) -> Trimmed {
 }
 
 #[test]
-fn a_pull_of_fifteen_pounds_a_g_and_the_limit_load_within_two_hands() {
+fn a_pull_of_twenty_pounds_a_g_and_the_limit_load_within_two_hands() {
     let ac = aircraft();
     Day::STANDARD.earth(|earth| {
         let mut gradients = Vec::new();
@@ -71,12 +71,8 @@ fn a_pull_of_fifteen_pounds_a_g_and_the_limit_load_within_two_hands() {
             // 23.155(a): at least 25.5 lb over the 2.8 g to the limit,
             // 9.1 lb/g; MIL-F-8785B Class II-L for a wheel and a limit of
             // 3.8 g, at most 43 lb/g, which TN D-3726 found right for this
-            // class. FINDING: 15 to 17 lb/g, under its 16 at the least
-            // fast and under the 19 to 35 it measured on its aircraft and
-            // Kolano's 20 for the 172. The force side is published (the
-            // hinge moments) or measured by owners (the travel); the
-            // elevator is half again as strong as published
-            // (handling_test.rs), so a g takes less of it, and less force.
+            // class. 18 to 21 lb/g: Kolano gives more than 20 for the
+            // 172, and TN D-3726 measured 19 to 35 on its aircraft.
             assert!((9.1..43.0).contains(&per_g), "{per_g} lbf/g at {kt} KEAS");
             gradients.push(per_g);
         }

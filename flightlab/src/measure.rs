@@ -596,8 +596,11 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
     }
     let mut straight = Straight::new(&glide.controls, 0.0);
     let sink = -rate_of_climb(&glide);
+    let on_the_nose_wheel = nose_wheel_attitude(ac, earth) + 2f64.to_radians();
     let mut touched = false;
-    let mut flare = Loop::new(0.15, 0.25, -0.6, (0.0, 1.0));
+    // Damped enough that the nose rises once and the aircraft settles.
+    // A flare that swings puts the wheels down early, fast, and skips.
+    let mut flare = Loop::new(0.4, 0.25, -1.8, (0.0, 1.0));
     let mut nose_down = false;
     let mut stick = 0.0;
     let (_, trace) = fly(ac, earth, glide.state, 80.0, 5, |s: &State, t: &Telemetry| {
@@ -607,7 +610,7 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         if touched {
             // Let the nose wheel down, then stick back for weight on the
             // main wheels and the brakes hard on.
-            nose_down |= t.pitch < 2f64.to_radians();
+            nose_down |= t.pitch < on_the_nose_wheel;
             let off = (-t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
             let yaw = (2.0 * off - 1.0 * s.omega.z).clamp(-1.0, 1.0);
             if !nose_down {
@@ -643,6 +646,17 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         },
         trace,
     ))
+}
+
+/// The pitch attitude, rad, with the weight on all three wheels of an
+/// aircraft with a nose wheel. One with a tail wheel runs level on its
+/// main wheels after it touches down: zero.
+fn nose_wheel_attitude(ac: &Aircraft, earth: &Earth) -> f64 {
+    if !ac.contacts.iter().any(|c| c.pos.x > 0.0 && c.mu_brake == 0.0) {
+        return 0.0;
+    }
+    let site = crate::site();
+    telemetry(ac, earth, &State::parked(ac, earth, site.lat, site.lon, 0.0)).pitch
 }
 
 /// Height of the centre of gravity above the ground with the wheels

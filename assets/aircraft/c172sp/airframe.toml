@@ -15,7 +15,7 @@
 #   basis   "published"  printed as a number in the source
 #           "derived"    computed from published numbers; the note says how
 #           "measured"   scaled off a manufacturer drawing; good to about
-#                        2 in unless the note says otherwise
+#                        1 in unless the note says otherwise
 #           "estimated"  not in any source we hold; typical for the type
 #           "reported"   flown and printed by a pilot report, not the maker
 #           "model"      worked out from the flight model by the build
@@ -44,6 +44,20 @@ number = "172RMM"
 revision = "pages cited are dated Apr 7/2003"
 publisher = "Cessna Aircraft Company"
 
+[sources.threeview]
+title = "Cessna Model 172S NAV III Skyhawk Information Manual, figure 1-1"
+number = "172SPHAUS"
+revision = "pages 1-3 and 1-4, revisions 00 and 01"
+publisher = "Cessna Aircraft Company"
+note = "The same airframe and the same three-view as poh:1-2 and poh:1-3, as line art, which is much sharper."
+
+[sources.sm]
+title = "Cessna Model 172 and Skyhawk Series Service Manual, 1969 through 1976"
+number = "D972-4-13"
+revision = "Revision 4, 1 March 2004"
+publisher = "Cessna Aircraft Company"
+note = "Earlier airplanes of the same wing and tailplane. Used only for what the 172S manuals do not give."
+
 [sources.tcds]
 title = "EASA Type-Certificate Data Sheet IM.A.051, Textron Aviation Model 172 (172R, 172S)"
 number = "IM.A.051"
@@ -65,10 +79,16 @@ description = "FS 0 is the lower portion of the front face of the firewall."
 leveling = "Upper door sill, or leveling screws on the left side of the tailcone at FS 108 and FS 142."
 
 [datum.waterline]
-source = "poh:6-4"
+source = "poh:6-4, mm:6-15-00 p1, threeview:1-4"
 basis = "measured"
-note = "Figure 6-1 draws the airplane against a waterline scale. The propeller axis reads 4 in above WL 0 on it, to about 2 in. This file takes that as exact, which fixes WL 0."
+note = "Figure 6-1 draws the airplane level against a waterline scale: the propeller axis reads 4 in above WL 0, to about 1 in. The side view of the three-view has a datum mark at FS 10 that falls on the same WL 0."
 propeller_axis_wl = 4.0
+
+[datum.three_view]
+source = "threeview:1-3, threeview:1-4, mm:6-15-00 p1"
+basis = "measured"
+note = "The side view is drawn in the normal ground attitude, not level: the airplane is turned nose up by `side_attitude`. Turned back, the firewall, the stabilizer spar and the tailcone end fall on their published stations within 0.2 in, and the waterlines agree with the level figures of the maintenance manual. Every FS and WL marked `measured` in this file is in the level frame. Its scale is the same along and up to 0.5 percent. The plan is 1 percent short along the fuselage. The front view is squashed to 0.81 of its height; only its butt lines are used."
+side_attitude = 6.4          # degrees
 
 [overall]
 source = "poh:1-2, poh:1-3, mm:6-10-00 p1"
@@ -115,9 +135,9 @@ utility_aft = [[1950.0, 40.5], [2200.0, 40.5]]
 
 [cg.reference]
 # The loading the flight model and the model file's "cg" entry use.
-source = "tcds:p20"
+source = "tcds:p20, poh:6-4"
 basis = "estimated"
-note = "FS is the middle of the normal category range at maximum weight (41.0 to 47.3). No source gives a vertical position; WL 0 is a guess good to perhaps 5 in."
+note = "FS is the middle of the normal category range at maximum weight (41.0 to 47.3). No source prints a height. Figure 6-1 draws the symbol of the centre of gravity at WL 0; that is good to perhaps 5 in."
 weight = 2550.0
 fs = 44.0
 wl = 0.0
@@ -152,7 +172,7 @@ basis = "derived"
 note = "The basic empty weight and moment of the handbook's sample loading problem (figure 6-5): 1642 lb and 62.6 thousand lb in, FS 38.12. The standard empty weight, 1663 lb, is published without an arm. No source gives a height: the waterline is the one that puts the reference loading at cg.reference.wl, given the stations' waterlines below."
 weight = 1642.0
 moment = 62600.0
-wl = -1.8015
+wl = -6.1285
 
 [[loading.station]]
 name = "Pilot and front passenger"
@@ -160,7 +180,7 @@ basis = "estimated"
 note = "FS is the published arm. Two seats, half the load on each: the butt line is that of the pilot's eye, the waterline that of a seated adult's centre of gravity, about 22 in below the eyes."
 fs = "arms.front_seats"
 bl = 9.5
-wl = -9.0
+wl = -1.0
 
 [[loading.station]]
 name = "Rear passengers"
@@ -168,14 +188,14 @@ basis = "estimated"
 note = "As the front seats."
 fs = "arms.rear_seats"
 bl = 9.5
-wl = -9.0
+wl = -1.0
 
 [[loading.station]]
 name = "Baggage area 1"
 basis = "estimated"
-note = "On the floor, about WL -13."
+note = "On the floor, about WL -11."
 fs = "arms.baggage_area_1"
-wl = -8.0
+wl = -6.0
 max = 120.0
 
 [[loading.station]]
@@ -183,7 +203,7 @@ name = "Baggage area 2"
 basis = "estimated"
 note = "As area 1."
 fs = "arms.baggage_area_2"
-wl = -8.0
+wl = -6.0
 max = 50.0
 
 [[loading.station]]
@@ -192,7 +212,7 @@ basis = "estimated"
 note = "FS is the published arm. A tank in each wing, between the root and about WS 100: the butt line is the middle of that, the waterline the middle of the wing's depth there."
 fs = "arms.fuel"
 bl = 60.0
-wl = 26.0
+wl = 33.5
 unit = "gal"
 unit_weight = 6.0
 max = "weights.fuel_usable_gal"
@@ -205,10 +225,10 @@ max = 120.0
 [cabin.pilot_eye]
 source = "poh:6-9"
 basis = "estimated"
-note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46); the butt line and waterline are typical of the type and in no source we hold."
+note = "Where the pilot's eyes are, in the left front seat. FS is the published front seat arm (adjustable 34 to 46). The butt line and waterline are typical of the type and in no source we hold: 4 in below the top of the door window, which threeview:1-4 gives."
 fs = 37.0
 bl = -14.0
-wl = 13.0
+wl = 21.5
 
 # ---------------------------------------------------------------------------
 # Fuselage
@@ -226,66 +246,94 @@ stabilizer_rear_spar = 228.68
 tailcone_end = 230.18
 
 [fuselage.nose]
-source = "poh:6-4, poh:1-3"
+source = "threeview:1-3, threeview:1-4, poh:6-4"
 basis = "measured"
-note = "Spinner tip read from the station scale of Figure 6-1 (about 2 in). The tail end follows from it and the published length."
-spinner_tip_fs = -51.0
-spinner_base_fs = -36.0
-spinner_diameter = 11.0
-cowl_front_fs = -31.0
+note = "The published length is that of the airplane as it is drawn, nose up: the spinner tip and the tail light are 326 in apart along the ground."
+spinner_tip_fs = -51.4
+spinner_base_fs = -36.5
+spinner_diameter = 10.8
+propeller_fs = -38.8
 
 [fuselage.profile]
-# Outline in side and plan view. Longitudinal positions of the drawing are
-# pinned to the published stations above, heights are scaled at the
-# drawing's 3.344 px/in (wheel base and propeller agree with that scale).
-source = "poh:1-2, poh:1-3, poh:6-11"
+# Outline in side and plan view, in the level frame.
+source = "threeview:1-3, threeview:1-4, mm:6-15-00 p1"
 basis = "measured"
-note = "Half widths aft of the cabin follow the published internal widths (39.5 in at the doors, 33.5 in at the rear seat, 21.5 in at FS 142) plus skin and structure."
+note = "Under the wing the top is the cabin roof of the maintenance manual's station figure; it is inside the wing. The bottom of the tailcone is one straight line from FS 59.4 to its end. The squareness follows the cabin's outline in the front view and is an estimate elsewhere."
 # [FS, WL of top, WL of bottom, half width, WL of greatest width, squareness]
 # Squareness is the superellipse exponent: 2 is an ellipse, larger is boxier.
 sections = [
-  [-31.0,   9.0,  -6.0, 12.5,   3.0, 2.6],
-  [-27.0,  10.0, -13.0, 15.5,   0.0, 3.0],
-  [-20.0,  10.3, -20.5, 18.0,  -4.0, 3.2],
-  [-10.0,  10.5, -25.5, 19.6,  -7.0, 3.4],
-  [  0.0,  10.5, -27.5, 20.5,  -8.0, 3.6],
-  [  3.4,  10.6, -27.8, 20.7,  -8.0, 3.6],
-  [ 10.0,  15.5, -28.1, 21.0,  -8.0, 3.6],
-  [ 16.0,  20.5, -29.0, 21.2,  -8.0, 3.8],
-  [ 22.0,  25.0, -29.9, 21.4,  -6.0, 4.0],
-  [ 28.0,  28.5, -30.2, 21.5,  -4.0, 4.5],
-  [ 37.0,  30.0, -30.5, 21.5,  -4.0, 5.0],
-  [ 65.3,  30.0, -30.8, 21.3,  -4.0, 5.0],
-  [ 81.0,  29.0, -30.5, 20.3,  -5.0, 4.6],
-  [ 92.0,  24.5, -29.9, 19.2,  -6.0, 4.0],
-  [100.0,  17.5, -29.6, 18.3,  -7.0, 3.6],
-  [108.0,   7.8, -29.3, 17.5,  -9.0, 3.2],
-  [124.0,   4.6, -28.9, 14.8, -10.5, 3.0],
-  [142.0,   0.9, -28.4, 12.0, -12.5, 3.0],
-  [178.0,  -6.4, -27.2,  8.0, -16.0, 2.8],
-  [205.8, -12.1, -26.0,  5.2, -18.5, 2.6],
-  [222.0, -15.3, -25.4,  3.0, -20.0, 2.4],
-  [230.18, -17.0, -25.0, 1.5, -21.0, 2.2],
+  [-36.2,   9.2,  -1.5,  5.6,  4.0, 2.0],
+  [-34.6,   9.7,  -2.6,  6.8,  3.8, 2.1],
+  [-33.3,  10.2,  -5.0, 13.9,  3.2, 2.4],
+  [-31.9,  10.6,  -7.5, 15.9,  2.8, 2.6],
+  [-30.1,  11.1, -10.0, 17.0,  2.4, 2.8],
+  [-24.7,  12.6, -14.9, 18.1,  1.5, 3.0],
+  [-19.6,  13.7, -18.3, 18.8,  0.8, 3.2],
+  [-12.9,  14.9, -20.9, 19.5,  0.0, 3.4],
+  [ -7.0,  15.7, -21.6, 20.0,  0.0, 3.5],
+  [  0.0,  16.4, -21.1, 20.5,  0.0, 3.6],
+  [  6.7,  17.0, -21.3, 20.7,  0.0, 3.6],
+  [ 11.2,  22.4, -21.7, 21.0,  0.0, 3.8],
+  [ 15.3,  26.0, -21.9, 21.1,  0.0, 4.0],
+  [ 20.0,  29.3, -22.1, 21.3,  0.0, 4.2],
+  [ 25.3,  31.9, -22.2, 21.6,  0.0, 4.5],
+  [ 30.0,  33.0, -22.1, 21.7,  0.0, 5.0],
+  [ 45.0,  34.0, -20.6, 21.7,  0.0, 5.0],
+  [ 59.4,  33.6, -19.2, 21.6,  0.0, 5.0],
+  [ 65.3,  33.0, -18.4, 21.5,  0.0, 5.0],
+  [ 80.0,  31.2, -16.2, 20.8,  0.5, 4.6],
+  [ 89.5,  29.4, -14.9, 20.0,  1.0, 4.2],
+  [ 93.4,  28.1, -14.3, 19.6,  1.5, 4.0],
+  [100.0,  25.9, -13.3, 18.8,  2.0, 3.8],
+  [107.5,  22.5, -12.3, 18.1,  2.7, 3.5],
+  [112.8,  20.6, -11.5, 17.6,  3.2, 3.4],
+  [118.3,  20.5, -10.7, 17.0,  3.6, 3.3],
+  [142.0,  20.2,  -7.3, 14.7,  6.0, 3.2],
+  [168.0,  20.0,  -3.5, 12.1,  8.0, 3.2],
+  [200.5,  19.8,   1.1,  6.9, 10.5, 2.8],
+  [222.0,  18.6,   4.2,  4.2, 11.5, 2.5],
+  [230.18, 18.1,   5.4,  3.2, 12.0, 2.3],
 ]
 
 [fuselage.glazing]
-source = "poh:1-3, poh:6-10"
+source = "threeview:1-3, threeview:1-4"
 basis = "measured"
-note = "Window outlines are simplified to bands between stations. Door openings are published: cabin door 40.5 in high at the front, 37 in wide at the bottom."
-# [FS, WL] polylines along the fuselage: the lower edge of the glazing and
-# the top of the side windows (the wing root sits above that).
-sill = [[-31.0, 4.0], [0.0, 9.5], [3.4, 10.0], [22.0, 9.0], [30.0, 5.0], [63.0, 2.0], [108.0, 1.5], [230.18, -19.0]]
-side_top = [[-31.0, 6.0], [0.0, 10.0], [3.4, 10.3], [22.0, 15.5], [100.0, 15.5], [108.0, 5.0], [230.18, -18.0]]
-windshield = [3.4, 26.0]         # FS range, glazed over the top
-door_window = [29.0, 62.0]
-rear_side_window = [68.0, 95.0]
-rear_window = [98.0, 107.0]      # glazed over the top
+note = "Each window is an outline seen from the side, as its lower and its upper edge. The windshield and the rear window go over the top of the cabin, so they have a lower edge only."
+# [FS, WL] polylines along the fuselage.
+sill = [[6.7, 16.0], [10.0, 14.6], [17.0, 12.8], [28.0, 11.9], [35.0, 11.0], [66.5, 10.8]]   # the top of the trim inside the cabin
+windshield = { lower = [[6.9, 17.0], [10.0, 15.2], [13.5, 13.7], [17.0, 13.0], [27.0, 12.5], [28.6, 14.2], [30.0, 19.0], [32.0, 28.0]] }
+door_window = { lower = [[34.5, 13.5], [36.0, 11.5], [63.0, 11.2], [65.0, 12.0], [65.5, 13.5]], upper = [[34.5, 14.0], [37.5, 25.8], [62.0, 25.7], [64.5, 24.6], [65.5, 22.0]] }
+rear_side_window = { lower = [[68.8, 14.0], [69.6, 12.3], [71.0, 11.9], [80.0, 12.5], [92.0, 14.0], [96.0, 15.0], [97.2, 16.6]], upper = [[68.8, 22.5], [69.6, 24.2], [71.0, 24.8], [84.0, 24.6], [89.0, 24.2], [91.8, 23.2], [97.2, 17.2]] }
+rear_window = { lower = [[93.5, 27.9], [98.0, 22.6], [102.5, 17.4], [104.0, 17.0], [109.5, 18.6], [112.0, 20.3]] }
+
+[fuselage.seams]
+source = "threeview:1-4"
+basis = "measured"
+note = "The joints of the cabin door, the baggage door (left side only) and the cowl, as closed or open lines on the skin."
+width = 0.35
+cabin_door = [[33.0, 27.0], [62.5, 27.2], [65.6, 25.8], [66.5, 22.0], [66.8, -8.0], [65.6, -11.0], [62.0, -12.6], [31.0, -14.4]]
+baggage_door = [[92.5, 12.0], [107.5, 12.0], [108.3, 11.0], [108.3, -8.6], [107.0, -9.8], [94.0, -11.5], [92.0, -10.6], [91.6, 11.0], [92.5, 12.0]]
+cowl = [[3.4, 16.0], [3.4, 2.0], [0.1, -3.8], [0.1, -20.6]]
+
+[fuselage.inlets]
+source = "threeview:1-3, threeview:1-4"
+basis = "measured"
+note = "The cooling air inlets beside the spinner, as an outline in BL and WL of the right-hand one, and the air scoop under the cowl. The front view gives the butt lines; the waterlines are good to about 1.5 in."
+cooling = { lower = [[6.6, 1.0], [7.6, -0.4], [11.0, -0.6], [12.6, 0.8], [13.2, 2.8]], upper = [[6.6, 5.6], [8.0, 7.2], [11.0, 7.4], [12.6, 6.2], [13.2, 4.2]] }
+# The scoop's outline below the cowl [FS, WL], and its half width.
+scoop = [[-28.6, -13.2], [-27.3, -16.1], [-18.0, -19.3], [-12.0, -20.9]]
+scoop_half_width = 5.0
 
 [fuselage.stripe]
 basis = "estimated"
-note = "Livery only: a generic two-colour side stripe, no particular airplane."
-wl = [-13.0, -8.0, -5.5]         # accent from the first to the second, trim above it
-fs = [-27.0, 222.0]
+note = "Livery only: a generic two-colour side stripe that rises with the tailcone, no particular airplane."
+# [FS, WL] of the accent's lower edge, the line between accent and trim, and the trim's upper edge.
+lines = [
+  [[-30.0, -3.0], [60.0, -3.0], [226.0, 9.0]],
+  [[-30.0, 2.0], [60.0, 2.0], [226.0, 12.0]],
+  [[-30.0, 4.0], [60.0, 4.0], [226.0, 13.0]],
+]
+fs = [-30.1, 226.0]
 
 # ---------------------------------------------------------------------------
 # Wing
@@ -298,54 +346,61 @@ break_ws = 100.5              # end of the constant-chord section
 tip_ws = 208.0                # last rib; the tip fairing is outboard of it
 
 [wing.planform]
-source = "poh:1-2"
+source = "threeview:1-3, poh:1-2"
 basis = "measured"
-note = "Chords scaled off the plan view (63 and 43 in) and rounded to the 64 and 44 in usually quoted. With them, the area out to WS 208 plus tips is 174 sq ft and the mean aerodynamic chord is 59.5 in, against the published 174 and 58.8."
+note = "The plan measures 63.5 to 64 in at the root and 44.3 to 44.5 in at the last rib. The tip is a straight edge along the chord with a rounded corner in front. With these the area is 175.1 sq ft and the mean aerodynamic chord 59.2 in, against the published 174 and 58.8."
 root_chord = 64.0
-tip_chord = 44.0              # at tip_ws
-tip_leading_edge_aft = 6.0    # leading edge at tip_ws lies this far aft of the root's
+tip_chord = 44.4              # at tip_ws
+tip_leading_edge_aft = 5.5    # leading edge at tip_ws lies this far aft of the root's
 tip_fairing_span = 8.0        # tip_ws to the tip proper; half span 216
+tip_corner = [7.5, 11.0]      # rounding of the front corner: along the span, along the chord
 
 [wing.position]
-source = "tcds:p20, poh:1-3, mm:6-10-00 p1"
+source = "tcds:p20, threeview:1-4, mm:6-15-00 p1"
 basis = "derived"
-note = "Root leading edge placed so the mean aerodynamic chord of this planform starts at the published FS 25.9. Height places the lower surface 48 in (published cabin height) above a floor 3 in above the belly."
-root_leading_edge_fs = 24.6
-root_leading_edge_wl = 24.5
+note = "Root leading edge placed so the mean aerodynamic chord of this planform starts at the published FS 25.9; the side view shows it at FS 25.6. The height is that of the root section in the side view."
+root_leading_edge_fs = 24.55
+root_leading_edge_wl = 32.4
 
 [wing.section]
-source = "common"
+source = "common, sm:18-2, sm:18-7, threeview:1-4"
 basis = "estimated"
+note = "The section and the root incidence are the ones usually quoted. The side view shows the root chord 1.5 degrees up and the tip about 1.8 degrees down. The twist, 3 degrees and all of it between WS 100.5 and WS 207, is published for the 172 of 1969 to 1976. The dihedral is the one usually quoted, taken for the lower surface at the front spar, a quarter of the chord back; with it the tip is within 0.3 in of the side view."
 airfoil = "NACA 2412"
 root_incidence = 1.5          # degrees, leading edge up
 tip_incidence = -1.5
+twist_ws = [100.5, 207.0]     # the twist is between these stations
+front_spar = 0.25             # chord fraction
 dihedral = 1.7333             # 1 deg 44 min
 
 [wing.strobe]
 source = "poh:1-3"
 basis = "derived"
-note = "Half the difference between the span with strobe lights and without."
+note = "Half the difference between the span with strobe lights and without. Placed behind the rounded corner of the tip."
 protrusion = 0.5
+chord_fraction = 0.3
 
 [wing.strut]
-source = "poh:7-5, poh:1-2"
+source = "threeview:1-3, threeview:1-4"
 basis = "measured"
-note = "Lower end at the base of the forward door post, on the fuselage skin; upper end under the front spar, on the wing. Positions scaled off the front view. The model carries each end into the surface it meets."
-lower = [30.0, -27.0]         # FS, WL; the butt line is where the skin is
-upper = [44.0, 100.0, 19.8]   # FS, BL, WL
+note = "Lower end on the fuselage skin ahead of the door, upper end under the front spar, on the wing. The model carries each end into the surface it meets. A flat fairing covers the lower end."
+lower = [27.5, -16.0]         # FS, WL; the butt line is where the skin is
+upper = [35.2, 98.5, 31.0]    # FS, BL, WL
 chord = 4.5
 thickness = 1.6
+foot_fairing = [11.0, 5.4, 1.4]     # length, height, how far it stands off the skin
 
 # ---------------------------------------------------------------------------
 # Tail
 
 [stabilizer]
-source = "poh:1-2, mm:6-15-00 p2"
+source = "threeview:1-3, threeview:1-4, mm:6-15-00 p2, sm:18-2"
 basis = "measured"
-note = "Span is published (136 in). The hinge line is taken at the rear spar station, FS 228.68. Outline scaled off the plan view at 2.52 px/in (the span fixes that scale): the leading edge is one straight line from the centreline to the tip corner, and outboard of the elevator horn the stabilizer carries on to the full span ahead of the horn."
+note = "Span is published (136 in). The hinge line is 1 in behind the rear spar station, FS 228.68. The leading edge is one straight line from the centreline to the tip corner. Outboard of the elevator horn the stabilizer carries on to the full span ahead of the horn. The incidence is published for the 172 of 1969 to 1976. The chord line in the side view is 3.1 degrees nose down."
 half_span = 68.0
-wl = -17.6
-hinge_fs = 228.68
+wl = 14.0                          # of the hinge line
+incidence = -3.5                   # degrees, leading edge up
+hinge_fs = 229.7
 root_chord_ahead_of_hinge = 29.6   # at BL 0
 tip_chord_ahead_of_hinge = 16.8    # the same straight leading edge carried out to half_span
 tip_corner = [4.0, 8.0]            # rounding of the leading edge tip corner: along the span, along the chord
@@ -373,25 +428,30 @@ outboard_bl = 46.9
 chord = 5.4
 
 [fin]
-source = "poh:1-3"
+source = "threeview:1-4"
 basis = "measured"
-root_leading_edge = [188.0, -9.0]   # FS, WL
-tip_leading_edge = [244.0, 40.5]
-dorsal_start_fs = 160.0
+note = "The straight leading edge, carried down to the tailcone, the rounded cap ahead of the flat top, and the dorsal fin's edge from the tailcone to where it meets the leading edge. The thickness is that of the front view, 3.8 in at the root."
+root_leading_edge = [195.7, 20.0]   # FS, WL
+tip_leading_edge = [237.5, 68.5]
+cap = [[237.5, 68.5], [240.0, 71.4], [241.6, 72.6], [243.5, 73.1]]
+dorsal = [[122.0, 20.2], [160.0, 26.05], [196.6, 31.7], [205.5, 34.0], [209.4, 36.6], [213.0, 40.1]]
+dorsal_thickness = 1.8
 thickness_ratio = 0.09
-beacon_top_wl = 44.9
-beacon_fs = 250.0
+beacon_top_wl = 76.6
+beacon_fs = 246.0
 
 [rudder]
-source = "tcds:p21, poh:1-3, mm:6-15-00 p2"
+source = "tcds:p21, threeview:1-4, mm:6-10-00 p3"
 basis = "derived"
-note = "Hinge line sweep follows from the two published travels: 16 deg 10 min measured parallel to the waterline and 17 deg 44 min perpendicular to the hinge give cos(sweep) = tan(16.167)/tan(17.733), 25.0 deg. The hinge passes the rear spar station at stabilizer height. The trailing edge tip is the aft end of the airplane, fixed by the published length."
-hinge_point = [228.68, -17.6]       # FS, WL
+note = "Hinge line sweep follows from the two published travels: 16 deg 10 min measured parallel to the waterline and 17 deg 44 min perpendicular to the hinge give cos(sweep) = tan(16.167)/tan(17.733), 25.0 deg. The side view has the hinge line 25 degrees too, through `hinge_point`. The rest is measured there: a balance horn ahead of the hinge at the top, and a foot behind the end of the tailcone whose bottom edge rises to the trailing edge."
+hinge_point = [243.0, 40.0]         # FS, WL
 hinge_sweep = 25.0                  # degrees aft of vertical
-top_wl = 40.5
-bottom_wl = -24.0
-trailing_edge_break_wl = -10.5      # vertical trailing edge below here
-trailing_edge_sweep = 26.0
+top_wl = 73.1
+horn_wl = 68.6                      # the balance horn is above this
+horn_fs = 250.0
+trailing_edge = [[231.6, 5.8], [254.2, 12.9], [252.8, 21.9], [266.9, 69.1], [267.8, 73.1]]   # bottom edge, then up the trailing edge
+foot_fs = 230.7                     # the foot starts here, behind the tailcone
+tail_light = [269.1, 71.6]          # its aft end
 
 # ---------------------------------------------------------------------------
 # Propeller and landing gear
@@ -407,22 +467,26 @@ static_rpm = [2300.0, 2400.0]
 power_hp = 180.0
 
 [gear]
-source = "poh:1-3, poh:6-4, mm:6-10-00 p1"
+source = "threeview:1-4, poh:6-4, mm:6-10-00 p1"
 basis = "measured"
-note = "Wheel base and track are published; the fore and aft position of the pair is scaled off Figure 6-1 (about 2 in). Heights put both tyres on the ground line of the three-view, which is drawn in the normal ground attitude and is taken here as level."
-nose_axle = [-7.5, 0.0, -42.5]        # FS, BL, WL
-main_axle = [57.5, 50.25, -40.85]     # right-hand wheel
-ground_wl = -49.6
-main_leg_root = [60.0, 12.0, -29.0]
-main_leg_diameter = 2.0
-nose_strut_top = [-2.5, 0.0, -24.0]
+note = "Wheel base and track are published; the axles are measured, and agree with the station scale of figure 6-1 within 1 in. The ground touches both tyres, which puts the airplane `ground_attitude` nose up. The drawing's own ground line is 6.4 degrees from the waterlines; its nose tyre hangs 1.2 in above it, so the tyres are taken. The published height, 107 in, is with the nose gear depressed."
+nose_axle = [-6.7, 0.0, -38.1]        # FS, BL, WL
+main_axle = [58.2, 50.25, -30.2]      # right-hand wheel
+ground_attitude = 5.49                # degrees, nose up
+ground_fs = 59.04                     # where the main tyre touches the ground
+ground_wl = -38.91
+main_leg_root = [64.7, 12.0, -11.7]
+main_leg_chord = 5.5                  # the fairing round the spring leg
+main_leg_thickness = 1.5
+main_leg_foot_fairing = [13.0, 4.6, 1.5]     # length, height, how far it stands off the skin
+nose_strut_top = [-3.0, 0.0, -15.0]
 
 [gear.unloaded]
 source = "poh:1-3"
 basis = "derived"
-note = "The bottom of each tyre with no weight on the wheels: the nose strut at its extension limit (parts.nose_strut, 3 in along a strut raked 21.8 degrees) and the main legs at theirs (parts.main_gear_leg_*, 2 degrees about the leg root). Both limits are estimates. The flight model's springs start here and carry the reference weight at ground_wl, so the aircraft stands as drawn."
-nose = [-8.614, 0.0, -52.385]         # FS, BL, WL
-main = [57.5, 49.813, -50.928]        # right-hand wheel
+note = "The point of each tyre that touches the ground, with no weight on the wheels: the nose strut at its extension limit (parts.nose_strut, 3 in along a strut raked 10.5 degrees) and the main legs at theirs (parts.main_gear_leg_*, 2 degrees about the leg root). Both limits are estimates. The flight model's springs start here and carry the reference weight in `ground_attitude`, so the aircraft stands as drawn."
+nose = [-6.566, 0.0, -48.117]         # FS, BL, WL
+main = [59.037, 49.277, -40.228]        # right-hand wheel
 
 [gear.tires]
 source = "tcds:p20, mm:6-10-00 p2"
@@ -440,15 +504,12 @@ main_diameter = 17.5
 main_width = 6.3
 
 [gear.fairings]
-source = "poh:1-3"
-basis = "estimated"
-note = "Speed fairings. Lengths and widths are judged from the three-view; each is as tall as it must be to clear its tyre by `tyre_clearance` over the top, and leaves the tyre showing below `open_below_axle`, a fraction of the tyre radius."
-nose_length = 30.0
-nose_width = 8.8
-main_length = 33.0
-main_width = 9.4
-tyre_clearance = 1.2
-open_below_axle = 0.4
+source = "threeview:1-4"
+basis = "measured"
+note = "Speed fairings: blunt behind, with a flat bottom through which the tyre comes out. The side view gives the outline. No view shows their width, which is an estimate."
+# [FS from the axle, WL of top and of bottom from the axle, half width]
+main = [[-14.0, 1.0, 0.4, 0.5], [-13.6, 2.0, -0.5, 1.5], [-12.2, 3.8, -1.6, 2.6], [-8.6, 7.0, -4.7, 4.0], [-1.6, 9.3, -4.0, 4.7], [3.8, 9.6, -3.2, 4.7], [11.8, 9.4, -1.8, 4.2], [19.3, 9.0, 0.0, 3.3], [21.8, 5.2, 2.7, 2.2]]
+nose = [[-11.4, 0.4, -0.2, 0.5], [-11.0, 1.4, -1.1, 1.4], [-9.8, 2.8, -2.2, 2.4], [-6.3, 5.6, -4.6, 3.7], [-0.3, 7.7, -4.0, 4.4], [5.7, 8.1, -3.0, 4.4], [12.7, 7.9, -1.7, 4.0], [18.2, 7.4, -0.8, 3.0], [20.5, 4.1, 1.7, 2.0]]
 
 # ---------------------------------------------------------------------------
 # Moving parts. Each entry becomes a node of the same name in the model file.
@@ -662,20 +723,22 @@ basis = "published"
 # Control surface proportions not given numerically anywhere.
 
 [flap]
-source = "poh:1-2, mm:6-15-00 p3"
+source = "threeview:1-3, mm:6-15-00 p3"
 basis = "measured"
-note = "Span is published by wing station. Chord: the plan view shows the wing skin overlapping the flap nose; 30 percent of the wing chord is assumed."
+note = "Span is published by wing station. Chord: 13 in shows behind the wing skin, which overlaps the flap nose; the nose is hidden, and 30 percent of the wing chord is assumed."
 inboard_ws = 23.62
 outboard_ws = 100.5
 chord_fraction = 0.30
+visible_chord = 13.0
 pivot_below_nose = 8.0        # the virtual hinge line, inches below the flap nose
 
 [aileron]
-source = "poh:1-2, mm:6-15-00 p3"
+source = "threeview:1-3, mm:6-15-00 p3"
 basis = "measured"
+note = "The chord is constant along the span."
 inboard_ws = 100.5
 outboard_ws = 207.0
-inboard_chord = 14.0
+inboard_chord = 10.0
 outboard_chord = 10.0
 
 [livery]
@@ -691,6 +754,8 @@ aluminium = { color = [0.75, 0.76, 0.78], metallic = 1.0, roughness = 0.35 }
 rubber = { color = [0.02, 0.02, 0.02], metallic = 0.0, roughness = 0.9 }
 propeller_black = { color = [0.03, 0.03, 0.03], metallic = 0.0, roughness = 0.5 }
 beacon_red = { color = [0.6, 0.02, 0.02], metallic = 0.0, roughness = 0.2 }
+inlet_black = { color = [0.012, 0.012, 0.012], metallic = 0.0, roughness = 0.9 }
+seam_grey = { color = [0.35, 0.35, 0.34], metallic = 0.0, roughness = 0.6 }
 strobe_clear = { color = [0.9, 0.9, 0.9], metallic = 0.0, roughness = 0.1 }
 
 # ---------------------------------------------------------------------------
@@ -703,6 +768,8 @@ symmetric = true
 
 [checks.ground]
 wl = "gear.ground_wl"
+fs = "gear.ground_fs"
+pitch = "gear.ground_attitude"
 resting_on = ["nose_wheel", "main_wheel_left", "main_wheel_right"]
 
 [[checks.dimension]]
@@ -713,10 +780,10 @@ axis = "bl"
 equals = "overall.span_with_strobes"
 
 [[checks.dimension]]
-what = "length"
-measure = "extent"
+what = "length on the ground, as drawn"
+measure = "ground_length"
+pitch = "datum.three_view.side_attitude"
 nodes = "all"
-axis = "fs"
 equals = "overall.length"
 
 [[checks.dimension]]
@@ -728,9 +795,8 @@ equals = "overall.tail_span"
 
 [[checks.dimension]]
 what = "propeller diameter"
-measure = "extent"
+measure = "diameter"
 nodes = ["propeller"]
-axis = "wl"
 equals = "propeller.diameter"
 
 [[checks.dimension]]
@@ -772,14 +838,12 @@ axis = "bl"
 equals = 0.0
 
 # The published height is a maximum, with the nose gear depressed. Standing
-# normally the tail is lower, but not by more than the nose gear accounts for.
+# normally the tail is lower. The side view has the beacon 97 in high.
 [[checks.dimension]]
 what = "height standing normally"
-measure = "max"
+measure = "height"
 nodes = "all"
-axis = "wl"
-above = "gear.ground_wl"
-at_most = "overall.height_max"
+at_most = 98.0
 at_least = 92.0
 
 # Speed fairings enclose their tyres except underneath.
@@ -866,18 +930,19 @@ name = "wing"
 section = "wing"
 source = "mm:6-15-00 p1, poh:1-2"
 basis = "derived"
-note = "The planform, position and section tables above, as stations: centreline, root rib, break, tip. From the break outwards the chord and leading edge carry on in straight lines through the last rib (WS 208, chord 44) to the tip at BL 216, which gives the tip fairing the area of its rounded outline; incidence falls linearly from the root rib to the last rib and is held from there. Dihedral starts at the root rib. Area 174.5 sq ft against the published 174."
+note = "The planform, position and section tables above, as stations: centreline, root rib, break, tip. From the break outwards the chord and leading edge carry on in straight lines through the last rib (WS 208, chord 44.4) to the tip at BL 216, which gives the tip fairing the area of its rounded outline; the twist is that of [wing.section]. Dihedral starts at the root rib. Area 175.1 sq ft against the published 174."
 mirror = true
 span_axis = "bl"
 beside_body = true              # it sits on top of the cabin and feels the flow round it
 # [FS of leading edge, BL, WL of leading edge, chord, incidence in degrees]
 stations = [
-  [24.6, 0.0, 24.5, 64.0, 1.5],
-  [24.6, 23.62, 24.5, 64.0, 1.5],
-  [24.6, 100.5, 26.83, 64.0, 0.25],
-  [31.05, 216.0, 30.32, 42.5, -1.5],
+  [24.55, 0.0, 32.4, 64.0, 1.5],
+  [24.55, 23.62, 32.4, 64.0, 1.5],
+  [24.55, 100.5, 34.73, 64.0, 1.5],
+  [30.00, 207.0, 36.42, 44.58, -1.5],
+  [30.61, 216.0, 36.63, 42.94, -1.5],
 ]
-strips = [1, 3, 4]
+strips = [1, 3, 4, 1]
 controls = [
   { part = "flap_right", mirror_part = "flap_left", from = "flap.inboard_ws", to = "flap.outboard_ws", chord_fraction = [0.30, 0.30] },
   { part = "aileron_right", mirror_part = "aileron_left", from = "aileron.inboard_ws", to = "aileron.outboard_ws", chord = ["aileron.inboard_chord", "aileron.outboard_chord"] },
@@ -886,44 +951,45 @@ controls = [
 [[aero.surface]]
 name = "horizontal_tail"
 section = "tail"
-source = "poh:1-2, mm:6-15-00 p2"
+source = "threeview:1-3, threeview:1-4"
 basis = "derived"
-note = "Stabilizer and elevator as one surface, from their tables: straight leading and trailing edges from the centreline to the tip. Incidence is an estimate: no source we hold gives the stabilizer's setting."
+note = "Stabilizer and elevator as one surface, from their tables, straight-edged from BL 9.4 to the tip. Inboard of that the elevators are cut away for the rudder; the chord at the centreline is the one that leaves the area of the cut-out off. Area 3.40 m^2. NASA TM-80163 gives 3.35 m^2 for a 172K."
 mirror = true
 span_axis = "bl"
 stations = [
-  [199.08, 0.0, -17.6, 51.7, -3.0],
-  [211.88, 68.0, -17.6, 29.6, -3.0],
+  [200.16, 0.0, 12.19, 23.26, "stabilizer.incidence"],
+  [201.92, 9.4, 12.30, 48.65, "stabilizer.incidence"],
+  [212.93, 68.0, 12.97, 29.60, "stabilizer.incidence"],
 ]
-strips = [4]
+strips = [1, 3]
 controls = [
-  { part = "elevator", from = 0.0, to = "stabilizer.half_span", chord = ["elevator.root_chord", "elevator.tip_chord"] },
+  { part = "elevator", from = 6.2, to = "stabilizer.half_span", chord = [21.3, "elevator.tip_chord"] },
   { part = "elevator_tab", side = "right", from = "elevator_tab.inboard_bl", to = "elevator_tab.outboard_bl", chord = ["elevator_tab.chord", "elevator_tab.chord"] },
 ]
 
 [[aero.surface]]
 name = "fin"
 section = "tail"
-source = "poh:1-3"
+source = "threeview:1-4"
 basis = "derived"
-note = "Fin and rudder as one surface, from the top of the tailcone (WL -15) to the tip: the leading edge of [fin], the trailing edge that the published length fixes, swept 26 degrees above WL -10.5. The dorsal fin is left out. The rudder's share of the chord is from the hinge line of [rudder]."
+note = "Fin and rudder as one surface, from the centre of the tailcone (WL 12) to the tip, as the wing and the tailplane carry through the body. The straight leading edge of [fin] and the trailing edge of [rudder] bound it. The dorsal fin and the rudder's foot are left out. The rudder's share of the chord is from the hinge line of [rudder]. Area 1.74 m^2. NASA TM-80163 gives 1.04 for the fin and 0.68 for the rudder of a 172K, together 1.72 m^2."
 span_axis = "wl"
 # Its root is on the tailcone with the tailplane across it. USAF DATCOM
 # (section 5.3.1.1) gives fins so placed about 1.55 times their geometric
 # aspect ratio.
 aspect_factor = 1.55
 stations = [
-  [181.2, 0.0, -15.0, 68.9, 0.0],
-  [244.0, 0.0, 40.5, 31.0, 0.0],
+  [188.8, 0.0, 12.0, 61.0, 0.0],
+  [241.5, 0.0, 73.1, 26.6, 0.0],
 ]
 strips = [4]
 controls = [
-  { part = "rudder", from = -15.0, to = 40.5, chord_fraction = [0.294, 0.62] },
+  { part = "rudder", from = 12.0, to = 73.1, chord_fraction = [0.323, 0.363] },
 ]
 
 [[aero.body]]
 name = "fuselage"
-source = "poh:1-2, poh:1-3, poh:6-11"
+source = "threeview:1-3, threeview:1-4, mm:6-15-00 p1"
 basis = "measured"
 note = "The cross-sections of [fuselage.profile]; `fullness` is the area of a section over that of its bounding rectangle, 0.9 for these rounded boxes."
 sections = "fuselage.profile.sections"
@@ -934,9 +1000,9 @@ name = "main_gear"
 mirror_name = "main_gear_left"
 source = "poh:1-3"
 basis = "measured"
-note = "A main wheel in its fairing and the leg down to it, at the axle. Areas in square inches seen from ahead, from the side and from above, from the sizes in [gear.fairings] and the leg (2 in by about 45 in)."
+note = "A main wheel in its fairing and the leg down to it, at the axle. Areas in square inches seen from ahead, from the side and from above, from the sizes in [gear.fairings] and the leg (1.5 in thick and 5.5 in in chord, about 27 in of it outside)."
 at = ["gear.main_axle.0", "gear.main_axle.1", "gear.main_axle.2"]
-areas = [200.0, 400.0, 300.0]
+areas = [190.0, 480.0, 430.0]
 
 [[aero.body]]
 name = "nose_gear"
@@ -951,15 +1017,15 @@ name = "wing_strut"
 mirror_name = "wing_strut_left"
 source = "poh:7-5, poh:1-2"
 basis = "measured"
-note = "One wing strut, at its middle: 94 in long between the ends in [wing.strut], 1.6 in thick and 4.5 in in chord."
-at = [37.0, 60.0, -3.6]
-areas = [150.0, 210.0, 360.0]
+note = "One wing strut, at its middle: 91 in long between the ends in [wing.strut], 1.6 in thick and 4.5 in in chord."
+at = [31.4, 59.6, 7.5]
+areas = [145.0, 212.0, 350.0]
 
 [aero.propeller]
 source = "tcds:p18"
 basis = "derived"
-note = "Diameter and blade count are published. The pitch, 60 in, is the last two digits of the propeller's designation, 1A170E/JHA7660 (76 in diameter, 60 in pitch at three-quarter radius); the blade angle elsewhere is taken as that of a constant pitch. The disc is put midway along the spinner. The blade's planform is in no source we hold: `blade` is typical of metal fixed-pitch propellers of this size, and flight.toml scales it."
-hub = [-40.0, 0.0, "datum.waterline.propeller_axis_wl"]
+note = "Diameter and blade count are published. The pitch, 60 in, is the last two digits of the propeller's designation, 1A170E/JHA7660 (76 in diameter, 60 in pitch at three-quarter radius); the blade angle elsewhere is taken as that of a constant pitch. The disc is where the blades are in the side view. The blade's planform is in no source we hold: `blade` is typical of metal fixed-pitch propellers of this size, and flight.toml scales it."
+hub = ["fuselage.nose.propeller_fs", 0.0, "datum.waterline.propeller_axis_wl"]
 diameter = "propeller.diameter"
 blades = "propeller.blades"
 pitch = 60.0
@@ -1073,16 +1139,16 @@ kias = 163
 
 # ---------------------------------------------------------------------------
 # Cockpit panel: what the overlay draws (assets/aircraft/README.md).
-# The centre is (-9.47, 4.85, 13.57) in and the eye is cabin.pilot_eye,
+# The centre is (-9.47, 12.1, 13.57) in and the eye is cabin.pilot_eye,
 # each in metres as a 32-bit number gives them.
 
 [panel]
 kind = "six_pack"
 size = [336, 228]
-centre = [-0.240538001, 0.123189993, 0.344677985]
+centre = [-0.240538001, 0.307339996, 0.344677985]
 scale = 0.00118
 
 [panel.attitude]
-eye = [-0.355599999, 0.330199987, 0.939799964]
+eye = [-0.355599999, 0.54610002, 0.939799964]
 centre = [168, 60]
 radius = 38
