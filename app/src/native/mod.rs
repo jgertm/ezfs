@@ -501,6 +501,12 @@ impl Sim {
         self.app.borrow().lights.borrow().kept()
     }
 
+    /// Where the lights near enough are drawn, ECEF, in the order they
+    /// are drawn in.
+    pub fn lamps_drawn(&self) -> Vec<glam::DVec3> {
+        self.app.borrow().lights.borrow().at()
+    }
+
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {
         std::cell::Ref::map(self.app.borrow(), |app| &app.renderer)
     }
