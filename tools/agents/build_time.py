@@ -4,12 +4,12 @@
 `slow_actions.py` says which action is slow. This says what a build's
 wall time was spent on, which is mostly not the actions' own running:
 
-- waiting: for one of the machine's places (`tools/bazel`'s queue). The
-  wrapper names a profile for the second it was called and Bazel writes
+- waiting: for the checkout's other command, or for Bazel to start.
+  `tools/bazel` names a profile for the second it was called and Bazel writes
   into it the second it started, so the wait is the difference;
 - on remote machines alone: Bazel had actions in flight and none of them ran
   here, so the build was waiting for remote machines and for nothing on
-  this machine, while holding one of its places;
+  this machine;
 - here: at least one action ran on this machine;
 - the rest: loading, analysis, fetching repositories, Bazel starting.
 
@@ -104,7 +104,7 @@ def main():
     if not builds:
         sys.exit(f"no profiles of the last {args.days:g} days in {args.dir}")
     print("\n".join(table(builds)))
-    print("waiting: for a place in the machine's queue; remote: nothing ran here, the build waited for remote machines;")
+    print("waiting: for the checkout's other command or Bazel's start; remote: nothing ran here, the build waited for remote machines;")
     print("here: an action ran on this machine; hours: all of it; queued/ran: of the remote actions, seconds queued for each second run.")
 
 
