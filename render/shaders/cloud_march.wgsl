@@ -292,10 +292,11 @@ fn cloud_lit(q: vec3f, zq: f32, t: f32, sun: vec3f, moon: vec3f) -> Lit {
     let mu_s = dot(up, sun);
     let mu_m = dot(up, moon);
     let sunlight = frame.sun_light.xyz * transmittance_to_light(zq, mu_s, frame.sun_dir.w);
-    // The moon's light only where it is worth anything beside the sun's:
-    // by night.
+    // The moon's light only where it is worth anything beside the sun's
+    // that comes through the air: by night. The full moon is 1/400,000 of
+    // the sun above the air (`frame.sun_light`, the same day and night).
     var moonlight = vec3f(0.0);
-    if frame.moon_light.g > 1e-4 * frame.sun_light.g {
+    if frame.moon_light.g > 1e-4 * sunlight.g {
         moonlight = frame.moon_light.xyz * transmittance_to_light(zq, mu_m, frame.moon_dir.w);
     }
     let by_moon = sunlight.g <= 1e-3;
