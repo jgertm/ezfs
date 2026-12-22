@@ -62,6 +62,7 @@ A build can release its place while it waits for remote actions. It requests a n
 ## Remote actions
 
 - Use `--config=rbe` to run actions on BuildBuddy. See the [BuildBuddy guide](tools/buildbuddy/README.md).
+- Tag a test `manual` if BuildBuddy cannot run it. The [presubmit](tools/buildbuddy/README.md#presubmit) runs all other tests for each pull request.
 - Use `browser_test` for a new Chrome test. The rule keeps the test on this machine.
 - Give a test that starts the simulator in Chrome `tags = NEEDS_GPU`. Tell the user that no machine runs it. See the [browser tests](browser/README.md).
 - Keep Chrome sandboxed. Do not use `--no-sandbox`.
