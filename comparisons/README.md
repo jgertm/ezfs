@@ -65,6 +65,7 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | Slider | Shows `main` on the left of a line, and the change on the right. Drag the line. |
 | Side by side | Shows `main` beside the change. |
 | Highlight | Shows the change in dark grey, with each different pixel in color. Orange is brighter than `main`, blue is darker, and magenta has a different color only. A stronger color shows a larger difference. |
+| Blink | Shows `main` and the change in turn at the same place. |
 
 Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
 An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.

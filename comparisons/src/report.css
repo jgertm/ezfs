@@ -39,3 +39,9 @@ canvas, .key { display: none }
 .key b:first-child { margin-left: 0 }
 .darker { background: rgb(40 130 255) } .recoloured { background: rgb(255 40 220) } .brighter { background: rgb(255 170 20) }
 .diff:has([value=highlight]:checked) figure { display: none }
+
+/* Blink: main and the change in turn at one place, each with its name. */
+@keyframes blink { 0%, 49.9% { visibility: visible } 50%, 100% { visibility: hidden } }
+.diff:has([value=blink]:checked) figcaption { display: block }
+.diff:has([value=blink]:checked) figure { animation: blink 1.2s infinite }
+.diff:has([value=blink]:checked) .after { animation-delay: -.6s; inset: 0; position: absolute }

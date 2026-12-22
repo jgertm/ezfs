@@ -267,7 +267,7 @@ const HEAD: &str = concat!(
 
 /// The ways to look at a picture that changed, each with the value that
 /// report.css knows it by. The first is chosen at the start.
-const MODES: [(&str, &str); 3] = [("slider", "Slider"), ("side", "Side by side"), ("highlight", "Highlight")];
+const MODES: [(&str, &str); 4] = [("slider", "Slider"), ("side", "Side by side"), ("highlight", "Highlight"), ("blink", "Blink")];
 
 /// Two pictures of one size, and the choice of how to look at them.
 fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {

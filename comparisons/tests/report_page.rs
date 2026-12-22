@@ -92,6 +92,17 @@ fn a_changed_picture_has_modes() -> io::Result<()> {
     assert_eq!(c.evaluate("pixels.filter((_, i) => i % 4 === 0 && (pixels[i] !== pixels[i + 1] || pixels[i] !== pixels[i + 2])).length")?, 3200);
     assert_eq!(c.evaluate("getComputedStyle(document.querySelector('figure')).display")?, "none");
 
+    // Blink: at one place, and at each time one of the two.
+    select(&mut c, "blink")?;
+    assert_eq!(c.evaluate("box(0, '.before img')")?, c.evaluate("box(0, '.after img')")?);
+    let shown = |c: &mut Chrome, ms: u32| {
+        c.evaluate(&format!(
+            "{{ const all = document.querySelector('.pair').getAnimations({{subtree: true}}); all.forEach(a => {{ a.pause(); a.currentTime = {ms} }}); \
+             ['.before', '.after'].filter(f => getComputedStyle(document.querySelector(f)).visibility === 'visible').join() }}"
+        ))
+    };
+    assert_eq!([shown(&mut c, 100)?, shown(&mut c, 700)?, shown(&mut c, 1300)?], [".before", ".after", ".before"]);
+
     // Each picture has a mode of its own.
     assert_eq!(c.evaluate("document.querySelectorAll('.diff')[1].elements.mode.value")?, "slider");
     Ok(())
