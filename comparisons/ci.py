@@ -40,6 +40,9 @@ TICKED = re.compile(r"^- \[[xX]\] " + TICK, re.MULTILINE)
 
 def remote(script, commit, timeout):
     """Runs a script with Bazel on a BuildBuddy runner: its status and log."""
+    # BuildBuddy keeps a warm runner for each set of these properties. They
+    # are those of the other jobs (presubmit.yml, postsubmit.yml): a runner
+    # of its own starts empty, and first downloads 23 GB of sources.
     command = [
         "bb",
         "remote",
@@ -47,7 +50,7 @@ def remote(script, commit, timeout):
         "--disable_retry",
         f"--timeout={int(timeout)}s",
         f"--container_image={os.environ['RUNNER_IMAGE']}",
-        "--runner_exec_properties=EstimatedCPU=4",
+        "--runner_exec_properties=EstimatedCPU=8",
         "--runner_exec_properties=EstimatedMemory=16GB",
         "--runner_exec_properties=EstimatedFreeDiskBytes=80GB",
         f"--script={script}",
