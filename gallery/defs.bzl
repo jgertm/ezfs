@@ -261,9 +261,10 @@ def aircraft_comparison(name, aircraft, **kwargs):
             # On Palo Alto's runway 31, where a flight starts.
             "chase": view("chase", "chase"),
             "cockpit_day": view("cockpit_day", "cockpit"),
-            "cockpit_night": view("cockpit_night", "cockpit", date = "2026-06-15", time = "07:00"),
+            "cockpit_dusk": view("cockpit_dusk", "cockpit", date = "2026-06-15", time = "03:40"),
+            "cockpit_night": view("cockpit_night", "cockpit", date = "2026-06-15", time = "04:10"),
             # Over the south bay in a turn, from ahead of the right wing.
-            "in_flight": view("in_flight", "chase", lat = 37.47, lon = -122.10, agl = 600, heading = 318, bank = 20, gear = "up", chase = "140,10"),
+            "in_flight": view("in_flight", "chase", lat = 37.47, lon = -122.10, agl = 600, heading = 318, bank = 45, gear = "up", chase = "140,10"),
         } | {
             # In level flight with only sky around and the softboxes of a studio, the propeller stopped and the gear up.
             key: view(key, "chase", "&terrain=sky&lights=off", lat = 37.2, lon = -128, agl = 1000, heading = 318, rpm = 0, gear = "up", chase = camera + _FOUR_VIEWS_LENS)
