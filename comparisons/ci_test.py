@@ -113,9 +113,12 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_find_lists_the_comparisons_of_both_sides(self):
-        (self.dir / "log").write_text(
-            "COMPARISON change //gallery:weather_comparison\nCOMPARISON change //a/pc21:pc21_comparison\nnoise\nCOMPARISON main //gallery:weather_comparison\nCOMPARISON main //gallery:old_comparison\n"
+        # The runner starts a script's first line with a color.
+        log = (
+            "\x1b[mCOMPARISON change //a/pc21:pc21_comparison\nCOMPARISON change //gallery:weather_comparison\nCOMPARISONS change 2\nnoise\n"
+            "\x1b[0;32mCOMPARISON main //gallery:weather_comparison\nCOMPARISON main //gallery:old_comparison\nCOMPARISONS main 2\n"
         )
+        (self.dir / "log").write_text(log)
         result = self.ci("find", "--commit=c", "--main=m", f"--output={self.dir / 'output'}")
         self.assertEqual(result.returncode, 0, result.stderr)
         matrix = json.loads((self.dir / "output").read_text().removeprefix("matrix="))
@@ -124,8 +127,12 @@ class Comparisons(unittest.TestCase):
             [("pc21", "//a/pc21:pc21_comparison", True, False), ("old", "//gallery:old_comparison", False, True), ("weather", "//gallery:weather_comparison", True, True)],
         )
 
+        # A line that is lost fails the job.
+        (self.dir / "log").write_text(log.replace("COMPARISON main //gallery:old", "lost"))
+        self.assertIn("Read 1 comparisons of main", self.ci("find", "--commit=c", "--main=m", f"--output={self.dir / 'output'}").stderr)
+
     def compare(self, *sides):
-        (self.dir / "log").write_text(f"built\nREPORT {'a' * 64}/12\n")
+        (self.dir / "log").write_text(f"built\n\x1b[mREPORT {'a' * 64}/12\n")
         (self.dir / "report.json").write_text(json.dumps(report(changed=["x.png"], pages=["p"])))
         return self.ci("compare", "--commit=c", "--main=m", "--target=//g:weather_comparison", *sides, f"--out={self.dir / 'out/weather.json'}")
 

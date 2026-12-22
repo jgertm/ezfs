@@ -31,6 +31,8 @@ AWAY = 'No registered executors in pool "deck"'
 STATUS = "comparisons"
 # How the comment is found, with what the next run must know about it.
 MARK = re.compile(r"<!-- comparisons (\{.*\}) -->")
+# Colors, which the runner's log has also at the start of a script's line.
+ESCAPES = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 TICK = "I reviewed the reports"
 TICKED = re.compile(r"^- \[[xX]\] " + TICK, re.MULTILINE)
 
@@ -57,7 +59,7 @@ def remote(script, commit, timeout):
     try:
         for line in process.stdout:
             print(line, end="", flush=True)
-            lines.append(line)
+            lines.append(ESCAPES.sub("", line))
         return process.wait(), "".join(lines)
     except KeyboardInterrupt:
         # A cancelled job stops its runner too.
@@ -102,7 +104,11 @@ def on_the_deck(script, commit, hours, pause=float(os.environ.get("DECK_PAUSE", 
 
 FIND = """
 set -euo pipefail
-list() {{ bazel query --config=ci 'attr(tags, "\\bcomparison\\b", //...)' | sed "s/^/COMPARISON $1 /"; }}
+list() {{
+  found=$(bazel query --config=ci 'attr(tags, "\\bcomparison\\b", //...)')
+  sed "s/^/COMPARISON $1 /" <<<"$found"
+  echo "COMPARISONS $1 $(grep -c // <<<"$found" || true)"
+}}
 git fetch --quiet --depth=1 origin {main}
 change=$(git rev-parse HEAD)
 list change
@@ -144,8 +150,13 @@ def find(args):
     if status:
         sys.exit(status)
     sides = collections.defaultdict(set)
-    for side, target in re.findall(r"\bCOMPARISON (change|main) (//[\w./:+-]+)", log):
+    for side, target in re.findall(r"^COMPARISON (change|main) (//\S+)$", log, re.MULTILINE):
         sides[target].add(side)
+    for side in ("change", "main"):
+        listed = re.search(rf"^COMPARISONS {side} (\d+)$", log, re.MULTILINE)
+        read = sum(side in of for of in sides.values())
+        if not listed or int(listed[1]) != read:
+            sys.exit(f"::error::Read {read} comparisons of {side} from the log, which lists {listed[1] if listed else 'no number'}.")
     if not sides:
         sys.exit("::error::No target has the tag `comparison`.")
     matrix = [{"target": target, "name": name, "change": "change" in sides[target], "main": "main" in sides[target]} for name, target in names(sides).items()]
@@ -173,7 +184,7 @@ def compare(args):
         compared=shlex.quote(f"--//comparisons:compared={args.target}") if args.on_change else "",
     )
     log = on_the_deck(script, args.commit, args.hours)
-    digest = re.search(r"\bREPORT ([0-9a-f]{64}/\d+)", log)
+    digest = re.search(r"^REPORT ([0-9a-f]{64}/\d+)$", log, re.MULTILINE)
     if not digest:
         sys.exit("::error::The build says no report.")
     args.out.parent.mkdir(parents=True, exist_ok=True)
