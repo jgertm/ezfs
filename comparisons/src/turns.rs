@@ -5,7 +5,8 @@
 //! Each version is a process of its own, `time_cells follow`, with its own
 //! shaders, so the two can also be two programs. A line on stdin is a flight,
 //! `{"query": ..., "frames": 8}`, and the answer is a line on stdout, its times
-//! or `{"error": ...}`. One flies while the other waits.
+//! or `{"error": ...}`. One flies while the other waits. With `"picture"`, the
+//! path of a PNG file, it draws the view for its picture.
 //!
 //! The Deck has two clocks that change the times. The GPU's own is 1040 MHz
 //! to 1130 MHz for the first 0.3 s of work and then goes to 1600 MHz, so a
@@ -70,12 +71,19 @@ pub fn follow(cli: &Follow) -> Result<(), String> {
 
 fn one(cli: &Follow, sim: &mut Option<Sim>, line: &str) -> Result<Value, String> {
     let request: Value = serde_json::from_str(line).map_err(|e| format!("{e}: {line}"))?;
-    let (Some(query), Some(frames)) = (request["query"].as_str(), request["frames"].as_u64()) else { return Err(format!("not a flight: {line}")) };
+    let query = request["query"].as_str().ok_or_else(|| format!("no query: {line}"))?;
     let sim = match sim {
         Some(sim) => sim,
         None => sim.insert(cli.machine.start(query, cli.shaders.as_deref())?),
     };
-    let lap = fly(sim, query, Duration::from_secs(cli.machine.timeout), frames as u32)?;
+    let timeout = Duration::from_secs(cli.machine.timeout);
+    if let Some(out) = request["picture"].as_str() {
+        crate::draw(sim, query, timeout, Path::new(out))?;
+        crate::unread()?;
+        return Ok(json!({}));
+    }
+    let frames = request["frames"].as_u64().ok_or_else(|| format!("no frames: {line}"))?;
+    let lap = fly(sim, query, timeout, frames as u32)?;
     let clocks = json!([clock("sclk"), clock("mclk")]);
     let mut answer = summary(&lap);
     answer["clocks"] = clocks;
@@ -193,9 +201,48 @@ fn passes(pairs: &[&Pair]) -> Vec<(String, Mean)> {
     changed
 }
 
+/// How two pictures differ: how many pixels, and the most that a channel
+/// does, of 255.
+fn differ(kept: &Path, now: &Path) -> Result<(usize, u8), String> {
+    let read = |path: &Path| {
+        let at = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        let mut reader = png::Decoder::new(BufReader::new(std::fs::File::open(path).map_err(|e| at(&e))?)).read_info().map_err(|e| at(&e))?;
+        let mut pixels = vec![0; reader.output_buffer_size().ok_or_else(|| at(&"too large"))?];
+        reader.next_frame(&mut pixels).map_err(|e| at(&e))?;
+        Ok::<_, String>(pixels)
+    };
+    let (a, b) = (read(kept)?, read(now)?);
+    if a.len() != b.len() {
+        return Err("the pictures have different sizes".into());
+    }
+    let most = |(a, b): (&[u8], &[u8])| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0);
+    let each: Vec<u8> = a.chunks_exact(4).zip(b.chunks_exact(4)).map(most).filter(|d| *d > 0).collect();
+    Ok((each.len(), each.into_iter().max().unwrap_or(0)))
+}
+
+/// Draws each view with both versions, and tells if the pictures are the same.
+fn pictures(sides: &mut [Side; 2], dir: &Path, views: &[View], told: &mut [Value]) -> Result<(), String> {
+    for (view, name) in views.iter().zip(crate::names(views)?) {
+        let files = ["kept", "now"].map(|side| dir.join(format!("{name}.{side}.png")));
+        for (side, file) in sides.iter_mut().zip(&files) {
+            side.ask(&json!({"query": view.query, "picture": file}))?;
+        }
+        sides.iter_mut().try_for_each(|side| side.answer().map(drop))?;
+        let (pixels, most) = differ(&files[0], &files[1])?;
+        match pixels {
+            0 => eprintln!("time_cells: {name}.kept.png and {name}.now.png are the same"),
+            _ => eprintln!("time_cells: {name}.kept.png and {name}.now.png differ in {pixels} pixels, by {most} of 255 or less"),
+        }
+        if let Some(told) = told.iter_mut().find(|told| told["query"] == view.query.as_str()) {
+            told["picture"] = json!({"pixels": pixels, "most": most});
+        }
+    }
+    Ok(())
+}
+
 /// Flies each view `turns` times with each version, prints how much more time
 /// the version of now takes, and gives it for the file.
-pub fn run(machine: &Machine, kept: &Path, turns: u32, views: &[View]) -> Result<Value, String> {
+pub fn run(machine: &Machine, kept: &Path, turns: u32, views: &[View], dir: Option<&Path>) -> Result<Value, String> {
     let own = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut sides = [Side::start("kept", &kept.join("time_cells"), machine, Some(kept))?, Side::start("now", &own, machine, None)?];
     let (mut told, mut frame, mut gpu, mut name) = (Vec::new(), Vec::new(), Vec::new(), Value::Null);
@@ -246,6 +293,9 @@ pub fn run(machine: &Machine, kept: &Path, turns: u32, views: &[View]) -> Result
     if views.len() > 1 {
         eprintln!("time_cells: the mean of {} views\n  frame {}\n  GPU   {}", views.len(), Mean::all(&frame).percent(), Mean::all(&gpu).percent());
     }
+    if let Some(dir) = dir {
+        pictures(&mut sides, dir, views, &mut told)?;
+    }
     Ok(json!({"gpu": name, "size": [machine.size.0, machine.size.1], "views": told}))
 }
 
@@ -277,6 +327,22 @@ mod tests {
     #[test]
     fn a_slow_view_has_fewer_frames() {
         assert_eq!([10.0, 26.0, 30.0].map(frames), [8, 8, 4]);
+    }
+
+    #[test]
+    fn pictures_are_the_same_or_differ() {
+        let dir = std::env::temp_dir().join(format!("ezfs-turns-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let picture = |name: &str, green: u8| {
+            let path = dir.join(name);
+            crate::picture::write(&path, (2, 1, vec![9, 9, 9, 255, 9, green, 9, 255])).unwrap();
+            path
+        };
+        let kept = picture("kept.png", 9);
+        assert_eq!(differ(&kept, &picture("same.png", 9)), Ok((0, 0)));
+        assert_eq!(differ(&kept, &picture("other.png", 14)), Ok((1, 5)));
+        assert!(differ(&kept, &dir.join("none.png")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

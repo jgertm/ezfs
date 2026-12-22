@@ -21,7 +21,11 @@ _REPORTER_DEPS = [
 # Draws the pictures of the comparisons on the Steam Deck: README.md.
 rust_binary(
     name = "draw",
-    srcs = ["src/draw.rs"],
+    srcs = [
+        "src/draw.rs",
+        "src/picture.rs",
+    ],
+    crate_root = "src/draw.rs",
     edition = "2024",
     deps = [
         "//app:stage_native",
@@ -46,6 +50,7 @@ rust_test(
 rust_binary(
     name = "time_cells",
     srcs = [
+        "src/picture.rs",
         "src/time_cells.rs",
         "src/turns.rs",
     ],
@@ -58,6 +63,7 @@ rust_binary(
         "//render:render_lean",
         "//site",
         "@crates//:clap",
+        "@crates//:png",
         "@crates//:serde_json",
         "@crates//:wgpu",
     ],

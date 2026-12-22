@@ -295,6 +295,11 @@ def _choice(ctx):
 
 def _cells_impl(ctx):
     choice, inputs = _choice(ctx)
+    outputs = [ctx.outputs.out]
+    if choice:
+        pictures = ctx.actions.declare_directory(ctx.label.name + ".pictures")
+        outputs.append(pictures)
+        choice = choice + ["--pictures=" + pictures.path]
     drawer = ctx.attr.drawer[DefaultInfo].files_to_run
     info = ctx.attr.drawer[DrawerInfo]
     run_on_deck(
@@ -310,11 +315,11 @@ def _cells_impl(ctx):
             "--out=" + ctx.outputs.out.path,
         ] + ctx.attr.views + choice,
         inputs = inputs,
-        outputs = [ctx.outputs.out],
+        outputs = outputs,
         mnemonic = "ComparisonCells",
         progress_message = "Timing the frames of %{label}",
     )
-    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+    return [DefaultInfo(files = depset(outputs))]
 
 _cells = rule(
     implementation = _cells_impl,
