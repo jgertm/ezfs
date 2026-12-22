@@ -41,6 +41,8 @@ build:ci --keep_going
 # the build's page at BuildBuddy, whose address the log has.
 common:ci --color=yes --curses=no --noshow_progress
 build:ci --show_result=0
+# The tests that did not pass, and how many did.
+test:ci --test_summary=terse
 # Output of a successful action is hidden; a failed action's still shows.
 build:ci --auto_output_filter=all
 

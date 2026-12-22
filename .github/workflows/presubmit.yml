@@ -55,7 +55,9 @@ jobs:
       - name: Test on BuildBuddy
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
+        # The runner's own lines are folded, as in deploy.yml.
         run: |
+          echo '::group::Set up the runner'
           exec bb remote \
             --run_from_commit="$GITHUB_SHA" \
             --disable_retry \
@@ -64,4 +66,4 @@ jobs:
             --runner_exec_properties=EstimatedCPU=8 \
             --runner_exec_properties=EstimatedMemory=16GB \
             --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
-            --script='bazel test --config=rbe --config=ci --remote_download_outputs=minimal //...'
+            --script="echo; echo '::endgroup::'; bazel test --config=rbe --config=ci --remote_download_outputs=minimal //... && echo && echo '::group::Clean up the runner'"
