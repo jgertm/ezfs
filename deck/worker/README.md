@@ -53,6 +53,11 @@ An action waits until the Deck is idle. If the Deck becomes busy, `when_idle.py`
 The command starts again from the beginning when the Deck is idle. Thus a command must not read its own outputs.
 Three actions run at a time. Each has its own process, and they share the GPU.
 
+## An action alone
+
+An action that measures time must not share the Deck. Give its rule `exec_compatible_with = ON_DECK_ALONE`.
+BuildBuddy starts such an action when the other actions have ended. It starts no other action until this one has ended.
+
 ## A server between actions
 
 `run_on_deck` with `action` starts a server that stays in memory for the subsequent actions. Actions with the same program and `arguments` share a server.

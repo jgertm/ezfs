@@ -179,6 +179,12 @@ class Comparisons(unittest.TestCase):
         self.assertEqual(self.github.statuses["four"], ("failure", "The comparisons were not made"))
         self.assertEqual(sorted(self.github.artifacts), ["pc21"])
 
+    def test_the_comment_tells_the_speed_of_a_flight(self):
+        made = report(changed=["a.mp4", "b.png"], pages=["p"])
+        made["changed"][0]["flight"] = {"before": 50.0, "after": 40.0, "slow_before": 21.0, "slow_after": 30.0}
+        self.publish("one", {"flights": made})
+        self.assertIn("- `a.mp4`: 50.0 fps on `main`, now **40.0 fps** (-20.0 %). 99 % of the frames took less than 21.0 ms, now 30.0 ms.", self.github.comments[-1]["body"])
+
     def test_a_tick_that_is_not_counted_yet_stays_and_does_not_count(self):
         differs = {"weather": report(changed=["a.png"], pages=["p"]), "pc21": report()}
         self.publish("one", differs)

@@ -22,3 +22,11 @@ constraint_value(
     constraint_setting = ":device",
     visibility = ["//visibility:public"],
 )
+
+# The Steam Deck, with no other action at the same time: for a
+# measurement of time. Only //tools/buildbuddy:deck_alone has it.
+constraint_value(
+    name = "steam_deck_alone",
+    constraint_setting = ":device",
+    visibility = ["//visibility:public"],
+)

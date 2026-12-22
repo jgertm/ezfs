@@ -55,3 +55,28 @@ td.number, th.number { text-align: right }
 .models .names { color: #fff; display: flex; left: 0; pointer-events: none; position: absolute; right: 0; text-shadow: 0 0 3px #000; top: .4rem }
 .models figcaption { display: block; flex: 1; text-align: center }
 .models figcaption[hidden] { display: none }
+
+/* Flights: the videos on canvases, their controls, and the time of each
+   frame (flight.js). */
+.flight { --main: #257de0; --change: #f47230 }
+@media (prefers-color-scheme: dark) { .flight { --main: #338ced; --change: #e76624 } }
+.flight canvas { display: block }
+.controls { align-items: center; display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .5rem 0 }
+.controls [name=play] { min-width: 5rem }
+.keys { display: flex; font-variant-numeric: tabular-nums; gap: 1.2rem; margin: .5rem 0 .2rem }
+.keys i { display: inline-block; height: 2px; margin-right: .4rem; vertical-align: middle; width: 1rem }
+.keys .line0 { background: var(--main) } .keys .line1 { background: var(--change) }
+.keys output { font-weight: 600 }
+.keys .at { margin-left: auto; opacity: .7 }
+.chart { position: relative }
+.chart svg { display: block; overflow: visible; width: 100% }
+.chart polyline { fill: none; stroke-linejoin: round; stroke-width: 1.5 }
+.chart .line0 { stroke: var(--main) } .chart .line1 { stroke: var(--change) }
+.chart .limit { opacity: .5; stroke: currentColor; stroke-dasharray: 6 4 }
+.chart .axis { opacity: .3; stroke: currentColor }
+.chart text { fill: currentColor; font-size: 11px; paint-order: stroke; stroke: Canvas; stroke-width: 4px }
+.seek { appearance: none; background: none; cursor: ew-resize; height: 100%; inset: 0; margin: 0; position: absolute; width: 100% }
+.seek::-webkit-slider-runnable-track { height: 100% }
+.seek::-webkit-slider-thumb { appearance: none; background: currentColor; height: 100%; width: 2px }
+.seek::-moz-range-thumb { background: currentColor; border: 0; border-radius: 0; height: 100%; width: 2px }
+.numbers { margin-top: .8rem } .numbers :is(td, tr:first-child th) { text-align: right }

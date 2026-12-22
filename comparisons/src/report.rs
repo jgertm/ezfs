@@ -3,8 +3,11 @@
 //!
 //! Each kind of file has its own way to show a change: a picture has main
 //! and the change as the reader chooses (`MODES`), a model the same in 3D
-//! with the names of its parts that changed, JSON a table of the values that changed, text its lines, and
-//! any other file its size and checksum.
+//! with the names of its parts that changed, a flight its videos in step and
+//! its frame times (flight.rs), JSON a table of the values that changed,
+//! text its lines, and any other file its size and checksum.
+
+mod flight;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -95,7 +98,8 @@ impl Amount {
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Same,
-    Changed { amount: Amount, html: String },
+    /// `flight` has the frame rates of a flight, for the comment.
+    Changed { amount: Amount, html: String, flight: Option<Value> },
     New { html: String },
     Removed { html: String },
 }
@@ -322,7 +326,7 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         let (a, b) = ((width_a, pixels_a.len() / width_a), (width_b, pixels_b.len() / width_b));
         if a != b {
             let html = image("whole", before)? + &image("whole", after)?;
-            return Ok(Outcome::Changed { amount: Amount::FULL, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
+            return Ok(Outcome::Changed { amount: Amount::FULL, flight: None, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
         }
         // A drawing repeats to the last bit, so any other pixel is a change.
         let other = pixels_a.iter().zip(&pixels_b).filter(|(p, q)| p != q).count();
@@ -331,7 +335,7 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         }
         let amount = Amount { part: other as f64 / pixels_a.len() as f64, difference: mean_difference(&pixels_a, &pixels_b) };
         let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
-        return Ok(Outcome::Changed { amount, html: section(name, &what, &pair(before, after)?) });
+        return Ok(Outcome::Changed { amount, flight: None, html: section(name, &what, &pair(before, after)?) });
     }
     if name.ends_with(".glb") {
         let [a, b] = [parts(before)?, parts(after)?];
@@ -343,13 +347,13 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         }
         let what = format!("{} of {} parts: {}", names.len(), all.len(), names.join(", "));
         let html = models(&[("main", before), ("This change", after)]) + &costs(&a, &b, [before.len(), after.len()]);
-        return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), html: section(name, &what, &html) });
+        return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), flight: None, html: section(name, &what, &html) });
     }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
     {
         // The same values in other bytes are the same.
-        return Ok(json_changes(&a, &b).map_or(Outcome::Same, |(n, all, table)| Outcome::Changed { amount: Amount::of(n, all), html: section(name, &format!("{n} of {all} values"), &table) }));
+        return Ok(json_changes(&a, &b).map_or(Outcome::Same, |(n, all, table)| Outcome::Changed { amount: Amount::of(n, all), flight: None, html: section(name, &format!("{n} of {all} values"), &table) }));
     }
     let (amount, what, html) = match (text(before), text(after)) {
         (Some(a), Some(b)) => {
@@ -358,10 +362,26 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         }
         _ => (Amount::FULL, "".into(), format!("<p>main: {}</p><p>This change: {}</p>", size_and_checksum(before), size_and_checksum(after))),
     };
-    Ok(Outcome::Changed { amount, html: section(name, &what, &html) })
+    Ok(Outcome::Changed { amount, flight: None, html: section(name, &what, &html) })
 }
 
-fn outcome(name: &str, before: Option<&Vec<u8>>, after: Option<&Vec<u8>>) -> Result<Outcome, String> {
+/// The files of a flight, if `name` is its video and its times are there.
+fn flight<'a>(files: &'a Files, name: &str) -> Option<flight::Files<'a>> {
+    Some(flight::Files { video: files.get(name)?, times: files.get(&(name.strip_suffix(".mp4")?.to_string() + flight::TIMES))? })
+}
+
+/// What became of the file that is `name` without the directory `within`.
+fn outcome(within: &str, name: &str, before: &Files, after: &Files) -> Result<Outcome, String> {
+    let flights = (flight(before, name), flight(after, name));
+    let (before, after) = (before.get(name), after.get(name));
+    let name = &name[within.len()..];
+    let whole = |name: &str, file: &[u8]| match flights.0.or(flights.1) {
+        Some(files) => flight::whole(files),
+        None => whole(name, file),
+    };
+    if let (Some(before), Some(after)) = flights {
+        return flight::changed(name, before, after).map_err(|e| format!("{name}: {e}"));
+    }
     match (before, after) {
         (Some(before), Some(after)) => changed(name, before, after),
         (None, Some(file)) => Ok(Outcome::New { html: section(name, "new", &whole(name, file)?) }),
@@ -383,6 +403,9 @@ const HEAD: &str = concat!(
 /// What draws the models (models.js), with three.js: at the end of a page
 /// that has one.
 const MODELS: &str = concat!("<script>\n", include_str!("../models.js"), "</script>\n");
+
+/// What plays the flights, at the end of a page that has one.
+const FLIGHTS: &str = concat!("<script>\n", include_str!("flight.js"), "</script>\n");
 
 /// The ways to look at a picture that changed, each with the value that
 /// report.css knows it by. The first is chosen at the start.
@@ -424,13 +447,16 @@ fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
 fn pages(sections: &[String], limit: usize) -> Vec<String> {
     let mut pages = sections.iter().fold(Vec::new(), |mut pages: Vec<String>, section| {
         match pages.last_mut() {
-            Some(page) if page.len() + section.len() + MODELS.len() <= limit => page.push_str(section),
+            Some(page) if page.len() + section.len() + MODELS.len() + FLIGHTS.len() <= limit => page.push_str(section),
             _ => pages.push(format!("{HEAD}{section}")),
         }
         pages
     });
     for page in pages.iter_mut().filter(|page| page.contains(r#"<form class="models""#)) {
         page.push_str(MODELS);
+    }
+    for page in pages.iter_mut().filter(|page| page.contains(r#"flight" autocomplete="#)) {
+        page.push_str(FLIGHTS);
     }
     pages
 }
@@ -444,17 +470,19 @@ fn directory<'a>(names: &[&'a String]) -> &'a str {
 }
 
 fn report(before: &Files, after: &Files) -> Result<Value, String> {
-    let names: Vec<&String> = before.keys().chain(after.keys()).collect::<BTreeSet<_>>().into_iter().collect();
+    // The times of a flight go with its video.
+    let timed = |name: &str| name.strip_suffix(flight::TIMES).is_some_and(|flight| [before, after].iter().any(|files| files.contains_key(&format!("{flight}.mp4"))));
+    let names: Vec<&String> = before.keys().chain(after.keys()).filter(|name| !timed(name)).collect::<BTreeSet<_>>().into_iter().collect();
     let within = directory(&names);
-    let outcomes = laps::parallel::map_singly(&names, |_, name| outcome(&name[within.len()..], before.get(*name), after.get(*name))).into_iter().collect::<Result<Vec<_>, _>>()?;
+    let outcomes = laps::parallel::map_singly(&names, |_, name| outcome(within, name, before, after)).into_iter().collect::<Result<Vec<_>, _>>()?;
     let (mut changed, mut new, mut removed, mut same) = (Vec::new(), Vec::new(), Vec::new(), 0);
     // The largest difference first. A new or removed file differs in full.
     let mut sections = Vec::new();
     for (name, outcome) in names.into_iter().zip(outcomes) {
         match outcome {
             Outcome::Same => same += 1,
-            Outcome::Changed { amount, html } => {
-                changed.push((amount, &name[within.len()..]));
+            Outcome::Changed { amount, html, flight } => {
+                changed.push((amount, &name[within.len()..], flight));
                 sections.push((amount.difference, html));
             }
             Outcome::New { html } => {
@@ -471,7 +499,13 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
     sections.sort_by(|a, b| b.0.total_cmp(&a.0));
     let sections: Vec<String> = sections.into_iter().map(|s| s.1).collect();
     Ok(json!({
-        "changed": changed.iter().map(|(amount, name)| json!({"name": name, "part": amount.part, "difference": amount.difference})).collect::<Vec<_>>(),
+        "changed": changed.iter().map(|(amount, name, flight)| {
+            let mut file = json!({"name": name, "part": amount.part, "difference": amount.difference});
+            if let Some(flight) = flight {
+                file["flight"] = flight.clone();
+            }
+            file
+        }).collect::<Vec<_>>(),
         "new": new,
         "removed": removed,
         "same": same,
@@ -615,6 +649,20 @@ mod tests {
     }
 
     #[test]
+    fn a_flight_is_one_file_with_its_times() {
+        let of = |(video, times): (Vec<u8>, Vec<u8>)| files(&[("c/a.mp4", &video), ("c/a.frames.json", &times)]);
+        let main = of(flight::tests::flight(20.0, 40));
+        let slower = report(&main, &of(flight::tests::flight(25.0, 40))).unwrap();
+        assert_eq!((&slower["changed"][0]["name"], &slower["same"]), (&json!("a.mp4"), &json!(0)));
+        assert!((slower["changed"][0]["flight"]["after"].as_f64().unwrap() - 39.02).abs() < 0.01);
+        assert!(slower["pages"][0].as_str().unwrap().ends_with(FLIGHTS));
+        let new = report(&Files::new(), &main).unwrap();
+        assert_eq!(new["new"], json!(["c/a.mp4"]));
+        assert!(new["pages"][0].as_str().unwrap().contains("<td>48.8 fps</td>"));
+        assert_eq!(report(&main, &main).unwrap()["same"], 1);
+    }
+
+    #[test]
     fn nothing_changed_has_no_page() {
         let same = files(&[("a.png", &picture(100, 0))]);
         assert_eq!(report(&same, &same).unwrap(), json!({"changed": [], "new": [], "removed": [], "same": 1, "pages": []}));
@@ -631,7 +679,7 @@ mod tests {
     #[test]
     fn a_long_report_has_pages() {
         let sections = ["a".repeat(400), "b".repeat(400), "c".repeat(400)];
-        let pages = pages(&sections, HEAD.len() + MODELS.len() + 900);
+        let pages = pages(&sections, HEAD.len() + MODELS.len() + FLIGHTS.len() + 900);
         assert_eq!(pages.iter().map(|p| p.len() - HEAD.len()).collect::<Vec<_>>(), [800, 400]);
     }
 }

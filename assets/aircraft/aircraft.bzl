@@ -188,6 +188,7 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             name = "{}_alone_{}".format(name, group),
             srcs = [name + "_alone"],
             output_group = group,
+            visibility = ["//comparisons:__pkg__"],
         )
     drawer(
         name = name + "_drawer",

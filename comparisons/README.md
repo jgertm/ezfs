@@ -13,6 +13,7 @@ bazelisk query 'attr(tags, "\bcomparison\b", //...)'
 | Comparison | Files | Declared by |
 |---|---|---|
 | `//assets/aircraft/<id>:<id>_comparison` | The model of an aircraft, and its standard views | [`aircraft_model`](../assets/aircraft/aircraft.bzl) |
+| `//comparisons:flights_comparison` | A video of a flight, and the time of each frame | [BUILD.bazel](BUILD.bazel) |
 | `//comparisons:levels` | The triangles and bytes of each landmark at each level of detail | [BUILD.bazel](BUILD.bazel) |
 | `//gallery:landmarks_comparison` | The scenes about a landmark | `compared` in a [scene](../gallery/BUILD.bazel) |
 | `//gallery:weather_comparison` | The scenes about weather | `compared` in a scene |
@@ -57,6 +58,7 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | File | The report shows |
 |---|---|
 | `.png` | Both pictures. Select a mode above them. |
+| `.mp4` with `.frames.json` | Both videos in step, a line with the time of each frame, and the frame rates. Select a mode above them. |
 | `.glb` | The model in 3D, and the parts that changed. Drag to turn it. Scroll to zoom. |
 | `.json` | A table of the values that changed |
 | Other text | The lines that changed |
@@ -75,6 +77,8 @@ Select **Zebra stripes** to see the shape of the skin. A step in a stripe shows 
 A table below the model gives its triangles, vertices, draws, and bytes. It also gives the triangles of each part that has more or fewer.
 An aircraft has one level of detail. A landmark has more, and `//comparisons:levels` gives the triangles at each.
 
+A flight has the modes **Side by side**, **Slider**, and **Blink**.
+
 Two pictures are the same if all their pixels are equal. A scene gives the same pixels each time, after any other scene.
 `//app:headless_scene_order_test` examines the causes of a difference that were found.
 JSON files are the same if their values are equal.
@@ -90,6 +94,25 @@ The largest difference comes first. The comment shows these statistics of the ch
 
 A new file, a removed file, and a picture with a new size have a difference of 100 %.
 
+## A flight
+
+A flight shows how smooth the game is on the Steam Deck. One action makes its two files.
+
+| File | Contents |
+|---|---|
+| `<flight>.frames.json` | The time of each frame. The game flies the flight two times, as fast as the Deck can draw it. The file has the median of each frame. |
+| `<flight>.mp4` | The same flight, 60 frames for each second. Each frame waits for its data. Thus the video has the same pixels each time. |
+
+The action has the Deck [to itself](../deck/worker/README.md#an-action-alone). It takes approximately one minute.
+
+The report plays the video **At the frame rate of the Deck**: a frame stays until the Deck had the next frame ready.
+Clear this box to see all frames. Drag the line in the chart to see one frame.
+
+Two flights are the same if their pixels are equal and their times are near. The limits are in [flight.rs](src/flight.rs):
+2 % for the mean time, and 5 % for the time that 99 % of the frames are below.
+
+A game in a window also waits for the display. These times do not include that.
+
 ## What draws a picture again
 
 A picture is in the cache until one of its inputs changes. The cache makes a change to one thing fast.
@@ -99,6 +122,7 @@ A picture is in the cache until one of its inputs changes. The cache makes a cha
 | One aircraft | The views of that aircraft |
 | The Cessna 172 | Its views, and the scenes that show an aircraft |
 | A query of a scene | The picture of that scene |
+| The PC-21, or a menu or control of the game | The flights |
 | A shader, the simulator, or the data of the world | All pictures |
 
 - Each aircraft has its own [drawer](defs.bzl), which reads only the files of that aircraft.
@@ -112,6 +136,7 @@ The message gives the files, or the parts that the picture waited for.
 
 - For a scene, add it to [the gallery](../gallery/BUILD.bazel).
 - For other pictures, use `picture_comparison` from [defs.bzl](defs.bzl). A picture has the query of a [page address](../app/src/start.rs).
+- For a flight, add it to `flights_comparison` in [BUILD.bazel](BUILD.bazel).
 - For other files, put the tags in `COMPARISON` on a target that returns the files. Make it visible to `VISIBLE`.
 
 ## The program that draws

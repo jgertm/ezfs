@@ -228,6 +228,16 @@ def amounts(report):
     return [percent(statistics.median(c[key] for c in changed)) for key in ("part", "difference")] + [f"{percent(largest['difference'])} `{largest['name']}`"]
 
 
+def flights(report):
+    """A line on the speed of each flight that changed."""
+    return [
+        f"- `{file['name']}`: {f['before']:.1f} fps on `main`, now **{f['after']:.1f} fps** ({(f['after'] / f['before'] - 1) * 100:+.1f} %). "
+        f"99 % of the frames took less than {f['slow_before']:.1f} ms, now {f['slow_after']:.1f} ms."
+        for file in report["changed"]
+        if (f := file.get("flight"))
+    ]
+
+
 def verdict(state):
     """The commit status for a comment's state."""
     if state["failed"]:
@@ -239,8 +249,9 @@ def verdict(state):
     return "pending", f"Open the reports, then tick “{TICK}”"
 
 
-def body(state, rows, ticked):
-    """The comment: a table with a row for each comparison that differs."""
+def body(state, rows, speeds, ticked):
+    """The comment: a table with a row for each comparison that differs, and
+    the speeds of the flights."""
     lines = ["<!-- comparisons " + json.dumps(state) + " -->", "### Comparisons", ""]
     if rows:
         lines += [
@@ -251,6 +262,8 @@ def body(state, rows, ticked):
             "The statistics are of the changed files. The difference is the mean over all pixels: 100 % is from black to white.",
             "",
         ]
+        if speeds:
+            lines += ["Flights on the Steam Deck:", "", *speeds, ""]
     elif not state["failed"]:
         lines += ["Nothing differs from `main`.", ""]
     if state["failed"]:
@@ -278,6 +291,7 @@ def publish(args):
             links.append(f"[{shown}]({github.page}/pull/{args.pull}/artifacts/{made['number']})")
         rows.append(f"| {'<br>'.join(links)} | " + " | ".join([*map(str, counts(report).values()), *amounts(report)]) + " |")
 
+    speeds = [line for report in reports.values() for line in flights(report)]
     comment = github.comment(args.pull)
     old = json.loads(MARK.search(comment["body"])[1]) if comment else {"artifacts": [], "approved": False}
     # A tick counts for the pull request, also for later commits.
@@ -291,9 +305,9 @@ def publish(args):
     if comment:
         url = comment["html_url"]
         # A tick that `approve` has not counted yet stays for it.
-        github.call("PATCH", f"/issues/comments/{comment['id']}", {"body": body(state, rows, state["approved"] or TICKED.search(comment["body"]))})
+        github.call("PATCH", f"/issues/comments/{comment['id']}", {"body": body(state, rows, speeds, state["approved"] or TICKED.search(comment["body"]))})
     elif rows or failed:
-        url = github.call("POST", f"/issues/{args.pull}/comments", {"body": body(state, rows, False)})["html_url"]
+        url = github.call("POST", f"/issues/{args.pull}/comments", {"body": body(state, rows, speeds, False)})["html_url"]
     github.status(args.head, *verdict(state), url)
 
 
