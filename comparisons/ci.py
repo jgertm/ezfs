@@ -15,6 +15,7 @@ import json
 import os
 import pathlib
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -103,14 +104,15 @@ def on_the_deck(script, commit, hours, pause=float(os.environ.get("DECK_PAUSE", 
 
 # The scripts for the runner. They start in a checkout of the change.
 # comparisons/main/ is a package that the script writes: the files of main
-# and a report for each comparison (defs.bzl).
+# and a report for each comparison (defs.bzl). A report has the name of its
+# comparison's label with dots: GitHub's artifacts take no slash or colon.
 
 GENERATE = r"""
 set -euo pipefail
 work=$(mktemp -d)
 rm -rf comparisons/main
 list() {{ bazel query --config=ci 'attr(tags, "\bcomparison\b", //...)'; }}
-name() {{ local name=${{1##*[:/]}}; echo "${{name%_comparison}}"; }}
+name() {{ sed 's|^[/:]*||; s|[/:]|.|g' <<<"$1"; }}
 git fetch --quiet --depth=1 origin {main}
 change=$(git rev-parse HEAD)
 list > "$work/of_change"
@@ -142,7 +144,7 @@ mv "$work/main" comparisons/main
 bazel build {bazel} //comparisons/main:all
 for target in $reports; do
   report=bazel-bin/comparisons/main/$(name "$target").json
-  echo "REPORT $(name "$target") $(sha256sum "$report" | cut -d' ' -f1)/$(stat -Lc %s "$report")"
+  echo "REPORT $target $(name "$target") $(sha256sum "$report" | cut -d' ' -f1)/$(stat -Lc %s "$report")"
 done
 echo "REPORTS $(wc -w <<<"$reports")"
 """
@@ -155,15 +157,17 @@ bazel build {bazel} //... $(bazel query --config=ci 'attr(tags, "\bcomparison\b"
 
 def generate(args):
     log = on_the_deck(GENERATE.format(main=args.main, bazel=BAZEL), args.commit, args.hours)
-    reports = re.findall(r"^REPORT (\S+) ([0-9a-f]{64}/\d+)$", log, re.MULTILINE)
+    reports = re.findall(r"^REPORT (\S+) (\S+) ([0-9a-f]{64}/\d+)$", log, re.MULTILINE)
     made = re.search(r"^REPORTS (\d+)$", log, re.MULTILINE)
     if not reports or not made or int(made[1]) != len(reports):
         sys.exit(f"::error::Read {len(reports)} reports from the log, which lists {made[1] if made else 'no number'}.")
     args.out.mkdir(parents=True, exist_ok=True)
-    for name, digest in reports:
+    for label, name, digest in reports:
         out = args.out / f"{name}.json"
         subprocess.run(["bb", "download", f"--output_file={out}", f"/blobs/{digest}"], check=True)
-        print(f"{name}: " + ", ".join(f"{n} {what}" for what, n in counts(json.loads(out.read_text())).items()))
+        report = json.loads(out.read_text()) | {"label": label}
+        out.write_text(json.dumps(report))
+        print(f"{label}: " + ", ".join(f"{n} {what}" for what, n in counts(report).items()))
 
 
 def prime(args):
@@ -209,6 +213,20 @@ def counts(report):
     return {what: len(report[what]) for what in ("changed", "new", "removed")} | {"same": report["same"]}
 
 
+def percent(part):
+    return "< 0.01 %" if 0 < part < 0.0001 else f"{part * 100:.2f} %"
+
+
+def amounts(report):
+    """How much the changed files of a report changed, for the table."""
+    changed = report["changed"]
+    if not changed:
+        return ["", "", ""]
+    # The report has them in the order of the difference.
+    largest = changed[0]
+    return [percent(statistics.median(c[key] for c in changed)) for key in ("part", "difference")] + [f"{percent(largest['difference'])} `{largest['name']}`"]
+
+
 def verdict(state):
     """The commit status for a comment's state."""
     if state["failed"]:
@@ -224,7 +242,14 @@ def body(state, rows, ticked):
     """The comment: a table with a row for each comparison that differs."""
     lines = ["<!-- comparisons " + json.dumps(state) + " -->", "### Comparisons", ""]
     if rows:
-        lines += ["| Report | Changed | New | Removed | Same |", "|---|--:|--:|--:|--:|", *rows, ""]
+        lines += [
+            "| Report | Changed | New | Removed | Same | Pixels changed (median) | Difference (median) | Largest difference |",
+            "|---|--:|--:|--:|--:|--:|--:|---|",
+            *rows,
+            "",
+            "The statistics are of the changed files. The difference is the mean over all pixels: 100 % is from black to white.",
+            "",
+        ]
     elif not state["failed"]:
         lines += ["Nothing differs from `main`.", ""]
     if state["failed"]:
@@ -248,8 +273,9 @@ def publish(args):
             artifact = name if len(report["pages"]) == 1 else f"{name} {n} of {len(report['pages'])}"
             made = github.call("PUT", f"/pulls/{args.pull}/artifacts/{urllib.parse.quote(artifact)}", {"type": "embedded_html", "body": page, "commit_oid": args.head})
             artifacts.append(artifact)
-            links.append(f"[{artifact}]({github.page}/pull/{args.pull}/artifacts/{made['number']})")
-        rows.append(f"| {'<br>'.join(links)} | " + " | ".join(str(n) for n in counts(report).values()) + " |")
+            shown = f"`{report['label']}`" + artifact.removeprefix(name)
+            links.append(f"[{shown}]({github.page}/pull/{args.pull}/artifacts/{made['number']})")
+        rows.append(f"| {'<br>'.join(links)} | " + " | ".join([*map(str, counts(report).values()), *amounts(report)]) + " |")
 
     comment = github.comment(args.pull)
     old = json.loads(MARK.search(comment["body"])[1]) if comment else {"artifacts": [], "approved": False}

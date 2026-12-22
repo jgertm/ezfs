@@ -36,8 +36,9 @@ struct Cli {
     #[arg(long, value_parser = named)]
     after: Vec<(String, PathBuf)>,
 
-    /// The JSON file to write: the names of the files that changed, are
-    /// new or removed, how many are the same, and the pages, HTML
+    /// The JSON file to write: the files that changed with how much, the
+    /// names of those that are new or removed, how many are the same, and
+    /// the pages, HTML
     #[arg(long)]
     out: PathBuf,
 }
@@ -69,12 +70,32 @@ fn read(named: &[(String, PathBuf)]) -> io::Result<Files> {
     Ok(files)
 }
 
-/// What became of a file, with what the report shows of it. `weight`
-/// puts the largest change first.
+/// How much a file changed, each from 0 to 1.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Amount {
+    /// The part of its pixels, values or lines that changed.
+    part: f64,
+    /// How far the pixels are from those of main on average: 1 is from
+    /// black to white. Unlike `part` it tells a faint change of the whole
+    /// sky from a new building. For other files, `part`.
+    difference: f64,
+}
+
+impl Amount {
+    const FULL: Amount = Amount { part: 1.0, difference: 1.0 };
+
+    /// `changed` of `all` values or lines.
+    fn of(changed: usize, all: usize) -> Amount {
+        let part = changed as f64 / all.max(1) as f64;
+        Amount { part, difference: part }
+    }
+}
+
+/// What became of a file, with what the report shows of it.
 #[derive(Debug, PartialEq)]
 enum Outcome {
     Same,
-    Changed { weight: f64, html: String },
+    Changed { amount: Amount, html: String },
     New { html: String },
     Removed { html: String },
 }
@@ -112,8 +133,9 @@ fn limited(open: &str, rows: &[String], close: &str) -> String {
     format!("{open}{}{close}{note}", rows[..rows.len() - more].concat())
 }
 
-/// A table of the values that differ, or none if the values are equal.
-fn json_changes(before: &Value, after: &Value) -> Option<(usize, String)> {
+/// How many values differ, of how many, and a table of them, or none if
+/// the values are equal.
+fn json_changes(before: &Value, after: &Value) -> Option<(usize, usize, String)> {
     let [a, b] = [before, after].map(|value| {
         let mut out = BTreeMap::new();
         leaves(String::new(), value, &mut out);
@@ -121,16 +143,18 @@ fn json_changes(before: &Value, after: &Value) -> Option<(usize, String)> {
     });
     let paths: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     let cell = |v: Option<&String>| v.map_or("<i>none</i>".into(), |v| escape(v));
+    let all = paths.len();
     let rows: Vec<String> = paths
         .into_iter()
         .filter(|path| a.get(*path) != b.get(*path))
         .map(|path| format!("<tr><td>{}</td><td>{}</td><td>{}</td></tr>", escape(path), cell(a.get(path)), cell(b.get(path))))
         .collect();
-    (!rows.is_empty()).then(|| (rows.len(), limited("<table><tr><th>Value</th><th>main</th><th>This change</th></tr>", &rows, "</table>")))
+    (!rows.is_empty()).then(|| (rows.len(), all, limited("<table><tr><th>Value</th><th>main</th><th>This change</th></tr>", &rows, "</table>")))
 }
 
-/// The lines that differ, with three around each.
-fn text_changes(before: &str, after: &str) -> (usize, String) {
+/// How many lines differ, of how many, and these lines with three around
+/// each.
+fn text_changes(before: &str, after: &str) -> (usize, usize, String) {
     let diff = similar::TextDiff::from_lines(before, after);
     let line = |change: similar::Change<&str>| {
         let (sign, class) = match change.tag() {
@@ -142,12 +166,13 @@ fn text_changes(before: &str, after: &str) -> (usize, String) {
     };
     let groups = diff.grouped_ops(3);
     let changed = diff.iter_all_changes().filter(|c| c.tag() != similar::ChangeTag::Equal).count();
+    let all = diff.iter_all_changes().count();
     let rows: Vec<String> = groups
         .iter()
         .enumerate()
         .flat_map(|(n, ops)| (n > 0).then(|| "⋯\n".to_string()).into_iter().chain(ops.iter().flat_map(|op| diff.iter_changes(op)).map(line)).collect::<Vec<_>>())
         .collect();
-    (changed, limited("<pre>", &rows, "</pre>"))
+    (changed, all, limited("<pre>", &rows, "</pre>"))
 }
 
 fn text(file: &[u8]) -> Option<&str> {
@@ -176,16 +201,27 @@ fn section(name: &str, what: &str, html: &str) -> String {
     format!("<section><h2>{} <small>{}</small></h2>{html}</section>\n", escape(name), escape(what))
 }
 
+fn percent(part: f64) -> String {
+    if part > 0.0 && part < 0.0001 { "< 0.01 %".into() } else { format!("{:.2} %", part * 100.0) }
+}
+
+/// The mean distance between the channels of two pictures of one size,
+/// from 0 to 1.
+fn mean_difference(a: &[[u8; 3]], b: &[[u8; 3]]) -> f64 {
+    let sum: u64 = a.as_flattened().iter().zip(b.as_flattened()).map(|(x, y)| x.abs_diff(*y) as u64).sum();
+    sum as f64 / (a.len().max(1) * 3 * 255) as f64
+}
+
 fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
     if before == after {
         return Ok(Outcome::Same);
     }
     if name.ends_with(".png") {
-        let size = |file: &[u8]| gallery::pixels(file).map(|(width, pixels)| (width, pixels.len() / width));
-        let (a, b) = (size(before)?, size(after)?);
+        let ((width_a, pixels_a), (width_b, pixels_b)) = (gallery::pixels(before)?, gallery::pixels(after)?);
+        let (a, b) = ((width_a, pixels_a.len() / width_a), (width_b, pixels_b.len() / width_b));
         if a != b {
             let html = image("whole", before)? + &image("whole", after)?;
-            return Ok(Outcome::Changed { weight: 1.0, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
+            return Ok(Outcome::Changed { amount: Amount::FULL, html: section(name, &format!("{}x{} on main, now {}x{}", a.0, a.1, b.0, b.1), &html) });
         }
         let difference = gallery::difference(before, after)?;
         if difference.same() {
@@ -196,23 +232,24 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
             image("before", before)?,
             image("after", after)?
         );
-        let what = format!("{:.2} % of the pixels", difference.share * 100.0);
-        return Ok(Outcome::Changed { weight: difference.share, html: section(name, &what, &swipe) });
+        let amount = Amount { part: difference.share, difference: mean_difference(&pixels_a, &pixels_b) };
+        let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
+        return Ok(Outcome::Changed { amount, html: section(name, &what, &swipe) });
     }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
     {
         // The same values in other bytes are the same.
-        return Ok(json_changes(&a, &b).map_or(Outcome::Same, |(n, table)| Outcome::Changed { weight: n as f64, html: section(name, &format!("{n} values"), &table) }));
+        return Ok(json_changes(&a, &b).map_or(Outcome::Same, |(n, all, table)| Outcome::Changed { amount: Amount::of(n, all), html: section(name, &format!("{n} of {all} values"), &table) }));
     }
-    let (weight, what, html) = match (text(before), text(after)) {
+    let (amount, what, html) = match (text(before), text(after)) {
         (Some(a), Some(b)) => {
-            let (n, html) = text_changes(a, b);
-            (n as f64, format!("{n} lines"), html)
+            let (n, all, html) = text_changes(a, b);
+            (Amount::of(n, all), format!("{n} lines"), html)
         }
-        _ => (1.0, "".into(), format!("<p>main: {}</p><p>This change: {}</p>", size_and_checksum(before), size_and_checksum(after))),
+        _ => (Amount::FULL, "".into(), format!("<p>main: {}</p><p>This change: {}</p>", size_and_checksum(before), size_and_checksum(after))),
     };
-    Ok(Outcome::Changed { weight, html: section(name, &what, &html) })
+    Ok(Outcome::Changed { amount, html: section(name, &what, &html) })
 }
 
 fn outcome(name: &str, before: Option<&Vec<u8>>, after: Option<&Vec<u8>>) -> Result<Outcome, String> {
@@ -270,20 +307,32 @@ fn report(before: &Files, after: &Files) -> Result<Value, String> {
     let within = directory(&names);
     let outcomes = laps::parallel::map_singly(&names, |_, name| outcome(&name[within.len()..], before.get(*name), after.get(*name))).into_iter().collect::<Result<Vec<_>, _>>()?;
     let (mut changed, mut new, mut removed, mut same) = (Vec::new(), Vec::new(), Vec::new(), 0);
+    // The largest difference first. A new or removed file differs in full.
+    let mut sections = Vec::new();
     for (name, outcome) in names.into_iter().zip(outcomes) {
         match outcome {
             Outcome::Same => same += 1,
-            Outcome::Changed { weight, html } => changed.push((weight, name, html)),
-            Outcome::New { html } => new.push((name, html)),
-            Outcome::Removed { html } => removed.push((name, html)),
+            Outcome::Changed { amount, html } => {
+                changed.push((amount, &name[within.len()..]));
+                sections.push((amount.difference, html));
+            }
+            Outcome::New { html } => {
+                new.push(name);
+                sections.push((1.0, html));
+            }
+            Outcome::Removed { html } => {
+                removed.push(name);
+                sections.push((1.0, html));
+            }
         }
     }
-    changed.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let sections: Vec<String> = changed.iter().map(|c| c.2.clone()).chain(new.iter().chain(&removed).map(|c| c.1.clone())).collect();
+    changed.sort_by(|a, b| b.0.difference.total_cmp(&a.0.difference));
+    sections.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let sections: Vec<String> = sections.into_iter().map(|s| s.1).collect();
     Ok(json!({
-        "changed": changed.iter().map(|c| c.1).collect::<Vec<_>>(),
-        "new": new.iter().map(|c| c.0).collect::<Vec<_>>(),
-        "removed": removed.iter().map(|c| c.0).collect::<Vec<_>>(),
+        "changed": changed.iter().map(|(amount, name)| json!({"name": name, "part": amount.part, "difference": amount.difference})).collect::<Vec<_>>(),
+        "new": new,
+        "removed": removed,
         "same": same,
         "pages": pages(&sections, PAGE),
     }))
@@ -310,10 +359,14 @@ mod tests {
 
     /// A grey picture with `marked` white pixels.
     fn picture(width: u32, marked: usize) -> Vec<u8> {
+        painted(width, marked, 255)
+    }
+
+    fn painted(width: u32, marked: usize, level: u8) -> Vec<u8> {
         let mut file = Vec::new();
         let mut encoder = png::Encoder::new(&mut file, width, 100);
         encoder.set_color(png::ColorType::Rgb);
-        let pixels: Vec<u8> = (0..width as usize * 100).flat_map(|n| [if n < marked { 255 } else { 90 }; 3]).collect();
+        let pixels: Vec<u8> = (0..width as usize * 100).flat_map(|n| [if n < marked { level } else { 90 }; 3]).collect();
         encoder.write_header().unwrap().write_image_data(&pixels).unwrap();
         file
     }
@@ -326,6 +379,7 @@ mod tests {
     fn each_kind_of_file_shows_its_change() {
         let before = files(&[
             ("a.png", &picture(100, 0)),
+            ("faint.png", &picture(100, 0)),
             ("noise.png", &picture(100, 0)),
             ("little.png", &picture(100, 0)),
             ("gone.png", &picture(100, 0)),
@@ -337,6 +391,7 @@ mod tests {
         ]);
         let after = files(&[
             ("a.png", &picture(100, 5000)),
+            ("faint.png", &painted(100, 10000, 100)),
             ("noise.png", &picture(100, 2)),
             ("little.png", &picture(100, 50)),
             ("size.png", &picture(120, 0)),
@@ -348,14 +403,19 @@ mod tests {
         ]);
         let report = report(&before, &after).unwrap();
         assert_eq!(report["same"], 2, "{report}");
-        // The pictures by how much of them changed.
-        let changed: Vec<&str> = report["changed"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect();
-        assert_eq!(changed.iter().filter(|n| ["a.png", "little.png"].contains(n)).collect::<Vec<_>>(), [&"a.png", &"little.png"]);
-        assert_eq!(changed.len(), 6, "{changed:?}");
+        // By how much they differ: `faint` is all of the pixels by a little.
+        let changed = report["changed"].as_array().unwrap();
+        let names: Vec<&str> = changed.iter().map(|c| c["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["mesh.bin", "size.png", "counts.json", "list.txt", "a.png", "faint.png", "little.png"]);
+        assert_eq!((&changed[4]["part"], &changed[5]["part"]), (&json!(0.5), &json!(1.0)));
+        assert!((changed[5]["difference"].as_f64().unwrap() - 10.0 / 255.0).abs() < 1e-9);
         assert_eq!((&report["new"], &report["removed"]), (&json!(["come.txt"]), &json!(["gone.png"])));
         let page = report["pages"][0].as_str().unwrap();
+        // New and removed files are with the largest.
+        let at = |name: &str| page.find(&format!("<h2>{name} ")).unwrap();
+        assert!(at("come.txt") < at("counts.json") && at("gone.png") < at("counts.json") && at("a.png") < at("faint.png"));
         for part in [
-            "50.00 % of the pixels",
+            "difference 32.35 %, 50.00 % of the pixels",
             "100x100 on main, now 120x100",
             "<td>/triangles</td><td>10</td><td>12</td>",
             "<td>/draws/2</td><td><i>none</i></td><td>3</td>",
@@ -366,7 +426,7 @@ mod tests {
         ] {
             assert!(page.contains(part), "no {part}");
         }
-        assert_eq!(page.matches("type=\"range\"").count(), 2);
+        assert_eq!(page.matches("type=\"range\"").count(), 3);
     }
 
     #[test]

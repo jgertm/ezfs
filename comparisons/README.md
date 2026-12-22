@@ -61,7 +61,17 @@ Wake the Deck and run the failed job again. The pictures that it drew before are
 | Other files | The size and the checksum |
 
 Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
-The largest difference comes first. GitHub limits the size of an artifact, so a long report has more than one page.
+An artifact has the label of its comparison, with dots for the slashes and the colon, which GitHub does not permit.
+GitHub limits the size of an artifact, so a long report has more than one page.
+
+The largest difference comes first. The comment shows these statistics of the changed files:
+
+| Statistic | Picture | JSON or other text |
+|---|---|---|
+| Pixels changed | The part of the pixels that differ | The part of the values or lines that differ |
+| Difference | The mean distance between the pixels. 100 % is from black to white. | The same part |
+
+A new file, a removed file, and a picture with a new size have a difference of 100 %.
 
 ## Add a comparison
 
