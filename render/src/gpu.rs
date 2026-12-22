@@ -8193,7 +8193,7 @@ impl Renderer {
                 }
             }
             if b.split.tiles.iter().any(|(k, _)| *k == key) {
-                b.split.tiles.clear();
+                b.split.clear();
             }
         }
     }
