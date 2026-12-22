@@ -1,4 +1,4 @@
-# The wrapper bazelisk runs, for its test (//tools/agents:queue_test).
+# The wrapper bazelisk runs, for its test (//tools/agents:wrapper_test).
 exports_files(["bazel"])
 
 # A build with -c opt: what `DEVELOPMENT` (rust.bzl) leaves as it is.

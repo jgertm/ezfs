@@ -8,7 +8,7 @@ py_test(
     srcs = ["slow_actions_test.py", "slow_actions.py"],
 )
 
-# Where a made-up build's time went: its wait for a place, its actions
+# Where a made-up build's time went: its wait for its turn, its actions
 # here, its wait for remote machines.
 py_test(
     name = "build_time_test",
@@ -16,14 +16,11 @@ py_test(
     srcs = ["build_time_test.py", "build_time.py"],
 )
 
-# The machine's queue with a made-up Bazel: a build that only waits
-# gives its place up, and one that works again takes a place again.
-# It spins on a few cores for some twenty seconds.
+# The wrapper with a made-up Bazel: the profile, its mark and the status.
 py_test(
-    name = "queue_test",
-    size = "medium",
-    srcs = ["queue_test.py"],
+    name = "wrapper_test",
+    size = "small",
+    srcs = ["wrapper_test.py"],
     data = ["//tools:bazel"],
     env = {"WRAPPER": "$(rootpath //tools:bazel)"},
-    tags = ["cpu:8"],
 )
