@@ -1,4 +1,4 @@
-# Checks each pull request to main. See tools/buildbuddy/README.md,
+# Checks each pull request to main. See README.md,
 # "Presubmit".
 name: presubmit
 
@@ -37,7 +37,7 @@ jobs:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
         run: |
           [[ -n $BUILDBUDDY_API_KEY ]] ||
-            { echo "::error::No BUILDBUDDY_API_KEY, so no test ran. A pull request from a fork gets no secrets: see tools/buildbuddy/README.md, \"Presubmit\"."; exit 1; }
+            { echo "::error::No BUILDBUDDY_API_KEY, so no test ran. A pull request from a fork gets no secrets: see .github/workflows/README.md, \"Presubmit\"."; exit 1; }
 
       # The merge of the pull request into main ($GITHUB_SHA). bb takes
       # the repository's address from the checkout.
