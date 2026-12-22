@@ -5,7 +5,7 @@ Select the aircraft from the pause menu or use `aircraft=c172sp` in the address.
 
 | Task | Command |
 |---|---|
-| Build the model and previews | `bazelisk build //assets/aircraft/c172sp:all` |
+| Build the model | `bazelisk build //assets/aircraft/c172sp:all` |
 | Run the aircraft checks | `bazelisk test //assets/aircraft/c172sp:all` |
 | Print the handbook comparison | `bazelisk run //assets/aircraft/c172sp:flight_fit -- --report` |
 

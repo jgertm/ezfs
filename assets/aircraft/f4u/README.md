@@ -26,7 +26,7 @@ The outlines of the model are within about 0.02 m of the drawing, except at the 
 The plan view shows a root chord of 2.625 m, but the published chord is 105 inches (2.667 m).
 The model uses the published chord, which also agrees with the side view and with the published wing area.
 The build checks the span, length, tailplane span, wheel track, propeller diameter and wing area against published values.
-The preview named `top` shows the aircraft on its wheels, with the nose up. Do not compare it with a plan view.
+The renders show the aircraft on its wheels, with the nose up. Do not compare them with a plan view.
 
 ## Flight checks
 

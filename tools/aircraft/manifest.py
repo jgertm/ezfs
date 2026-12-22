@@ -33,7 +33,7 @@ A limit that is also a Mach number has `mach`; a cruise has
 `altitude_ft`, the pressure altitude it is for; a speed flown with flap
 has `flap`, the lever, 0 to 1. A speed may have `compare`: a figure from
 another source (`unit`, `value`, `source`, `tolerance`, a fraction) that
-//assets/aircraft:speeds_test holds it to, as a modelled Vy to a pilot
+assets/aircraft/speeds_test.rs holds it to, as a modelled Vy to a pilot
 report's climb speed.
 
 `panel` is the airframe file's `[panel]`, the cockpit panel that the

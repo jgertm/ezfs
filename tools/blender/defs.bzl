@@ -27,7 +27,7 @@ _BLENDER_ATTRS = {
 # Bazel's scheduler counts a render as what it uses: left to itself,
 # Cycles starts a thread per core for every render, and a build running
 # nine of them on a 40-core machine had nearly 800 threads on it. Measured on
-# the 172's `_preview` (five views, 1280 by 800, 24 samples), wall time
+# a render of the 172 (five views, 1280 by 800, 24 samples), wall time
 # and CPU time: 4 threads 140 s and 530 s, 8 threads 77 s and 560 s,
 # 16 threads 46 s and 610 s. Eight keeps nearly all of the work of four
 # and halves the wait. The pictures are the same, byte for byte,

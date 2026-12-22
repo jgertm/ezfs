@@ -132,7 +132,7 @@ The fleet target supplies the aircraft to the page, the sites, and the fleet tes
 
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
-The build previews show the aircraft on its wheels. Compare a drawing with a level projection of the model.
+The Blender renders show the aircraft on its wheels. Compare a drawing with a level projection of the model.
 Look for flight tests of related variants. They can give control travel, surface incidence, and stability.
 Refer the engine speed and the governor speed to the propeller shaft. Take the gear ratio from a source.
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.

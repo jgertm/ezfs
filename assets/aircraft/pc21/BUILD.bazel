@@ -38,7 +38,7 @@ aircraft_model(
         "canopy": "1",
         "propeller": "0.6",
     },
-    # Places where parts meet, which the whole-aircraft previews are too far away to show.
+    # Places where parts meet, which the pictures of the whole aircraft are too far away to show.
     details = {
         "main_gear": ["main_gear_left"],
         "nose_gear": ["nose_gear", "nose_door_left"],
@@ -47,7 +47,6 @@ aircraft_model(
         "canopy": ["canopy"],
     },
     extra_poses = {
-        "gear_up": ["gear=1"],
         "extended": [
             "nose_strut=-1",
             "main_strut=-1",

@@ -1,5 +1,4 @@
 load("@rules_python//python:defs.bzl", "py_test")
-load("//tools/rust:defs.bzl", "rust_test")
 load(":aircraft.bzl", "aircraft_fleet")
 
 # The aircraft the build offers. Add an aircraft here and nowhere else:
@@ -33,24 +32,8 @@ aircraft_fleet(
     ]
 ]
 
-# Each aircraft's speeds for the pilot, as the list has them, held to its
-# flight model: speeds_test.rs.
-rust_test(
-    name = "speeds_test",
-    size = "medium",
-    srcs = ["speeds_test.rs"],
-    data = [":reference"],
-    edition = "2024",
-    # measure::best_climb trims on eight threads.
-    # Its pools have the threads its tag gives it (laps::parallel).
-    env = {"EZFS_THREADS": "8"},
-    tags = ["cpu:8"],
-    deps = [
-        "//flightlab",
-        "//sim",
-        "@crates//:serde_json",
-    ],
-)
+# Each aircraft's speeds test: aircraft.bzl.
+exports_files(["speeds_test.rs"])
 
 # The pictures the aircraft chooser shows, held to their size and a
 # budget in bytes: pictures_test.py.

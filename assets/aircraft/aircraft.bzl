@@ -9,12 +9,13 @@
     )
 
 gives `:c172sp`, the aircraft: its file is `c172sp.glb`, and it carries
-`AircraftInfo` for `aircraft_fleet`. It also gives `:c172sp_preview` and
-`:c172sp_preview_deflected` (PNG renderings), `:c172sp_four_view` (side,
-top, front and quarter views on one sheet), one `:c172sp_preview_<pose>`
-for each entry of `extra_poses`, and `:c172sp_model_test`.
+`AircraftInfo` for `aircraft_fleet`. It also gives `:c172sp_model_test`,
+and `:c172sp_speeds_test`, which holds its speeds for the pilot to its
+flight model (speeds_test.rs).
 `:c172sp_comparison` gives pictures of the aircraft in the simulator, which
-a pull request compares with main (comparisons/README.md).
+a pull request compares with main (comparisons/README.md). For what those
+do not show, `:c172sp_preview_deflected` is a rendering with the controls
+moved, and `:c172sp_preview_<pose>` one for each entry of `extra_poses`.
 Each entry of `details`, a name and the nodes to look at, adds
 `:c172sp_detail_<name>`: close views of those nodes.
 
@@ -68,7 +69,7 @@ load("//tools/blender:defs.bzl", "blender_model", "blender_render")
 
 # Renders for looking at a model while working on it. Nothing is built
 # from them, and each takes a minute of eight cores, so they are built
-# only when asked for by name: `bazelisk build //assets/aircraft/pc21:pc21_preview`.
+# only when asked for by name: `bazelisk build //assets/aircraft/pc21:pc21_preview_deflected`.
 PICTURES_FOR_PEOPLE = ["manual"]
 
 AircraftInfo = provider(
@@ -132,13 +133,6 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
         reference = reference,
         visibility = visibility,
     )
-    blender_render(
-        name = name + "_preview",
-        model = glb,
-        views = ["quarter", "rear_quarter", "side", "top", "front"],
-        visibility = visibility,
-        tags = PICTURES_FOR_PEOPLE,
-    )
     # The picture the aircraft chooser shows (app/src/menus.rs): the
     # quarter view at the size it is shown, 120 by 72 CSS pixels, at
     # twice that for a high-density screen, as WebP. Rendered small with
@@ -163,14 +157,6 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
         visibility = visibility,
         tags = PICTURES_FOR_PEOPLE,
     )
-    blender_render(
-        name = name + "_four_view",
-        model = glb,
-        views = ["side", "top", "front", "quarter"],
-        sheet = True,
-        visibility = visibility,
-        tags = PICTURES_FOR_PEOPLE,
-    )
     for pose_name, controls in extra_poses.items():
         blender_render(
             name = name + "_preview_" + pose_name,
@@ -191,13 +177,13 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
             tags = PICTURES_FOR_PEOPLE,
         )
     # What a pull request compares with main: //comparisons. Its pictures
-    # read a list with this aircraft alone, so that a change to another
-    # draws none of them again.
+    # and its speeds test read a list with this aircraft alone, so that a
+    # change to another draws and flies nothing again.
     aircraft_fleet(
         name = name + "_alone",
         srcs = [name],
     )
-    for group in ["manifest", "flight"]:
+    for group in ["manifest", "flight", "reference"]:
         native.filegroup(
             name = "{}_alone_{}".format(name, group),
             srcs = [name + "_alone"],
@@ -238,6 +224,27 @@ def _aircraft_model_impl(name, visibility, airframe, model, srcs, flight, refere
         legacy_create_init = 0,
         deps = ["//tools/aircraft:lib"],
     )
+    # The list with this aircraft alone, as for the pictures above.
+    rust_test(
+        name = name + "_speeds_test",
+        size = "medium",
+        srcs = ["//assets/aircraft:speeds_test.rs"],
+        crate_root = "//assets/aircraft:speeds_test.rs",
+        data = [name + "_alone_reference"],
+        edition = "2024",
+        # measure::best_climb trims on as many threads as the tag gives
+        # (laps::parallel).
+        env = {
+            "EZFS_THREADS": "4",
+            "MANIFEST": native.package_name() + "/aircraft.json",
+        },
+        tags = ["cpu:4"],
+        deps = [
+            "//flightlab",
+            "//sim",
+            "@crates//:serde_json",
+        ],
+    )
 
 aircraft_model = macro(
     doc = "Builds an aircraft's glTF model with Blender, renders previews of it and tests it against its airframe data.",
@@ -259,12 +266,12 @@ aircraft_model = macro(
                 "propeller": "0.6",
             },
             configurable = False,
-            doc = "Control positions for the second set of previews.",
+            doc = "Control positions for the deflected preview.",
         ),
         "extra_poses": attr.string_list_dict(
             default = {},
             configurable = False,
-            doc = "More previews, by name: a list of CONTROL=VALUE positions each (`{\"gear_up\": [\"gear=1\"]}` gives `:<name>_preview_gear_up`).",
+            doc = "More previews, by name: a list of CONTROL=VALUE positions each (`{\"braked\": [\"airbrake=1\"]}` gives `:<name>_preview_braked`).",
         ),
         "details": attr.string_list_dict(
             default = {},

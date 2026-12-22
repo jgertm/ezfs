@@ -44,7 +44,6 @@ use flightlab::{Day, FEET_PER_MINUTE, FOOT, KNOT, measure};
 use serde_json::Value;
 use sim::Aircraft;
 
-const MANIFEST: &str = "assets/aircraft/aircraft.json";
 
 /// One of an aircraft's speeds in the list.
 struct Speed {
@@ -125,7 +124,9 @@ fn aloft(pressure_altitude_ft: f64) -> (Day, f64) {
 }
 
 fn aircraft() -> Vec<(Value, Flown)> {
-    let text = std::fs::read_to_string(MANIFEST).unwrap_or_else(|e| panic!("{MANIFEST}: {e}"));
+    // The list with the aircraft under test alone (aircraft.bzl).
+    let manifest = std::env::var("MANIFEST").expect("MANIFEST, the list of aircraft");
+    let text = std::fs::read_to_string(&manifest).unwrap_or_else(|e| panic!("{manifest}: {e}"));
     let list: Vec<Value> = serde_json::from_str(&text).expect("a list of aircraft");
     list.into_iter()
         .map(|entry| {

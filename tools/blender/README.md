@@ -9,7 +9,7 @@
 2. Build the preview images.
 
    ```sh
-   bazelisk build //assets/aircraft/c172sp:c172sp_preview
+   bazelisk build //assets/aircraft/c172sp:c172sp_preview_deflected
    ```
 
 ## Input and output
