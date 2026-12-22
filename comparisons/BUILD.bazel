@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "views_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "optimised", "turns_flag", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -45,7 +45,11 @@ rust_test(
 # frame rates of the region".
 rust_binary(
     name = "time_cells",
-    srcs = ["src/time_cells.rs"],
+    srcs = [
+        "src/time_cells.rs",
+        "src/turns.rs",
+    ],
+    crate_root = "src/time_cells.rs",
     edition = "2024",
     # The timers of the aircraft.
     visibility = ["//assets/aircraft:__subpackages__"],
@@ -124,6 +128,45 @@ drawer(
     manifest = "stand_in/aircraft.json",
     program = ":time_cells",
     tags = ["manual"],
+)
+
+# The timer and its shaders as they are now, to time a change against them:
+# README.md, "Before and after in one build". `keep` writes kept/, which
+# Git ignores.
+optimised(
+    name = "timer_to_keep",
+    program = ":time_cells",
+    tags = ["manual"],
+)
+
+py_binary(
+    name = "keep",
+    srcs = ["keep.py"],
+    args = [
+        "--program=$(rootpath :timer_to_keep)",
+        "$(rootpath //render:prepared)",
+        "$(rootpaths //render:wgsl)",
+    ],
+    data = [
+        ":timer_to_keep",
+        "//render:prepared",
+        "//render:wgsl",
+    ],
+    legacy_create_init = 0,
+    tags = ["manual"],
+)
+
+filegroup(
+    name = "kept",
+    srcs = glob(
+        ["kept/**"],
+        allow_empty = True,
+    ),
+)
+
+turns_flag(
+    name = "turns",
+    build_setting_default = 0,
 )
 
 drawer_inputs_test(

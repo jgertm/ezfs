@@ -19,8 +19,10 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use app::native::{Lap, Options, Sim};
-use clap::Parser;
+use clap::{Args, Parser};
 use serde_json::{Value, json};
+
+mod turns;
 
 /// Frames drawn before those that are timed, with the camera held: the
 /// first ones make what the later ones only use. A GPU that waited for a
@@ -34,7 +36,16 @@ const GROUND: usize = 16;
 
 #[derive(Parser, Debug)]
 #[command(about = "Times the frames of the simulator at each cell of the built region")]
-struct Cli {
+enum Cli {
+    /// Times each view one time, for a heat map or for work on some of them
+    Time(Cells),
+    /// Flies what each line of stdin asks for (turns.rs)
+    Follow(turns::Follow),
+}
+
+/// The site, and what is the same for all views.
+#[derive(Args, Debug)]
+struct Machine {
     /// The directory with the site's data
     #[arg(long)]
     site: PathBuf,
@@ -42,6 +53,44 @@ struct Cli {
     /// The index of the site's tars, relative to the site
     #[arg(long)]
     tars: PathBuf,
+
+    /// The size, pixels, as WIDTHxHEIGHT
+    #[arg(long, value_parser = size)]
+    size: (u32, u32),
+
+    /// How long the data of a cell may take to load, s
+    #[arg(long, default_value_t = 60)]
+    timeout: u64,
+}
+
+impl Machine {
+    fn args(&self) -> [String; 4] {
+        [format!("--site={}", self.site.display()), format!("--tars={}", self.tars.display()), format!("--size={}x{}", self.size.0, self.size.1), format!("--timeout={}", self.timeout)]
+    }
+
+    fn index(&self) -> Result<String, String> {
+        std::fs::read_to_string(self.site.join(&self.tars)).map_err(|e| format!("{}: {e}", self.tars.display()))
+    }
+
+    /// Starts the simulator, with the files in `over` in place of the site's.
+    fn start(&self, query: &str, over: Option<&Path>) -> Result<Sim, String> {
+        let mut site = site::Site::open_indexed(&self.site, &self.index()?).map_err(|e| format!("the site at {}: {e}", self.site.display()))?;
+        site.over = over.map(Path::to_path_buf);
+        app::native::load_wide();
+        Sim::start(Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: self.size, site }, query)
+    }
+
+    /// The name of the GPU and of its driver.
+    fn gpu(sim: &Sim) -> String {
+        let info = sim.renderer().adapter_info().clone();
+        format!("{} {}", info.name, info.driver_info)
+    }
+}
+
+#[derive(Args, Debug)]
+struct Cells {
+    #[command(flatten)]
+    machine: Machine,
 
     /// What the address of each view has beside its place and heading, or
     /// beside its camera
@@ -80,20 +129,21 @@ struct Cli {
     #[arg(long, value_parser = spot, requires = "level")]
     spot: Vec<(String, String)>,
 
-    /// The size, pixels, as WIDTHxHEIGHT
-    #[arg(long, value_parser = size)]
-    size: (u32, u32),
+    /// Fly the views in turn with the program and the shaders in the directory
+    /// `--kept`, this many times each, and print the difference (turns.rs)
+    #[arg(long, requires = "kept", value_parser = clap::value_parser!(u32).range(4..))]
+    turns: Option<u32>,
 
-    /// How long the data of a cell may take to load, s
-    #[arg(long, default_value_t = 60)]
-    timeout: u64,
+    /// The directory that //comparisons:keep writes
+    #[arg(long, requires = "turns")]
+    kept: Option<PathBuf>,
 
     /// The JSON file to write
     #[arg(long)]
     out: PathBuf,
 }
 
-impl Cli {
+impl Cells {
     /// Whether it times some views in place of all.
     fn chooses(&self) -> bool {
         !self.only.is_empty() || !self.view.is_empty()
@@ -186,7 +236,7 @@ fn any(all: &[View], query: &str, (name, address): &(String, String)) -> Result<
 }
 
 /// The views that `only` and `view` name, or all.
-fn chosen(all: Vec<View>, cli: &Cli) -> Result<Vec<View>, String> {
+fn chosen(all: Vec<View>, cli: &Cells) -> Result<Vec<View>, String> {
     let more = cli.view.iter().map(|view| any(&all, &cli.query, view)).collect::<Result<Vec<_>, _>>()?;
     cli.only.iter().try_for_each(|only| find(&all, only).map(|_| ()))?;
     if !cli.chooses() {
@@ -202,7 +252,7 @@ struct View {
     cell: Option<(Tile, u32)>,
 }
 
-fn views(cli: &Cli, index: &str) -> Vec<View> {
+fn views(cli: &Cells, index: &str) -> Vec<View> {
     if let Some(level) = cli.level {
         let all = cells(index, level).into_iter().map(|cell| View { query: address(&cli.query, cell, level), about: json!({"tile": [level, cell.0, cell.1]}), cell: Some((cell, level)) });
         let spots = cli.spot.iter().map(|(name, at)| View { query: format!("{}&{at}&carried&stepped=60", cli.query), about: json!({"spot": name}), cell: None });
@@ -273,39 +323,54 @@ fn says(passes: &Value, draws: &Value) -> String {
     lines
 }
 
-fn run(cli: &Cli) -> Result<(), String> {
-    let index = std::fs::read_to_string(cli.site.join(&cli.tars)).map_err(|e| format!("{}: {e}", cli.tars.display()))?;
+/// Flies a view that starts with all its data, and times it.
+fn fly(sim: &mut Sim, query: &str, timeout: Duration, frames: u32) -> Result<Lap, String> {
+    sim.film(query, true)?;
+    sim.film_load(timeout)?;
+    Ok(sim.film_lap(BEFORE, frames))
+}
+
+/// The times of a flight, for the file.
+fn summary(lap: &Lap) -> Value {
+    let (passes, draws) = work(lap);
+    json!({"frame_ms": mean(&lap.interval), "cpu_ms": mean(&lap.cpu), "gpu_ms": mean(&lap.gpu), "passes": passes, "draws": draws})
+}
+
+/// What could not be read: a view without it is not the view.
+fn unread() -> Result<(), String> {
+    match app::native::failures() {
+        failures if failures.is_empty() => Ok(()),
+        failures => Err(format!("could not read {} files: {}", failures.len(), failures.join("; "))),
+    }
+}
+
+fn run(cli: &Cells) -> Result<(), String> {
+    let index = cli.machine.index()?;
     let views = views(cli, &index);
     if cli.level.is_some() && views.len() == cli.spot.len() {
         return Err("nothing to time: the index names no buildings".into());
     }
     let views = chosen(views, cli)?;
+    if let (Some(turns), Some(kept)) = (cli.turns, &cli.kept) {
+        return write(&cli.out, &turns::run(&cli.machine, kept, turns, &views)?);
+    }
     let first = views.first().ok_or("nothing to time")?;
-    let site = site::Site::open_indexed(&cli.site, &index).map_err(|e| format!("the site at {}: {e}", cli.site.display()))?;
-    let options = Options { target: render::NativeTarget::Offscreen, present: wgpu::PresentMode::Fifo, size: cli.size, site };
-    app::native::load_wide();
     let began = Instant::now();
-    let mut sim = Sim::start(options, &first.query)?;
+    let mut sim = cli.machine.start(&first.query, None)?;
     eprintln!("time_cells: started in {:.1} s", began.elapsed().as_secs_f64());
     let mut timed: Vec<Value> = Vec::new();
     for View { query, about, cell } in &views {
         let at = Instant::now();
-        let mut fly = || -> Result<Lap, String> {
-            sim.film(query, true)?;
-            sim.film_load(Duration::from_secs(cli.timeout))?;
-            Ok(sim.film_lap(BEFORE, cli.frames))
-        };
+        let mut fly = || fly(&mut sim, query, Duration::from_secs(cli.machine.timeout), cli.frames).map_err(|e| format!("{query}: {e}"));
         // The first flight of all also makes what the simulator keeps.
         if timed.is_empty() {
             fly()?;
         }
-        let times = fly().map_err(|e| format!("{query}: {e}"))?;
-        let mut view = about.clone();
-        view["query"] = json!(query);
-        for (key, times) in [("frame_ms", &times.interval), ("cpu_ms", &times.cpu), ("gpu_ms", &times.gpu)] {
-            view[key] = json!(mean(times));
+        let mut view = summary(&fly()?);
+        for (key, value) in about.as_object().into_iter().flatten() {
+            view[key] = value.clone();
         }
-        (view["passes"], view["draws"]) = work(&times);
+        view["query"] = json!(query);
         if let Some((cell, level)) = cell {
             view["water"] = json!(water(&sim, *cell, *level));
         }
@@ -315,13 +380,9 @@ fn run(cli: &Cli) -> Result<(), String> {
         }
         timed.push(view);
     }
-    match app::native::failures() {
-        failures if failures.is_empty() => {}
-        failures => return Err(format!("could not read {} files: {}", failures.len(), failures.join("; "))),
-    }
-    let info = sim.renderer().adapter_info().clone();
+    unread()?;
     let of = |key: &str| timed.iter().filter(|view| view.get(key).is_some()).collect::<Vec<_>>();
-    let report = json!({"gpu": format!("{} {}", info.name, info.driver_info), "size": [cli.size.0, cli.size.1], "cells": of("tile"), "spots": of("spot"), "aircraft": of("aircraft")});
+    let report = json!({"gpu": Machine::gpu(&sim), "size": [cli.machine.size.0, cli.machine.size.1], "cells": of("tile"), "spots": of("spot"), "aircraft": of("aircraft")});
     eprintln!("time_cells: {} views in {:.1} s", views.len(), began.elapsed().as_secs_f64());
     write(&cli.out, &report)
 }
@@ -331,7 +392,11 @@ fn write(path: &Path, report: &Value) -> Result<(), String> {
 }
 
 fn main() -> ExitCode {
-    match run(&Cli::parse()) {
+    let done = match Cli::parse() {
+        Cli::Time(cli) => run(&cli),
+        Cli::Follow(cli) => turns::follow(&cli),
+    };
+    match done {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("time_cells: {e}");
@@ -346,6 +411,15 @@ mod tests {
 
     const INDEX: &str = "0 1 assets/buildings/bay/10_324_720.11_648_1440.tar\n0 1 assets/buildings/bay/10_324_720.11_649_1441.tar\n0 1 web/other.tar\n";
 
+    /// The arguments of `time`.
+    fn parse<'a>(more: impl IntoIterator<Item = &'a &'a str>) -> Result<Cells, String> {
+        const BASE: [&str; 7] = ["time_cells", "time", "--site=a", "--tars=b", "--frames=1", "--size=2x1", "--out=d"];
+        match Cli::try_parse_from(BASE.iter().chain(more)).map_err(|e| e.to_string())? {
+            Cli::Time(cells) => Ok(cells),
+            Cli::Follow(_) => unreachable!(),
+        }
+    }
+
     #[test]
     fn cells_are_the_tiles_with_buildings() {
         assert_eq!(cells(INDEX, 10), [(324, 720)]);
@@ -358,8 +432,8 @@ mod tests {
 
     #[test]
     fn an_aircraft_has_a_view_from_each_camera() {
-        let cli = |more: &[&str]| Cli::try_parse_from(["time_cells", "--site=a", "--tars=b", "--query=?c", "--frames=1", "--size=2x1", "--out=d"].iter().chain(more)).map_err(|e| e.to_string());
-        let queries = |cli: Cli| views(&cli, INDEX).into_iter().map(|v| v.query).collect::<Vec<_>>();
+        let cli = |more: &[&str]| parse(["--query=?c"].iter().chain(more));
+        let queries = |cli: Cells| views(&cli, INDEX).into_iter().map(|v| v.query).collect::<Vec<_>>();
         assert_eq!(queries(cli(&["--aircraft=pc21", "--cameras=chase,cockpit"]).unwrap()), ["?c&camera=chase&carried&stepped=60", "?c&camera=cockpit&carried&stepped=60"]);
         assert_eq!(queries(cli(&["--level=11"]).unwrap()).len(), 2);
         assert!(cli(&[]).is_err() && cli(&["--aircraft=pc21"]).is_err() && cli(&["--level=11", "--aircraft=pc21", "--cameras=chase"]).is_err());
@@ -367,11 +441,11 @@ mod tests {
 
     #[test]
     fn a_spot_is_a_view_after_the_cells() {
-        let cli = |spot: &str| Cli::try_parse_from(["time_cells", "--site=a", "--tars=b", "--query=?agl=229", "--frames=1", "--size=2x1", "--out=d", "--level=11", "--spot", spot]);
+        let cli = |spot: &str| parse(&["--query=?agl=229", "--level=11", "--spot", spot]);
         let views = views(&cli("The Bay=lat=1&lon=2&heading=3&agl=4").unwrap(), INDEX);
         assert_eq!(views.len(), 3);
         assert_eq!((views[2].query.as_str(), &views[2].about), ("?agl=229&lat=1&lon=2&heading=3&agl=4&carried&stepped=60", &json!({"spot": "The Bay"})));
-        let only = |only: &str| chosen(super::views(&cli("The Bay=lat=1&lon=2&heading=3").unwrap(), INDEX), &Cli { only: vec![only.into()], ..cli("The Bay=lat=1&lon=2&heading=3").unwrap() }).map(|views| views.into_iter().map(|v| v.about).collect::<Vec<_>>());
+        let only = |only: &str| chosen(super::views(&cli("The Bay=lat=1&lon=2&heading=3").unwrap(), INDEX), &Cells { only: vec![only.into()], ..cli("The Bay=lat=1&lon=2&heading=3").unwrap() }).map(|views| views.into_iter().map(|v| v.about).collect::<Vec<_>>());
         assert_eq!(only("the bay").unwrap(), [json!({"spot": "The Bay"})]);
         // The place of the second of the two cells.
         assert_eq!(only("36.70, -122.95").unwrap(), [json!({"tile": [11, 648, 1441]})]);
@@ -382,8 +456,7 @@ mod tests {
     #[test]
     fn a_view_has_any_address() {
         let views = |more: &[&str]| {
-            let base = ["time_cells", "--site=a", "--tars=b", "--query=?agl=229", "--frames=1", "--size=2x1", "--out=d", "--level=11", "--spot=The Bay=lat=1&lon=2&heading=3"];
-            let cli = Cli::try_parse_from(base.iter().chain(more)).map_err(|e| e.to_string())?;
+            let cli = parse(["--query=?agl=229", "--level=11", "--spot=The Bay=lat=1&lon=2&heading=3"].iter().chain(more))?;
             Ok::<Vec<String>, String>(chosen(super::views(&cli, INDEX), &cli)?.into_iter().map(|v| format!("{} {}", v.about, v.query)).collect())
         };
         assert_eq!(views(&["--view=a=lat=4&lon=5&heading=6&decks=off"]).unwrap(), [r#"{"spot":"a"} ?agl=229&lat=4&lon=5&heading=6&decks=off&carried&stepped=60"#]);
@@ -394,6 +467,17 @@ mod tests {
         assert!(views(&["--view=b=36.70,-122.95&decks=off"]).unwrap()[0].ends_with("&heading=0&carried&stepped=60&decks=off&carried&stepped=60"));
         assert_eq!(views(&[]).unwrap().len(), 3);
         assert!(views(&["--view=lat=4"]).is_err() && views(&["--view=a=Oakland"]).is_err() && views(&["--view=The Bay"]).is_err());
+    }
+
+    #[test]
+    fn a_program_that_follows_gets_the_same_machine() {
+        let all = ["--query=?c", "--level=11", "--turns=8", "--kept=k"];
+        let cells = parse(&all).unwrap();
+        let words = cells.machine.args();
+        let Cli::Follow(follow) = Cli::try_parse_from(["time_cells", "follow"].into_iter().chain(words.iter().map(String::as_str))).unwrap() else { panic!("it follows") };
+        assert!(format!("{follow:?}").contains(&format!("{:?}", cells.machine)));
+        // Turns have two versions, and more turns than two.
+        assert!(parse(&all[..3]).is_err() && parse(&["--query=?c", "--level=11", "--turns=2", "--kept=k"]).is_err());
     }
 
     #[test]
