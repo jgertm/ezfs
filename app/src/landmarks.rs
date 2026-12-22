@@ -36,6 +36,11 @@ pub fn key((landmark, level): Level) -> u64 {
 
 pub struct Landmarks {
     pub index: Index,
+    /// Where each landmark comes in the order they are drawn in: the cell
+    /// of the root's tree whose page it came in, and its place there. A
+    /// landmark's number is by when its page came, which is another each
+    /// time; where two surfaces meet, the order says which one is seen.
+    order: Vec<(u32, u32)>,
     /// Meshes that have arrived and are not yet in the renderer, with
     /// the pavement of an airport's level.
     arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
@@ -83,6 +88,8 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         solids.push(serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?);
     }
     Ok(Rc::new(RefCell::new(Landmarks {
+        // The root's own come before every page's.
+        order: (0..index.landmarks.len() as u32).map(|place| (0, place)).collect(),
         index,
         arrived: Vec::new(),
         arrived_far: Vec::new(),
@@ -257,11 +264,12 @@ impl Landmarks {
             },
         };
         let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&shadow_tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
-        // In the order of the list.
+        // In an order that does not depend on which page came first.
+        let order = |&(n, level): &Level| (self.order[n], level);
         let mut draws = seen.draws;
-        draws.sort_unstable();
+        draws.sort_unstable_by_key(order);
         let mut casters: Vec<Level> = draws.iter().chain(cast.iter().flat_map(|c| &c.draws)).copied().collect();
-        casters.sort_unstable();
+        casters.sort_unstable_by_key(order);
         casters.dedup();
         let mut fetch: Vec<Level> = Vec::new();
         let mut complete = seen.complete && cast.iter().all(|c| c.complete);
@@ -287,7 +295,7 @@ impl Landmarks {
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
                     let aggregate = self.index.shadow_levels.get(&entry.levels[0].path).copied().unwrap_or(0);
-                    if aggregate == 0 && draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
+                    if aggregate == 0 && draws.binary_search_by_key(&order(&(n, seen)), order).is_ok() && !inside_finer(n) {
                         return (n, seen);
                     }
                     let wanted = entry.level(1.0 / texel).max(seen).max(aggregate);
@@ -301,12 +309,12 @@ impl Landmarks {
                     (n, held)
                 })
                 .collect();
-            levels.sort_unstable();
+            levels.sort_unstable_by_key(order);
             levels.dedup();
             levels
         });
         casters.extend(cascaded.iter().flatten().copied());
-        casters.sort_unstable();
+        casters.sort_unstable_by_key(order);
         casters.dedup();
         let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.into_iter().flat_map(|c| c.fetch)).collect();
         wanted.sort_by_key(|want| match want.id {
@@ -760,6 +768,9 @@ pub fn request_pages(landmarks: &Shared, wanted: &[u32]) {
                 Ok(page) => {
                     let vegetation = l.vegetation;
                     l.index.merge(n as usize, page, |entry| vegetation || !entry.is_vegetation());
+                    let held = l.order.len();
+                    let come = l.index.landmarks.len() - held;
+                    l.order.extend((0..come as u32).map(|place| (n, place)));
                 }
                 // A page that cannot be had is not waited for.
                 Err(_) => l.index.cells[n as usize].page_failed = true,
