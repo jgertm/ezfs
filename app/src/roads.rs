@@ -376,6 +376,9 @@ fn start(roads: &Shared, wanted: impl IntoIterator<Item = TileId>, known: bool) 
             // and what could not be fetched is not asked for again.
             if result.is_err() {
                 r.failed.insert(wanted.address());
+                if !wanted.certain {
+                    crate::platform::may_be_absent(&wanted.address());
+                }
             }
         });
     }

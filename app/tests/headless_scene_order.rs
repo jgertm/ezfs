@@ -33,6 +33,18 @@ fn the_land_is_blended_for_the_date_of_each_scene() {
     assert_eq!(blended(&sim), own);
 }
 
+/// The program asks for the pages of the land's index ahead of the one that
+/// lists them. Those over the ocean are not there, which is no failure: only a
+/// file that has to be there is. Here the page that lists them never comes.
+#[test]
+fn a_page_asked_for_ahead_may_not_be_there() {
+    const LISTS: &str = "assets/land/bay_area_7_40_90/7/40/90.page";
+    let mut sim = headless::try_start_without(&format!("?{SCENE}&lat=37.762&lon=-122.516&agl=240&heading=90&pitch=-28"), DECK, LISTS).expect("a start");
+    headless::frames(&mut sim, 60);
+    let failures = app::native::failures();
+    assert!(!failures.is_empty() && failures.iter().all(|f| f.starts_with(LISTS)), "{failures:#?}");
+}
+
 /// The program at a second scene, complete.
 fn then(sim: &mut headless::Sim, scene: &str) {
     sim.set_scene(&format!("?{scene}")).expect("the scene");

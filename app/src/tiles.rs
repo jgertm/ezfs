@@ -136,6 +136,8 @@ pub async fn load_at(cache: &SharedTiles, lat: f64, lon: f64) -> Result<(), Erro
         for (fetch, result) in fetches.iter().zip(results) {
             if fetch.certain {
                 result?;
+            } else if result.is_err() {
+                crate::platform::may_be_absent(&fetch.address());
             }
         }
     }
@@ -164,6 +166,9 @@ pub fn request(cache: &SharedTiles, wanted: impl IntoIterator<Item = TileId>) {
             // What could not be fetched is not asked for again.
             if result.is_err() {
                 c.failed.insert(wanted.address());
+                if !wanted.certain {
+                    crate::platform::may_be_absent(&wanted.address());
+                }
             }
         });
     }

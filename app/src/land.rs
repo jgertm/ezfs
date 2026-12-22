@@ -233,6 +233,9 @@ pub fn request(land: &Shared, wanted: impl IntoIterator<Item = TileId>) {
             l.in_flight.remove(&wanted.item);
             if result.is_err() {
                 l.failed.insert(wanted.address());
+                if !wanted.certain {
+                    crate::platform::may_be_absent(&wanted.address());
+                }
             }
         });
     }
