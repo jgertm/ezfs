@@ -21,6 +21,23 @@ use terrain::Tiles;
 /// gale's sea is counted a little younger than it would be.
 pub const LIMIT: f64 = 2.0e6;
 
+/// `f` of 0 to `n`, in order, shared out over the machine's cores: for work
+/// that a frame waits for. The page has one thread, which does it all.
+pub fn spread<R: Send>(n: usize, f: impl Fn(usize) -> R + Sync) -> Vec<R> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let cores = std::thread::available_parallelism().map_or(1, usize::from);
+        let share = n.div_ceil(cores).max(1);
+        let f = &f;
+        std::thread::scope(|scope| {
+            let shares: Vec<_> = (0..n).step_by(share).map(|from| scope.spawn(move || (from..(from + share).min(n)).map(f).collect::<Vec<R>>())).collect();
+            shares.into_iter().flat_map(|share| share.join().expect("a share of the work")).collect()
+        })
+    }
+    #[cfg(target_arch = "wasm32")]
+    (0..n).map(f).collect()
+}
+
 /// Whether the tiles have water at a point, ECEF.
 pub fn wet(tiles: &Tiles, p: DVec3) -> bool {
     let g = geodesy::from_ecef(p);
@@ -51,13 +68,13 @@ fn march(tiles: &Tiles, start: DVec3, towards: [f64; 2]) -> f64 {
 /// The fetch at each point of the coarse level, m, row by row from the
 /// south, each from the west, as `render::Heightfield` holds them;
 /// `position(i, j)` is the point of column i, row j.
-pub fn build(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3) -> Vec<f32> {
+pub fn build(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3 + Sync) -> Vec<f32> {
     build_with_water(tiles, wind, &position, |i, j| wet(tiles, position(i, j)))
 }
 
 /// As `build`, with water already sampled at exactly the same positions.
 /// Only the initial water mask is shared; boundary marches still query tiles.
-pub fn build_with_water(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3, water: impl Fn(usize, usize) -> bool) -> Vec<f32> {
+pub fn build_with_water(tiles: &Tiles, wind: DVec3, position: impl Fn(usize, usize) -> DVec3 + Sync, water: impl Fn(usize, usize) -> bool) -> Vec<f32> {
     let mut building = Building::new(wind);
     building.advance(tiles, &position, &water, usize::MAX);
     building.finish()
@@ -88,7 +105,8 @@ impl Building {
 
     /// Works out the next cells, `work` of them at most, a march
     /// counting as `MARCH_WORK`. Returns whether every cell is done.
-    pub fn advance(&mut self, tiles: &Tiles, position: impl Fn(usize, usize) -> DVec3, water: impl Fn(usize, usize) -> bool, work: usize) -> bool {
+    /// Asked for all of them, it marches from many cells at once.
+    pub fn advance(&mut self, tiles: &Tiles, position: impl Fn(usize, usize) -> DVec3 + Sync, water: impl Fn(usize, usize) -> bool, work: usize) -> bool {
         let n = HEIGHTFIELD_SIZE;
         let Some(towards) = self.towards else { return true };
         if self.fetch.is_empty() {
@@ -98,26 +116,30 @@ impl Building {
         let (ue, un) = (towards[1], towards[0]);
         let spacing = HEIGHTFIELD_SPACING[1];
         let mut spent = 0;
+        // The cell done in turn, and the point two spacings upwind of it.
+        let column_row = |cell: usize| (if ue < 0.0 { n - 1 - cell % n } else { cell % n }, if un < 0.0 { n - 1 - cell / n } else { cell / n });
+        let upwind = |i: usize, j: usize| (i as f64 - 2.0 * ue, j as f64 - 2.0 * un);
+        let outside = |(x, y): (f64, f64)| x < 0.0 || y < 0.0 || x > (n - 1) as f64 || y > (n - 1) as f64;
+        let mut marched = (work == usize::MAX).then(|| {
+            let cells: Vec<_> = (self.done..n * n).map(column_row).filter(|&(i, j)| outside(upwind(i, j)) && water(i, j)).collect();
+            spread(cells.len(), |c| march(tiles, position(cells[c].0, cells[c].1), towards)).into_iter()
+        });
         // A contributing neighbour lies in an earlier row or earlier in
         // this row when both axes are traversed in the wind direction.
         while self.done < n * n && spent < work {
             let cell = self.done;
             self.done += 1;
             spent += 1;
-            let (col, row) = (cell % n, cell / n);
-            let i = if ue < 0.0 { n - 1 - col } else { col };
-            let j = if un < 0.0 { n - 1 - row } else { row };
+            let (i, j) = column_row(cell);
             if !water(i, j) {
                 continue;
             }
             let k = j * n + i;
-            let (i, j) = (i as f64, j as f64);
-            // Two spacings upwind: its four neighbours are all upwind of this
-            // point, and done.
-            let (x, y) = (i - 2.0 * ue, j - 2.0 * un);
-            self.fetch[k] = if x < 0.0 || y < 0.0 || x > (n - 1) as f64 || y > (n - 1) as f64 {
+            // Its four neighbours are all upwind of this point, and done.
+            let (x, y) = upwind(i, j);
+            self.fetch[k] = if outside((x, y)) {
                 spent += MARCH_WORK;
-                march(tiles, position(k % n, k / n), towards)
+                marched.as_mut().map_or_else(|| march(tiles, position(i, j), towards), |all| all.next().expect("a march for each cell"))
             } else {
                 let (x0, y0) = (x.floor() as usize, y.floor() as usize);
                 let (x1, y1) = ((x0 + 1).min(n - 1), (y0 + 1).min(n - 1));
