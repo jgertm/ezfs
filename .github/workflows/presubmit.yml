@@ -66,4 +66,4 @@ jobs:
             --runner_exec_properties=EstimatedCPU=8 \
             --runner_exec_properties=EstimatedMemory=16GB \
             --runner_exec_properties=EstimatedFreeDiskBytes=80GB \
-            --script="echo; echo '::endgroup::'; bazel test --config=rbe --config=ci --remote_download_outputs=minimal //... && echo && echo '::group::Clean up the runner'"
+            --script="echo; echo '::endgroup::'; bazel test --config=rbe --config=ci --remote_download_outputs=minimal //... && echo Done. && echo '::group::Clean up the runner'"
