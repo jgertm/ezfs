@@ -30,3 +30,12 @@ constraint_value(
     constraint_setting = ":device",
     visibility = ["//visibility:public"],
 )
+
+# The user's Mac, for an action that measures time on its GPU
+# (`run_on_mac` in mac/worker/defs.bzl). Only the platform
+# //tools/buildbuddy:mac has it.
+constraint_value(
+    name = "m1_pro_mac",
+    constraint_setting = ":device",
+    visibility = ["//visibility:public"],
+)

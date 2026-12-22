@@ -1,0 +1,49 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load(":defs.bzl", "mac_hello")
+
+# All that the Mac needs to become a worker, for a Mac without SSH:
+# README.md, "Install the worker".
+genrule(
+    name = "worker",
+    srcs = [
+        "executor.yaml",
+        "ezfs.mac-worker.plist",
+        "install.py",
+        "sandbox.sb",
+        "worker.py",
+        "//deck/worker:when_idle.py",
+        "@buildbuddy_executor//:executor_mac",
+    ],
+    outs = ["mac-worker.tar"],
+    # Flat: each file has the name that install.py looks for.
+    cmd = "mkdir flat/ && cp -L $(SRCS) flat/ && chmod 755 flat/*.py flat/executor && tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf $@ -C flat .",
+    tags = ["manual"],
+)
+
+# One action on the Mac: its GPU, and that the sandbox hides the user's
+# files and the key. README.md, "Check the worker".
+mac_hello(
+    name = "hello",
+    command = """
+        set -eu
+        root=/Users/Shared/ezfs-worker
+        for hidden in /Users/*/ $root/key.env; do
+            [ "$hidden" = /Users/Shared/ ] && continue
+            if ls "$hidden" > /dev/null 2>&1 && [ -d "$hidden" ] || cat "$hidden" > /dev/null 2>&1; then echo "the sandbox shows $hidden" >&2; exit 1; fi
+        done
+        { date -u +%FT%TZ; sw_vers -productVersion; /usr/sbin/sysctl -n machdep.cpu.brand_string; } > "$1"
+    """,
+    tags = ["manual"],
+)
+
+# When the Mac is idle. deck/worker/worker_test.py has what becomes of a
+# command when it is not.
+py_test(
+    name = "worker_test",
+    size = "small",
+    srcs = [
+        "worker.py",
+        "worker_test.py",
+    ],
+    legacy_create_init = 0,
+)

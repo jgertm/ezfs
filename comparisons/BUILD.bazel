@@ -2,7 +2,7 @@ load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//assets/aircraft:fleet.bzl", "FLEET")
 load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
-load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "optimised", "turns_flag", "views_flag")
+load(":defs.bzl", "COMPARISON", "VISIBLE", "drawer", "drawer_inputs_test", "flight", "flight_comparison", "heatmap_comparison", "mac_cells", "optimised", "optimised_for_mac", "turns_flag", "views_flag")
 
 _REPORTER_DEPS = [
     "//gallery",
@@ -66,7 +66,10 @@ rust_binary(
         "@crates//:png",
         "@crates//:serde_json",
         "@crates//:wgpu",
-    ],
+    ] + select({
+        "@platforms//os:macos": ["//native:macos_sdk"],
+        "//conditions:default": [],
+    }),
 )
 
 rust_test(
@@ -145,30 +148,44 @@ optimised(
     tags = ["manual"],
 )
 
-py_binary(
-    name = "keep",
-    srcs = ["keep.py"],
-    args = [
-        "--program=$(rootpath :timer_to_keep)",
-        "$(rootpath //render:prepared)",
-        "$(rootpaths //render:wgsl)",
-    ],
-    data = [
-        ":timer_to_keep",
-        "//render:prepared",
-        "//render:wgsl",
-    ],
-    legacy_create_init = 0,
-    tags = ["manual"],
-)
+[
+    py_binary(
+        name = name,
+        srcs = ["keep.py"],
+        args = [
+            "--to=" + to,
+            "--program=$(rootpath %s)" % program,
+            "$(rootpath //render:prepared)",
+            "$(rootpaths //render:wgsl)",
+        ],
+        data = [
+            program,
+            "//render:prepared",
+            "//render:wgsl",
+        ],
+        legacy_create_init = 0,
+        main = "keep.py",
+        tags = ["manual"],
+    )
+    for name, to, program in [
+        ("keep", "kept", ":timer_to_keep"),
+        ("keep_mac", "kept_mac", ":time_cells_mac"),
+    ]
+]
 
-filegroup(
-    name = "kept",
-    srcs = glob(
-        ["kept/**"],
-        allow_empty = True,
-    ),
-)
+[
+    filegroup(
+        name = name,
+        srcs = glob(
+            [name + "/**"],
+            allow_empty = True,
+        ),
+    )
+    for name in [
+        "kept",
+        "kept_mac",
+    ]
+]
 
 turns_flag(
     name = "turns",
@@ -293,6 +310,33 @@ flight_comparison(
     ]
 ]
 
+# The address of a view of the region, but its place.
+_REGION = "?" + "&".join([
+    "hide-aircraft",
+    "camera=cockpit",
+    "agl=229",
+    "pitch=-3",
+    "speed=68",
+    "date=2026-06-15",
+    "time=20:10",
+    "clouds=",
+    "marine=none",
+    "wind=0,0",
+    "sound=off",
+    "scale=0.75",
+])
+
+# Low, where the most is near: a cell looks from its middle, and none of
+# the middles is beside a downtown, a bridge or a runway.
+_SPOTS = {
+    "Downtown SF": "lat=37.7990&lon=-122.3930&heading=200&agl=150",
+    "Golden Gate": "lat=37.8095&lon=-122.4935&heading=45&agl=190",
+    "SFO final 28R": "lat=37.6051&lon=-122.3371&heading=298&agl=105",
+    "Downtown Oakland": "lat=37.8000&lon=-122.2560&heading=290&agl=150",
+    "Downtown San Jose": "lat=37.3140&lon=-121.8860&heading=352&agl=150",
+    "Palo Alto final 31": "lat=37.4498&lon=-122.1038&heading=322&agl=60",
+}
+
 # How fast the Deck draws each place of the region: at noon, in clear air,
 # 750 ft above the ground, at the render scale of the flight above. The
 # air is still and the sky is clear so that the map shows the places. And
@@ -301,31 +345,9 @@ flight_comparison(
 heatmap_comparison(
     name = "heatmap_comparison",
     maps = {
-        "region": "?" + "&".join([
-            "hide-aircraft",
-            "camera=cockpit",
-            "agl=229",
-            "pitch=-3",
-            "speed=68",
-            "date=2026-06-15",
-            "time=20:10",
-            "clouds=",
-            "marine=none",
-            "wind=0,0",
-            "sound=off",
-            "scale=0.75",
-        ]),
+        "region": _REGION,
     },
-    # Low, where the most is near: a cell looks from its middle, and none of
-    # the middles is beside a downtown, a bridge or a runway.
-    spots = {
-        "Downtown SF": "lat=37.7990&lon=-122.3930&heading=200&agl=150",
-        "Golden Gate": "lat=37.8095&lon=-122.4935&heading=45&agl=190",
-        "SFO final 28R": "lat=37.6051&lon=-122.3371&heading=298&agl=105",
-        "Downtown Oakland": "lat=37.8000&lon=-122.2560&heading=290&agl=150",
-        "Downtown San Jose": "lat=37.3140&lon=-121.8860&heading=352&agl=150",
-        "Palo Alto final 31": "lat=37.4498&lon=-122.1038&heading=322&agl=60",
-    },
+    spots = _SPOTS,
     aircraft = FLEET,
     aircraft_query = "?" + "&".join([
         "terrain=sky",
@@ -344,6 +366,39 @@ heatmap_comparison(
         "scale=0.75",
     ]),
     timer = ":cell_timer",
+)
+
+# The same views on the Mac of the user, whose GPU is of another kind, at the
+# size of its canvas: README.md, "On the Mac". Not a comparison: the Mac is
+# asleep or in use most of the time, and the presubmit cannot wait for it.
+optimised_for_mac(
+    name = "time_cells_mac",
+    program = ":time_cells",
+    tags = ["manual"],
+)
+
+drawer(
+    name = "mac_timer",
+    aircraft = ":stand_in",
+    manifest = "stand_in/aircraft.json",
+    program = ":time_cells_mac",
+    tags = ["manual"],
+)
+
+mac_cells(
+    name = "mac",
+    drawer = ":mac_timer",
+    frames = 16,
+    height = 1724,
+    kept = ":kept_mac",
+    only = ":only",
+    out = "mac.json",
+    query = _REGION,
+    tags = ["manual"],
+    turns = ":turns",
+    view = ":view",
+    views = ["--level=11"] + ["--spot=%s=%s" % spot for spot in _SPOTS.items()],
+    width = 3024,
 )
 
 # The script that draws the models of a report, with three.js in it.

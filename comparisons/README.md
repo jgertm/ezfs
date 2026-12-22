@@ -191,6 +191,31 @@ The build also makes a picture of each view with each version, `<view>.kept.png`
 `comparisons/kept/` holds what `keep` wrote. Git ignores it. Both versions read the data of the world as it is now.
 If you change the arguments of the timer, run `keep` again.
 
+### On the Mac
+
+The GPU of the Mac is of a different kind. A shader that is faster on the Deck can be slower there.
+Time the same views on the [Mac](../mac/worker/README.md), at the size of its display:
+
+1. Keep the timer for the Mac before the change.
+
+   ```sh
+   bazelisk run --config=rbe //comparisons:keep_mac
+   ```
+
+2. Change a shader or the Rust code of the simulator.
+3. Time both versions in turn.
+
+   ```sh
+   bazelisk build --config=rbe //comparisons:mac --//comparisons:turns=16 --//comparisons:only="Downtown SF"
+   ```
+
+The action waits until nobody uses the Mac. The timer is the native program, which uses Metal through `wgpu`, as Firefox does.
+The Mac does not tell its clocks, so the noise includes their changes.
+Two equal versions differed by 1 % or less in each view, and by 0.5 % or less in the GPU time, with 16 turns.
+
+The GPU of the Mac works on more than one pass at a time. Thus the times of its passes overlap, and their sum is more than the GPU time.
+Some thin edges are not the same in each picture. Two equal versions differed in 324 of 5.2 million pixels in one view.
+
 | In the report | Meaning |
 |---|---|
 | Orange | The time of a frame. A darker color is slower. Both maps have the same scale. |

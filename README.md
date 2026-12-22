@@ -121,6 +121,7 @@ See the [credits guide](credits/README.md) for attribution, derived data, and so
 | Controls, flight state, and instruments | [Controls](input/), [flight session](session/), [instruments](app/src/instruments.md) |
 | Native program and Steam Deck installation | [Native guide](native/README.txt), [Steam Deck guide](deck/README.txt) |
 | Remote actions on the Steam Deck | [Deck worker](deck/worker/README.md) |
+| Remote actions on the Mac | [Mac worker](mac/worker/README.md) |
 | Browser application and public site | [Application](app/), [web files](web/), [server](server/), [deployment guide](deploy/README.md) |
 | Coordinate systems and elevation data | [Geodesy](geodesy/), [tile formats](terrain/), [tile generator](tiler/) |
 | Airports, buildings, bridges, and roads | [Source assets](assets/), [survey tools](surveyor/), [landmark models](modeller/), [road tiles](paver/) |

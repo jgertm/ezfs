@@ -1,6 +1,12 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load(":defs.bzl", "deck_hello")
 
+# The Mac's worker has the same (//mac/worker).
+exports_files(
+    ["when_idle.py"],
+    visibility = ["//mac/worker:__pkg__"],
+)
+
 # Puts the worker on the Deck (README.md).
 #   bazelisk run //deck/worker:install -- deck@steamdeck.local
 py_binary(

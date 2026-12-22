@@ -16,3 +16,12 @@ http_file(
     integrity = "sha256-1VgVz+qjDzvCKyMAMb4URV0dWso2STM8xdP4cfJXwDI=",
     url = "https://github.com/buildbuddy-io/buildbuddy/releases/download/v2.330.0/executor-enterprise-linux-amd64-static",
 )
+
+# The same release for the Mac (//mac/worker). 240 MB.
+http_file(
+    name = "executor_darwin_arm64",
+    downloaded_file_path = "executor",
+    executable = True,
+    integrity = "sha256-xbfRIlazX0iUX/fhs5d8NdU1k9miajnIQbsD5v4DeeQ=",
+    url = "https://github.com/buildbuddy-io/buildbuddy/releases/download/v2.330.0/executor-enterprise-darwin-arm64",
+)

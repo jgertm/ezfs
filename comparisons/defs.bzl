@@ -2,6 +2,7 @@
 
 load("@rules_python//python:defs.bzl", "py_test")
 load("//deck/worker:defs.bzl", "ON_DECK", "ON_DECK_ALONE", "run_on_deck")
+load("//mac/worker:defs.bzl", "ON_MAC", "run_on_mac")
 
 # The tags of a target whose files are compared. `comparison` is how the
 # target is found; `manual` keeps it out of `bazel test //...`.
@@ -19,6 +20,21 @@ _opt = transition(
     outputs = ["//command_line_option:compilation_mode"],
 )
 
+def _opt_mac_impl(_settings, _attr):
+    return {
+        "//command_line_option:compilation_mode": "opt",
+        "//command_line_option:platforms": "//platforms:macos_arm64",
+    }
+
+_opt_mac = transition(
+    implementation = _opt_mac_impl,
+    inputs = [],
+    outputs = [
+        "//command_line_option:compilation_mode",
+        "//command_line_option:platforms",
+    ],
+)
+
 def _optimised_impl(ctx):
     executable = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.symlink(output = executable, target_file = ctx.executable.program, is_executable = True)
@@ -29,6 +45,14 @@ optimised = rule(
     executable = True,
     doc = "A program built with -c opt, as a drawer has it.",
     attrs = {"program": attr.label(mandatory = True, executable = True, cfg = _opt)},
+)
+
+# The same for the Mac.
+optimised_for_mac = rule(
+    implementation = _optimised_impl,
+    executable = True,
+    doc = "A program built with -c opt for the Mac.",
+    attrs = {"program": attr.label(mandatory = True, executable = True, cfg = _opt_mac)},
 )
 
 DrawerInfo = provider(doc = "What draws pictures.", fields = {
@@ -290,7 +314,7 @@ def _choice(ctx):
         fail("--//comparisons:turns needs the views to time: --//comparisons:only or --//comparisons:view")
     program = [file for file in ctx.files.kept if file.basename == "time_cells"]
     if not program:
-        fail("nothing is kept to time this against: run `bazelisk run --config=rbe //comparisons:keep` before the change")
+        fail("nothing is kept to time this against: run `bazelisk run --config=rbe //comparisons:%s` before the change" % ("keep_mac" if ctx.attr.on_mac else "keep"))
     return arguments + ["--turns=%d" % turns, "--kept=" + program[0].dirname], ctx.files.kept
 
 def _cells_impl(ctx):
@@ -302,7 +326,7 @@ def _cells_impl(ctx):
         choice = choice + ["--pictures=" + pictures.path]
     drawer = ctx.attr.drawer[DefaultInfo].files_to_run
     info = ctx.attr.drawer[DrawerInfo]
-    run_on_deck(
+    (run_on_mac if ctx.attr.on_mac else run_on_deck)(
         ctx,
         executable = drawer,
         arguments = [
@@ -321,23 +345,32 @@ def _cells_impl(ctx):
     )
     return [DefaultInfo(files = depset(outputs))]
 
+_CELLS_ATTRS = {
+    "query": attr.string(mandatory = True),
+    "drawer": attr.label(mandatory = True, executable = True, cfg = "target"),
+    "width": attr.int(mandatory = True),
+    "height": attr.int(mandatory = True),
+    "frames": attr.int(mandatory = True),
+    "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
+    "only": attr.label(providers = [ViewsInfo], doc = "For a region, the flag that names some of its views."),
+    "view": attr.label(providers = [ViewsInfo], doc = "With it, the flag that has other views by their addresses."),
+    "turns": attr.label(providers = [TurnsInfo], doc = "With it, the flag that times a change."),
+    "kept": attr.label(allow_files = True, doc = "What the change is timed against."),
+    "out": attr.output(mandatory = True),
+}
+
 _cells = rule(
     implementation = _cells_impl,
     doc = "The frame times of the region or of an aircraft, by one action that has the Deck to itself.",
-    attrs = {
-        "query": attr.string(mandatory = True),
-        "drawer": attr.label(mandatory = True, executable = True, cfg = "target"),
-        "width": attr.int(mandatory = True),
-        "height": attr.int(mandatory = True),
-        "frames": attr.int(mandatory = True),
-        "views": attr.string_list(mandatory = True, doc = "The arguments of the program that say what is timed: the region, or an aircraft."),
-        "only": attr.label(providers = [ViewsInfo], doc = "For a region, the flag that names some of its views."),
-        "view": attr.label(providers = [ViewsInfo], doc = "With it, the flag that has other views by their addresses."),
-        "turns": attr.label(providers = [TurnsInfo], doc = "With it, the flag that times a change."),
-        "kept": attr.label(allow_files = True, doc = "What the change is timed against."),
-        "out": attr.output(mandatory = True),
-    },
+    attrs = _CELLS_ATTRS | {"on_mac": attr.bool(default = False)},
     exec_compatible_with = ON_DECK_ALONE,
+)
+
+mac_cells = rule(
+    implementation = _cells_impl,
+    doc = "The frame times of some views on the Mac, whose GPU is of another kind (README.md). Its `drawer` has the timer for the Mac.",
+    attrs = _CELLS_ATTRS | {"on_mac": attr.bool(default = True)},
+    exec_compatible_with = ON_MAC,
 )
 
 def heatmap_comparison(name, maps, timer, aircraft = [], aircraft_query = "", spots = {}, level = 11, frames = 16, width = 1280, height = 800, visibility = VISIBLE, **kwargs):

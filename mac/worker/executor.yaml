@@ -1,0 +1,18 @@
+# The options of BuildBuddy's executor. key.env sets the key (worker.py).
+# The paths are those of install.py.
+listen: "127.0.0.1"
+port: 18980
+monitoring_port: 18990
+executor:
+  app_target: "grpcs://remote.buildbuddy.io"
+  api_key: "${BUILDBUDDY_EXECUTOR_KEY}"
+  pool: "mac"
+  root_directory: "/Users/Shared/ezfs-worker/work/builds"
+  local_cache_directory: "/Users/Shared/ezfs-worker/work/filecache"
+  # 8 GB. The site is 2.6 GB, and macOS has no lazy inputs: the first
+  # action downloads all of it, the next ones only what changed.
+  local_cache_size_bytes: 8000000000
+  enable_bare_runner: true
+  default_isolation_type: "none"
+  # Each action measures time.
+  max_concurrent_tasks: 1

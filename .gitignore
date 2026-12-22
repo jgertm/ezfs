@@ -11,3 +11,4 @@ __pycache__/
 /comparisons/main/
 # The timer that a change is timed against (comparisons/keep.py).
 /comparisons/kept/
+/comparisons/kept_mac/

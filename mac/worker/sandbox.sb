@@ -1,0 +1,21 @@
+; What an action can do on the Mac: README.md, "Sandbox".
+(version 1)
+(allow default)
+
+; It writes only to the worker's directory and to the system's temporary
+; ones, where Metal keeps its compiled shaders.
+(deny file-write*)
+(allow file-write*
+    (subpath (string-append (param "ROOT") "/work"))
+    (subpath "/private/tmp")
+    (subpath "/private/var/folders")
+    (subpath "/dev"))
+
+; It reads none of the user's files. A rule for file-read-data goes before
+; one for file-read*, so all three have the same operation.
+(deny file-read-data (subpath "/Users") (subpath "/Volumes"))
+(allow file-read-data (subpath (param "ROOT")))
+(deny file-read-data (literal (string-append (param "ROOT") "/key.env")))
+
+; It controls no other program.
+(deny appleevent-send)

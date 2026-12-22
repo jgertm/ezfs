@@ -35,6 +35,7 @@ The remote machines run the actions in the `ubuntu:24.04` image, which is also t
 The platform is `//tools/buildbuddy:linux`.
 An action with the constraint `//platforms:steam_deck` runs on the [Steam Deck](../../deck/worker/README.md).
 An action with the constraint `//platforms:steam_deck_alone` runs there with no other action at the same time.
+An action with the constraint `//platforms:m1_pro_mac` runs on the [Mac](../../mac/worker/README.md).
 
 ## Downloads
 
