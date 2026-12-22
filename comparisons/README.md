@@ -28,6 +28,50 @@ bazelisk build --config=rbe //assets/aircraft/pc21:pc21_comparison
 The pictures are in `bazel-bin/assets/aircraft/pc21/pc21_comparison/`.
 To draw one picture, build its target, such as `//assets/aircraft/pc21:pc21_comparison_side`.
 
+## In a pull request
+
+The [presubmit](../.github/workflows/presubmit.yml) compares the merge of a pull request with its parent on `main`. [ci.py](ci.py) does the work of the jobs.
+
+| Job | Function |
+|---|---|
+| `find` | Finds the comparisons of both commits. A comparison that only one commit has is new or removed. |
+| `compare` | Makes one comparison for both commits, and its report. There is a job for each comparison. |
+| `report` | Attaches the reports to the pull request, writes the comment, and sets the commit status `comparisons`. |
+
+Do these steps if the comment shows a difference:
+
+1. Open each report from the comment, or from the **Artifacts** tab.
+2. Tick **I reviewed the reports** in the comment.
+
+A merge requires the status `comparisons`. It passes if nothing differs, or if the owner of the repository ticked the box.
+The tick stays valid for later commits of the pull request. Remove the tick to block the merge again.
+[review.yml](../.github/workflows/review.yml) counts the tick.
+
+If the Steam Deck is asleep or off, the job waits a maximum of five hours. Then it fails, and the merge stays blocked.
+Wake the Deck and run the failed jobs again. The pictures that it drew before are in the cache.
+
+## Reports
+
+[report.rs](src/report.rs) compares the files by name.
+
+| File | The report shows |
+|---|---|
+| `.png` | `main` on the left of a line, and the change on the right. Drag the line. |
+| `.json` | A table of the values that changed |
+| Other text | The lines that changed |
+| Other files | The size and the checksum |
+
+Two pictures are the same within the [limit of the gallery](../gallery/README.md). JSON files are the same if their values are equal.
+The largest difference comes first. GitHub limits the size of an artifact, so a long report has more than one page.
+
+To make a report on this machine, put the files of `main` in `comparisons/main/`, with their paths from `bazel-bin/`. Then build the report.
+
+```sh
+bazelisk build --config=rbe --//comparisons:compared=//assets/aircraft/pc21:pc21_comparison //comparisons:report
+```
+
+`bazel-bin/comparisons/report.json` has the pages.
+
 ## Add a comparison
 
 - For a scene, add it to [the gallery](../gallery/BUILD.bazel).

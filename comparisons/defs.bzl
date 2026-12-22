@@ -115,3 +115,33 @@ def picture_comparison(name, pictures, **kwargs):
         tags = COMPARISON,
         **kwargs
     )
+
+def _named(file):
+    # `comparisons/main/` is where main's files are (ci.py).
+    return "%s=%s" % (file.short_path.removeprefix("comparisons/main/"), file.path)
+
+def _report_impl(ctx):
+    out = ctx.actions.declare_file(ctx.label.name + ".json")
+    args = ctx.actions.args()
+    args.add_all(ctx.files.before, before_each = "--before", map_each = _named, expand_directories = False)
+    args.add_all(ctx.files.after, before_each = "--after", map_each = _named, expand_directories = False)
+    args.add("--out", out)
+    ctx.actions.run(
+        executable = ctx.executable._reporter,
+        arguments = [args],
+        inputs = ctx.files.before + ctx.files.after,
+        outputs = [out],
+        mnemonic = "ComparisonReport",
+        progress_message = "Comparing %d files with the %d of main" % (len(ctx.files.after), len(ctx.files.before)),
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+report = rule(
+    implementation = _report_impl,
+    doc = "What changed between two sets of files: the JSON file of src/report.rs.",
+    attrs = {
+        "before": attr.label_list(allow_files = True, doc = "The files of main, in main/ with the paths they have there."),
+        "after": attr.label(allow_files = True, doc = "The files of the change."),
+        "_reporter": attr.label(default = "//comparisons:reporter", executable = True, cfg = "exec"),
+    },
+)

@@ -33,6 +33,8 @@ rust_library(
         "//app:__pkg__",
         # Their tests start the server for a page to run a shader in.
         "//clouds:__pkg__",
+        # What counts as the same picture.
+        "//comparisons:__pkg__",
         # The Steam Deck bundle's test of its server.
         "//deck:__pkg__",
         # The public site's tests: what a flight fetches, and the site
