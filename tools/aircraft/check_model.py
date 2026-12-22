@@ -85,6 +85,13 @@ def measure(nodes, check, airframe):
         node = nodes[names[0]]
         axis, origin = tuple(node["extras"]["articulation"]["axis"]), node["origin"]
         return 2 * max(g.norm(g.cross(g.sub(p, origin), axis)) for p in points_of(nodes, names)) / metre
+    if kind == "ground_length":
+        # Along the ground as the aircraft stands on it, which is how a
+        # manual gives the length of one that stands nose up. `pitch` gives
+        # the attitude in degrees if the manual draws it at another one.
+        pitch = math.radians(af.number(airframe, check["pitch"])) if "pitch" in check else ground(airframe)[1]
+        along = [p[Z] * math.cos(pitch) + p[Y] * math.sin(pitch) for p in points_of(nodes, selected(nodes, check["nodes"]))]
+        return (max(along) - min(along)) / metre
     axis = af.AXES[check["axis"]]
     if kind == "separation":
         return (nodes[check["to"]]["origin"][axis] - nodes[check["from"]]["origin"][axis]) / metre

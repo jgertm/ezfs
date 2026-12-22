@@ -7,6 +7,7 @@
 //! directory, as `bazel run` starts it.
 
 mod bench;
+mod film;
 #[cfg(target_os = "linux")]
 mod gamescope;
 mod heaps;
@@ -78,6 +79,11 @@ pub struct Cli {
     /// Where the site is: the directory with web/ and assets/
     #[arg(long)]
     site: Option<PathBuf>,
+
+    /// The index of the site's tars, from the site's root: for a site
+    /// that has one, and not the program's own list of them
+    #[arg(long, value_name = "INDEX")]
+    tars: Option<PathBuf>,
 
     /// Where the --bench report goes; by default
     /// ~/.local/share/ezfs/benchmarks/ (or $XDG_DATA_HOME's)
@@ -175,6 +181,27 @@ pub struct Cli {
     #[arg(long)]
     fly_frames: Option<u32>,
 
+    /// With --headless, write a video to this file, MP4: of the flight
+    /// from --query or --scene, --seconds long, with the same frames each
+    /// time (native/src/film.rs); or, with --replay, of the window
+    #[arg(long, value_name = "FILE")]
+    video: Option<PathBuf>,
+
+    /// With --headless, fly the flight from --query or --scene as fast
+    /// as the machine draws it, and write how long each frame took to
+    /// this file, JSON
+    #[arg(long, value_name = "FILE")]
+    frame_times: Option<PathBuf>,
+
+    /// With --frame-times, how many times to fly. Of each frame's times,
+    /// the median is written
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u32).range(1..))]
+    laps: u32,
+
+    /// With --video or --frame-times, how long the flight is, s
+    #[arg(long, default_value_t = 10.0)]
+    seconds: f64,
+
     /// With --replay, hold this level in place of the recorded ones:
     /// render scale, detail rung, frame rate and reach, as 0.75,2,60,3
     #[arg(long, value_name = "SCALE,RUNG,RATE,REACH")]
@@ -263,6 +290,15 @@ pub fn describe() -> String {
 }
 
 pub fn open_site(root: &Path) -> Result<site::Site, String> {
+    open_with(root, None)
+}
+
+/// The site at `root`, with its tars as `--tars` gives them.
+pub fn open_with(root: &Path, tars: Option<&Path>) -> Result<site::Site, String> {
+    if let Some(index) = tars {
+        let text = std::fs::read_to_string(root.join(index)).map_err(|e| format!("the site at {}: {}: {e}", root.display(), index.display()))?;
+        return site::Site::open_indexed(root, &text).map_err(|e| format!("the site at {}: {e}", root.display()));
+    }
     let tars = std::fs::read_to_string(root.join(SITE_TARS)).map_err(|e| format!("the site at {}: {SITE_TARS}: {e}", root.display()))?;
     site::Site::open(root, &tars).map_err(|e| format!("the site at {}: {e}", root.display()))
 }
@@ -305,18 +341,19 @@ fn run(cli: Cli) -> Result<(), String> {
             false => window::replay(cli, root, path),
         };
     }
-    let set = scenes::read(&root, &cli.set)?;
+    // Only what takes a scene by its name reads the scenes.
+    let set = || scenes::read(&root, &cli.set);
     if let Some(dir) = &cli.pictures {
         if !cli.headless || cli.bench {
             return Err("--pictures is for --headless --scenes".into());
         }
-        return bench::pictures(&cli, &root, &scenes::pick(&set, &cli.scenes)?, dir);
+        return bench::pictures(&cli, &root, &scenes::pick(&set()?, &cli.scenes)?, dir);
     }
     if cli.bench {
         if cli.picture.is_some() {
             return Err("--picture is for a scene, not --bench".into());
         }
-        let wanted = scenes::pick(&set, &cli.scenes)?;
+        let wanted = scenes::pick(&set()?, &cli.scenes)?;
         let out = cli.out.clone().unwrap_or_else(benchmarks_dir);
         return match cli.headless {
             true => bench::headless(&cli, &root, &wanted, &out),
@@ -325,10 +362,16 @@ fn run(cli: Cli) -> Result<(), String> {
     }
     let query = match (&cli.scene, &cli.query) {
         (Some(_), Some(_)) => return Err("--scene or --query, not both".into()),
-        (Some(name), None) => scenes::pick(&set, std::slice::from_ref(name))?.remove(0).query,
+        (Some(name), None) => scenes::pick(&set()?, std::slice::from_ref(name))?.remove(0).query,
         (None, Some(query)) => query.clone(),
         (None, None) => "?".into(),
     };
+    if cli.video.is_some() || cli.frame_times.is_some() {
+        if !cli.headless {
+            return Err("--video and --frame-times need --headless".into());
+        }
+        return film::film(&cli, &root, &query);
+    }
     if let Some(frames) = cli.fly_frames {
         if !cli.headless {
             return Err("--fly-frames needs --headless".into());

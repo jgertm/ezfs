@@ -1,7 +1,7 @@
 // The changed pixels of a picture, marked on the change in dim grey: the
 // hue is the way a pixel went, from DARKER through RECOLOURED, as bright
 // as before, to BRIGHTER, and the strength is how far, on a logarithmic
-// scale from the least that counts as different to black against white.
+// scale from one level to black against white.
 // Made here from the two pictures, not stored in the report, whose size
 // GitHub limits.
 const DARKER = [40, 130, 255];
@@ -25,15 +25,14 @@ const highlight = (form) => {
   const a = pixels(before).data;
   const marked = pixels(after);
   const b = marked.data;
-  const tolerance = Number(form.dataset.tolerance);
   for (let i = 0; i < b.length; i += 4) {
     const far = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
     const way = far && (luminance(b, i) - luminance(a, i)) / far; // -1 to 1
     const grey = 0.4 * luminance(b, i);
     b[i] = b[i + 1] = b[i + 2] = grey;
-    if (far > tolerance) {
+    if (far > 0) {
       const hue = mix(RECOLOURED, way < 0 ? DARKER : BRIGHTER, Math.abs(way));
-      const strength = FAINTEST + ((1 - FAINTEST) * Math.log(far / tolerance)) / Math.log(255 / tolerance);
+      const strength = FAINTEST + ((1 - FAINTEST) * Math.log(far)) / Math.log(255);
       b.set(mix([grey, grey, grey], hue, strength), i);
     }
   }

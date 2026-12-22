@@ -11,7 +11,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 #[path = "worker.rs"]
-mod worker;
+pub mod worker;
 
 use futures_executor::{LocalPool, LocalSpawner};
 use futures_util::task::LocalSpawnExt;
@@ -193,7 +193,7 @@ pub fn read_optional(path: &str) -> Option<Vec<u8>> {
 
 /// Read and prepare an owned CPU asset, keeping Rc caches and all GPU work on
 /// the frame thread. The caller holds a fetch-gate slot through completion, so
-/// at most five jobs (including completed results) can be retained at once.
+/// at most as many jobs as the gate has slots (including completed results) can be retained at once.
 pub async fn read_decoded<T: Send + 'static>(
     path: &str,
     decode: impl FnOnce(Vec<u8>) -> Result<T, String> + Send + 'static,

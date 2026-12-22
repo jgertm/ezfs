@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays a window of a session record on the Deck (replay.py): a paced pass in a window for frame
-# times, then, when stills or a clip are asked for, a pass with no window for pictures.
+# times, then, when stills, a clip or a video are asked for, a pass with no window for pictures.
 # Arguments: program, record directory, from, to, then the program's other replay arguments.
 # Each pass writes to out/<pass>/ beside the record. The installed game's files are not touched.
 set -u
@@ -18,6 +18,7 @@ timing=()
 while (($#)); do
   case $1 in
     --stills|--clip-every) pictures+=("$1" "$2"); shift 2;;
+    --video) pictures+=("$1" "$out/pictures/$2"); shift 2;;
     *) timing+=("$1"); shift;;
   esac
 done

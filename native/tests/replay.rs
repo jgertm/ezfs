@@ -53,7 +53,12 @@ fn a_recorded_flight_replays_to_the_same_pictures() {
     assert_eq!(report["most_distance_m"], 0.0, "{report}");
     assert!(report["notes"].as_array().unwrap().is_empty(), "{report}");
     let again = out.join("again");
-    launch::run(&["--headless", "--replay", &s(&records), "--stills", &stills.join(","), "--out", &s(&again), "--timeout", "240"]);
+    launch::run(&["--headless", "--replay", &s(&records), "--stills", &stills.join(","), "--video", &s(&out.join("window.mp4")), "--out", &s(&again), "--timeout", "240"]);
+    // The video lasts as long as the record by its clock, which is the
+    // machine's: here longer than the 10 s flown.
+    let video = fs::read(out.join("window.mp4")).unwrap();
+    let frames = video::read(&video).unwrap().frames.len();
+    assert!(frames > 300, "{frames} frames");
     // The terrain tiles each still was drawn with, by each replay, for
     // the message.
     let tiles = |dir: &std::path::Path| -> serde_json::Map<String, serde_json::Value> {

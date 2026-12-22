@@ -4,6 +4,10 @@
 # then selects the platform //tools/buildbuddy:deck.
 ON_DECK = ["//platforms:steam_deck"]
 
+# The same for an action that measures time: no other action runs on the
+# Deck at the same time (//tools/buildbuddy:deck_alone).
+ON_DECK_ALONE = ["//platforms:steam_deck_alone"]
+
 # In the worker's sandbox (worker.py).
 _WHEN_IDLE = "/home/worker/bin/when_idle.py"
 
@@ -14,7 +18,8 @@ def run_on_deck(ctx, executable, arguments, outputs, action = None, inputs = [],
     from the beginning later. Thus it must not read its own outputs.
 
     Args:
-      ctx: the context of a rule with `exec_compatible_with = ON_DECK`.
+      ctx: the context of a rule with `exec_compatible_with = ON_DECK` or
+        `ON_DECK_ALONE`.
       executable: the program, a File or a FilesToRunProvider, or the path
         of a program of SteamOS.
       arguments: its arguments, a list of strings.

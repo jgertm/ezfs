@@ -10,6 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+mod film;
+pub use film::Lap;
 #[cfg(not(stage))]
 mod hands;
 #[cfg(not(stage))]
@@ -46,6 +48,20 @@ pub const OPT_LEVEL: &str = env!("EZFS_OPT_LEVEL");
 
 /// wgpu's major version, as the workspace's Cargo.toml asks for it.
 pub const WGPU_VERSION: &str = "30";
+
+/// Has files prepared on the frame thread, as the page has them: for a
+/// test that counts frames.
+pub fn prepare_inline() {
+    platform::worker::prepare_inline();
+}
+
+/// Loads as much at once as the machine can take: for a program that draws
+/// stills and flies nothing. Call it before the first simulator starts.
+pub fn load_wide() {
+    let files = 24;
+    crate::gate::widen(files);
+    platform::worker::widen(4, files as usize);
+}
 
 /// How the simulator is set up by the program that drives it.
 pub struct Options {
@@ -389,6 +405,12 @@ impl Sim {
         }
     }
 
+    /// The months that the land's colour on the GPU is blended for, and
+    /// the share of the way between them (`land::Land::blended`).
+    pub fn land_blended(&self) -> Option<(usize, usize, f32)> {
+        self.app.borrow().land.borrow().blended()
+    }
+
     /// The traffic's rows the renderer sent with its last frame: the
     /// odometers that place every vehicle, and the hour's share.
     pub fn traffic_sent(&self) -> [u32; 36] {
@@ -493,6 +515,12 @@ impl Sim {
     /// something else now (`lights::Lights::kept`).
     pub fn lamps_kept(&self) -> (usize, usize, usize) {
         self.app.borrow().lights.borrow().kept()
+    }
+
+    /// Where the lights near enough are drawn, ECEF, in the order they
+    /// are drawn in.
+    pub fn lamps_drawn(&self) -> Vec<glam::DVec3> {
+        self.app.borrow().lights.borrow().at()
     }
 
     pub fn renderer(&self) -> std::cell::Ref<'_, render::Renderer> {

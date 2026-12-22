@@ -190,8 +190,11 @@ fn band(x: f32, lo: f32, hi: f32, footprint: f32) -> f32 {
 // are held in cells of the layers after the waves' in their tiles'
 // array (render::gpu, `LandAtlas`), each value as 2√r - 1
 // (`land::encode_snorm`).
+// The place in the tile is rounded to the 1/256 texel that a filter reads
+// to, before the cell's is added: the sum is then exact, and the colour
+// is the same in whichever cell the tile is.
 fn land(grid: vec2f, g: vec2f, grain: f32) -> vec3f {
-    let texel = grid * tile.land.x + tile.land.yz;
+    let texel = round(grid * tile.land.x * 256.0) / 256.0 + tile.land.yz;
     let root = 0.5 * textureSampleLevel(wave_tiles, wave_sampler, texel / 256.0, i32(tile.land.w), 0.0).rgb + 0.5;
     let color = root * root;
     if tuned(TUNED_NO_MOTTLE) {
@@ -335,20 +338,19 @@ fn fs(in: VsOut) -> FsOut {
             reflectance = mix(albedo, on.road.surface.color, on.road.cover);
         }
         // The street lights' pools on whatever is there, taken as matt, and
-        // the light seen as points (`Ground::land`), both in the lights' white:
+        // the light seen as points (`Ground::land`), in the lights' colours:
         // none by day.
         if !DAY_ONLY {
-            let city = road_styles.light_colour.rgb;
             let land_at = noise_at3(frame.noise_cell.xyz, frame.noise_frac.xyz, in.position / 4096.0);
             let land = land_points(land_at, up, position_dx, position_dy, on.land);
-            ground += (reflectance / PI * on.street + land / PI) * city;
+            ground += reflectance / PI * on.street * road_styles.light_colours[0].rgb + land / PI;
             // The vehicles' lamps.
             ground += on.traffic;
             // The meter reads the land's light at its mean, as a meter's
             // cell does, not where its sparse points happen to fall on its
             // grid: a turn of the view by a pixel would otherwise change
             // which lights it sees.
-            unmeant = (land - on.land) / PI * city;
+            unmeant = (land - land_mean(on.land)) / PI;
         }
     }
 

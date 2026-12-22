@@ -47,7 +47,7 @@ const BILLBOARD_FACE = 77u; // landmark/billboard/main.rs
 // reflectance 0.3, the guide's brightest interior zone. A lamp's face
 // is that light's luminance on a white surface times a gain, a choice:
 // bright enough to read as a lamp, and dim enough at night that the
-// meter's cap on the brightest 2% (`HIGHLIGHT_EXPOSED`, metering.rs)
+// meter's cap on the brightest 2% (`NIGHT_HIGHLIGHT`, metering.rs)
 // leaves the walls in sight.
 const TUNNEL_K = 0.1;
 const TUNNEL_NIGHT = 105.0;

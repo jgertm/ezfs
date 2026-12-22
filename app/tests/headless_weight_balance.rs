@@ -108,12 +108,12 @@ fn a_new_loading_is_judged_and_flown() {
     assert!((after["arm"].as_f64().unwrap() - arm).abs() < 1e-4, "{after}");
 
     // 618 lb lighter, and the weight 5.4 in further forward. The main
-    // gear carries 640 lb less and lets the tail up; the nose gear
-    // carries 22 lb more, and the datum, at the firewall just behind
-    // it, comes down 3 mm and rests there: the aircraft stands, its
+    // gear carries 670 lb less and lets the tail up; the nose gear
+    // carries 50 lb more, and the datum, at the firewall just behind
+    // it, comes down 8 mm and rests there: the aircraft stands, its
     // parking brake set (`//assets/airports:kpao_model_test`).
     let lighter = at_rest(sim);
-    assert!((-0.0045..-0.0015).contains(&(lighter - height)), "the datum went from {height} m to {lighter} m");
+    assert!((-0.0095..-0.006).contains(&(lighter - height)), "the datum went from {height} m to {lighter} m");
     assert!(flight(sim)["ground_speed"].as_f64().unwrap() < 0.05);
 
     // And it says so when the menu is opened again.

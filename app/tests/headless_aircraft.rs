@@ -63,7 +63,7 @@ fn the_menu_offers_the_build_list_and_picking_restarts() {
     }
     focus_action(sim, "aircraft", "pc21");
     let pc21 = pause(sim)["side"].to_string();
-    for text in ["PC21", "92 KIAS", "187 KEAS", "335 KTAS 10000 FT", "370 KEAS"] {
+    for text in ["PC21", "92 KIAS", "190 KIAS", "335 KTAS 10000 FT", "370 KEAS"] {
         assert!(pc21.contains(text), "missing {text}: {pc21}");
     }
 

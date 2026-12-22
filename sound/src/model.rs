@@ -400,9 +400,9 @@ const FINE: f64 = 0.018;
 const WHINE_BEHIND: f64 = -30.0;
 
 /// `Propeller::ingestion` for an aircraft that has no figure of its own: an
-/// estimate, fitted to a recording of the PC-21 on the ground (TRVp3RrUolo,
-/// 80 s), whose first four harmonics are about level and whose fifth is
-/// 12 dB down.
+/// estimate. Its fall with the harmonics is that of a recording of the PC-21 on
+/// the ground (TRVp3RrUolo, 80 s), whose first four are about level and whose
+/// fifth is 12 dB down.
 pub const INGESTION: f64 = 0.01;
 
 /// In flight as well a blade's thrust varies as it passes the cowling and the

@@ -9,12 +9,21 @@ name = "draw"
 path = "src/draw.rs"
 
 [[bin]]
+name = "join_cells"
+path = "src/join_cells.rs"
+
+[[bin]]
+name = "time_cells"
+path = "src/time_cells.rs"
+
+[[bin]]
 name = "report"
 path = "src/report.rs"
 
 [dependencies]
 app = { path = "../app" }
 base64 = { workspace = true }
+chart = { path = "../chart" }
 clap = { workspace = true }
 gallery = { path = "../gallery" }
 image-webp = { workspace = true }
@@ -25,4 +34,5 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 similar = { workspace = true }
 site = { path = "../site" }
+video = { path = "../video" }
 wgpu = { workspace = true }

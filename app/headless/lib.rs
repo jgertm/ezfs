@@ -41,6 +41,8 @@ pub fn start(query: &str, size: (u32, u32)) -> Sim {
 /// As `start`; an address the simulator cannot start with is the error
 /// the page would show.
 pub fn try_start(query: &str, (width, height): (u32, u32)) -> Result<Sim, String> {
+    // As the page does: a count of frames is then the same on any machine.
+    app::native::prepare_inline();
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
     let site = site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));

@@ -78,8 +78,8 @@ fn says_where_things_are() {
     // The wheels stand on the ground as drawn.
     let placed = rest(&model);
     for wheel in ["nose_wheel", "main_wheel_left", "main_wheel_right"] {
-        let lowest = extreme(&model, &placed, wheel, -UP).y;
-        assert!((lowest - aircraft.ground_y).abs() < 0.005, "{wheel} is at {lowest}");
+        let lowest = corners(&model, &placed, wheel).into_iter().map(|p| aircraft.height_above_ground(p)).fold(f32::MAX, f32::min);
+        assert!(lowest.abs() < 0.005, "{wheel} is {lowest} m above the ground");
     }
 }
 
@@ -185,9 +185,10 @@ fn a_few_boxes_cover_the_shape() {
     let around = cover(&model, 1);
     let total: f32 = boxes.iter().map(|b| b.volume()).sum();
     assert!(total < 0.1 * around[0].volume(), "{total} m^3 of {}", around[0].volume());
-    // The span and the length are both there.
+    // The span and the length are both there; the published length, 8.28
+    // m, is that of the aircraft standing nose up, 0.14 m more.
     let size = around[0].max - around[0].min;
-    assert!((size.x - 11.0).abs() < 0.1 && (size.z - 8.28).abs() < 0.1, "{size}");
+    assert!((size.x - 11.0).abs() < 0.1 && (size.z - 8.14).abs() < 0.1, "{size}");
 }
 
 #[test]

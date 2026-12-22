@@ -1422,7 +1422,7 @@ gallery(
             name = "san-francisco-overcast-night",
             compared = "weather",
             title = "San Francisco under an overcast at night",
-            about = "Midnight without a moon, 1,000 ft over the bay under stratus based at 1,500 ft, looking at the city: its lights below a dark, close ceiling.",
+            about = "Midnight without a moon, 1,000 ft over the bay under stratus based at 1,500 ft, looking at the city: its lights below, and the close ceiling that they light.",
             lat = 37.7974,
             lon = -122.3609,
             agl = 300,

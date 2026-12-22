@@ -65,6 +65,17 @@ The Deck scene list is gallery/deck.json. Select a route with this command.
 
     ./ezfs-native --set deck --scene neighborhood-dawn --size 1280x800
 
+Write a video
+-------------
+
+    ./ezfs-native --headless --scene golden-gate --seconds 10 --size 1280x800 --video flight.mp4
+
+The video has 60 frames for each second. It has the same pixels each time on the same computer.
+Each frame waits for its scenery, so the program needs more time than the video.
+Use --query for a different flight. Put scale= in the query to select the render scale.
+Use --frame-times FILE to fly at full speed and to write the time of each frame, JSON.
+With --replay, --video writes a video of the recorded flight.
+
 Update a Deck from a source checkout
 ------------------------------------
 

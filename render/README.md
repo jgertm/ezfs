@@ -24,6 +24,7 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - Point lights use one glare model for all viewers. Road lamps illuminate the ground, but their heads do not appear as points.
 - Road lights use mapped tags and rules for each road class. Their light passes through objects and does not illuminate landmarks.
 - Light on distant land represents groups of lamps and windows. Near the ground, the points lie on a level surface.
+- The lamp types of a city follow the shares of the United States in 2018. The type of a district is random. Car parks have no lamp type of their own.
 - The point pattern loses some light at particular orientations of its grid. The sky glow omits multiple scattering and long horizontal light paths.
 - Obstruction lights inherit position errors from the FAA data. Their intermediate levels follow rules.
 - A point light shows only above the pilot threshold of ICAO Doc 9328, adapted to the image. The fade near the threshold is a rule. Stars omit the threshold.
@@ -47,7 +48,9 @@ It draws lights with one sample. The `samples` setting also accepts `1` or `4` f
 - The cloud model omits fronts, convection, precipitation, icing, and forces on the aircraft. Tower heights have a flat upper limit.
 - Cloud shapes use repeated noise textures, prescribed profiles, estimated droplet size, and a fixed optical depth for cirrus.
 - Instrument visibility and the cloud image can differ near an edge. The CPU omits edge erosion and filters the noise at a different precision.
-- City lights do not light the clouds. Cloud illumination samples a limited distance towards the light. Diffuse light uses average layer cover. Ground shadows lack fine cloud detail.
+- City lights illuminate the clouds from directly below, as an average over an area as wide as the cloud is high. The light that the clouds return does not illuminate the ground or the water.
+- Some districts send up too much light. The overcast over downtown San Francisco is 0.30 cd/m². Published measurements of urban overcasts end at 0.17 cd/m².
+- Cloud illumination samples a limited distance towards the light. Diffuse light uses average layer cover. Ground shadows lack fine cloud detail.
 - Narrow terrain gaps can disappear from the marine layer. The layer ends at the coarse heightfield boundary, about 61 km from the camera.
 - The renderer reuses earlier cloud samples. Rapid changes can leave traces, and thin cloud edges can show grain.
 

@@ -413,7 +413,13 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
     for (body, &(wash, behind, off)) in ac.bodies.iter().zip(&ac.body_wash) {
         let mut flow = flow_at(body.at);
         if wash > 0.0 {
-            flow += slipstream.velocity(&ac.rotor, behind, off);
+            // The shaft runs through a fuselage: the slipstream turns one
+            // way above it and the other way below, and does not push the
+            // body as a whole to one side. An aircraft without
+            // `side_force` is rigged with the push (sim/README.md).
+            let turning = if body.side_force.is_some() { 0.0 } else { slipstream.swirl };
+            let stream = crate::propulsion::Slipstream { swirl: turning, ..slipstream };
+            flow += stream.velocity(&ac.rotor, behind, off);
         }
         // Along the body the drag goes with the whole speed; across it,
         // with the cross flow alone, so a body at a small angle has
@@ -426,6 +432,10 @@ pub fn evaluate(ac: &Aircraft, a: &AirData, s: &State, c: &Controls, ground: Opt
         if body.volume > 0.0 {
             // The body moves through the air at -flow.
             e.loads.moment += flow.cross(DVec3::X) * (flow.x * body.munk_factor * air.density * body.volume);
+        }
+        if let Some(side) = body.side_force {
+            let force = DVec3::Y * (0.5 * air.density * flow.x.abs() * flow.y * side.area);
+            e.loads = e.loads + Loads::at(side.at, force);
         }
     }
 

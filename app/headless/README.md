@@ -2,6 +2,7 @@
 
 A headless test runs the simulator without a browser and without a GPU.
 It uses the same start, frame, input, and menu code as the page. The renderer uses the no-op device of wgpu, which draws nothing.
+It prepares each file on the frame thread, as the page does. The native game uses other threads.
 
 Use a headless test for a behaviour that does not need a browser: flight controls, menus, settings, and published state.
 Use a [browser test](../../browser/README.md) for a picture, for a browser interface, or for the page lifecycle.

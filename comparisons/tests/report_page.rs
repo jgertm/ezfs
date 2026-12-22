@@ -149,6 +149,30 @@ fn a_changed_model_keeps_its_view() -> io::Result<()> {
     c.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")?;
     let turned = c.evaluate("camera()")?;
 
+    // Zebra stripes: on both models, black and white in the place of their
+    // colours, and gone again after a second click.
+    c.evaluate(
+        "window.colourful = async () => { \
+             document.querySelector('.models').dispatchEvent(new Event('change')); \
+             const from = document.querySelector('canvas'); \
+             const to = new OffscreenCanvas(from.width, from.height).getContext('2d'); to.drawImage(from, 0, 0); \
+             const {data} = to.getImageData(0, 0, from.width, from.height); \
+             let [black, white, blue] = [0, 0, 0]; \
+             for (let i = 0; i < data.length; i += 4) { const [r, g, b] = data.subarray(i, i + 3); black += r < 60 && b - r < 8; white += r > 235 && b > 235; blue += b > r + 40 } \
+             return [black > 1000, white > 1000, blue > 200] }",
+    )?;
+    let plain = c.evaluate("colourful()")?;
+    assert_eq!(plain[2], json!(true), "the livery has blue: {plain}");
+    let zebra = "document.querySelector('[name=zebra]').parentNode.click()";
+    c.evaluate(zebra)?;
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("zebra.png"), c.screenshot()?)?;
+    }
+    assert_eq!(c.evaluate("colourful()")?, json!([true, true, false]));
+    assert_eq!(c.evaluate("camera()")?, turned);
+    c.evaluate(zebra)?;
+    assert_eq!(c.evaluate("colourful()")?, plain);
+
     // Blink: the two in turn, from where the reader left the camera.
     select(&mut c, "blink")?;
     for what in ["1", "0", "1"] {
@@ -198,5 +222,115 @@ fn a_changed_sound_plays_in_turn_with_main() -> io::Result<()> {
     }
     c.click(x, y)?;
     assert_eq!(c.evaluate(&told(""))?, json!(true));
+    Ok(())
+}
+
+/// The grey of a frame: far from that of the frames near it, as the video
+/// is not exact.
+fn grey(n: i64) -> i64 {
+    30 + n * 37 % 200
+}
+
+/// A flight of 90 frames of `ms` each, in their greys.
+fn flight(name: &str, ms: f64) -> [PathBuf; 2] {
+    let file = |end: &str| PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(format!("{name}{end}"));
+    let [mp4, times] = [file(".mp4"), file(".frames.json")];
+    let mut video = video::Video::new(std::fs::File::create(&mp4).unwrap(), SIZE, 60).unwrap();
+    for n in 0..90 {
+        let level = grey(n) as u8;
+        video.frame(SIZE.0, [level, level, level, 255].repeat((SIZE.0 * SIZE.1) as usize)).unwrap();
+    }
+    video.finish().unwrap();
+    let list = vec![ms; 90];
+    std::fs::write(&times, json!({"gpu": "a GPU", "interval_ms": list, "gpu_ms": list, "cpu_ms": list}).to_string()).unwrap();
+    [mp4, times]
+}
+
+/// Only a browser has the decoder.
+#[test]
+fn a_flight_plays_as_the_deck_showed_it() -> io::Result<()> {
+    let [[before, before_times], [after, after_times]] = [flight("main", 20.0), flight("change", 40.0)];
+    let mut c = Chrome::launch(1000, 900)?;
+    c.open(&format!("file://{}", page("flight", &[("a.mp4", &before, &after), ("a.frames.json", &before_times, &after_times)]).display()))?;
+    let limit = c.patience();
+    let shows = |c: &mut Chrome, what: &str| c.wait_for(&format!("document.querySelector('.flight')?.dataset.drawn === '{what}'"), limit);
+    shows(&mut c, "0,0")?;
+    c.evaluate("window.greys = () => [...document.querySelectorAll('canvas')].map(c => c.getContext('2d').getImageData(160, 90, 1, 1).data[1])")?;
+    let at = |c: &mut Chrome, n: i64| -> io::Result<()> {
+        shows(c, &format!("{n},{n}"))?;
+        for drawn in c.evaluate("greys()")?.as_array().unwrap() {
+            assert!((drawn.as_i64().unwrap() - grey(n)).abs() <= 6, "frame {n} has the grey {drawn}, not {}", grey(n));
+        }
+        Ok(())
+    };
+
+    // Any frame, from the slider and from the buttons: forward, back into
+    // a group before, and the last.
+    for n in [47, 12, 89, 30] {
+        c.evaluate(&format!("{{ const seek = document.querySelector('.seek'); seek.value = {n}; seek.dispatchEvent(new Event('input')) }}"))?;
+        at(&mut c, n)?;
+    }
+    c.evaluate("document.querySelector('[name=back]').click()")?;
+    at(&mut c, 29)?;
+    c.evaluate("document.querySelector('[name=on]').click()")?;
+    at(&mut c, 30)?;
+
+    // Playing, a side shows only frames that the Deck had ready: one each
+    // 40 ms of a flight of 60 frames a second.
+    c.evaluate(
+        "{ const form = document.querySelector('.flight'); window.seen = []; \
+           new MutationObserver(() => seen.push(form.dataset.drawn.split(',').map(Number))).observe(form, {attributeFilter: ['data-drawn']}); \
+           const seek = form.querySelector('.seek'); seek.value = 0; seek.dispatchEvent(new Event('input')); form.elements.play.click() }",
+    )?;
+    c.wait_for("seen.some(([, n]) => n > 60)", limit)?;
+    c.evaluate("document.querySelector('[name=play]').click()")?;
+    let steps = |ms: f64| (0..).map(|k| (k as f64 * ms * 0.06 + 1e-6) as i64).take_while(|n| *n < 90).collect::<Vec<_>>();
+    let seen = c.evaluate("seen.slice(1, seen.findIndex(([, n]) => n > 60))")?;
+    let seen = seen.as_array().unwrap();
+    assert!(seen.len() > 5, "{seen:?}");
+    for pair in seen {
+        assert!(steps(20.0).contains(&pair[0].as_i64().unwrap()) && steps(40.0).contains(&pair[1].as_i64().unwrap()), "{pair}");
+    }
+
+    c.evaluate("window.box = of => { const r = document.querySelector(of).getBoundingClientRect(); return [r.left, r.top, r.width].map(Math.round) }")?;
+    for (mode, together) in [("blink", true), ("slider", true), ("side", false)] {
+        c.evaluate(&format!("document.querySelector('[value={mode}]').parentNode.click()"))?;
+        assert_eq!(c.evaluate("box('.before canvas')")? == c.evaluate("box('.after canvas')")?, together, "{mode}");
+    }
+    assert_eq!(c.evaluate("document.documentElement.scrollWidth <= innerWidth")?, json!(true));
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("flight.png"), c.screenshot()?)?;
+    }
+    Ok(())
+}
+
+/// A heat map of 4 by 4 cells whose frames take `ms`, but for one.
+fn heatmap(name: &str, ms: f64, one: f64) -> PathBuf {
+    let path = PathBuf::from(std::env::var("TEST_TMPDIR").unwrap()).join(name);
+    let cells: Vec<Value> = (0..16)
+        .map(|n| json!({"tile": [11, 654 + 2 * (n % 4), 1454 + n / 4], "query": "?lat=1", "frame_ms": if n == 5 { one } else { ms }, "gpu_ms": ms, "cpu_ms": 5.0, "water": "00110011"}))
+        .collect();
+    std::fs::write(&path, json!({"gpu": "a GPU", "size": [1280, 800], "cells": cells, "roads": [], "towns": [["A town", 37.9, -122.4]]}).to_string()).unwrap();
+    path
+}
+
+/// Only a browser has the modes and the pointer.
+#[test]
+fn a_heat_map_shows_where_the_speed_changed() -> io::Result<()> {
+    let mut c = Chrome::launch(1000, 1100)?;
+    c.open(&format!("file://{}", page("heatmap", &[("a.heatmap.json", &heatmap("main.json", 10.0, 10.0), &heatmap("change.json", 10.0, 20.0))]).display()))?;
+    c.evaluate("window.seen = () => [...document.querySelectorAll('.heatmap figure')].filter(f => f.getBoundingClientRect().width).map(f => f.className).join()")?;
+    c.evaluate("window.at = (n) => { const r = document.querySelectorAll('.heatmap figure:last-of-type rect')[n].getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) }")?;
+    // The difference comes first, alone. A cell speaks under the pointer,
+    // through the towns and the roads over it.
+    assert_eq!(c.evaluate("seen()")?, "change");
+    c.evaluate("at(5).dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))")?;
+    let says = c.evaluate("document.querySelector('.heatmap output').textContent")?;
+    assert!(says.as_str().unwrap().contains("100.0 fps on main, now 50.0 (-50.0 %)"), "{says}");
+    for (mode, shown) in [("side", "before,after"), ("slider", "before,after"), ("blink", "before,after"), ("change", "change")] {
+        select(&mut c, mode)?;
+        assert_eq!(c.evaluate("seen()")?, shown, "{mode}");
+    }
+    assert_eq!(c.evaluate("document.documentElement.scrollWidth <= innerWidth")?, json!(true));
     Ok(())
 }

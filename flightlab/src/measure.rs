@@ -572,7 +572,7 @@ pub struct Landing {
 pub fn landing(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64) -> Option<(Landing, Vec<Sample>)> {
     let ground = (earth.ground)(crate::site().lat, crate::site().lon);
     let glide = climb(ac, earth, ground + LANDING_START, approach, 0.0, flap);
-    landing_from(ac, earth, glide)
+    landing_from(ac, earth, glide, HELD_OFF)
 }
 
 /// A landing from a stabilised approach on a glide slope (rad, positive
@@ -584,20 +584,32 @@ pub fn landing_on_slope(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64, 
     let altitude = ground + LANDING_START;
     let level = Problem::level(altitude, true_airspeed(approach, altitude, earth));
     let glide = trim(ac, earth, &Problem { flap, start: Steady { gamma: -slope, throttle: 0.2, ..level.start }, ..level });
-    landing_from(ac, earth, glide)
+    landing_from(ac, earth, glide, FLOWN_ON)
 }
+
+/// The rate of descent at which an aircraft that is held off settles, m/s.
+const HELD_OFF: f64 = 0.25;
+
+/// The rate of descent of an aircraft that comes down a slope with power
+/// and is flown onto the runway, m/s; an estimate, 200 ft/min. Held off
+/// instead, the PC-21 floats to 90 kt. Its touchdown speed is 100 KIAS
+/// (assets/aircraft/pc21/reference/performance.toml).
+const FLOWN_ON: f64 = 1.0;
 
 /// Height above the runway a landing starts from, m.
 const LANDING_START: f64 = 40.0;
 
-fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing, Vec<Sample>)> {
+fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, settle: f64) -> Option<(Landing, Vec<Sample>)> {
     if !glide.converged {
         return None;
     }
     let mut straight = Straight::new(&glide.controls, 0.0);
     let sink = -rate_of_climb(&glide);
+    let on_the_nose_wheel = nose_wheel_attitude(ac, earth) + 2f64.to_radians();
     let mut touched = false;
-    let mut flare = Loop::new(0.15, 0.25, -0.6, (0.0, 1.0));
+    // Damped enough that the nose rises once and the aircraft settles.
+    // A flare that swings puts the wheels down early, fast, and skips.
+    let mut flare = Loop::new(0.4, 0.25, -1.8, (0.0, 1.0));
     let mut nose_down = false;
     let mut stick = 0.0;
     let (_, trace) = fly(ac, earth, glide.state, 80.0, 5, |s: &State, t: &Telemetry| {
@@ -607,7 +619,7 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         if touched {
             // Let the nose wheel down, then stick back for weight on the
             // main wheels and the brakes hard on.
-            nose_down |= t.pitch < 2f64.to_radians();
+            nose_down |= t.pitch < on_the_nose_wheel;
             let off = (-t.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
             let yaw = (2.0 * off - 1.0 * s.omega.z).clamp(-1.0, 1.0);
             if !nose_down {
@@ -624,7 +636,7 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         // with height, and hold the aircraft off with the stick until it
         // settles.
         if wheels < FLARE_HEIGHT {
-            let wanted = (sink * wheels / FLARE_HEIGHT).max(0.25);
+            let wanted = (sink * wheels / FLARE_HEIGHT).max(settle);
             stick = flare.output(-t.vertical_speed - wanted, s.omega.y).clamp(0.0, 1.0);
             return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..glide.controls };
         }
@@ -643,6 +655,17 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         },
         trace,
     ))
+}
+
+/// The pitch attitude, rad, with the weight on all three wheels of an
+/// aircraft with a nose wheel. One with a tail wheel runs level on its
+/// main wheels after it touches down: zero.
+fn nose_wheel_attitude(ac: &Aircraft, earth: &Earth) -> f64 {
+    if !ac.contacts.iter().any(|c| c.pos.x > 0.0 && c.mu_brake == 0.0) {
+        return 0.0;
+    }
+    let site = crate::site();
+    telemetry(ac, earth, &State::parked(ac, earth, site.lat, site.lon, 0.0)).pitch
 }
 
 /// Height of the centre of gravity above the ground with the wheels

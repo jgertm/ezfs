@@ -369,14 +369,16 @@ async fn fetch(bridges: &Shared, node: Node) -> Result<(), Error> {
         let b = bridges.borrow();
         format!("{}?v={}", node.path(&b.root.dir), node.digest)
     };
-    let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
-    crate::turn::heavy().await;
-    let tile = Tile::decode(&bytes).map_err(|e| error(&e))?;
-    if tile.id != node.id() {
-        return Err(error(&"not the tile its node names"));
-    }
-    let made = mesh(&tile);
+    let id = node.id();
+    let (tile, made) = assets::load_decoded(&address, move |bytes| {
+        let tile = Tile::decode(&bytes).map_err(|e| e.to_string())?;
+        if tile.id != id {
+            return Err("not the tile its node names".into());
+        }
+        let made = mesh(&tile);
+        Ok((tile, made))
+    })
+    .await?;
     let mut b = bridges.borrow_mut();
     b.children.insert(tile.id, tile.children);
     // Kept from the frame it arrives in: `settle` notes it from then.

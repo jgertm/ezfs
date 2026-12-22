@@ -97,7 +97,7 @@ fn pitch_derivatives_against_flight() {
         assert!((d.lift_alpha / cl_alpha - 1.0).abs() < 0.3, "CL_alpha {} against {cl_alpha}", d.lift_alpha);
         // FINDING: the model's tail is far stiffer in pitch and its
         // elevator far stronger than flight says, though its pitch damping
-        // is a little weaker (README, "What is still simplified").
+        // is a quarter weaker, between Langley's and Roskam's (README, "Performance and handling").
         findings(&[
             ("Cm_alpha", d.pitch_alpha, cm_alpha, CM_ALPHA_GAP),
             ("Cm_elevator", d.pitch_elevator, cm_elevator, CM_ELEVATOR_GAP),
@@ -123,9 +123,9 @@ fn pitch_derivatives_against_langley() {
         assert!((d.lift_alpha / cl_alpha - 1.0).abs() < 0.3, "CL_alpha {} against {cl_alpha}", d.lift_alpha);
         assert!((d.pitch_q / cm_q - 1.0).abs() < 0.3, "Cm_q {} against {cm_q}", d.pitch_q);
         // FINDING, as against Clarke and Shane's: the tail too stiff in
-        // pitch, the elevator too strong (README, "What is still
-        // simplified").
-        findings(&[("Cm_alpha", d.pitch_alpha, cm_alpha, 0.86), ("Cm_elevator", d.pitch_elevator, cm_elevator, 0.57)]);
+        // pitch, the elevator too strong (README, "Performance and
+        // handling").
+        findings(&[("Cm_alpha", d.pitch_alpha, cm_alpha, 0.64), ("Cm_elevator", d.pitch_elevator, cm_elevator, 0.34)]);
         // Table VII, the lateral derivatives of its cruise runs 24, 25 and
         // 31 (CL 0.34 to 0.39): CY_beta -0.595, -0.563, -0.59; Cn_beta
         // 0.044, 0.042, 0.051; Cl_p -0.404, -0.44, -0.477; Cn_r -0.098,
@@ -145,12 +145,12 @@ fn pitch_derivatives_against_langley() {
 }
 
 /// Maximum relative differences from the Langley flight measurements for CY_beta, Cn_beta, and Cl_p.
-const LATERAL_GAPS: [f64; 3] = [0.40, 0.79, 0.35];
+const LATERAL_GAPS: [f64; 3] = [0.36, 0.63, 0.33];
 
 /// Maximum relative differences from the measured pitching moment derivatives.
-const CM_ALPHA_GAP: f64 = 2.04;
-const CM_ELEVATOR_GAP: f64 = 0.92;
-const CM_Q_GAP: f64 = 0.22;
+const CM_ALPHA_GAP: f64 = 1.77;
+const CM_ELEVATOR_GAP: f64 = 0.65;
+const CM_Q_GAP: f64 = 0.26;
 
 #[test]
 fn stability_derivatives_are_those_published_for_the_type() {
@@ -187,10 +187,10 @@ fn stability_derivatives_are_those_published_for_the_type() {
         // say; so is the rudder, with the effectiveness Lowry and
         // Polhamus's chart gives its chord ratio (flight.toml).
         findings(&[
-            ("Cm_alpha", d.pitch_alpha, -0.89, 0.75),
-            ("CL_elevator", d.lift_elevator, 0.43, 0.50),
-            ("Cm_elevator", d.pitch_elevator, -1.28, 0.48),
-            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.73),
+            ("Cm_alpha", d.pitch_alpha, -0.89, 0.61),
+            ("CL_elevator", d.lift_elevator, 0.43, 0.29),
+            ("Cm_elevator", d.pitch_elevator, -1.28, 0.28),
+            ("Cn_rudder", d.yaw_rudder, -0.0657, 0.43),
         ]);
         // Published with either sign of little weight: the rudder rolls
         // the aircraft a little the way it yaws it. The ailerons' yaw is
@@ -339,7 +339,9 @@ fn it_trims_hands_off_in_climb_cruise_and_approach() {
             if name == "climb" {
                 // At full power and low speed the propeller's wash and the
                 // down-going blade swing the nose left: right rudder.
-                assert!((0.1..0.6).contains(&t.steady.rudder), "right rudder in the climb: {}", t.steady.rudder);
+                // A degree at least, as in lateral_test.rs.
+                let degrees = t.steady.rudder * ac.rudder_travel.to_degrees();
+                assert!((1.0..10.6).contains(&degrees), "right rudder in the climb: {degrees} degrees");
                 assert!(t.steady.rudder > 1.5 * trim(&ac, earth, &cruise).steady.rudder);
             }
         }

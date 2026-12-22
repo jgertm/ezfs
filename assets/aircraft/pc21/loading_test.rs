@@ -21,7 +21,7 @@ fn stations(front: f64, rear: f64, fuel_l: f64, baggage: f64) -> sim::loading::L
 /// Percent of the mean aerodynamic chord, from its derived leading edge
 /// (airframe.toml, mac.position).
 fn percent_mac(arm: f64) -> f64 {
-    (arm * 1000.0 - 3921.0) / 17.85
+    (arm * 1000.0 - 3950.0) / 17.85
 }
 
 #[test]

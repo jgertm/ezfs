@@ -803,6 +803,8 @@ def _landmark_index_impl(ctx):
             ownership = depset([landmark.ownership for landmark in landmarks]),
             # What the site serves: the paged list, not the whole.
             site = depset([cells, root, pages] + meshes),
+            # The whole list alone.
+            whole = depset([out]),
         ),
     ]
 

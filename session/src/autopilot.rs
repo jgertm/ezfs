@@ -1,7 +1,8 @@
-//! The autopilot: a wing leveller with an altitude hold. Engaged, it
-//! holds the wings level and the altitude it was engaged at, so that
-//! the aircraft flies straight and level. It does not hold a heading,
-//! and it has no autothrottle: the throttle stays the pilot's, as in
+//! The autopilot: an altitude hold with two modes for the bank, LVL and
+//! HDG. Engaged, it holds the altitude it was engaged at. In LVL it
+//! holds the wings level, so that the aircraft flies straight and level,
+//! at no heading of its own. In HDG it turns to a heading, the short way,
+//! and holds that (`Autopilot::heading`). It has no autothrottle: the throttle stays the pilot's, as in
 //! the KAP 140 and the GFC 500 without one. The pitch attitude is what
 //! level flight at that speed and power needs.
 //!
@@ -29,8 +30,13 @@
 //! per g, boosters, servo tabs or Mach number; the loops' bandwidths,
 //! in time alone, are the only gains.
 //!
-//! - **Roll**: the bank's rate is `-K_BANK` times the bank, at most
-//!   `ROLL_RATE` either way, through the shortest way to level.
+//! - **Heading**: the turn rate wanted is `K_HDG` times what the heading
+//!   lacks, and the bank wanted that of a coordinated turn at that rate
+//!   and the present speed, at most `MOST_BANK`: the same turn-in and
+//!   roll-out at any speed. In LVL the bank wanted is none.
+//! - **Roll**: the bank's rate is `K_BANK` times what the bank lacks of
+//!   the one wanted, at most `ROLL_RATE` either way, through level and
+//!   never through inverted.
 //! - **Altitude**: the altitude the altimeter shows set to QNH, which in
 //!   this atmosphere is the height above sea level (`sim::atmosphere`).
 //!   It takes the altitude at the moment it engages and holds that one.
@@ -42,7 +48,7 @@
 //!   the pitch attitude's rate is `K_PITCH` times what the flight path
 //!   lacks, at most `PITCH_RATE`, and never a pull or a push outside
 //!   `LOAD_FACTOR`: firm limits, to recover from an upset. Once steady
-//!   (the wings within `STEADY_BANK` of level, the vertical speed within
+//!   (the bank within `STEADY_BANK` of the one wanted, the vertical speed within
 //!   `STEADY_VS` of what it wants and the load factor within
 //!   `HOLD_LOAD_FACTOR`) it keeps to `HOLD_PITCH_RATE` and
 //!   `HOLD_LOAD_FACTOR`, gentle limits, until it is upset again (past
@@ -68,7 +74,8 @@
 //!   shows amber: where the power set cannot hold the altitude (too
 //!   little throttle, or an aircraft or a height without the power) it
 //!   holds the best it can above the stall margin, sinking, rather than
-//!   leave the pilot near a stall.
+//!   leave the pilot near a stall. It then climbs or sinks as that power
+//!   does at a steady speed, until the power can hold the altitude.
 //!   Where that does not keep the flow on (under `FAIL` for `FAIL_TIME`,
 //!   or the wing stalled as the stall warning has it) it disconnects,
 //!   with the warning.
@@ -81,6 +88,7 @@
 use glam::{DVec3, EulerRot};
 use serde::{Deserialize, Serialize};
 use sim::{Aircraft, Controls, Earth, State};
+use std::f64::consts::{PI, TAU};
 
 /// Standard gravity, m/s^2.
 const G: f64 = sim::atmosphere::G0;
@@ -105,8 +113,8 @@ pub const HOLD_PITCH_RATE: f64 = 2.0 * std::f64::consts::PI / 180.0;
 pub const K_ALT: f64 = 0.2;
 pub const CLIMB: f64 = 500.0 * 0.3048 / 60.0;
 
-/// Steady enough for the gentle limits: bank, rad, and vertical speed
-/// from what the altitude wants, m/s (100 ft a minute). And upset
+/// Steady enough for the gentle limits: bank, rad, from the one
+/// wanted, and vertical speed from what the altitude wants, m/s (100 ft a minute). And upset
 /// enough for the firm ones again: 30 degrees of bank, or 1,000 ft a
 /// minute, more than moderate turbulence gives.
 pub const STEADY_BANK: f64 = 10.0 * std::f64::consts::PI / 180.0;
@@ -118,9 +126,18 @@ pub const UPSET_VS: f64 = 1000.0 * 0.3048 / 60.0;
 /// flight, as a passenger takes it, and enough to hold the nose up in a
 /// 45-degree bank (1.41 g) while it rolls out.
 pub const LOAD_FACTOR: (f64, f64) = (0.5, 1.5);
-/// Those it asks for once steady, g: a fifth of a g
-/// either way, which a passenger barely notices.
+/// Those it asks for once steady, g: a fifth of a g either way, which a
+/// passenger barely notices. With the wings level; in a turn, times the
+/// load factor of a level turn at the bank wanted.
 pub const HOLD_LOAD_FACTOR: (f64, f64) = (0.8, 1.2);
+
+/// How fast an error of heading is taken out, 1/s: a time constant of
+/// 5 s, slow against the bank's loop.
+pub const K_HDG: f64 = 0.2;
+
+/// The most bank it turns with, rad. A level turn takes 1.15 g there, and
+/// the firm limit leaves a third of a g to climb back with.
+pub const MOST_BANK: f64 = 30.0 * std::f64::consts::PI / 180.0;
 
 /// The inner loops' bandwidths, 1/s: how fast each body rate follows
 /// what the outer loop asks. Roll and pitch four to six times their outer
@@ -180,7 +197,7 @@ pub const FAIL_TIME: f64 = 1.0;
 /// asked and could not engage, s.
 pub const ALERT: f64 = 3.0;
 /// How long it shows amber after the stall protection last lowered the
-/// nose, s.
+/// nose, or the power last fell short after that, s.
 pub const LIMITED: f64 = 1.0;
 
 /// Whether a deliberate input of the pilot's on the stick (pitch or
@@ -225,6 +242,10 @@ pub struct Autopilot {
     /// engaged.
     #[serde(default)]
     pub altitude: Option<f64>,
+    /// HDG: the true heading it turns to and holds, rad. None is LVL,
+    /// the wings level. Set while it is off, it engages in HDG.
+    #[serde(default)]
+    pub heading: Option<f64>,
     /// Steady (the gentle limits), not recovering (the firm ones).
     #[serde(default)]
     pub steady: bool,
@@ -280,6 +301,23 @@ fn altitude(earth: &Earth, s: &State) -> f64 {
     earth.altitude(g.lat, g.lon, g.height)
 }
 
+/// The true heading of the aircraft, rad from 0 to a whole turn.
+pub fn heading(s: &State) -> f64 {
+    let (yaw, _, _) = (sim::geodesy::local(s.pos).frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
+    yaw.rem_euclid(TAU)
+}
+
+/// A heading as the instruments show it, degrees, three digits.
+pub fn shown(heading: f64) -> String {
+    format!("{:03.0}", heading.to_degrees().round().rem_euclid(360.0))
+}
+
+/// The bank wanted, rad to the right, at `speed`, m/s: none in LVL.
+fn bank_wanted(held: Option<f64>, heading: f64, speed: f64) -> f64 {
+    let lacks = held.map_or(0.0, |held| (held - heading + PI).rem_euclid(TAU) - PI);
+    (K_HDG * lacks * speed / G).atan().clamp(-MOST_BANK, MOST_BANK)
+}
+
 /// Engages it, if it can be: not on the ground, not crashed, not with
 /// the wing stalled. `controls` are the pilot's, whose forces it takes
 /// over from where they are, so that nothing jumps. It holds the
@@ -307,11 +345,12 @@ pub fn engage(ac: &Aircraft, earth: &Earth, s: &State, controls: &Controls) -> R
 /// Engages it if it is off, disconnects it if it is on: the long press,
 /// the key and the list's row. Refused, it shows amber. Either way it
 /// leaves the pilot's controls, the throttle among them, as they are.
+/// It engages in HDG where a heading is set, else in LVL.
 pub fn toggle(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, controls: &Controls) -> Autopilot {
     if ap.engaged {
         return Autopilot::off(s.time);
     }
-    engage(ac, earth, s, controls).unwrap_or_else(|_| Autopilot::off(s.time))
+    engage(ac, earth, s, controls).map(|on| Autopilot { heading: ap.heading, ..on }).unwrap_or_else(|_| Autopilot::off(s.time))
 }
 
 /// What the pilot's hands did this frame, against what it holds: the
@@ -382,7 +421,7 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     }
 
     let local = sim::geodesy::local(s.pos);
-    let (_, pitch, bank) = (local.frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
+    let (yaw, pitch, bank) = (local.frame.conjugate() * s.att).to_euler(EulerRot::ZYX);
     let air = sim::aero::air_at(earth, s, &local);
     let speed = air.tas.max(1.0);
     let altitude = altitude(earth, s);
@@ -391,20 +430,33 @@ pub fn fly(ac: &Aircraft, earth: &Earth, ap: &Autopilot, s: &State, pilot: &Cont
     let DVec3 { x: p, y: q, z: r_ } = s.omega;
     let (sin_bank, cos_bank) = bank.sin_cos();
 
-    // Roll: level, the shortest way, at most `ROLL_RATE`; the body's
-    // roll rate that gives that bank rate.
-    let bank_rate = (-K_BANK * bank).clamp(-ROLL_RATE, ROLL_RATE);
+    // Roll: to the bank wanted, at most `ROLL_RATE`; the body's roll
+    // rate that gives that bank rate.
+    let turn = bank_wanted(ap.heading, yaw, inertial);
+    let tilt = bank - turn;
+    let bank_rate = (-K_BANK * tilt).clamp(-ROLL_RATE, ROLL_RATE);
     let p_wanted = bank_rate - (q * sin_bank + r_ * cos_bank) * pitch.clamp(-1.0, 1.0).tan();
 
     // Altitude: the one it engaged at. The gentle limits once steady,
     // the firm ones while it recovers from an upset.
     let held = ap.altitude.unwrap_or(altitude);
-    let climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
+    let mut climb_wanted = (K_ALT * (held - altitude)).clamp(-CLIMB, CLIMB);
+    // Where the power cannot hold that, once the stall protection has
+    // lowered the nose: the climb the power gives at a steady speed.
+    // More would only slow it into the protection again. Amber until the
+    // power suffices.
+    let sustained = climb + s.vel.dot(r.acceleration) / G;
+    let short = ap.amber(s.time) && sustained < climb_wanted;
+    if short {
+        climb_wanted = sustained;
+        ap.alert = Some(s.time + LIMITED);
+    }
     let off = (climb - climb_wanted).abs();
     let n = r.load_factor();
-    let gentle = (HOLD_LOAD_FACTOR.0..=HOLD_LOAD_FACTOR.1).contains(&n);
-    let steady = if ap.steady { bank.abs() < UPSET_BANK && off < UPSET_VS } else { bank.abs() < STEADY_BANK && off < STEADY_VS && gentle };
-    let (rate_limit, loads) = if steady { (HOLD_PITCH_RATE, HOLD_LOAD_FACTOR) } else { (PITCH_RATE, LOAD_FACTOR) };
+    let hold = (HOLD_LOAD_FACTOR.0 / turn.cos(), HOLD_LOAD_FACTOR.1 / turn.cos());
+    let gentle = (hold.0..=hold.1).contains(&n);
+    let steady = if ap.steady { tilt.abs() < UPSET_BANK && off < UPSET_VS } else { tilt.abs() < STEADY_BANK && off < STEADY_VS && gentle };
+    let (rate_limit, loads) = if steady { (HOLD_PITCH_RATE, hold) } else { (PITCH_RATE, LOAD_FACTOR) };
 
     // Pitch: the flight path that climb needs, at most `rate_limit`,
     // within the load factors; banked steeply, not at all until the

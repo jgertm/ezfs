@@ -212,6 +212,12 @@ crate.annotation(
     crate = "alsa-sys",
     gen_build_script = "off",
 )
+# The encoder of the videos without its assembly for x86-64, which needs
+# nasm: the build uses one if the machine has it.
+crate.annotation(
+    build_script_env = {"OPENH264_NO_ASM": "1"},
+    crate = "openh264-sys2",
+)
 use_repo(crate, "crates")
 
 # Aircraft models: Python and Blender (see tools/blender/README.md).

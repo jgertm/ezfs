@@ -36,6 +36,11 @@ pub fn key((landmark, level): Level) -> u64 {
 
 pub struct Landmarks {
     pub index: Index,
+    /// Where each landmark comes in the order they are drawn in: the cell
+    /// of the root's tree whose page it came in, and its place there. A
+    /// landmark's number is by when its page came, which is another each
+    /// time; where two surfaces meet, the order says which one is seen.
+    order: Vec<(u32, u32)>,
     /// Meshes that have arrived and are not yet in the renderer, with
     /// the pavement of an airport's level.
     arrived: Vec<(Level, render::landmark::Mesh, Option<(render::pavement::Mesh, Vec<Chunk>)>)>,
@@ -83,6 +88,8 @@ pub async fn open(vegetation: bool) -> Result<Shared, Error> {
         solids.push(serde_json::from_str(&assets::load_text(solid).await?).map_err(|e| Error::from(&format!("{solid}: {e}")))?);
     }
     Ok(Rc::new(RefCell::new(Landmarks {
+        // The root's own come before every page's.
+        order: (0..index.landmarks.len() as u32).map(|place| (0, place)).collect(),
         index,
         arrived: Vec::new(),
         arrived_far: Vec::new(),
@@ -257,11 +264,12 @@ impl Landmarks {
             },
         };
         let cast: Vec<_> = casting.iter().map(|view| scene::traverse(&shadow_tree, view, FLAT_ENOUGH, scene::Limits::default())).collect();
-        // In the order of the list.
+        // In an order that does not depend on which page came first.
+        let order = |&(n, level): &Level| (self.order[n], level);
         let mut draws = seen.draws;
-        draws.sort_unstable();
+        draws.sort_unstable_by_key(order);
         let mut casters: Vec<Level> = draws.iter().chain(cast.iter().flat_map(|c| &c.draws)).copied().collect();
-        casters.sort_unstable();
+        casters.sort_unstable_by_key(order);
         casters.dedup();
         let mut fetch: Vec<Level> = Vec::new();
         let mut complete = seen.complete && cast.iter().all(|c| c.complete);
@@ -287,7 +295,7 @@ impl Landmarks {
                 .map(|&(n, seen)| {
                     let entry = &self.index.landmarks[n];
                     let aggregate = self.index.shadow_levels.get(&entry.levels[0].path).copied().unwrap_or(0);
-                    if aggregate == 0 && draws.binary_search(&(n, seen)).is_ok() && !inside_finer(n) {
+                    if aggregate == 0 && draws.binary_search_by_key(&order(&(n, seen)), order).is_ok() && !inside_finer(n) {
                         return (n, seen);
                     }
                     let wanted = entry.level(1.0 / texel).max(seen).max(aggregate);
@@ -301,12 +309,12 @@ impl Landmarks {
                     (n, held)
                 })
                 .collect();
-            levels.sort_unstable();
+            levels.sort_unstable_by_key(order);
             levels.dedup();
             levels
         });
         casters.extend(cascaded.iter().flatten().copied());
-        casters.sort_unstable();
+        casters.sort_unstable_by_key(order);
         casters.dedup();
         let mut wanted: Vec<scene::Want<index::Item>> = seen.fetch.into_iter().chain(cast.into_iter().flat_map(|c| c.fetch)).collect();
         wanted.sort_by_key(|want| match want.id {
@@ -678,17 +686,17 @@ async fn fetch_far(landmarks: &Shared, level: Level) -> Result<(), Error> {
         let l = landmarks.borrow();
         l.index.landmarks[level.0].levels[0].pavement.as_ref().and_then(|p| p.far.clone()).ok_or_else(|| Error::from("no far field"))?
     };
-    let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let (field_at, mesh_at) = (format!("{}?v={}", far.field, far.field_digest), format!("{}?v={}", far.mesh, far.mesh_digest));
-    let field_bytes = assets::load_bytes(&field_at).await?;
-    crate::turn::heavy().await;
-    let field = field(&landmark::paving::far::FarField::decode(&field_bytes).map_err(|e| error(&field_at, &e))?).map_err(|e| error(&field_at, &e))?;
-    let mesh_bytes = assets::load_bytes(&mesh_at).await?;
-    crate::turn::heavy().await;
-    let (mut mesh, chunks) = paving(&landmark::paving::Paving::decode(&mesh_bytes).map_err(|e| error(&mesh_at, &e))?);
+    let field = assets::load_decoded(&field_at, |bytes| field(&landmark::paving::far::FarField::decode(&bytes).map_err(|e| e.to_string())?)).await?;
+    let (mut mesh, chunks) = load_paving(&mesh_at).await?;
     mesh.field = Some(field);
     landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
     Ok(())
+}
+
+/// Fetches the pavement at `at` as the renderer takes it (`paving`).
+async fn load_paving(at: &str) -> Result<(render::pavement::Mesh, Vec<Chunk>), Error> {
+    assets::load_decoded(at, |bytes| Ok(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| e.to_string())?))).await
 }
 
 /// Fetches the pavement of a level held without it (`Landmarks::unpaved`).
@@ -697,9 +705,7 @@ async fn fetch_paving(landmarks: &Shared, level: Level) -> Result<(), Error> {
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
         l.pavement.as_ref().map(|p| format!("{}?v={}", p.path, p.digest)).ok_or_else(|| Error::from("no pavement"))?
     };
-    let bytes = assets::load_bytes(&at).await?;
-    crate::turn::heavy().await;
-    let (mesh, chunks) = paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| Error::from(&format!("{at}: {e}")))?);
+    let (mesh, chunks) = load_paving(&at).await?;
     landmarks.borrow_mut().arrived_far.push((level, mesh, chunks));
     Ok(())
 }
@@ -713,17 +719,12 @@ async fn fetch(landmarks: &Shared, level: Level, paved: bool) -> Result<(), Erro
         let l = &landmarks.borrow().index.landmarks[level.0].levels[level.1];
         (format!("{}?v={}", l.path, l.digest), l.pavement.as_ref().filter(|_| paved).map(|p| format!("{}?v={}", p.path, p.digest)))
     };
-    let error = |at: &str, e: &dyn std::fmt::Display| Error::from(&format!("{at}: {e}"));
     let mesh = assets::load_decoded(&address, |bytes| {
         mesh(&PlacedLevel::decode(&bytes)?)
     }).await?;
     // An airport's pavement comes with its level, and is drawn with it.
     let pavement = match paved {
-        Some(at) => {
-            let bytes = assets::load_bytes(&at).await?;
-            crate::turn::heavy().await;
-            Some(paving(&landmark::paving::Paving::decode(&bytes).map_err(|e| error(&at, &e))?))
-        }
+        Some(at) => Some(load_paving(&at).await?),
         None => None,
     };
     landmarks.borrow_mut().arrived.push((level, mesh, pavement));
@@ -760,6 +761,9 @@ pub fn request_pages(landmarks: &Shared, wanted: &[u32]) {
                 Ok(page) => {
                     let vegetation = l.vegetation;
                     l.index.merge(n as usize, page, |entry| vegetation || !entry.is_vegetation());
+                    let held = l.order.len();
+                    let come = l.index.landmarks.len() - held;
+                    l.order.extend((0..come as u32).map(|place| (n, place)));
                 }
                 // A page that cannot be had is not waited for.
                 Err(_) => l.index.cells[n as usize].page_failed = true,

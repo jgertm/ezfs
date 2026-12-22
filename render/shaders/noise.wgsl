@@ -39,6 +39,7 @@ const NOISE_TURBINE_PHASE: u32 = 0x4dfd2730u; // stream 15, version 1
 const NOISE_LEARNER: u32 = 0x3f985b60u; // stream 16, version 1
 const NOISE_INDUSTRIAL_SITE: u32 = 0xd46c6308u; // stream 17, version 1
 const NOISE_TRAFFIC: u32 = 0xd4320d4eu; // stream 18, version 1
+const NOISE_LIGHT_COLOUR: u32 = 0xe2b8c033u; // stream 19, version 1
 
 // XXH32 (Yann Collet, "xxHash fast digest algorithm", version 0.2.0,
 // https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md) of

@@ -418,6 +418,13 @@ filegroup(
     visibility = ["//comparisons:__pkg__"],
 )
 
+# What the game reads beside the data of the world, for its map.
+filegroup(
+    name = "game_data",
+    srcs = [":shipped_assets_chart"],
+    visibility = ["//comparisons:__pkg__"],
+)
+
 filegroup(
     name = "stage_site",
     srcs = [

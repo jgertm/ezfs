@@ -2524,7 +2524,7 @@ struct LampVertex {
 }
 
 /// The bytes of `RoadStyles` in roads.wgsl: the styles, then 32 rows of
-/// the lighting table and its colour, then the traffic's 8 rows of
+/// the lighting table and its 6 colours, then the traffic's 8 rows of
 /// odometers and its row of the hour (`TRAFFIC_OFFSET`), then the lamps
 /// by the view (`LAMPS_OFFSET`).
 const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
@@ -2533,7 +2533,7 @@ const ROAD_STYLES_BYTES: u64 = LAMPS_OFFSET + LAMP_ROWS as u64 * 16;
 const LAMP_ROWS: usize = road::traffic::LAMP_ROWS / 4 + (road::traffic::LAMP_ROWS * road::traffic::LAMP_ANGLES).div_ceil(2);
 
 /// Where the lamps by the view begin in `RoadStyles`.
-const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 42 * 16) as u64;
+const LAMPS_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 47 * 16) as u64;
 
 /// The lamps by the view, as `RoadStyles` holds them: each row's mean
 /// way (`road::traffic::spread_way`), four to a row; then
@@ -2554,7 +2554,7 @@ fn lamp_rows() -> Vec<[u32; 4]> {
 }
 
 /// Where the traffic's rows begin in `RoadStyles`.
-const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 33 * 16) as u64;
+const TRAFFIC_OFFSET: u64 = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>() + 38 * 16) as u64;
 
 /// The traffic's rows of `RoadStyles` at a time and a place: every class
 /// of speed's odometer at `utc`, and the share of a day's traffic in the
@@ -3189,8 +3189,9 @@ fn filtered_entry(binding: u32, dimension: wgpu::TextureViewDimension) -> wgpu::
 }
 
 /// The tables of the frame's group the clouds' frame group has: the
-/// atmosphere's, the haze and the marine layer's map.
-const CLOUD_FRAME_TABLES: [u32; 6] = [3, 4, 5, 6, 7, 24];
+/// atmosphere's, the haze, the heightfield's for the glow field below
+/// its heights, and the marine layer's map.
+const CLOUD_FRAME_TABLES: [u32; 7] = [3, 4, 5, 6, 7, 9, 24];
 
 /// The noise and the weather map in the second group of the passes that
 /// draw clouds: clouds.wgsl's bindings.
@@ -5090,7 +5091,16 @@ const CLOUDS_SETTLE_FLOWN: u32 = CLOUD_BLOCK * CLOUD_BLOCK * 2;
 /// How many of the clouds' turns a still picture's frame marches, back
 /// to back: sixteen, a frame's work on the GPU as it was with blocks of
 /// 4 by 4, a quarter of a round of 8 by 8.
-const CLOUDS_BACK_TO_BACK: u32 = 16;
+/// A program that draws stills has no page to keep alive, and draws the
+/// scene behind them less often.
+const CLOUDS_BACK_TO_BACK: u32 = if cfg!(target_arch = "wasm32") { 16 } else { 128 };
+
+/// How far a still's exposure may be from the one its clouds were gathered
+/// at, as a ratio, for them to be brought to it: four stops. The clouds
+/// are kept as exposed light in 16-bit floats, which hold their full
+/// precision for fourteen stops below 1. Beyond, as from day to night,
+/// what was too dark to hold is lost, and they are gathered again.
+const CLOUDS_REEXPOSED: f32 = 16.0;
 
 /// How far the camera may move from one frame to the next, m, and the
 /// clock run, s, for the frame before's clouds to be kept: beyond, it
@@ -5515,6 +5525,23 @@ fn surface_sampler(device: &wgpu::Device, anisotropy: u16) -> wgpu::Sampler {
 /// The format of a tile's surface: the normal's x, y and z, and the
 /// fraction of water, as the vertices have them (`TerrainVertex`).
 const SURFACE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Snorm;
+
+/// What `Renderer::upload_tile` works out from a tile's mesh.
+pub struct PreparedTile {
+    levels: Vec<(u32, Vec<[i8; 4]>)>,
+    water: [terrain::QuadrantWater; 4],
+    shares: Vec<i8>,
+}
+
+impl PreparedTile {
+    pub fn new(mesh: &TileMesh) -> PreparedTile {
+        PreparedTile {
+            levels: surface_levels(&mesh.vertices),
+            water: terrain::water_of_quadrants(&mesh.vertices),
+            shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+        }
+    }
+}
 
 /// The levels of a tile's surface, finest first, each a square of
 /// texels in rows from the south: the first a texel to a sample of the
@@ -6030,15 +6057,17 @@ pub struct Renderer {
     /// cost (`pipelines_made`).
     made_since: u32,
     targets: Targets,
-    /// The meter's reading on its way back, if one is, with the exposure
+    /// The meter's reading on its way back, if one is, with the exposure and the sun's elevation
     /// of the frame it is of.
-    metering: Option<(Readback, f32, u64)>,
+    metering: Option<(Readback, f32, f64, u64)>,
     /// The number of the next frame drawn.
     frame: u64,
     /// The frame before's camera and clouds, for keeping the clouds
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
     clouds_kept_for: u32,
+    /// The exposure at the first of those frames: `CLOUDS_REEXPOSED`.
+    clouds_gathered_at: f32,
     /// The last frame's `View::clouds_still`.
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
@@ -6862,7 +6891,7 @@ impl Renderer {
             cascades: None,
             casting_seen: None,
             atmosphere_buffer,
-            atmosphere: None,
+            atmosphere: Some(atmosphere.clone()),
             tone_buffer,
             water_buffer,
             waves_buffer,
@@ -6873,6 +6902,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            clouds_gathered_at: 0.0,
             clouds_still: false,
             surface_said: "",
             traffic_sent: [0; 36],
@@ -7082,7 +7112,8 @@ impl Renderer {
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         self.poll(true);
         let mapped = buffer.slice(..).get_mapped_range().ok()?;
-        let pixels = mapped.chunks(row as usize).flat_map(|r| &r[..width as usize * 4]).copied().collect();
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        mapped.chunks(row as usize).for_each(|r| pixels.extend_from_slice(&r[..width as usize * 4]));
         drop(mapped);
         buffer.destroy();
         Some((width, height, pixels))
@@ -7231,6 +7262,29 @@ impl Renderer {
         self.clouds_kept = None;
         self.clouds_kept_for = 0;
         self.sky_view_made = None;
+    }
+
+    /// Has a still drawn at `ev100` from now on: forgets its sky-view
+    /// table, which is made again, and its kept clouds if that is too far
+    /// from the exposure they were gathered at (`CLOUDS_REEXPOSED`).
+    pub fn reexpose(&mut self, ev100: f32) {
+        let ratio = crate::exposure(ev100) / self.clouds_gathered_at;
+        if !(1.0 / CLOUDS_REEXPOSED..=CLOUDS_REEXPOSED).contains(&ratio) {
+            self.drop_kept_clouds();
+        }
+        self.sky_view_made = None;
+    }
+
+    /// Forgets the order in which the buildings and bridges are drawn: a
+    /// new scene orders them from its own camera, though it draws the
+    /// tiles the scene before it drew.
+    pub fn drop_drawing_order(&mut self) {
+        let b = &mut self.bridges;
+        b.drawn.clear();
+        b.split.clear();
+        if let Some(run) = b.casting.as_mut() {
+            run.clear();
+        }
     }
 
     /// Whether the clouds drawn are as fine as they get: every pixel's
@@ -7679,6 +7733,12 @@ impl Renderer {
 
     /// Puts a terrain tile's mesh on the GPU under `key`.
     pub fn upload_tile(&mut self, key: u64, mesh: &TileMesh) {
+        self.upload_prepared_tile(key, mesh, PreparedTile::new(mesh));
+    }
+
+    /// `upload_tile` with what it works out from `mesh` made before, on
+    /// another thread perhaps.
+    pub fn upload_prepared_tile(&mut self, key: u64, mesh: &TileMesh, prepared: PreparedTile) {
         self.note(format!("tile {key:x}"));
         assert_eq!(mesh.vertices.len(), terrain::VERTICES, "a tile mesh has a fixed shape");
         let vertices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -7692,7 +7752,7 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let levels = surface_levels(&mesh.vertices);
+        let PreparedTile { levels, water, shares } = prepared;
         let surface = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("tile surface"),
             size: wgpu::Extent3d { width: levels[0].0, height: levels[0].0, depth_or_array_layers: 1 },
@@ -7723,8 +7783,8 @@ impl Renderer {
                 roads: None,
                 surface,
                 surface_view,
-                water: terrain::water_of_quadrants(&mesh.vertices),
-                shares: mesh.vertices.iter().map(|v| v.normal_water[3]).collect(),
+                water,
+                shares,
                 shores: None,
             },
         );
@@ -7819,10 +7879,10 @@ impl Renderer {
     /// What each style of road is painted with, by its number.
     /// How each rank of class of road is lit (`road::lighting::table`),
     /// and the white of the street lights and of the land's other light.
-    pub fn set_road_lighting(&mut self, table: &[[f32; 4]; 32], colour: Vec3) {
+    pub fn set_road_lighting(&mut self, table: &[[f32; 4]; 32], colours: &[[f32; 4]; 6]) {
         let offset = (crate::ROAD_STYLES * size_of::<[[f32; 4]; 2]>()) as u64;
         self.queue.write_buffer(&self.road_styles, offset, bytemuck::cast_slice(table));
-        self.queue.write_buffer(&self.road_styles, offset + 32 * 16, bytemuck::cast_slice(&[colour.extend(0.0).to_array()]));
+        self.queue.write_buffer(&self.road_styles, offset + 32 * 16, bytemuck::cast_slice(colours));
     }
 
     pub fn set_road_styles(&mut self, styles: &[crate::RoadStyle]) {
@@ -8350,7 +8410,7 @@ impl Renderer {
             let h = &b.held[key];
             ((h.origin + h.centre.as_dvec3() - camera).length() - h.radius as f64).max(0.0)
         };
-        tiles.sort_by(|x, y| gap(&x.0).total_cmp(&gap(&y.0)));
+        tiles.sort_by(|x, y| gap(&x.0).total_cmp(&gap(&y.0)).then(x.0.cmp(&y.0)));
         let mut same = tiles.clone();
         same.sort_unstable();
         if same == b.split.tiles {
@@ -8516,7 +8576,7 @@ impl Renderer {
         };
         keys.sort_by(|a, b| {
             let (oa, ob) = (order(a), order(b));
-            oa.0.cmp(&ob.0).then(oa.1.total_cmp(&ob.1))
+            oa.0.cmp(&ob.0).then(oa.1.total_cmp(&ob.1)).then(a.cmp(b))
         });
         let total: u32 = keys.iter().map(|k| held[k].indices.1).sum();
         if (total as u64 * 4) > run.buffer.size() {
@@ -9076,12 +9136,17 @@ impl Renderer {
             moved: (kept.camera - was.camera - carried * (kept.utc - was.utc)).as_vec3().to_array(),
             // Settled, with nothing changed since, the clouds kept are
             // kept as they are: a still is the same picture however many
-            // frames it is drawn for.
-            frozen: settled && was.same_view(&kept),
+            // frames it is drawn for. And its exposure changes only how
+            // they are exposed.
+            frozen: settled && (was.same_view(&kept) || view.clouds_still && was.same_place(&kept)),
+            still: was.same_place(&kept),
         });
         // The march's turns count from when the clouds began to be kept,
         // so that a still has the same rays whenever it began.
         self.clouds_kept_for = if previous.is_some() { self.clouds_kept_for.saturating_add(1) } else { 0 };
+        if previous.is_none() {
+            self.clouds_gathered_at = exposure;
+        }
         self.clouds_kept = Some(kept);
         // A still picture, complete and with nothing moved since the
         // frame before, has its clouds' turns marched back to back, each
@@ -9104,7 +9169,7 @@ impl Renderer {
                 self.keep_clouds(&mut encoder);
                 self.queue.submit([encoder.finish()]);
                 self.clouds_kept_for += 1;
-                previous = Some(crate::clouds::Previous { right, up, forward, exposure, moved: [0.0; 3], frozen: false });
+                previous = Some(crate::clouds::Previous { right, up, forward, exposure, moved: [0.0; 3], frozen: false, still: true });
             }
         }
         let clouds = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);
@@ -9361,7 +9426,8 @@ impl Renderer {
             self.probing = Some((Readback::start(buffer), count, uniform.exposure[0], self.clouded));
         }
         if let Some(buffer) = meter_buffer {
-            self.metering = Some((Readback::start(buffer), view.ev100, self.frame));
+            let sun = view.sun.direction.normalize().dot(view.ground.up.normalize()).clamp(-1.0, 1.0).asin().to_degrees() as f64;
+            self.metering = Some((Readback::start(buffer), view.ev100, sun, self.frame));
         }
         if let Some(buffers) = count_buffers {
             self.counting.asked = false;
@@ -9585,7 +9651,7 @@ impl Renderer {
     /// The meter's reading that has arrived since this was last called,
     /// if one did. It is of a frame a few frames back.
     fn metered(&mut self) -> Option<Metered> {
-        let (readback, ev100, frame) = self.metering.as_ref()?;
+        let (readback, ev100, sun, frame) = self.metering.as_ref()?;
         let reading = match readback.poll() {
             Read::Waiting => return None,
             Read::Done(bytes) => Some(Metered {
@@ -9594,6 +9660,7 @@ impl Renderer {
                 highlight: meter_reading(bytes[4], bytes[5]),
                 lights: meter_reading(bytes[6], bytes[7]),
                 ev100: *ev100,
+                sun: *sun,
                 frame: *frame,
             }),
             Read::Failed => {

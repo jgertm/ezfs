@@ -14,6 +14,7 @@ pre { overflow-x: auto }
 .modes label { border: 1px solid #8888; border-radius: .3rem; cursor: pointer; padding: .1rem .6rem }
 .modes label:has(:checked) { background: #4a90d9; border-color: #4a90d9; color: #fff }
 .modes label:has(:focus-visible) { outline: 2px solid; outline-offset: 2px }
+.modes .apart { margin-left: 1rem }
 .modes input { appearance: none; margin: 0; position: absolute }
 .pair { overflow: hidden; position: relative; --x: 50% }
 .pair figure { margin: 0 }
@@ -46,9 +47,60 @@ canvas, .key { display: none }
 .diff:has([value=blink]:checked) figure { animation: blink 1.2s infinite }
 .diff:has([value=blink]:checked) .after { animation-delay: -.6s; inset: 0; position: absolute }
 
+td.number, th.number { text-align: right }
+
 /* Models: one canvas for both (models.js), the names over it. */
 .models canvas { aspect-ratio: 16 / 9; cursor: grab; display: block; touch-action: none }
 .models .pair { display: block }
 .models .names { color: #fff; display: flex; left: 0; pointer-events: none; position: absolute; right: 0; text-shadow: 0 0 3px #000; top: .4rem }
 .models figcaption { display: block; flex: 1; text-align: center }
 .models figcaption[hidden] { display: none }
+
+/* Flights: the videos on canvases, their controls, and the time of each
+   frame (flight.js). */
+.flight { --main: #257de0; --change: #f47230 }
+@media (prefers-color-scheme: dark) { .flight { --main: #338ced; --change: #e76624 } }
+.flight canvas { display: block }
+.controls { align-items: center; display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: .5rem 0 }
+.controls [name=play] { min-width: 5rem }
+.keys { display: flex; font-variant-numeric: tabular-nums; gap: 1.2rem; margin: .5rem 0 .2rem }
+.keys i { display: inline-block; height: 2px; margin-right: .4rem; vertical-align: middle; width: 1rem }
+.keys .line0 { background: var(--main) } .keys .line1 { background: var(--change) }
+.keys output { font-weight: 600 }
+.keys .at { margin-left: auto; opacity: .7 }
+.chart { position: relative }
+.chart svg { display: block; overflow: visible; width: 100% }
+.chart polyline { fill: none; stroke-linejoin: round; stroke-width: 1.5 }
+.chart .line0 { stroke: var(--main) } .chart .line1 { stroke: var(--change) }
+.chart .limit { opacity: .5; stroke: currentColor; stroke-dasharray: 6 4 }
+.chart .axis { opacity: .3; stroke: currentColor }
+.chart text { fill: currentColor; font-size: 11px; paint-order: stroke; stroke: Canvas; stroke-width: 4px }
+.seek { appearance: none; background: none; cursor: ew-resize; height: 100%; inset: 0; margin: 0; position: absolute; width: 100% }
+.seek::-webkit-slider-runnable-track { height: 100% }
+.seek::-webkit-slider-thumb { appearance: none; background: currentColor; height: 100%; width: 2px }
+.seek::-moz-range-thumb { background: currentColor; border: 0; border-radius: 0; height: 100%; width: 2px }
+.numbers { margin-top: .8rem } .numbers :is(td, tr:first-child th) { text-align: right }
+
+/* Heat maps: drawings, light in both themes as a printed map is, with
+   what is under the pointer below them (heatmap.rs). */
+.heatmap svg { background: #f3f2ee; display: block; width: 100% }
+.heatmap:not(.diff) .pair, .heatmap:not(:has([value=side]:checked)) .pair { margin: auto; max-width: 900px }
+.heatmap g { pointer-events: none }
+.heatmap path { fill: none; stroke-linejoin: round }
+.heatmap .road { opacity: .45; stroke: #191919; stroke-width: 1 }
+.heatmap .shore { stroke: #2a4d6e; stroke-width: 1.5 }
+.heatmap circle { fill: #191919 }
+.heatmap .spot :is(circle, path) { fill: #fff; stroke: #191919; stroke-width: 1.5 } .heatmap .spot text { font-size: 11px; font-weight: bold; stroke: none; text-anchor: middle }
+.heatmap text { fill: #191919; font-size: 13px; paint-order: stroke; stroke: #fffc; stroke-width: 3px }
+.heatmap .box text { font-size: 12px } .heatmap text.left { text-anchor: end }
+.heatmap rect:hover { stroke: #191919; stroke-width: 2 }
+.heatmap:has([value=slider]:checked) .line { pointer-events: none }
+.heatmap .line::-webkit-slider-thumb { pointer-events: auto; width: 6px }
+.heatmap .line::-moz-range-thumb { pointer-events: auto; width: 6px }
+.heatmap:has([value=change]:checked) :is(.before, .after, .scale.heat), .heatmap.diff:not(:has([value=change]:checked)) :is(figure.change, .scale.change) { display: none }
+.under { margin: .5rem auto; max-width: 900px }
+.under output { display: block; font-variant-numeric: tabular-nums; min-height: 1.4em }
+.scale { display: grid; grid-template-columns: 1fr 1fr 1fr; max-width: 26rem }
+.scale i { border-radius: .15rem; grid-column: 1 / -1; height: .7rem }
+.scale span:nth-of-type(2) { text-align: center } .scale span:nth-of-type(3) { text-align: right }
+.heatmap summary { cursor: pointer; margin-top: .8rem } .heatmap code { font-size: .8em; overflow-wrap: anywhere }

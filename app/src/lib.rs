@@ -201,6 +201,20 @@ pub(crate) fn ground_ready(app: &mut App) -> bool {
     cache.tiles.is_complete(lat, lon) || cache.tiles.height(lat, lon).is_some_and(|ground| at.height - ground > 2.0 * TERRAIN_NEEDED_BELOW)
 }
 
+/// How a flight is flown that a program repeats (`native::Sim::film`).
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Film {
+    /// Not so: a pilot's flight, or a page's.
+    #[default]
+    No,
+    /// Each frame does all its work, however long it takes: its picture is
+    /// the same each time.
+    Exact,
+    /// Each frame does as much as a pilot's does, to time it.
+    Timed,
+}
+
 struct App {
     /// The geoid's tiles on their way (`sea_level_there`), and how many
     /// it had when `data-geoid-tiles` last said.
@@ -444,6 +458,9 @@ struct App {
     /// one, and no other: whether this one did (`native::Sim::replay_frame`).
     /// Which frames a flight draws follows the GPU's pace, not the record.
     replay_gave: Option<bool>,
+    /// The flight is flown for a video or for its frame times, from the
+    /// same start each time (`native::Sim::film`).
+    film: Film,
     /// Each frame's exposure where the page fixes it (`shutter`), s.
     shutter: Option<f64>,
     /// The exposure stays where it first settles, and whether it has.
@@ -1034,7 +1051,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     let obstacles = app.landmarks.borrow().solids.clone();
     let family = tutorial::family(app);
     let asked = session::tutorial::Asked { chosen: app.tutorial_chosen, paused: app.pause.is_some() || app.flight.paused };
-    let (flight, view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
+    let (flight, mut view, telemetry, load_factor, waiting, datum_height, heard, run) = with_obstacles(&app.geoid, &cache.tiles, app.flight.weather, &obstacles, |earth| {
         // Close to the ground, the ground must be the real one: hold the
         // flight until the finest terrain under the aircraft has arrived.
         let before = sim::telemetry(&app.aircraft, earth, &app.flight.state);
@@ -1063,15 +1080,6 @@ fn frame(app: &mut App, now: f64) -> bool {
         }
         lights::request(&app.lights, view.camera_pos);
         laps.lap("flight: lights request");
-        if !unseen {
-            // The last frame drew by day, and waited for no night's
-            // pipelines: the light then is at least twice what a control
-            // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
-            // control has left its day's mode.
-            let day = app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
-            app.lights.borrow_mut().lamps(earth.ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, &mut laps);
-        }
-        laps.lap("flight: lamps");
         // Each landmark's roadway lamps once its page of the list has
         // come and its number is known.
         if !app.lights.borrow().decks.is_empty() {
@@ -1147,6 +1155,31 @@ fn frame(app: &mut App, now: f64) -> bool {
     let shadowed = (view.camera_pos, render::HEIGHTFIELD_SPACING[1] * render::HEIGHTFIELD_SIZE as f64 / 2.0 * std::f64::consts::SQRT_2 + heightfield::REACH);
     laps.lap("flight");
     let mut selection = terrain_view::select(&cache.tiles, &app.meshes, &eye, shadowed, app.keep_tiles);
+    laps.lap("terrain: select");
+    let light = |app: &App, view: &mut render::View, draws: &[render::TileDraw], laps: &mut render::Laps| {
+        // The last frame drew by day, and waited for no night's
+        // pipelines: the light then is at least twice what a control
+        // switches at (`render::DAY_CLOUD_SHARE`), so one frame on no
+        // control has left its day's mode.
+        // A picture of which no frame is drawn yet may be another's night.
+        let day = app.renderer.frame() > app.picture_from && app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
+        let sea = |lat: f64, lon: f64| app.geoid.height(lat.to_degrees(), lon.to_degrees());
+        let mut lights = app.lights.borrow_mut();
+        if app.still {
+            // A still's lights are on the ground it draws. What else is
+            // loaded depends on the scene before it.
+            let drawn = terrain_view::Drawn::new(draws);
+            let ground = |lat: f64, lon: f64| drawn.height(&cache.tiles, lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
+            lights.lamps(&ground, drawn.version(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+        } else {
+            let ground = |lat: f64, lon: f64| cache.tiles.height(lat.to_degrees(), lon.to_degrees()).unwrap_or_else(|| sea(lat, lon));
+            lights.lamps(&ground, cache.changes(), day, view.camera_pos, flight.utc, &mut view.lamps, laps);
+        }
+    };
+    if !unseen && !app.still {
+        light(app, &mut view, &selection.draws, &mut laps);
+    }
+    laps.lap("flight: lamps");
     let mut needed = tiles::around(
         &cache.tiles,
         telemetry.lat.to_degrees(),
@@ -1173,8 +1206,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     // still picture, which is not drawn until it is complete, or before
     // the picture has first been complete: then up to
     // `MESHES_WHILE_PAUSED` are given theirs whatever the time.
-    laps.lap("terrain: select");
-    let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    laps.lap("terrain: needed");
+    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
     turn::frame(!unhurried, dt);
     let allowed = elapsed * 1000.0 * MESHING_SHARE;
     let meshing_from = clock(&app.window);
@@ -1185,8 +1218,8 @@ fn frame(app: &mut App, now: f64) -> bool {
     if unhurried {
         // All of them, each on a thread of its own where there are threads.
         let unmeshed: Vec<_> = unmeshed.collect();
-        for ((tile, _), (mesh, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
-            app.renderer.upload_tile(terrain_view::key(tile.id), &mesh);
+        for ((tile, _), (mesh, prepared, bounds)) in unmeshed.iter().zip(terrain_view::meshes(&unmeshed, &app.geoid)) {
+            app.renderer.upload_prepared_tile(terrain_view::key(tile.id), &mesh, prepared);
             app.meshes.insert(tile.id, bounds);
         }
     } else {
@@ -1348,6 +1381,10 @@ fn frame(app: &mut App, now: f64) -> bool {
     ];
     app.lacks = parts.map(|(part, there)| if there { "" } else { part });
     let complete = parts.iter().all(|&(_, there)| there);
+    // A still has its lights worked out once it is drawn.
+    if app.still && !unseen && (complete || app.completed || app.pause.is_some()) {
+        light(app, &mut view, &selection.draws, &mut laps);
+    }
     if let Some(fidelity) = app.fidelity.as_mut() {
         fidelity.incomplete = !complete;
     }
@@ -1396,7 +1433,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // shadows' heights are taken from the terrain and before
         // anything is measured. A scene then holds the same, and counts
         // the same memory, whichever scenes the page showed before.
-        pruning |= app.still;
+        pruning |= app.still || app.film != Film::No;
         mark(&app.window, "complete");
         if let Some(seconds) = app.freeze.take() {
             let until = clock(&app.window) + seconds * 1000.0;
@@ -1500,7 +1537,7 @@ fn frame(app: &mut App, now: f64) -> bool {
     // that waits for its picture, of a paused flight and of a start.
     let moved = app.field.is_some_and(|(origin, _, _)| (view.camera_pos - origin).length() > heightfield::REACH);
     let changed = app.field.is_none_or(|(_, was_complete, was_wind)| (complete && !was_complete) || turned(was_wind));
-    let unhurried = flight.paused || app.driven || app.still || !app.completed;
+    let unhurried = flight.paused || app.driven || app.still || !app.completed || app.film == Film::Exact;
     laps.lap("scenery: requests");
     let stale = moved || changed;
     let first = app.field.is_none() || (complete && !app.field_whole);
@@ -1635,6 +1672,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         "actions": flight.actions.open,
         // The autopilot: engaged, and its annunciation amber.
         "autopilot": flight.autopilot.engaged,
+        "autopilot_heading": flight.autopilot.heading.map(f64::to_degrees),
         "autopilot_amber": flight.autopilot.amber(flight.state.time),
         // The row chosen and the rows listed, by what they do.
         "actions_row": format!("{:?}", session::actions::selected(&app.aircraft, &flight)),
@@ -1969,11 +2007,10 @@ fn frame(app: &mut App, now: f64) -> bool {
                     render::metering::adapting_luminance(reading)
                 )),
             );
-            // A still's clouds are kept as exposed light: at another
-            // exposure they are gathered again, from their first ray, so
-            // that they hold nothing of the exposures on the way to it.
+            // A still's clouds are kept as exposed light: far from the
+            // exposure they were gathered at, they are gathered again.
             if app.still && app.exposure.ev100 != before {
-                app.renderer.drop_kept_clouds();
+                app.renderer.reexpose(app.exposure.ev100);
             }
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
@@ -3336,6 +3373,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
         replay_waiting: None,
         replay_hold: false,
         replay_gave: None,
+        film: Film::No,
         shutter: start.shutter,
         hold_exposure: start.hold_exposure,
         redrawn: 0,
@@ -3553,6 +3591,8 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.ready = false;
     app.terrain_completed = false;
     app.rescened = true;
+    app.land.borrow_mut().date_again();
+    app.lights.borrow_mut().look_again();
     app.field = None;
     app.heightfield = None;
     app.field_building = None;
@@ -3564,6 +3604,7 @@ async fn rescene(shared: &Shared, query: &str) -> Result<(), platform::Error> {
     app.exposure_held = false;
     app.picture_from = app.renderer.frame();
     app.renderer.drop_kept_clouds();
+    app.renderer.drop_drawing_order();
     app.measuring = Measuring {
         overdraw: start.overdraw,
         probe: start.probe.clone(),

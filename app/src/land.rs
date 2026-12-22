@@ -93,6 +93,19 @@ pub struct Selection {
 }
 
 impl Land {
+    /// The months and the share between them that the tiles on the GPU
+    /// are blended for (`land::months_at`).
+    pub fn blended(&self) -> Option<(usize, usize, f32)> {
+        self.blended
+    }
+
+    /// Has every tile blended again for the date of the next frame. A new
+    /// scene's land is its own date's: within `REBLEND` of the scene
+    /// before, it would keep that scene's.
+    pub fn date_again(&mut self) {
+        self.blended = None;
+    }
+
     /// Whether nothing is on its way.
     pub fn is_idle(&self) -> bool {
         self.in_flight.is_empty() && self.arrived.is_empty()
@@ -177,17 +190,16 @@ impl Land {
 async fn fetch(land: &Shared, fetch: &Fetch) -> Result<(), Error> {
     let address = fetch.address();
     let error = |e: &dyn std::fmt::Display| Error::from(&format!("{address}: {e}"));
-    let bytes = assets::load_bytes(&address).await?;
     match fetch.item {
         Item::Tile(id) => {
-            let tile = LandTile::decode(&bytes).map_err(|e| error(&e))?;
+            let tile = assets::load_light(&address, |bytes| LandTile::decode(&bytes).map_err(|e| e.to_string())).await?;
             if tile.id != id {
                 return Err(error(&"holds another tile"));
             }
             land.borrow_mut().arrived.push(tile);
         }
         Item::Page(root) => {
-            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            let page = assets::load_light(&address, |bytes| Page::decode(&bytes).map_err(|e| e.to_string())).await?;
             if page.root != root {
                 return Err(error(&"holds another page"));
             }

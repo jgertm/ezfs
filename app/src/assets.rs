@@ -208,9 +208,20 @@ pub async fn load_text(path: &str) -> Result<String, JsValue> {
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn load_bytes(path: &str) -> Result<Vec<u8>, Error> {
     let slot = crate::gate::slot(path).await;
-    let bytes = crate::platform::read(path)?;
+    let bytes = if crate::platform::worker::wide() { crate::platform::read_decoded(path, Ok).await?.1 } else { crate::platform::read(path)? };
     slot.done(bytes.len());
     Ok(bytes)
+}
+
+/// Whether files are prepared off the frame thread: not in the page, which
+/// has one thread.
+pub fn elsewhere() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        !crate::platform::worker::inline()
+    }
+    #[cfg(target_arch = "wasm32")]
+    false
 }
 
 /// Prepare an owned CPU asset. Native keeps the gate slot until preparation
@@ -222,6 +233,11 @@ pub async fn load_decoded<T: Send + 'static>(
 ) -> Result<T, Error> {
     #[cfg(not(target_arch = "wasm32"))]
     {
+        if !elsewhere() {
+            let bytes = load_bytes(path).await?;
+            crate::turn::heavy().await;
+            return decode(bytes).map_err(|e| Error::from(format!("{path}: {e}")));
+        }
         let slot = crate::gate::slot(path).await;
         let result = crate::platform::read_decoded(path, decode).await;
         if let Ok((size, _)) = &result { slot.done(*size); }
@@ -233,6 +249,21 @@ pub async fn load_decoded<T: Send + 'static>(
         crate::turn::heavy().await;
         decode(bytes).map_err(|e| Error::from(format!("{path}: {e}")))
     }
+}
+
+/// `load_decoded` for what takes a page so little time that it waits for
+/// no turn (`turn::heavy`).
+pub async fn load_light<T: Send + 'static>(
+    path: &str,
+    decode: impl FnOnce(Vec<u8>) -> Result<T, String> + Send + 'static,
+) -> Result<T, Error> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if elsewhere() {
+            return load_decoded(path, decode).await;
+        }
+    }
+    decode(load_bytes(path).await?).map_err(|e| Error::from(format!("{path}: {e}")))
 }
 
 /// A file the build packed for the wire (`packed`), as it was before:

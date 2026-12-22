@@ -3129,7 +3129,7 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
         }
     }
     // The autopilot's annunciation, on the brakes' line after BRAKES, in
-    // every view: AP lit while it flies, amber for a moment when it
+    // every view: AP lit while it flies, with its heading in HDG, amber for a moment when it
     // disconnects or cannot engage (`session::autopilot`), and dim where
     // the tutorial's autopilot step points to it.
     let autopilot = &app.flight.autopilot;
@@ -3143,7 +3143,8 @@ pub(crate) fn draw(app: &App, frame: &mut Frame) {
             if OVERLAY.touch_at_bottom { b[1] - ts - 8.0 * pn.k } else { b[1] + b[3] + 22.0 * pn.k }
         };
         let x = lx(24.0 * s) + render::ui::Font::DepartureMono.width("BRAKES  ", ts);
-        frame.text(x, y, ts, "AP", if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
+        let text = autopilot.heading.map_or("AP".to_string(), |h| format!("AP HDG {}", session::autopilot::shown(h)));
+        frame.text(x, y, ts, &text, if amber { GOLD } else if autopilot.engaged { GREEN } else { DIM });
     }
     // The frame rate only with `?telemetry`, for whoever measures: it
     // is not the pilot's.

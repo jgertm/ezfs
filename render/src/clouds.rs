@@ -113,8 +113,11 @@ pub struct Previous {
     /// carried the clouds between, ECEF axes, m.
     pub moved: [f32; 3],
     /// Whether the clouds kept are to be kept as they are: settled, and
-    /// nothing changed since (cloud_resolve.wgsl).
+    /// nothing changed since but a still's exposure (cloud_resolve.wgsl).
     pub frozen: bool,
+    /// Whether the camera and the clouds are where they were: each pixel's
+    /// clouds are then its own of the frame before.
+    pub still: bool,
 }
 
 /// The uniform for a frame's clouds, `setup` none for no clouds, with
@@ -123,7 +126,7 @@ pub struct Previous {
 /// before's camera.
 pub fn uniform(setup: Option<&Setup>, aircraft: f32, frame: u64, previous: Option<Previous>) -> Uniform {
     let mut u = Uniform {
-        count: [0, 0, frame as u32, previous.map_or(0, |p| if p.frozen { 2 } else { 1 })],
+        count: [0, 0, frame as u32, previous.map_or(0, |p| if p.frozen { 2 } else if p.still { 3 } else { 1 })],
         marine: [0.0; 4],
         aircraft: [aircraft, 0.5, 0.0, 0.5],
         earth: [0.0, 0.0, 1.0, 0.0],

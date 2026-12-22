@@ -34,10 +34,10 @@ fn the_pc21_s_propeller() {
     assert!((rotor.tip - 1.194).abs() < 0.012, "tip at {} m", rotor.tip);
     // The blades come out of the spinner, 275 mm in radius as measured.
     assert!((rotor.root - 0.275).abs() < 0.02, "root at {} m", rotor.root);
-    // 12 degrees at the 30 in (762 mm) station, the published low pitch
-    // stop, at which the model's blades are built.
+    // 39 degrees at the 30 in (762 mm) station, as the maker's three-view
+    // draws the blades (airframe.toml [propeller.blade]).
     let pitch = band_at(&rotor, 0.762).slope.atan().to_degrees();
-    assert!((pitch - 12.0).abs() < 1.5, "{pitch} degrees at the 30 in station");
+    assert!((pitch - 39.0).abs() < 1.5, "{pitch} degrees at the 30 in station");
     // Every blade is a blade: none covers its whole share of the circle.
     for band in &rotor.bands {
         assert!(band.width > 0.0 && band.width < std::f32::consts::TAU / 5.0, "{band:?}");

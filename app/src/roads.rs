@@ -244,8 +244,7 @@ impl Roads {
     /// drawn in `frame`, and drops what has not been drawn for a while.
     pub fn settle(&mut self, renderer: &mut render::Renderer, drawn: &[TileId], frame: u64) {
         if let Some(j) = self.jurisdiction.filter(|j| self.lit_by != Some(*j)) {
-            let kelvin = road::lighting::lighting(road::Class::Street, j).map_or(3000.0, |l| l.kelvin);
-            renderer.set_road_lighting(&road::lighting::table(j), lights::Colour::White { kelvin }.rgb());
+            renderer.set_road_lighting(&road::lighting::table(j), &light_colours(j));
             self.lit_by = Some(j);
         }
         for (id, mut table) in self.arrived.drain(..) {
@@ -267,6 +266,40 @@ impl Roads {
             keep
         });
     }
+}
+
+fn white(kelvin: f32) -> glam::Vec3 {
+    lights::Colour::White { kelvin }.rgb()
+}
+
+/// The street lights' white under a jurisdiction's rules.
+fn street_white(jurisdiction: road::Jurisdiction) -> glam::Vec3 {
+    white(road::lighting::lighting(road::Class::Street, jurisdiction).map_or(3000.0, |l| l.kelvin))
+}
+
+/// The mean colour of the land's light that is not its streets'.
+fn other_light() -> glam::Vec3 {
+    road::lighting::OTHER_LAMPS.iter().map(|&(share, kelvin)| share * white(kelvin)).sum()
+}
+
+/// `RoadStyles::light_colours` in roads.wgsl.
+fn light_colours(jurisdiction: road::Jurisdiction) -> [[f32; 4]; 6] {
+    let [a, b, c, d] = road::lighting::OTHER_LAMPS;
+    let lamp = |(_, kelvin): (f32, f32), to: f32| white(kelvin).extend(to).to_array();
+    [
+        street_white(jurisdiction).extend(0.0).to_array(),
+        lamp(a, a.0),
+        lamp(b, a.0 + b.0),
+        lamp(c, a.0 + b.0 + c.0),
+        lamp(d, 1.0),
+        other_light().extend(0.0).to_array(),
+    ]
+}
+
+/// The mean colour of all of a city's light, for the glow over it.
+pub fn city_light() -> glam::Vec3 {
+    let other = road::lighting::OTHER_TO_STREETS;
+    (street_white(road::Jurisdiction::UsCa) + other * other_light()) / (1.0 + other)
 }
 
 async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), Error> {
@@ -294,8 +327,7 @@ async fn fetch(roads: &Shared, fetch: &Fetch) -> Result<(), Error> {
             r.arrived.push((id, words));
         }
         Item::Page(root) => {
-            let bytes = assets::load_bytes(&address).await?;
-            let page = Page::decode(&bytes).map_err(|e| error(&e))?;
+            let page = assets::load_light(&address, |bytes| Page::decode(&bytes).map_err(|e| e.to_string())).await?;
             if page.root != root {
                 return Err(error(&"holds another page"));
             }

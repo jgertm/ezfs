@@ -87,7 +87,7 @@ The cockpit set also has a rumble, a different noise spectrum, and a weaker prop
 The camera can have a part in this spectrum.
 The change from the idle set to the full power set is an estimate. It ends at half of the rated torque.
 The noise of a piston exhaust pulses with the orders at idle. The depth of the pulses is an estimate.
-The unsteady thrust of a propeller at rest comes from recordings for the PC-21 and the F4U. Other aircraft use the value of the PC-21.
+The unsteady thrust of a propeller at rest comes from recordings for the PC-21 and the F4U. Other aircraft use an estimate.
 At idle, each pulse is longer and its noise is lower. These changes are estimates.
 The strongest orders make the note of the engine. Two aircraft of one type can have different notes.
 The orders of the F4U come from one aircraft in the cockpit and one aircraft in flight.
