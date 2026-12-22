@@ -254,7 +254,9 @@ pub fn main(rigging: fn(&Earth) -> Rigging) {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut doc: toml_edit::DocumentMut = text.parse().expect("flight.toml");
     let t = rigged.lateral_trim;
-    let round = |x: f64| crate::fitting::rounded(x);
+    // A balance, not a measurement: what rounding leaves of a roll grows
+    // in the spiral, so it is written to 1e-7 rad.
+    let round = |x: f64| (x * 1e7).round() / 1e7;
     if let Some(k) = t.aileron {
         crate::fitting::set_toml(&mut doc, "lateral_trim.aileron.rig", round(k.rig));
         println!("aileron rig {:.3} deg", k.rig.to_degrees());

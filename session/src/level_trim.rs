@@ -24,6 +24,9 @@
 //! Where that changes sign from forward to back, with the speed rising,
 //! is a level flight the aircraft returns to when disturbed: the front
 //! side of the power curve. The one nearest the present speed is taken.
+//! Where the trim's travel does not reach the present speed (too slow,
+//! the tab on its nose-up stop), the search starts at the nearest one it
+//! does reach.
 //! If there is none (the power cannot hold the aircraft level in this
 //! configuration at any speed it can trim to), nothing is trimmed.
 //!
@@ -89,8 +92,9 @@ pub struct Solve {
 
 #[derive(Clone, Copy, Debug)]
 enum Stage {
-    /// The present speed is next, from the flight as it is.
-    Here(Point),
+    /// The present speed is next, from the flight as it is; or, `steps`
+    /// on, a speed nearer to what the trim's travel reaches.
+    Here { start: Point, steps: u32 },
     /// Marching from `here`, a step at a time in `direction` (1 faster,
     /// -1 slower), to a change of sign of the acceleration along the path
     /// from forward (slower) to back (faster).
@@ -119,7 +123,7 @@ pub fn start(ac: &Aircraft, earth: &Earth, state: &State, controls: Controls) ->
         controls: Controls { pitch: 0.0, roll: 0.0, yaw: 0.0, by_position: false, ..controls },
         ned: sim::geodesy::ned_frame(t.lat, t.lon),
         heading: DQuat::from_rotation_z(t.heading),
-        stage: if flying { Stage::Here(here) } else { Stage::Done(None) },
+        stage: if flying { Stage::Here { start: here, steps: 0 } } else { Stage::Done(None) },
         spent: 0,
     }
 }
@@ -152,9 +156,13 @@ pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
         Stage::Done(found) => Stage::Done(found),
         // Slower if it decelerates here and that is the front side;
         // otherwise faster.
-        Stage::Here(start) => match problem.level_at(start.speed, &start, FIRST) {
-            None => Stage::Done(None),
-            Some(here) => march(here, if here.along < 0.0 { -1.0 } else { 1.0 }),
+        Stage::Here { start, steps } => match problem.level_at(start.speed, &start, if steps == 0 { FIRST } else { TRIAL }) {
+            Err(Unsolved::Stop(at)) if steps < REACHES => {
+                let speed = at.speed * (1.0 + at.x[TAB] * MARCH.1);
+                Stage::Here { start: Point { speed, ..at }, steps: steps + 1 }
+            }
+            Err(_) => Stage::Done(None),
+            Ok(here) => march(here, if here.along < 0.0 { -1.0 } else { 1.0 }),
         },
         Stage::March { here, previous, direction, slope, growing, steps } => {
             // As far as the slope says the crossing is, and a little
@@ -162,8 +170,8 @@ pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
             let guess = slope.filter(|k| *k != 0.0).map_or(MARCH.0, |k| 1.2 * (previous.along / k).abs() / previous.speed);
             let speed = previous.speed * (1.0 + direction * guess.clamp(MARCH.0, MARCH.1));
             match problem.level_at(speed, &previous, TRIAL) {
-                None => Stage::Done(None),
-                Some(p) => {
+                Err(_) => Stage::Done(None),
+                Ok(p) => {
                     let (slow, fast) = if direction > 0.0 { (previous, p) } else { (p, previous) };
                     // Slowing on the back side, or speeding up past the
                     // most a decelerating aircraft gets back to: no level
@@ -187,18 +195,18 @@ pub fn advance(ac: &Aircraft, earth: &Earth, solve: &Solve) -> Solve {
             let speed = (low.speed * fh - high.speed * fl) / (fh - fl);
             let guess = if speed - low.speed < high.speed - speed { &low } else { &high };
             match problem.level_at(speed, guess, TRIAL) {
-                None => Stage::Done(None),
-                Some(p) if high.speed - low.speed < SPEED_TOLERANCE || p.along.abs() < 1e-4 => {
+                Err(_) => Stage::Done(None),
+                Ok(p) if high.speed - low.speed < SPEED_TOLERANCE || p.along.abs() < 1e-4 => {
                     Stage::Done(Some(Level { tab: p.x[TAB], speed: p.speed, alpha: p.x[ALPHA], beta: p.x[BETA] }))
                 }
-                Some(_) if steps + 1 >= REFINES => Stage::Done(None),
-                Some(p) if p.along > 0.0 => {
+                Ok(_) if steps + 1 >= REFINES => Stage::Done(None),
+                Ok(p) if p.along > 0.0 => {
                     if side == 1 {
                         fh *= 0.5;
                     }
                     Stage::Refine { low: p, high, fl: p.along, fh, side: 1, steps: steps + 1 }
                 }
-                Some(p) => {
+                Ok(p) => {
                     if side == -1 {
                         fl *= 0.5;
                     }
@@ -259,6 +267,14 @@ struct Point {
     jacobian: Option<[[f64; N]; N]>,
 }
 
+/// Why a speed has no solution.
+enum Unsolved {
+    /// The tab is on a stop, 1 or -1, and more is wanted: as near as it
+    /// comes. It reaches faster speeds nose up, slower ones nose down.
+    Stop(Point),
+    No,
+}
+
 struct Problem<'a> {
     ac: &'a Aircraft,
     earth: &'a Earth<'a>,
@@ -284,6 +300,8 @@ const MARCH: (f64, f64) = (0.03, 0.15);
 /// The most steps a march takes, and a refinement.
 const STEPS: u32 = 24;
 const REFINES: u32 = 30;
+/// The most steps to a speed the trim's travel reaches.
+const REACHES: u32 = 5;
 /// Settled when the speed is known to this, m/s: a few hundredths of
 /// the speed one step of the tab moves (`input::trim`).
 const SPEED_TOLERANCE: f64 = 0.02;
@@ -324,7 +342,7 @@ impl Problem<'_> {
 
     /// Level flight at `speed` but for the acceleration along the path,
     /// from a guess.
-    fn level_at(&self, speed: f64, guess: &Point, rounds: usize) -> Option<Point> {
+    fn level_at(&self, speed: f64, guess: &Point, rounds: usize) -> Result<Point, Unsolved> {
         let p = self.newton(speed, guess, rounds)?;
         // A governor's blades past their travel: on the stop, and the
         // engine speed is what is solved for.
@@ -335,11 +353,11 @@ impl Problem<'_> {
                 x[ENGINE] = sample.engine_speed;
                 self.newton(speed, &Point { x, engine: Engine::Speed, sample, jacobian: None, ..p }, rounds)
             }
-            _ => Some(p),
+            _ => Ok(p),
         }
     }
 
-    fn newton(&self, speed: f64, guess: &Point, rounds: usize) -> Option<Point> {
+    fn newton(&self, speed: f64, guess: &Point, rounds: usize) -> Result<Point, Unsolved> {
         let engine = guess.engine;
         let mut x = guess.x;
         let (mut r, _, mut sample) = self.residual(speed, &x, engine, &guess.sample, rounds);
@@ -352,7 +370,7 @@ impl Problem<'_> {
                 Some(j) => j,
                 None => self.jacobian(speed, &x, engine, &sample),
             };
-            let dx = solve(j, r.map(|v| -v))?;
+            let dx = solve(j, r.map(|v| -v)).ok_or(Unsolved::No)?;
             // Steps no longer than the linearisation holds for.
             let scale = [(ALPHA, 0.05), (BETA, 0.02), (TAB, 0.3), (ROLL, 0.1)]
                 .iter()
@@ -368,11 +386,16 @@ impl Problem<'_> {
             if engine == Engine::Speed {
                 next[ENGINE] = next[ENGINE].max(1.0);
             }
-            let (rn, _, sn) = self.residual(speed, &next, engine, &sample, TRIAL);
-            // A Jacobian that no longer halves what is left is
-            // made afresh; a fresh one's step is taken whatever comes.
             let fresh = jacobian.is_none();
-            if size(&rn) > 0.5 * size(&r) && !fresh {
+            // On the stop already, and a fresh Jacobian asks for more.
+            if fresh && x[TAB].abs() == 1.0 && next[TAB] == x[TAB] {
+                return Err(Unsolved::Stop(Point { speed, x: next, engine, along: 0.0, sample, jacobian: Some(j) }));
+            }
+            let (rn, _, sn) = self.residual(speed, &next, engine, &sample, TRIAL);
+            // A Jacobian that no longer halves what is left (or half of
+            // what a shortened step should take out) is made afresh; a
+            // fresh one's step is taken whatever comes.
+            if size(&rn) > (1.0 - 0.5 * scale) * size(&r) && !fresh {
                 jacobian = None;
                 continue;
             }
@@ -384,7 +407,7 @@ impl Problem<'_> {
         }
         // Settled: the last of the lag let out, and what is left small.
         let (r, along, sample) = self.residual(speed, &x, engine, &sample, SETTLED);
-        (size(&r) < 1.0).then_some(Point { speed, x, engine, along, sample, jacobian })
+        if size(&r) < 1.0 { Ok(Point { speed, x, engine, along, sample, jacobian }) } else { Err(Unsolved::No) }
     }
 
     /// The Jacobian of the residual at `x`, by forward differences taken

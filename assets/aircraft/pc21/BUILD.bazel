@@ -45,6 +45,7 @@ aircraft_model(
         "tail": ["stabilizer", "rudder"],
         "flap": ["flap_left", "spoiler_left"],
         "canopy": ["canopy"],
+        "wing_root": ["fairings"],
     },
     extra_poses = {
         "extended": [

@@ -101,7 +101,10 @@ Use degrees for station incidence. Order stations from root to tip.
 Use `mirror` for a symmetric surface. Align strip boundaries with control boundaries where possible.
 Use a maximum of 32 strips for the aircraft and two controls for each strip.
 Make each strip at least a third of its chord wide. Narrower strips make the lifting line unsteady.
+Use almost equal strip widths on the two sides of each flap end. A narrow strip there stalls abruptly.
 Specify propeller rotation as seen from behind. Use radius and chord fractions for blade sections.
+Give a variable-pitch blade the `pitch` for which it is twisted.
+Then use `turn` for the angle in degrees from there to the low pitch stop.
 
 ## Reference data
 
@@ -119,7 +122,7 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 4. Check the drawing scale against published dimensions in each view and along each axis. A scan can have different scales.
 5. Record the uncertainty of each measured dimension.
 6. Define the loading stations, moving parts, reference geometry, and checks in `airframe.toml`.
-7. Build the visual model from the measured cross-sections and planforms.
+7. Build the visual model from the measured cross-sections and planforms. Fit smooth curves to a trace. Do not put the skin through each measured point.
 8. Define the flight model in `flight.toml` with SI units and body axes.
 9. Enter the independent reference data with its conditions and citations.
 10. Implement the comparisons in `handbook.rs`.
@@ -130,10 +133,32 @@ See the [reference validator](../../tools/aircraft/check_reference.py) for the a
 
 The fleet target supplies the aircraft to the page, the sites, and the fleet tests. Do not list the aircraft in another package.
 
+### Smooth skin
+
+Find each crease, step, and fillet of the real aircraft in drawings and photographs. Keep them in the model.
+Apply these rules to the skin between them.
+
+- Fit each long curve with a small number of knots. Record the error of the fit in each view.
+- Where the outline has a corner, use a separate surface on each side. One curve through the corner makes waves. The canopy of the PC-21 is an example.
+- Add a wing fillet only if the aircraft has one. Take its size and its shape at the edges from the sources.
+- Where the real skin is continuous across a joint of the mesh, use the same points and normals on both sides.
+- Keep separate normals at a real crease. Mirror the normals with the points.
+- Move each row of mesh points slowly around the body from station to station. Skewed faces show ripples on a smooth surface.
+- Count the changes of curvature sign along the skin in a test. Set the limit from the real shape. See the [fuselage test](pc21/fuselage_test.py) of the PC-21.
+
+### Sources and estimates
+
 Use published dimensions before measurements from a three-view drawing.
 Check whether each view shows the ground attitude or a level reference.
+Check whether the drawing shows the wheels with the struts extended or under load. A trailing arm also moves the wheel aft under load.
+Find which of the two conditions the published wheel base gives.
 The Blender renders show the aircraft on its wheels. Compare a drawing with a level projection of the model.
+Read each sheet of the drawing for frame sections, aerofoil sections, written angles and detail photographs before you estimate a shape.
+Find the point from which each dimension in a chain is measured.
+Add the extents of a propeller blade in two views to find its chord. One view shows only a part of it.
 Look for flight tests of related variants. They can give control travel, surface incidence, and stability.
+Look for articles by test pilots. They can give the power schedule, the stick forces, and the speeds of the take-off and approach.
+Use the power rating that the source or the type certificate gives for each condition. A climb rating can be below the maximum power.
 Refer the engine speed and the governor speed to the propeller shaft. Take the gear ratio from a source.
 Preserve conflicting published figures with their sources. Identify the value the model uses and explain the choice.
 Estimate missing parameters for this aircraft. Keep reusable tools independent of aircraft names.
@@ -144,7 +169,10 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Check overall dimensions, symmetry, hinge positions, wheel clearance, ground attitude, and the thrust line.
 - Compare front, side, top, and quarter views with the manufacturer's drawings. Inspect the canopy, fillets, panel openings, and joints at close range.
 - Inspect the [comparison pictures](../../comparisons/README.md#draw-the-pictures) from the simulator. Metal looks brighter there than in the Blender renders.
+- Inspect the skin with the [zebra stripes](../../comparisons/README.md) of the model viewer. The fuselage test does not find skewed faces.
 - Look at the underside with the gear up and with the gear down. Check that no part comes through the skin.
+- Compare the retracted gear with the upper and the lower skins of the wing.
+- Compare the struts, links and doors of the gear with photographs. Check each part that moves with a strut at both ends of its travel.
 - Look at the view from the pilot's eye in daylight. Check the instrument panel, the canopy frames, and the interior edges.
 - Exercise each moving part to both stops. Check gear and door clearance throughout their travel.
 - Deliberately change a hinge or dimension in a temporary copy. Confirm that the expected check fails.
@@ -153,7 +181,10 @@ Estimate missing parameters for this aircraft. Keep reusable tools independent o
 - Explain each fitted parameter that stops at the end of its range.
 - Measure the stall from several entry speeds and at two weights. Confirm that the entry speed has little effect.
 - Compare the neutral point with a flight test. Confirm that the centre of gravity is forward of it.
+- Put a sustained turn in the fit when a source gives one. Level speeds and climbs do not set the drag at high lift.
+- Start the fit from different values. Compare the sums of squares, because one start can stop in a local minimum.
 - Trim the aircraft up to its maximum level speed. Confirm that the pedal force can hold the rudder.
+- Check that the flight model and the visual model use the same blade twist and chord.
 - Run `bazelisk test //assets/aircraft/<id>:all`.
 - Run `bazelisk build //assets/aircraft/<id>:all`.
 

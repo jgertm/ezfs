@@ -226,8 +226,10 @@ def propeller(airframe, flight):
     metre = airframe["units"]["length_m"]
     radius = 0.5 * af.number(airframe, spec["diameter"]) * metre
     pitch = af.number(airframe, spec["pitch"]) * metre
+    # A blade twisted for one pitch and turned in its hub to another setting.
+    turn = math.radians(spec.get("turn", 0.0))
     stations = [
-        {"radius": x * radius, "chord": c * radius, "pitch": math.atan(pitch / (2.0 * math.pi * x * radius))}
+        {"radius": x * radius, "chord": c * radius, "pitch": math.atan(pitch / (2.0 * math.pi * x * radius)) + turn}
         for x, c in spec["blade"]
     ]
     up, right = math.radians(spec.get("axis_up", 0.0)), math.radians(spec.get("axis_right", 0.0))

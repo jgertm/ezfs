@@ -95,7 +95,7 @@ fn cases() -> Vec<Case> {
         c172("172 descending", Controls { throttle: 0.65, trim: -0.1, ..base() }, 20.0),
         c172("172 slow, flaps 10", Controls { throttle: 0.65, flaps: 1.0 / 3.0, trim: 0.2, ..base() }, 20.0),
         pc21("PC-21 start in the air, higher", base(), 0.0),
-        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.4, ..base() }, 30.0),
+        pc21("PC-21 fast", Controls { throttle: 0.7, gear: 1.0, trim: -0.3, ..base() }, 30.0),
         pc21("PC-21 gear down, climbing", Controls { throttle: 0.6, trim: 0.1, ..base() }, 20.0),
     ]
 }
@@ -131,9 +131,10 @@ fn run(case: &Case) -> Outcome {
     }
     let (trimmed, frames) = by_frames(&ac, flight::apply(&ac, &Earth::SMOOTH, &site, &set, Command::LevelTrim));
     let mut report = format!(
-        "{}: at {:.0} KTAS, {:+.0} fpm, tab {:+.4}",
+        "{}: at {:.0} KTAS, {:.0} m, {:+.0} fpm, tab {:+.4}",
         case.name,
         t.tas / 0.514_444,
+        t.altitude,
         t.vertical_speed / FPM,
         controls.trim
     );

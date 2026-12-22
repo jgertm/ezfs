@@ -80,11 +80,21 @@ fn model_to_body() -> DQuat {
 fn pose(visual: &Visual, ac: &Aircraft, earth: &Earth, flight: &Flight) -> Vec<Mat4> {
     let c = &flight.controls;
     let depths = sim::ground::contact_depths(ac, earth, &flight.state);
-    let leg = |node: usize| visual.legs.iter().find(|leg| leg.node == node);
+    // A leg's own node, or a part that moves with it: one that has the
+    // same input and hangs from the same part, such as a torque link.
+    let nodes = &visual.model.nodes;
+    let leg = |node: usize, control: &str| {
+        visual.legs.iter().find(|leg| leg.node == node).or_else(|| {
+            visual.legs.iter().find(|leg| {
+                nodes[leg.node].articulation.as_ref().is_some_and(|a| a.control == control)
+                    && nodes[leg.node].parent.is_some_and(|parent| model::is_within(&visual.model, node, parent))
+            })
+        })
+    };
     // The pedals turn the nose wheel through part of its travel only.
     let steering = c.yaw.clamp(-1.0, 1.0) * ac.contacts.iter().map(|k| k.steer_max).fold(0.0, f64::max);
     model::pose(&visual.model, |node, a: &Articulation| {
-        if let Some(leg) = leg(node) {
+        if let Some(leg) = leg(node, &a.control) {
             return leg.input(depths.get(leg.contact).copied().unwrap_or(0.0) as f32);
         }
         let value = match a.control.as_str() {
