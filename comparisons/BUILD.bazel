@@ -1,4 +1,5 @@
 load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("//gallery:browser.bzl", "browser_test")
 load("//tools/rust:defs.bzl", "rust_binary", "rust_test")
 load(":defs.bzl", "drawer", "drawer_inputs_test")
 
@@ -83,6 +84,7 @@ exports_files(["inputs_test.py"])
 rust_binary(
     name = "reporter",
     srcs = ["src/report.rs"],
+    compile_data = ["src/report.css"],
     edition = "2024",
     visibility = ["//comparisons:__subpackages__"],
     deps = _REPORTER_DEPS,
@@ -93,6 +95,22 @@ rust_test(
     size = "small",
     crate = ":reporter",
     edition = "2024",
+)
+
+# The ways to look at a picture that changed, in the pinned Chrome: only a
+# browser lays a page out. The page needs no server and no GPU.
+browser_test(
+    name = "report_page_test",
+    size = "small",
+    srcs = ["tests/report_page.rs"],
+    data = [":reporter"],
+    edition = "2024",
+    env = {"REPORTER": "$(rootpath :reporter)"},
+    deps = [
+        "//browser",
+        "@crates//:png",
+        "@crates//:serde_json",
+    ],
 )
 
 # The driver of the presubmit, which GitHub's runner starts from the

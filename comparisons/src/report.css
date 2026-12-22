@@ -1,0 +1,32 @@
+:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif }
+body { margin: 1rem auto; max-width: 1280px; padding: 0 1rem }
+h2 { font-size: 1rem; margin: 2rem 0 .4rem }
+small { font-weight: normal; opacity: .7 }
+img { display: block; width: 100% }
+table { border-collapse: collapse }
+td, th { border: 1px solid #8888; padding: .2rem .5rem; text-align: left }
+pre { overflow-x: auto }
+.gone { background: #f003 } .come { background: #0c03 }
+
+/* A picture that changed: main and this change over each other or beside
+   each other, as the form's `mode` says. */
+.modes { display: flex; gap: .3rem; margin-bottom: .4rem }
+.modes label { border: 1px solid #8888; border-radius: .3rem; cursor: pointer; padding: .1rem .6rem }
+.modes label:has(:checked) { background: #4a90d9; border-color: #4a90d9; color: #fff }
+.modes label:has(:focus-visible) { outline: 2px solid; outline-offset: 2px }
+.modes input { appearance: none; margin: 0; position: absolute }
+.pair { overflow: hidden; position: relative; --x: 50% }
+.pair figure { margin: 0 }
+.pair figcaption { display: none }
+
+/* Slider: main on the left of the line. */
+.diff:has([value=slider]:checked) .after { clip-path: inset(0 0 0 var(--x)); inset: 0; position: absolute }
+.line { appearance: none; background: none; cursor: ew-resize; height: 100%; inset: 0; margin: 0; position: absolute; width: 100% }
+.line::-webkit-slider-runnable-track { height: 100% }
+.line::-webkit-slider-thumb { appearance: none; background: #fff; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
+.line::-moz-range-thumb { background: #fff; border: 0; border-radius: 0; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
+.diff:not(:has([value=slider]:checked)) .line { display: none }
+
+/* Side by side, as wide as the window permits. */
+.diff:has([value=side]:checked) .pair { display: grid; gap: .5rem; grid-template-columns: 1fr 1fr; margin-inline: calc(50% - min(49vw, 1280px)) }
+.diff:has([value=side]:checked) figcaption { display: block; text-align: center }

@@ -2,8 +2,7 @@
 //! makes on main, and writes the reports that people read (README.md).
 //!
 //! Each kind of file has its own way to show a change: a picture has main
-//! on the left of a line that the reader moves and the change on the
-//! right, JSON a table of the values that changed, text its lines, and
+//! and the change as the reader chooses (`MODES`), JSON a table of the values that changed, text its lines, and
 //! any other file its size and checksum.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,14 +226,9 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
         if difference.same() {
             return Ok(Outcome::Same);
         }
-        let swipe = format!(
-            r#"<div class="swipe">{}{}<input type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"></div>"#,
-            image("before", before)?,
-            image("after", after)?
-        );
         let amount = Amount { part: difference.share, difference: mean_difference(&pixels_a, &pixels_b) };
         let what = format!("difference {}, {} of the pixels", percent(amount.difference), percent(amount.part));
-        return Ok(Outcome::Changed { amount, html: section(name, &what, &swipe) });
+        return Ok(Outcome::Changed { amount, html: section(name, &what, &pair(before, after)?) });
     }
     if name.ends_with(".json")
         && let (Ok(a), Ok(b)) = (serde_json::from_slice(before), serde_json::from_slice(after))
@@ -262,25 +256,30 @@ fn outcome(name: &str, before: Option<&Vec<u8>>, after: Option<&Vec<u8>>) -> Res
     .map_err(|e: String| format!("{name}: {e}"))
 }
 
-const STYLE: &str = "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>
-:root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif }
-body { margin: 1rem auto; max-width: 1280px; padding: 0 1rem }
-h2 { font-size: 1rem; margin: 2rem 0 .4rem }
-small { font-weight: normal; opacity: .7 }
-img { display: block; width: 100% }
-.swipe { position: relative; --x: 50% }
-.after { position: absolute; inset: 0; clip-path: inset(0 0 0 var(--x)) }
-.swipe input { appearance: none; background: none; cursor: ew-resize; height: 100%; inset: 0; margin: 0; position: absolute; width: 100% }
-.swipe input::-webkit-slider-runnable-track { height: 100% }
-.swipe input::-webkit-slider-thumb { appearance: none; background: #fff; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
-.swipe input::-moz-range-thumb { background: #fff; border: 0; border-radius: 0; box-shadow: 0 0 3px #000; height: 100%; width: 2px }
-.swipe { overflow: hidden }
-table { border-collapse: collapse }
-td, th { border: 1px solid #8888; padding: .2rem .5rem; text-align: left }
-pre { overflow-x: auto }
-.gone { background: #f003 } .come { background: #0c03 }
-</style>
-";
+/// What each page starts with.
+const HEAD: &str = concat!(
+    "<!doctype html><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><style>\n",
+    include_str!("report.css"),
+    "</style>\n"
+);
+
+/// The ways to look at a picture that changed, each with the value that
+/// report.css knows it by. The first is chosen at the start.
+const MODES: [(&str, &str); 2] = [("slider", "Slider"), ("side", "Side by side")];
+
+/// Two pictures of one size, and the choice of how to look at them.
+fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
+    let modes: String = MODES
+        .iter()
+        .enumerate()
+        .map(|(n, (value, name))| format!(r#"<label><input type="radio" name="mode" value="{value}"{}>{name}</label>"#, if n == 0 { " checked" } else { "" }))
+        .collect();
+    Ok(format!(
+        r#"<form class="diff" autocomplete="off"><div class="modes">{modes}</div><div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"></div></form>"#,
+        image("whole", before)?,
+        image("whole", after)?
+    ))
+}
 
 /// The sections in pages of at most `limit` bytes. A larger section has
 /// a page to itself.
@@ -288,7 +287,7 @@ fn pages(sections: &[String], limit: usize) -> Vec<String> {
     sections.iter().fold(Vec::new(), |mut pages: Vec<String>, section| {
         match pages.last_mut() {
             Some(page) if page.len() + section.len() <= limit => page.push_str(section),
-            _ => pages.push(format!("{STYLE}{section}")),
+            _ => pages.push(format!("{HEAD}{section}")),
         }
         pages
     })
@@ -446,7 +445,7 @@ mod tests {
     #[test]
     fn a_long_report_has_pages() {
         let sections = ["a".repeat(400), "b".repeat(400), "c".repeat(400)];
-        let pages = pages(&sections, STYLE.len() + 900);
-        assert_eq!(pages.iter().map(|p| p.len() - STYLE.len()).collect::<Vec<_>>(), [800, 400]);
+        let pages = pages(&sections, HEAD.len() + 900);
+        assert_eq!(pages.iter().map(|p| p.len() - HEAD.len()).collect::<Vec<_>>(), [800, 400]);
     }
 }
