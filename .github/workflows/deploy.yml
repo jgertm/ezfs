@@ -63,7 +63,7 @@ jobs:
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides=CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID"
               "--remote_run_header=x-buildbuddy-platform.secret-env-overrides-base64=$token"
             )
-            script+=' && bazel run --config=rbe --config=ci //deploy -- publish'
+            script+=' && CLICOLOR_FORCE=1 bazel run --config=rbe --config=ci //deploy -- publish'
           fi
           bb remote \
             --run_from_commit="$GITHUB_SHA" \

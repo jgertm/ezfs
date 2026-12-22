@@ -19,6 +19,7 @@ use deploy::http::{self, Body, Request};
 use deploy::host::{Cloudflare, DirHost};
 use deploy::publish::{self, Publishing, Served, StandIn};
 use deploy::release::{self, Release, sha256_hex};
+use deploy::report::{self, Mark, count, counted, say};
 use deploy::store::{Bucket, DirBucket, R2Bucket};
 
 #[derive(Parser)]
@@ -85,7 +86,7 @@ fn served(release: &Release, asked: Option<&Path>) -> Result<(), String> {
         let some = unserved.iter().take(10).cloned().collect::<Vec<_>>().join(", ");
         return Err(format!("the release does not serve {} of the {} addresses the page asks for: {some}", unserved.len(), addresses.len()));
     }
-    println!("the release serves the {} addresses the page asks for", addresses.len());
+    say("preflight", Mark::Done, &format!("the release has all {} addresses the page asks for", count(addresses.len())));
     Ok(())
 }
 
@@ -264,7 +265,7 @@ fn credentials(config: &Path) -> Result<Credentials, String> {
 fn import_records(state: &Path, bucket: &dyn Bucket) -> Result<(), String> {
     let moved = publish::import_records(state, bucket)?;
     if moved > 0 {
-        println!("moved {moved} deployment records from {} to {}", state.join("deployments").display(), bucket.describe());
+        say("preflight", Mark::Done, &format!("moved {} from {} to {}", counted(moved, "deployment record"), state.join("deployments").display(), bucket.describe()));
     }
     Ok(())
 }
@@ -308,7 +309,7 @@ fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
             }
         }
         Err(_) => {
-            println!("the token may not read its own permissions (Account API Tokens Read): trying a call each needs instead, which can show only that it may read");
+            say("preflight", Mark::Look, "the token may not read its own permissions (Account API Tokens Read)\ntrying a call for each one instead, which shows only that it may read");
             if api.call("GET", &format!("/accounts/{}/workers/scripts", c.account), None, vec![], None).is_err() {
                 missing.push(format!("{} ({})", NEEDED[0].0, NEEDED[0].1));
             }
@@ -319,7 +320,7 @@ fn check_token(c: &Credentials, data_bucket: &str) -> Result<String, String> {
         }
     }
     if missing.is_empty() {
-        println!("the token has what publishing needs");
+        say("preflight", Mark::Done, "the token has the permissions publishing needs");
         Ok(id)
     } else {
         Err(format!("the token lacks: {}", missing.join("; ")))
@@ -483,6 +484,7 @@ fn run(cli: Cli) -> Result<(), String> {
         Commands::Served(a) => served(&built_release(a.release.as_deref())?.0, a.asked.as_deref()),
         Commands::Publish(a) => {
             let (release, apex) = built_release(a.release.as_deref())?;
+            report::depart(&format!("ezfs build {}", release.build), if a.target.dry_run { "a dry run" } else { &a.target.site_origin });
             // Nothing goes up unless the release serves what the page
             // asks for.
             served(&release, a.asked.as_deref())?;
@@ -539,7 +541,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 publish::verify(&bucket, &live, &release, a.check_objects, a.check_all, publish::Settle::default())?
             };
             verified(&deployment)?;
-            println!("{} serves build {}, whole", a.target.site_origin, deployment.build);
+            say("inspect", Mark::Done, &format!("{} serves build {}, whole", a.target.site_origin, deployment.build));
             Ok(())
         }
         Commands::Rollback(t) => {
@@ -568,7 +570,7 @@ fn run(cli: Cli) -> Result<(), String> {
                 let id = check_token(&c, &a.target.data_bucket)?;
                 publish::pull_telemetry(&r2(&c, &id, &a.target.telemetry_bucket), &home(&a.dir), a.keep_remote)?
             };
-            println!("{kept} records kept, {dropped} dropped as not records");
+            say("telemetry", Mark::Done, &format!("kept {}, dropped {} that are not records", counted(kept, "record"), count(dropped)));
             Ok(())
         }
         Commands::Sweep(a) => {
@@ -582,12 +584,17 @@ fn run(cli: Cli) -> Result<(), String> {
                 let bucket = R2Bucket { serial: a.serial, ..r2(&c, &id, &a.target.data_bucket) };
                 publish::sweep(&bucket, &home(&a.target.state), a.keep, spare, a.remove)?
             };
-            println!("{} objects: {} strays ({}), {} more put within {} minutes and left", swept.listed, swept.strays.len(), if a.remove { "removed" } else { "--remove removes them" }, swept.young, a.spare_minutes);
-            for key in swept.strays.iter().take(10) {
-                println!("  stray: {key}");
+            let some: String = swept.strays.iter().take(10).map(|key| format!("\n{key}")).collect();
+            match (swept.strays.len(), a.remove) {
+                (0, _) => say("sweep", Mark::Done, "no strays"),
+                (n, true) => say("sweep", Mark::Done, &format!("removed {}{some}", counted(n, "stray"))),
+                (n, false) => say("sweep", Mark::Look, &format!("{}, which --remove removes{some}", counted(n, "stray"))),
+            }
+            if swept.young > 0 {
+                say("sweep", Mark::Done, &format!("left {} put in the last {}", counted(swept.young, "object"), counted(a.spare_minutes as usize, "minute")));
             }
             if swept.missing.is_empty() {
-                println!("every object the kept builds name is there");
+                say("sweep", Mark::Done, "every object the kept builds name is there");
                 Ok(())
             } else {
                 Err(format!("the bucket lacks {} objects the kept builds name, {} among them: `publish --list` puts them again", swept.missing.len(), swept.missing[0]))
@@ -601,15 +608,15 @@ fn run(cli: Cli) -> Result<(), String> {
 fn tag(checkout: &Path, deployment: &publish::Deployment, dry_run: bool) -> Result<(), String> {
     let args = ["tag", "-f", "-m", &format!("web: build {} (Worker version {})", deployment.build, deployment.version), "web-deployed", &deployment.commit];
     if dry_run {
-        println!("dry run: would run git {}", args.join(" "));
+        say("record", Mark::Done, &format!("dry run: a publish would tag {} web-deployed", deployment.commit));
         return Ok(());
     }
-    let status = Command::new("git").arg("-C").arg(checkout).args(args).status().map_err(|e| format!("git: {e}"))?;
-    if !status.success() {
-        return Err("git tag web-deployed failed".into());
+    let out = Command::new("git").arg("-C").arg(checkout).args(args).output().map_err(|e| format!("git: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("git tag web-deployed failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     if deployment.dirty {
-        println!("tagged web-deployed at {}, which the deployed tree had changes beside", deployment.commit);
+        say("record", Mark::Look, &format!("tagged {} web-deployed, which the deployed tree had changes beside", deployment.commit));
     }
     Ok(())
 }
@@ -630,7 +637,7 @@ fn verified(deployment: &publish::Deployment) -> Result<(), String> {
 
 fn main() {
     if let Err(e) = run(Cli::parse()) {
-        eprintln!("deploy: {e}");
+        say("deploy", Mark::Failed, &e);
         std::process::exit(1);
     }
 }

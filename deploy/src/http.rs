@@ -20,6 +20,8 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::TokioExecutor;
 
+use crate::report::{Mark, say};
+
 /// A part of a `multipart/form-data` body.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
@@ -160,7 +162,7 @@ pub fn run(requests: &[Request]) -> Vec<Answer> {
                 match send(client, request).await {
                     Ok(answer) => (n, answer),
                     Err(e) => {
-                        eprintln!("no answer: {} {}: {e}", request.method, request.url.split('?').next().unwrap_or(""));
+                        say("network", Mark::Look, &format!("no answer: {} {}: {e}", request.method, request.url.split('?').next().unwrap_or("")));
                         (n, Answer::default())
                     }
                 }

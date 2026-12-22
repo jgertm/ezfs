@@ -81,6 +81,29 @@ The tag stays in the checkout that published. The workflow does not push it.
 Use `bazelisk run //deploy -- rollback` to restore the previous deployment.
 Use `--dry-run` to exercise the procedure against local directories.
 
+## The report
+
+Each line of the report gives a stage, a mark, and a result ([report.rs](src/report.rs)).
+
+| Stage | Content |
+|---|---|
+| `preflight` | The addresses that the page asks for, and the permissions of the token |
+| `load` | The upload of the new objects |
+| `takeoff` | The deployment of the Worker |
+| `inspect` | The check of the live site |
+| `clean up` | The removal of the objects outside the retained builds |
+| `record` | The record of the deployment, and the tag |
+
+| Mark | Meaning |
+|---|---|
+| `✓` | The step is complete. |
+| `·` | The step is in progress. |
+| `!` | Read this line. The tool continues. |
+| `✗` | The command failed. |
+
+A verified publish ends with a logbook entry. It shows the previous build, the new build, and the upload.
+The report has color on a terminal. Set `CLICOLOR_FORCE=1` for color in a log, or `NO_COLOR=1` for no color.
+
 ## Publish from GitHub Actions
 
 The [deploy workflow](../.github/workflows/deploy.yml) publishes each push to `main` on GitHub.

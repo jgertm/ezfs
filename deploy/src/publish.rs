@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 
 use crate::host::{DirHost, Host, Version};
 use crate::release::{Entry, Release, Source, sha256_hex};
+use crate::report::{self, Mark, count, counted, say, size};
 use crate::store::{Bucket, DirBucket, Meta, Put};
 
 /// What the Worker runs first for, before the static assets: telemetry,
@@ -323,7 +324,7 @@ fn look(served: &dyn Served, release: &Release, parts: &[&Part]) -> Vec<Result<V
     }
     let paths = |entries: &mut dyn Iterator<Item = &Entry>| entries.map(|e| e.path.clone()).collect::<Vec<_>>();
     let things = parts.iter().map(|p| if let Part::Objects(entries) = p { entries.len() } else { 0 }).sum();
-    let progress = Progress::new("checked on the live site", things, 0);
+    let progress = Progress::new("inspect", Mark::Going, things, 0);
     laps::parallel::map(parts, |_, part| match part {
         Part::Build => Ok(match served.build()? {
             Some(build) if build == release.build => vec![],
@@ -367,7 +368,7 @@ fn settled(served: &dyn Served, release: &Release, checked: &Release, check_obje
             return looked;
         }
         let said = looked.wrong.first().or(looked.unreached.first()).expect("a part is left");
-        println!("{} differs in {} places and was not reached for {} parts, {said}: looking again", served.describe(), looked.wrong.len(), looked.unreached.len());
+        say("inspect", Mark::Look, &format!("{}, {} not reached; looking again in {}\nthe first: {said}", counted(looked.wrong.len(), "difference"), counted(looked.unreached.len(), "part"), report::time(settle.again.as_secs_f64())));
         std::thread::sleep(settle.again);
     }
 }
@@ -379,9 +380,12 @@ pub fn check(served: &dyn Served, release: &Release, check_objects: Option<usize
 }
 
 /// How far a long step is, said every few seconds: how many of its
-/// things are done, their bytes, the rate and what is left at it.
+/// things are done, their bytes and the time left at its rate.
 pub struct Progress {
-    what: &'static str,
+    stage: &'static str,
+    /// The mark of its last line: an upload is then done, a check has
+    /// read all it reads and has yet to say what it found.
+    last: Mark,
     things: u64,
     bytes: u64,
     done: AtomicU64,
@@ -394,9 +398,9 @@ pub struct Progress {
 const SAY_EVERY: Duration = Duration::from_secs(5);
 
 impl Progress {
-    pub fn new(what: &'static str, things: usize, bytes: u64) -> Progress {
+    pub fn new(stage: &'static str, last: Mark, things: usize, bytes: u64) -> Progress {
         let now = Instant::now();
-        Progress { what, things: things as u64, bytes, done: AtomicU64::new(0), done_bytes: AtomicU64::new(0), began: now, said: Mutex::new(now) }
+        Progress { stage, last, things: things as u64, bytes, done: AtomicU64::new(0), done_bytes: AtomicU64::new(0), began: now, said: Mutex::new(now) }
     }
 
     /// `things` more are done, of `bytes` bytes.
@@ -408,23 +412,9 @@ impl Progress {
             return;
         }
         *said = Instant::now();
-        println!("{}", line(self.what, done, self.things, done_bytes, self.bytes, self.began.elapsed().as_secs_f64()));
+        let mark = if done >= self.things { self.last } else { Mark::Going };
+        say(self.stage, mark, &report::progress(done, self.things, done_bytes, self.bytes, self.began.elapsed().as_secs_f64()));
     }
-}
-
-/// A line of progress: `done` of `things` after `seconds`.
-fn line(what: &str, done: u64, things: u64, done_bytes: u64, bytes: u64, seconds: f64) -> String {
-    let rate = done as f64 / seconds.max(1e-3);
-    let left = (things.saturating_sub(done)) as f64 / rate.max(1e-9);
-    let size = if bytes > 0 { format!(", {:.1} of {:.1} MB", done_bytes as f64 / 1e6, bytes as f64 / 1e6) } else { String::new() };
-    let left = if done >= things {
-        format!("in {:.0} s", seconds)
-    } else if left >= 90.0 {
-        format!("about {:.0} min left", left / 60.0)
-    } else {
-        format!("about {:.0} s left", left)
-    };
-    format!("{what}: {done} of {things}{size}, {rate:.0} a second, {left}")
 }
 
 /// The key of a new record: by its time, then by the number of records
@@ -505,6 +495,7 @@ pub fn verify(bucket: &dyn Bucket, served: &dyn Served, release: &Release, check
 /// build names, and records the deployment.
 pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> Result<Deployment, String> {
     let release = p.release;
+    let departed = Instant::now();
     // 1. The objects the bucket lacks.
     // What it has is what the kept builds' lists name (`kept`): the
     // bucket is not listed, which takes minutes one page after
@@ -515,20 +506,26 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     let step = Instant::now();
     let mut before = kept(bucket, p.state, p.keep)?;
     let present: BTreeSet<String> = if p.list {
-        println!("listing {}", bucket.describe());
+        say("load", Mark::Going, &format!("listing {}, which takes minutes", bucket.describe()));
         bucket.list_all()?.into_iter().map(|o| o.key).collect()
     } else {
         std::mem::take(&mut before.named)
     };
-    println!("{} has {} objects, by {}, in {:.0} s", bucket.describe(), present.len(), if p.list { "its listing".to_string() } else { format!("the lists of its {} kept builds", before.builds.len()) }, step.elapsed().as_secs_f64());
+    let by = if p.list { "its listing".into() } else { format!("the lists of {}", counted(before.builds.len(), "kept build")) };
+    say("load", Mark::Done, &format!("{} has {}, by {by}, in {}", bucket.describe(), counted(present.len(), "object"), report::time(step.elapsed().as_secs_f64())));
     let missing: Vec<&Entry> = release.objects.iter().filter(|o| !present.contains(&o.path)).collect();
     let bytes_missing: u64 = missing.iter().map(|o| o.size).sum();
-    println!("{} of {} objects to put into {} ({:.1} MB)", missing.len(), release.objects.len(), bucket.describe(), bytes_missing as f64 / 1e6);
+    let total = count(release.objects.len());
+    if missing.is_empty() {
+        say("load", Mark::Done, &format!("it has all {total} of the release: nothing to upload"));
+    } else {
+        say("load", Mark::Going, &format!("{} of the release's {total} objects are new: {} to upload", count(missing.len()), size(bytes_missing)));
+    }
     // The Deck's chunks, up to 64 MiB each, are put one to a call: a
     // batch is held in memory whole.
     let (large, small): (Vec<&Entry>, Vec<&Entry>) = missing.iter().partition(|o| o.size > LARGE);
     let batches: Vec<&[&Entry]> = small.chunks(64).chain(large.chunks(1)).collect();
-    let progress = Progress::new("put", missing.len(), bytes_missing);
+    let progress = Progress::new("load", Mark::Done, missing.len(), bytes_missing);
     let results = laps::parallel::map(&batches, |_, batch| -> Result<(), String> {
         let puts = batch
             .iter()
@@ -554,11 +551,11 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     bucket.put(&[Put { key: manifest.clone(), bytes: list, meta: Meta { content_type: "application/gzip".into(), cache_control: "no-store".into() } }])?;
 
     // 2. The Worker: live at once.
-    println!("deploying {}", host.describe());
+    say("takeoff", Mark::Going, &format!("deploying {}", host.describe()));
     let step = Instant::now();
     let previous = host.live()?;
     let version = host.deploy(&version(release, p.apex, p.script, p.telemetry_bucket))?;
-    println!("{} is live: version {version}, after {:.0} s", host.describe(), step.elapsed().as_secs_f64());
+    say("takeoff", Mark::Done, &format!("{} is live, in {}: version {version}", host.describe(), report::time(step.elapsed().as_secs_f64())));
 
     // What the check looks at: what no verified deployment served.
     let put: BTreeSet<&str> = missing.iter().map(|o| o.path.as_str()).collect();
@@ -577,7 +574,7 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     while !arrived() && began.elapsed() < p.settle.wait {
         std::thread::sleep(p.settle.poll);
     }
-    println!("checking {} ({:.0} s after the deployment)", served.describe(), began.elapsed().as_secs_f64());
+    say("inspect", Mark::Going, &format!("checking {}, {} after takeoff", served.describe(), report::time(began.elapsed().as_secs_f64())));
     let looked = settled(served, release, checked, p.check_objects, p.settle);
     // What still differs is wrong, and the version before goes back.
     if !looked.wrong.is_empty() {
@@ -594,16 +591,24 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
     // live, and the deployment is recorded as not verified (`verify`).
     if looked.unreached.is_empty() {
         let objects = p.check_objects.unwrap_or(checked.objects.len()).min(checked.objects.len());
-        let which = if fresh.is_some() { ", the files no verified deployment served" } else { ", the Deck's download's among them" };
-        println!("{} serves the release: {} of {} assets and {objects} of {} objects checked{which}", served.describe(), checked.assets.len(), release.assets.len(), release.objects.len());
+        let which = if fresh.is_some() { "all that no verified deployment served before" } else { "the Deck's download among them" };
+        say(
+            "inspect",
+            Mark::Done,
+            &format!("{} serves the release\nread {} of {} assets and {} of {total} objects: {which}", served.describe(), count(checked.assets.len()), count(release.assets.len()), count(objects)),
+        );
     } else {
-        println!("{} was not reached for {} parts of the check, and differs in none it was reached for", served.describe(), looked.unreached.len());
+        say("inspect", Mark::Look, &format!("{} was not reached for {} of the check, and differs in none it was reached for", served.describe(), counted(looked.unreached.len(), "part")));
     }
 
     // 4. Objects no kept build names go.
     let step = Instant::now();
     let gone = collect(bucket, p.state, p.keep)?;
-    println!("looked for objects no kept build names in {:.0} s: {gone} removed", step.elapsed().as_secs_f64());
+    let what = match (gone.lists, gone.objects) {
+        (0, 0) => "nothing to remove".into(),
+        (lists, objects) => format!("removed {} and {} that no kept build names", counted(lists, "old list"), counted(objects, "object")),
+    };
+    say("clean up", Mark::Done, &format!("{what}, in {}\nkept the newest {}: {}", report::time(step.elapsed().as_secs_f64()), counted(gone.kept.len(), "build"), gone.kept.join(", ")));
 
     let deployment = Deployment {
         build: release.build.clone(),
@@ -620,11 +625,26 @@ pub fn publish(p: &Publishing, bucket: &dyn Bucket, host: &dyn Host, served: &dy
         fresh,
         sampled: p.check_objects.is_some(),
     };
-    let key = record_new(bucket, &deployment)?;
-    println!("recorded at {key} in {}", bucket.describe());
     let retries = bucket.retries().len();
     if retries > 0 {
-        println!("{retries} puts were sent again after a 5xx or no answer, and then succeeded");
+        say("load", Mark::Look, &format!("{} sent again after a 5xx or no answer, and then succeeded", counted(retries, "upload")));
+    }
+    // The build before, by its record: for the logbook alone, so records
+    // that cannot be read do not fail a publish that is live.
+    let from = deployments(bucket).unwrap_or_default().into_iter().rev().map(|(_, d)| d).find(|d| Some(&d.version) == deployment.previous.as_ref()).map(|d| d.build);
+    let key = record_new(bucket, &deployment)?;
+    say("record", Mark::Done, &format!("{key} in {}", bucket.describe()));
+    if deployment.unverified.is_empty() {
+        report::landed(&report::Flight {
+            from: from.as_deref(),
+            to: &deployment.build,
+            commit: &deployment.commit,
+            dirty: deployment.dirty,
+            version: &deployment.version,
+            objects: missing.len(),
+            bytes: bytes_missing,
+            seconds: departed.elapsed().as_secs_f64(),
+        });
     }
     Ok(deployment)
 }
@@ -687,7 +707,6 @@ fn keep_copy(state: &Path, key: &str, bytes: &[u8]) {
 /// The keys each of the bucket's `manifests` names: from this machine's
 /// copy where it has one, from the bucket otherwise.
 fn named_by(bucket: &dyn Bucket, state: &Path, manifests: &[String]) -> Result<Vec<BTreeSet<String>>, String> {
-    let began = Instant::now();
     let mut bytes: Vec<Option<Vec<u8>>> = manifests.iter().map(|key| fs::read(copy(state, key)).ok()).collect();
     let absent: Vec<String> = manifests.iter().zip(&bytes).filter(|(_, b)| b.is_none()).map(|(key, _)| key.clone()).collect();
     let mut fetched = bucket.get(&absent)?.into_iter();
@@ -698,10 +717,6 @@ fn named_by(bucket: &dyn Bucket, state: &Path, manifests: &[String]) -> Result<V
     }
     let bytes: Vec<Vec<u8>> = bytes.into_iter().flatten().collect();
     let named = laps::parallel::map(&bytes, |n, bytes| keys_of(&manifests[n], bytes)).into_iter().collect::<Result<Vec<_>, String>>()?;
-    if !manifests.is_empty() {
-        let size: usize = bytes.iter().map(Vec::len).sum();
-        println!("read {} builds' lists of objects, {:.1} MB, {} of them from the bucket, in {:.1} s", manifests.len(), size as f64 / 1e6, absent.len(), began.elapsed().as_secs_f64());
-    }
     Ok(named)
 }
 
@@ -757,12 +772,20 @@ pub fn kept(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<Kept, Stri
     Ok(kept)
 }
 
+/// What `collect` removed, and the builds it kept, newest first.
+#[derive(Debug, PartialEq)]
+pub struct Collected {
+    pub lists: usize,
+    pub objects: usize,
+    pub kept: Vec<String>,
+}
+
 /// Removes the manifests of builds no longer kept and the objects only
 /// they name: a page of a build kept finds every file it asks for by
 /// digest. The manifests go first, so that no manifest in the bucket
 /// ever names an object that is gone; ended between the two, the
 /// objects are left for `sweep`. The bucket is not listed.
-pub fn collect(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<usize, String> {
+pub fn collect(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<Collected, String> {
     let kept = kept(bucket, state, keep)?;
     for chunk in kept.gone.chunks(200) {
         bucket.delete(chunk)?;
@@ -773,11 +796,7 @@ pub fn collect(bucket: &dyn Bucket, state: &Path, keep: usize) -> Result<usize, 
     let unnamed: Vec<String> = kept.unnamed.into_iter().collect();
     let chunks: Vec<&[String]> = unnamed.chunks(200).collect();
     laps::parallel::map(&chunks, |_, chunk| bucket.delete(chunk)).into_iter().collect::<Result<Vec<()>, String>>()?;
-    let gone = kept.gone.len() + unnamed.len();
-    if gone > 0 {
-        println!("removed {} lists and {} objects no kept build names (the newest {keep} builds are kept: {})", kept.gone.len(), unnamed.len(), kept.builds.join(", "));
-    }
-    Ok(gone)
+    Ok(Collected { lists: kept.gone.len(), objects: unnamed.len(), kept: kept.builds })
 }
 
 /// What a sweep found.
@@ -806,7 +825,7 @@ pub struct Swept {
 pub fn sweep(bucket: &dyn Bucket, state: &Path, keep: usize, spare: Duration, remove: bool) -> Result<Swept, String> {
     let began = Instant::now();
     let listed = bucket.list_all()?;
-    println!("listed {} objects of {} in {:.1} s", listed.len(), bucket.describe(), began.elapsed().as_secs_f64());
+    say("sweep", Mark::Done, &format!("listed {} of {} in {}", counted(listed.len(), "object"), bucket.describe(), report::time(began.elapsed().as_secs_f64())));
     let kept = kept(bucket, state, keep)?;
     let young = now().saturating_sub(spare.as_secs());
     let mut swept = Swept { listed: listed.len(), ..Swept::default() };
@@ -860,7 +879,7 @@ pub fn roll_back(bucket: &dyn Bucket, host: &dyn Host, served: &dyn Served) -> R
     };
     let deployment = Deployment { time: now(), previous: Some(live), rolled_back_to: Some(before.0.clone()), unverified, ..before.1.clone() };
     record_new(bucket, &deployment)?;
-    println!("rolled back to build {} (version {}), from {}", deployment.build, deployment.version, before.0);
+    say("rollback", Mark::Done, &format!("build {} is live again: version {}\nfrom the record {}", deployment.build, deployment.version, before.0));
     Ok(deployment)
 }
 
@@ -912,7 +931,7 @@ pub fn pull_telemetry(bucket: &dyn Bucket, dir: &Path, keep_remote: bool) -> Res
             kept += 1;
         }
         fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
-        println!("{}: {} records", file.display(), records.len());
+        say("telemetry", Mark::Done, &format!("{}: {}", file.display(), counted(records.len(), "record")));
         if !keep_remote {
             for chunk in keys.chunks(200) {
                 bucket.delete(chunk)?;
@@ -920,14 +939,4 @@ pub fn pull_telemetry(bucket: &dyn Bucket, dir: &Path, keep_remote: bool) -> Res
         }
     }
     Ok((kept, dropped))
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn progress_says_how_far_how_fast_and_what_is_left() {
-        assert_eq!(super::line("put", 1000, 5000, 10_000_000, 50_000_000, 10.0), "put: 1000 of 5000, 10.0 of 50.0 MB, 100 a second, about 40 s left");
-        assert_eq!(super::line("put", 1000, 100_000, 0, 0, 10.0), "put: 1000 of 100000, 100 a second, about 16 min left");
-        assert_eq!(super::line("put", 5000, 5000, 0, 0, 50.0), "put: 5000 of 5000, 100 a second, in 50 s");
-    }
 }

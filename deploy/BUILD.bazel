@@ -20,6 +20,7 @@ rust_library(
         "src/lib.rs",
         "src/publish.rs",
         "src/release.rs",
+        "src/report.rs",
         "src/sigv4.rs",
         "src/store.rs",
     ],
