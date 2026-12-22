@@ -148,6 +148,30 @@ fn a_changed_model_keeps_its_view() -> io::Result<()> {
     c.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")?;
     let turned = c.evaluate("camera()")?;
 
+    // Zebra stripes: on both models, black and white in the place of their
+    // colours, and gone again after a second click.
+    c.evaluate(
+        "window.colourful = async () => { \
+             document.querySelector('.models').dispatchEvent(new Event('change')); \
+             const from = document.querySelector('canvas'); \
+             const to = new OffscreenCanvas(from.width, from.height).getContext('2d'); to.drawImage(from, 0, 0); \
+             const {data} = to.getImageData(0, 0, from.width, from.height); \
+             let [black, white, blue] = [0, 0, 0]; \
+             for (let i = 0; i < data.length; i += 4) { const [r, g, b] = data.subarray(i, i + 3); black += r < 60 && b - r < 8; white += r > 235 && b > 235; blue += b > r + 40 } \
+             return [black > 1000, white > 1000, blue > 200] }",
+    )?;
+    let plain = c.evaluate("colourful()")?;
+    assert_eq!(plain[2], json!(true), "the livery has blue: {plain}");
+    let zebra = "document.querySelector('[name=zebra]').parentNode.click()";
+    c.evaluate(zebra)?;
+    if let Ok(dir) = std::env::var("TEST_UNDECLARED_OUTPUTS_DIR") {
+        std::fs::write(Path::new(&dir).join("zebra.png"), c.screenshot()?)?;
+    }
+    assert_eq!(c.evaluate("colourful()")?, json!([true, true, false]));
+    assert_eq!(c.evaluate("camera()")?, turned);
+    c.evaluate(zebra)?;
+    assert_eq!(c.evaluate("colourful()")?, plain);
+
     // Blink: the two in turn, from where the reader left the camera.
     select(&mut c, "blink")?;
     for what in ["1", "0", "1"] {

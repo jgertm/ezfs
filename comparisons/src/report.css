@@ -14,6 +14,7 @@ pre { overflow-x: auto }
 .modes label { border: 1px solid #8888; border-radius: .3rem; cursor: pointer; padding: .1rem .6rem }
 .modes label:has(:checked) { background: #4a90d9; border-color: #4a90d9; color: #fff }
 .modes label:has(:focus-visible) { outline: 2px solid; outline-offset: 2px }
+.modes .apart { margin-left: 1rem }
 .modes input { appearance: none; margin: 0; position: absolute }
 .pair { overflow: hidden; position: relative; --x: 50% }
 .pair figure { margin: 0 }
@@ -45,6 +46,8 @@ canvas, .key { display: none }
 .diff:has([value=blink]:checked) figcaption { display: block }
 .diff:has([value=blink]:checked) figure { animation: blink 1.2s infinite }
 .diff:has([value=blink]:checked) .after { animation-delay: -.6s; inset: 0; position: absolute }
+
+td.number, th.number { text-align: right }
 
 /* Models: one canvas for both (models.js), the names over it. */
 .models canvas { aspect-ratio: 16 / 9; cursor: grab; display: block; touch-action: none }

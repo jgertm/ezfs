@@ -208,6 +208,49 @@ fn parts(glb: &[u8]) -> Result<BTreeMap<String, Value>, String> {
     Ok(parts)
 }
 
+/// What a model costs to draw, from its `parts`: its triangles, vertices
+/// and draws, and the triangles of each part with a mesh.
+fn cost(parts: &BTreeMap<String, Value>) -> ([u64; 3], BTreeMap<&str, u64>) {
+    let mut total = [0; 3];
+    let mut each = BTreeMap::new();
+    for (name, part) in parts {
+        let Some(primitives) = part["mesh"]["primitives"].as_array() else { continue };
+        let mut triangles = 0;
+        for primitive in primitives {
+            let vertices = primitive["attributes"]["POSITION"]["count"].as_u64().unwrap_or(0);
+            triangles += primitive["indices"]["count"].as_u64().unwrap_or(vertices) / 3;
+            total[1] += vertices;
+            total[2] += 1;
+        }
+        total[0] += triangles;
+        each.insert(name.as_str(), triangles);
+    }
+    (total, each)
+}
+
+/// A table of what two models cost to draw: the whole, and each part whose
+/// triangles changed, the largest change first.
+fn costs(a: &BTreeMap<String, Value>, b: &BTreeMap<String, Value>, bytes: [usize; 2]) -> String {
+    let ((total_a, each_a), (total_b, each_b)) = (cost(a), cost(b));
+    let row = |name: &str, a: u64, b: u64| {
+        let change = if a == 0 { "new".into() } else { format!("{:+.1} %", (b as f64 / a as f64 - 1.0) * 100.0) };
+        format!(r#"<tr><td>{}</td><td class="number">{a}</td><td class="number">{b}</td><td class="number">{change}</td></tr>"#, escape(name))
+    };
+    let mut rows: Vec<String> = ["Triangles", "Vertices", "Draws"].iter().enumerate().map(|(n, name)| row(name, total_a[n], total_b[n])).collect();
+    rows.push(row("Bytes", bytes[0] as u64, bytes[1] as u64));
+    let mut parts: Vec<(&str, u64, u64)> = each_a
+        .keys()
+        .chain(each_b.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .map(|name| (*name, each_a.get(name).copied().unwrap_or(0), each_b.get(name).copied().unwrap_or(0)))
+        .filter(|(_, a, b)| a != b)
+        .collect();
+    parts.sort_by_key(|(_, a, b)| std::cmp::Reverse(a.abs_diff(*b)));
+    rows.extend(parts.iter().map(|(name, a, b)| row(&format!("Triangles of {name}"), *a, *b)));
+    limited(r#"<table><tr><th></th><th class="number">main</th><th class="number">This change</th><th class="number">Difference</th></tr>"#, &rows, "</table>")
+}
+
 /// How many lines differ, of how many, and these lines with three around
 /// each.
 fn text_changes(before: &str, after: &str) -> (usize, usize, String) {
@@ -299,7 +342,7 @@ fn changed(name: &str, before: &[u8], after: &[u8]) -> Result<Outcome, String> {
             return Ok(Outcome::Same);
         }
         let what = format!("{} of {} parts: {}", names.len(), all.len(), names.join(", "));
-        let html = models(&[("main", before), ("This change", after)]);
+        let html = models(&[("main", before), ("This change", after)]) + &costs(&a, &b, [before.len(), after.len()]);
         return Ok(Outcome::Changed { amount: Amount::of(names.len(), all.len()), html: section(name, &what, &html) });
     }
     if name.ends_with(".json")
@@ -354,22 +397,23 @@ fn selector(modes: &[(&str, &str)]) -> String {
         .enumerate()
         .map(|(n, (value, name))| format!(r#"<label><input type="radio" name="mode" value="{value}"{}>{name}</label>"#, if n == 0 { " checked" } else { "" }))
         .collect();
-    format!(r#"<div class="modes">{modes}</div>"#)
+    modes
 }
 
 /// A model, or two of them that one camera sees, for models.js.
 fn models(files: &[(&str, &[u8])]) -> String {
     let modes = if files.len() > 1 { selector(&MODEL_MODES) } else { String::new() };
+    let zebra = r#"<label class="apart"><input type="checkbox" name="zebra">Zebra stripes</label>"#;
     let names: String = files.iter().map(|(name, _)| format!("<figcaption>{name}</figcaption>")).collect();
     let data: String = files.iter().map(|(_, file)| format!(r#"<data value="{}"></data>"#, base64::engine::general_purpose::STANDARD.encode(file))).collect();
-    format!(r#"<form class="models" autocomplete="off">{modes}<div class="pair"><canvas></canvas><div class="names">{names}</div></div>{data}</form>"#)
+    format!(r#"<form class="models" autocomplete="off"><div class="modes">{modes}{zebra}</div><div class="pair"><canvas></canvas><div class="names">{names}</div></div>{data}</form>"#)
 }
 
 /// Two pictures of one size, and the choice of how to look at them.
 fn pair(before: &[u8], after: &[u8]) -> Result<String, String> {
     let modes = selector(&MODES);
     Ok(format!(
-        r#"<form class="diff" autocomplete="off">{modes}<div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
+        r#"<form class="diff" autocomplete="off"><div class="modes">{modes}</div><div class="pair"><figure class="before"><figcaption>main</figcaption>{}</figure><figure class="after"><figcaption>This change</figcaption>{}</figure><input class="line" type="range" min="0" max="100" step="0.1" value="50" aria-label="main on the left, this change on the right" oninput="this.parentNode.style.setProperty('--x', this.value + '%')"><canvas></canvas><p class="key"><b class="darker"></b> darker <b class="recoloured"></b> other colour, as bright <b class="brighter"></b> brighter. The stronger, the larger the difference.</p></div></form>"#,
         image("whole", before)?,
         image("whole", after)?
     ))
@@ -556,6 +600,15 @@ mod tests {
         let page = changed["pages"][0].as_str().unwrap();
         assert!(page.contains("3 of 4 parts: (the scene), cowl, wing<"), "{}", &page[page.find("<h2>").unwrap()..][..200]);
         assert!(page.ends_with(MODELS));
+        // What it costs, and the parts that cost more or less.
+        for row in [
+            r#"<td>Triangles</td><td class="number">2</td><td class="number">3</td><td class="number">+50.0 %</td>"#,
+            r#"<td>Draws</td><td class="number">2</td><td class="number">3</td>"#,
+            r#"<td>Triangles of cowl</td><td class="number">0</td><td class="number">1</td><td class="number">new</td>"#,
+        ] {
+            assert!(page.contains(row), "no {row}");
+        }
+        assert!(!page.contains("Triangles of wing"));
         // The order of the parts and the program that wrote them do not count.
         let same = report(&before, &of(model("two", &[("wing", 0.0), ("fin", 0.0)]))).unwrap();
         assert_eq!((&same["same"], &same["pages"]), (&json!(1), &json!([])));
