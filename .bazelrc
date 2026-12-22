@@ -36,6 +36,13 @@ common --@rules_python//python/config_settings:bootstrap_impl=script
 # that relies on it (https://github.com/bazel-contrib/rules_python/issues/2945).
 common --incompatible_default_to_explicit_init_py
 
+# The profile that tools/bazel keeps (tools/agents/README.md) holds every
+# event, with the target and the main output of each action. A slim
+# profile merges short events, which slow_actions.py needs.
+common --noslim_profile
+common --experimental_profile_include_target_label
+common --experimental_profile_include_primary_output
+
 # The workflows (.github/workflows/), with --config=rbe.
 # Build all that can be built, for the cache, and report every failure.
 build:ci --keep_going
@@ -58,6 +65,10 @@ common:buildbuddy --credential_helper=remote.buildbuddy.io=%workspace%/tools/bui
 common:buildbuddy --remote_timeout=10m
 # Compressed transfers.
 common:buildbuddy --remote_cache_compression
+# Large files whole, not in chunks: with --config=rbe there is no disk
+# cache to take known chunks from, and a clean `test //...` read the same
+# 8 GB either way.
+common:buildbuddy --noexperimental_remote_cache_chunking
 # BuildBuddy downloads each pinned file once and keeps it by its hash.
 # If BuildBuddy cannot get a file, Bazel downloads it from here.
 common:buildbuddy --experimental_remote_downloader=grpcs://remote.buildbuddy.io

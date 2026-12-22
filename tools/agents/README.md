@@ -1,7 +1,7 @@
 # Build profiles
 
 [`tools/bazel`](../bazel) saves the profile of each build, test, and run in `~/.local/state/ezfs/profiles`.
-It deletes a profile after seven days. A wait does not count against the budget for an action.
+It deletes a profile and its logs after seven days. A wait does not count against the budget for an action.
 
 1. List the build times for this checkout.
 
@@ -17,6 +17,17 @@ It deletes a profile after seven days. A wait does not count against the budget 
 
 3. Use `bazelisk aquery '<target>'` to find the command for a slow action.
 4. Use `bazelisk info execution_root` to find its working directory.
+
+## Build logs
+
+`tools/bazel` saves two logs beside each profile, with the same name.
+
+| File | Contents |
+|---|---|
+| `*.exec.binpb.zst` | The command, inputs, and outputs of each action. Compare two logs to find why an action ran again. |
+| `*.grpc.log` | Each call to the remote cache and the remote machines, with its status and times. |
+
+A clean `test //...` writes approximately 12 MB and 90 MB.
 
 ## Build flags
 

@@ -47,7 +47,9 @@ class Wrapper(unittest.TestCase):
     def test_a_build_leaves_a_profile_marked_complete(self):
         said, status = self.run_it("--batch", "build", "-k", "//:works")
         [profile] = self.left("gz")
-        self.assertEqual((said, status), (["--batch", "build", f"--profile={profile}", "-k", "//:works"], 0))
+        name = str(profile).removesuffix(".profile.gz")
+        logs = [f"--execution_log_compact_file={name}.exec.binpb.zst", f"--remote_grpc_log={name}.grpc.log"]
+        self.assertEqual((said, status), (["--batch", "build", f"--profile={profile}", *logs, "-k", "//:works"], 0))
         self.assertEqual([path.stem for path in self.left("ok")], [profile.stem])
 
     def test_a_failure_keeps_its_status_and_is_not_marked(self):
