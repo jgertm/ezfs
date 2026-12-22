@@ -74,24 +74,27 @@ impl Building {
     }
 
     /// Does `work` of it at most, a height or a cell of the fetch each
-    /// one. Returns whether it is all done.
+    /// one. Returns whether it is all done. Asked for all of it, it uses
+    /// every core.
     pub fn advance(&mut self, tiles: &Tiles, geoid: &Geoid, work: usize) -> bool {
         let n = HEIGHTFIELD_SIZE;
         let moving_air = !(self.wind.truncate().length() < 1e-6);
         let (origin, east, north, up, radius) = (self.origin, self.east, self.north, self.up, self.radius);
-        let mut spent = 0;
-        while self.heights.len() < 2 * n * n && spent < work {
-            let k = self.heights.len();
+        let sample = |k: usize| {
             let (level, i, j) = (k / (n * n), k % n, k % (n * n) / n);
             let p = geodesy::from_ecef(Heightfield::position(origin, east, north, up, radius, level, i, j));
             let (lat, lon) = (p.lat.to_degrees(), p.lon.to_degrees());
             let tile = tiles.finest_loaded(lat, lon);
             let height = tile.map(|tile| tile.height(lat, lon)).unwrap_or_else(|| geoid.height(lat, lon));
-            self.heights.push(height as f32);
-            if level == 1 && moving_air {
-                self.water.push(tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);
-            }
-            spent += 1;
+            let water = (level == 1 && moving_air).then(|| tile.map(|tile| tile.water(lat, lon)).unwrap_or(0.0) >= 0.5);
+            (height as f32, water)
+        };
+        let from = self.heights.len();
+        let count = (2 * n * n - from).min(work);
+        let samples = if work == usize::MAX { crate::fetch::spread(count, |k| sample(from + k)) } else { (from..from + count).map(sample).collect() };
+        for (height, water) in samples {
+            self.heights.push(height);
+            self.water.extend(water);
         }
         if self.heights.len() < 2 * n * n {
             return false;
@@ -99,7 +102,7 @@ impl Building {
         // These are the same coarse positions, tile lookups and conversions `wet`
         // would repeat. Keep no cache across anchors, winds or terrain updates.
         let water = &self.water;
-        self.fetch.advance(tiles, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j), |i, j| water[j * n + i], work.saturating_sub(spent).max(1))
+        self.fetch.advance(tiles, |i, j| Heightfield::position(origin, east, north, up, radius, 1, i, j), |i, j| water[j * n + i], if work == usize::MAX { work } else { work.saturating_sub(count).max(1) })
     }
 
     /// The work done so far, as `advance` counts it.
@@ -134,16 +137,15 @@ pub fn marine(field: &Heightfield, tiles: &Tiles, geoid: &Geoid, weather: &sim::
     let marine = weather.clouds.marine?;
     let n = HEIGHTFIELD_SIZE;
     let position = |i: usize, j: usize| Heightfield::position(field.origin, field.east, field.north, field.up, field.radius, 1, i, j);
-    let mut ground = Vec::with_capacity(n * n);
-    let mut water = Vec::with_capacity(n * n);
-    for k in 0..n * n {
+    let (ground, water): (Vec<_>, Vec<_>) = crate::fetch::spread(n * n, |k| {
         let p = position(k % n, k / n);
         let g = geodesy::from_ecef(p);
         let (lat, lon) = (g.lat.to_degrees(), g.lon.to_degrees());
         let sea_level = geoid.height(lat, lon) as f32;
-        ground.push(field.heights[n * n + k] - sea_level);
-        water.push(crate::fetch::wet(tiles, p));
-    }
+        (field.heights[n * n + k] - sea_level, crate::fetch::wet(tiles, p))
+    })
+    .into_iter()
+    .unzip();
     let wind = if weather.wind.truncate().length() > 0.5 {
         weather.wind
     } else {

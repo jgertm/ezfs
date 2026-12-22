@@ -5,13 +5,13 @@
 //! the finest tile loaded there.
 
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::{Index, Presence, Surface, Tile, TileId};
 
 pub struct Tiles {
     pub index: Index,
-    loaded: HashMap<TileId, Rc<Tile>>,
+    loaded: HashMap<TileId, Arc<Tile>>,
 }
 
 impl Tiles {
@@ -23,14 +23,14 @@ impl Tiles {
     }
 
     pub fn insert(&mut self, tile: Tile) {
-        self.loaded.insert(tile.id, Rc::new(tile));
+        self.loaded.insert(tile.id, Arc::new(tile));
     }
 
     pub fn remove(&mut self, id: TileId) {
         self.loaded.remove(&id);
     }
 
-    pub fn get(&self, id: TileId) -> Option<&Rc<Tile>> {
+    pub fn get(&self, id: TileId) -> Option<&Arc<Tile>> {
         self.loaded.get(&id)
     }
 
@@ -57,7 +57,7 @@ impl Tiles {
     }
 
     /// The finest loaded tile containing a point given in degrees.
-    pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Rc<Tile>> {
+    pub fn finest_loaded(&self, lat: f64, lon: f64) -> Option<&Arc<Tile>> {
         let leaf = TileId::containing(self.index.deepest(), lat, lon);
         (0..=leaf.level)
             .rev()
