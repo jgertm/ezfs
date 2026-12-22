@@ -24,6 +24,9 @@ pub fn kept<T, E>(_: &str, _: &[u8], make: impl FnOnce() -> Result<T, E>) -> Res
     make()
 }
 
+/// The page keeps no list of files that it could not read (native.rs).
+pub fn may_be_absent(_: &str) {}
+
 /// Ends in a task after this one. The browser is sent what a task
 /// asked of its GPU when the task ends, and runs what other tasks wait
 /// for.

@@ -171,6 +171,13 @@ pub fn failures() -> Vec<String> {
     std::mem::take(&mut FAILURES.lock().unwrap())
 }
 
+/// Takes back that a file is not in the site: it was asked for ahead of the
+/// one that says whether it is (`terrain::index::Fetch::certain`). Any other
+/// failure to read it stays.
+pub fn may_be_absent(path: &str) {
+    FAILURES.lock().unwrap().retain(|failure| !(failure.starts_with(&format!("{path}: ")) && failure.ends_with("not in the site")));
+}
+
 fn noted<T>(path: &str, result: Result<T, Error>) -> Result<T, Error> {
     if let Err(e) = &result {
         FAILURES.lock().unwrap().push(format!("{path}: {e}"));

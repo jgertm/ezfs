@@ -40,12 +40,18 @@ pub fn start(query: &str, size: (u32, u32)) -> Sim {
 
 /// As `start`; an address the simulator cannot start with is the error
 /// the page would show.
-pub fn try_start(query: &str, (width, height): (u32, u32)) -> Result<Sim, String> {
+pub fn try_start(query: &str, size: (u32, u32)) -> Result<Sim, String> {
+    try_start_without(query, size, "")
+}
+
+/// As `try_start`, from a site whose tars do not have the file `gone`.
+pub fn try_start_without(query: &str, (width, height): (u32, u32), gone: &str) -> Result<Sim, String> {
     // As the page does: a count of frames is then the same on any machine.
     app::native::prepare_inline();
     let root = PathBuf::from(".");
     let tars = std::fs::read_to_string(root.join(TARS)).unwrap_or_else(|e| panic!("{TARS}: {e}"));
-    let site = site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
+    let mut site = site::Site::open_indexed(&root, &tars).unwrap_or_else(|e| panic!("the site: {e}"));
+    assert_eq!(site.tarred.remove(gone).is_some(), !gone.is_empty(), "{gone}: not in the site's tars");
     let options = app::native::Options { target: render::NativeTarget::Null, present: wgpu::PresentMode::Fifo, size: (width, height), site };
     Sim::start(options, query)
 }
