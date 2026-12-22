@@ -128,6 +128,6 @@ The address switch `autopilot` engages it at the start (`app/src/start.rs`).
   In still air, the bank and heading changes are compared with those of the aircraft trimmed level at that speed without the autopilot.
   The difference stays below 3° and 3° in the PC-21, and below 8° and 12° in the 172S.
   Each trim stays within its travel. The trimmed forces at the disconnect are less than 0.01.
-  It flies the 172S at 18,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
+  It flies the 172S at 20,000 ft, above its service ceiling. The autopilot stays engaged, shows amber, and descends without a stall.
   It also tests the ground refusal, the long and short press, the key, the list row, and the disconnect by pilot input.
 - `//app:autopilot_test` tests the long and short press on touch and on a gamepad, and the key, on the page.

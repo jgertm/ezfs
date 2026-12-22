@@ -572,7 +572,7 @@ pub struct Landing {
 pub fn landing(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64) -> Option<(Landing, Vec<Sample>)> {
     let ground = (earth.ground)(crate::site().lat, crate::site().lon);
     let glide = climb(ac, earth, ground + LANDING_START, approach, 0.0, flap);
-    landing_from(ac, earth, glide)
+    landing_from(ac, earth, glide, HELD_OFF)
 }
 
 /// A landing from a stabilised approach on a glide slope (rad, positive
@@ -584,13 +584,22 @@ pub fn landing_on_slope(ac: &Aircraft, earth: &Earth, flap: f64, approach: f64, 
     let altitude = ground + LANDING_START;
     let level = Problem::level(altitude, true_airspeed(approach, altitude, earth));
     let glide = trim(ac, earth, &Problem { flap, start: Steady { gamma: -slope, throttle: 0.2, ..level.start }, ..level });
-    landing_from(ac, earth, glide)
+    landing_from(ac, earth, glide, FLOWN_ON)
 }
+
+/// The rate of descent at which an aircraft that is held off settles, m/s.
+const HELD_OFF: f64 = 0.25;
+
+/// The rate of descent of an aircraft that comes down a slope with power
+/// and is flown onto the runway, m/s; an estimate, 200 ft/min. Held off
+/// instead, the PC-21 floats to 90 kt. Its touchdown speed is 100 KIAS
+/// (assets/aircraft/pc21/reference/performance.toml).
+const FLOWN_ON: f64 = 1.0;
 
 /// Height above the runway a landing starts from, m.
 const LANDING_START: f64 = 40.0;
 
-fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing, Vec<Sample>)> {
+fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed, settle: f64) -> Option<(Landing, Vec<Sample>)> {
     if !glide.converged {
         return None;
     }
@@ -627,7 +636,7 @@ fn landing_from(ac: &Aircraft, earth: &Earth, glide: Trimmed) -> Option<(Landing
         // with height, and hold the aircraft off with the stick until it
         // settles.
         if wheels < FLARE_HEIGHT {
-            let wanted = (sink * wheels / FLARE_HEIGHT).max(0.25);
+            let wanted = (sink * wheels / FLARE_HEIGHT).max(settle);
             stick = flare.output(-t.vertical_speed - wanted, s.omega.y).clamp(0.0, 1.0);
             return Controls { pitch: stick, roll, yaw, throttle: 0.0, ..glide.controls };
         }
