@@ -5092,6 +5092,13 @@ const CLOUDS_SETTLE_FLOWN: u32 = CLOUD_BLOCK * CLOUD_BLOCK * 2;
 /// 4 by 4, a quarter of a round of 8 by 8.
 const CLOUDS_BACK_TO_BACK: u32 = 16;
 
+/// How far a still's exposure may be from the one its clouds were gathered
+/// at, as a ratio, for them to be brought to it: four stops. The clouds
+/// are kept as exposed light in 16-bit floats, which hold their full
+/// precision for fourteen stops below 1. Beyond, as from day to night,
+/// what was too dark to hold is lost, and they are gathered again.
+const CLOUDS_REEXPOSED: f32 = 16.0;
+
 /// How far the camera may move from one frame to the next, m, and the
 /// clock run, s, for the frame before's clouds to be kept: beyond, it
 /// has jumped.
@@ -6039,6 +6046,8 @@ pub struct Renderer {
     /// from it, and how many frames they have been kept for.
     clouds_kept: Option<KeptClouds>,
     clouds_kept_for: u32,
+    /// The exposure at the first of those frames: `CLOUDS_REEXPOSED`.
+    clouds_gathered_at: f32,
     /// The last frame's `View::clouds_still`.
     clouds_still: bool,
     /// What the canvas last said when asked for a texture to draw into.
@@ -6873,6 +6882,7 @@ impl Renderer {
             frame: 0,
             clouds_kept: None,
             clouds_kept_for: 0,
+            clouds_gathered_at: 0.0,
             clouds_still: false,
             surface_said: "",
             traffic_sent: [0; 36],
@@ -7230,6 +7240,17 @@ impl Renderer {
     pub fn drop_kept_clouds(&mut self) {
         self.clouds_kept = None;
         self.clouds_kept_for = 0;
+        self.sky_view_made = None;
+    }
+
+    /// Has a still drawn at `ev100` from now on: forgets its sky-view
+    /// table, which is made again, and its kept clouds if that is too far
+    /// from the exposure they were gathered at (`CLOUDS_REEXPOSED`).
+    pub fn reexpose(&mut self, ev100: f32) {
+        let ratio = crate::exposure(ev100) / self.clouds_gathered_at;
+        if !(1.0 / CLOUDS_REEXPOSED..=CLOUDS_REEXPOSED).contains(&ratio) {
+            self.drop_kept_clouds();
+        }
         self.sky_view_made = None;
     }
 
@@ -9088,12 +9109,17 @@ impl Renderer {
             moved: (kept.camera - was.camera - carried * (kept.utc - was.utc)).as_vec3().to_array(),
             // Settled, with nothing changed since, the clouds kept are
             // kept as they are: a still is the same picture however many
-            // frames it is drawn for.
-            frozen: settled && was.same_view(&kept),
+            // frames it is drawn for. And its exposure changes only how
+            // they are exposed.
+            frozen: settled && (was.same_view(&kept) || view.clouds_still && was.same_place(&kept)),
+            still: was.same_place(&kept),
         });
         // The march's turns count from when the clouds began to be kept,
         // so that a still has the same rays whenever it began.
         self.clouds_kept_for = if previous.is_some() { self.clouds_kept_for.saturating_add(1) } else { 0 };
+        if previous.is_none() {
+            self.clouds_gathered_at = exposure;
+        }
         self.clouds_kept = Some(kept);
         // A still picture, complete and with nothing moved since the
         // frame before, has its clouds' turns marched back to back, each
@@ -9116,7 +9142,7 @@ impl Renderer {
                 self.keep_clouds(&mut encoder);
                 self.queue.submit([encoder.finish()]);
                 self.clouds_kept_for += 1;
-                previous = Some(crate::clouds::Previous { right, up, forward, exposure, moved: [0.0; 3], frozen: false });
+                previous = Some(crate::clouds::Previous { right, up, forward, exposure, moved: [0.0; 3], frozen: false, still: true });
             }
         }
         let clouds = crate::clouds::uniform(view.clouds.as_ref(), view.aircraft_cloud_light, self.clouds_kept_for as u64, previous);

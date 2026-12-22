@@ -60,7 +60,7 @@ struct Clouds {
     // frame's number since the clouds began to be kept, for the march's
     // place in its block of CLOUD_BLOCK by CLOUD_BLOCK pixels and within that pixel; w: 1 if
     // the frame before's clouds can be reprojected, 2 if they are to be
-    // kept as they are.
+    // kept as they are, 3 if neither the camera nor they have moved.
     count: vec4u,
     // The marine layer: x, its inversion, m above mean sea level; y,
     // its deck's base over the open sea; z, how far the base rises for

@@ -1982,11 +1982,10 @@ fn frame(app: &mut App, now: f64) -> bool {
                     render::metering::adapting_luminance(reading)
                 )),
             );
-            // A still's clouds are kept as exposed light: at another
-            // exposure they are gathered again, from their first ray, so
-            // that they hold nothing of the exposures on the way to it.
+            // A still's clouds are kept as exposed light: far from the
+            // exposure they were gathered at, they are gathered again.
             if app.still && app.exposure.ev100 != before {
-                app.renderer.drop_kept_clouds();
+                app.renderer.reexpose(app.exposure.ev100);
             }
         }
         // Nothing was drawn if the surface was not ready; keep the last counts.
