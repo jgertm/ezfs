@@ -10,6 +10,8 @@ build:macos --sandbox_add_mount_pair=/Users
 # Rust's optimisation by compilation mode: `opt_level` in MODULE.bazel.
 
 test --test_output=errors
+# List the tests that ran, not those whose result came from the cache.
+test --test_summary=short_uncached
 
 # Bazel's test wrapper needs coreutils, which NixOS keeps in
 # /run/current-system/sw/bin and everything else in /usr/bin or /bin.
