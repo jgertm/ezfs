@@ -22,6 +22,7 @@ use app::native::{Lap, Options, Sim};
 use clap::{Args, Parser};
 use serde_json::{Value, json};
 
+mod picture;
 mod turns;
 
 /// Frames drawn before those that are timed, with the camera held: the
@@ -137,6 +138,11 @@ struct Cells {
     /// The directory that //comparisons:keep writes
     #[arg(long, requires = "turns")]
     kept: Option<PathBuf>,
+
+    /// Write a picture of the start of each view to this directory: of both
+    /// versions with `--turns`
+    #[arg(long)]
+    pictures: Option<PathBuf>,
 
     /// The JSON file to write
     #[arg(long)]
@@ -330,6 +336,40 @@ fn fly(sim: &mut Sim, query: &str, timeout: Duration, frames: u32) -> Result<Lap
     Ok(sim.film_lap(BEFORE, frames))
 }
 
+/// Draws the first frame that `fly` times, with all its data: the same
+/// pixels each time. The clock of the simulator does not go on after it, so
+/// it is for after the flights.
+fn draw(sim: &mut Sim, query: &str, timeout: Duration, out: &Path) -> Result<(), String> {
+    app::native::hold_clock();
+    sim.film(query, false)?;
+    sim.film_load(timeout)?;
+    for n in 0..=BEFORE {
+        app::native::skip_clock(1000.0 / 60.0);
+        // The meter's reading of the last frame is there for this one.
+        sim.renderer().poll(true);
+        if n < BEFORE { sim.film_still() } else { sim.film_frame() };
+        if n < BEFORE {
+            sim.film_load(timeout)?;
+        }
+    }
+    picture::write(out, picture::last(sim)?)
+}
+
+/// The name of the picture of each view: its own, in the letters of a file.
+fn names(views: &[View]) -> Result<Vec<String>, String> {
+    let letters = |text: String| text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-").to_lowercase();
+    let name = |view: &View| match (view.about["spot"].as_str(), view.cell) {
+        (Some(name), _) => letters(name.into()),
+        (None, Some(((x, y), level))) => format!("{level}-{x}-{y}"),
+        _ => letters(view.about.as_object().into_iter().flat_map(|about| about.values()).filter_map(Value::as_str).collect::<Vec<_>>().join(" ")),
+    };
+    let names: Vec<String> = views.iter().map(name).collect();
+    match names.iter().enumerate().find(|(n, name)| name.is_empty() || names[..*n].contains(name)) {
+        Some((_, name)) => Err(format!("two pictures have the name {name:?}: give the views other names")),
+        None => Ok(names),
+    }
+}
+
 /// The times of a flight, for the file.
 fn summary(lap: &Lap) -> Value {
     let (passes, draws) = work(lap);
@@ -352,7 +392,7 @@ fn run(cli: &Cells) -> Result<(), String> {
     }
     let views = chosen(views, cli)?;
     if let (Some(turns), Some(kept)) = (cli.turns, &cli.kept) {
-        return write(&cli.out, &turns::run(&cli.machine, kept, turns, &views)?);
+        return write(&cli.out, &turns::run(&cli.machine, kept, turns, &views, cli.pictures.as_deref())?);
     }
     let first = views.first().ok_or("nothing to time")?;
     let began = Instant::now();
@@ -379,6 +419,11 @@ fn run(cli: &Cells) -> Result<(), String> {
             eprint!("{}", says(&view["passes"], &view["draws"]));
         }
         timed.push(view);
+    }
+    if let Some(dir) = &cli.pictures {
+        for (view, name) in views.iter().zip(names(&views)?) {
+            draw(&mut sim, &view.query, Duration::from_secs(cli.machine.timeout), &dir.join(format!("{name}.png")))?;
+        }
     }
     unread()?;
     let of = |key: &str| timed.iter().filter(|view| view.get(key).is_some()).collect::<Vec<_>>();
@@ -478,6 +523,14 @@ mod tests {
         assert!(format!("{follow:?}").contains(&format!("{:?}", cells.machine)));
         // Turns have two versions, and more turns than two.
         assert!(parse(&all[..3]).is_err() && parse(&["--query=?c", "--level=11", "--turns=2", "--kept=k"]).is_err());
+    }
+
+    #[test]
+    fn a_picture_has_the_name_of_its_view() {
+        let names = |more: &[&str]| names(&views(&parse(["--query=?c"].iter().chain(more)).unwrap(), INDEX));
+        assert_eq!(names(&["--level=11", "--spot=SFO final 28R=lat=1&lon=2&heading=3"]).unwrap(), ["11-648-1440", "11-648-1441", "sfo-final-28r"]);
+        assert_eq!(names(&["--aircraft=pc21", "--cameras=chase,cockpit"]).unwrap(), ["pc21-chase", "pc21-cockpit"]);
+        assert!(names(&["--level=11", "--spot=a b=lat=1&lon=2&heading=3", "--spot=A-B=lat=1&lon=2&heading=3"]).is_err());
     }
 
     #[test]

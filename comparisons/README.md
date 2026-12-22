@@ -158,6 +158,9 @@ For example, find what the bridge decks and the landmarks cost:
 bazelisk build --config=rbe //comparisons:heatmap_comparison_region_cells --//comparisons:only="Downtown SF" --//comparisons:view="no decks=Downtown SF&decks=off" --//comparisons:view="no landmarks=Downtown SF&landmarks=off"
 ```
 
+The build also makes a picture of each of these views, for example `bazel-bin/comparisons/heatmap_comparison_region_cells.pictures/downtown-sf.png`.
+The picture is the first frame that is timed. It has the same pixels each time.
+
 One view repeats less well than the mean of all. Use the full map to compare commits.
 
 ### Before and after in one build
@@ -181,6 +184,8 @@ The build prints the change of the frame time and of the GPU time, and the passe
 After `±` is the noise: in 95 % of the builds the true value is in these limits. A smaller change is `not proven`.
 Two equal versions differed by 0.2 % or less in each view, with a noise of 0.2 % to 0.4 % for 16 turns. More turns show a smaller change.
 A slow view takes approximately 15 seconds. The flag needs `only` or `view`.
+
+The build also makes a picture of each view with each version, `<view>.kept.png` and `<view>.now.png`, and tells if they are the same.
 
 [turns.rs](src/turns.rs) tells how it excludes the clocks from the difference.
 `comparisons/kept/` holds what `keep` wrote. Git ignores it. Both versions read the data of the world as it is now.
