@@ -80,15 +80,30 @@ const DAY_LUMINANCE: f64 = 3900.0;
 /// The share of the model's darkening at night that is taken.
 const NIGHT_DARKENING: f64 = 0.75;
 
-/// The most the brightest 2% of a night picture are exposed to, on
-/// average (the meter's `highlight`), before the tone curve: 0.5, a
-/// choice, by which a town at night is dark ground with lights on it,
-/// and not a bright surface. Lit towns are 3,000 K and warmer,
-/// their red half as much again as their luminance: at 2.0 the red of
-/// 2% of `bay-area-night` clipped and its towns turned an even yellow;
-/// at 1.0 a 2,700 K light of this luminance keeps its red short of
-/// white.
-const HIGHLIGHT_EXPOSED: f64 = 0.5;
+/// The most the brightest 2% of a picture are exposed to in twilight, on
+/// average (the meter's `highlight`), before the tone curve: 1.0, which
+/// the curve takes to 0.62 of white. Those are the sky over the sunset.
+const TWILIGHT_HIGHLIGHT: f64 = 1.0;
+
+/// The same at night, where they are lit towns: 0.5, a choice, by which
+/// a town is dark ground with lights on it, and not a bright surface.
+/// Towns are 3,000 K and warmer, their red half as much again as their
+/// luminance: at 2.0 the red of 2% of `bay-area-night` clipped and its
+/// towns turned an even yellow.
+const NIGHT_HIGHLIGHT: f64 = 0.5;
+
+/// Between which elevations of the sun the one goes to the other,
+/// degrees: from 8 below the horizon, a choice, where the glow of the
+/// sunset is still the brightest of the picture, to the end of nautical
+/// twilight.
+const TWILIGHT: (f64, f64) = (-8.0, -12.0);
+
+/// The most the brightest 2% are exposed to with the sun at an
+/// elevation, in proportion by its logarithm between the two.
+fn highlight_exposed(sun: f64) -> f64 {
+    let night = ((sun - TWILIGHT.0) / (TWILIGHT.1 - TWILIGHT.0)).clamp(0.0, 1.0);
+    TWILIGHT_HIGHLIGHT * (NIGHT_HIGHLIGHT / TWILIGHT_HIGHLIGHT).powf(night)
+}
 
 /// The luminance the eye adapts to for a reading of the meter, cd/m²:
 /// the picture's log-average, and no less than ISO 2720's middle grey
@@ -150,7 +165,7 @@ pub fn darkening(luminance: f64) -> f64 {
 /// exposure has nothing of the local adaptation with which an eye looks
 /// from the dark bay to the bright town. So, at night, the exposure is
 /// also held to keep the brightest 2% of the picture at no more than
-/// `HIGHLIGHT_EXPOSED` on average: the darker of the two, by as much of the second
+/// `highlight_exposed` on average: the darker of the two, by as much of the second
 /// as the eye is in its night (a stop's darkening or more takes all of
 /// it, day none). By day nothing changes: the sun's disc and its
 /// glitter are the highlights there, and the curve's shoulder is for
@@ -161,7 +176,7 @@ pub fn target(reading: Metered) -> f32 {
     // render::exposure is 1 / (1.2 * 2^ev); exposed, middle grey is to
     // be the key, less the darkening of night.
     let ev = (luminance / (1.2 * KEY)).log2() + NIGHT_DARKENING * dark;
-    let highlights = reading.highlight - (1.2 * HIGHLIGHT_EXPOSED).log2();
+    let highlights = reading.highlight - (1.2 * highlight_exposed(reading.sun)).log2();
     let night = dark.clamp(0.0, 1.0);
     ev.max(ev + (highlights - ev).max(0.0) * night) as f32
 }
@@ -278,6 +293,7 @@ mod tests {
             highlight: -24.0,
             lights: -24.0,
             ev100: 0.0,
+            sun: -90.0,
             frame: 0,
         }
     }
@@ -299,7 +315,7 @@ mod tests {
     fn day_is_exposed_for_its_light() {
         assert!((target(lx(78_000.0)) - 13.6).abs() < 0.05, "{}", target(lx(78_000.0)));
         // Looking into a bright sky, the picture sets it.
-        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2(), highlight: 1e6f64.log2(), lights: -24.0, ev100: 0.0, frame: 0 };
+        let sunset = Metered { picture: 3900f64.log2(), incident: 2000f64.log2(), highlight: 1e6f64.log2(), lights: -24.0, ev100: 0.0, sun: -90.0, frame: 0 };
         assert!((target(sunset) - 13.6).abs() < 0.05);
         assert_eq!(darkening(3900.0), 0.0);
         assert!(darkening(200.0) < 0.1);
@@ -335,7 +351,7 @@ mod tests {
     fn meter(e: f64, scene: f64, range: f64, ev100: f32) -> Metered {
         let floor = (1.2 * (ev100 as f64).exp2() * KEY).log2() - range;
         let picture = if scene.log2() < floor { -24.0 } else { scene.log2() };
-        Metered { picture, incident: e.log2(), highlight: -24.0, lights: -24.0, ev100, frame: 0 }
+        Metered { picture, incident: e.log2(), highlight: -24.0, lights: -24.0, ev100, sun: -90.0, frame: 0 }
     }
 
     #[test]
@@ -398,7 +414,7 @@ mod tests {
         // apart than the meter reads.
         let read = |ev100: f32| {
             let other = if ev100 == a { b } else { a };
-            let base = Metered { picture: -5.6, incident: -1.86, highlight: -2.73, lights: -6.0, ev100, frame: 0 };
+            let base = Metered { picture: -5.6, incident: -1.86, highlight: -2.73, lights: -6.0, ev100, sun: -90.0, frame: 0 };
             let shift = other - target(base);
             Metered { picture: base.picture + shift as f64, ..base }
         };
@@ -424,7 +440,7 @@ mod tests {
         let read = |ev100: f32| {
             let next = way.iter().position(|&w| (w - ev100).abs() < 1e-4).map_or(way[0], |k| way[(k + 1) % way.len()]);
             // The picture whose reading asks for it, found by halving.
-            let at = |picture: f64| Metered { picture, incident: -1.86, highlight: -24.0, lights: -24.0, ev100, frame: 0 };
+            let at = |picture: f64| Metered { picture, incident: -1.86, highlight: -24.0, lights: -24.0, ev100, sun: -90.0, frame: 0 };
             let (mut lo, mut hi) = (-30.0, 30.0);
             for _ in 0..80 {
                 let mid = 0.5 * (lo + hi);
@@ -446,7 +462,7 @@ mod tests {
     /// `rescene`), so its way, and where it ends, is the scene's.
     #[test]
     fn a_still_picture_settles_at_one_point() {
-        let read = |ev100: f32| Metered { picture: -2.8 + 0.0013 * (ev100 as f64 - 1.0), incident: -0.17, highlight: 1.03, lights: -24.0, ev100, frame: 0 };
+        let read = |ev100: f32| Metered { picture: -2.8 + 0.0013 * (ev100 as f64 - 1.0), incident: -0.17, highlight: 1.03, lights: -24.0, ev100, sun: -90.0, frame: 0 };
         let settle = |start: f32, lag: usize| {
             let mut exposure = Exposure { ev100: start, ..Exposure::default() };
             let mut drawn = vec![start; lag + 1];
@@ -473,12 +489,12 @@ mod tests {
     /// the floor the light where the camera is sets.
     #[test]
     fn lights_in_view_are_adapted_to() {
-        let dark = Metered { picture: 1e-4f64.log2(), incident: 1e-3f64.log2(), highlight: -24.0, lights: -24.0, ev100: 0.0, frame: 0 };
+        let dark = Metered { picture: 1e-4f64.log2(), incident: 1e-3f64.log2(), highlight: -24.0, lights: -24.0, ev100: 0.0, sun: -90.0, frame: 0 };
         let lit = Metered { lights: 0.1f64.log2(), ..dark };
         assert!(adapting_luminance(lit) > 10.0 * adapting_luminance(dark));
         assert!(target(lit) > target(dark) + 1.0, "{} against {}", target(lit), target(dark));
         // By day the picture rules, and a light adds nothing it has not.
-        let day = Metered { picture: 1000f64.log2(), incident: 50_000f64.log2(), highlight: -24.0, lights: 0.1f64.log2(), ev100: 0.0, frame: 0 };
+        let day = Metered { picture: 1000f64.log2(), incident: 50_000f64.log2(), highlight: -24.0, lights: 0.1f64.log2(), ev100: 0.0, sun: -90.0, frame: 0 };
         assert!((adapting_luminance(day) / adapting_luminance(Metered { lights: -24.0, ..day }) - 1.0).abs() < 1e-3);
     }
 
@@ -487,13 +503,27 @@ mod tests {
     /// darkened for the sun.
     #[test]
     fn night_keeps_its_highlights_off_white() {
-        let town = Metered { picture: 1e-3f64.log2(), incident: 0.01f64.log2(), highlight: 0.5f64.log2(), lights: -24.0, ev100: 0.0, frame: 0 };
+        let town = Metered { picture: 1e-3f64.log2(), incident: 0.01f64.log2(), highlight: 0.5f64.log2(), lights: -24.0, ev100: 0.0, sun: -90.0, frame: 0 };
         let exposure = crate::exposure(target(town)) as f64;
-        assert!(0.5 * exposure <= HIGHLIGHT_EXPOSED + 1e-6, "{}", 0.5 * exposure);
+        assert!(0.5 * exposure <= NIGHT_HIGHLIGHT + 1e-6, "{}", 0.5 * exposure);
         let dark = Metered { highlight: 1e-4f64.log2(), ..town };
         assert!(target(dark) < target(town));
         let sunny = Metered { highlight: 1e9f64.log2(), ..lx(78_000.0) };
         assert_eq!(target(sunny), target(lx(78_000.0)));
+    }
+
+    /// The sky over a sunset is not darkened as a town at night is; the
+    /// one goes to the other without a step.
+    #[test]
+    fn twilight_keeps_its_sky() {
+        let at = |sun: f64| target(Metered { picture: 0.02f64.log2(), incident: 0.1f64.log2(), highlight: 0.5f64.log2(), lights: -24.0, ev100: 0.0, sun, frame: 0 });
+        assert_eq!(at(-4.0), at(-8.0));
+        assert_eq!(at(-12.0), at(-40.0));
+        assert!((at(-12.0) - at(-8.0) - 1.0).abs() < 1e-3, "{} against {}", at(-12.0), at(-8.0));
+        for tenth in 80..120 {
+            let step = at(-0.1 * (tenth + 1) as f64) - at(-0.1 * tenth as f64);
+            assert!((0.0..0.05).contains(&step), "{step} at {tenth}");
+        }
     }
 
 }

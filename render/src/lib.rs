@@ -529,6 +529,9 @@ pub struct Metered {
     /// the further the exposure is from right, so a reading speaks only
     /// for its own exposure.
     pub ev100: f32,
+    /// The sun's elevation over the horizontal at the camera in the
+    /// metered frame, degrees.
+    pub sun: f64,
     /// The number of the metered frame: `Renderer::frame` when it was
     /// drawn. A reading of a frame drawn before the picture last changed
     /// is of another picture.
