@@ -9,10 +9,10 @@
 
 use glam::{DVec3, Quat, Vec3, Vec4};
 
-const STEP: f64 = 8.0;
+const STEP: f64 = 32.0;
 const TURN: f32 = 1.0 / 64.0;
 /// How far the camera can be from the grid, m: half a cube's diagonal.
-pub const STEP_OFF: f32 = 7.0;
+pub const STEP_OFF: f32 = 28.0;
 /// How far a line of sight can be from the turn's, rad: twice half a step
 /// in each of four parts.
 const TURN_OFF: f32 = 2.0 * TURN;
