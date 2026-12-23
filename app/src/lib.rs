@@ -1183,7 +1183,7 @@ fn frame(app: &mut App, now: f64) -> bool {
         // windows (`render::Renderer::day`), so one frame on no
         // control has left its day's mode.
         // A picture of which no frame is drawn yet may be another's night.
-        let day = app.renderer.frame() > app.picture_from && app.renderer.is_day() && !app.renderer.waiting_for_pipelines();
+        let day = app.renderer.frame() > app.picture_from && app.renderer.daylight() == render::Daylight::Day && !app.renderer.waiting_for_pipelines();
         let sea = |lat: f64, lon: f64| app.geoid.height(lat.to_degrees(), lon.to_degrees());
         let mut lights = app.lights.borrow_mut();
         if app.still {
@@ -1461,7 +1461,7 @@ fn frame(app: &mut App, now: f64) -> bool {
             let until = clock(&app.window) + seconds * 1000.0;
             while clock(&app.window) < until {}
         }
-        // The other of day and night's shaders, made aside from now.
+        // The shaders for the lights that may follow, made aside from now.
         app.renderer.make_spare();
     }
     drop(cache);
@@ -1903,15 +1903,14 @@ fn frame(app: &mut App, now: f64) -> bool {
         if platform::body(&app.window, "data-glare").as_deref() != Some(glare.as_str()) {
             set_body(&app.window, "data-glare", Some(&glare));
         }
-        // Which shaders drew it, the day's or the night's, for tests
-        // (`Renderer::day`).
+        // Which light's shaders drew it, for tests (`Renderer::light`).
         let spare = format!("{}{}", app.renderer.spare_said(), if app.renderer.waiting_for_pipelines() { ", waited for" } else { "" });
         if platform::body(&app.window, "data-spare").as_deref() != Some(spare.as_str()) {
             set_body(&app.window, "data-spare", Some(&spare));
         }
-        let day = if app.renderer.is_day() { "true" } else { "false" };
-        if platform::body(&app.window, "data-day").as_deref() != Some(day) {
-            set_body(&app.window, "data-day", Some(day));
+        let light = app.renderer.daylight().name();
+        if platform::body(&app.window, "data-daylight").as_deref() != Some(light) {
+            set_body(&app.window, "data-daylight", Some(light));
             set_body(&app.window, "data-pipelines-made", Some(&app.renderer.pipelines_made().to_string()));
         }
         laps.lap("render: view");
@@ -3045,14 +3044,14 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
             false => loading::ended(step, detail),
         }
     };
-    // Which of the day's and the night's shaders to make first: the
-    // sun at the start, at its place or Palo Alto's airport, where a
-    // flight starts without one (`Renderer::day`, which chooses
+    // Which light's shaders to make first: by the sun at the start, at
+    // its place or Palo Alto's airport, where a
+    // flight starts without one (`Renderer::light`, which chooses
     // every frame; the others are made when first drawn with).
-    let day = {
+    let light = {
         let (lat, lon) = start.place.unwrap_or((37.4611, -122.1150));
         let observer = sim::geodesy::to_ecef(sim::geodesy::Geodetic::from_degrees(lat, lon, 0.0));
-        sky::day::sun_elevation(utc, observer) >= render::DAY_ELEVATION + 1f64.to_radians()
+        render::Daylight::at_start(sky::day::sun_elevation(utc, observer))
     };
     // What is drawn and at which size is chosen before the downloads
     // are waited for: the renderer starts with the shaders alone.
@@ -3115,7 +3114,7 @@ async fn begin(window: Window, canvas: Canvas, start: start::Start, build: &str,
     // longest wait of the start. The model, the atmosphere and the stars
     // are handed to it below (`render::Late`).
     let late = std::cell::OnceCell::<(model::Model, render::Atmosphere, Vec<render::Star>)>::new();
-    let (tuning, broken) = (render::Tuning { day, ..planned.tuning }, planned.break_shader.clone());
+    let (tuning, broken) = (render::Tuning { light, ..planned.tuning }, planned.break_shader.clone());
     let renderer = async {
         let shaders = assets::shaders().await?;
         let late = async {

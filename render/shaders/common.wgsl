@@ -366,6 +366,17 @@ const DAY_ONLY = true;
 const DAY_ONLY = false;
 #endif
 
+// Whether this is the night's variant (`NIGHT`,
+// `render::gpu::NIGHT_DRAWS`): drawn only when the sun is below the
+// horizon of everything in view (`render::gpu::sunless`). The sunlight
+// and its shadows are then left out, being nothing, and every light on a
+// photocell's switch is on.
+#if NIGHT
+const NIGHT_ONLY = true;
+#else
+const NIGHT_ONLY = false;
+#endif
+
 fn tuned(bit: u32) -> bool {
     return (frame.tuning.x & (1u << bit)) != 0u;
 }
@@ -376,7 +387,7 @@ fn tuned_field(bit: u32, width: u32) -> u32 {
 }
 
 fn terrain_shadow(p: vec3f, above: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_HILL_SHADOW) {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_HILL_SHADOW) {
         return 1.0;
     }
     let rel = p - frame.field_origin.xyz;
@@ -397,7 +408,7 @@ fn terrain_shadow(p: vec3f, above: f32) -> f32 {
 // Sample the aircraft shadow map at four points for a soft edge.
 // The map excludes rotor blades. Aircraft surfaces use `rotor_through`. The ground receives the rotor decal after the solid pass.
 fn aircraft_shadow(p: vec3f) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) {
         return 1.0;
     }
     let light = frame.light_view_proj * vec4f(p, 1.0);
@@ -424,7 +435,7 @@ fn aircraft_shadow(p: vec3f) -> f32 {
 // (render/src/gpu.rs, `ROTOR_SHADOW_SIZE`): it softens the blades by one
 // of them.
 fn rotor_through(p: vec3f) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) || dot(p, frame.rotor_plane.xyz) <= frame.rotor_plane.w {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_AIRCRAFT_SHADOW) || dot(p, frame.rotor_plane.xyz) <= frame.rotor_plane.w {
         return 1.0;
     }
     let light = frame.light_view_proj * vec4f(p, 1.0);
@@ -527,7 +538,7 @@ fn rotor_cover(n: u32, r: f32, theta: f32, across: f32, blur: f32) -> f32 {
 // itself (Holbert, "Normal Offset Shadows", 2011); the terrain and the
 // aircraft, which are not in them, are looked up where they are.
 fn landmark_shadow(p: vec3f, normal: vec3f, own: f32, offset: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_LANDMARK_SHADOW) {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_LANDMARK_SHADOW) {
         return 1.0;
     }
     let n_l = dot(normal, frame.sun_dir.xyz);
@@ -846,7 +857,7 @@ fn lighting_at(p: vec3f, height: f32, up: vec3f) -> Lighting {
 // (sun_shadow.wgsl), and beyond the table what the layers let through
 // on average. 1 without clouds.
 fn cloud_shadow(p: vec3f, height: f32) -> f32 {
-    if tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_CLOUD_SHADOW) {
+    if NIGHT_ONLY || tuned(TUNED_NO_SHADOWS) || tuned(TUNED_NO_CLOUD_SHADOW) {
         return 1.0;
     }
     if !cloud_any() {
@@ -970,8 +981,11 @@ fn lit(surface: Surface, light: Lighting, normal: vec3f, to_eye: vec3f, up: vec3
     let roughness = clamp(surface.roughness, 0.045, 1.0);
     let a2 = pow(roughness, 4.0);
     let n_v = max(dot(normal, to_eye), 1e-4);
-    let lights = direct(f0, diffuse, a2, normal, to_eye, frame.sun_dir.xyz, light.sun * sunlit)
-        + direct(f0, diffuse, a2, normal, to_eye, frame.moon_dir.xyz, light.moon);
+    var lights = vec3f(0.0);
+    if !NIGHT_ONLY {
+        lights = direct(f0, diffuse, a2, normal, to_eye, frame.sun_dir.xyz, light.sun * sunlit);
+    }
+    lights += direct(f0, diffuse, a2, normal, to_eye, frame.moon_dir.xyz, light.moon);
 
     // A fully rough surface mirrors its surroundings evenly blurred: the
     // luminance of a matt white surface facing the same way.
@@ -1273,6 +1287,10 @@ fn fs_out_behind_stored(stored: vec3f) -> FsOut {
 const WINDOWS_FIRST = 500.0;
 const WINDOWS_ALL = 16.0;
 fn windows_on(sky: f32) -> f32 {
+    // The night's shaders draw where the sky sheds less than that.
+    if NIGHT_ONLY {
+        return 1.0;
+    }
     return 1.0 - smoothstep(log2(WINDOWS_ALL), log2(WINDOWS_FIRST), log2(max(sky, 1e-3)));
 }
 

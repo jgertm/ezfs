@@ -586,7 +586,7 @@ fn the_tree_is_whole_and_within_its_budget() {
     eprintln!("{files} tiles, {bytes} bytes, the largest {largest}");
     assert!(*unnamed == 0, "{unnamed} tiles in the tars that no tile names");
     assert!(largest < 300_000, "a tile of {largest} bytes");
-    // The region's 3.7 million buildings within 200 MB.
-    assert!(bytes < 200_000_000, "{bytes} bytes for the region");
+    // The region's 3.7 million buildings within 210 MB.
+    assert!(bytes < 210_000_000, "{bytes} bytes for the region");
     let _ = TileId { level: 0, x: 0, y: 0 };
 }

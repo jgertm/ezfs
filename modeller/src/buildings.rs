@@ -167,7 +167,7 @@ pub fn run(block: TileId, buildings: &[Building], window_scale: f32) -> Result<M
                 let parts = lod::parts(level, &blocks, origin);
                 let owners = vec![None; parts.len()];
                 let far_blocks = lod::blocks(&far_from, lod::tolerance(level));
-                let far = lod::parts(level, &far_blocks, origin);
+                let far = lod::far_parts(level, &far_blocks, origin);
                 (Held { origin, parts, owners, lumens, far }, blocks, far_blocks)
             }
         });
@@ -325,7 +325,7 @@ pub fn top(block: TileId, buildings: &[Building], items: &HashMap<TileId, Items>
     let blocks = lod::blocks(&from, lod::tolerance(ROOT_LEVEL));
     let parts = lod::parts(ROOT_LEVEL, &blocks, origin);
     let far_from: Vec<lod::Item> = block.children().iter().filter_map(|c| items.get(c)).flat_map(|i| i.far.iter()).cloned().collect();
-    let far = lod::parts(ROOT_LEVEL, &lod::blocks(&far_from, lod::tolerance(ROOT_LEVEL)), origin);
+    let far = lod::far_parts(ROOT_LEVEL, &lod::blocks(&far_from, lod::tolerance(ROOT_LEVEL)), origin);
     let tolerance = lod::tolerance(ROOT_LEVEL) as f32;
     let inherited = vec![None; parts.len()];
     let look_from = vec![LookFrom::Held; parts.len()];

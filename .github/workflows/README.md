@@ -3,7 +3,7 @@
 | Workflow | Starts on | Result |
 |---|---|---|
 | [presubmit](presubmit.yml) | A pull request to `main` | Runs the tests. [Compares pictures and other files](../../comparisons/README.md#in-a-pull-request) with `main`. |
-| [postsubmit](postsubmit.yml) | A push to `main` | Publishes the site ([deployment guide](../../deploy/README.md#publish-from-github-actions)). Fills the caches. |
+| [postsubmit](postsubmit.yml) | A push to `main` | Publishes the site ([deployment guide](../../deploy/README.md#publish-from-github-actions)). |
 
 The presubmit and the postsubmit start Bazel on a BuildBuddy remote runner with `bb remote` ([BuildBuddy](../../tools/buildbuddy/README.md)).
 
@@ -32,8 +32,8 @@ GitHub gives no secrets to a pull request from a fork. Its check fails and runs 
 ## Postsubmit
 
 The `deploy` job publishes the site. One publish runs at a time.
-The `prime` job builds all targets and all comparisons of `main`. A pull request then gets these files from the cache, and makes only its own.
-`prime` waits for the Steam Deck. A new push to `main` replaces it.
+The `prime` job is disabled. It can build all targets and all comparisons of `main`, so that a pull request gets these files from the cache.
+Without it, a pull request also makes the files of `main` that are not in the cache.
 
 ## Lockfile
 

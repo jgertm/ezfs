@@ -34,12 +34,13 @@ pub fn key(id: TileId) -> u64 {
 }
 
 /// How many texels of each cascade of the shadow maps a tile's tolerance
-/// may come to where the cascade takes it (`cascaded`): one in the three
+/// may come to where the cascade takes it (`cascaded`): one in the four
 /// finest, so that a house's shadow there is cast by the house with its
-/// own roof; two in the coarser, which the shadow lookup's soft edge
-/// spans (`cascade_ahead` in common.wgsl reads two texels each way),
-/// and which hold most of what casts.
-pub const CAST_TEXELS: [f64; CASCADES] = [1.0, 1.0, 1.0, 2.0, 2.0];
+/// own roof, or in the fourth by its block of level 13, which holds every
+/// low block (`building::lod::LOW_LEFT_OUT`); two in the coarsest, which
+/// the shadow lookup's soft edge spans (`cascade_ahead` in common.wgsl
+/// reads two texels each way).
+pub const CAST_TEXELS: [f64; CASCADES] = [1.0, 1.0, 1.0, 1.0, 2.0];
 
 /// The cascades the decks cast into: the three finest, to 900 m. A deck
 /// is made of the same cross-section at every level, so a coarse level

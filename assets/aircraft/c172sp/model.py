@@ -239,23 +239,24 @@ def fuselage_rings(airframe):
     return stations, [ring(fs) for fs in stations]
 
 
-def on_skin(curves, stations, fs, theta):
-    """A point on the starboard skin, moved outwards by `PROUD`.
+def on_skin(curves, stations, fs, theta, proud=PROUD):
+    """A point on the starboard skin, moved outwards by `proud`, or inwards if that is negative.
 
-    The skin is flat from one of its stations to the next. Where the outline
-    is hollow, that flat face lies outside the smooth curve: take the outer one.
+    The skin is flat from one of its stations to the next, so that face lies
+    outside or inside the smooth curve: take the one that is farther to that side.
     """
     def at(station):
         section = fuselage_section(curves, station)
         (y0, z0), (y1, z1) = section(max(theta - 0.5, -90.0)), section(min(theta + 0.5, 90.0))
         along = math.hypot(y1 - y0, z1 - z0) or 1.0
         y, z = section(theta)
-        return (station, y + PROUD * (z1 - z0) / along, z - PROUD * (y1 - y0) / along)
+        return (station, y + proud * (z1 - z0) / along, z - proud * (y1 - y0) / along)
 
     k = min(max(bisect.bisect_right(stations, fs), 1), len(stations) - 1)
     a, b = stations[k - 1], stations[k]
     middle = curves["section"](fs)[1]
-    return max(at(fs), g.lerp3(at(a), at(b), (fs - a) / (b - a)), key=lambda p: math.hypot(p[1], p[2] - middle))
+    farther = max if proud > 0.0 else min
+    return farther(at(fs), g.lerp3(at(a), at(b), (fs - a) / (b - a)), key=lambda p: math.hypot(p[1], p[2] - middle))
 
 
 def outer_triangles(vertices, face):
@@ -358,13 +359,10 @@ def inlets(airframe, curves):
 
 def fuselage(airframe):
     glazing, seams = airframe["fuselage"]["glazing"], airframe["fuselage"]["seams"]
-    base, door_post = cabin_trim_range(airframe)
     curves = fuselage_curves(airframe)
     stations, rings = fuselage_rings(airframe)
     mesh = g.loft(rings)
     around = 2 * sum(BANDS)
-    # The skin and the lining must fold along the same diagonals. Otherwise
-    # the lining comes out through the skin at the foot of the windshield.
     skin = [outer_triangles(mesh["vertices"], face) for face in mesh["faces"][:-2]]
     paint = [
         fuselage_material(airframe, g.band_of_face(i, BANDS)[0], (a + b) / 2)
@@ -376,31 +374,86 @@ def fuselage(airframe):
         "faces": [t for pair in skin for t in pair] + mesh["faces"][-2:],
         "face_materials": [m for m in paint for _ in range(2)] + ["paint_white", "paint_white"],
     }, len(mesh["faces"]) * 2 - 4)
-    # Inside the cabin the exterior is back-facing. Carry the opaque trim
-    # from the sides of the dash back under the door windows, down to the
-    # keel, so looking past the end of the dash reveals the kick panel.
-    lining = []
-    for row, (a, b) in enumerate(zip(stations, stations[1:])):
-        if b <= base or a >= door_post:
-            continue
-        for i in range(around):
-            if g.band_of_face(i, BANDS)[0] < UPPER:
-                lining.extend(tuple(reversed(t)) for t in skin[row * around + i])
-    used = sorted({v for face in lining for v in face})
-    remap = {v: n for n, v in enumerate(used)}
-    inset = [(fs, bl * 0.99, wl * 0.99) for fs, bl, wl in (mesh["vertices"][i] for i in used)]
-    interior = {"vertices": inset, "faces": [tuple(remap[v] for v in face) for face in lining]}
-
     both = lambda material, m: [piece(material, m), piece(material, g.mirrored(m))]
     panes = [window(curves, stations, glazing[name], count) for name, count in
              (("windshield", 14), ("rear_window", 10), ("door_window", 5), ("rear_side_window", 5))]
     glass = [piece("glass", with_skin_normals(curves, m, len(m["faces"]))) for pane in panes for m in (pane, g.mirrored(pane))]
     lines = [seam(curves, stations, seams[name], seams["width"]) for name in ("cabin_door", "cowl")]
-    return [exterior, piece("panel_charcoal", interior)] \
+    return [exterior] + [piece("panel_charcoal", m) for m in cabin_lining(airframe, curves, stations, rings)] \
         + glass \
         + [p for m in lines for p in both("seam_grey", m)] \
         + [piece("seam_grey", g.mirrored(seam(curves, stations, seams["baggage_door"], seams["width"])))] \
         + inlets(airframe, curves)
+
+
+# The lining of the cabin: how far its two sides are inside the skin, how far
+# it comes over the edges of a window, over its rear end, which the pilot sees
+# at a flat angle, and over its front end, and its last station, inches.
+LINING = (0.15, 0.45)
+LIP = 0.7
+END_LIP = 1.5
+SMALL_LIP = 0.45
+CABIN_END = 113.0
+OVERLAP = 0.2
+
+
+def cabin_lining(airframe, curves, stations, rings):
+    """The inside of the cabin with an opening at each window: closed shells, since only the front of a face is drawn."""
+    glazing = airframe["fuselage"]["glazing"]
+    panes = [glazing[name] for name in ("windshield", "door_window", "rear_side_window", "rear_window")]
+    # The windshield has a small lip at its rear end too, where a large one widens the door post.
+    def span(pane):
+        lip = SMALL_LIP if pane is panes[0] else END_LIP
+        return pane["lower"][0][0] + SMALL_LIP, pane["lower"][-1][0] - lip
+
+    first = cabin_trim_range(airframe)[0]
+    ends = sorted({first, CABIN_END} | {fs for pane in panes for fs in span(pane)})
+    corners = {p[0] for pane in panes for edge in ("lower", "upper") for p in pane.get(edge, [])}
+    theta = lambda fs, wl: fuselage_theta(curves, fs, wl)
+
+    def opening(pane, fs):
+        if pane is panes[0]:
+            return theta(fs, g.polyline(pane["lower"], fs) + g.lerp(SMALL_LIP, LIP, g.smooth_step(7.0, 14.0, fs))), 90.0
+        near = (fs - SMALL_LIP, fs, fs + END_LIP)
+        lower = max(g.polyline(pane["lower"], x) for x in near) + LIP
+        if "upper" not in pane:
+            return theta(fs, lower), 90.0
+        upper = min(g.polyline(pane["upper"], x) for x in near) - LIP
+        return theta(fs, min(lower, (lower + upper) / 2)), theta(fs, max(upper, (lower + upper) / 2))
+
+    half = sum(BANDS) + 1
+
+    def inside(fs, theta, inset):
+        """A point inside the smooth skin and inside its flat faces, which cut the corners of the section."""
+        x, y, z = on_skin(curves, stations, fs, theta, -inset)
+        k = min(max(bisect.bisect_right(stations, fs), 1), len(stations) - 1)
+        share = (fs - stations[k - 1]) / (stations[k] - stations[k - 1])
+        flat = [g.lerp3(a, b, share) for a, b in zip(rings[k - 1][:half], rings[k][:half])]
+        width = g.polyline([(p[2], p[1]) for p in flat], z)
+        return x, 0.0 if abs(theta) == 90.0 else max(0.0, min(y, width - inset)), z
+
+    def strip(fs, lo, hi, count):
+        """A section of the shell between two angles: up the outer side and down the inner one."""
+        def side(inset):
+            return evenly([inside(fs, g.lerp(lo, hi, k / 60), inset) for k in range(61)], count)
+        return side(LINING[0]) + side(LINING[1])[::-1]
+
+    shells = []
+    for a, b in zip(ends, ends[1:]):
+        open_here = [pane for pane in panes if span(pane)[0] <= a and b <= span(pane)[1]]
+        # The points of two shells are not at the same places, so the shells overlap.
+        a, b = max(a - OVERLAP, first), min(b + OVERLAP, CABIN_END)
+        rows = [a] + sorted(fs for fs in corners | set(stations) if a + 0.05 < fs < b - 0.05) + [b]
+        # From below: each opening starts higher than the one before it.
+        edges = {fs: [-90.0] + [t for pane in open_here for t in opening(pane, fs)] + [90.0] for fs in rows}
+        for k in range(len(open_here) + 1):
+            if k and "upper" not in open_here[k - 1]:
+                continue  # The pane goes over the top.
+            shells.append(g.loft([strip(fs, edges[fs][2 * k], edges[fs][2 * k + 1], 5 if k else 12) for fs in rows]))
+    outline = evenly([inside(CABIN_END, -90.0 + 3.0 * k, LINING[0]) for k in range(61)], 24)
+    wall = lambda fs: [(fs, y, z) for _, y, z in outline]
+    shells.append(g.loft([wall(CABIN_END - 0.6), wall(CABIN_END)]))
+    return [m for shell in shells for m in (shell, g.mirrored(shell))]
 
 
 def dashboard(airframe):

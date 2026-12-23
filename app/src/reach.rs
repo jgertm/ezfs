@@ -57,15 +57,15 @@ pub fn budget(pixels: f64) -> Cost {
 /// The city: the middle of San Francisco from 450 m over SoMa, looking
 /// north-north-east to the Financial District, at full detail without
 /// the reach, by the picture's height. Measured with
-/// `app/tests/headless_reach.rs`, `costs`, on 2026-12-11. At 800 rows
-/// it is that at 720, the more: a budget does not fall as the picture
-/// grows.
+/// `app/tests/headless_reach.rs`, `costs`, on 2026-12-23. At 800 rows
+/// it is that at 720, and at 1080 its bytes are, the more: a budget does
+/// not fall as the picture grows.
 pub const CITY: [(f64, Cost); 5] = [
-    (720.0, Cost { tiles: 84.0, triangles: 223664.0, bytes: 296800.0 }),
-    (800.0, Cost { tiles: 84.0, triangles: 223664.0, bytes: 296800.0 }),
-    (1080.0, Cost { tiles: 91.0, triangles: 230312.0, bytes: 303400.0 }),
-    (1440.0, Cost { tiles: 118.0, triangles: 330482.0, bytes: 414500.0 }),
-    (2160.0, Cost { tiles: 162.0, triangles: 538291.0, bytes: 627300.0 }),
+    (720.0, Cost { tiles: 85.0, triangles: 262530.0, bytes: 476100.0 }),
+    (800.0, Cost { tiles: 85.0, triangles: 262530.0, bytes: 476100.0 }),
+    (1080.0, Cost { tiles: 91.0, triangles: 266540.0, bytes: 476100.0 }),
+    (1440.0, Cost { tiles: 118.0, triangles: 416870.0, bytes: 795300.0 }),
+    (2160.0, Cost { tiles: 162.0, triangles: 667376.0, bytes: 1166200.0 }),
 ];
 
 /// The share of `budget` that `cost` takes: of its triangles, which go
@@ -88,7 +88,7 @@ pub fn share(cost: &Cost, budget: &Cost) -> f64 {
 /// sooner. Looking down from `height`, the haze thins as exp(-z/H)
 /// along the path, and the range is the visibility over the mean
 /// density, H/h (1 - exp(-h/H)), along it. A low building has faded
-/// where a pixel is 6.4 m times the reach (landmark.wgsl); at a range
+/// where a pixel is 25.6 m times the reach (landmark.wgsl); at a range
 /// L a pixel is L 2 tan(fov/2) / pixels.
 pub fn seen(pixels: f64, fov_y: f64, visibility: f64, scale_height: f64, height: f64) -> f64 {
     let h = height.max(1.0) / scale_height.max(1.0);
@@ -99,7 +99,7 @@ pub fn seen(pixels: f64, fov_y: f64, visibility: f64, scale_height: f64, height:
 
 /// Where a low building has faded, m to a pixel at a reach of 1
 /// (landmark.wgsl).
-pub const FADED: f64 = 6.4;
+pub const FADED: f64 = 25.6;
 
 /// The reach drawn `dt` s after `from`, following `to`: an easing in
 /// proportion, so that each step fades in the same time.
@@ -177,8 +177,8 @@ mod tests {
     #[test]
     fn the_air_bounds_the_reach_only_in_haze() {
         let fov = 70f64.to_radians();
-        assert!(seen(800.0, fov, 32_000.0, 1200.0, 300.0) > 2.5);
-        assert!(seen(800.0, fov, 8000.0, 1200.0, 300.0) < 2.5);
+        assert!(seen(800.0, fov, 32_000.0, 1200.0, 300.0) > 1.25);
+        assert!(seen(800.0, fov, 8000.0, 1200.0, 300.0) < 1.25);
         // From high up the haze is below.
         assert!(seen(800.0, fov, 8000.0, 1200.0, 6000.0) > seen(800.0, fov, 8000.0, 1200.0, 300.0) * 3.0);
     }

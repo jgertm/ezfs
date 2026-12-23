@@ -52,7 +52,7 @@ pub fn far_key(id: TileId) -> u64 {
 }
 
 /// What casts for tile `id` into cascade `k` of the shadow maps: in the
-/// three finest, the tile; in the coarser, a tile of blocks' far
+/// four finest, the tile; in the coarsest, a tile of blocks' far
 /// casters, and a tile of buildings without its houses
 /// (`render::bridges::HOUSE_CASCADES`).
 pub fn cast_key(id: TileId, k: usize) -> u64 {

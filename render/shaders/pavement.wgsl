@@ -383,12 +383,12 @@ fn fs(in: VsOut) -> PavementOut {
     }
     // Shadows reduce direct sunlight only. Skip shadow lookups where no sunlight reaches the surface.
     var sunlit = 1.0;
-    if any(in.sun > vec3f(0.0)) {
+    if !NIGHT_ONLY && any(in.sun > vec3f(0.0)) {
         sunlit = terrain_shadow(in.position, 0.0) * aircraft_shadow(in.position) * landmark_shadow(in.position, normal, 0.0, 0.0)
         * cloud_shadow(in.position, 0.0);
     }
     let light = lighting_of(in.sun, in.moon, in.sky, up);
-    let night = !DAY_ONLY && 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH;
+    let night = !DAY_ONLY && (NIGHT_ONLY || 0.5 * dot(in.sky, vec3f(0.2126, 0.7152, 0.0722)) < ROADWAY_SWITCH);
 
     // The surface: asphalt or concrete, laid out on the tile of roads'
     // metres as the roads' shader laid it out, or paint over it.

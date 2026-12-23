@@ -271,9 +271,10 @@ fn main() -> Result<(), String> {
     let mut entry = serde_json::to_value(&entry).map_err(|e| e.to_string())?;
     if matches!(a.kind, Kind::Containers) {
         entry["shadow_level"] = serde_json::json!(1);
-        // Once a container's 2.438 m width is under half a shadow texel,
-        // leave it out of that cascade; the finer cascade fades it out.
-        entry["shadow_max_texel"] = serde_json::json!(2. * 2.438);
+        // The stacks stand 2.9 m apart in blocks 17 m wide, so a map whose
+        // texel is up to three containers' 2.438 m width still holds a
+        // block: to 5.4 km. A coarser map leaves them out.
+        entry["shadow_max_texel"] = serde_json::json!(3. * 2.438);
     }
     fs::write(
         a.entry,

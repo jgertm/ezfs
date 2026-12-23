@@ -169,19 +169,19 @@ pub struct Rung {
 /// How far out the buildings reach, past the picture's own pixels: the
 /// factor the buildings' `Eye::pixels`, and with it their fade, take
 /// the picture's height by (`Renderer::set_buildings_detail`). Five
-/// equal steps of 2.5^(1/5), 1.2: each adds 44% of the area of houses,
+/// equal steps of 1.25^(1/5), 1.05: each adds 9% of the area of houses,
 /// a change of fade small enough not to be seen, and its cost can be
 /// measured step by step. Steps, and not a continuous factor, so that
 /// each has a cost to measure and remember (`State::added`); the page
 /// eases from one step to the next.
 ///
 /// The last step, `farthest`, is the most any picture can show: a low
-/// building's fade (landmark.wgsl) starts at 3.2 m to a pixel times the
-/// reach and ends at 6.4. At 2.5 a house of
-/// `building::lod::HOUSE_THICKNESS`, 8 m, is one pixel across where it
-/// starts to fade and half a pixel where it has gone. Further out it is
-/// less than a pixel at full cover, and an image of it only flickers.
-pub const REACH: [f64; 6] = [1.0, 1.201_124_433_981_431_3, 1.442_699_905_907_213_6, 1.732_862_107_887_866, 2.081_383_018_504_683, 2.5];
+/// building's fade (landmark.wgsl) starts at 12.8 m to a pixel times the
+/// reach and ends at 25.6. At 1.25 a house of
+/// `building::lod::HOUSE_THICKNESS`, 8 m, is half a pixel across where it
+/// starts to fade, and is drawn there only as part of its block. Further
+/// out a district is a few rows of pixels in the haze.
+pub const REACH: [f64; 6] = [1.0, 1.045_639_552_591_273_2, 1.093_362_073_943_278, 1.143_262_629_818_316, 1.195_440_624_737_546_2, 1.25];
 
 /// The most the reach may be: the last of `REACH`.
 pub fn farthest() -> f64 {
